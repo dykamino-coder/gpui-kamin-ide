@@ -14,6 +14,8 @@ use crate::scene::{Quad, Scene};
 use crate::{Bounds, ContentMask, Point, ScaledPixels, TransformationMatrix, point, size};
 use collections::FxHashMap;
 
+mod fill;
+
 /// What a pair of primitives paints, compared once for all cells.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Pair {
@@ -131,6 +133,15 @@ impl Moved<'_> {
     /// Item `x` (new frame) paints within cell part `p` what item `y` (last
     /// frame) paints there once moved.
     pub(super) fn same(&mut self, x: (u32, Item), y: (u32, Item), p: [u32; 4]) -> bool {
+        if x.1.scroll.is_some() || y.1.scroll.is_some() {
+            let (Some(a), Some(b)) = (x.1.scroll, y.1.scroll) else {
+                return false;
+            };
+            return std::rc::Rc::ptr_eq(&a.run, &b.run)
+                && a.shift.x.0 == b.shift.x.0 + self.d.0
+                && a.shift.y.0 == b.shift.y.0 + self.d.1
+                && within(a.chain, rect(p)) == within(at(b.chain, self.d), rect(p));
+        }
         let pair = match self.exact.get(&(x.0, y.0)) {
             Some(&known) => known,
             None => {
@@ -163,29 +174,6 @@ impl Moved<'_> {
         b.content_mask.bounds = within(b.content_mask.bounds, rect(p));
         b.order = a.order;
         a == b || clipped::same_visible(&a, &b)
-    }
-
-    /// Two plain fills of one paint, each covering `p` (a stationary page
-    /// background under a scroller: equal wherever both cover the cell).
-    fn same_fill(&self, x: Item, y: Item, p: [u32; 4]) -> bool {
-        let mask = (1 << KIND_SHIFT) - 1;
-        let (mut a, mut b) = (
-            x.scene.quads[(x.entry & mask) as usize],
-            y.scene.quads[(y.entry & mask) as usize],
-        );
-        if !clipped::plain(&a) || !clipped::plain(&b) {
-            return false;
-        }
-        b.bounds = at(b.bounds, self.d);
-        self.cut(&mut a.content_mask);
-        self.shift(&mut b.content_mask);
-        let visible = |q: &Quad| q.bounds.intersect(&q.content_mask.bounds);
-        if !covers(visible(&a), p) || !covers(visible(&b), p) {
-            return false;
-        }
-        let mut same = b;
-        (same.bounds, same.content_mask, same.order) = (a.bounds, a.content_mask, a.order);
-        same == a
     }
 
     /// The pair's result for every cell; a moved clip that parts the pair's

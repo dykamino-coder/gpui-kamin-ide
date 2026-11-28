@@ -98,7 +98,7 @@ impl Render for Browser {
                 .child(error.clone())
                 .into_any_element()
         } else if let Some(page) = &self.page {
-            page.clone().into_any_element()
+            gpui::isolated(page.clone()).size_full().into_any_element()
         } else {
             div()
                 .p_4()

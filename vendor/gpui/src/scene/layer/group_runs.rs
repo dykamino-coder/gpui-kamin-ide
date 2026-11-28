@@ -77,7 +77,7 @@ impl SceneLayer {
         let scene = Scene::unshared(std::mem::take(&mut group.scene));
         let boxes = members.iter().map(|&i| BoxRange { group: None, ..self.boxes[i].clone() }).collect();
         let mut sub = SceneLayer {
-            scene,
+            scene: scene.into(),
             id: self.id,
             version: 0,
             bounds: Some(bounds),
@@ -90,7 +90,7 @@ impl SceneLayer {
         for (k, &i) in members.iter().enumerate() {
             self.boxes[i] = BoxRange { group: Some(g), ..sub.boxes[k].clone() };
         }
-        self.scene.groups[g as usize].scene = std::rc::Rc::new(sub.scene);
+        self.scene.groups[g as usize].scene = std::rc::Rc::new(sub.scene.into_scene());
         let (damage, shifted) = done?;
         self.version += 1;
         Some((damage.map(|d| self.composite_area(g).or(self.bounds).unwrap_or(d)), shifted))

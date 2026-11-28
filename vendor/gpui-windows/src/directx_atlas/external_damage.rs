@@ -52,7 +52,7 @@ impl ExternalDamage {
         let nested = scene.groups.iter().any(|g| samples(&g.scene, &is_external))
             || (0..scene.layer_count())
                 .filter_map(|i| scene.layer(i))
-                .any(|layer| samples(layer.scene(), &is_external));
+                .any(|layer| layer.samples_texture(&is_external));
         let mut damage = SceneDamage::Unchanged;
         for sprite in &scene.polychrome_sprites {
             let index = sprite.tile.texture_id.index;
@@ -84,7 +84,7 @@ fn samples(scene: &Scene, is_external: &impl Fn(u32) -> bool) -> bool {
         || scene.groups.iter().any(|g| samples(&g.scene, is_external))
         || (0..scene.layer_count())
             .filter_map(|i| scene.layer(i))
-            .any(|layer| samples(layer.scene(), is_external))
+            .any(|layer| layer.samples_texture(is_external))
 }
 
 /// `rect` (texture pixels) as window pixels the sprite may repaint.

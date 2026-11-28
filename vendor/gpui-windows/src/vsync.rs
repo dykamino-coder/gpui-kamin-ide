@@ -12,6 +12,9 @@ use windows::Win32::{
     System::Performance::QueryPerformanceFrequency,
 };
 
+mod monitor;
+use monitor::MonitorClock;
+
 static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
     let mut frequency = 0;
     // On systems that run Windows XP or later, the function will always succeed and
@@ -26,6 +29,7 @@ const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz
 pub(crate) struct VSyncProvider {
     interval: Duration,
     f: Box<dyn Fn() -> bool>,
+    monitor: MonitorClock,
 }
 
 impl VSyncProvider {
@@ -35,7 +39,23 @@ impl VSyncProvider {
             .log_err()
             .unwrap_or(DEFAULT_VSYNC_INTERVAL);
         let f = Box::new(|| unsafe { DwmFlush().is_ok() });
-        Self { interval, f }
+        Self {
+            interval,
+            f,
+            monitor: MonitorClock::default(),
+        }
+    }
+
+    pub(crate) fn wait_for_window(
+        &mut self,
+        hwnd: HWND,
+        factory: &windows::Win32::Graphics::Dxgi::IDXGIFactory6,
+    ) -> FrameRequestSource {
+        if self.monitor.wait(hwnd, factory) {
+            FrameRequestSource::NativeCallback
+        } else {
+            self.wait_for_vsync()
+        }
     }
 
     pub(crate) fn wait_for_vsync(&self) -> FrameRequestSource {
@@ -51,7 +71,7 @@ impl VSyncProvider {
         // but it shouldn't happen often.
         if !wait_succeeded || elapsed < VSYNC_INTERVAL_THRESHOLD {
             log::trace!("VSyncProvider::wait_for_vsync() took less time than expected");
-            std::thread::sleep(self.interval);
+            std::thread::sleep(self.interval.saturating_sub(elapsed));
             FrameRequestSource::LocalSchedule
         } else {
             FrameRequestSource::NativeCallback
@@ -101,6 +121,7 @@ mod tests {
     fn successful_compositor_wait_reports_native_callback() {
         let provider = VSyncProvider {
             interval: Duration::ZERO,
+            monitor: MonitorClock::default(),
             f: Box::new(|| {
                 std::thread::sleep(VSYNC_INTERVAL_THRESHOLD * 2);
                 true
@@ -117,6 +138,7 @@ mod tests {
     fn failed_compositor_wait_reports_local_schedule_even_after_threshold() {
         let provider = VSyncProvider {
             interval: Duration::ZERO,
+            monitor: MonitorClock::default(),
             f: Box::new(|| {
                 std::thread::sleep(VSYNC_INTERVAL_THRESHOLD * 2);
                 false

@@ -11,6 +11,10 @@
 //! own primitives only, not of the document.
 
 use super::super::{Area, DAMAGE_TILE, FULL, entry_area, paint_order};
+
+mod grid;
+pub(super) use grid::bin;
+use crate::scene::layer::scroll::ScrollSource;
 use crate::scene::{Scene, SceneLayer};
 
 /// One primitive in paint order: its scene, entry (`KIND_SHIFT` encoding)
@@ -22,6 +26,7 @@ pub(super) struct Item<'a> {
     pub(super) entry: u32,
     pub(super) area: Area,
     pub(super) marker: u32,
+    pub(super) scroll: Option<&'a ScrollSource>,
 }
 
 impl Item<'_> {
@@ -46,7 +51,7 @@ pub(super) fn unchanged_layers(scene: &Scene, previous: &Scene) -> Vec<bool> {
             sx.drawn == sy.drawn
                 && scene
                     .layer(x as usize)
-                    .is_some_and(|c| c.scene.book.layers.is_empty())
+                    .is_some_and(|c| c.scroll_source().is_some() || c.scene.book.layers.is_empty())
         })
         .collect()
 }
@@ -56,11 +61,12 @@ enum Met<'a> {
     Primitive(&'a Scene, u32),
     /// The unchanged layer at this place of the layer order.
     Unchanged(usize),
+    Scroll(&'a SceneLayer),
 }
 
 /// Every primitive of `scene` in raster order, the content of its layers
 /// (`layer(slot)`) at the layer's place, except the places `unchanged` marks;
-/// `false` when a layer's content is unknown or holds layers itself.
+/// `false` when a layer's content is unknown.
 fn walk<'a>(
     scene: &'a Scene,
     layer: &dyn Fn(usize) -> Option<&'a SceneLayer>,
@@ -91,10 +97,11 @@ fn walk<'a>(
         let Some(content) = layer(slot as usize) else {
             return false;
         };
-        if !content.scene.book.layers.is_empty() {
+        if content.scroll_source().is_some() {
+            each(Met::Scroll(content));
+        } else if !walk(&content.scene, &|slot| content.scene.layer(slot), &[], each) {
             return false;
         }
-        paint_order(&content.scene, |e| each(Met::Primitive(&content.scene, e)));
     }
     own[at..].iter().for_each(|&e| each(Met::Primitive(scene, e)));
     true
@@ -106,10 +113,12 @@ pub(super) fn each_primitive<'a>(
     layer: &dyn Fn(usize) -> Option<&'a SceneLayer>,
     each: &mut dyn FnMut(&'a Scene, u32),
 ) -> bool {
-    walk(scene, layer, &[], &mut |met| {
-        if let Met::Primitive(s, e) = met {
-            each(s, e);
+    walk(scene, layer, &[], &mut |met| match met {
+        Met::Primitive(s, e) => each(s, e),
+        Met::Scroll(layer) => {
+            each_primitive(layer.scene(), &|i| layer.scene().layer(i), each);
         }
+        Met::Unchanged(_) => {}
     })
 }
 
@@ -130,7 +139,33 @@ pub(super) fn items<'a>(
             Met::Primitive(s, entry) => (s, entry),
             Met::Unchanged(place) => {
                 let marker = place as u32 + 1;
-                out.push(Item { scene, entry: 0, area: w, marker });
+                out.push(Item {
+                    scene,
+                    entry: 0,
+                    area: w,
+                    marker,
+                    scroll: None,
+                });
+                return;
+            }
+            Met::Scroll(layer) => {
+                let scroll = layer.scroll_source().expect("a scroll layer");
+                let b = scroll.chain;
+                let area = [
+                    (b.left().0 + d.0).max(w[0]),
+                    (b.top().0 + d.1).max(w[1]),
+                    (b.right().0 + d.0).min(w[2]),
+                    (b.bottom().0 + d.1).min(w[3]),
+                ];
+                if area[0] < area[2] && area[1] < area[3] {
+                    out.push(Item {
+                        scene,
+                        entry: 0,
+                        area,
+                        marker: 0,
+                        scroll: Some(scroll),
+                    });
+                }
                 return;
             }
         };
@@ -155,6 +190,7 @@ pub(super) fn items<'a>(
                 entry,
                 area: a,
                 marker: 0,
+                scroll: None,
             });
         }
     });
@@ -163,40 +199,4 @@ pub(super) fn items<'a>(
         (_, true) => Err("backdrop"),
         _ => Ok(out),
     }
-}
-/// Cells of a `cols`×`rows` grid with the items that may write in each (CSR).
-pub(super) fn bin(items: &[Item], cols: u32, rows: u32) -> (Vec<u32>, Vec<u32>) {
-    let tile = DAMAGE_TILE as f32;
-    let span = |a: &Area| {
-        let c0 = (a[0] / tile).floor().clamp(0.0, (cols - 1) as f32) as u32;
-        let r0 = (a[1] / tile).floor().clamp(0.0, (rows - 1) as f32) as u32;
-        let c1 = ((a[2] / tile).ceil().clamp(1.0, cols as f32) as u32).max(c0 + 1);
-        let r1 = ((a[3] / tile).ceil().clamp(1.0, rows as f32) as u32).max(r0 + 1);
-        (c0, r0, c1, r1)
-    };
-    let mut starts = vec![0u32; (cols * rows) as usize + 1];
-    for item in items {
-        let (c0, r0, c1, r1) = span(&item.area);
-        for r in r0..r1 {
-            for c in c0..c1 {
-                starts[(r * cols + c) as usize + 1] += 1;
-            }
-        }
-    }
-    for t in 0..(cols * rows) as usize {
-        starts[t + 1] += starts[t];
-    }
-    let mut fill = starts.clone();
-    let mut entries = vec![0u32; starts[(cols * rows) as usize] as usize];
-    for (k, item) in items.iter().enumerate() {
-        let (c0, r0, c1, r1) = span(&item.area);
-        for r in r0..r1 {
-            for c in c0..c1 {
-                let t = (r * cols + c) as usize;
-                entries[fill[t] as usize] = k as u32;
-                fill[t] += 1;
-            }
-        }
-    }
-    (starts, entries)
 }

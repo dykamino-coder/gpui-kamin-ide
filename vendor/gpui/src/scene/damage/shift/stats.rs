@@ -29,7 +29,7 @@ pub struct ShiftStats {
 }
 
 fn kind(item: &Item) -> u8 {
-    if item.marker != 0 {
+    if item.marker != 0 || item.scroll.is_some() {
         8
     } else {
         (item.entry >> KIND_SHIFT) as u8

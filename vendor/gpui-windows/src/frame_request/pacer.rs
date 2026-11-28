@@ -62,6 +62,10 @@ impl FrameDemand {
         self.pending.swap(false, Ordering::AcqRel)
     }
 
+    pub(crate) fn pending(&self) -> bool {
+        self.pending.load(Ordering::Acquire)
+    }
+
     pub(crate) fn claim_post(&self) -> bool {
         !self.posted.swap(true, Ordering::AcqRel)
     }

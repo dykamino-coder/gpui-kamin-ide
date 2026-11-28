@@ -23,9 +23,28 @@ impl WindowsPlatform {
         let thread = std::thread::Builder::new()
             .name("VSyncProvider".to_owned())
             .spawn(move || {
-                let vsync_provider = VSyncProvider::new();
+                let mut vsync_provider = VSyncProvider::new();
                 while pacer.wait(&stop) {
-                    let signal_source = vsync_provider.wait_for_vsync();
+                    let Some(windows) = all_windows.upgrade() else {
+                        break;
+                    };
+                    let clock_window = windows
+                        .read()
+                        .iter()
+                        .find(|window| {
+                            window.frame_demand.pending()
+                                && (window.offscreen
+                                    || unsafe {
+                                        IsWindowVisible(window.as_raw()).as_bool()
+                                            && !IsIconic(window.as_raw()).as_bool()
+                                    })
+                        })
+                        .map(|window| window.as_raw());
+                    let Some(clock_window) = clock_window else {
+                        continue;
+                    };
+                    let signal_source =
+                        vsync_provider.wait_for_window(clock_window, &directx_device.dxgi_factory);
                     let signal_at = PlatformFrameSignal::capture(scheduler::Instant::now);
                     if stop.load(Ordering::Acquire) {
                         break;

@@ -185,7 +185,7 @@ impl DirectXRenderer {
                 PrimitiveBatch::Layer(index) => {
                     if let Some(layer) = scene.layer(index) {
                         self.layer_cache.keep(layer.id());
-                        self.gather_scene(layer.scene(), rects, all, g);
+                        self.gather_scene(layer.scene_within(rects), rects, all, g);
                     }
                 }
                 PrimitiveBatch::Paths(_) | PrimitiveBatch::Surfaces(_) => {

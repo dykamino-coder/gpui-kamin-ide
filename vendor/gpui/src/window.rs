@@ -3218,23 +3218,13 @@ impl Window {
     /// whose bounds don't intersect their content mask are culled at paint time and won't appear.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_quads(&self) -> Vec<Quad> {
-        let scene = &self.rendered_frame.scene;
-        let mut quads = scene.quads.clone();
-        for layer in scene.layer_contents() {
-            quads.extend(layer.scene().quads.iter().copied());
-        }
-        quads
+        crate::scene::snapshots::quads(&self.rendered_frame.scene)
     }
 
     /// Paths in the rendered frame, including retained layers.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_paths(&self) -> Vec<Path<ScaledPixels>> {
-        let scene = &self.rendered_frame.scene;
-        let mut paths = scene.paths.clone();
-        for layer in scene.layer_contents() {
-            paths.extend(layer.scene().paths.iter().cloned());
-        }
-        paths
+        crate::scene::snapshots::paths(&self.rendered_frame.scene)
     }
 
     /// KaminIDE patch: the areas the most recently rendered frame hit-tests
@@ -3250,12 +3240,7 @@ impl Window {
     /// Returns the underlines in the most recently rendered frame's scene.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_underlines(&self) -> Vec<Underline> {
-        let scene = &self.rendered_frame.scene;
-        let mut underlines = scene.underlines.clone();
-        for layer in scene.layer_contents() {
-            underlines.extend(layer.scene().underlines.iter().cloned());
-        }
-        underlines
+        crate::scene::snapshots::underlines(&self.rendered_frame.scene)
     }
 
     /// KaminIDE patch: paint later frames into scene layers (`true`, the

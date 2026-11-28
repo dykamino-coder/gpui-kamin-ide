@@ -96,7 +96,7 @@ impl SceneLayer {
             polychrome_sprites,
             surfaces,
             ..
-        } = &mut self.scene;
+        } = &mut *self.scene;
         shadows.clear();
         quads.clear();
         paths.clear();

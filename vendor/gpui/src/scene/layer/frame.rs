@@ -144,7 +144,13 @@ impl Scene {
             + self.subpixel_sprites.len()
             + self.polychrome_sprites.len()
             + self.surfaces.len()
-            + self.book.layers.iter().filter_map(|s| s.held.as_ref()).map(|l| l.scene.primitive_count()).sum::<usize>()
+            + self
+                .book
+                .layers
+                .iter()
+                .filter_map(|s| s.held.as_ref())
+                .map(|l| l.counted_primitives())
+                .sum::<usize>()
     }
 
     /// `finish`, returning where each quad moved (`moved[old] == new`).

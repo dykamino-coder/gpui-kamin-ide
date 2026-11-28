@@ -1,6 +1,10 @@
 // todo("windows"): remove
 #![cfg_attr(windows, allow(dead_code))]
 
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod snapshots;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use snapshots::draw_sequence;
 mod analytic_gradient;
 pub use analytic_gradient::{AnalyticGradient, GradientQuad, GradientDescriptor, GradientStop, GradientData};
 mod layer;
@@ -2314,69 +2318,6 @@ impl PathVertex<Pixels> {
             xy_position: self.xy_position.scale(factor),
             st_position: self.st_position,
             content_mask: self.content_mask.scale(factor),
-        }
-    }
-}
-
-/// KaminIDE patch: the primitives of `scene` in the order its batches draw
-/// them, a retained layer's in its place (`Window::painted_sequence`): each
-/// as its debug form without its draw order, with its bounds within its
-/// content mask.
-#[cfg(any(test, feature = "test-support"))]
-pub(crate) fn draw_sequence(scene: &Scene, out: &mut Vec<(String, Bounds<ScaledPixels>)>) {
-    fn push(out: &mut Vec<(String, Bounds<ScaledPixels>)>, kind: &str, p: Primitive) {
-        let text = match &p {
-            Primitive::Shadow(x) => format!("{x:?}"),
-            Primitive::Quad(x) => format!("{x:?}"),
-            Primitive::Gradient(x) => format!("{x:?}"),
-            Primitive::Path(x) => format!("{x:?}"),
-            Primitive::Underline(x) => format!("{x:?}"),
-            Primitive::MonochromeSprite(x) => format!("{x:?}"),
-            Primitive::SubpixelSprite(x) => format!("{x:?}"),
-            Primitive::PolychromeSprite(x) => format!("{x:?}"),
-            Primitive::Surface(x) => format!("{x:?}"),
-        };
-        let text = match text.find("order: ") {
-            Some(at) => {
-                let rest = &text[at..];
-                let end = rest.find(", ").map_or(rest.len(), |e| e + 2);
-                format!("{}{}", &text[..at], &rest[end..])
-            }
-            None => text,
-        };
-        let ink = placed_bounds(&p).intersect(&p.content_mask().bounds);
-        out.push((format!("{kind} {text}"), ink));
-    }
-    for batch in scene.batches() {
-        match batch {
-            PrimitiveBatch::Shadows(r) => scene.shadows[r].iter().for_each(|p| push(out, "shadow", (*p).into())),
-            PrimitiveBatch::Quads(r) => scene.quads[r].iter().for_each(|p| {
-                if p.is_analytic_gradient() {
-                    let mut quad = *p;
-                    let gradient = scene.gradient(quad.background.stop_count).unwrap().clone();
-                    quad.background.stop_count = 0;
-                    push(out, "gradient", Primitive::Gradient(GradientQuad { quad, gradient }));
-                } else { push(out, "quad", (*p).into()); }
-            }),
-            PrimitiveBatch::Paths(r) => scene.paths[r].iter().for_each(|p| push(out, "path", p.clone().into())),
-            PrimitiveBatch::Underlines(r) => scene.underlines[r].iter().for_each(|p| push(out, "underline", p.clone().into())),
-            PrimitiveBatch::MonochromeSprites { range, .. } => {
-                scene.monochrome_sprites[range].iter().for_each(|p| push(out, "glyph", p.clone().into()))
-            }
-            PrimitiveBatch::SubpixelSprites { range, .. } => {
-                scene.subpixel_sprites[range].iter().for_each(|p| push(out, "subpixel", p.clone().into()))
-            }
-            PrimitiveBatch::PolychromeSprites { range, .. } => {
-                scene.polychrome_sprites[range].iter().for_each(|p| push(out, "image", p.clone().into()))
-            }
-            PrimitiveBatch::Surfaces(r) => scene.surfaces[r].iter().for_each(|p| push(out, "surface", p.clone().into())),
-            PrimitiveBatch::Layer(at) => {
-                if let Some(layer) = scene.layer(at) {
-                    out.push(("layer".into(), Bounds::default()));
-                    draw_sequence(layer.scene(), out);
-                    out.push(("end layer".into(), Bounds::default()));
-                }
-            }
         }
     }
 }

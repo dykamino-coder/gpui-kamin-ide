@@ -196,7 +196,7 @@ mod tests {
         let layer = crate::SceneLayer::finish(source, Vec::new(), Vec::new());
         let copy = layer.clone();
         let identity = TransformationMatrix::unit();
-        let transformed = layer.scene.transform_affine(identity, identity);
+        let transformed = layer.scene.into_scene().transform_affine(identity, identity);
         drop(copy);
         assert!(keys.iter().all(|key| atlas.contains(key)));
         drop(transformed);

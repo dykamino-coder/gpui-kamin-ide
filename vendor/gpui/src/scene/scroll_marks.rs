@@ -15,6 +15,10 @@
 pub(crate) mod carry;
 mod check;
 mod depth;
+mod grid;
+mod raster;
+#[cfg(feature = "test-support")]
+mod test_support;
 #[cfg(test)]
 mod live_tests;
 pub(crate) mod pivots;
@@ -305,6 +309,10 @@ impl Scene {
         }
         let mut edge = 0;
         let marks = prev.scroll.within(&range);
+        // A rebuilt projection can cross neighbouring runs. Keep the whole
+        // replay in one primitive order space if any command cannot transfer.
+        let retained = marks.iter().all(|mark| mark.pivot.is_none())
+            && prev.paint_operations[range.clone()].iter().all(grid::retained_operation);
         let mut marks = marks.iter().peekable();
         let mut run: Vec<PaintOperation> = Vec::new();
         let mut run_shift: Point<ScaledPixels> = Point::default();
@@ -328,8 +336,17 @@ impl Scene {
                         // must keep its own reservoir, even under the same node.
                         let end = edges.get(edge).map_or(range.end, |edge| edge.0.min(range.end));
                         let items = Item::collect(&prev.paint_operations, &mut marks, &mut at, end, id);
-                        let run = std::rc::Rc::new(Run::new(id, items));
-                        Some((ReservoirOp { run, shift: Point::default(), raised: 0, drawn: 0 }, node(id)))
+                        let run = std::rc::Rc::new(Run::new(id, items, prev.book.images.clone()));
+                        Some((
+                            ReservoirOp {
+                                run,
+                                shift: Point::default(),
+                                raised: 0,
+                                drawn: 0,
+                                retained: None,
+                            },
+                            node(id),
+                        ))
                     }
                     _ => None,
                 },
@@ -351,6 +368,25 @@ impl Scene {
             }
             run_shift = Point::default();
             reservoir.shift = reservoir.shift + shift;
+            // A surrounding paint layer gives every primitive the same
+            // order. Replacing only part by a retained layer would move it
+            // after the other primitive kinds at that tied order.
+            if retained && reservoir.run.retainable && self.at_root() && !self.in_group {
+                let layer =
+                    super::SceneLayer::scrolling(reservoir.run.clone(), reservoir.shift, chain);
+                let op = super::layer::LayerOp {
+                    cell: std::rc::Rc::downgrade(&layer.0),
+                    bounds: chain,
+                    order: 0,
+                };
+                reservoir.retained = Some(layer);
+                reservoir.drawn = 1;
+                run.push(PaintOperation::Reservoir(Box::new(reservoir)));
+                run.push(PaintOperation::Layer(op));
+                self.replay_run(&run, &prev.book.images);
+                run.clear();
+                continue;
+            }
             run.push(PaintOperation::Dormant(std::rc::Rc::new(Primitive::Quad(Default::default()))));
             reservoir.run.draw(reservoir.shift, reservoir.raised, chain, &mut run);
             reservoir.drawn = (run.len() - 1) as u32;
@@ -479,6 +515,10 @@ impl Item {
 #[derive(Clone)] pub(crate) struct Run {
     pub(crate) node: ScrollNodeId,
     pub(crate) items: Vec<Item>,
+    pub(crate) images: image_resources::ImageResources,
+    pub(crate) textures: Vec<u32>,
+    retainable: bool,
+    pub(crate) paths: bool,
     origin: Point<ScaledPixels>,
     columns: usize,
     rows: usize,
@@ -501,81 +541,11 @@ pub(crate) struct ReservoirOp {
     pub(crate) shift: Point<ScaledPixels>,
     pub(crate) raised: DrawOrder,
     pub(crate) drawn: u32,
+    /// Own the cell named weakly by the one retained draw after this command.
+    retained: Option<super::LayerHandle>,
 }
 
 impl Run {
-    fn new(node: ScrollNodeId, items: Vec<Item>) -> Self {
-        let live = items.iter().any(|item| item.pivot.is_some());
-        // The grid and the tree hold the top commands: a layer stands for
-        // what it holds, as `Scene::packed` and the bounds tree see it.
-        let mut top = Vec::with_capacity(items.len());
-        let mut at = 0;
-        while at < items.len() {
-            top.push(at as u32);
-            at = match items[at].piece {
-                Piece::Layer(_) => (items[at].end as usize).max(at + 1),
-                _ => at + 1,
-            };
-        }
-        let area = top.iter().map(|&at| &items[at as usize]).map(|item| item.placed.intersect(&item.own)).reduce(|a, b| a.union(&b));
-        let area = area.unwrap_or_default();
-        let tile = |value: ScaledPixels, from: ScaledPixels| ((value.0 - from.0) / TILE).floor().max(0.) as usize;
-        let columns = tile(area.right(), area.left()) + 1;
-        let rows = tile(area.bottom(), area.top()) + 1;
-        let span = |bounds: &Bounds<ScaledPixels>| {
-            let (left, right) = (tile(bounds.left(), area.left()), tile(bounds.right(), area.left()).min(columns - 1));
-            let (top, bottom) = (tile(bounds.top(), area.top()), tile(bounds.bottom(), area.top()).min(rows - 1));
-            (left, right, top, bottom)
-        };
-        let mut counts = vec![0u32; columns * rows + 1];
-        let mut spread = Vec::new();
-        let reach: Vec<_> = top
-            .iter()
-            .map(|&index| {
-                let shown = items[index as usize].placed.intersect(&items[index as usize].own);
-                let (left, right, top, bottom) = span(&shown);
-                let wide = live || shown.is_empty() || (right - left + 1) * (bottom - top + 1) > SPREAD;
-                if wide {
-                    spread.push(index);
-                } else {
-                    for row in top..=bottom {
-                        for column in left..=right {
-                            counts[row * columns + column + 1] += 1;
-                        }
-                    }
-                }
-                (wide, left, right, top, bottom)
-            })
-            .collect();
-        for cell in 1..counts.len() {
-            counts[cell] += counts[cell - 1];
-        }
-        let mut fill = counts.clone();
-        let mut tiled = vec![0u32; *counts.last().unwrap_or(&0) as usize];
-        for (&index, &(wide, left, right, top, bottom)) in top.iter().zip(&reach) {
-            if wide {
-                continue;
-            }
-            for row in top..=bottom {
-                for column in left..=right {
-                    let cell = row * columns + column;
-                    tiled[fill[cell] as usize] = index;
-                    fill[cell] += 1;
-                }
-            }
-        }
-        let rects = top
-            .iter()
-            .map(|&at| &items[at as usize])
-            .map(|item| (item.placed.intersect(&item.own), item.order() / ORDER_STEP))
-            .filter(|(rect, _)| !rect.is_empty())
-            .collect();
-        let mut tree = crate::bounds_tree::BoundsTree::packed(rects, |coordinate| coordinate.0);
-        tree.freeze();
-        let tree = std::rc::Rc::new(tree);
-        Run { node, items, origin: area.origin, columns, rows, cells: counts, tiled, spread, live, tree }
-    }
-
     /// Append every command of the run moved by `shift` and raised by
     /// `raised`, primitives with their own masks (a moved copy of it).
     fn expand(&self, shift: Point<ScaledPixels>, raised: DrawOrder, out: &mut Vec<PaintOperation>) {
@@ -589,69 +559,6 @@ impl Run {
                     out.push(PaintOperation::Primitive(primitive));
                 }
                 _ => item.draw(shift, raised, Bounds::default(), out),
-            }
-        }
-    }
-
-    /// Append the primitives `chain` shows with the run moved by `shift`, in
-    /// paint order, each moved and drawn with (own + shift) ∩ chain.
-    fn draw(&self, shift: Point<ScaledPixels>, raised: DrawOrder, chain: Bounds<ScaledPixels>, out: &mut Vec<PaintOperation>) {
-        // The clip in the run's coordinates, as tiles.
-        let seen = record::geometry::bounds(chain, point(ScaledPixels(-shift.x.0), ScaledPixels(-shift.y.0)));
-        let tile = |value: ScaledPixels, from: ScaledPixels| ((value.0 - from.0) / TILE).floor();
-        let (left, right) = (tile(seen.left(), self.origin.x), tile(seen.right(), self.origin.x));
-        let (top, bottom) = (tile(seen.top(), self.origin.y), tile(seen.bottom(), self.origin.y));
-        let mut picked: Vec<u32> = self.spread.clone();
-        if right >= 0. && bottom >= 0. && (left as usize) < self.columns && (top as usize) < self.rows && !seen.is_empty() {
-            let clamp = |value: f32, count: usize| (value.max(0.) as usize).min(count - 1);
-            for row in clamp(top, self.rows)..=clamp(bottom, self.rows) {
-                let cells = row * self.columns;
-                let (from, to) = (cells + clamp(left, self.columns), cells + clamp(right, self.columns));
-                picked.extend_from_slice(&self.tiled[self.cells[from] as usize..self.cells[to + 1] as usize]);
-            }
-        }
-        // Indices are paint order: sorting restores it, the grid only selects.
-        picked.sort_unstable();
-        picked.dedup();
-        for index in picked {
-            let item = &self.items[index as usize];
-            if !self.live && item.placed.intersect(&item.own.intersect(&seen)).is_empty() {
-                continue;
-            }
-            match item.piece {
-                Piece::Layer(_) => {
-                    let start = out.len();
-                    for inner in &self.items[index as usize..(item.end as usize).max(index as usize + 1)] {
-                        inner.draw(shift, raised, seen, out);
-                    }
-                    if self.live {
-                        // Text layers order their contents as one unit. Their
-                        // source bounds need the same live projection as glyphs.
-                        let mut open: Vec<(usize, Option<Bounds<ScaledPixels>>)> = Vec::new();
-                        for at in start..out.len() {
-                            match &out[at] {
-                                PaintOperation::StartLayer(..) => open.push((at, None)),
-                                PaintOperation::Primitive(p) => {
-                                    let bounds = placed_bounds(p).intersect(&p.content_mask().bounds);
-                                    if !bounds.is_empty() {
-                                        for (_, ink) in &mut open {
-                                            *ink = Some(ink.map_or(bounds, |ink| ink.union(&bounds)));
-                                        }
-                                    }
-                                }
-                                PaintOperation::EndLayer => {
-                                    if let Some((begin, ink)) = open.pop() {
-                                        if let PaintOperation::StartLayer(bounds, _) = &mut out[begin] {
-                                            *bounds = ink.unwrap_or_default();
-                                        }
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-                _ => item.draw(shift, raised, seen, out),
             }
         }
     }
