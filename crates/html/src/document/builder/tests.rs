@@ -1,3 +1,4 @@
+//! Document configuration is retained across independent builds and updates.
 use super::*;
 use std::rc::Rc;
 

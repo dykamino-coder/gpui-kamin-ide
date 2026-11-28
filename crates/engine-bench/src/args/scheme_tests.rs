@@ -1,3 +1,4 @@
+//! Explicit color-preference parsing preserves independent CLI sessions.
 use super::Args;
 
 #[test]
