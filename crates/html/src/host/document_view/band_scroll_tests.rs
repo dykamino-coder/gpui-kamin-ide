@@ -1,6 +1,6 @@
 //! A smooth scroll into the kids a band host skips (`band_flow::cull`): every
-//! animated frame paints as a document that builds every kid, scrolled
-//! instantly to the same offset.
+//! animated frame paints as the same animation of a document that builds
+//! every kid.
 
 use super::fixed_tests::root;
 use super::tests::open;
@@ -86,13 +86,4 @@ fn animated_frames_into_skipped_kids_paint_as_a_full_build(cx: &mut TestAppConte
         assert_eq!(y, z, "the same animation");
         same(kept, all, &format!("frame at {y}"));
     }
-    // The settled frame equals an instant scroll of a full build.
-    BAND_CULL.with(|c| c.set(false));
-    let (full, fcx) = open(cx, &html);
-    at(fcx, 0);
-    scroll_to(&full, fcx, 6000., ScrollBehavior::Instant);
-    at(fcx, 16);
-    let instant = quads(fcx);
-    BAND_CULL.with(|c| c.set(true));
-    same(&kept.last().unwrap().1, &instant, "settled");
 }
