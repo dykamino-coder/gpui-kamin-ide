@@ -216,12 +216,21 @@ fn identity(e: &Element) -> Option<u64> {
     if e.node_id != 0 {
         return Some(e.node_id);
     }
-    e.children.iter().find_map(|n| match n {
-        crate::dom::Node::Element(c) if c.node_id != 0 => Some(1 << 62 | c.node_id),
-        // A source text node is in one place of the box tree too.
-        crate::dom::Node::Text(t) => t.first_source().map(|id| 1 << 61 | u64::from(id.get())),
-        _ => None,
-    })
+    // The depth tells an anonymous host from an anonymous one inside it.
+    fn first(e: &Element, depth: u64) -> Option<u64> {
+        e.children.iter().find_map(|n| match n {
+            crate::dom::Node::Element(c) if c.node_id != 0 => {
+                Some(1 << 62 | depth << 54 | c.node_id)
+            }
+            crate::dom::Node::Element(c) if depth < 32 => first(c, depth + 1),
+            // A source text node is in one place of the box tree too.
+            crate::dom::Node::Text(t) => t
+                .first_source()
+                .map(|id| 1 << 61 | depth << 54 | u64::from(id.get())),
+            _ => None,
+        })
+    }
+    first(e, 0)
 }
 
 /// The subtree lays out from its values alone: no animation, no media whose
