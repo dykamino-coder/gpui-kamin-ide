@@ -91,11 +91,15 @@ fn a_deferred_spilling_composition_group_replays_scrolled(cx: &mut TestAppContex
                 .painted_groups()
                 .0
                 .into_iter()
-                .map(|(id, bounds)| (id, bounds.intersect(&viewport)))
+                .enumerate()
+                .map(|(order, (id, bounds))| {
+                    let bounds = bounds.intersect(&viewport);
+                    (format!("group {id}: {bounds:?}"), order as u32, bounds)
+                })
                 .collect::<Vec<_>>()
         })
     };
-    assert!(labels(vcx).iter().any(|(_, bounds)| !bounds.is_empty()));
+    assert!(labels(vcx).iter().any(|(_, _, bounds)| !bounds.is_empty()));
     for (i, dy) in [-20., -20., 20.].into_iter().enumerate() {
         let name = format!("wheel {i} by {dy}");
         let (b0, _) = frames(&view, vcx);
@@ -104,7 +108,9 @@ fn a_deferred_spilling_composition_group_replays_scrolled(cx: &mut TestAppContex
         let (b1, _) = frames(&view, vcx);
         let offset = root(&view, vcx).offset();
         assert_same(&name, &painted(vcx), &fresh_quads(cx, &html, offset));
-        assert_eq!(labels(vcx), fresh_with(cx, &html, offset, labels), "{name}");
+        // As with quads, disjoint surfaces may share a draw order and batch in
+        // either order. Every label and the order of overlapping labels must match.
+        assert_same(&name, &labels(vcx), &fresh_with(cx, &html, offset, labels));
         let misses = vcx.update(|_, cx| view.read(cx).document.take_frame_misses());
         assert_eq!(b1 - b0, 0, "{name}: {misses:?}; {:?}", crate::why::take());
         assert!(misses.is_empty(), "{name}: {misses:?}");
