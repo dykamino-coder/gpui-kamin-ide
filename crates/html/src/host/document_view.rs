@@ -143,6 +143,8 @@ mod fixed_tests;
 #[cfg(test)]
 mod fractional_text_tests;
 #[cfg(test)]
+mod image_lifetime_tests;
+#[cfg(test)]
 mod nested_scroll_tests;
 #[cfg(test)]
 mod paint_compare;

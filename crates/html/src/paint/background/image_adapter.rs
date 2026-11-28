@@ -125,3 +125,5 @@ pub(crate) fn download(image: &gpui::RenderImage) -> Option<Arc<CpuRaster>> {
 }
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lifetime_tests;
