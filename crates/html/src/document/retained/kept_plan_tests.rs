@@ -8,7 +8,7 @@ use super::tests::{View, frame, open};
 use crate::layout::reuse::child_plan::PlanStats;
 use gpui::{TestAppContext, VisualTestContext};
 
-fn resize(view: &gpui::Entity<View>, cx: &mut VisualTestContext, width: f32) {
+pub(super) fn resize(view: &gpui::Entity<View>, cx: &mut VisualTestContext, width: f32) {
     cx.update(|_, cx| view.update(cx, |v, _| v.viewport.0 = width));
     frame(cx);
 }
@@ -26,7 +26,7 @@ fn quads(cx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
-fn same_as_fresh(cx: &mut VisualTestContext, page: &str, width: f32) {
+pub(super) fn same_as_fresh(cx: &mut VisualTestContext, page: &str, width: f32) {
     let kept = quads(cx);
     let (fresh, fcx) = open(cx, page);
     resize(&fresh, fcx, width);

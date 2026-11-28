@@ -3,14 +3,10 @@
 //! subtrees after a width change, a change of the container builds them again,
 //! and every frame equals a fresh document's.
 
+use super::kept_plan_tests::{resize, same_as_fresh};
 use super::reuse_tests::update;
 use super::tests::{View, frame, open};
 use gpui::{TestAppContext, VisualTestContext};
-
-fn resize(view: &gpui::Entity<View>, cx: &mut VisualTestContext, width: f32) {
-    cx.update(|_, cx| view.update(cx, |v, _| v.viewport.0 = width));
-    frame(cx);
-}
 
 fn far(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
     cx.update(|_, cx| view.read(cx).doc.far_blocks())
@@ -18,22 +14,6 @@ fn far(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
 
 fn rebuilt(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
     cx.update(|_, cx| view.read(cx).doc.reused_blocks().2)
-}
-
-fn quads(cx: &mut VisualTestContext) -> Vec<String> {
-    cx.update(|window, _| {
-        let quads = window.painted_quads().into_iter();
-        quads
-            .map(|q| format!("{:?} {:?}", q.bounds, q.background))
-            .collect()
-    })
-}
-
-fn same_as_fresh(cx: &mut VisualTestContext, page: &str, width: f32) {
-    let kept = quads(cx);
-    let (fresh, fcx) = open(cx, page);
-    resize(&fresh, fcx, width);
-    assert_eq!(kept, quads(fcx), "width {width}");
 }
 
 /// One `main` holds every paragraph, two levels deep, and a flex box: neither it nor
