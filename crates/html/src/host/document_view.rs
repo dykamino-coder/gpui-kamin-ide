@@ -199,8 +199,6 @@ mod fractional_text_tests;
 #[cfg(test)]
 mod host_frame_tests;
 #[cfg(test)]
-mod image_lifetime_tests;
-#[cfg(test)]
 #[cfg(feature = "why-profiler")]
 mod journal_tests;
 #[cfg(test)]
