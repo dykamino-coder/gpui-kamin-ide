@@ -79,7 +79,12 @@ impl<'a> PictureSizing<'a> {
             max_w: None,
             max_h: None,
         };
-        sizing.max_w = sizing.clamp(style.reset_box_layout.max_width, sub.0);
+        sizing.max_w = match (style.reset_box_layout.max_width, cb_width) {
+            // CSS Sizing 3: percentages use the content width of the containing
+            // block, even when its computed width is auto.
+            (Some(Len::Pct(k)), Some(width)) => Some((k * width - sub.0).max(0.0)),
+            _ => sizing.clamp(style.reset_box_layout.max_width, sub.0),
+        };
         sizing.max_h = sizing.clamp(style.reset_box_layout.max_height, sub.1);
         sizing
     }

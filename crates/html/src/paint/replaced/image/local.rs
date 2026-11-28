@@ -17,7 +17,7 @@ pub(super) fn fit_local_image(
     src: &str,
     e: &Element,
     local: Option<&str>,
-    d: gpui::Div,
+    mut d: gpui::Div,
     image: gpui::Img,
     vectorize: impl Fn(gpui::Img, f32, f32) -> gpui::Img,
     sizing: &PictureSizing<'_>,
@@ -34,6 +34,20 @@ pub(super) fn fit_local_image(
     };
     let (sub_w, sub_h) = sizing.sub;
     let mut d = match узкая {
+        Some((w, h))
+            if matches!(
+                e.style.used().reset_box_layout.width,
+                None | Some(Len::Auto)
+            ) && matches!(
+                e.style.used().reset_box_layout.height,
+                None | Some(Len::Auto)
+            ) =>
+        {
+            // `size` is the replaced content box; padding and borders remain
+            // outside it, including when a percentage bound was resolved here.
+            d.style().content_box = Some(true);
+            d.w(px(w)).h(px(h))
+        }
         Some((w, h)) => d.w(px(w + sub_w)).h(px(h + sub_h)),
         None => d,
     };

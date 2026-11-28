@@ -26,8 +26,8 @@ pub fn parse_stylesheet(css: &str) -> Result<Vec<Rule>, crate::dom::outcome::Doc
 /// `@media {}` или `@supports (…) {}` закрывает пролог (`at-media-003`,
 /// `at-supports-045`).
 /// Возвращает префиксы и пространство по умолчанию (`url(…)` без префикса).
-fn declared_prefixes(css: &str) -> (std::collections::HashSet<String>, Option<bool>) {
-    let mut set = std::collections::HashSet::new();
+fn declared_prefixes(css: &str) -> (std::collections::HashMap<String, String>, Option<bool>) {
+    let mut set = std::collections::HashMap::new();
     let mut default_ns = None;
     let cleaned = strip_comments(css);
     let mut rest = cleaned.as_str();
@@ -44,23 +44,70 @@ fn declared_prefixes(css: &str) -> (std::collections::HashSet<String>, Option<bo
         if low.starts_with("@charset") || low.starts_with("@import") || low.starts_with("@layer") {
             continue;
         }
-        let Some(r) = low.strip_prefix("@namespace") else {
+        let Some(_) = low.strip_prefix("@namespace") else {
             break;
         };
-        let first = r.split_whitespace().next().unwrap_or("");
-        if first.starts_with('"') || first.starts_with(char::from(39)) || first.starts_with("url(")
-        {
-            default_ns = Some(first.contains("1999/xhtml"));
-        }
-        if !first.is_empty()
-            && !first.starts_with('"')
-            && !first.starts_with('\'')
-            && !first.starts_with("url(")
-        {
-            set.insert(first.to_string());
+        if let Some((prefix, uri)) = namespace_declaration(&head.trim()["@namespace".len()..]) {
+            match prefix {
+                Some(prefix) => {
+                    set.insert(prefix, uri);
+                }
+                None => default_ns = Some(uri == "http://www.w3.org/1999/xhtml"),
+            }
         }
     }
     (set, default_ns)
+}
+
+/// CSS Namespaces 3: an optional identifier followed by a string or URL.
+fn namespace_declaration(raw: &str) -> Option<(Option<String>, String)> {
+    let raw = raw.trim();
+    let mut at = 0;
+    while at < raw.len() {
+        let ch = raw[at..].chars().next()?;
+        if ch == '\\' {
+            at = crate::css_syntax::escape_end(raw, at);
+        } else if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') || ch >= '\u{80}' {
+            at += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let (prefix, value) = if at > 0 && raw[at..].starts_with(char::is_whitespace) {
+        let prefix = &raw[..at];
+        if !super::selector_tokens::ident(prefix) {
+            return None;
+        }
+        (Some(unescape(prefix)), raw[at..].trim())
+    } else {
+        (None, raw)
+    };
+    let uri = if value.starts_with(['\'', '"']) {
+        super::selector_tokens::value(value)?
+    } else {
+        // Use the same CSS URL scanner as declaration values.
+        if !at_url(value) || skip_url(value) != value.len() {
+            return None;
+        }
+        let inner = value[4..].strip_suffix(')').unwrap_or(&value[4..]).trim();
+        if inner.starts_with(['\'', '"']) {
+            super::selector_tokens::value(inner)?
+        } else {
+            let mut at = 0;
+            while at < inner.len() {
+                let ch = inner[at..].chars().next()?;
+                if ch == '\\' {
+                    at = crate::css_syntax::escape_end(inner, at);
+                } else if ch.is_ascii_whitespace() || matches!(ch, '\'' | '"' | '(' | ')') {
+                    return None;
+                } else {
+                    at += ch.len_utf8();
+                }
+            }
+            unescape(inner)
+        }
+    };
+    Some((prefix, uri))
 }
 
 /// `attr(ns|name)` с необъявленным префиксом делает объявление негодным —

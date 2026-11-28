@@ -4,6 +4,8 @@
 //! сравниваются без учёта регистра и без флага ` i`.
 
 use super::{AttrSel, unescape};
+mod attribute_name;
+use attribute_name::attr_name;
 
 /// Identifier lists preserve the whitespace consumed by hexadecimal escapes.
 pub fn ident_list(raw: &str) -> Option<Vec<String>> {
@@ -131,19 +133,16 @@ pub(super) fn attr(raw: &str) -> Option<AttrSel> {
         *c == '=' || matches!(c, '~' | '|' | '^' | '$' | '*') && raw[i + 1..].starts_with('=')
     });
     let Some((i, op_ch)) = op_at else {
-        if !ident(raw) {
-            return None;
-        }
+        let (namespace, name) = attr_name(raw)?;
         return Some(AttrSel {
-            name: unescape(raw).to_ascii_lowercase(),
+            name,
+            namespace,
             op: None,
             ci: false,
         });
     };
     let name = raw[..i].trim();
-    if !ident(name) {
-        return None;
-    }
+    let (namespace, name) = attr_name(name)?;
     let (op, val_start) = match op_ch {
         '=' => (0u8, i + 1),
         '~' => (1, i + 2),
@@ -166,9 +165,9 @@ pub(super) fn attr(raw: &str) -> Option<AttrSel> {
         value = stripped.trim_end();
     }
     let value = self::value(value)?;
-    let name = unescape(name).to_ascii_lowercase();
     Some(AttrSel {
-        ci: ci || CI_ATTRS.contains(&name.as_str()),
+        ci: ci || namespace.is_none() && CI_ATTRS.contains(&name.to_ascii_lowercase().as_str()),
+        namespace,
         name,
         op: Some((op, value)),
     })

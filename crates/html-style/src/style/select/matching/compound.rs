@@ -142,12 +142,24 @@ pub(super) fn matches_compound(sel: &Selector, node: &Ancestor) -> bool {
         if a.name == super::super::has::HAS_SENTINEL {
             return node.matching.is_anchor(&node.key);
         }
-        a.matches(
-            node.attrs
-                .iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(&a.name))
-                .map(|(_, v)| v.as_str()),
-        )
+        let name_matches = |name: &str| {
+            if node.html_attrs {
+                name.eq_ignore_ascii_case(&a.name)
+            } else {
+                name == a.name
+            }
+        };
+        if let Some(attrs) = &node.qualified_attrs {
+            attrs.iter().any(|(uri, name, value)| {
+                a.namespace_matches(uri) && name_matches(name) && a.matches(Some(value))
+            })
+        } else {
+            a.namespace_matches("")
+                && node
+                    .attrs
+                    .iter()
+                    .any(|(name, value)| name_matches(name) && a.matches(Some(value)))
+        }
     }) {
         return false;
     }

@@ -176,6 +176,17 @@ impl PictureSizing<'_> {
         } else {
             Picture::Natural
         };
+        // CSS 2 §10.4 resolves both automatic dimensions together. A block
+        // holder must use that result too, rather than filling the containing
+        // block while only the inner image preserves the intrinsic ratio.
+        if !style.reset_flex.flex_item
+            && matches!(style.reset_box_layout.width, None | Some(Len::Auto))
+            && matches!(style.reset_box_layout.height, None | Some(Len::Auto))
+            && (max_w.is_some() || max_h.is_some())
+            && let Picture::Used { size, .. } = picture
+        {
+            узкая = Some(size);
+        }
         (picture, узкая)
     }
 
