@@ -18,7 +18,7 @@ use crate::dom::Element;
 use crate::layout::options::RenderOpts;
 use crate::style::computed::BoxStyle;
 use std::any::Any;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -26,6 +26,9 @@ use std::rc::Rc;
 const WIDTHS: usize = 8;
 
 type Reads = Box<[crate::resources::images::store::ImageRead]>;
+
+/// A kept plan: its context, inline size, the plan and the images it read.
+type KeptPlan = (Scalars, f32, Rc<dyn Any>, Reads);
 
 /// The kept plans of one document, by host node.
 #[derive(Default)]
@@ -51,9 +54,9 @@ struct Entry {
     inherited: BoxStyle,
     text: gpui::TextStyle,
     /// Plans by context and inline size, each with the images it read; oldest first.
-    plans: RefCell<Vec<(Scalars, f32, Rc<dyn Any>, Reads)>>,
+    plans: Cell<Vec<KeptPlan>>,
     /// The host's min/max-content pair and its context.
-    intrinsic: RefCell<Option<(Scalars, (f32, f32))>>,
+    intrinsic: Cell<Option<(Scalars, (f32, f32))>>,
     /// `Store::epoch` of the last build that took it.
     seen: Cell<u64>,
 }
@@ -76,11 +79,6 @@ impl BandPlans {
         let out = f(&mut map);
         self.map.set(map);
         out
-    }
-
-    #[cfg(test)]
-    pub(crate) fn kept(&self) -> usize {
-        self.with(|map| map.values().map(|e| e.plans.borrow().len()).sum())
     }
 }
 
@@ -133,8 +131,8 @@ impl FlowReuse {
                     source: self.shells.source(e),
                     inherited: inherited.clone(),
                     text: opts.text.clone(),
-                    plans: RefCell::default(),
-                    intrinsic: RefCell::default(),
+                    plans: Cell::default(),
+                    intrinsic: Cell::default(),
                     seen: Cell::new(epoch),
                 });
                 plans.with(|map| map.insert(id, entry.clone()));
@@ -154,7 +152,8 @@ impl KeptBand {
     /// The kept plans of this context whose images hold their state.
     pub(crate) fn plans(&self) -> Vec<Rc<dyn Any>> {
         let values = &self.doc.values;
-        let mut plans = self.entry.plans.borrow_mut();
+        // Between take and set no code reaches the entry.
+        let mut plans = self.entry.plans.take();
         let mine = |s: &Scalars| *s == self.scalars;
         plans.retain(|(s, _, _, reads)| !mine(s) || values.replay_image_reads(reads));
         let out: Vec<_> = plans
@@ -165,18 +164,24 @@ impl KeptBand {
         if out.is_empty() && !plans.is_empty() {
             crate::work::add!(BandPlanNoWidth, 1);
         }
+        self.entry.plans.set(plans);
         out
     }
 
     pub(crate) fn intrinsic(&self) -> Option<(f32, f32)> {
-        let kept = self.entry.intrinsic.borrow();
-        kept.as_ref()
+        let kept = self.entry.intrinsic.take();
+        let sizes = kept
+            .as_ref()
             .filter(|(s, _)| *s == self.scalars)
-            .map(|(_, sizes)| *sizes)
+            .map(|(_, sizes)| *sizes);
+        self.entry.intrinsic.set(kept);
+        sizes
     }
 
     pub(crate) fn keep_intrinsic(&self, sizes: (f32, f32)) {
-        *self.entry.intrinsic.borrow_mut() = Some((self.scalars.clone(), sizes));
+        self.entry
+            .intrinsic
+            .set(Some((self.scalars.clone(), sizes)));
     }
 
     /// Where the image log stands before a plan is made (`keep`).
@@ -188,12 +193,13 @@ impl KeptBand {
     pub(crate) fn keep(&self, width: f32, plan: Rc<dyn Any>, at: usize) {
         crate::work::add!(BandPlansKept, 1);
         let reads = self.doc.values.images.borrow().reads_since(at);
-        let mut plans = self.entry.plans.borrow_mut();
+        let mut plans = self.entry.plans.take();
         plans.retain(|(s, w, ..)| !(*w == width && *s == self.scalars));
         if plans.len() == WIDTHS {
             plans.remove(0);
         }
         plans.push((self.scalars.clone(), width, plan, reads));
+        self.entry.plans.set(plans);
     }
 }
 /// A build whose context the scalars describe: no fragmentation, line
