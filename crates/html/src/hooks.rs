@@ -2,12 +2,12 @@
 //! (типизированное состояние жизненного цикла) или [`Wrap`] (один потомок, методы
 //! пересылки по умолчанию) и становятся элементами через [`Hooked`].
 //!
-//! `Element` в gpui требует от каждого реализатора id, место в исходниках, два
-//! игнорируемых id-параметра на фазу и `IntoElement`. Обёртки движка id не носят,
-//! поэтому эта рамка живёт здесь один раз. Элементы, хранящие состояние gpui между
-//! кадрами (по `GlobalElementId`) — `Transition`, `Selectable`, `Resizable`,
-//! `ScrollArea`, `Paragraph` — и `FilteredImage` (делегирует gpui `Img` с его id)
-//! реализуют `gpui::Element` напрямую.
+//! GPUI's `Element` requires an id, a source location, two unused id arguments
+//! per phase, and `IntoElement`. Engine wrappers have no identity, so this adapter
+//! provides that boilerplate once. Elements retaining GPUI state across frames
+//! by `GlobalElementId` (`Transition`, `Resizable`, `ScrollArea`, `Paragraph`)
+//! and `FilteredImage` (delegating to GPUI's identified `Img`) implement
+//! `gpui::Element` directly.
 
 mod paint;
 #[cfg(test)]
