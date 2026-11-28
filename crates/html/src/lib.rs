@@ -61,7 +61,6 @@ pub use text::fonts;
 pub use text::metrics;
 pub mod render;
 pub use interactive::scroll;
-pub use interactive::select;
 pub mod svg;
 pub use style::values::value;
 
