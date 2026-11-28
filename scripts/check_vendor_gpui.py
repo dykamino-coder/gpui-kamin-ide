@@ -35,10 +35,10 @@ def crate_features(manifest: dict) -> dict[str, str]:
     # tree-sitter features so the highlighting tests are compiled.
     component = manifest["workspace"]["dependencies"]["gpui-component"]["features"]
     return {
-        "gpui": "stacker,test-support",
+        "gpui": "stacker,test-support,profiler",
         "gpui-base": "gpui/stacker",
         "gpui-component": ",".join(["gpui/stacker", *component]),
-        "gpui-windows": "test-support,gpui/stacker",
+        "gpui-windows": "test-support,gpui/stacker,gpui/profiler",
     }
 
 
@@ -50,6 +50,7 @@ def crate_features(manifest: dict) -> dict[str, str]:
 TEST_FILTERS = {
     "gpui-windows": [
         "direct_write::blank_runs::",
+        "direct_write::size_adjust::",
         "direct_write::tests::zero_size_runs_shape_blank",
         "directx_atlas::",
         "directx_renderer::cover_shape::",
@@ -63,6 +64,8 @@ TEST_FILTERS = {
         "directx_renderer::mask_uploads::tests::",
         "directx_renderer::group_atlas",
         "window::drop_target",
+        "frame_request::",
+        "direct_manipulation::status::tests",
     ],
 }
 
