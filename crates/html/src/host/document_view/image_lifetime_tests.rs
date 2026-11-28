@@ -1,4 +1,4 @@
-//! Изображение с собственным размером переживает новые раскладки и возврат в окно.
+//! Intrinsic image geometry and composition survive relayout and cached host frames.
 
 use super::tests::frame;
 use super::*;

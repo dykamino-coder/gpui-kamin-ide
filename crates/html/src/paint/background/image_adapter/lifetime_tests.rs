@@ -1,4 +1,4 @@
-//! Размер файла и повторная загрузка не зависят от удержания декодированных точек.
+//! Intrinsic dimensions and repeated uploads do not require resident decoded pixels.
 
 use super::*;
 use crate::resources::images::{cache::DecodedImageCache, fixtures, types::*};
