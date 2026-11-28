@@ -17,7 +17,7 @@ impl FlowCx {
     pub(super) fn far(&self, e: &Element, opts: &RenderOpts) -> Option<AnyElement> {
         let start = Counters::read(&opts.cx);
         let slot = self.reuse.with_far_record(e.node_id, |at, record| {
-            if !record.fits(start, e) {
+            if !record.fits(start, e, &self.key) {
                 return None;
             }
             record.end.write(&opts.cx);
@@ -28,6 +28,7 @@ impl FlowCx {
             far.claimed += 1;
             far.slots.push(slot.clone());
         });
+        crate::work::add!(FarClaimed, 1);
         Some(Far::new(slot).hooked())
     }
 
@@ -52,7 +53,7 @@ impl FlowCx {
         let Some(child) = out.pop() else { return };
         let wrap = match (far, skip) {
             (true, _) => {
-                let pending = PendingFar::new(mark.start, end);
+                let pending = PendingFar::new(self.key.clone(), mark.start, end);
                 let source = self.reuse.shells.source(e);
                 self.reuse.add_far_recorder();
                 FarRecorder::new(child, self.reuse.clone(), (pending, source), skip).hooked()

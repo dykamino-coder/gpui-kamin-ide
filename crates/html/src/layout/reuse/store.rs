@@ -28,12 +28,12 @@ pub(crate) struct Store {
     /// Records of far blocks laid out from their kept layout subtree (`far`), with the storage
     /// of the build that claims them; allocated while there are any, held by a running build.
     pub(super) far: Cell<Option<Box<FrameFar>>>,
-    /// The last blocks whose far recording failed (near the screen, not
-    /// quiet or reading an outside width; 0 is empty): they are not wrapped
-    /// again while the flow key holds outside the widths, so a block on
-    /// screen costs no far wrapper per frame. Two slots cover the single
-    /// on-screen root block of a page; more near blocks just record again.
+    /// The last blocks whose far recording failed (near, not quiet or reading an outside width;
+    /// 0 is empty): not wrapped again while the flow key holds outside the widths. Two slots
+    /// cover the single on-screen root block of a page; more near blocks just record again.
     pub(super) far_near: Cell<[u64; 2]>,
+    /// Keys of the nested flows of the last build, by container node (`flow::nested`).
+    pub(super) nested: RefCell<HashMap<u64, Rc<FlowKey>>>,
     /// Blocks whose replay failed the frame check (moved, new measurement): built until it changes.
     pub(super) banned: Cell<HashSet<u64>>,
     /// Blocks whose last replay recording read a width from outside: their

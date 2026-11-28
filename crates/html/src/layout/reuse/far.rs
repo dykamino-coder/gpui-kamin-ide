@@ -33,7 +33,7 @@ pub(super) use element::FarRecorder;
 pub(super) use stand_in::Far;
 pub(crate) use state::FrameFar;
 
-use super::{Counters, FlowReuse, Source, scaled};
+use super::{Counters, FlowKey, FlowReuse, Source, scaled};
 use crate::dom::Element;
 use gpui::{Bounds, LayoutId, Pixels, RetainedSubtree, ScaledPixels, Window, point, size};
 use std::cell::Cell;
@@ -54,6 +54,8 @@ pub(super) struct Excess {
 /// with the key (`Store::reset_replays`).
 pub(crate) struct FarRecord {
     source: Source,
+    /// The key of its flow: a nested flow's records outlive a change of its key.
+    key: std::rc::Rc<FlowKey>,
     start: Counters,
     pub(super) end: Counters,
     /// The capture of the last pass that requested or claimed the subtree
@@ -69,8 +71,8 @@ pub(crate) struct FarRecord {
 
 impl FarRecord {
     /// The record fits a flow at counters `start` with subtree `e`.
-    pub(super) fn fits(&self, start: Counters, e: &Element) -> bool {
-        self.start == start && self.source.same(e)
+    pub(super) fn fits(&self, start: Counters, e: &Element, key: &FlowKey) -> bool {
+        self.start == start && self.source.same(e) && self.key.same_outside_widths(key)
     }
 
     /// Mark the record claimed by this build; it stays for the next one.
@@ -89,6 +91,7 @@ type Placed = (Bounds<ScaledPixels>, Option<Bounds<ScaledPixels>>);
 /// A far record in the making, kept in its recorder (`FarRecorder`), which
 /// lives in the frame's element arena like the block's own elements.
 pub(super) struct PendingFar {
+    key: std::rc::Rc<FlowKey>,
     start: Counters,
     end: Counters,
     layout: Option<RetainedSubtree>,
@@ -98,8 +101,9 @@ pub(super) struct PendingFar {
 }
 
 impl PendingFar {
-    pub(super) fn new(start: Counters, end: Counters) -> Self {
+    pub(super) fn new(key: std::rc::Rc<FlowKey>, start: Counters, end: Counters) -> Self {
         Self {
+            key,
             start,
             end,
             layout: None,
@@ -112,6 +116,7 @@ impl PendingFar {
     fn finish(&self, source: Source, excess: Excess, scope: u32) -> Option<FarRecord> {
         Some(FarRecord {
             source,
+            key: self.key.clone(),
             start: self.start,
             end: self.end,
             layout: Cell::new(self.layout?),

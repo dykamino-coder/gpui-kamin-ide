@@ -112,7 +112,10 @@ impl FlowReuse {
                 super::Root::Body { body, .. } => boxes.box_of(body),
                 super::Root::TopLevel => Some(crate::dom::BoxId::NONE),
             };
-            if flow == Some(parent) || boxes.get(parent).is_none() {
+            if flow == Some(parent)
+                || boxes.get(parent).is_none()
+                || self.in_nested_flow(&boxes, owner, parent)
+            {
                 return None;
             }
             (owner, boxes.clock(), boxes.distributed(owner))

@@ -187,6 +187,9 @@ pub(super) async fn blocks_flow(
                 .as_ref()
                 .zip(mark.as_ref())
                 .and_then(|(flow, mark)| flow.child_opts(mark, opts));
+            if let (Some(flow), Some(mark)) = (&reuse, &mark) {
+                flow.descend(e, mark);
+            }
             paint_element(
                 stk,
                 e,
@@ -202,6 +205,7 @@ pub(super) async fn blocks_flow(
             )
             .await;
             if let (Some(flow), Some(mark)) = (&reuse, mark) {
+                flow.ascend();
                 flow.give_back(&mark, opts);
                 flow.record(e, edge, mark, opts, &mut out);
                 flow.built(n);
