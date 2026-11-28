@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Plans kept per host: the widths a window alternates between.
-const WIDTHS: usize = 4;
+const WIDTHS: usize = 8;
 
 type Reads = Box<[crate::resources::images::store::ImageRead]>;
 
