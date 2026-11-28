@@ -58,12 +58,17 @@ pub(super) fn bounds_with_exact(
         let dx = snap(a * x + b * y + m.translation[0]) - paint.translation[0];
         let dy = snap(c * x + d * y + m.translation[1]) - paint.translation[1];
         point(
-            px((pd * dx - pb * dy) / (pdet * sf)),
-            px((-pc * dx + pa * dy) / (pdet * sf)),
+            px((pd * dx - pb * dy) / pdet),
+            px((-pc * dx + pa * dy) / pdet),
         )
     };
-    Bounds::from_corners(
-        edge(exact.left(), exact.top()),
-        edge(exact.right(), exact.bottom()),
-    )
+    // Subtract snapped device coordinates before converting to CSS pixels.
+    // Subtracting two divided edges loses low bits at fractional DPR, making
+    // an unchanged box change size as scrolling changes its screen origin.
+    let near = edge(exact.left(), exact.top());
+    let far = edge(exact.right(), exact.bottom());
+    Bounds {
+        origin: near / sf,
+        size: gpui::size((far.x - near.x) / sf, (far.y - near.y) / sf),
+    }
 }

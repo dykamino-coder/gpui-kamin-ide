@@ -3,6 +3,7 @@
 mod affine_presentation;
 mod clip;
 mod consumer;
+mod continuation;
 mod host;
 mod lifetime;
 mod placement;
