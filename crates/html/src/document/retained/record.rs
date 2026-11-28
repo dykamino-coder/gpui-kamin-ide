@@ -137,7 +137,18 @@ impl Record {
         if self.frame == Some((serial, epoch)) {
             return epoch;
         }
-        let continued = self.painted
+        let rebased = self.inputs.as_ref().is_some_and(|inputs| {
+            inputs
+                .continuity
+                .borrow()
+                .as_ref()
+                .is_some_and(|proof| proof.restore(window, &mut self.prepaint, &mut self.paint))
+        });
+        if rebased {
+            store.forget_replays();
+        }
+        let continued = !rebased
+            && self.painted
             && self.frame.is_some_and(|(prior, generation)| {
                 generation == epoch
                     && (prior.checked_add(1) == Some(serial)

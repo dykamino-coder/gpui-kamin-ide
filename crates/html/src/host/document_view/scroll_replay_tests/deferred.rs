@@ -75,6 +75,7 @@ fn wheel_steps_replay_deferred_draws_with_their_scroll_node(cx: &mut TestAppCont
 /// moves with the content and continues to cover the visible composite.
 #[gpui::test]
 fn a_deferred_spilling_composition_group_replays_scrolled(cx: &mut TestAppContext) {
+    let (_one, _reader) = crate::why::test_reader();
     let lifted = "<div style='position:relative;z-index:1;width:60px;height:60px;background:lime'>\
         <div style='mix-blend-mode:multiply;width:30px;height:30px;background:red'></div></div>";
     let html = rows(lifted);
@@ -104,7 +105,7 @@ fn a_deferred_spilling_composition_group_replays_scrolled(cx: &mut TestAppContex
         assert_same(&name, &painted(vcx), &fresh_quads(cx, &html, offset));
         assert_eq!(labels(vcx), fresh_with(cx, &html, offset, labels), "{name}");
         let misses = vcx.update(|_, cx| view.read(cx).document.take_frame_misses());
-        assert_eq!(b1 - b0, 0, "{name}: {misses:?}");
+        assert_eq!(b1 - b0, 0, "{name}: {misses:?}; {:?}", crate::why::take());
         assert!(misses.is_empty(), "{name}: {misses:?}");
     }
 }

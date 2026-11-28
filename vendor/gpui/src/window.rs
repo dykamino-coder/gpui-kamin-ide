@@ -4627,7 +4627,7 @@ impl Window {
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
-        let same_slots = range.start.pack().0 == self.prepaint_index().pack().0;
+        let landing = self.prepaint_index();
         // KaminIDE patch: the scroll nodes prepainted in the range, and where
         // they land (deferred draws keep their owner node, `scroll_deferred`).
         let owners = scroll_deferred::OwnerMap::new(&range, self);
@@ -4666,9 +4666,6 @@ impl Window {
         );
         let same_lines = self.text_system
             .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone());
-        if same_slots && same_lines {
-            self.carry_retained_prepaint(&range);
-        }
 
         let reused_subtree = self.next_frame.dispatch_tree.reuse_subtree(
             range.start.dispatch_tree_index..range.end.dispatch_tree_index,
@@ -4714,6 +4711,9 @@ impl Window {
             if let Some(draw) = &draw.isolated {
                 isolated.insert(draw.view.entity_id());
             }
+        }
+        if same_lines {
+            self.carry_retained_prepaint(&range, landing..self.prepaint_index());
         }
     }
 
@@ -4775,11 +4775,8 @@ impl Window {
     }
 
     pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
-        let same_slots = self.paint_slots_match(&range.start);
+        let landing = self.paint_index();
         let same_lines = self.reuse_paint_state(&range);
-        if same_slots && same_lines {
-            self.carry_retained_paint(&range);
-        }
         // KaminIDE patch: a range recorded inside a scene layer is in its scene.
         let scenes = range.start.scene_index..range.end.scene_index;
         let landed = self.next_frame.scene.paint_operations.len();
@@ -4796,6 +4793,9 @@ impl Window {
         let here = self.next_frame.scene.scroll.space;
         self.land_local_deferred(&scenes, from, here, |at| landed + at - scenes.start);
         self.land_scroll_paint(scenes, landed, from);
+        if same_lines {
+            self.carry_retained_paint(&range, landing..self.paint_index());
+        }
     }
 
     /// KaminIDE patch: read the host context of type `T` for this traversal.

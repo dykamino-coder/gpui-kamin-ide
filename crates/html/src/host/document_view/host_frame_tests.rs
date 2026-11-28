@@ -174,7 +174,8 @@ fn root_document_view_also_skips_an_unchanged_window_frame(cx: &mut TestAppConte
     assert_eq!(
         cx.update(|_, cx| page.read(cx).document.retained_frames().0),
         builds,
-        "host-only cached frames must carry the document's record"
+        "host-only cached frames must carry the document's record: {:?}",
+        crate::why::take()
     );
     cx.update(|_, cx| {
         assert!(

@@ -259,6 +259,7 @@ impl Window {
                     },
                 );
                 let layered = if layer.is_some() { "painted in a scene layer; " } else { "" };
+                let refused = refused.or_else(|| self.deferred_groups_refusal_detail(&range, source));
                 format!("{layered}{}", refused.unwrap_or_else(|| "a group's marks name a node the plan does not know".into()))
             }
             _ => String::new(),

@@ -13,12 +13,12 @@ use super::*;
 /// Prepaint output of a subtree in the frame that recorded it, its bounds
 /// packed in 32-bit words (KaminIDE patch: a host keeps one per record).
 #[derive(Clone, Default)]
-pub struct RetainedPrepaint(Range<PackedPrepaintIndex>);
+pub struct RetainedPrepaint(pub(super) Range<PackedPrepaintIndex>);
 
 /// Paint output of a subtree in the frame that recorded it.
 #[derive(Clone, Default)]
 pub struct RetainedPaint {
-    range: Range<PackedPaintIndex>,
+    pub(super) range: Range<PackedPaintIndex>,
     pub(super) replayable: bool,
     /// Mouse listeners and element state reads of the range that open ink
     /// sinks allowed (`Window::offscreen_inert`): a replay copies the same

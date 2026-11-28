@@ -671,6 +671,10 @@ impl WindowTextSystem {
         self.line_layout_cache.reuse_layouts(index)
     }
 
+    pub(crate) fn preserves_layout_prefix(&self, end: &LineLayoutIndex) -> bool {
+        self.line_layout_cache.preserves_layout_prefix(end)
+    }
+
     pub(crate) fn truncate_layouts(&self, index: LineLayoutIndex) {
         self.line_layout_cache.truncate_layouts(index)
     }

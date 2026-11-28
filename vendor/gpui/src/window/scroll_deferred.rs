@@ -21,6 +21,8 @@ use super::scroll_nodes::ScrollNodeRecord;
 use super::scroll_replay::ScrollReplay;
 use super::*;
 
+mod groups;
+
 /// The scroll node of a deferred draw, and the plan its copy replays with.
 #[derive(Clone, Default)]
 pub(crate) struct DeferredScroll {

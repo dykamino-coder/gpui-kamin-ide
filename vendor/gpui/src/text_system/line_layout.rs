@@ -667,6 +667,13 @@ impl LineLayoutCache {
         frame.index(font_generation)
     }
 
+    /// An earlier whole-frame copy kept these uses at their original slots.
+    pub fn preserves_layout_prefix(&self, end: &LineLayoutIndex) -> bool {
+        let generation = self.clear_if_font_generation_changed();
+        end.font_generation == generation
+            && self.preserved_prefix.lock().as_ref().is_some_and(|prefix| prefix.contains(end))
+    }
+
     /// Returns whether the copied uses kept their original indices.
     pub fn reuse_layouts(&self, range: Range<LineLayoutIndex>) -> bool {
         let font_generation = self.clear_if_font_generation_changed();
