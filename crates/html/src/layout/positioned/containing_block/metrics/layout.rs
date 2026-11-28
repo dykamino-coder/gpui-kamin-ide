@@ -16,14 +16,14 @@ pub(crate) fn contains_positioned(e: &Element) -> bool {
     any_box(e, |e| crate::layout::box_kind::out_of_flow(&e.style.used()))
 }
 
-/// An absolute or fixed box (an independent continuation flow) in 's subtree.
+/// An absolute or fixed box (an independent continuation flow) in the subtree.
 pub(crate) fn contains_oof_box(e: &Element) -> bool {
     any_box(e, |e| {
         crate::style::flow::absolutely_positioned(e.style.used().reset_positioned.position)
     })
 }
 
-/// A box of 's subtree,  included, that satisfies hit.
+/// Any box in the subtree, including its root, that satisfies the predicate.
 pub(super) fn any_box(e: &Element, hit: impl Fn(&Element) -> bool) -> bool {
     let mut pending = vec![e];
     while let Some(e) = pending.pop() {
