@@ -218,6 +218,8 @@ fn identity(e: &Element) -> Option<u64> {
     }
     e.children.iter().find_map(|n| match n {
         crate::dom::Node::Element(c) if c.node_id != 0 => Some(1 << 62 | c.node_id),
+        // A source text node is in one place of the box tree too.
+        crate::dom::Node::Text(t) => t.first_source().map(|id| 1 << 61 | u64::from(id.get())),
         _ => None,
     })
 }
