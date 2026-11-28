@@ -1,3 +1,4 @@
+//! Namespace-aware selector preparation and matching.
 use super::super::parse;
 use super::super::parse_xml;
 use super::rendering_rules::find;

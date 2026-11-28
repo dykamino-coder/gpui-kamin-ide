@@ -1,3 +1,4 @@
+//! Namespace-aware selector preparation and matching.
 use super::{HasArg, attach_anchor};
 
 /// Use the sheet-bound AST rather than reparsing prefixes without their namespace map.

@@ -12,7 +12,7 @@ impl PictureSizing<'_> {
         let style = self.style;
         let (sub_w, sub_h) = self.sub;
         let (max_w, max_h) = (self.max_w, self.max_h);
-        let mut узкая = None;
+        let mut constrained_box = None;
         let picture = if let (Some(Len::Px(w)), Some(Len::Px(h))) =
             (style.reset_box_layout.width, style.reset_box_layout.height)
         {
@@ -87,7 +87,7 @@ impl PictureSizing<'_> {
                     // выведенную сторону: иначе высота у неё остаётся `auto`,
                     // и подстановка ломала замещённые без пределов вовсе
                     // (`replaced-intrinsic-004`).
-                    узкая = Some((w, ch));
+                    constrained_box = Some((w, ch));
                     w
                 }
                 _ => cw,
@@ -126,7 +126,7 @@ impl PictureSizing<'_> {
                         self.clamp(style.reset_box_layout.min_height, sub_h),
                         max_h,
                     );
-                    узкая = Some((cw, h));
+                    constrained_box = Some((cw, h));
                     h
                 }
                 _ => ch,
@@ -185,9 +185,9 @@ impl PictureSizing<'_> {
             && (max_w.is_some() || max_h.is_some())
             && let Picture::Used { size, .. } = picture
         {
-            узкая = Some(size);
+            constrained_box = Some(size);
         }
-        (picture, узкая)
+        (picture, constrained_box)
     }
 
     /// The ratio, when only layout can apply the width limits: one of them is

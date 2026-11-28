@@ -23,7 +23,7 @@ pub(super) fn fit_local_image(
     sizing: &PictureSizing<'_>,
     vcx: ValueCx<'_>,
 ) -> AnyElement {
-    let (picture, узкая) = sizing.picture();
+    let (picture, constrained_box) = sizing.picture();
     let mut image = draw(image, picture, vectorize);
     image = match e.style.used().reset_shapes.object_fit.as_deref() {
         Some("cover") => image.object_fit(gpui::ObjectFit::Cover),
@@ -33,7 +33,7 @@ pub(super) fn fit_local_image(
         _ => image.object_fit(gpui::ObjectFit::Fill),
     };
     let (sub_w, sub_h) = sizing.sub;
-    let mut d = match узкая {
+    let mut d = match constrained_box {
         Some((w, h))
             if matches!(
                 e.style.used().reset_box_layout.width,
@@ -55,7 +55,7 @@ pub(super) fn fit_local_image(
         &mut d,
         &BoxStyle::shared(e.style.used()),
         sizing.ratio(),
-        узкая.is_some(),
+        constrained_box.is_some(),
         vcx,
     );
     if fills_holder {

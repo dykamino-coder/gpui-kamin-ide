@@ -1,3 +1,4 @@
+//! Namespace-aware selector preparation and matching.
 use super::{ident, unescape};
 
 /// Selectors 4: an attribute name is a qualified name; |= remains an operator.
