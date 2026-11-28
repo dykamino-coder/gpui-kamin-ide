@@ -112,15 +112,15 @@ impl FlowReuse {
                 super::Root::Body { body, .. } => boxes.box_of(body),
                 super::Root::TopLevel => Some(crate::dom::BoxId::NONE),
             };
-            if flow == Some(parent)
-                || boxes.get(parent).is_none()
-                || self.in_nested_flow(&boxes, owner, parent)
-            {
+            if flow == Some(parent) || boxes.get(parent).is_none() {
                 return None;
             }
             (owner, boxes.clock(), boxes.distributed(owner))
         };
         let follows = follows_width(inherited, outer, distributed);
+        if self.nested_content(&inner.cx.doc().boxes.borrow(), owner, follows) {
+            return None;
+        }
         let env = KeyEnv::of(&self.store.inputs, inherited, outer, inner, fresh);
         // The log holds this build's reads only: the first content empties it.
         let first = !self.images_log.replace(true);

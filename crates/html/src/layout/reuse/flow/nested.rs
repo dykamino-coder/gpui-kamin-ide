@@ -23,7 +23,7 @@ use crate::dom::{BoxId, Element};
 use crate::layout::options::RenderOpts;
 use crate::style::computed::{BoxStyle, Display};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// A container its flow builds now as a nested flow (`FlowCx::descend`).
@@ -39,25 +39,27 @@ struct Descend {
 #[derive(Default)]
 pub(crate) struct Nested {
     descend: Cell<Option<Descend>>,
-    /// The boxes of the containers whose flows this build claimed.
-    containers: RefCell<HashSet<BoxId>>,
-    /// Their keys, for the next build (`Store::nested`).
+    /// The keys of this build's nested flows, for the next build (`Store::nested`).
     keys: RefCell<HashMap<u64, Rc<FlowKey>>>,
 }
 
 impl FlowCx {
-    /// Block `e` is built as a nested flow: a block container of this flow
-    /// that is neither a far candidate nor recorded for replay (both take it
-    /// whole), after no float of this flow.
+    /// Block `e` of this flow is built as a nested flow: a block container that
+    /// is neither a far candidate nor recorded for replay (both take it whole),
+    /// after no float of this flow.
     pub(crate) fn descend(&self, e: &Element, mark: &Mark) {
+        let nested = &self.reuse.nested;
+        if mark.far || mark.replay {
+            return;
+        }
         let style = e.style.used();
         let block = matches!(style.reset_box_layout.display, None | Some(Display::Block))
             && style.reset_positioned.position.is_none()
             && style.reset_box_layout.float.is_none_or(|f| f == 0);
-        if !block || mark.far || mark.replay || self.floats.get() || e.node_id == 0 {
+        if !block || self.floats.get() || e.node_id == 0 {
             return;
         }
-        self.reuse.nested.descend.set(Some(Descend {
+        nested.descend.set(Some(Descend {
             node: e.node_id,
             parent: self.key.clone(),
             container: box_only(e),
@@ -72,7 +74,6 @@ impl FlowCx {
         self.reuse.nested.descend.take();
     }
 }
-
 impl FlowReuse {
     /// The nested flow of container `inherited`, if its flow builds it now
     /// (`FlowCx::descend`).
@@ -105,9 +106,6 @@ impl FlowReuse {
         if settled {
             crate::work::add!(NestedFlowsSettled, 1);
         }
-        if let Some(id) = cx.doc().boxes.borrow().box_of(descend.node) {
-            self.nested.containers.borrow_mut().insert(id);
-        }
         self.nested
             .keys
             .borrow_mut()
@@ -127,23 +125,28 @@ impl FlowReuse {
         })
     }
 
-    /// A content record of box `owner` under `parent` would wrap a block of a
-    /// nested flow (or its container, being built as one): the flow records
-    /// those blocks itself, as the root flow does its own.
-    pub(in crate::layout::reuse) fn in_nested_flow(
+    /// Whether the content record of box `owner` (`content`) gives way to its
+    /// nested flow: the container is built as one (`FlowCx::descend`), its width
+    /// follows the outside one (`follows`) and this build changes the width, so
+    /// a content record would not be kept. Otherwise the content record stays and
+    /// the container is built without a nested flow: at the same width it
+    /// replays the whole content, which no far record does.
+    pub(in crate::layout::reuse) fn nested_content(
         &self,
         boxes: &crate::document::boxes::BoxTree,
         owner: BoxId,
-        parent: BoxId,
+        follows: bool,
     ) -> bool {
-        let pending = self.nested.descend.take();
-        let building = pending
+        let descend = self.nested.descend.take();
+        let building = descend
             .as_ref()
             .is_some_and(|d| boxes.box_of(d.node) == Some(owner));
-        self.nested.descend.set(pending);
-        building || self.nested.containers.borrow().contains(&parent)
+        let nested = building && follows && self.resized.get();
+        if !building || nested {
+            self.nested.descend.set(descend);
+        }
+        nested
     }
-
     /// The keys of the nested flows of a build of the root flow are the next build's.
     pub(in crate::layout::reuse) fn finish_nested(&self) {
         if self.claimed.get() {
