@@ -1,8 +1,7 @@
-//! Наследование, окраска: цветовой `filter` элемента на фоновые изображения.
-//! Filter Effects 1 §5: цветовые операции потребляют уже
-//! отрисованное изображение, поэтому источник заворачивается в `filter(...)`
-//! как источник `bg_image` с сохранением геометрии, а размытие остаётся на
-//! группе поддерева.
+//! Inherited paint: element color filters on background images.
+//! Filter Effects 1 §5 consumes rendered pixels. Wrap the image source in
+//! `filter(...)` while preserving background geometry; blur stays on the
+//! subtree group.
 
 use crate::style::computed::{Computed, Filter, ImageFilter, ImageSource};
 
