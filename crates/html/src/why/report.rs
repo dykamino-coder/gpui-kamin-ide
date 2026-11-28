@@ -34,7 +34,7 @@ impl Report {
         Self::with_reader(super::subscribe())
     }
 
-    /// Подробная геометрия включается только явным запросом читателя.
+    /// Enable detailed geometry only when explicitly requested by this reader.
     pub fn with_text_geometry() -> Self {
         Self::with_reader(super::subscribe_text_geometry())
     }
