@@ -1,11 +1,11 @@
 //! The recording wrapper around a built far block (`super`); its stand-in
 //! is `stand_in`.
 
-use super::{Excess, PendingFar, clear_of, device, ink_beyond, screen_of};
+use super::{Excess, PendingFar, clear_of, device, screen_of};
 use crate::hooks::Wrap;
 use crate::layout::reuse::recorder::Skip;
 use crate::layout::reuse::{FlowReuse, Source};
-use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window, point, px};
+use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, ScaledPixels, Window, point, px};
 use std::rc::Rc;
 
 /// Transparent wrapper of a built block: captures its layout nodes, checks
@@ -132,7 +132,9 @@ impl Wrap for FarRecorder {
             .pending
             .layout
             .as_ref()
-            .and_then(|layout| window.retained_layout_bounds(layout));
+            .and_then(|layout| window.retained_layout_bounds(layout))
+            // Beside a float of its flow the block is not recorded (`edge`).
+            .filter(|b| self.reuse.below_floats(self.pending.horizons, *b, window));
         let scale = window.scale_factor();
         self.pending.placed =
             boxes.map(|boxes| (device(boxes, scale), hits.map(|b| device(b, scale))));
@@ -204,5 +206,19 @@ impl Wrap for FarRecorder {
             crate::work::add!(FarRecorded, 1);
             self.reuse.add_far(record);
         }
+    }
+}
+
+/// How far `ink` reaches outside `boxes` on each side.
+fn ink_beyond(boxes: Bounds<ScaledPixels>, ink: Option<Bounds<ScaledPixels>>) -> Excess {
+    let Some(ink) = ink else {
+        return Excess::default();
+    };
+    let (b, i) = (boxes, ink);
+    Excess {
+        top: (b.origin.y.0 - i.origin.y.0).max(0.0),
+        left: (b.origin.x.0 - i.origin.x.0).max(0.0),
+        bottom: ((i.origin.y.0 + i.size.height.0) - (b.origin.y.0 + b.size.height.0)).max(0.0),
+        right: ((i.origin.x.0 + i.size.width.0) - (b.origin.x.0 + b.size.width.0)).max(0.0),
     }
 }

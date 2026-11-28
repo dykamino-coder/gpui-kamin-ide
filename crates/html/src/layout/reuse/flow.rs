@@ -189,8 +189,7 @@ impl FlowCx {
         out: &mut Vec<AnyElement>,
     ) {
         let now = mark_of(opts, out.len());
-        let single = !self.floats.get()
-            && e.node_id != 0
+        let single = e.node_id != 0
             && now.out == mark.out + 1
             && now.outlines == mark.outlines
             && now.coordinates == mark.coordinates
@@ -198,6 +197,12 @@ impl FlowCx {
             && now.queued == mark.queued
             && out.last().is_some_and(|el| el.paint_metadata().is_none());
         if !single {
+            return;
+        }
+        if self.floats.get() {
+            // After a float only a far record, checked against its horizon
+            // (`far::edge`): skips and replays answer by key, not by place.
+            self.record_far(e, &mark, now.start, None, out);
             return;
         }
         if self.restyled(e) {

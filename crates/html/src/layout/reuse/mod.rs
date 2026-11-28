@@ -115,6 +115,8 @@ pub(crate) struct FlowReuse {
     /// Far recorders of this build, at most that many records
     /// (`FlowReuse::add_far`); `FAR_DONE` once the build is finished.
     far_recorders: Cell<u16>,
+    /// Float horizons of this build (`far::edge`).
+    horizons: far::edge::Horizons,
     /// Nested flows of this build (`flow::nested`).
     nested: flow::nested::Nested,
     screen: Cell<Option<Bounds<ScaledPixels>>>,
@@ -165,6 +167,7 @@ impl FlowReuse {
             far: Default::default(),
             far_widths: Cell::new(false),
             far_recorders: Cell::new(0),
+            horizons: Default::default(),
             nested: Default::default(),
             screen: Cell::new(None),
             mask: Cell::new(None),

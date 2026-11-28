@@ -207,8 +207,9 @@ pub(super) async fn blocks_flow(
             if let (Some(flow), Some(mark)) = (&reuse, mark) {
                 flow.ascend();
                 flow.give_back(&mark, opts);
+                let from = mark.at();
                 flow.record(e, edge, mark, opts, &mut out);
-                flow.built(n);
+                flow.built_block(e, from, &mut out);
             }
         }
     }

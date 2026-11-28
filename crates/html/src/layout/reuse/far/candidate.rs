@@ -22,7 +22,7 @@ pub(in crate::layout::reuse) fn far_replayable(
     use crate::style::computed::Display;
     within(e, |e| {
         // A far stand-in keeps no note of the hover it paints.
-        plain::replayable_node(e, vcx)
+        far_node(e, vcx)
             && plain::hover_free(e)
             && !plain::table(e)
             && matches!(
@@ -30,6 +30,15 @@ pub(in crate::layout::reuse) fn far_replayable(
                 None | Some(Display::Block)
             )
     })
+}
+
+/// As `plain::replayable_node` for a far block, which paints nothing: a
+/// relatively positioned box without `z-index` is admitted too. Its offset
+/// moves only its own boxes, never the layout of its siblings (CSS 2.1
+/// §9.4.3); a far block keeps its layout and its ink, offset included, and
+/// paints at no step at all, so its step-8 place in the paint order is not read.
+fn far_node(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
+    plain::flow_kind(e) && plain::layer_free(e, true) && plain::layout_reads_outside_nothing(e, vcx)
 }
 
 /// `f` holds for every element of the subtree of `e`, which is at most

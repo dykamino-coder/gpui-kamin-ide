@@ -28,16 +28,17 @@ pub(super) fn skip_origin(e: &Element, vcx: crate::values::ValueCx<'_>) -> Optio
 
 /// Элемент `e` сам инертен: обычный поток или таблица, без собственного слоя.
 fn inert(e: &Element) -> bool {
-    flow_kind(e) && unlayered(e)
+    flow_kind(e) && layer_free(e, false)
 }
 
-/// No position, float, transform, opacity or blending: no layer of its own.
-fn unlayered(e: &Element) -> bool {
+/// No position (but a relative one if `relative`), float, transform, opacity
+/// or blending: no layer of its own.
+pub(super) fn layer_free(e: &Element, relative: bool) -> bool {
     let style = e.style.used();
-    matches!(
-        style.reset_positioned.position,
-        None | Some(Position::Static)
-    ) && style.reset_positioned.z_index.is_none()
+    let position = style.reset_positioned.position;
+    (matches!(position, None | Some(Position::Static))
+        || relative && position == Some(Position::Relative))
+        && style.reset_positioned.z_index.is_none()
         && style.reset_box_layout.float.is_none_or(|f| f == 0)
         && style.reset_transforms.transform.is_none()
         && style.reset_transforms.translate.is_none()
@@ -143,9 +144,8 @@ pub(super) fn escaping_floats(e: &Element) -> bool {
 pub(super) fn replayable_node(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
     inert(e) && layout_reads_outside_nothing(e, vcx)
 }
-
 /// Без вертикального письма, единиц области просмотра, гибких и сеточных коробок.
-fn layout_reads_outside_nothing(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
+pub(super) fn layout_reads_outside_nothing(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
     use crate::style::computed::Display;
     let style = e.style.used();
     !style.wm().vertical()

@@ -24,6 +24,7 @@
 //! (`BoxFragmentPainter`, `IntersectsCullRect`).
 
 mod candidate;
+pub(super) mod edge;
 mod element;
 mod stand_in;
 mod state;
@@ -94,6 +95,8 @@ pub(super) struct PendingFar {
     key: std::rc::Rc<FlowKey>,
     start: Counters,
     end: Counters,
+    /// Float horizons before the block in its build (`edge`).
+    pub(super) horizons: u32,
     layout: Option<RetainedSubtree>,
     /// Prepaint left nothing but hitboxes: the union of the block's layout
     /// boxes and of its hitboxes, if any.
@@ -101,11 +104,17 @@ pub(super) struct PendingFar {
 }
 
 impl PendingFar {
-    pub(super) fn new(key: std::rc::Rc<FlowKey>, start: Counters, end: Counters) -> Self {
+    pub(super) fn new(
+        key: std::rc::Rc<FlowKey>,
+        start: Counters,
+        end: Counters,
+        horizons: u32,
+    ) -> Self {
         Self {
             key,
             start,
             end,
+            horizons,
             layout: None,
             placed: None,
         }
@@ -140,10 +149,12 @@ pub(super) struct FarSlot {
     /// will be measured, so they make their probes at request time. With the
     /// same widths Taffy's cache serves the subtree and nothing is made.
     prepare: bool,
+    /// Float horizons before the block in this build (`edge`).
+    horizons: u32,
 }
 
 impl FarSlot {
-    pub(super) fn new(at: usize, record: &FarRecord, prepare: bool) -> Self {
+    pub(super) fn new(at: usize, record: &FarRecord, prepare: bool, horizons: u32) -> Self {
         Self {
             id: record.source.id(),
             at: at as u32,
@@ -151,6 +162,7 @@ impl FarSlot {
             excess: record.excess,
             layout: Cell::new(None),
             prepare,
+            horizons,
         }
     }
 }
@@ -163,20 +175,6 @@ fn device(b: Bounds<Pixels>, scale: f32) -> Bounds<ScaledPixels> {
             ScaledPixels(b.size.width.as_f32() * scale),
             ScaledPixels(b.size.height.as_f32() * scale),
         ),
-    }
-}
-
-/// How far `ink` reaches outside `boxes` on each side.
-fn ink_beyond(boxes: Bounds<ScaledPixels>, ink: Option<Bounds<ScaledPixels>>) -> Excess {
-    let Some(ink) = ink else {
-        return Excess::default();
-    };
-    let (b, i) = (boxes, ink);
-    Excess {
-        top: (b.origin.y.0 - i.origin.y.0).max(0.0),
-        left: (b.origin.x.0 - i.origin.x.0).max(0.0),
-        bottom: ((i.origin.y.0 + i.size.height.0) - (b.origin.y.0 + b.size.height.0)).max(0.0),
-        right: ((i.origin.x.0 + i.size.width.0) - (b.origin.x.0 + b.size.width.0)).max(0.0),
     }
 }
 
@@ -230,7 +228,10 @@ impl FlowReuse {
                 && slot.layout.get().is_some()
                 && window
                     .retained_layout_bounds(&slot.subtree.get())
-                    .is_some_and(|b| clear_of(device(b, scale), slot.excess, screen));
+                    .is_some_and(|b| {
+                        clear_of(device(b, scale), slot.excess, screen)
+                            && self.below_floats(slot.horizons, b, window)
+                    });
             if !fits {
                 failed.push(slot.id);
             }

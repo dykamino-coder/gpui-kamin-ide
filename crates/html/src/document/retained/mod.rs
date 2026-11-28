@@ -75,6 +75,8 @@ mod layered_replay_tests;
 #[cfg(test)]
 mod moved_rows_tests;
 #[cfg(test)]
+mod float_horizon_tests;
+#[cfg(test)]
 mod nested_flow_tests;
 #[cfg(test)]
 mod paint_damage_tests;

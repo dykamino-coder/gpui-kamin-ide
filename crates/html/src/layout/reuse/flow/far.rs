@@ -15,14 +15,20 @@ impl FlowCx {
     /// caller (`replay`) has checked what a subtree claim needs: no repeated
     /// build of the frame, no float before, no ban or refusal.
     pub(super) fn far(&self, e: &Element, opts: &RenderOpts) -> Option<AnyElement> {
+        // After floats the frame check places the block below their horizons
+        // (`far::edge`); a blind build or a clearance claims nothing.
+        if self.reuse.horizons.blind() || self.floats.get() && super::mark::clears(e) {
+            return None;
+        }
         let start = Counters::read(&opts.cx);
+        let horizons = self.reuse.horizons.count();
         let slot = self.reuse.with_far_record(e.node_id, |at, record| {
             if !record.fits(start, e, &self.key) {
                 return None;
             }
             record.end.write(&opts.cx);
             record.claim();
-            Some(Rc::new(FarSlot::new(at, record, !self.settled)))
+            Some(Rc::new(FarSlot::new(at, record, !self.settled, horizons)))
         })??;
         self.reuse.with_far(|far| {
             far.claimed += 1;
@@ -53,7 +59,7 @@ impl FlowCx {
         let Some(child) = out.pop() else { return };
         let wrap = match (far, skip) {
             (true, _) => {
-                let pending = PendingFar::new(self.key.clone(), mark.start, end);
+                let pending = PendingFar::new(self.key.clone(), mark.start, end, mark.horizons);
                 let source = self.reuse.shells.source(e);
                 self.reuse.add_far_recorder();
                 FarRecorder::new(child, self.reuse.clone(), (pending, source), skip).hooked()

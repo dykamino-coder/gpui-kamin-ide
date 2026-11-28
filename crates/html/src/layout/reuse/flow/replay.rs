@@ -29,11 +29,15 @@ impl FlowCx {
         if !self.reuse.allow
             || self.reuse.again
             || e.node_id == 0
-            || self.floats.get()
             || store.banned(e.node_id)
             || store.refused(e.node_id)
         {
             return None;
+        }
+        // After a float of the flow only a far block, below the float's
+        // horizon (`far::edge`): a replay answers by key, not by place.
+        if self.floats.get() {
+            return self.far(e, opts);
         }
         let record = store.replays.borrow().get(&e.node_id).cloned();
         let start = Counters::read(&opts.cx);

@@ -3,7 +3,18 @@
 use super::super::Counters;
 use crate::dom::Element;
 use crate::layout::options::RenderOpts;
+use gpui::AnyElement;
 use std::rc::Rc;
+
+/// Box `e` has clearance after floats of its flow (CSS 2.1 §9.5.2): its
+/// place reads the floats, not only its own layout.
+pub(super) fn clears(e: &Element) -> bool {
+    e.style
+        .used()
+        .reset_box_layout
+        .clear
+        .is_some_and(|c| c != 0)
+}
 
 /// Состояние сборки до блочного ребёнка: его сборка должна изменить только
 /// счётчики и добавить ровно один элемент.
@@ -22,6 +33,8 @@ pub(crate) struct Mark {
     pub(super) replay: bool,
     /// The child may be recorded as a far block (`FlowCx::far_candidate`).
     pub(super) far: bool,
+    /// Float horizons of the build before the child (`far::edge`).
+    pub(super) horizons: u32,
     /// The child's outside width reads go to the flow's record state
     /// (`FlowReuse::far_widths`): it is built with the flow's own options
     /// recording into it (`FlowCx::child_opts`); `widths` stays empty.
@@ -44,12 +57,30 @@ impl super::FlowCx {
     /// Child `n` is built (or went into an anonymous paragraph): note the
     /// floats that escape its edge (`plain::escaping_floats`); floats inside a
     /// formatting context root do not reach the next children.
+    /// Such floats in an inline run cannot be captured: the build goes blind
+    /// for far blocks (`far::edge`).
     pub(crate) fn built(&self, n: &crate::dom::Node) {
         if let crate::dom::Node::Element(e) = n
-            && !self.floats.get()
             && super::super::plain::escaping_floats(e)
         {
             self.floats.set(true);
+            self.reuse.horizons.go_blind();
+        }
+    }
+
+    /// Block `e` is built into `out[from..]`: as `built`, and a single
+    /// element with escaping floats becomes a float horizon (`far::edge`).
+    pub(crate) fn built_block(&self, e: &Element, from: usize, out: &mut Vec<AnyElement>) {
+        if !super::super::plain::escaping_floats(e) {
+            return;
+        }
+        self.floats.set(true);
+        if out.len() != from + 1 {
+            self.reuse.horizons.go_blind();
+            return;
+        }
+        if let Some(child) = out.pop() {
+            out.push(self.reuse.float_edge(child));
         }
     }
 
@@ -88,9 +119,17 @@ pub(super) fn mark_of(opts: &RenderOpts, out: usize) -> Mark {
         widths: None,
         replay: false,
         far: false,
+        horizons: 0,
         shared_widths: false,
         skip_origin: None,
         paint_last: None,
+    }
+}
+
+impl Mark {
+    /// Length of the flow's element list before the child's build.
+    pub(crate) fn at(&self) -> usize {
+        self.out
     }
 }
 
@@ -110,6 +149,7 @@ impl super::FlowCx {
             };
         // A build of a run of restyles wraps no child (`FlowCx::record`).
         mark.far = !restyled && self.far_candidate(e, opts);
+        mark.horizons = self.reuse.horizons.count();
         if mark.replay {
             mark.widths = Some(Rc::default());
             // Its step-8 wrapper goes on outside the replay recorder.
@@ -131,7 +171,12 @@ impl super::FlowCx {
     /// outside the widths (`far`). Whether the block is far is known only
     /// after its paint; a near one costs the wrapper and a node list.
     pub(super) fn far_worth_recording(&self, e: &Element) -> bool {
-        self.settled_outside_widths && !self.floats.get() && !self.reuse.store.banned(e.node_id)
+        // After a float of the flow a far block is checked against the
+        // float's horizon (`far::edge`); a blind build records none.
+        self.settled_outside_widths
+            && !self.reuse.horizons.blind()
+            && !(self.floats.get() && clears(e))
+            && !self.reuse.store.banned(e.node_id)
     }
 
     /// Child `e` is wrapped for a far record after its build: worth it, not

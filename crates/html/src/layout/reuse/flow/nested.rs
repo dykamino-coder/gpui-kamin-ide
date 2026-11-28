@@ -33,6 +33,8 @@ struct Descend {
     container: Element,
     settled: bool,
     recolour: bool,
+    /// A float of the parent flow came before the container.
+    floats: bool,
 }
 
 /// The nested flows of a build.
@@ -56,7 +58,9 @@ impl FlowCx {
         let block = matches!(style.reset_box_layout.display, None | Some(Display::Block))
             && style.reset_positioned.position.is_none()
             && style.reset_box_layout.float.is_none_or(|f| f == 0);
-        if !block || self.floats.get() || e.node_id == 0 {
+        // After a float of this flow the nested flow starts after it too: far
+        // blocks only, each below the float's horizon (`far::edge`).
+        if !block || self.reuse.horizons.blind() || e.node_id == 0 {
             return;
         }
         nested.descend.set(Some(Descend {
@@ -65,6 +69,7 @@ impl FlowCx {
             container: box_only(e),
             settled: self.settled_outside_widths,
             recolour: self.recolour,
+            floats: self.floats.get(),
         }));
     }
 
@@ -113,7 +118,7 @@ impl FlowReuse {
         Some(FlowCx {
             reuse: self.clone(),
             key,
-            floats: Cell::new(false),
+            floats: Cell::new(descend.floats),
             settled: false,
             resized: false,
             edges: false,

@@ -11,6 +11,6 @@ pub(in crate::layout::reuse) fn store_image(e: &Element, vcx: crate::values::Val
         && e.attr("srcset").is_none()
         && e.attr("sizes").is_none()
         && super::own_state_free(e)
-        && super::unlayered(e)
+        && super::layer_free(e, false)
         && super::layout_reads_outside_nothing(e, vcx)
 }
