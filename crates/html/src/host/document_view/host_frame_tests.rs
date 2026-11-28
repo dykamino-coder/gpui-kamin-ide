@@ -132,8 +132,7 @@ fn host_only_frames_skip_every_engine_entry_and_keep_document_layers(cx: &mut Te
 #[gpui::test]
 fn host_only_frames_keep_the_document_composition_groups(cx: &mut TestAppContext) {
     let html = "<style>body{margin:0}</style>\
-        <div style='width:60px;height:40px;background:red;border-top-right-radius:30px 20px;\
-        box-shadow:inset -4px 4px 0 0 blue'></div>\
+        <div style='width:60px;height:40px;background:red;filter:blur(2px)'></div>\
         <div style='width:30px;height:30px;background:lime;mix-blend-mode:multiply'></div>";
     let (host, cx) = cx.add_window_view(move |window, cx| {
         let page = DocumentView::open(
