@@ -187,4 +187,5 @@ fn root_document_view_also_skips_an_unchanged_window_frame(cx: &mut TestAppConte
     });
 }
 
+mod continuity_tests;
 mod sibling_tests;

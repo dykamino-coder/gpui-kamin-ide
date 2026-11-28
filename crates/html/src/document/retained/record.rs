@@ -39,7 +39,6 @@ impl Inputs {
 
     pub(super) fn matches(&self, environment: &WindowKey, window: &Window) -> bool {
         let matches = self.window == window.window_handle()
-            && self.previous(window)
             && window.retained_root_environment()
             && self.environment == *environment;
         if !matches {

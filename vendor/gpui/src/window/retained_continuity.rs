@@ -80,11 +80,15 @@ impl Window {
             }
             let mut pre = record.prepaint.borrow_mut();
             let (a, b) = (pre.0.start, pre.0.end);
-            if (contains(start.1, end.1, a.1, b.1)
-                || self.text_system.preserves_layout_prefix(&pre.range().end.line_layout_index))
-                && let Some(mapped) = mapped(start.0..end.0, here.0..there.0, a.0..b.0)
-            {
-                pre.0 = PackedPrepaintIndex(mapped.start, a.1)..PackedPrepaintIndex(mapped.end, b.1);
+            let lines = if self.text_system.preserves_layout_prefix(&pre.range().end.line_layout_index) {
+                Some(a.1..b.1)
+            } else {
+                mapped(start.1..end.1, here.1..there.1, a.1..b.1)
+                    .filter(|_| start.1[0] == here.1[0])
+            };
+            if let Some(lines) = lines
+                && let Some(mapped) = mapped(start.0..end.0, here.0..there.0, a.0..b.0) {
+                pre.0 = PackedPrepaintIndex(mapped.start, lines.start)..PackedPrepaintIndex(mapped.end, lines.end);
                 record.prepaint_serial.set(self.frame_serial());
             }
         }
@@ -103,12 +107,16 @@ impl Window {
             }
             let mut paint = record.paint.borrow_mut();
             let (mut a, mut b) = (paint.range.start, paint.range.end);
-            if !paint.groups().is_empty()
-                || !(contains(start.line, end.line, a.line, b.line)
-                    || self.text_system.preserves_layout_prefix(&paint.range().end.line_layout_index))
-            {
+            if !paint.groups().is_empty() {
                 continue;
             }
+            let lines = if self.text_system.preserves_layout_prefix(&paint.range().end.line_layout_index) {
+                Some(a.line..b.line)
+            } else {
+                mapped(start.line..end.line, here.line..there.line, a.line..b.line)
+                    .filter(|_| start.line[0] == here.line[0])
+            };
+            let Some(lines) = lines else { continue };
             let Some(words) = mapped(start.words..end.words, here.words..there.words, a.words..b.words) else { continue };
             #[cfg(any(test, feature = "test-support"))]
             {
@@ -118,6 +126,8 @@ impl Window {
             }
             a.words = words.start;
             b.words = words.end;
+            a.line = lines.start;
+            b.line = lines.end;
             paint.range = a..b;
             record.paint_serial.set(self.frame_serial());
         }

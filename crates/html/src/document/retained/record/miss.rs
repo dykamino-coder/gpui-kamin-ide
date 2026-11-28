@@ -24,9 +24,9 @@ pub(in crate::document::retained) enum FrameMiss {
     ScrollRead,
     /// The frame key changed (document generation, options, viewport).
     Key,
-    /// The element state holds another record than the published one.
+    /// The element state holds another record, or its frame ranges expired.
     Stale,
-    /// The window, frame serial, root environment or window key changed.
+    /// The window, root environment or window key changed.
     Environment,
     /// Laid out against a scroll offset that moved (`layout_scroll_replayable`).
     LayoutScroll,
