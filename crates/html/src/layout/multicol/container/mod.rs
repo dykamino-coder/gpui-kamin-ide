@@ -4,7 +4,7 @@
 //! `GapRulePainter`, щупы статической позиции внепоточных детей и их заместители после
 //! стопки, слой содержащего блока `position: fixed` и флоаты соседями стопки.
 
-use crate::dom::Element;
+use crate::dom::{Element, Node};
 use crate::layout::build_contracts::Layer;
 use crate::layout::fragment::FlowMargins;
 use crate::layout::multicol::gap_rules::multicol_gap_rule_spec;
@@ -46,6 +46,7 @@ pub(crate) fn multicol_column_stack(
     nest_rows: Option<f32>,
     nest_phase: f32,
     nest_report: Option<crate::layout::fragment::token::space::sequence::NestReport>,
+    source: Vec<Node>,
     direct_oof: Vec<Element>,
     oof_static: Vec<(usize, Element)>,
     nested_whole: std::cell::RefCell<Vec<u64>>,
@@ -60,15 +61,23 @@ pub(crate) fn multicol_column_stack(
         &opts.cx.constraints,
     );
     let source = if !col_vert && rows.is_none() {
-        kids.iter().map(|(c, _)| c.clone()).collect()
+        source
     } else {
         Vec::new()
     };
     let (e, inherited, opts) = (e.clone(), inherited.clone(), opts.clone());
+    let col_w = line_col_w.or(layout_col_w);
+    // The container's content box: the containing block of its direct
+    // positioned children (css-multicol-1 §2), wider than one column.
+    let host_box = col_w.map(|w| {
+        let cols = f32::from(cols.max(1));
+        (w * cols + used_gap * (cols - 1.0), col_h.or(fixed))
+    });
     crate::layout::positioned::containing_block::metrics::layout::defer(
         source,
         merged.clone(),
-        line_col_w.or(layout_col_w),
+        col_w,
+        host_box,
         opts,
         move |opts| {
             let (e, inherited, opts) = (&e, &inherited, &opts);

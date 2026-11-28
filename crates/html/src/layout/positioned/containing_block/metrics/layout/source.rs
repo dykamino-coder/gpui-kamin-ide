@@ -1,6 +1,7 @@
 //! Исходная native-раскладка: обычный flow либо page area с собственным ICB.
 
 use super::super::{Snapshot, record::Recorder};
+use super::{any_box, contains_oof_box};
 use crate::dom::{Element, Node};
 use crate::layout::options::RenderOpts;
 use crate::style::computed::BoxStyle;
@@ -8,35 +9,8 @@ use gpui::{
     App, AvailableSpace, Bounds, Div, IntoElement, ParentElement, Styled, Window, div, px, size,
 };
 use std::rc::Rc;
-
-pub(crate) fn contains_positioned(e: &Element) -> bool {
-    let mut pending = vec![e];
-    while let Some(e) = pending.pop() {
-        if crate::layout::box_kind::out_of_flow(&e.style.used()) {
-            return true;
-        }
-        pending.extend(e.children.iter().filter_map(|n| match n {
-            crate::dom::Node::Element(c) => Some(c),
-            _ => None,
-        }));
-    }
-    false
-}
-
-/// An absolute or fixed box (an independent continuation flow) in 's subtree.
-pub(crate) fn contains_oof_box(e: &Element) -> bool {
-    let mut pending = vec![e];
-    while let Some(e) = pending.pop() {
-        if crate::style::flow::absolutely_positioned(e.style.used().reset_positioned.position) {
-            return true;
-        }
-        pending.extend(e.children.iter().filter_map(|n| match n {
-            crate::dom::Node::Element(c) => Some(c),
-            _ => None,
-        }));
-    }
-    false
-}
+mod children;
+use children::Children;
 
 pub(crate) fn collect(
     kids: &[Element],
@@ -57,6 +31,23 @@ pub(crate) fn collect(
     )
 }
 
+/// A host's child list in normal flow, which records direct positioned children's static positions.
+/// `host_box`: the host's content box (inline size, definite block size) when the flow is
+/// narrower than the host (a column): the host, not the column, is the containing block of
+/// its direct positioned children (CSS 2.1 §10.1, css-multicol-1 §2).
+pub(crate) fn collect_nodes(
+    kids: &[Node],
+    parent: &BoxStyle,
+    width: f32,
+    host_box: Option<(f32, Option<f32>)>,
+    opts: &RenderOpts,
+    window: &mut Window,
+    cx: &mut App,
+) -> Rc<Snapshot> {
+    let kids = Children::Nodes(kids, host_box);
+    collect_in(kids, parent, width, None, opts, window, cx)
+}
+
 pub(crate) fn collect_paged(
     kids: &[Node],
     parent: &BoxStyle,
@@ -66,7 +57,7 @@ pub(crate) fn collect_paged(
     cx: &mut App,
 ) -> Rc<Snapshot> {
     collect_in(
-        Children::Nodes(kids),
+        Children::Nodes(kids, None),
         parent,
         page.0.0,
         Some((page.0.1, page.1)),
@@ -74,32 +65,6 @@ pub(crate) fn collect_paged(
         window,
         cx,
     )
-}
-
-enum Children<'a> {
-    Elements(&'a [Element]),
-    Nodes(&'a [Node]),
-}
-
-impl Children<'_> {
-    fn elements(&self) -> Box<dyn Iterator<Item = &Element> + '_> {
-        match self {
-            Self::Elements(kids) => Box::new(kids.iter()),
-            Self::Nodes(nodes) => Box::new(nodes.iter().filter_map(|n| match n {
-                Node::Element(e) => Some(e),
-                _ => None,
-            })),
-        }
-    }
-    fn build(&self, parent: &BoxStyle, opts: &RenderOpts) -> Vec<gpui::AnyElement> {
-        match self {
-            Self::Elements(kids) => kids
-                .iter()
-                .map(|c| opts.cx.contracts.build.element(c, parent, opts))
-                .collect(),
-            Self::Nodes(nodes) => opts.cx.contracts.build.blocks(nodes, parent, opts),
-        }
-    }
 }
 
 fn collect_in(
@@ -158,17 +123,9 @@ fn collect_in(
 
 /// An anchor-positioned box (`anchor::resolve::needs_deferred`) in the subtree.
 fn contains_anchored(e: &Element) -> bool {
-    let mut pending = vec![e];
-    while let Some(e) = pending.pop() {
-        if crate::layout::positioned::anchor::resolve::needs_deferred(&e.style.used()) {
-            return true;
-        }
-        pending.extend(e.children.iter().filter_map(|n| match n {
-            crate::dom::Node::Element(c) => Some(c),
-            _ => None,
-        }));
-    }
-    false
+    any_box(e, |e| {
+        crate::layout::positioned::anchor::resolve::needs_deferred(&e.style.used())
+    })
 }
 
 /// One source tree laid out at `width` with its own recorder.
@@ -187,7 +144,15 @@ fn build(
     crate::layout::fragment::geometry::Node,
     gpui::Size<gpui::Pixels>,
 ) {
-    let recorder = Rc::new(Recorder::for_fragments(kids.elements(), parent, opts));
+    let host_box = match kids {
+        Children::Nodes(_, host_box) if page.is_none() => *host_box,
+        _ => None,
+    };
+    let mut recorder = Recorder::for_fragments(kids.elements(), parent, opts);
+    if host_box.is_some() {
+        recorder.host = parent.self_node;
+    }
+    let recorder = Rc::new(recorder);
     let mut opts = opts.clone();
     opts.cx.position = Default::default();
     opts.cx.deferred = Default::default();
@@ -203,15 +168,42 @@ fn build(
         .as_ref()
         .map(|_| crate::layout::page::paged::PagedBuild::begin());
     opts.frag.paged = paged.clone();
+    let host_cb = (page.is_none()
+        && matches!(kids, Children::Nodes(..))
+        && crate::text::inline::establishes_cb(parent))
+    .then(|| {
+        crate::layout::positioned::containing_block::LayerScope::cb(
+            &opts.cx.position.state,
+            crate::style::computed::stacking::fixed_cb_layer_box(parent),
+            None,
+        )
+    });
     let children = kids.build(parent, &opts);
+    let layer = host_cb.map(|scope| scope.finish()).unwrap_or_default();
     let is_page = page.is_some();
-    let mut frame = match page {
-        Some((height, frame)) => frame()
+    let mut frame = match (page, host_box) {
+        (Some((height, frame)), _) => frame()
             .relative()
             .w(px(width))
             .h(px(height))
-            .children(children),
-        None => div().block().w(px(width)).children(children),
+            .children(children)
+            .children(layer),
+        // The flow keeps the column's width; the host's layer lays the
+        // host's direct positioned children out in the host's own box.
+        (None, Some((inline, block))) => {
+            let host = div().relative().w(px(inline));
+            let host = match block {
+                Some(block) => host.h(px(block)),
+                None => host,
+            };
+            host.child(div().block().w(px(width)).children(children))
+                .children(layer)
+        }
+        (None, None) => div()
+            .block()
+            .w(px(width))
+            .children(children)
+            .children(layer),
     };
     if let Some(icb) = icb {
         frame = frame
