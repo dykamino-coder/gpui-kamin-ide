@@ -14,6 +14,7 @@ pub(crate) struct RootBars {
     pub(super) extent: crate::interactive::scroll_extent::Frame,
     pub(super) interaction: crate::interactive::scrollbars::interaction::Interaction,
     pub(super) bounds: Bounds<Pixels>,
+    pub(super) animation: crate::interactive::scroll_animation::Scroll,
 }
 
 impl RootBars {
@@ -78,10 +79,16 @@ impl RootBars {
         &self,
         hitbars: &[crate::interactive::scrollbars::interaction::HitBar],
         window: &mut Window,
+        cx: &gpui::App,
     ) {
-        let alpha = self
-            .interaction
-            .paint(self.freeze, hitbars, &self.handle, window);
+        let alpha = self.interaction.paint(
+            self.freeze,
+            hitbars,
+            &self.handle,
+            &self.animation,
+            window,
+            cx,
+        );
         crate::interactive::scrollbars::paint(
             &self.style,
             &self.handle,

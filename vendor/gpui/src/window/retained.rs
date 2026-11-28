@@ -13,12 +13,12 @@ use super::*;
 /// Prepaint output of a subtree in the frame that recorded it, its bounds
 /// packed in 32-bit words (KaminIDE patch: a host keeps one per record).
 #[derive(Clone, Default)]
-pub struct RetainedPrepaint(Range<PackedPrepaintIndex>);
+pub struct RetainedPrepaint(pub(super) Range<PackedPrepaintIndex>);
 
 /// Paint output of a subtree in the frame that recorded it.
 #[derive(Clone, Default)]
 pub struct RetainedPaint {
-    range: Range<PackedPaintIndex>,
+    pub(super) range: Range<PackedPaintIndex>,
     pub(super) replayable: bool,
     /// Mouse listeners and element state reads of the range that open ink
     /// sinks allowed (`Window::offscreen_inert`): a replay copies the same
@@ -123,7 +123,7 @@ impl Window {
 
     /// Counter of window inputs that can change element state without the
     /// host's knowledge: dispatched platform events whose listeners asked for a
-    /// redraw (other than for a hover style), and focus changes.
+    /// redraw (other than for a hover style or a retained host property), and focus changes.
     pub fn interaction_epoch(&self) -> u64 {
         self.interaction_epoch
     }

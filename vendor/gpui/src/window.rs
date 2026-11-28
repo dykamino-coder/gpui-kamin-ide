@@ -90,11 +90,19 @@ mod local_deferred;
 mod scroll_masks;
 mod scroll_nodes;
 mod scroll_replay; mod scroll_refusal; mod scroll_still;
-pub use scroll_nodes::{ScrollNodeId, ScrollSegment};
+pub use scroll_nodes::{ScrollMotion, ScrollNodeId, ScrollSegment};
 pub use scroll_replay::ScrollReplay; pub use scroll_refusal::ScrollRefusal;
 pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
 pub(crate) use retained::InkSinks;
 pub use retained::{InkScope, InkSink, InkSinkList, LayoutSnapshot, ink_scope_tainted, RetainedPaint, RetainedSubtree, RetainedPrepaint};
+mod retained_continuity;
+// KaminIDE patch: live host properties are sampled after document recording.
+mod animated_opacity;
+mod host_quad;
+pub use animated_opacity::AnimatedOpacity;
+#[doc(hidden)]
+pub use host_quad::HostQuad;
+pub use retained_continuity::RetainedContinuity;
 mod hit_transform;
 pub use hit_transform::PaintHitScope;
 pub use paint_record::{PaintRecord, PaintRecordError, PaintPlacement, PaintPlan, PaintSegment, PaintSegmentId, PaintSegmentRecords, PaintSegmentSlice, PaintSegmentClips,
@@ -125,7 +133,7 @@ pub use update_rendering::ElementPlace;
 pub use retained_layout::{ElementIdContext, ElementLayoutContext, RetainedLayout};
 use layout_inputs::PrepaintRoots;
 pub use layout_inputs::LayoutInputId;
-pub use plane3d::PlaneSpec;
+pub use plane3d::{PlaneBuild, PlaneSpec};
 pub use image_sampling::ImageSampling;
 
 pub use a11y::A11ySubtreeBuilder;
@@ -1570,8 +1578,12 @@ pub struct Window {
     interaction_epoch: u64,
     /// KaminIDE patch: invalidations hover styles made (`Window::notify_hover`).
     pub(crate) hover_notifies: usize,
+    /// KaminIDE patch: live host property refreshes that leave elements unchanged.
+    host_refreshes: usize,
     /// KaminIDE patch: frames drawn so far (Window::frame_serial).
     pub(crate) frame_serial: u64,
+    /// Records whose slots must survive cached ancestor replays.
+    retained_continuity: Vec<std::rc::Weak<retained_continuity::Continuity>>,
     pending_input: Option<PendingInput>,
     pending_modifier: ModifierState,
     pub(crate) pending_input_observers: SubscriberSet<(), AnyObserver>,
@@ -2533,7 +2545,9 @@ impl Window {
             focus_generation: 0,
             interaction_epoch: 0,
             hover_notifies: 0,
+            host_refreshes: 0,
             frame_serial: 0,
+            retained_continuity: Vec::new(),
             pending_input: None,
             pending_modifier: ModifierState::default(),
             pending_input_observers: SubscriberSet::new(),
@@ -3210,6 +3224,17 @@ impl Window {
             quads.extend(layer.scene().quads.iter().copied());
         }
         quads
+    }
+
+    /// Paths in the rendered frame, including retained layers.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_paths(&self) -> Vec<Path<ScaledPixels>> {
+        let scene = &self.rendered_frame.scene;
+        let mut paths = scene.paths.clone();
+        for layer in scene.layer_contents() {
+            paths.extend(layer.scene().paths.iter().cloned());
+        }
+        paths
     }
 
     /// KaminIDE patch: the areas the most recently rendered frame hit-tests
@@ -4026,6 +4051,7 @@ impl Window {
         retained_layout::release_frame_layouts();
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
+        self.sample_host_quads(cx);
         self.next_frame.finish(&mut self.rendered_frame);
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
@@ -4611,6 +4637,7 @@ impl Window {
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
+        let landing = self.prepaint_index();
         // KaminIDE patch: the scroll nodes prepainted in the range, and where
         // they land (deferred draws keep their owner node, `scroll_deferred`).
         let owners = scroll_deferred::OwnerMap::new(&range, self);
@@ -4648,7 +4675,7 @@ impl Window {
                 .map(|(id, type_id)| (id.clone(), *type_id)),
         );
         self.text_system
-            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone());
 
         let reused_subtree = self.next_frame.dispatch_tree.reuse_subtree(
             range.start.dispatch_tree_index..range.end.dispatch_tree_index,
@@ -4695,6 +4722,7 @@ impl Window {
                 isolated.insert(draw.view.entity_id());
             }
         }
+        self.carry_retained_prepaint(&range, landing..self.prepaint_index());
     }
 
     pub(crate) fn paint_index(&self) -> PaintIndex {
@@ -4712,7 +4740,7 @@ impl Window {
     }
 
     /// KaminIDE patch: `reuse_paint` of everything but the scene commands.
-    pub(crate) fn reuse_paint_state(&mut self, range: &Range<PaintIndex>) {
+    pub(crate) fn reuse_paint_state(&mut self, range: &Range<PaintIndex>) -> bool {
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
@@ -4751,10 +4779,11 @@ impl Window {
         );
 
         self.text_system
-            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone());
+            .reuse_layouts(range.start.line_layout_index.clone()..range.end.line_layout_index.clone())
     }
 
     pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+        let landing = self.paint_index();
         self.reuse_paint_state(&range);
         // KaminIDE patch: a range recorded inside a scene layer is in its scene.
         let scenes = range.start.scene_index..range.end.scene_index;
@@ -4772,6 +4801,7 @@ impl Window {
         let here = self.next_frame.scene.scroll.space;
         self.land_local_deferred(&scenes, from, here, |at| landed + at - scenes.start);
         self.land_scroll_paint(scenes, landed, from);
+        self.carry_retained_paint(&range, landing..self.paint_index());
     }
 
     /// KaminIDE patch: read the host context of type `T` for this traversal.
@@ -6566,8 +6596,10 @@ impl Window {
             mask_once,
             mask_clip,
             projection: None,
+            plane: None,
             fragments: Vec::new(),
             label_dropped: false,
+            host_quad: None,
         });
         self.adopt_group_runs(runs, index, base);
         // Поднятые подложки ложатся ПЕРЕД меткой группы: проход подложки
@@ -7487,6 +7519,7 @@ impl Window {
         // replay through their scroll nodes (`retained_scrolled`).
         let wheel = matches!(event, PlatformInput::ScrollWheel(_));
         let hovers_before = self.hover_notifies;
+        let host_before = self.host_refreshes;
         // Track input modality for focus-visible styling and hover suppression.
         // Hover is suppressed during keyboard modality so that keyboard navigation
         // doesn't show hover highlights on the item under the mouse cursor.
@@ -7646,7 +7679,10 @@ impl Window {
         // itself (`layer_hover_changes`). An input that changes nothing (a pointer
         // move over content without hover styles) keeps every retained record.
         let invalidated = self.invalidator.update_count().wrapping_sub(update_count_before);
-        if !wheel && invalidated > self.hover_notifies.wrapping_sub(hovers_before) {
+        // Host properties leave elements unchanged; other refreshes still invalidate them.
+        let host_only = self.hover_notifies.wrapping_sub(hovers_before)
+            .wrapping_add(self.host_refreshes.wrapping_sub(host_before));
+        if !wheel && invalidated > host_only {
             self.interaction_epoch = self.interaction_epoch.wrapping_add(1);
         }
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
