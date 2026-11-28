@@ -232,6 +232,12 @@ impl crate::layout::cx::WidthSink for FlowReuse {
     }
 }
 
+/// Every out-of-flow box of the subtree of `e` has its containing block
+/// inside it (`layered::contained`): the subtree paints only inside itself.
+pub(crate) fn layers_contained(e: &Element) -> bool {
+    layered::contained(e)
+}
+
 /// Добавить в конец списка в ячейке, не держа её заём.
 fn push_cell<T>(cell: &Cell<Vec<T>>, value: T) {
     let mut all = cell.take();

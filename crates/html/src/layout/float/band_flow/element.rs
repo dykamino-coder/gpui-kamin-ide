@@ -26,6 +26,8 @@ pub struct BandFlow {
     pub(super) clamp: Option<(u64, crate::text::clamp::ClampMeasure)>,
     pub(super) fragment: Option<super::fragment::FragmentFlow>,
     pub(super) positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,
+    /// The rects of the kids this frame skipped (`cull`), offered as ink.
+    pub(super) culled: Option<Bounds<Pixels>>,
 }
 
 impl BandFlow {
@@ -44,6 +46,7 @@ impl BandFlow {
             fragment: None,
             clamp: None,
             positioning: None,
+            culled: None,
         }
     }
 
@@ -220,6 +223,9 @@ impl Hooks for BandFlow {
         crate::hooks::paint_reopen(window, |window| {
             for el in self.built.iter_mut() {
                 el.paint(window, cx);
+            }
+            if let Some(ink) = self.culled {
+                window.offer_ink(ink);
             }
         });
     }

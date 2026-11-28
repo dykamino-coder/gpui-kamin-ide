@@ -45,6 +45,7 @@ vocabulary!(Counter {
     MulticolChildLayouts => "multicol_child_layouts",
     MulticolTrialRestores => "multicol_trial_restores",
     FloatChildBuilds => "float_child_builds",
+    FloatChildrenCulled => "float_children_culled",
     FloatChildLayouts => "float_child_layouts",
     FloatIntrinsicQueries => "float_intrinsic_queries",
     FloatPlans => "float_plans",

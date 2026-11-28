@@ -44,6 +44,7 @@ fn kid(kind: Kind, builds: Rc<Cell<usize>>, bounds: Rc<Cell<Option<Bounds<Pixels
         lead: None,
         lead_base: None,
         margin_offset: 0.,
+        cull: false,
         start_open: true,
         shape: None,
         rtl: false,

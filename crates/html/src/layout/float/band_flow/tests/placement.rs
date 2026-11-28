@@ -51,6 +51,7 @@ fn prepared_holder_places_once_relative_to_its_containing_origin(cx: &mut gpui::
                         height: 100.,
                         vert,
                         inline_up,
+                        cull: None,
                     };
                     div().relative().w(px(150.)).h(px(150.)).child(
                         div()

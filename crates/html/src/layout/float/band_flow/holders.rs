@@ -19,6 +19,8 @@ pub(super) struct Placing<'a> {
     pub(super) height: f32,
     pub(super) vert: Option<bool>,
     pub(super) inline_up: bool,
+    /// Kids far from the content mask are skipped (`cull`).
+    pub(super) cull: Option<&'a super::cull::Cull>,
 }
 
 /// Holders for `kids` in paint order: block-level boxes (step 4), floats
@@ -36,11 +38,11 @@ pub(super) fn holders(
     }
     flat.into_iter()
         .filter(|(kid, _)| !matches!(kid.kind, Kind::Strut(_)))
-        .map(|(kid, s)| holder(kid, s, at, origin))
+        .filter_map(|(kid, s)| holder(kid, s, at, origin))
         .collect()
 }
 
-fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> AnyElement {
+fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyElement> {
     // Логическое место → физическое (Blink
     // `writing_mode_converter.cc:80-110`): line-left is the bottom
     // edge in sideways-lr, so subtract the measured inline extent.
@@ -49,6 +51,15 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> AnyElement {
         Some(true) => (at.height - s.y - s.b, s.x),
         Some(false) => (s.y, if at.inline_up { at.cb - s.x - s.i } else { s.x }),
     };
+    if kid.cull
+        && at
+            .cull
+            .is_some_and(|c| c.skip(reach(s, left, top, at.vert)))
+    {
+        // The probe's element of this frame goes with the frame.
+        drop(s.prepared.take(None));
+        return None;
+    }
     let group = kid
         .nest
         .as_ref()
@@ -57,7 +68,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> AnyElement {
     if group.is_none()
         && let Some(el) = s.prepared.take(Some(offset))
     {
-        return el;
+        return Some(el);
     }
     let el = s.prepared.take(None).unwrap_or_else(|| {
         crate::work::add!(FloatChildBuilds, 1);
@@ -95,8 +106,26 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> AnyElement {
     // A paint group is painted on the level of positioned boxes, after the
     // inline foreground of its stacking context (CSS Color 4 §opacity,
     // CSS Transforms 1 §transform-rendering).
-    match group {
+    Some(match group {
         Some((_, (_, key))) => crate::hooks::paint_last(held, *key),
         None => held,
-    }
+    })
+}
+
+/// Host-local rect of a kid's boxes and layout overflow at (`left`, `top`).
+fn reach(s: &Slot, left: f32, top: f32, vert: Option<bool>) -> gpui::Bounds<gpui::Pixels> {
+    let (w, h) = match vert {
+        None => (s.i, s.b),
+        Some(_) => (s.b, s.i),
+    };
+    let at = point(px(left), px(top));
+    let boxes = gpui::Bounds {
+        origin: at,
+        size: gpui::size(px(w), px(h)),
+    };
+    let overflow = gpui::Bounds {
+        origin: at + s.overflow.origin,
+        size: s.overflow.size,
+    };
+    boxes.union(&overflow)
 }
