@@ -94,6 +94,12 @@ impl FlowReuse {
         opts: &RenderOpts,
     ) -> Option<KeptBand> {
         if !plain(opts) {
+            crate::work::add!(BandPlanNotPlain, 1);
+            return None;
+        }
+        if e.node_id == 0 {
+            // An anonymous host has no identity across builds.
+            crate::work::add!(BandPlanAnonymous, 1);
             return None;
         }
         let plans = &self.store.band_plans;
@@ -111,12 +117,19 @@ impl FlowReuse {
             fonts: opts.cx.doc().values.font_generation(),
         };
         let kept = plans.with(|map| map.get(&e.node_id).cloned());
+        let existed = kept.is_some();
         let entry = match kept.filter(|k| {
             k.text == opts.text && k.inherited.same_box_values(inherited) && k.source.same_layout(e)
         }) {
             Some(entry) => entry,
-            None if !settled(e) => return None,
+            None if !settled(e) => {
+                crate::work::add!(BandPlanUnsettled, 1);
+                return None;
+            }
             None => {
+                if existed {
+                    crate::work::add!(BandPlanChanged, 1);
+                }
                 let entry = Rc::new(Entry {
                     source: self.shells.source(e),
                     inherited: inherited.clone(),
@@ -145,11 +158,15 @@ impl KeptBand {
         let mut plans = self.entry.plans.borrow_mut();
         let mine = |s: &Scalars| *s == self.scalars;
         plans.retain(|(s, _, _, reads)| !mine(s) || values.replay_image_reads(reads));
-        plans
+        let out: Vec<_> = plans
             .iter()
             .filter(|(s, ..)| mine(s))
             .map(|(_, _, plan, _)| plan.clone())
-            .collect()
+            .collect();
+        if out.is_empty() && !plans.is_empty() {
+            crate::work::add!(BandPlanNoWidth, 1);
+        }
+        out
     }
 
     pub(crate) fn intrinsic(&self) -> Option<(f32, f32)> {
@@ -170,6 +187,7 @@ impl KeptBand {
 
     /// Keep `plan`, made at inline size `width` from image log position `at`.
     pub(crate) fn keep(&self, width: f32, plan: Rc<dyn Any>, at: usize) {
+        crate::work::add!(BandPlansKept, 1);
         let reads = self.doc.values.images.borrow().reads_since(at);
         let mut plans = self.entry.plans.borrow_mut();
         plans.retain(|(s, w, ..)| !(*w == width && *s == self.scalars));

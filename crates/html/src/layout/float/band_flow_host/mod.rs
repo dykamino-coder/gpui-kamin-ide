@@ -205,6 +205,9 @@ pub(crate) async fn band_flow_host(
         None => flow,
     };
     let kept = opts.cx.contracts.reuse.as_ref();
+    if kept.is_none() {
+        crate::work::add!(BandPlanNoReuse, 1);
+    }
     let flow = flow.keep(kept.and_then(|r| r.band_plan(e, inherited, opts)));
     // A formatting context is no stacking context: its outlines join the
     // enclosing outline phase (CSS 2.1 Appendix E, step 10).
