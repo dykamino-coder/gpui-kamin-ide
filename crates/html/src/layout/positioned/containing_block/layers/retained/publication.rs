@@ -17,6 +17,16 @@ impl Publication {
         }
         .hooked()
     }
+
+    /// Finish publishing queues before descending into the selected subtree.
+    #[inline(never)]
+    fn publish(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(escaped) = self.escaped.take() {
+            for (queue, destination) in escaped.0 {
+                queue.commit_prepared(&destination, window, cx);
+            }
+        }
+    }
 }
 
 impl Wrap for Publication {
@@ -33,11 +43,7 @@ impl Wrap for Publication {
     }
 
     fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        if let Some(escaped) = self.escaped.take() {
-            for (queue, destination) in escaped.0 {
-                queue.commit_prepared(&destination, window, cx);
-            }
-        }
+        self.publish(window, cx);
         self.child.prepaint(window, cx);
     }
 }

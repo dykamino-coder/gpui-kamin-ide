@@ -88,25 +88,7 @@ pub(crate) fn with_late_jobs<R>(
     crate::paint::coordinator::with_late_jobs(late, window, record)
 }
 
-/// Paint a legacy copy for `segment`: its slots replay their continuation records.
-pub(crate) fn with_copy_segment(
-    segment: gpui::PaintSegmentId,
-    records: Option<&BareRecords>,
-    window: &mut Window,
-    paint: impl FnOnce(&mut Window),
-) {
-    crate::paint::continuation::with_copy_segment(segment, records, window, paint)
-}
-
-/// Prepaint a legacy copy for `segment`: its slots report their hit scope.
-pub(crate) fn with_copy_hits<R>(
-    segment: gpui::PaintSegmentId,
-    scopes: &SlotScopes,
-    window: &mut Window,
-    prepaint: impl FnOnce(&mut Window) -> R,
-) -> R {
-    crate::paint::continuation::with_copy_hits(segment, scopes, window, prepaint)
-}
+pub(crate) use crate::paint::continuation::{with_copy_hits, with_copy_segment};
 
 pub(crate) fn prepaint_source_record(
     extent: gpui::Bounds<gpui::Pixels>,

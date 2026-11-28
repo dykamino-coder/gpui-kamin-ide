@@ -16,6 +16,7 @@ struct CopyHits {
 }
 
 /// Prepaint a legacy copy for `segment`: its slots report their hit scope.
+#[inline(always)]
 pub(crate) fn with_copy_hits<R>(
     segment: PaintSegmentId,
     scopes: &SlotScopes,

@@ -156,9 +156,10 @@ impl ColumnStack {
     ) {
         self.record_places(bounds, plan, step);
         for f in plan {
-            let Some(prepared) =
-                self.prepare_prepaint_frag(f, plan, (bounds, col_w, step), window, cx)
-            else {
+            // Borrow the prepared routes instead of moving them to another
+            // large stack slot that survives throughout child prepaint.
+            let prepared = self.prepare_prepaint_frag(f, plan, (bounds, col_w, step), window, cx);
+            let Some(prepared) = prepared.as_ref() else {
                 continue;
             };
             let kid = &mut self.children[f.kid];
@@ -169,8 +170,16 @@ impl ColumnStack {
             };
             let segment = gpui::PaintSegmentId(f.col as u64);
             let (paint, scopes) = (&self.paint, &self.oof.slot_scopes);
-            let prepaint = |window: &mut Window, cx: &mut App| {
-                prepaint_frag(el, paint, scopes, prepared.mapping, segment, window, cx)
+            let mut prepaint = |window: &mut Window, cx: &mut App| {
+                prepaint_frag(
+                    el,
+                    paint,
+                    scopes,
+                    prepared.mapping.clone(),
+                    segment,
+                    window,
+                    cx,
+                )
             };
             match prepared.replay.as_ref() {
                 Some(routes) => {

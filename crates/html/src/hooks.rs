@@ -114,10 +114,13 @@ impl<T: Wrap> Hooks for T {
         (Wrap::request_layout(self, window, cx), ())
     }
 
+    // Keep this stateless adapter out of each recursive traversal level.
+    #[inline(always)]
     fn prepaint(&mut self, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
         Wrap::prepaint(self, bounds, window, cx);
     }
 
+    #[inline(always)]
     fn paint(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -188,6 +191,8 @@ impl<T: Hooks> Element for Hooked<T> {
         Hooks::request_layout(&mut self.0, window, cx)
     }
 
+    // Forward without adding a frame at every recursive traversal level.
+    #[inline(always)]
     fn prepaint(
         &mut self,
         _: Option<&GlobalElementId>,
@@ -200,6 +205,7 @@ impl<T: Hooks> Element for Hooked<T> {
         Hooks::prepaint(&mut self.0, bounds, layout, window, cx)
     }
 
+    #[inline(always)]
     fn paint(
         &mut self,
         _: Option<&GlobalElementId>,
