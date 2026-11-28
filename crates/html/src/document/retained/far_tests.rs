@@ -111,9 +111,7 @@ fn blocks_below_far_paragraphs_stand_where_a_fresh_build_puts_them(cx: &mut Test
 /// flow, and at rest on the device grid they draw in window coordinates, so
 /// far paragraphs keep their records and the frame equals a fresh build's.
 #[gpui::test]
-fn far_paragraphs_inside_the_root_scroll_box_are_laid_out_without_a_build(
-    cx: &mut TestAppContext,
-) {
+fn far_paragraphs_inside_the_root_scroll_box_are_laid_out_without_a_build(cx: &mut TestAppContext) {
     let page = format!(
         "<style>html{{scrollbar-color:red blue}}</style>{}",
         paragraphs(6000)
@@ -122,7 +120,10 @@ fn far_paragraphs_inside_the_root_scroll_box_are_laid_out_without_a_build(
     frame(cx);
     resize(&view, cx, 401.);
     let kept = records(&view, cx);
-    assert!(kept > 100, "paragraphs in the root scroll box keep far records: {kept}");
+    assert!(
+        kept > 100,
+        "paragraphs in the root scroll box keep far records: {kept}"
+    );
     // One pixel steps: a wider step rewraps the paragraphs above and moves a
     // claimed block near the screen, which the check builds again (`validate_far`).
     for width in [400., 401., 400.] {
