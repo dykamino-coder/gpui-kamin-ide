@@ -132,7 +132,7 @@ fn main() {
         });
 }
 
-    /// Use software rasterization for comparable window measurements.
+/// Use software rasterization for comparable window measurements.
 fn application(options: &Result<cli::Options, String>) -> gpui::Application {
     #[cfg(target_os = "windows")]
     if options
