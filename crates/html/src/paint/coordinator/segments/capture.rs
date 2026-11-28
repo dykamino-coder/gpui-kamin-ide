@@ -21,36 +21,46 @@ pub(super) fn own_capture(
     // clips above the source root stay with the destination.
     let base = source.cb_clips(0, 0);
     let local = cb.and_then(|cb| source.cb_clips(key, cb)).zip(base.clone());
-    let captured = window.record_paint_segments(nested.extent, nested.routes.clone(), cx, {
-        let source = source.clone();
-        let slices = nested
-            .families
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| Rc::from([]));
-        move |window, cx| {
-            window.with_render_context(Some(Rc::new(Capture(id))), |window| {
-                let own = |window: &mut Window| {
-                    window.with_paint_segment_slices(slices, |window| {
-                        window.with_render_context(Some(Rc::new(CurrentNode(id))), |window| {
-                            crate::layout::fragment::line_admission::outside(window, |window| {
-                                paint(window, cx)
+    // The ancestor copies apply their own fragment transforms when replaying
+    // this record. Keep the capture in source coordinates, including under a
+    // singular transform; transforms entered by the subtree still apply.
+    let captured =
+        window.with_absolute_transformation(gpui::TransformationMatrix::unit(), |window| {
+            window.record_paint_segments(nested.extent, nested.routes.clone(), cx, {
+                let source = source.clone();
+                let slices = nested
+                    .families
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| Rc::from([]));
+                move |window, cx| {
+                    window.with_render_context(Some(Rc::new(Capture(id))), |window| {
+                        let own = |window: &mut Window| {
+                            window.with_paint_segment_slices(slices, |window| {
+                                window.with_render_context(
+                                    Some(Rc::new(CurrentNode(id))),
+                                    |window| {
+                                        crate::layout::fragment::line_admission::outside(
+                                            window,
+                                            |window| paint(window, cx),
+                                        )
+                                    },
+                                )
                             })
-                        })
-                    })
-                };
-                let result = match &local {
-                    Some((clips, base)) => window
-                        .with_paint_source_clips(clips, base, own)
-                        .and_then(|result| result),
-                    None => own(window),
-                };
-                if let Err(error) = result {
-                    source.fail(error);
+                        };
+                        let result = match &local {
+                            Some((clips, base)) => window
+                                .with_paint_source_clips(clips, base, own)
+                                .and_then(|result| result),
+                            None => own(window),
+                        };
+                        if let Err(error) = result {
+                            source.fail(error);
+                        }
+                    });
                 }
-            });
-        }
-    });
+            })
+        });
     let records = match captured {
         Ok((_, records)) => records,
         Err(error) => return source.fail(error),
