@@ -84,6 +84,9 @@ pub(super) async fn sample_once(
                     .path(&args.path)
                     .fonts(fonts)
                     .viewport((args.viewport.0 as f32, args.viewport.1 as f32));
+                if let Some(dark) = args.preferred_dark {
+                    builder.preferred_dark(dark);
+                }
                 // Scroll measures the standalone browser view, whose root scroller
                 // takes the wheel (`host::DocumentView`).
                 let doc = if args.mode == Mode::Scroll {

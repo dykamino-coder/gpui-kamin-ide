@@ -11,23 +11,8 @@ pub(super) const MEMORY_STEADY_WINDOW_MS: u64 = 2_000;
 
 mod usage;
 pub(super) use usage::USAGE;
-/// Куда рисует стенд: текстура message-only окна (DWM его не видит) или
-/// прежнее презентуемое окно за краем экрана — только для сверки путей.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Surface {
-    Offscreen,
-    Window,
-}
-
-#[cfg(windows)]
-impl Surface {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Offscreen => "offscreen",
-            Self::Window => "window",
-        }
-    }
-}
+mod surface;
+pub(super) use surface::Surface;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Mode {
@@ -56,6 +41,8 @@ impl Mode {
 }
 
 #[cfg(test)]
+mod scheme_tests;
+#[cfg(test)]
 mod tests;
 
 #[derive(Clone)]
@@ -63,6 +50,7 @@ pub(super) struct Args {
     pub(super) path: PathBuf,
     pub(super) gpu: String,
     pub(super) viewport: (u32, u32),
+    pub(super) preferred_dark: Option<bool>,
     pub(super) runs: usize,
     pub(super) animation_step: Option<std::time::Duration>,
     pub(super) mode: Mode,
@@ -111,6 +99,7 @@ impl Args {
             path: path.into(),
             gpu: "default".into(),
             viewport: (800, 600),
+            preferred_dark: None,
             runs: 30,
             animation_step: None,
             mode: Mode::Both,
@@ -194,6 +183,13 @@ impl Args {
                 }
                 "--gpu" if !value.trim().is_empty() => out.gpu = value,
                 "--gpu" => return Err("GPU selector must not be empty".into()),
+                "--color-scheme" => {
+                    out.preferred_dark = Some(match value.as_str() {
+                        "light" => false,
+                        "dark" => true,
+                        _ => return Err("color scheme must be light or dark".into()),
+                    });
+                }
                 "--snapshot" => out.snapshot = Some(value.into()),
                 "--memory-settle-ms" => {
                     out.memory_settle_ms = value.parse()?;

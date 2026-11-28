@@ -98,6 +98,7 @@ pub(super) fn header(
         "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "gpu": gpu,
         "engine_version": env!("CARGO_PKG_VERSION"),
         "runs_per_mode": args.runs,
+        "preferred_color_scheme": args.preferred_dark.map(|dark| if dark { "dark" } else { "light" }),
         "animation_step_ms": args.animation_step.map(|t| t.as_secs_f64() * 1000.0),
         "modes": modes,
         "peak_working_set_bytes": host::peak_memory()?, "startup_peak_working_set_bytes": baseline_memory,
