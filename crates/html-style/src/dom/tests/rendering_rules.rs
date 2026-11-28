@@ -63,10 +63,12 @@ fn hidden_is_a_ua_rule_with_author_override_and_until_found() {
 #[test]
 fn qualified_attribute_keeps_the_other_selector_and_svg_background() {
     let nodes = parse(
-        "<header><a id='logo'></a></header>",
+        "<body><header><ul><li><a id='logo'></a></li></ul></header></body>",
         r#"
         @namespace epub "urn:example:book";
-        header > a, img[epub|type~="illustration"] { filter:invert(1) }
+        @media (prefers-color-scheme: dark) {
+            body > header li:first-child > a, img[epub|type~="illustration"] { filter:invert(1) }
+        }
         #logo { background:no-repeat center / 100% url(logo.svg);
             display:block; width:180px; height:42px; font-size:0 }
     "#,

@@ -3,7 +3,7 @@
 use crate::dom::Node;
 use crate::layout::block::{available_height, available_width, sizing::BoxDimensions};
 use crate::layout::options::RenderOpts;
-use crate::style::computed::BoxStyle;
+use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
 use gpui::AnyElement;
 
@@ -44,11 +44,38 @@ pub(super) fn child_options(
     fresh: bool,
 ) -> RenderOpts {
     let outer = &opts.cx.constraints;
-    // A child inherits the outer widths by copy; reading them here would
-    // record a read of an outside width (`BoxConstraints::track_widths`).
-    let cb_width = match sizes.preferred[0] {
-        Some(Len::Px(w)) if w > 0.0 => Some(w),
-        _ => None,
+    // Explicit percentages also resolve in flex/grid items, whose automatic
+    // stretch width is unknown here. Do not give auto items that fallback.
+    let percentage_width = matches!(sizes.preferred[0], Some(Len::Pct(_) | Len::Calc(_)));
+    let basis = percentage_width
+        .then(|| outer.avail_w().or_else(|| outer.cb_width()))
+        .flatten();
+    let mut resolved = *sizes;
+    if let Some(Len::Calc(id)) = resolved.preferred[0]
+        && let Some((pct, px)) = crate::style::values::value::calc_get(id, opts.cx.vcx()).pct_px()
+        && let Some(width) = if pct == 0.0 {
+            Some(px)
+        } else {
+            basis.map(|w| w * pct + px)
+        }
+    {
+        resolved.preferred[0] = Some(Len::Px(width.max(0.0)));
+    }
+    let sizes = &resolved;
+    let cb_width = if matches!(
+        inherited.reset_box_layout.display,
+        Some(Display::Flex | Display::Grid)
+    ) {
+        // Record an outside-width dependency only if this definite basis
+        // actually depends on it; auto item widths remain unknown.
+        outer.with_avail_w(|width| {
+            available_width::containing_with_dimensions(inherited, sizes, width.or(basis))
+        })
+    } else {
+        match sizes.preferred[0] {
+            Some(Len::Px(width)) if width > 0.0 => Some(width),
+            _ => None,
+        }
     };
     let avail_h = outer.with_avail_w(|avail_w| {
         available_height::inner_with_dimensions(
@@ -67,7 +94,11 @@ pub(super) fn child_options(
             cx.constraints.set_cb_width(cb_width);
         }
         cx.constraints.derive_avail_w(|outer| {
-            available_width::inner_with_dimensions(inherited, sizes, outer)
+            available_width::inner_with_dimensions(
+                inherited,
+                sizes,
+                outer.or(basis.filter(|_| percentage_width)),
+            )
         });
         cx.constraints.avail_h = avail_h;
         cx.constraints.cell_bfc = false;

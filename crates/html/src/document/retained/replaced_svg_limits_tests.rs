@@ -6,17 +6,21 @@ use gpui::TestAppContext;
 
 #[gpui::test]
 fn svg_auto_size_transfers_max_constraints_through_its_natural_ratio(cx: &mut TestAppContext) {
-    for (width, height, border, expected) in [
-        ("100%", "100vh", 0, (200.0, 300.0)),
-        ("50%", "100vh", 0, (100.0, 150.0)),
-        ("100%", "25vh", 0, (50.0, 75.0)),
-        ("100%", "25vh", 1, (52.0, 77.0)),
+    for (width, height, border, margin, expected) in [
+        ("100%", "100vh", 0, 0, (200.0, 300.0)),
+        ("50%", "100vh", 0, 0, (100.0, 150.0)),
+        ("100%", "25vh", 0, 0, (50.0, 75.0)),
+        ("100%", "25vh", 1, 0, (52.0, 77.0)),
+        ("100%", "100vh", 0, 20, (160.0, 240.0)),
+        ("50%", "100vh", 0, 20, (80.0, 120.0)),
     ] {
         let mut dir = TempDir::new("svg-max-constraints");
         dir.write("image.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1800" viewBox="0 0 1200 1800"><path fill="#123456" d="M0 0h1200v1800H0z"/></svg>"##);
         let page = dir.path().join("page.html");
         let html = format!(
-            "<style>body{{margin:0}}main{{width:200px}}figure{{margin:0}}\
+            "<style>body{{margin:0;display:flex;flex-direction:column}}\
+             main{{width:calc(100% - 80px);max-width:200px;padding:0 40px;margin:0 auto}}\
+             figure{{margin:0 {margin}px}}\
              img{{display:block;margin:auto;max-width:{width};max-height:{height};\
              background:#123456;border:{border}px solid red}}</style>\
              <main><figure><img src='image.svg'></figure></main>"
