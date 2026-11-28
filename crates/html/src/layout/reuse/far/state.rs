@@ -165,8 +165,11 @@ impl crate::layout::reuse::Store {
 
 impl Drop for FlowReuse {
     /// A build dropped unfinished (refused and built again) leaves the
-    /// document's records as they were.
+    /// document's records as they were. Every build, finished or not, hands
+    /// the keys of its nested flows to the next (`flow::nested`): a far
+    /// record answers by its own key, so a key only gates the recording.
     fn drop(&mut self) {
+        self.finish_nested();
         if let Some(mut far) = self.far.take() {
             far.renew();
             far.rest();

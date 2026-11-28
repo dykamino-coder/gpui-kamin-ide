@@ -11,6 +11,7 @@ use std::rc::Rc;
 mod far;
 mod held;
 pub(crate) mod mark;
+pub(crate) mod nested;
 mod replay;
 mod skip;
 mod substitute;
@@ -43,6 +44,8 @@ pub(crate) struct FlowCx {
     /// values or are unknown: children are recorded for replay only if they
     /// paint nothing in their colour (`mark::recolour_worth_recording`).
     recolour: bool,
+    /// A nested flow (`nested`): far blocks and replays only.
+    nested: bool,
 }
 
 impl FlowReuse {
@@ -67,7 +70,13 @@ impl FlowReuse {
             // Стиль начального содержащего блока есть только у корня.
             Root::TopLevel => inherited.reset_context.icb,
         };
-        if !target || !plain || self.claimed.replace(true) {
+        if !plain {
+            return None;
+        }
+        if !target {
+            return self.claim_nested(inherited, opts);
+        }
+        if self.claimed.replace(true) {
             return None;
         }
         let (html, body) = match self.root {
@@ -89,6 +98,7 @@ impl FlowReuse {
             text: opts.text.clone(),
             normal_line_height: opts.normal_line_height,
             fonts: cx.doc().values.font_generation(),
+            parent: None,
         };
         let key = Rc::new(key);
         // Первая сборка документа ничего не пишет: её кадр и так самый дорогой
@@ -159,30 +169,12 @@ impl FlowReuse {
             restyled: self.store.restyled.get(),
             recolour: self.store.restyled.get() || keep_replays && !settled_outside_widths,
             floats: std::cell::Cell::new(false),
+            nested: false,
         })
     }
 }
 
 impl FlowCx {
-    /// Block `e` is built in a run of restyles (`Store::restyled`) or was
-    /// itself restyled by the last rebuild (`Store::restyled_blocks`): it is
-    /// recorded only for a recolour.
-    fn restyled(&self, e: &Element) -> bool {
-        self.restyled || self.reuse.store.restyled_block(e.node_id)
-    }
-
-    /// Ребёнок `n` собран (или ушёл в анонимный абзац): запомнить флоаты,
-    /// выходящие за его край (`plain::escaping_floats`); флоаты внутри корня
-    /// контекста форматирования следующих детей не трогают.
-    pub(crate) fn built(&self, n: &crate::dom::Node) {
-        if let crate::dom::Node::Element(e) = n
-            && !self.floats.get()
-            && super::plain::escaping_floats(e)
-        {
-            self.floats.set(true);
-        }
-    }
-
     /// Обернуть только что собранный элемент ребёнка `e` записями, если его
     /// сборка дала ровно один элемент: записью пропуска и повтора на месте
     /// (`recorder`), если сборка инертна, далёкой записью (`far`) и записью

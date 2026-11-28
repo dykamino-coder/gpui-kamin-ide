@@ -201,6 +201,7 @@ impl Wrap for FarRecorder {
             .take()
             .and_then(|source| self.pending.finish(source, excess, scope));
         if let Some(record) = record {
+            crate::work::add!(FarRecorded, 1);
             self.reuse.add_far(record);
         }
     }

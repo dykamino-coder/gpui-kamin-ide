@@ -34,6 +34,25 @@ pub(crate) struct Mark {
 }
 
 impl super::FlowCx {
+    /// Block `e` is built in a run of restyles (`Store::restyled`) or was
+    /// itself restyled by the last rebuild (`Store::restyled_blocks`): it is
+    /// recorded only for a recolour.
+    pub(super) fn restyled(&self, e: &Element) -> bool {
+        self.restyled || self.reuse.store.restyled_block(e.node_id)
+    }
+
+    /// Child `n` is built (or went into an anonymous paragraph): note the
+    /// floats that escape its edge (`plain::escaping_floats`); floats inside a
+    /// formatting context root do not reach the next children.
+    pub(crate) fn built(&self, n: &crate::dom::Node) {
+        if let crate::dom::Node::Element(e) = n
+            && !self.floats.get()
+            && super::super::plain::escaping_floats(e)
+        {
+            self.floats.set(true);
+        }
+    }
+
     /// Опции сборки ребёнка: с записью чтений ширин, если его записывают. A
     /// child whose replay record keeps its own flag gets its own copy; a far
     /// candidate is built with the flow's own options, which record into the
@@ -82,10 +101,13 @@ impl super::FlowCx {
     pub(crate) fn mark(&self, e: &Element, opts: &RenderOpts, out: usize) -> Mark {
         let mut mark = mark_of(opts, out);
         let restyled = self.restyled(e);
-        mark.replay = match self.recolour || restyled {
-            true => self.recolour_worth_recording(e),
-            false => self.replay_worth_recording(e),
-        };
+        // A nested flow records far blocks only (`nested`): at the same width its
+        // container's content record replays the blocks.
+        mark.replay = !self.nested
+            && match self.recolour || restyled {
+                true => self.recolour_worth_recording(e),
+                false => self.replay_worth_recording(e),
+            };
         // A build of a run of restyles wraps no child (`FlowCx::record`).
         mark.far = !restyled && self.far_candidate(e, opts);
         if mark.replay {

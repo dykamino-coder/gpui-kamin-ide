@@ -59,6 +59,8 @@ mod invalidation_tests;
 #[cfg(test)]
 mod kept_paragraph_tests;
 #[cfg(test)]
+mod kept_plan_tests;
+#[cfg(test)]
 mod key_reuse_tests;
 #[cfg(test)]
 mod l0_memory_tests;
@@ -72,6 +74,8 @@ mod layer_order_tests;
 mod layered_replay_tests;
 #[cfg(test)]
 mod moved_rows_tests;
+#[cfg(test)]
+mod nested_flow_tests;
 #[cfg(test)]
 mod paint_damage_tests;
 #[cfg(all(test, windows))]

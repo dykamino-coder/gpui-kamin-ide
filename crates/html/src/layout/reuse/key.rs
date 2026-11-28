@@ -58,6 +58,9 @@ pub(crate) struct FlowKey {
     pub(super) text: gpui::TextStyle,
     pub(super) normal_line_height: f32,
     pub(super) fonts: u64,
+    /// The key of the flow this flow's container is a block of (`flow::nested`):
+    /// `body` is then the container's box.
+    pub(super) parent: Option<std::rc::Rc<FlowKey>>,
 }
 
 /// The `html`/`body` boxes give the flow the same layout inputs. Their
@@ -91,6 +94,11 @@ impl FlowKey {
             && self.text == other.text
             && self.normal_line_height == other.normal_line_height
             && self.fonts == other.fonts
+            && match (&self.parent, &other.parent) {
+                (None, None) => true,
+                (Some(a), Some(b)) => std::rc::Rc::ptr_eq(a, b) || a.same_outside_widths(b),
+                _ => false,
+            }
     }
 
     /// The `html`/`body` boxes of this key were compared with those of the

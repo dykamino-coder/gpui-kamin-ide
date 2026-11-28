@@ -19,6 +19,7 @@
 //! ключей краски и якорей. Запись не копирует поддерево: элемент делит детей
 //! и стили с деревом кадра, а лист — несколько чисел.
 
+pub(crate) mod child_plan;
 mod content;
 mod deferred;
 mod lifted;
@@ -114,6 +115,8 @@ pub(crate) struct FlowReuse {
     /// Far recorders of this build, at most that many records
     /// (`FlowReuse::add_far`); `FAR_DONE` once the build is finished.
     far_recorders: Cell<u16>,
+    /// Nested flows of this build (`flow::nested`).
+    nested: flow::nested::Nested,
     screen: Cell<Option<Bounds<ScaledPixels>>>,
     /// Маска содержимого корня кадра: повтор краски годен только под ней.
     mask: Cell<Option<Bounds<Pixels>>>,
@@ -162,6 +165,7 @@ impl FlowReuse {
             far: Default::default(),
             far_widths: Cell::new(false),
             far_recorders: Cell::new(0),
+            nested: Default::default(),
             screen: Cell::new(None),
             mask: Cell::new(None),
             hover,

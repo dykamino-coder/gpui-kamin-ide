@@ -118,6 +118,9 @@ impl FlowReuse {
             (owner, boxes.clock(), boxes.distributed(owner))
         };
         let follows = follows_width(inherited, outer, distributed);
+        if self.nested_content(&inner.cx.doc().boxes.borrow(), owner, follows) {
+            return None;
+        }
         let env = KeyEnv::of(&self.store.inputs, inherited, outer, inner, fresh);
         // The log holds this build's reads only: the first content empties it.
         let first = !self.images_log.replace(true);

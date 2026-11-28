@@ -19,7 +19,13 @@ impl FlowCx {
         edge: bool,
         opts: &RenderOpts,
     ) -> Option<AnyElement> {
-        if !self.reuse.allow || edge && !self.edges || e.node_id == 0 || self.floats.get() {
+        // A nested flow keeps no skip records (`nested`).
+        if !self.reuse.allow
+            || self.nested
+            || edge && !self.edges
+            || e.node_id == 0
+            || self.floats.get()
+        {
             return None;
         }
         if self.reuse.store.refused(e.node_id) {
