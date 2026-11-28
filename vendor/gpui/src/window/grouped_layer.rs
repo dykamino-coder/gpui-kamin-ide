@@ -71,7 +71,14 @@ impl Window {
         self.paint_grouped_layer(layer, &content, false);
         if content.framed() {
             let space = self.rendered_frame.scene.scroll.space;
-            self.land_scroll_paint(range.start.scene_index..range.end.scene_index, landed, space);
+            let scenes = range.start.scene_index..range.end.scene_index;
+            if self.next_frame.scene.paint_operations.len() - landed == scenes.len() {
+                let here = self.next_frame.scene.scroll.space;
+                self.next_frame.scene.relabel = base as i32 - record.groups().start as i32;
+                self.land_local_deferred(&scenes, space, here, |at| landed + at - scenes.start);
+                self.next_frame.scene.relabel = 0;
+            }
+            self.land_scroll_paint(scenes, landed, space);
         }
         self.allow_replayed(record);
         let made = base..self.next_frame.scene.groups.len();
@@ -146,6 +153,14 @@ impl Window {
         }
         for dependent in frame.scroll_dependents.iter_mut().filter(|dependent| exact && dependent.2 == from) {
             (dependent.1, dependent.2) = (landed + dependent.1, here);
+        }
+        // Local deferred commands were painted inside the layer too. A framed
+        // layer replays from this copy, so their command and group ranges must
+        // follow it, just as the nodes and dependents above do.
+        if exact {
+            frame.scene.relabel = base;
+            self.land_local_deferred(&(0..count), from, here, |at| landed + at);
+            self.next_frame.scene.relabel = 0;
         }
     }
 }

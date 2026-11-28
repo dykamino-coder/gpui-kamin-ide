@@ -95,6 +95,7 @@ fn a_deferred_spilling_composition_group_replays_scrolled(cx: &mut TestAppContex
                 .collect::<Vec<_>>()
         })
     };
+    assert!(labels(vcx).iter().any(|(_, bounds)| !bounds.is_empty()));
     for (i, dy) in [-20., -20., 20.].into_iter().enumerate() {
         let name = format!("wheel {i} by {dy}");
         let (b0, _) = frames(&view, vcx);

@@ -324,7 +324,10 @@ impl Scene {
                 _ => match marks.peek() {
                     Some(mark) if mark.op as usize == at => {
                         let id = mark.node;
-                        let items = Item::collect(&prev.paint_operations, &mut marks, &mut at, id);
+                        // A retained part (including a local deferred draw)
+                        // must keep its own reservoir, even under the same node.
+                        let end = edges.get(edge).map_or(range.end, |edge| edge.0.min(range.end));
+                        let items = Item::collect(&prev.paint_operations, &mut marks, &mut at, end, id);
                         let run = std::rc::Rc::new(Run::new(id, items));
                         Some((ReservoirOp { run, shift: Point::default(), raised: 0, drawn: 0 }, node(id)))
                     }
@@ -436,6 +439,7 @@ impl Item {
         operations: &[PaintOperation],
         marks: &mut std::iter::Peekable<impl Iterator<Item = &'a ScrollMark>>,
         at: &mut usize,
+        end: usize,
         id: ScrollNodeId,
     ) -> Vec<Item> {
         let mut items = Vec::new();
@@ -462,7 +466,7 @@ impl Item {
                 _ => break,
             }
             *at += 1;
-            if *at == operations.len() {
+            if *at == operations.len() || (*at >= end && open.is_empty()) {
                 break;
             }
         }

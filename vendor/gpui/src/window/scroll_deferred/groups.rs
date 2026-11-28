@@ -34,7 +34,7 @@ impl Window {
                     let surface = match command { Op::Primitive(P::Surface(s)) => Some(s), Op::Dormant(p) => match &**p { P::Surface(s) => Some(s), _ => None }, _ => None }?;
                     (surface.group == number).then(|| format!("command {op}, marked {}, dormant {}", scene.scroll.marks.iter().any(|mark| mark.op as usize == op), matches!(command, Op::Dormant(_))))
                 }).collect();
-                return Some(format!("deferred draw {index}, paint {}..{}, group {at}, label {label:?} at {locations:?}, unknown nodes {unknown:?}: {}", draw.paint_range.start.scene_index, draw.paint_range.end.scene_index, check.unwrap_or_else(|| format!("{} marks in {} commands", inner.scroll.marks.len(), inner.paint_operations.len()))));
+                return Some(format!("deferred draw {index}, paint {}..{}, group {at}, label {label:?} at {locations:?}, local {}, scene {:?}, painted in {:?}, unknown nodes {unknown:?}: {}", draw.paint_range.start.scene_index, draw.paint_range.end.scene_index, draw.local, scene.scroll.space, draw.paint_space, check.unwrap_or_else(|| format!("{} marks in {} commands", inner.scroll.marks.len(), inner.paint_operations.len()))));
             }
         }
         None
