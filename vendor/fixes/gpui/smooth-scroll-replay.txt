@@ -1,0 +1,1 @@
+Smooth scroll replay: retain device-grid scrollbar followers, conditional native arrows, and source-built perspective planes with independent ancestor spatial frames. Subtract device positions before converting long-document offsets to CSS; carry host records through cached ancestor frames only when scene, state and text slots stay in place.
