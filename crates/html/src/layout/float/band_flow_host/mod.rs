@@ -204,6 +204,8 @@ pub(crate) async fn band_flow_host(
         Some(node) => flow.fragment_flow(node, probes),
         None => flow,
     };
+    let kept = opts.cx.contracts.reuse.as_ref();
+    let flow = flow.keep(kept.and_then(|r| r.band_plan(e, inherited, opts)));
     // A formatting context is no stacking context: its outlines join the
     // enclosing outline phase (CSS 2.1 Appendix E, step 10).
     let phase = |flow| {

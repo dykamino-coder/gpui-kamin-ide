@@ -11,6 +11,8 @@ use crate::style::values::value::{Len, px_strict};
 pub(super) mod band_clearance;
 mod band_flow;
 #[cfg(test)]
+pub(crate) use band_flow::cull::PROBES as BAND_PROBES;
+#[cfg(test)]
 pub(crate) use band_flow::cull::{CULL as BAND_CULL, CULLED as BAND_CULLED};
 pub mod band_flow_host;
 pub mod band_host;

@@ -87,3 +87,9 @@ thread_local! {
     /// Kids skipped on this thread so far (counter, not speed).
     pub(crate) static CULLED: Cell<u64> = const { Cell::new(0) };
 }
+
+#[cfg(test)]
+thread_local! {
+    /// Kid probes, sized or intrinsic, on this thread so far (counter, not speed).
+    pub(crate) static PROBES: Cell<u64> = const { Cell::new(0) };
+}

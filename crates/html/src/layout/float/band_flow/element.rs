@@ -50,6 +50,16 @@ impl BandFlow {
         }
     }
 
+    /// Take the plans of earlier frames and keep this frame's
+    /// (`reuse::band_plan`); a fragmented or clamped host measures every frame.
+    pub(crate) fn keep(mut self, keep: Option<crate::layout::reuse::band_plan::KeptBand>) -> Self {
+        if let Some(keep) = keep.filter(|_| self.fragment.is_none() && self.clamp.is_none()) {
+            self.intrinsic.set(keep.intrinsic());
+            self.plan = Rc::new(super::cache::Plans::kept(keep));
+        }
+        self
+    }
+
     /// Host block direction and line-left edge (Writing Modes 4 §6.4).
     pub fn vertical(mut self, wm: crate::style::computed::writing_mode::WritingMode) -> Self {
         self.vert = Some(wm.block_rl());
@@ -139,6 +149,9 @@ impl Hooks for BandFlow {
                                 );
                                 let sizes = intrinsic_sizes(&kids, p);
                                 intrinsic.set(Some(sizes));
+                                if let Some(keep) = cache.keeper() {
+                                    keep.keep_intrinsic(sizes);
+                                }
                                 sizes
                             })
                         });
@@ -164,6 +177,7 @@ impl Hooks for BandFlow {
                     super::clamp::publish(&output, &p, vert, inline_up);
                     return p.measured(vert, inline_up);
                 }
+                let begun = cache.begin();
                 let mut engine = gpui::RetainedLayout::default();
                 let retained = engine.clone();
                 let p = window.with_retained_layout(&mut engine, |window| {
@@ -184,7 +198,7 @@ impl Hooks for BandFlow {
                 }
                 super::clamp::publish(&output, &p, vert, inline_up);
                 let measured = p.measured(vert, inline_up);
-                cache.insert(p);
+                cache.insert_made(p, begun);
                 measured
             })
         };

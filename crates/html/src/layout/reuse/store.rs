@@ -25,6 +25,8 @@ pub(crate) struct Store {
     pub(crate) paragraphs: super::paragraph::Records,
     /// Prepared child lists of block containers (`child_plan`), by container box.
     pub(crate) child_plans: super::child_plan::ChildPlans,
+    /// Plans of float band hosts (`band_plan`), by host node.
+    pub(crate) band_plans: super::band_plan::BandPlans,
     /// Records of far blocks laid out from their kept layout subtree (`far`), with the storage
     /// of the build that claims them; allocated while there are any, held by a running build.
     pub(super) far: Cell<Option<Box<FrameFar>>>,
@@ -181,6 +183,7 @@ impl Store {
         self.replays.take();
         self.paragraphs.reset();
         self.child_plans.reset();
+        self.band_plans.reset();
         self.far.take();
         self.far_near.take();
         self.banned.take();

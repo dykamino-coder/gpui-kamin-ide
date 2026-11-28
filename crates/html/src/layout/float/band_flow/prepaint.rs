@@ -30,6 +30,7 @@ impl BandFlow {
             Some(p) => p,
             None => {
                 let kids = self.kids.clone();
+                let begun = self.plan.begin();
                 let mut engine = gpui::RetainedLayout::default();
                 let retained = engine.clone();
                 let plan = window.with_retained_layout(&mut engine, |window| {
@@ -45,7 +46,7 @@ impl BandFlow {
                     p.engine = Some(retained);
                     plan(&kids, cb, contain_floats, &mut p)
                 });
-                self.plan.insert(plan)
+                self.plan.insert_made(plan, begun)
             }
         };
         self.built.clear();
