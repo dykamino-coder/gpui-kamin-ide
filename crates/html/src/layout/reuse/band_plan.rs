@@ -208,6 +208,14 @@ fn plain(opts: &RenderOpts) -> bool {
         && cx.position.oof_identities.is_none()
 }
 
+/// Media whose box takes no size from its loading: both sizes are lengths
+/// (an iframe's box never follows its document).
+fn sized(e: &Element) -> bool {
+    use crate::style::values::value::Len;
+    let layout = &e.style.used().reset_box_layout;
+    matches!(layout.width, Some(Len::Px(_))) && matches!(layout.height, Some(Len::Px(_)))
+}
+
 /// The key of host `e` across builds: its node, or for an anonymous host
 /// (the tail a float lifts into a host of its own) the node of its first
 /// element child, which no other host holds; the entry's subtree compare
@@ -239,7 +247,7 @@ fn settled(e: &Element) -> bool {
     super::plain::all_elements(e, |e| {
         let context = &e.style.used().reset_context;
         e.anim.is_none()
-            && !matches!(e.tag.as_str(), "video" | "object" | "embed" | "iframe")
+            && (!matches!(e.tag.as_str(), "video" | "object" | "embed") || sized(e))
             && context.cq_size == (None, None)
             && context.cq_box == (None, None)
     })
