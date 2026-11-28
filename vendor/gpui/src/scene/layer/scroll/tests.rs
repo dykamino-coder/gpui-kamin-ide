@@ -1,4 +1,4 @@
-//! Проверки полос, повторного показа и общего источника прокрутки.
+//! Exposed strips, later damage and shared scroll source regressions.
 
 use super::*;
 use crate::{ContentMask, Quad, ScrollNodeId, point, size};

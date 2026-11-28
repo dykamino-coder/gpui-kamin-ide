@@ -776,7 +776,7 @@ pub struct FrameTiming {
     pub draw_start: Instant,
     /// When `Window::draw` finished.
     pub draw_end: Instant,
-    /// Время построения, завершения и сравнения сцены соответственно.
+    /// Scene painting, finalization and damage comparison durations.
     pub scene_phases: [Duration; 3],
 }
 
@@ -1017,7 +1017,7 @@ impl WindowProfiler {
         self.end_draw_phased(dirty_at, invalidations, [Duration::ZERO; 3])
     }
 
-    /// Завершить кадр с отдельными затратами подготовки сцены.
+    /// Finish a frame with separate scene preparation timings.
     pub fn end_draw_phased(&mut self, dirty_at: Option<Instant>, invalidations: u64, scene_phases: [Duration; 3]) -> Duration {
         let Some(WindowActivity::Draw {
             started_at: draw_start,
