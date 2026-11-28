@@ -97,11 +97,10 @@ impl FlowReuse {
             crate::work::add!(BandPlanNotPlain, 1);
             return None;
         }
-        if e.node_id == 0 {
-            // An anonymous host has no identity across builds.
+        let Some(id) = identity(e) else {
             crate::work::add!(BandPlanAnonymous, 1);
             return None;
-        }
+        };
         let plans = &self.store.band_plans;
         let epoch = self.store.epoch.get();
         if plans.pruned.replace(epoch) != epoch {
@@ -116,7 +115,7 @@ impl FlowReuse {
             normal_line_height: opts.normal_line_height,
             fonts: opts.cx.doc().values.font_generation(),
         };
-        let kept = plans.with(|map| map.get(&e.node_id).cloned());
+        let kept = plans.with(|map| map.get(&id).cloned());
         let existed = kept.is_some();
         let entry = match kept.filter(|k| {
             k.text == opts.text && k.inherited.same_box_values(inherited) && k.source.same_layout(e)
@@ -138,7 +137,7 @@ impl FlowReuse {
                     intrinsic: RefCell::default(),
                     seen: Cell::new(epoch),
                 });
-                plans.with(|map| map.insert(e.node_id, entry.clone()));
+                plans.with(|map| map.insert(id, entry.clone()));
                 entry
             }
         };
@@ -207,6 +206,20 @@ fn plain(opts: &RenderOpts) -> bool {
         && cx.ruby.base.is_none()
         && cx.inline.trim_requests.is_empty()
         && cx.position.oof_identities.is_none()
+}
+
+/// The key of host `e` across builds: its node, or for an anonymous host
+/// (the tail a float lifts into a host of its own) the node of its first
+/// element child, which no other host holds; the entry's subtree compare
+/// still decides.
+fn identity(e: &Element) -> Option<u64> {
+    if e.node_id != 0 {
+        return Some(e.node_id);
+    }
+    e.children.iter().find_map(|n| match n {
+        crate::dom::Node::Element(c) if c.node_id != 0 => Some(1 << 62 | c.node_id),
+        _ => None,
+    })
 }
 
 /// The subtree lays out from its values alone: no animation, no media whose
