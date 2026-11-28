@@ -191,9 +191,15 @@ fn clear_of(boxes: Bounds<ScaledPixels>, excess: Excess, screen: Bounds<ScaledPi
     super::recorder::far(Some(ink), boxes.origin, screen)
 }
 
-/// The window's content mask in device pixels.
-fn screen_of(window: &Window) -> Bounds<ScaledPixels> {
-    device(window.content_mask().bounds, window.scale_factor())
+/// The document's screen in device pixels: the content mask of the frame's
+/// check (`FlowReuse::validate`), taken before any prepaint of the document.
+/// A block of the root flow inside the window's scroll box (`html-viewport`)
+/// paints under that box's clip, which is not the mask the check sees; the
+/// recording decides by the check's mask, so that a block recorded far is far
+/// for the check at the same place.
+fn screen_of(reuse: &FlowReuse, window: &Window) -> Bounds<ScaledPixels> {
+    let mask = reuse.mask.get().unwrap_or(window.content_mask().bounds);
+    device(mask, window.scale_factor())
 }
 
 impl FlowReuse {
@@ -210,7 +216,7 @@ impl FlowReuse {
             return Vec::new();
         }
         let stale = window.layout_stale();
-        let screen = screen_of(window);
+        let screen = screen_of(self, window);
         let scale = window.scale_factor();
         let mut failed = Vec::new();
         for slot in &slots {
