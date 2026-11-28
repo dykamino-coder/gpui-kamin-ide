@@ -44,7 +44,14 @@ pub(crate) fn used_metric(value: f32, scale: f32) -> f32 {
 
 /// Quantize the start half-leading; the end retains the remainder and the exact height.
 pub(crate) fn used_baseline(height: f32, ascent: f32, descent: f32, scale: f32) -> f32 {
-    ((height * scale - ascent * scale - descent * scale) / 2.0).floor() / scale + ascent
+    // Reconstruct the integral used metrics before subtracting. Adding CSS
+    // fractions can otherwise put zero leading just below zero, moving the
+    // baseline by a whole device pixel. Resolve the line height on the same
+    // 1/64-pixel layout grid as Blink before flooring the start half-leading.
+    let ascent = (ascent * scale).round();
+    let descent = (descent * scale).round();
+    let height = (height * scale * 64.0).round() / 64.0;
+    (ascent + ((height - ascent - descent) / 2.0).floor()) / scale
 }
 
 /// The content area of an inline box's background band for the font whose
@@ -83,6 +90,23 @@ mod tests {
         assert_eq!(normal_px(line, 40.0, fonts), 47.0);
         assert_eq!(normal_px(line, 16.0, fonts), 18.0);
         assert_eq!(normal_px(1.5, 10.0, fonts), 15.0);
+    }
+
+    #[test]
+    fn fractional_css_metrics_do_not_invent_a_pixel_of_negative_leading() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for ascent in 1..64 {
+                for descent in 0..16 {
+                    for leading in -2..=2 {
+                        let a = ascent as f32 / scale;
+                        let d = descent as f32 / scale;
+                        let height = a + d + leading as f32 / scale;
+                        let expected = (ascent as f32 + (leading as f32 / 2.0).floor()) / scale;
+                        assert_eq!(used_baseline(height, a, d, scale), expected);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
