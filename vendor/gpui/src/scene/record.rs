@@ -38,6 +38,7 @@ impl Scene {
                 fragment.iter().map(|p| *p + offset).collect()
             }).collect(),
             label_dropped: group.label_dropped,
+            host_quad: group.host_quad.clone(),
         }
     }
 

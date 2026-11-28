@@ -177,7 +177,7 @@ impl Element for Retained {
         kamin_style::journal::window_frame();
         self.builder.state.scrolling.painted(!self.replay);
         if let Some((bars, hits)) = self.root_bars.take() {
-            bars.paint(&hits, window);
+            bars.paint(&hits, window, cx);
         }
         self.builder.phases.painted();
     }

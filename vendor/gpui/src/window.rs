@@ -96,6 +96,12 @@ pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
 pub(crate) use retained::InkSinks;
 pub use retained::{InkScope, InkSink, InkSinkList, LayoutSnapshot, ink_scope_tainted, RetainedPaint, RetainedSubtree, RetainedPrepaint};
 mod retained_continuity;
+// KaminIDE patch: живые свойства хоста выбираются после записи документа.
+mod animated_opacity;
+mod host_quad;
+pub use animated_opacity::AnimatedOpacity;
+#[doc(hidden)]
+pub use host_quad::HostQuad;
 pub use retained_continuity::RetainedContinuity;
 mod hit_transform;
 pub use hit_transform::PaintHitScope;
@@ -1572,6 +1578,8 @@ pub struct Window {
     interaction_epoch: u64,
     /// KaminIDE patch: invalidations hover styles made (`Window::notify_hover`).
     pub(crate) hover_notifies: usize,
+    /// KaminIDE patch: перерисовки живых свойств хоста без изменения элементов.
+    host_refreshes: usize,
     /// KaminIDE patch: frames drawn so far (Window::frame_serial).
     pub(crate) frame_serial: u64,
     /// Records whose slots must survive cached ancestor replays.
@@ -2537,6 +2545,7 @@ impl Window {
             focus_generation: 0,
             interaction_epoch: 0,
             hover_notifies: 0,
+            host_refreshes: 0,
             frame_serial: 0,
             retained_continuity: Vec::new(),
             pending_input: None,
@@ -4042,6 +4051,7 @@ impl Window {
         retained_layout::release_frame_layouts();
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
+        self.sample_host_quads(cx);
         self.next_frame.finish(&mut self.rendered_frame);
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
@@ -6589,6 +6599,7 @@ impl Window {
             plane: None,
             fragments: Vec::new(),
             label_dropped: false,
+            host_quad: None,
         });
         self.adopt_group_runs(runs, index, base);
         // Поднятые подложки ложатся ПЕРЕД меткой группы: проход подложки
@@ -7508,6 +7519,7 @@ impl Window {
         // replay through their scroll nodes (`retained_scrolled`).
         let wheel = matches!(event, PlatformInput::ScrollWheel(_));
         let hovers_before = self.hover_notifies;
+        let host_before = self.host_refreshes;
         // Track input modality for focus-visible styling and hover suppression.
         // Hover is suppressed during keyboard modality so that keyboard navigation
         // doesn't show hover highlights on the item under the mouse cursor.
@@ -7667,7 +7679,10 @@ impl Window {
         // itself (`layer_hover_changes`). An input that changes nothing (a pointer
         // move over content without hover styles) keeps every retained record.
         let invalidated = self.invalidator.update_count().wrapping_sub(update_count_before);
-        if !wheel && invalidated > self.hover_notifies.wrapping_sub(hovers_before) {
+        // Живые свойства хоста не меняют элементы; чужие refresh не списываются.
+        let host_only = self.hover_notifies.wrapping_sub(hovers_before)
+            .wrapping_add(self.host_refreshes.wrapping_sub(host_before));
+        if !wheel && invalidated > host_only {
             self.interaction_epoch = self.interaction_epoch.wrapping_add(1);
         }
         let caused_invalidation = self.invalidator.update_count() > update_count_before;

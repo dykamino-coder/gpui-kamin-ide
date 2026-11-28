@@ -211,6 +211,7 @@ impl Element for ScrollArea {
             &child.1,
             &child.5,
             window,
+            cx,
         );
         crate::interactive::scrollbars::paint(
             &self.style,

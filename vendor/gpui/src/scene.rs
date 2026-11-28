@@ -147,6 +147,8 @@ pub struct PaintGroup {
     /// KaminIDE patch: its label, painted under a scroll node, fell outside its own
     /// mask there, so it shows at no offset a scrolled replay accepts (Scene::group_labels).
     pub label_dropped: bool,
+    /// Живое хостовое свойство, выбираемое после записи документа.
+    pub host_quad: Option<crate::HostQuad>,
 }
 
 impl PaintGroup {

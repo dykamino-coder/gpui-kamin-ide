@@ -166,7 +166,7 @@ pub(super) fn paint(
     c: &BoxStyle,
     bars: &[Bar],
     handle: &ScrollHandle,
-    alpha: f32,
+    alpha: Option<gpui::AnimatedOpacity>,
     window: &mut Window,
 ) {
     let color = |value: u32, alpha| {
@@ -190,10 +190,19 @@ pub(super) fn paint(
             } else {
                 bar.thumb.size.width
             };
-            let mut quad = fill(bar.thumb, color(110, alpha));
+            let mut quad = fill(
+                bar.thumb,
+                color(110, if alpha.is_some() { 1.0 } else { 0.45 }),
+            );
             quad.corner_radii = gpui::Corners::all(thickness / 2.0);
             let id = gpui::ScrollNodeId::follower(handle, bar.axis);
-            window.with_scroll_node_paint(id, |window| window.paint_quad(quad));
+            window.with_scroll_node_paint(id, |window| {
+                if let Some(opacity) = &alpha {
+                    window.paint_host_quad(quad, opacity.clone());
+                } else {
+                    window.paint_quad(quad);
+                }
+            });
         }
     }
     if bars.len() == 2 {

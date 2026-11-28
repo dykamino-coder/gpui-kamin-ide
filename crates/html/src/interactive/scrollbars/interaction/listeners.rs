@@ -69,8 +69,10 @@ impl Interaction {
                 animator.cancel();
                 let offset = scroll.offset();
                 let start = -f32::from(if bar.axis == 0 { offset.x } else { offset.y });
-                down.borrow_mut().drag = Some((*bar, coordinate, start));
-                window.refresh();
+                let mut state = down.borrow_mut();
+                state.drag = Some((*bar, coordinate, start));
+                state.hover(true, cx);
+                window.refresh_host_properties();
                 cx.stop_propagation();
             }
         });
@@ -83,10 +85,10 @@ impl Interaction {
             }
             let mut state = moving.borrow_mut();
             let hovered = hitboxes.iter().any(|b| b.is_hovered(window));
-            let previous = state.target;
-            state.hover(hovered, Instant::now());
-            if previous != state.target {
-                window.refresh();
+            let previous = state.opacity.target();
+            state.hover(hovered, cx);
+            if previous != state.opacity.target() {
+                window.refresh_host_properties();
             }
             if let Some((bar, coordinate, start)) = state.drag {
                 let pointer = f32::from(if bar.axis == 0 {
@@ -109,12 +111,15 @@ impl Interaction {
             }
         });
         let up = self.0.clone();
+        let hitboxes: Vec<_> = bars.iter().map(|b| b.hitbox.clone()).collect();
         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
             if phase.bubble()
                 && e.button == MouseButton::Left
                 && up.borrow_mut().drag.take().is_some()
             {
-                window.refresh();
+                up.borrow_mut()
+                    .hover(hitboxes.iter().any(|b| b.is_hovered(window)), cx);
+                window.refresh_host_properties();
                 cx.stop_propagation();
             }
         });

@@ -79,10 +79,16 @@ impl RootBars {
         &self,
         hitbars: &[crate::interactive::scrollbars::interaction::HitBar],
         window: &mut Window,
+        cx: &gpui::App,
     ) {
-        let alpha =
-            self.interaction
-                .paint(self.freeze, hitbars, &self.handle, &self.animation, window);
+        let alpha = self.interaction.paint(
+            self.freeze,
+            hitbars,
+            &self.handle,
+            &self.animation,
+            window,
+            cx,
+        );
         crate::interactive::scrollbars::paint(
             &self.style,
             &self.handle,

@@ -49,7 +49,7 @@ pub(crate) fn paint(
     range: [f32; 2],
     insets: [f32; 4],
     bounds: Bounds<Pixels>,
-    alpha: f32,
+    alpha: Option<gpui::AnimatedOpacity>,
     window: &mut Window,
 ) {
     if uses_modern(c) {

@@ -33,6 +33,7 @@ fn nested_and_reversed_smooth_frames_only_translate(cx: &mut TestAppContext) {
         (false, true, false),
         (true, true, false),
         (false, true, true),
+        (false, false, true),
     ] {
         let mut content: String = if reversed {
             "<div style='width:3000px;height:80px;background:linear-gradient(90deg,red,blue)'></div>".into()
@@ -110,4 +111,90 @@ fn nested_and_reversed_smooth_frames_only_translate(cx: &mut TestAppContext) {
         assert!(journal.scroll_animation_frames > 1);
         assert_eq!(journal.scroll_animation_builds, 0);
     }
+}
+
+#[gpui::test]
+fn nested_scrollbar_fades_without_scheduling_document_paint(cx: &mut TestAppContext) {
+    let html = format!(
+        "{STYLE}<div style='height:200px;width:300px;overflow-y:scroll'>{}</div>{}",
+        rows(300),
+        rows(100)
+    );
+    let (view, vcx) = open(cx, &html);
+    at(vcx, 0);
+    let builds = vcx.update(|_, cx| view.read(cx).document.retained_frames().0);
+    let (_guard, _reader) = crate::why::test_reader();
+    let alpha = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, _| {
+            let scale = window.scale_factor();
+            window
+                .painted_groups()
+                .1
+                .into_iter()
+                .flat_map(|(_, quads)| quads)
+                .filter(|quad| {
+                    quad.bounds.origin.x.0 / scale < 310. && quad.corner_radii.top_left.0 > 0.
+                })
+                .filter_map(|quad| quad.background.as_solid().map(|color| color.a))
+                .fold(0., f32::max)
+        })
+    };
+    assert!((alpha(vcx) - 0.45).abs() < 0.001);
+    vcx.simulate_event(gpui::MouseMoveEvent {
+        position: point(px(294.), px(50.)),
+        modifiers: Modifiers::default(),
+        pressed_button: None,
+    });
+    at(vcx, 60);
+    assert!((alpha(vcx) - 0.575).abs() < 0.001);
+    // Разворот незавершённого fade не должен давать скачок или rebuild.
+    vcx.simulate_event(gpui::MouseMoveEvent {
+        position: point(px(100.), px(50.)),
+        modifiers: Modifiers::default(),
+        pressed_button: None,
+    });
+    at(vcx, 60);
+    assert!((alpha(vcx) - 0.575).abs() < 0.001);
+    at(vcx, 180);
+    assert!((alpha(vcx) - 0.45).abs() < 0.001);
+    // Drag и отпускание меняют ту же host property, даже если документ не рисуется.
+    vcx.simulate_event(gpui::MouseMoveEvent {
+        position: point(px(294.), px(8.)),
+        modifiers: Modifiers::default(),
+        pressed_button: None,
+    });
+    vcx.simulate_event(gpui::MouseDownEvent {
+        position: point(px(294.), px(8.)),
+        button: gpui::MouseButton::Left,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    at(vcx, 300);
+    assert!((alpha(vcx) - 1.).abs() < 0.001);
+    vcx.simulate_event(gpui::MouseUpEvent {
+        position: point(px(294.), px(8.)),
+        button: gpui::MouseButton::Left,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+    });
+    at(vcx, 420);
+    assert!((alpha(vcx) - 0.7).abs() < 0.001);
+    vcx.simulate_event(gpui::MouseMoveEvent {
+        position: point(px(100.), px(50.)),
+        modifiers: Modifiers::default(),
+        pressed_button: None,
+    });
+    at(vcx, 540);
+    assert!((alpha(vcx) - 0.45).abs() < 0.001);
+    assert_eq!(
+        vcx.update(|_, cx| view.read(cx).document.retained_frames().0),
+        builds,
+        "{:?}",
+        crate::why::take()
+    );
+    assert_eq!(
+        vcx.update(|window, _| window.next_frame_callback_count()),
+        0
+    );
 }

@@ -5,36 +5,28 @@
 use super::modern::Bar;
 mod listeners;
 use crate::interactive::scroll_animation::Scroll;
-use gpui::{Hitbox, HitboxBehavior, ScrollHandle, Window};
-use std::{cell::RefCell, rc::Rc, time::Instant};
+use gpui::{AnimatedOpacity, App, Hitbox, HitboxBehavior, ScrollHandle, Window};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 #[derive(Clone)]
 pub struct Interaction(Rc<RefCell<State>>);
 impl Default for Interaction {
     fn default() -> Self {
-        Self(Rc::new(RefCell::new(State::new(Instant::now()))))
+        Self(Rc::new(RefCell::new(State::new())))
     }
 }
 struct State {
-    from: f32,
-    target: f32,
-    since: Instant,
+    opacity: AnimatedOpacity,
     drag: Option<(Bar, f32, f32)>,
 }
 impl State {
-    fn new(now: Instant) -> Self {
+    fn new() -> Self {
         Self {
-            from: 0.45,
-            target: 0.45,
-            since: now,
+            opacity: AnimatedOpacity::new(0.45),
             drag: None,
         }
     }
-    fn alpha(&self, now: Instant) -> f32 {
-        let t = (now.duration_since(self.since).as_secs_f32() / 0.12).clamp(0.0, 1.0);
-        self.from + (self.target - self.from) * t * t * (3.0 - 2.0 * t)
-    }
-    fn hover(&mut self, hovered: bool, now: Instant) {
+    fn hover(&mut self, hovered: bool, cx: &App) {
         let target = if self.drag.is_some() {
             1.0
         } else if hovered {
@@ -42,11 +34,8 @@ impl State {
         } else {
             0.45
         };
-        if self.target != target {
-            self.from = self.alpha(now);
-            self.target = target;
-            self.since = now;
-        }
+        self.opacity
+            .animate_to(target, Duration::from_millis(120), cx);
     }
 }
 pub struct HitBar {
@@ -91,71 +80,20 @@ impl Interaction {
         handle: &ScrollHandle,
         animation: &Scroll,
         window: &mut Window,
-    ) -> f32 {
+        cx: &App,
+    ) -> Option<AnimatedOpacity> {
         if freeze {
-            return 0.45;
+            return None;
         }
         let hovered = bars.iter().any(|bar| bar.hitbox.is_hovered(window));
-        let now = Instant::now();
         let mut state = self.0.borrow_mut();
-        state.hover(hovered, now);
-        let alpha = state.alpha(now);
-        if (alpha - state.target).abs() > 0.001 {
-            window.request_animation_frame();
-        }
+        state.hover(hovered, cx);
+        let opacity = state.opacity.clone();
         drop(state);
         if bars.is_empty() {
-            return alpha;
+            return Some(opacity);
         }
         self.listen(bars, handle, animation, window);
-        alpha
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-    #[test]
-    fn hover_transition_preserves_rest_state_and_reverses_smoothly() {
-        let now = Instant::now();
-        let mut state = State::new(now);
-        assert_eq!(state.alpha(now), 0.45);
-        state.hover(true, now);
-        assert!((state.alpha(now + Duration::from_millis(60)) - 0.575).abs() < 0.001);
-        assert_eq!(state.alpha(now + Duration::from_millis(120)), 0.7);
-        state.hover(false, now + Duration::from_millis(120));
-        assert!((state.alpha(now + Duration::from_millis(240)) - 0.45).abs() < 0.001);
-        state.hover(true, now + Duration::from_millis(240));
-        let reversal = now + Duration::from_millis(300);
-        let midpoint = state.alpha(reversal);
-        state.hover(false, reversal);
-        assert_eq!(state.alpha(reversal), midpoint);
-        assert!((state.alpha(reversal + Duration::from_millis(120)) - 0.45).abs() < 0.001);
-    }
-    #[test]
-    fn dragging_is_brightest_and_releases_back_to_hover() {
-        let now = Instant::now();
-        let mut state = State::new(now);
-        state.drag = Some((
-            Bar {
-                axis: 1,
-                lane: Default::default(),
-                thumb: Default::default(),
-                travel: 10.0,
-                maximum: 20.0,
-                reverse: false,
-                button: 3.0,
-                scale: 1.0,
-                classic: false,
-            },
-            0.0,
-            0.0,
-        ));
-        state.hover(true, now);
-        assert_eq!(state.alpha(now + Duration::from_millis(120)), 1.0);
-        state.drag = None;
-        state.hover(true, now + Duration::from_millis(120));
-        assert_eq!(state.alpha(now + Duration::from_millis(240)), 0.7);
+        Some(opacity)
     }
 }

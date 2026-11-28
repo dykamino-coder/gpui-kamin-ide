@@ -123,7 +123,7 @@ impl Window {
 
     /// Counter of window inputs that can change element state without the
     /// host's knowledge: dispatched platform events whose listeners asked for a
-    /// redraw (other than for a hover style), and focus changes.
+    /// redraw (other than for a hover style or a retained host property), and focus changes.
     pub fn interaction_epoch(&self) -> u64 {
         self.interaction_epoch
     }
