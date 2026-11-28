@@ -149,6 +149,9 @@ impl Recording {
                         index,
                         json!({"phases_ms": {
                             "draw_without_document_step": ms(frame.draw_duration()),
+                            "scene_paint": ms(frame.scene_phases[0]),
+                            "scene_finish": ms(frame.scene_phases[1]),
+                            "scene_damage": ms(frame.scene_phases[2]),
                         }}),
                     );
                     self.drawn.push((frame, index));

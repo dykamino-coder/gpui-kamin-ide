@@ -3965,6 +3965,8 @@ impl Window {
         let frame_dirty = self.invalidator.take_frame_dirty();
         #[cfg(feature = "profiler")]
         self.window_profiler.begin_draw();
+        #[cfg(feature = "profiler")]
+        let scene_start = Instant::now();
 
         // Set up the per-App arena for element allocation during this draw.
         // This ensures that multiple test Apps have isolated arenas.
@@ -4052,7 +4054,11 @@ impl Window {
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
         self.sample_host_quads(cx);
+        #[cfg(feature = "profiler")]
+        let scene_painted = Instant::now();
         self.next_frame.finish(&mut self.rendered_frame);
+        #[cfg(feature = "profiler")]
+        let scene_finished = Instant::now();
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
         // redraws only there.
@@ -4065,6 +4071,8 @@ impl Window {
         self.next_frame
             .scene
             .note_frame_damage_moved(&self.rendered_frame.scene, self.frame_serial + 1, device, moved);
+        #[cfg(feature = "profiler")]
+        let scene_compared = Instant::now();
 
         self.invalidator.set_phase(DrawPhase::Focus);
         let previous_focus_path = self.rendered_frame.focus_path();
@@ -4127,7 +4135,11 @@ impl Window {
         {
             let draw_duration = self
                 .window_profiler
-                .end_draw(frame_dirty.dirty_at, frame_dirty.invalidations);
+                .end_draw_phased(frame_dirty.dirty_at, frame_dirty.invalidations, [
+                    scene_painted - scene_start,
+                    scene_finished - scene_painted,
+                    scene_compared - scene_finished,
+                ]);
             self.debug_frame_overlay.record_frame(draw_duration);
         }
 
