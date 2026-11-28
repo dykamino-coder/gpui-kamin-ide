@@ -18,6 +18,7 @@
 
 use gpui::{Bounds, Pixels, Point, Window, point, px, size};
 use std::cell::Cell;
+use std::rc::Rc;
 
 /// The part of a host's plane its kids must be built in, host-local.
 pub(super) struct Cull {
@@ -25,16 +26,23 @@ pub(super) struct Cull {
     origin: Point<Pixels>,
     /// Union of the skipped kids' rects, window coordinates.
     skipped: Cell<Option<Bounds<Pixels>>>,
+    #[cfg(test)]
+    work: Option<Rc<BandWork>>,
 }
 
 impl Cull {
     /// Culling for a host at window position `origin`, or `None` when every
     /// kid is built.
-    pub(super) fn new(origin: Point<Pixels>, window: &Window) -> Option<Self> {
+    pub(super) fn new(
+        origin: Point<Pixels>,
+        window: &Window,
+        work: Option<&Rc<BandWork>>,
+    ) -> Option<Self> {
         let admission = window
             .render_context::<crate::layout::fragment::line_admission::Lines>()
             .is_some();
-        if admission || !window.retained_root_environment() || !CULL.with(Cell::get) {
+        let all = work.is_some_and(|w| w.build_all.get());
+        if admission || !window.retained_root_environment() || all {
             return None;
         }
         let mask = window.content_mask().bounds;
@@ -51,6 +59,8 @@ impl Cull {
             keep,
             origin,
             skipped: Cell::new(None),
+            #[cfg(test)]
+            work: work.cloned(),
         })
     }
 
@@ -68,7 +78,9 @@ impl Cull {
         self.skipped.set(Some(all));
         crate::work::add!(FloatChildrenCulled, 1);
         #[cfg(test)]
-        CULLED.with(|n| n.set(n.get() + 1));
+        if let Some(work) = &self.work {
+            work.culled.set(work.culled.get() + 1);
+        }
         true
     }
 
@@ -77,19 +89,15 @@ impl Cull {
     }
 }
 
-thread_local! {
-    /// Off in a test's reference document: every kid is built.
-    pub(crate) static CULL: Cell<bool> = const { Cell::new(true) };
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Kids skipped on this thread so far (counter, not speed).
-    pub(crate) static CULLED: Cell<u64> = const { Cell::new(0) };
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Kid probes, sized or intrinsic, on this thread so far (counter, not speed).
-    pub(crate) static PROBES: Cell<u64> = const { Cell::new(0) };
+/// The kid work of one document's band hosts (`reuse::band_plan::BandPlans`):
+/// the switch of a test's reference document and counters (not speed).
+#[derive(Default)]
+pub(crate) struct BandWork {
+    /// Every kid of a kept host is built.
+    pub(crate) build_all: Cell<bool>,
+    /// Plans and min/max-content pairs made for kept hosts.
+    #[cfg(test)]
+    pub(crate) probes: Cell<u64>,
+    #[cfg(test)]
+    pub(crate) culled: Cell<u64>,
 }

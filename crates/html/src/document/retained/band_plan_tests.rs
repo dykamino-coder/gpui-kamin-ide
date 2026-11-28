@@ -1,12 +1,12 @@
 //! A band host's plan is kept across frames (`reuse::band_plan`, counted per
-//! thread, not speed): a frame that builds the host again at a seen width
-//! probes no kid and paints as a document that builds every kid; an edit of
+//! document, not speed): a frame that builds the host again at a seen width
+//! makes no plan and paints as a document that builds every kid; an edit of
 //! a kid makes a new plan; a scroll that shows a skipped kid builds it.
 
+use super::band_cull_tests::open_whole;
 use super::kept_plan_tests::resize;
 use super::reuse_tests::update;
 use super::tests::{View, frame, open};
-use crate::layout::float::{BAND_CULL, BAND_CULLED, BAND_PROBES};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 
 fn quads(cx: &mut VisualTestContext) -> Vec<String> {
@@ -20,13 +20,10 @@ fn quads(cx: &mut VisualTestContext) -> Vec<String> {
 
 /// The quads of a fresh document that builds every kid, at `width`, scrolled to `y`.
 fn reference(cx: &mut VisualTestContext, page: &str, width: f32, y: f32) -> Vec<String> {
-    BAND_CULL.with(|c| c.set(false));
-    let (view, fcx) = open(cx, page);
+    let (view, fcx) = open_whole(cx, page);
     scroll(&view, fcx, y);
     resize(&view, fcx, width);
-    let all = quads(fcx);
-    BAND_CULL.with(|c| c.set(true));
-    all
+    quads(fcx)
 }
 
 fn scroll(view: &Entity<View>, cx: &mut VisualTestContext, y: f32) {
@@ -34,14 +31,23 @@ fn scroll(view: &Entity<View>, cx: &mut VisualTestContext, y: f32) {
     frame(cx);
 }
 
-/// Kid probes and skipped kids since `f` started (counters, not speed).
-fn counted(f: impl FnOnce()) -> (u64, u64) {
-    let (probes, culled) = (BAND_PROBES.with(|n| n.get()), BAND_CULLED.with(|n| n.get()));
-    f();
-    (
-        BAND_PROBES.with(|n| n.get()) - probes,
-        BAND_CULLED.with(|n| n.get()) - culled,
-    )
+/// Plans made and kids skipped by the document of `view` while `f` runs
+/// (counters, not speed).
+fn counted(
+    view: &Entity<View>,
+    cx: &mut VisualTestContext,
+    f: impl FnOnce(&mut VisualTestContext),
+) -> (u64, u64) {
+    let read = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let work = &view.read(cx).doc.reuse.band_plans.work;
+            (work.probes.get(), work.culled.get())
+        })
+    };
+    let (probes, culled) = read(cx);
+    f(cx);
+    let (now_probes, now_culled) = read(cx);
+    (now_probes - probes, now_culled - culled)
 }
 
 /// A float opens `main`; the 300 paragraphs after it are the host's tail.
@@ -65,7 +71,7 @@ fn a_seen_width_takes_the_kept_plan(cx: &mut TestAppContext) {
         resize(&view, cx, width);
     }
     for width in [401., 400., 401.] {
-        let (probes, culled) = counted(|| resize(&view, cx, width));
+        let (probes, culled) = counted(&view, cx, |cx| resize(&view, cx, width));
         assert!(
             culled > 200,
             "width {width}: the host was not built ({culled})"
@@ -78,10 +84,10 @@ fn a_seen_width_takes_the_kept_plan(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_hover_frame_probes_no_kid(cx: &mut TestAppContext) {
     let page = page("main:hover{background:#ddd}p:hover{background:#ccc}", "end");
-    let (_view, cx) = open(cx, &page);
+    let (view, cx) = open(cx, &page);
     frame(cx);
     for y in [10., 70., 10.] {
-        let (probes, _) = counted(|| {
+        let (probes, _) = counted(&view, cx, |cx| {
             cx.simulate_mouse_move(point(px(10.), px(y)), None, Modifiers::default());
             frame(cx);
         });
@@ -95,7 +101,7 @@ fn an_edited_kid_makes_a_new_plan(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, &first);
     frame(cx);
     let edited = page("", &"longer end ".repeat(40));
-    let (probes, _) = counted(|| update(&view, cx, &edited));
+    let (probes, _) = counted(&view, cx, |cx| update(&view, cx, &edited));
     assert!(probes > 0, "the edited host kept its plan");
     assert_eq!(quads(cx), reference(cx, &edited, 400., 0.), "edited");
 }
@@ -106,7 +112,7 @@ fn a_scroll_to_skipped_kids_paints_as_a_full_build(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, &page);
     frame(cx);
     for y in [3000., 9000., 0.] {
-        let (probes, _) = counted(|| scroll(&view, cx, y));
+        let (probes, _) = counted(&view, cx, |cx| scroll(&view, cx, y));
         assert_eq!(probes, 0, "scroll to {y}: kids probed again");
         assert_eq!(quads(cx), reference(cx, &page, 400., y), "scroll to {y}");
     }

@@ -1,12 +1,12 @@
 //! Kids of a band host far from the screen are not built (`band_flow::cull`,
-//! counted per thread, not speed):
+//! counted per document, not speed):
 //! after an early float the rest of a container is the host's tail, and every
 //! frame, cold or after a width change, equals one that builds every kid.
 
+use super::super::Document;
 use super::kept_plan_tests::resize;
-use super::tests::{frame, open};
-use crate::layout::float::{BAND_CULL, BAND_CULLED};
-use gpui::{TestAppContext, VisualTestContext};
+use super::tests::{View, frame, open, open_document};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 
 fn quads(cx: &mut VisualTestContext) -> Vec<String> {
     cx.update(|window, _| {
@@ -17,19 +17,26 @@ fn quads(cx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
-/// The quads of a document that builds every kid, at `width`.
-fn reference(cx: &mut VisualTestContext, page: &str, width: f32) -> Vec<String> {
-    BAND_CULL.with(|c| c.set(false));
-    let (view, fcx) = open(cx, page);
-    resize(&view, fcx, width);
-    let all = quads(fcx);
-    BAND_CULL.with(|c| c.set(true));
-    all
+/// A document whose band hosts build every kid from its first frame.
+pub(super) fn open_whole<'a>(
+    cx: &'a mut TestAppContext,
+    page: &str,
+) -> (Entity<View>, &'a mut VisualTestContext) {
+    let doc = Document::builder(page, "").build().unwrap();
+    doc.reuse.band_plans.work.build_all.set(true);
+    open_document(cx, doc)
 }
 
-/// Kids skipped so far on this thread (counter, not speed).
-fn culled() -> u64 {
-    BAND_CULLED.with(|n| n.get())
+/// The quads of a document that builds every kid, at `width`.
+fn reference(cx: &mut VisualTestContext, page: &str, width: f32) -> Vec<String> {
+    let (view, fcx) = open_whole(cx, page);
+    resize(&view, fcx, width);
+    quads(fcx)
+}
+
+/// Kids the document of `view` skipped so far (counter, not speed).
+fn culled(view: &Entity<View>, cx: &mut VisualTestContext) -> u64 {
+    cx.update(|_, cx| view.read(cx).doc.reuse.band_plans.work.culled.get())
 }
 
 /// A float opens `main`; the 300 paragraphs after it are the host's tail,
@@ -49,10 +56,9 @@ fn page(shift: u32) -> String {
 #[gpui::test]
 fn a_cold_frame_builds_only_the_kids_near_the_screen(cx: &mut TestAppContext) {
     let page = page(6000);
-    let before = culled();
-    let (_view, vcx) = open(cx, &page);
+    let (view, vcx) = open(cx, &page);
     frame(vcx);
-    let culled = culled() - before;
+    let culled = culled(&view, vcx);
     let kept = quads(vcx);
     assert!(culled > 250, "far kids were built: {culled} culled");
     let all = reference(vcx, &page, 400.);
@@ -65,9 +71,9 @@ fn width_changes_build_only_the_kids_near_the_screen(cx: &mut TestAppContext) {
     let (view, cx) = open(cx, &page);
     frame(cx);
     for width in [401., 400., 397., 400.] {
-        let before = culled();
+        let before = culled(&view, cx);
         resize(&view, cx, width);
-        let culled = culled() - before;
+        let culled = culled(&view, cx) - before;
         let kept = quads(cx);
         assert!(culled > 250, "width {width}: {culled} culled");
         let all = reference(cx, &page, width);

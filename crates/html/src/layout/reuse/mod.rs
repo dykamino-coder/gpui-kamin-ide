@@ -30,7 +30,7 @@ mod flow;
 mod frame;
 mod key;
 mod layer;
-mod layered;
+pub(crate) mod layered;
 pub(crate) mod lines;
 mod narrow;
 pub(crate) mod paragraph;
@@ -231,12 +231,6 @@ impl crate::layout::cx::WidthSink for FlowReuse {
     fn note(&self) {
         self.far_widths.set(true);
     }
-}
-
-/// Every out-of-flow box of the subtree of `e` has its containing block
-/// inside it (`layered::contained`): the subtree paints only inside itself.
-pub(crate) fn layers_contained(e: &Element) -> bool {
-    layered::contained(e)
 }
 
 /// Добавить в конец списка в ячейке, не держа её заём.

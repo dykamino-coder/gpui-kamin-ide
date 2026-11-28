@@ -69,7 +69,8 @@ impl BandFlow {
         // (`shape-outside-content-box-001`: атомы шире выреза).
         // Kids far from the mask are skipped (`cull`): the plan holds every
         // kid for its size, this frame builds only the near ones.
-        let cull = super::cull::Cull::new(origin, window)
+        let work = self.plan.keeper().map(|k| k.work());
+        let cull = super::cull::Cull::new(origin, window, work)
             .filter(|_| self.fragment.is_none() && self.clamp.is_none());
         let at = super::holders::Placing {
             paint: &self.paint,

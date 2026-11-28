@@ -3,11 +3,11 @@
 //! every kid.
 
 use super::fixed_tests::root;
-use super::tests::open;
+use super::tests::frame;
 use super::*;
+use crate::Document;
 use crate::document::ScrollBehavior;
-use crate::layout::float::BAND_CULL;
-use gpui::{AnimationElapsedTime, TestAppContext, VisualTestContext};
+use gpui::{AnimationElapsedTime, TestAppContext, VisualTestContext, px, size};
 use std::time::Duration;
 
 fn at(cx: &mut VisualTestContext, ms: u64) {
@@ -45,9 +45,27 @@ fn page() -> String {
 }
 
 /// The frames of a smooth scroll to 6000px: offset and quads, every 48ms.
+/// `tests::open`, the band hosts building every kid unless `cull`.
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    html: &str,
+    cull: bool,
+) -> (Entity<DocumentView>, &'a mut VisualTestContext) {
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let document = Document::builder(html, "").build_for_view(true).unwrap();
+        document.band_work().build_all.set(!cull);
+        let view = DocumentView::new(document, size(px(400.), px(300.)), window, cx);
+        view.focus.focus(window, cx);
+        view
+    });
+    cx.update(|_, cx| cx.set_global(AnimationElapsedTime(Duration::ZERO)));
+    frame(cx);
+    frame(cx);
+    (view, cx)
+}
+
 fn animate(cx: &mut TestAppContext, html: &str, cull: bool) -> Vec<(f32, Vec<String>)> {
-    BAND_CULL.with(|c| c.set(cull));
-    let (view, vcx) = open(cx, html);
+    let (view, vcx) = open(cx, html, cull);
     at(vcx, 0);
     let handle = root(&view, vcx);
     scroll_to(&view, vcx, 6000., ScrollBehavior::Smooth);
@@ -56,7 +74,6 @@ fn animate(cx: &mut TestAppContext, html: &str, cull: bool) -> Vec<(f32, Vec<Str
         at(vcx, ms);
         frames.push((-f32::from(handle.offset().y), quads(vcx)));
     }
-    BAND_CULL.with(|c| c.set(true));
     frames
 }
 

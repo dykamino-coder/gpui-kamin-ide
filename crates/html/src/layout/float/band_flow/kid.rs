@@ -120,7 +120,7 @@ pub struct Kid {
     /// stands at its right edge (CSS 2.1 §10.3.3, over-constrained margins).
     pub rtl: bool,
     /// The kid paints only inside its box and layout overflow: no box of
-    /// it has a containing block outside it (`reuse::layers_contained`).
+    /// it has a containing block outside it (`reuse::layered::contained`).
     /// Far from the content mask it is not built (`holders`).
     pub(crate) cull: bool,
 }

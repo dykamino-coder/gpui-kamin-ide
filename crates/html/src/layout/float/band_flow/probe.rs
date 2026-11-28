@@ -69,8 +69,6 @@ fn probe_layout(
     p: &mut Probe,
 ) -> (f32, f32) {
     crate::work::add!(BandProbeCalls, 1);
-    #[cfg(test)]
-    super::cull::PROBES.with(|n| n.set(n.get() + 1));
     let positioning = p.positioning.clone();
     let _positioning = positioning.as_ref().map(|p| p.isolate());
     let clamp_scope = p.clamp.as_ref().map(|(key, m)| m.enter(*key));
@@ -170,8 +168,6 @@ pub(super) fn intrinsic_of(build: &Build, p: &mut Probe) -> (f32, f32) {
 
 fn intrinsic_layout(build: &Build, p: &mut Probe) -> (f32, f32) {
     crate::work::add!(BandIntrinsicCalls, 1);
-    #[cfg(test)]
-    super::cull::PROBES.with(|n| n.set(n.get() + 1));
     let positioning = p.positioning.clone();
     let _positioning = positioning.as_ref().map(|p| p.isolate());
     let _clamp_scope = p.clamp.as_ref().map(|(key, m)| m.enter(*key));

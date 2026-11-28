@@ -1,26 +1,27 @@
 //! Plans of float band hosts kept across frames (`FlowReuse::band_plan`).
 //!
-//! A band host's plan (the place and size of every kid at one inline size) is
-//! a function of the host's subtree values but for paint-only ones, of the
-//! host's box style and of a few scalars of its context. A frame that builds
-//! the host again with all of them equal takes the plan as it was and probes
-//! no kid; only the kids its holders build near the screen are built. Blink
-//! keeps a box's layout result while its constraint space and inputs hold
-//! (`LayoutBox::CachedLayoutResult`); Gecko keeps a frame's reflow output
-//! until the frame is dirty. Here the subtree compare is the value compare of
-//! the box records (`Source::same_layout`): an edit below the host, a script
-//! mutation included, gives it new values; the images the plan read hold
-//! their state (`ImageStore::replay_reads`). A plan is kept without the
-//! elements of its frame: the probes' trees go with the frame that made them.
+//! A band host's plan (every kid's place and size at one inline size) is a
+//! function of the host's subtree values but for paint-only ones, its box
+//! style and a few scalars of its context. A frame that builds the host again
+//! with all of them equal takes the plan and probes no kid (Blink
+//! `LayoutBox::CachedLayoutResult`; Gecko keeps reflow output until dirty).
+//! The subtree compare is the box records' value compare
+//! (`Source::same_layout`): an edit below the host, a script mutation
+//! included, gives new values; the images the plan read hold their state
+//! (`ImageStore::replay_reads`). A plan is kept without its frame's elements.
 
 use super::{FlowReuse, Source};
 use crate::dom::Element;
+use crate::layout::float::BandWork;
 use crate::layout::options::RenderOpts;
 use crate::style::computed::BoxStyle;
 use std::any::Any;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+mod host;
+use host::{identity, plain, settled};
 
 /// Plans kept per host: the widths a window alternates between.
 const WIDTHS: usize = 8;
@@ -36,6 +37,7 @@ pub(crate) struct BandPlans {
     map: Cell<HashMap<u64, Rc<Entry>>>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
+    pub(crate) work: Rc<BandWork>,
 }
 
 /// The scalars of a host's context its kids' layout reads.
@@ -66,6 +68,7 @@ pub(crate) struct KeptBand {
     entry: Rc<Entry>,
     scalars: Scalars,
     doc: Rc<crate::document::state::DocState>,
+    work: Rc<BandWork>,
 }
 
 impl BandPlans {
@@ -144,11 +147,21 @@ impl FlowReuse {
             entry,
             scalars,
             doc: opts.cx.doc().clone(),
+            work: plans.work.clone(),
         })
     }
 }
 
 impl KeptBand {
+    pub(crate) fn work(&self) -> &Rc<BandWork> {
+        &self.work
+    }
+
+    #[cfg(test)]
+    fn made(&self) {
+        self.work.probes.set(self.work.probes.get() + 1);
+    }
+
     /// The kept plans of this context whose images hold their state.
     pub(crate) fn plans(&self) -> Vec<Rc<dyn Any>> {
         let values = &self.doc.values;
@@ -179,6 +192,8 @@ impl KeptBand {
     }
 
     pub(crate) fn keep_intrinsic(&self, sizes: (f32, f32)) {
+        #[cfg(test)]
+        self.made();
         self.entry
             .intrinsic
             .set(Some((self.scalars.clone(), sizes)));
@@ -192,6 +207,8 @@ impl KeptBand {
     /// Keep `plan`, made at inline size `width` from image log position `at`.
     pub(crate) fn keep(&self, width: f32, plan: Rc<dyn Any>, at: usize) {
         crate::work::add!(BandPlansKept, 1);
+        #[cfg(test)]
+        self.made();
         let reads = self.doc.values.images.borrow().reads_since(at);
         let mut plans = self.entry.plans.take();
         plans.retain(|(s, w, ..)| !(*w == width && *s == self.scalars));
@@ -201,52 +218,4 @@ impl KeptBand {
         plans.push((self.scalars.clone(), width, plan, reads));
         self.entry.plans.set(plans);
     }
-}
-/// A build whose context the scalars describe: no fragmentation, line
-/// clamping, ruby, trimmed inline ends or deferred out-of-flow identities.
-fn plain(opts: &RenderOpts) -> bool {
-    let cx = &opts.cx;
-    opts.frag.watch.is_none()
-        && cx.fragmentation.lines.is_none()
-        && cx.clamp.input.is_none()
-        && cx.ruby.base.is_none()
-        && cx.inline.trim_requests.is_empty()
-        && cx.position.oof_identities.is_none()
-}
-
-/// The key of host `e` across builds: its node, or for an anonymous host
-/// (the tail a float lifts into a host of its own) the node of its first
-/// element child, which no other host holds; the entry's subtree compare
-/// still decides.
-fn identity(e: &Element) -> Option<u64> {
-    if e.node_id != 0 {
-        return Some(e.node_id);
-    }
-    // The depth tells an anonymous host from an anonymous one inside it.
-    fn first(e: &Element, depth: u64) -> Option<u64> {
-        e.children.iter().find_map(|n| match n {
-            crate::dom::Node::Element(c) if c.node_id != 0 => {
-                Some(1 << 62 | depth << 54 | c.node_id)
-            }
-            crate::dom::Node::Element(c) if depth < 32 => first(c, depth + 1),
-            // A source text node is in one place of the box tree too.
-            crate::dom::Node::Text(t) => t
-                .first_source()
-                .map(|id| 1 << 61 | depth << 54 | u64::from(id.get())),
-            _ => None,
-        })
-    }
-    first(e, 0)
-}
-
-/// The subtree lays out from its values alone: no animation, no media whose
-/// size follows its loading, no query container.
-fn settled(e: &Element) -> bool {
-    super::plain::all_elements(e, |e| {
-        let context = &e.style.used().reset_context;
-        e.anim.is_none()
-            && !matches!(e.tag.as_str(), "video" | "object" | "embed" | "iframe")
-            && context.cq_size == (None, None)
-            && context.cq_box == (None, None)
-    })
 }

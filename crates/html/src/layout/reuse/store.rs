@@ -13,11 +13,9 @@ pub(crate) struct Store {
     /// Записи под ключом `last`: другой ключ их не принимает, поэтому смена
     /// ключа их сбрасывает, а не держит устаревшие стили.
     pub(super) records: RefCell<HashMap<u64, Rc<Record>>>,
-    /// Records of blocks replayed on screen with their layout subtree
-    /// (`replay`), by node id.
+    /// Records of blocks replayed with their layout subtree (`replay`), by node id.
     pub(super) replays: RefCell<HashMap<u64, Rc<ReplayRecord>>>,
-    /// Records of box contents replayed at any depth (`content`), by the
-    /// node of their container.
+    /// Records of box contents replayed at any depth (`content`), by container node.
     pub(super) contents: RefCell<HashMap<u64, Rc<super::content::ContentRecord>>>,
     /// Inputs shared by the keys of the content records (`KeyInputs`).
     pub(super) inputs: super::content::shared::KeyInputs,
@@ -38,8 +36,7 @@ pub(crate) struct Store {
     pub(super) far_near: Cell<[u64; 2]>,
     /// Blocks whose replay failed the frame check (moved, new measurement): built until it changes.
     pub(super) banned: Cell<HashSet<u64>>,
-    /// Blocks whose last replay recording read a width from outside: their
-    /// records fit only the same widths.
+    /// Blocks whose last replay recording read an outside width: records fit only it.
     pub(super) reads_widths: Cell<HashSet<u64>>,
     /// Blocks whose last skip wrap (`recorder::Making`) ended without a
     /// record: a build at a changed width wraps them for subtree replay too.
