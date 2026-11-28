@@ -147,7 +147,7 @@ fn nested_scrollbar_fades_without_scheduling_document_paint(cx: &mut TestAppCont
     });
     at(vcx, 60);
     assert!((alpha(vcx) - 0.575).abs() < 0.001);
-    // Разворот незавершённого fade не должен давать скачок или rebuild.
+    // Reversing an unfinished fade must neither jump nor rebuild content.
     vcx.simulate_event(gpui::MouseMoveEvent {
         position: point(px(100.), px(50.)),
         modifiers: Modifiers::default(),
@@ -157,7 +157,7 @@ fn nested_scrollbar_fades_without_scheduling_document_paint(cx: &mut TestAppCont
     assert!((alpha(vcx) - 0.575).abs() < 0.001);
     at(vcx, 180);
     assert!((alpha(vcx) - 0.45).abs() < 0.001);
-    // Drag и отпускание меняют ту же host property, даже если документ не рисуется.
+    // Drag and release update the same host property without painting the document.
     vcx.simulate_event(gpui::MouseMoveEvent {
         position: point(px(294.), px(8.)),
         modifiers: Modifiers::default(),

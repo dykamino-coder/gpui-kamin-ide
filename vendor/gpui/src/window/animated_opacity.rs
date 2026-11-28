@@ -1,4 +1,4 @@
-//! KaminIDE patch: Живая прозрачность хостового слоя: часы и траектория отделены от записи документа.
+//! KaminIDE patch: host opacity timing independent of document recording.
 
 use crate::{AnimationElapsedTime, App};
 use std::{
@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Прозрачность удерживаемого хостового слоя, обновляемая без покраски его владельца.
+/// Retained host layer opacity updated without repainting its owner.
 #[derive(Clone)]
 pub struct AnimatedOpacity(Rc<RefCell<Motion>>);
 
@@ -49,7 +49,7 @@ impl Motion {
 }
 
 impl AnimatedOpacity {
-    /// Постоянное начальное значение; создание само по себе не планирует кадр.
+    /// Constant initial opacity; construction does not schedule a frame.
     pub fn new(value: f32) -> Self {
         Self(Rc::new(RefCell::new(Motion {
             origin: Instant::now(),
@@ -60,14 +60,14 @@ impl AnimatedOpacity {
         })))
     }
 
-    /// Новая цель с непрерывным разворотом текущего перехода.
+    /// Retargets while preserving continuity of the current transition.
     pub fn animate_to(&self, target: f32, duration: Duration, cx: &App) {
         let mut motion = self.0.borrow_mut();
         let now = motion.now(cx);
         motion.retarget(target, duration, now);
     }
 
-    /// Текущая цель, в том числе ещё не достигнутая.
+    /// Current target, including one still being approached.
     pub fn target(&self) -> f32 {
         self.0.borrow().target
     }

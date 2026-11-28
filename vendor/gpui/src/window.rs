@@ -96,7 +96,7 @@ pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
 pub(crate) use retained::InkSinks;
 pub use retained::{InkScope, InkSink, InkSinkList, LayoutSnapshot, ink_scope_tainted, RetainedPaint, RetainedSubtree, RetainedPrepaint};
 mod retained_continuity;
-// KaminIDE patch: живые свойства хоста выбираются после записи документа.
+// KaminIDE patch: live host properties are sampled after document recording.
 mod animated_opacity;
 mod host_quad;
 pub use animated_opacity::AnimatedOpacity;
@@ -1578,7 +1578,7 @@ pub struct Window {
     interaction_epoch: u64,
     /// KaminIDE patch: invalidations hover styles made (`Window::notify_hover`).
     pub(crate) hover_notifies: usize,
-    /// KaminIDE patch: перерисовки живых свойств хоста без изменения элементов.
+    /// KaminIDE patch: live host property refreshes that leave elements unchanged.
     host_refreshes: usize,
     /// KaminIDE patch: frames drawn so far (Window::frame_serial).
     pub(crate) frame_serial: u64,
@@ -7679,7 +7679,7 @@ impl Window {
         // itself (`layer_hover_changes`). An input that changes nothing (a pointer
         // move over content without hover styles) keeps every retained record.
         let invalidated = self.invalidator.update_count().wrapping_sub(update_count_before);
-        // Живые свойства хоста не меняют элементы; чужие refresh не списываются.
+        // Host properties leave elements unchanged; other refreshes still invalidate them.
         let host_only = self.hover_notifies.wrapping_sub(hovers_before)
             .wrapping_add(self.host_refreshes.wrapping_sub(host_before));
         if !wheel && invalidated > host_only {

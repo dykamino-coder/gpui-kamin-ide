@@ -1,4 +1,4 @@
-//! KaminIDE patch: Хостовый квад хранит геометрию в группе, а fade выбирается после записи содержимого.
+//! KaminIDE patch: retained host quad geometry with opacity sampled after content recording.
 
 use super::{AnimatedOpacity, App, PaintQuad, Window};
 use crate::{
@@ -7,7 +7,7 @@ use crate::{
 };
 use std::rc::{Rc, Weak};
 
-/// Живое значение группы без удержания элемента или callback рисования.
+/// Live group property retaining neither an element nor a paint callback.
 #[derive(Clone)]
 #[doc(hidden)]
 pub struct HostQuad {
@@ -43,17 +43,17 @@ impl HostQuad {
                 _ => {}
             }
         }
-        // Reservoir хранит исходные команды. После любого переноса группы
-        // новая сцена снова получает абсолютную альфу, без накопления множителя.
+        // The reservoir retains original commands. After copying a group, apply
+        // absolute alpha again without accumulating opacity multipliers.
         self.sampled = Rc::downgrade(&group.scene);
         self.alpha = alpha;
     }
 }
 
 impl Window {
-    /// Запросить кадр после изменения живого свойства хоста. Геометрия и состояние
-    /// элементов должны оставаться прежними; обычные refresh того же события
-    /// по-прежнему инвалидируют их записи.
+    /// Requests a frame after a live host property changes. Element geometry and
+    /// state must remain unchanged; ordinary refreshes from the same event still
+    /// invalidate their recordings.
     #[track_caller]
     pub fn refresh_host_properties(&mut self) {
         let before = self.invalidator.update_count();
@@ -63,8 +63,8 @@ impl Window {
             .wrapping_add(self.invalidator.update_count().wrapping_sub(before));
     }
 
-    /// Удерживаемый хостовый квад с живой прозрачностью. Сохраняет текущие clip,
-    /// transform, scroll node и порядок композиции; fade не уведомляет document view.
+    /// Paints a retained host quad with live opacity, preserving the current clip,
+    /// transform, scroll node and composition order without notifying document views.
     pub fn paint_host_quad(&mut self, quad: PaintQuad, opacity: AnimatedOpacity) {
         self.paint_group(
             quad.bounds,
@@ -110,8 +110,8 @@ impl Window {
             }
         }
         if active {
-            // Запись документа уже закрыта. Следующий кадр меняет только host
-            // property и не делает notify владельца удерживаемого содержимого.
+            // Document recording has closed. The next frame only changes a host
+            // property without notifying the retained content owner.
             self.on_next_frame(|window, _| window.refresh());
         }
     }
