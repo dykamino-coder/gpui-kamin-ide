@@ -70,9 +70,10 @@ fn note_skipped(far: &FarSkips) {
 
 /// The owner that lets the box `e` skip its subtree far from
 /// the window (`gpui::Div::cull_far`), or `None` when it draws it whole.
-/// The scrollport's range comes from layout, so a skipped subtree leaves
-/// it as it is; a scrollport's own box and a paragraph
-/// admitting lines into fragments are drawn.
+/// A scrollport's range comes from layout, so a skipped subtree, a scroll
+/// container's own included, leaves it as it is (its offset keeps the range
+/// its last prepaint measured); a paragraph admitting lines into fragments
+/// is drawn.
 pub(crate) fn owner(e: &Element, cx: &super::cx::LayoutCx) -> Option<gpui::FarCull> {
     let far = cx.values.doc.get().far.clone();
     if far.draw_all.get() {
@@ -89,14 +90,9 @@ pub(crate) fn owner(e: &Element, cx: &super::cx::LayoutCx) -> Option<gpui::FarCu
     if cx.position.geometry_record.is_some() || !may_skip(e) {
         return refusal(cx.position.geometry_record.is_some());
     }
-    let scrollport = crate::interactive::scroll_extent::owns(cx.scroll.frame.as_ref(), e.node_id);
     let id = e.node_id;
     Some(Box::new(move |_, layout, window| {
         use super::fragment::line_admission::Lines;
-        if scrollport {
-            crate::work::add!(FarRefusedScrollport, 1);
-            return None;
-        }
         if window.render_context::<Lines>().is_some() {
             crate::work::add!(FarRefusedLines, 1);
             return None;

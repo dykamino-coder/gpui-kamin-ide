@@ -75,6 +75,4 @@ fn a_frame_begun_again_forgets_its_snap_areas() {
     assert_eq!(frame.snaps.borrow().len(), 1);
     frame.begin(Some(&root));
     assert!(frame.snaps.borrow().is_empty());
-    assert!(owns(Some(&frame), 7));
-    assert!(!owns(Some(&frame), 8));
 }

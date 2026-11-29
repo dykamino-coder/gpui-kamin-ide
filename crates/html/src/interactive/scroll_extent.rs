@@ -109,7 +109,7 @@ impl Frame {
 mod probes;
 mod projection;
 mod settle;
-pub(crate) use probes::{decoration_clip, marker, owns, probe, viewport_decoration};
+pub(crate) use probes::{decoration_clip, marker, probe, viewport_decoration};
 pub(crate) use projection::{project, projection};
 
 #[cfg(test)]

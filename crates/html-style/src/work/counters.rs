@@ -48,7 +48,6 @@ vocabulary!(Counter {
     FloatChildrenCulled => "float_children_culled",
     FarSubtreesCulled => "far_subtrees_culled",
     FarRefusedOutside => "far_refused_outside",
-    FarRefusedScrollport => "far_refused_scrollport",
     FarRefusedLines => "far_refused_lines",
     FarRefusedRecord => "far_refused_record",
     FarRefusedTransform => "far_refused_transform",

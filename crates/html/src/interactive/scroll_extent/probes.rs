@@ -42,11 +42,6 @@ pub(crate) fn marker(frame: Option<&Frame>, id: u64) -> Option<AnyElement> {
     Some(frame.marker.record_styled(style, |_, _| ()))
 }
 
-/// Whether the box `id` owns the scrollport of `frame`.
-pub(crate) fn owns(frame: Option<&Frame>, id: u64) -> bool {
-    frame.is_some_and(|f| f.root.get() == Some(id))
-}
-
 /// The snap area probe of a box with `scroll-snap-align` inside a scrollport:
 /// the scroller snaps to its border box where prepaint places it.
 pub(crate) fn probe(frame: Option<&Frame>, id: u64, c: &Computed) -> Option<AnyElement> {
