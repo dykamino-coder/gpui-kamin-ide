@@ -10,7 +10,7 @@
 //! A negative indent goes before the start edge, into the unreachable part.
 
 use crate::text::paragraph::*;
-use gpui::{Bounds, Pixels, Size, point, px, size};
+use gpui::{Bounds, Pixels, Size, point, px};
 
 impl Paragraph {
     /// The union of the laid out line boxes (`self.lines`, block steps `pads`
@@ -71,6 +71,7 @@ impl Paragraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::size;
 
     /// The quarter turn maps through a matrix: equal to a hundredth of a pixel.
     fn near(v: Pixels, want: f32) -> bool {
