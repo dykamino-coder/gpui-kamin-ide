@@ -8,7 +8,7 @@ use super::tests::{View, frame, open};
 use crate::layout::reuse::child_plan::PlanStats;
 use gpui::{TestAppContext, VisualTestContext};
 
-fn resize(view: &gpui::Entity<View>, cx: &mut VisualTestContext, width: f32) {
+pub(super) fn resize(view: &gpui::Entity<View>, cx: &mut VisualTestContext, width: f32) {
     cx.update(|_, cx| view.update(cx, |v, _| v.viewport.0 = width));
     frame(cx);
 }

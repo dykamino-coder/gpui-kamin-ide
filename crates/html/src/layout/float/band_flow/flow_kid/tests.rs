@@ -23,6 +23,7 @@ fn kid(id: u64, kind: Kind) -> Kid {
         lead: None,
         lead_base: None,
         margin_offset: 0.,
+        cull: false,
         start_open: false,
         shape: None,
         rtl: false,

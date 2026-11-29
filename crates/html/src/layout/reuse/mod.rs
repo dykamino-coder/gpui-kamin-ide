@@ -19,6 +19,7 @@
 //! ключей краски и якорей. Запись не копирует поддерево: элемент делит детей
 //! и стили с деревом кадра, а лист — несколько чисел.
 
+pub(crate) mod band_plan;
 pub(crate) mod child_plan;
 mod content;
 mod deferred;
@@ -29,7 +30,7 @@ mod flow;
 mod frame;
 mod key;
 mod layer;
-mod layered;
+pub(crate) mod layered;
 pub(crate) mod lines;
 mod narrow;
 pub(crate) mod paragraph;
