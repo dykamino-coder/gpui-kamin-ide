@@ -20,16 +20,16 @@ default = ["heap-report"]
 # Builds the Windows-only WPT reftest runner (`examples/wptrun.rs`) and its
 # capture dev-dependencies and observational fragmentation probes. The paged-media API the
 # runner calls (`render::render_paged*`, `flow::PageGeom`) is public engine API.
-wpt-harness = []
+wpt-harness = ["kamin-layout/wpt-harness"]
 # Observational document timers for the standalone phase benchmark.
-engine-bench = []
+engine-bench = ["kamin-layout/engine-bench"]
 # DevTools frame journal with GPUI's existing presentation observations.
 why-profiler = ["engine-bench", "gpui/profiler"]
 # Keep the existing viewer build command on the shared journal feature.
 viewer-timing = ["why-profiler"]
-work-counters = ["kamin-style/work-counters"]
+work-counters = ["kamin-style/work-counters", "kamin-layout/work-counters"]
 # Отчёт памяти по владельцам для стенда (docs/memprof.md); обход только по запросу.
-heap-report = ["dep:kamin-heap", "kamin-style/heap-report"]
+heap-report = ["dep:kamin-heap", "kamin-style/heap-report", "kamin-layout/heap-report"]
 
 [[example]]
 name = "wptrun"
@@ -47,6 +47,9 @@ kamin-font-facts = { path = "../font-facts" }
 # Нижняя фаза: DOM, CSS, каскад, ресурсы и нижние данные документа; реэкспорт
 # корней (`kamin_html::dom`, `css`, `value`…) сохраняет внешние пути.
 kamin-style = { path = "../html-style" }
+# Раскладка и текст (нижняя фаза над kamin-style); реэкспорт корней `layout`,
+# `text`, `hooks` сохраняет внутренние пути `crate::layout::…`.
+kamin-layout = { path = "../html-layout" }
 kamin-heap = { path = "../heap", optional = true }
 # Продолжения обхода боксов в куче, без роста нативного стека.
 reblessive = "0.4.3"
@@ -124,6 +127,11 @@ gpui-platform.workspace = true
 # Выгрузка снимков разошедшихся пар (`WPT_DUMP=1`): без картинки причину
 # расхождения приходится угадывать по одному числу.
 png = "0.18.1"
+
+# Тестовые помощники раскладки для тестов этого крейта (`engine-test-support`).
+[dev-dependencies.kamin-layout]
+path = "../html-layout"
+features = ["engine-test-support"]
 
 # Тестовые помощники нижней фазы для тестов этого крейта (`engine-test-support`).
 [dev-dependencies.kamin-style]

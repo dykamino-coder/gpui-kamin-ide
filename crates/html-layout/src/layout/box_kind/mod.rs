@@ -1,0 +1,176 @@
+//! Предикаты коробок: строчные, блочные, в потоке, свой контекст, замещаемые.
+
+mod line_boxes;
+pub(crate) use line_boxes::holds_line_box;
+pub use line_boxes::inline_level;
+pub use line_boxes::inline_level_box;
+pub(crate) use line_boxes::phantom_inline;
+pub use line_boxes::replaced_tag;
+
+mod flex;
+pub use flex::{flex_row, flex_row_nowrap};
+
+mod contexts;
+pub use contexts::{bfc_root, clamp_host, own_context};
+
+use crate::dom::{Element, Node};
+use crate::style::computed::{Computed, Display};
+
+pub use crate::style::flow::out_of_flow;
+
+/// Настоящий ли это строчный элемент.
+///
+/// `display: inline` хранится как строчная коробка с пометкой — по одному
+/// лишь тегу судить нельзя: `<div style="display:inline">` строчный, а
+/// `<span style="display:block">` блочный.
+pub fn real_inline(e: &Element) -> bool {
+    // Атомарные строчные — кнопка, поле, список выбора и замещаемые — стоят
+    // в строке целиком, и содержимое их не разрывает: рвутся только
+    // НЕзамещаемые строчные коробки (CSS 2.1 §9.2.1.1).
+    const ATOMIC: &[&str] = &[
+        "button", "select", "textarea", "input", "img", "svg", "canvas", "video", "audio",
+        "object", "embed", "iframe", "meter", "progress",
+    ];
+    if ATOMIC.contains(&e.tag.as_str()) {
+        return false;
+    }
+    if e.style.used().reset_context.inline_display == Some(true) {
+        return true;
+    }
+    match e.style.used().reset_box_layout.display {
+        Some(_) => false,
+        None => e.inline || crate::dom::INLINE_TAGS.contains(&e.tag.as_str()),
+    }
+}
+
+/// Блочный ли это узел с точки зрения разрыва строчного.
+pub(crate) fn breaks_inline(n: &Node) -> bool {
+    let Node::Element(e) = n else { return false };
+    block_level_in_flow(e)
+}
+
+/// Внутрипоточная коробка БЛОЧНОГО уровня (CSS 2.1 §9.2.1): не флоат и не
+/// абсолют, не настоящая строчная, и вид — блочный (`display`, а при пустом
+/// `display` — блочный тег). Ею же решается, кто спаннер (`spanner_box`:
+/// css-multicol-1 §column-span «Applies to: in-flow block-level elements»).
+pub fn block_level_in_flow(e: &Element) -> bool {
+    if out_of_flow(&e.style.used()) || real_inline(e) {
+        return false;
+    }
+    // Рвут строку только НАСТОЯЩИЕ блочные виды. Внутренние части таблицы
+    // (ряд, ячейка, группа) сами по себе разрыва не вызывают: вокруг них
+    // сборщик строит анонимную таблицу, и её судьба решается отдельно.
+    match e.style.used().reset_box_layout.display {
+        // Строчные лунки строку НЕ рвут — внешний вид у них `inline`.
+        Some(Display::GridLanes) => !e.style.used().reset_grid.lanes_inline,
+        Some(Display::Block)
+        | Some(Display::Flex)
+        | Some(Display::Grid)
+        | Some(Display::Table)
+        | Some(Display::ListItem) => true,
+        Some(_) => false,
+        None => !e.inline && !crate::dom::INLINE_TAGS.contains(&e.tag.as_str()),
+    }
+}
+
+/// Есть ли в поддереве строчного блочный потомок в потоке.
+///
+/// `display: contents` своей коробки не даёт — блок из-под него виден
+/// строчному хозяину как свой (css-display-3 §box-generation).
+pub fn contains_block(children: &[Node]) -> bool {
+    let mut pending = vec![children];
+    while let Some(children) = pending.pop() {
+        for node in children {
+            match node {
+                Node::Element(e)
+                    if real_inline(e)
+                        || e.style.used().reset_box_layout.display == Some(Display::Contents) =>
+                {
+                    if !out_of_flow(&e.style.used()) {
+                        pending.push(&e.children);
+                    }
+                }
+                other if breaks_inline(other) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+pub(crate) use crate::dom::whitespace::is_blank;
+
+/// Схлопываются ли отступы этого элемента с соседями и родителем.
+///
+/// Схлопывание — свойство БЛОЧНОГО потока. Не схлопываются: плавающий блок,
+/// абсолютный и всё строчного уровня (`inline-block` и родня) — у них поля
+/// стоят как написаны. Без этой проверки поле плавающего ребёнка «протекало»
+/// наружу и поднимало родителя, а ряд строчных коробок терял поля у всех,
+/// кроме первой.
+pub fn in_flow(c: &Computed) -> bool {
+    c.reset_box_layout.float.is_none()
+        && !crate::style::flow::absolutely_positioned(c.reset_positioned.position)
+        && !matches!(
+            c.reset_box_layout.display,
+            Some(Display::InlineBlock) | Some(Display::InlineFlex) | Some(Display::InlineGrid)
+        )
+}
+
+/// Замещаемый строчный атом: своих детей не имеет, но КОРОБКУ рождает —
+/// значит, рождает и строчную коробку. Пустой `<span>` — не рождает.
+pub(crate) fn replaced_inline(tag: &str) -> bool {
+    matches!(
+        tag,
+        "img"
+            | "svg"
+            | "canvas"
+            | "video"
+            | "audio"
+            | "embed"
+            | "object"
+            | "iframe"
+            | "input"
+            | "br"
+    )
+}
+
+/// A form control drawn natively (`paint::controls::element`, HTML §15.5)
+/// rather than by the boxes of its subtree.
+pub(crate) fn native_control(tag: &str) -> bool {
+    matches!(tag, "input" | "textarea" | "select" | "progress" | "meter")
+}
+/// Строчного УРОВНЯ, но В ПОТОКЕ: `inline-block` и родня. Рождает строчную
+/// коробку, в отличие от плавающего и абсолютного, которых в потоке нет.
+/// Разбор держит `display: inline` как `InlineBlock` с пометкой
+/// `inline_display`, поэтому одного взгляда на `display` мало.
+pub(crate) fn atomic_inline(c: &Computed) -> bool {
+    c.reset_box_layout.float.is_none()
+        && !crate::style::flow::absolutely_positioned(c.reset_positioned.position)
+        && c.reset_context.inline_display != Some(true)
+        && matches!(
+            c.reset_box_layout.display,
+            Some(Display::InlineBlock)
+                | Some(Display::InlineFlex)
+                | Some(Display::InlineGrid)
+                | Some(Display::InlineTable)
+        )
+}
+
+/// Блочная коробка со строчной ПОМЕТКОЙ: псевдоэлемент (`::before`/`::after`
+/// помечается строчным независимо от `display`, `dom`) или строчный тег с
+/// блочным `display`. Раскладка (`breaks_inline`) кладёт такую коробку
+/// блоком, а цепочки схлопывания полей пропускали её как строчную — и
+/// `::after { display: flow-root; margin-top: 200px }` оставлял поле внутри
+/// родителя вместо примыкания к его верху (`phantom-line-boxes-001…006`).
+pub(crate) fn inline_marked_block(e: &Element) -> bool {
+    e.inline
+        && e.style.used().reset_context.inline_display != Some(true)
+        && matches!(
+            e.style.used().reset_box_layout.display,
+            Some(Display::Block)
+                | Some(Display::ListItem)
+                | Some(Display::Flex)
+                | Some(Display::Grid)
+                | Some(Display::Table)
+        )
+}

@@ -36,7 +36,7 @@ mod timing;
 mod work_budget_tests;
 #[cfg(feature = "engine-bench")]
 pub use timing::BuildTimings;
-pub mod parsed;
+pub use kamin_layout::document::parsed;
 mod revision;
 pub use crate::dom::outcome::{
     BuildReport, DocumentFailure, FailureReason, FailureScope, RevisionStatus, TraversalKind,
@@ -58,7 +58,7 @@ mod scroll;
 pub use scroll::ScrollBehavior;
 mod source;
 use prepare::parse_document;
-pub mod state;
+pub use kamin_layout::document::state;
 #[cfg(test)]
 mod test_tree;
 #[cfg(test)]
@@ -80,7 +80,7 @@ use crate::document::logical_properties::resolve_logical;
 use crate::document::writing_mode::propagate_writing_mode;
 
 mod box_style;
-pub(crate) mod boxes;
+pub(crate) use kamin_layout::document::boxes;
 
 use crate::dom::Node;
 use state::DocState;

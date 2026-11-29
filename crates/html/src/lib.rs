@@ -36,7 +36,13 @@ pub use kamin_style::budget;
 #[cfg(test)]
 pub mod coverage;
 pub mod group_reasons;
-pub mod paint_path;
+/// Counters of the paint-only path of restyles (`kamin_layout::paint_path`) and
+/// the census of a document's boxes for it.
+pub mod paint_path {
+    pub use crate::paint_census::census;
+    pub use kamin_layout::paint_path::*;
+}
+mod paint_census;
 pub mod why;
 /// The memory report's walk state (`Document::heap_report`) for hosts and DevTools.
 #[cfg(feature = "heap-report")]
@@ -44,7 +50,7 @@ pub use kamin_heap as heap;
 pub(crate) use kamin_style::defaults;
 pub use kamin_style::diagnostics;
 pub use kamin_style::work;
-pub(crate) mod hooks;
+pub(crate) use kamin_layout::hooks;
 pub mod host;
 pub use crate::document::dom;
 pub use dom::NodeKey;
@@ -79,12 +85,12 @@ pub(crate) use kamin_style::color;
 pub(crate) use kamin_style::css_syntax;
 pub(crate) mod document;
 pub(crate) mod interactive;
-pub(crate) mod layout;
+pub(crate) use kamin_layout::layout;
 pub(crate) mod paint;
 pub(crate) use kamin_style::resources;
 #[path = "document/style/mod.rs"]
 pub(crate) mod style;
-pub(crate) mod text;
+pub(crate) use kamin_layout::text;
 pub(crate) use kamin_style::values;
 
 pub use style::ua::BROWSER_CSS;

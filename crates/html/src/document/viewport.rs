@@ -15,7 +15,7 @@ use crate::style::computed::{BoxStyle, Computed, Display, Overflow};
 use crate::style::values::value::Len;
 use crate::values::ValueCx;
 
-mod root_scroll;
+use kamin_layout::document::viewport::root_scroll;
 mod wrapper;
 pub(crate) use root_scroll::RootScroll;
 pub(super) use wrapper::wrap;
