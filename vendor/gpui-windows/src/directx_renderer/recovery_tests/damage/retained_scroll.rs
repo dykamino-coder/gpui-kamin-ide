@@ -4,7 +4,7 @@
 use super::*;
 use gpui::Primitive;
 
-fn source(with_background: bool) -> Scene {
+fn source(with_background: bool, rows: usize) -> Scene {
     let own = ContentMask {
         bounds: b(0., -100., W as f32, 2000.),
     };
@@ -29,7 +29,7 @@ fn source(with_background: bool) -> Scene {
         inset: 0,
         pad: 0,
     }));
-    for k in 0..50 {
+    for k in 0..rows {
         let mut q = quad(
             [12. + 9. * (k % 3) as f32, 30. * k as f32, 120., 18.],
             hsla(k as f32 / 50., 0.7, 0.5, 0.9),
@@ -48,8 +48,10 @@ fn retained_strips_equal_full_raster_on_hardware_and_software() {
     ] {
         let device =
             DirectXDevices::with_instrumentation(preference.clone(), Default::default()).unwrap();
-        for with_background in [true, false] {
-            let source = source(with_background);
+        // Короткий слой целиком вне вошедшей полосы: отсечение сохраняет
+        // его прежние пиксели, включая полупрозрачный хвост тени.
+        for (with_background, rows) in [(true, 50), (false, 50), (false, 2)] {
+            let source = source(with_background, rows);
             let mut renderer = offscreen(&device, W, H);
             let mut previous = Scene::default();
             let tops = [-0.25, -1.25, -19.25, -6.25, -6.5, -7.5];

@@ -96,6 +96,7 @@ pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
 pub(crate) use retained::InkSinks;
 pub use retained::{InkScope, InkSink, InkSinkList, LayoutSnapshot, ink_scope_tainted, RetainedPaint, RetainedSubtree, RetainedPrepaint};
 mod retained_continuity;
+mod state_replay;
 // KaminIDE patch: live host properties are sampled after document recording.
 mod animated_opacity;
 mod host_quad;
@@ -1100,6 +1101,8 @@ pub(crate) struct Frame {
     pub(crate) window_active: bool,
     pub(crate) element_states: FxHashMap<(GlobalElementId, TypeId), ElementStateBox>,
     accessed_element_states: Vec<(GlobalElementId, TypeId)>,
+    state_replay: state_replay::StateReplay,
+    state_keys_exact: bool,
     pub(crate) mouse_listeners: Vec<Option<AnyMouseListener>>,
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
@@ -1267,6 +1270,8 @@ impl Frame {
             window_active: false,
             element_states: FxHashMap::default(),
             accessed_element_states: Vec::new(),
+            state_replay: Default::default(),
+            state_keys_exact: true,
             mouse_listeners: Vec::new(),
             dispatch_tree,
             scene: Scene::default(),
@@ -1303,6 +1308,8 @@ impl Frame {
     pub(crate) fn clear(&mut self) {
         self.element_states.clear();
         self.accessed_element_states.clear();
+        self.state_replay.clear();
+        self.state_keys_exact = true;
         self.mouse_listeners.clear();
         self.dispatch_tree.clear();
         self.scene.clear();
@@ -1386,11 +1393,24 @@ impl Frame {
     }
 
     pub(crate) fn finish(&mut self, prev_frame: &mut Self) {
-        for element_state_key in &self.accessed_element_states {
-            if let Some((element_state_key, element_state)) =
-                prev_frame.element_states.remove_entry(element_state_key)
-            {
-                self.element_states.insert(element_state_key, element_state);
+        if prev_frame.state_keys_exact
+            && self.state_replay.covers(prev_frame.accessed_element_states.len(), |gap| {
+                prev_frame.accessed_element_states[gap].iter()
+                    .all(|key| !prev_frame.element_states.contains_key(key))
+            })
+        {
+            // Сохранённое дерево передаёт таблицу без хеширования каждого ключа.
+            mem::swap(&mut self.element_states, &mut prev_frame.element_states);
+            for (key, state) in prev_frame.element_states.drain() {
+                self.element_states.entry(key).or_insert(state);
+            }
+        } else {
+            for element_state_key in &self.accessed_element_states {
+                if let Some((element_state_key, element_state)) =
+                    prev_frame.element_states.remove_entry(element_state_key)
+                {
+                    self.element_states.insert(element_state_key, element_state);
+                }
             }
         }
 
@@ -4699,6 +4719,10 @@ impl Window {
                 .iter_mut()
                 .map(|request| request.take()),
         );
+        self.next_frame.state_replay.copied(
+            range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+            self.next_frame.accessed_element_states.len(),
+        );
         self.next_frame.accessed_element_states.extend(
             self.rendered_frame.accessed_element_states[range.start.accessed_element_states_index
                 ..range.end.accessed_element_states_index]
@@ -4797,6 +4821,10 @@ impl Window {
                 [range.start.mouse_listeners_index..range.end.mouse_listeners_index]
                 .iter_mut()
                 .map(|listener| listener.take()),
+        );
+        self.next_frame.state_replay.copied(
+            range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+            self.next_frame.accessed_element_states.len(),
         );
         self.next_frame.accessed_element_states.extend(
             self.rendered_frame.accessed_element_states[range.start.accessed_element_states_index
@@ -5198,6 +5226,8 @@ impl Window {
             self.next_frame
                 .accessed_element_states
                 .truncate(index.accessed_element_states_index);
+            self.next_frame.state_replay.truncate(index.accessed_element_states_index);
+            self.next_frame.state_keys_exact = false;
             self.text_system.truncate_layouts(index.line_layout_index);
         }
         result

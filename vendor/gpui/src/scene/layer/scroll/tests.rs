@@ -98,12 +98,14 @@ fn fractional_steps_share_the_original_source_without_expanding_commands() {
 fn scroll_layer_bounds_follow_its_ink_inside_the_viewport() {
     let mut source = Scene::default();
     source.scroll.open = Some((ScrollNodeId(1, 0), rect(0., 1000.)));
-    source.insert_primitive(Quad {
-        bounds: rect(10., 50.),
-        content_mask: ContentMask { bounds: rect(0., 1000.) },
-        background: crate::red().into(),
-        ..Default::default()
-    });
+    for y in [10., 35.] {
+        source.insert_primitive(Quad {
+            bounds: rect(y, 25.),
+            content_mask: ContentMask { bounds: rect(0., 1000.) },
+            background: crate::red().into(),
+            ..Default::default()
+        });
+    }
     source.scroll.open = None;
     source.finish();
     let frame = moved(&source, -20.);
@@ -111,7 +113,26 @@ fn scroll_layer_bounds_follow_its_ink_inside_the_viewport() {
     assert_eq!(layer.bounds(), Some(rect(0., 41.)));
     assert_eq!(layer.scroll_source().unwrap().bounds(), rect(0., 41.));
     assert!(layer.scene.ready.get().is_none());
-    assert_eq!(layer.scene_within(&[[0., 0., 100., 40.]]).quads.len(), 1);
+    assert_eq!(layer.scene_within(&[[0., 0., 100., 40.]]).quads.len(), 2);
+}
+
+#[test]
+fn a_single_command_moves_directly_across_successive_frames() {
+    let mut source = Scene::default();
+    source.scroll.open = Some((ScrollNodeId(1, 0), rect(0., 1000.)));
+    source.insert_primitive(Quad {
+        bounds: rect(30., 20.),
+        content_mask: ContentMask { bounds: rect(0., 1000.) },
+        background: crate::red().into(),
+        ..Default::default()
+    });
+    source.scroll.open = None;
+    source.finish();
+    let first = moved(&source, -0.25);
+    let second = moved(&first, -0.5);
+    assert_eq!(second.layer_count(), 0, "one command needs no offscreen surface");
+    assert_eq!(second.quads.len(), 1);
+    assert_eq!(crate::scene::placed_bounds(&second.quads[0].into()), rect(29.25, 20.));
 }
 
 #[test]

@@ -378,7 +378,10 @@ impl Scene {
             // A surrounding paint layer gives every primitive the same
             // order. Replacing only part by a retained layer would move it
             // after the other primitive kinds at that tied order.
-            if retained && reservoir.run.retainable && self.at_root() && !self.in_group {
+            // Единственную команду дешевле сдвинуть напрямую, чем выделять,
+            // рисовать и компоновать для неё отдельную поверхность.
+            if retained && reservoir.run.retainable && reservoir.run.items.len() > 1
+                && self.at_root() && !self.in_group {
                 diagnostics::note(0, 1);
                 let layer =
                     super::SceneLayer::scrolling(reservoir.run.clone(), reservoir.shift, chain);

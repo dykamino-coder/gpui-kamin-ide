@@ -41,17 +41,33 @@ pub(crate) fn quads(scene: &Scene) -> Vec<Quad> {
 }
 
 pub(crate) fn paths(scene: &Scene) -> Vec<Path<ScaledPixels>> {
-    let mut out = scene.paths.clone();
-    for layer in scene.layer_contents() {
-        out.extend(paths(layer.scene()));
+    let mut out = Vec::new();
+    for batch in scene.batches() {
+        match batch {
+            PrimitiveBatch::Paths(range) => out.extend_from_slice(&scene.paths[range]),
+            PrimitiveBatch::Layer(at) => {
+                if let Some(layer) = scene.layer(at) {
+                    out.extend(paths(layer.scene()));
+                }
+            }
+            _ => {}
+        }
     }
     out
 }
 
 pub(crate) fn underlines(scene: &Scene) -> Vec<Underline> {
-    let mut out = scene.underlines.clone();
-    for layer in scene.layer_contents() {
-        out.extend(underlines(layer.scene()));
+    let mut out = Vec::new();
+    for batch in scene.batches() {
+        match batch {
+            PrimitiveBatch::Underlines(range) => out.extend_from_slice(&scene.underlines[range]),
+            PrimitiveBatch::Layer(at) => {
+                if let Some(layer) = scene.layer(at) {
+                    out.extend(underlines(layer.scene()));
+                }
+            }
+            _ => {}
+        }
     }
     out
 }

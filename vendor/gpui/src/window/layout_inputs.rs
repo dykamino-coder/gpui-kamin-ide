@@ -150,6 +150,7 @@ impl Window {
             let states = mem::take(&mut self.next_frame.element_states);
             self.next_frame.clear();
             self.next_frame.element_states = states;
+            self.next_frame.state_keys_exact = false;
             self.text_system.truncate_layouts(text_index.clone());
             self.requested_autoscroll = None;
             self.tooltip_bounds = None;

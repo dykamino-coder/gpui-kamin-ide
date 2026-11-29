@@ -283,30 +283,6 @@ impl DispatchTree {
         self.node_stack.pop();
     }
 
-    fn move_node(&mut self, source: &mut DispatchNode) {
-        self.push_node();
-        if let Some(context) = source.context().cloned() {
-            self.set_key_context(context);
-        }
-        if let Some(focus_id) = source.focus_id {
-            self.set_focus_id(focus_id);
-        }
-        if let Some(view_id) = source.view_id {
-            self.set_view_id(view_id);
-        }
-
-        if let Some(rare) = source.rare.as_deref_mut()
-            && (!rare.key_listeners.is_empty()
-                || !rare.action_listeners.is_empty()
-                || !rare.modifiers_changed_listeners.is_empty())
-        {
-            let target = self.active_node().rare_mut();
-            target.key_listeners = mem::take(&mut rare.key_listeners);
-            target.action_listeners = mem::take(&mut rare.action_listeners);
-            target.modifiers_changed_listeners = mem::take(&mut rare.modifiers_changed_listeners);
-        }
-    }
-
     pub fn reuse_subtree(
         &mut self,
         old_range: Range<usize>,
@@ -316,34 +292,51 @@ impl DispatchTree {
         let new_range = self.nodes.len()..self.nodes.len() + old_range.len();
 
         let mut contains_focus = false;
-        let mut source_stack = vec![];
-        for (source_node_id, source_node) in source
-            .nodes
-            .iter_mut()
-            .enumerate()
-            .skip(old_range.start)
-            .take(old_range.len())
-        {
-            let source_node_id = DispatchNodeId(source_node_id);
-            while let Some(source_ancestor) = source_stack.last() {
-                if source_node.parent == Some(*source_ancestor) {
-                    break;
-                } else {
-                    source_stack.pop();
-                    self.pop_node();
-                }
-            }
-
-            source_stack.push(source_node_id);
+        let outer_parent = self.node_stack.last().copied();
+        self.nodes.reserve(old_range.len());
+        for source_node in &mut source.nodes[old_range.clone()] {
+            // Родители уже стоят перед потомками. Перенос меняет их индексы,
+            // но не требует повторно открывать контексты каждого элемента.
+            let parent = source_node
+                .parent
+                .filter(|id| old_range.contains(&id.0))
+                .map(|id| DispatchNodeId(new_range.start + id.0 - old_range.start))
+                .or(outer_parent);
+            let node_id = DispatchNodeId(self.nodes.len());
             if source_node.focus_id.is_some() && source_node.focus_id == focus {
                 contains_focus = true;
             }
-            self.move_node(source_node);
-        }
-
-        while !source_stack.is_empty() {
-            source_stack.pop();
-            self.pop_node();
+            if let Some(id) = source_node.focus_id {
+                self.focusable_node_ids.insert(id, node_id);
+            }
+            let view_id = source_node.view_id.filter(|id| {
+                let mut ancestor = parent;
+                while let Some(at) = ancestor {
+                    let node = &self.nodes[at.0];
+                    if let Some(view) = node.view_id {
+                        return view != *id;
+                    }
+                    ancestor = node.parent;
+                }
+                true
+            });
+            if let Some(id) = view_id {
+                self.view_node_ids.insert(id, node_id);
+            }
+            let rare = source_node.rare.as_deref_mut().map(|rare| {
+                Box::new(DispatchNodeRare {
+                    context: rare.context.clone(),
+                    key_listeners: mem::take(&mut rare.key_listeners),
+                    action_listeners: mem::take(&mut rare.action_listeners),
+                    modifiers_changed_listeners: mem::take(&mut rare.modifiers_changed_listeners),
+                })
+            });
+            self.nodes.push(DispatchNode {
+                parent,
+                focus_id: source_node.focus_id,
+                view_id,
+                rare,
+            });
         }
 
         ReusedSubtree {
@@ -724,6 +717,40 @@ mod tests {
         assert!(next.node(moved).context().is_some());
         assert!(next.node(super::DispatchNodeId(0)).rare.is_none());
         assert!(std::mem::size_of::<super::DispatchNode>() <= 64);
+    }
+
+    #[test]
+    fn reused_branches_keep_their_parent_context_and_outer_stacks() {
+        let view = crate::EntityId::from(1);
+        let mut source = test_dispatch_tree(Vec::new());
+        source.push_node();
+        source.set_view_id(view);
+        source.set_key_context(KeyContext::parse("Editor").unwrap());
+        source.push_node();
+        source.pop_node();
+        source.push_node();
+        source.set_key_context(KeyContext::parse("Terminal").unwrap());
+        source.pop_node();
+        source.pop_node();
+
+        let mut next = test_dispatch_tree(Vec::new());
+        let outer = next.push_node();
+        next.set_view_id(view);
+        next.set_key_context(KeyContext::parse("Workspace").unwrap());
+        let reused = next.reuse_subtree(0..3, &mut source, None);
+        assert_eq!(reused.new_range, 1..4);
+        assert_eq!(next.node_stack, vec![outer]);
+        assert_eq!(next.context_stack.len(), 1);
+        assert_eq!(next.view_stack, vec![view]);
+        assert_eq!(next.nodes[1].parent, Some(outer));
+        assert_eq!(next.nodes[1].view_id, None);
+        assert_eq!(next.nodes[2].parent, Some(super::DispatchNodeId(1)));
+        assert_eq!(next.nodes[3].parent, Some(super::DispatchNodeId(1)));
+        next.set_active_node(super::DispatchNodeId(3));
+        assert_eq!(next.context_stack.len(), 3);
+        assert_eq!(next.view_stack, vec![view]);
+        assert_eq!(source.nodes[0].context(), next.nodes[1].context());
+        assert_eq!(source.nodes[2].context(), next.nodes[3].context());
     }
 
     struct PendingInputTestView {

@@ -121,6 +121,7 @@ impl Window {
         let (start, end) = inputs.states.get();
         let states = &mut self.next_frame.accessed_element_states;
         let next = states.len();
+        self.next_frame.state_replay.copied(start..end, next);
         states.extend_from_slice(&self.rendered_frame.accessed_element_states[start..end]);
         inputs.states.set((next, states.len()));
         if let Some(outer) = &mut self.layout_scroll_inputs {
