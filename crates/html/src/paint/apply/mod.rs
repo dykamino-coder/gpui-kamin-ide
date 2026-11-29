@@ -17,7 +17,6 @@ use crate::paint::apply::contained_intrinsic::empty_contained_size;
 mod flex_cross_default;
 pub(super) mod grid;
 mod grid_flow_axes;
-pub(crate) use grid_flow_axes::block as block_flow_axes;
 mod inset_percent;
 mod size_percent;
 pub(crate) use crate::paint::apply::grid::*;

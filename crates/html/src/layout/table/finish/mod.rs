@@ -221,11 +221,8 @@ pub(super) async fn table_finish(
         inherited,
         outer,
     );
-    // The boxes whose nearest containing block is this table (`table_rows`)
-    // are its last children: laid out against its padding box (CSS 2.1 §10.1).
-    if let Some(layer) = cb_layer {
-        outer = gpui::ParentElement::children(outer, layer.finish());
-    }
+    // Boxes whose containing block is this table (`table_rows`, CSS 2.1 §10.1).
+    outer = gpui::ParentElement::children(outer, cb_layer.map(|l| l.finish()).unwrap_or_default());
     let shrink_wrap = root_table
         || (geom.e.style.used().reset_box_layout.width.is_none()
             // Заданная высота или её порог приходят от РАСКЛАДКИ родителя:

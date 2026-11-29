@@ -53,7 +53,7 @@ pub(super) fn subject(cm: &Computed, contents: Vec<gpui::AnyElement>) -> Vec<gpu
         return contents;
     }
     let mut subject =
-        crate::layout::block::anonymous_block(div(), crate::paint::apply::block_flow_axes(cm))
+        crate::layout::block::anonymous_block(div(), crate::layout::block::flow_axes(cm))
             .flex()
             .flex_shrink_0();
     subject = if cm.wm().vertical() {

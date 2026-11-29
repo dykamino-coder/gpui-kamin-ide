@@ -22,11 +22,19 @@ pub(crate) mod vertical_flow_margins;
 /// from an element style takes the mark from its display instead
 /// (`paint::apply` `layout_display`). An anonymous box inherits the flow of
 /// the box it continues (CSS 2.1 §9.2.1.1): `flow` is that box's block flow
-/// (`paint::apply::block_flow_axes`), given to layout like every element
-/// box's, so the block axis of a vertical flow is known there too.
+/// (`flow_axes`), given to layout like every element box's, so the block
+/// axis of a vertical flow is known there too.
 pub(crate) fn anonymous_block(mut d: gpui::Div, flow: [bool; 3]) -> gpui::Div {
     let style = gpui::Styled::style(&mut d);
     style.block_container = Some(true);
     style.block_flow = Some(flow);
     d
+}
+
+/// The block flow of a box for layout (`gpui::Style::block_flow`): vertical,
+/// block-reversed, inline-reversed.
+pub(crate) fn flow_axes(c: &crate::style::computed::Computed) -> [bool; 3] {
+    let vertical = c.wm().vertical();
+    let axes = c.wm().reversed_axes();
+    [vertical, vertical && axes[0], axes[usize::from(vertical)]]
 }

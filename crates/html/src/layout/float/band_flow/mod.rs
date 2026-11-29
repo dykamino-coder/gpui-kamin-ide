@@ -64,31 +64,8 @@ pub type Build = Rc<
     ) -> AnyElement,
 >;
 
-/// Длина поля: точки или доля ширины содержащего блока (§8.3: проценты
-/// полей — от ШИРИНЫ содержащего блока по обеим осям).
-#[derive(Clone, Copy, Debug)]
-pub enum Edge {
-    Px(f32),
-    Pct(f32),
-    /// An `auto` margin: zero where CSS 2.1 makes it zero (a float,
-    /// §10.3.5), the share of the free inline space for a block in flow
-    /// (§10.3.3, `flow_kid::inline_start`).
-    Auto,
-}
-
-impl Edge {
-    fn at(self, cb: f32) -> f32 {
-        match self {
-            Edge::Px(v) => v,
-            Edge::Pct(k) => k * cb,
-            Edge::Auto => 0.0,
-        }
-    }
-
-    fn is_auto(self) -> bool {
-        matches!(self, Edge::Auto)
-    }
-}
+mod edge;
+pub use edge::Edge;
 
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.

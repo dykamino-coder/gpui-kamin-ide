@@ -157,7 +157,7 @@ pub(super) async fn cell_contents(
         // `vertical-align: middle` row groups lifted the box by half
         // its height).
         vec![
-            crate::layout::block::anonymous_block(div(), crate::paint::apply::block_flow_axes(&cm))
+            crate::layout::block::anonymous_block(div(), crate::layout::block::flow_axes(&cm))
                 .w_full()
                 .flex()
                 .flex_col()
