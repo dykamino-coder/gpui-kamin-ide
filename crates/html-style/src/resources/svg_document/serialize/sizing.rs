@@ -84,12 +84,12 @@ pub fn serialize_viewport(
             continue;
         }
         if k == "style" {
-            out.push_str(" style=\"");
-            escape_attr(
-                &super::style_value(v, |_| false, color_decl.as_deref()),
-                &mut out,
-            );
-            out.push('"');
+            let style = super::style_value(v, |_| false, color_decl.as_deref());
+            if !style.is_empty() {
+                out.push_str(" style=\"");
+                escape_attr(&style, &mut out);
+                out.push('"');
+            }
             continue;
         }
         out.push(' ');

@@ -68,6 +68,9 @@ pub fn write_attributes(
         } else {
             std::borrow::Cow::Borrowed(v.as_str())
         };
+        if k == "style" && v.is_empty() {
+            continue;
+        }
         out.push(' ');
         out.push_str(k);
         out.push_str("=\"");

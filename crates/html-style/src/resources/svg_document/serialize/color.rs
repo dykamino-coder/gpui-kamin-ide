@@ -44,19 +44,25 @@ pub(in crate::resources::svg_document) fn is_color_source(name: &str) -> bool {
 
 /// The declarations of a `style` attribute that stay in the markup, without
 /// those `drop` names and with the exported `color` declaration appended.
+/// The attribute text is not copied: it is parsed by the declaration parser
+/// of the cascade, which resolves escapes, comments and shorthands to
+/// property names (`style::css::parse_decls`), and those declarations are
+/// written again. So no spelling of `color` (`c\6f lor`, `/**/color`)
+/// reaches the rasterizer, and neither do the `drop` names.
 pub(in crate::resources::svg_document) fn style_value(
     style: &str,
     drop: impl Fn(&str) -> bool,
     color: Option<&str>,
 ) -> String {
-    let mut kept: Vec<&str> = style
-        .split(';')
-        .filter(|d| {
-            let name = d.split(':').next().unwrap_or("");
-            !d.trim().is_empty() && !is_color_source(name) && !drop(name.trim())
+    let mut kept: Vec<String> = crate::style::css::parse_decls(style)
+        .iter()
+        .filter(|d| !is_color_source(&d.name) && !drop(&d.name))
+        .map(|d| {
+            let important = if d.important { "!important" } else { "" };
+            format!("{}:{}{important}", d.name, d.value)
         })
         .collect();
-    kept.extend(color);
+    kept.extend(color.map(str::to_owned));
     kept.join(";")
 }
 

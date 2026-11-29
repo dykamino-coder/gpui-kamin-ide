@@ -29,7 +29,11 @@ pub fn parse_decls_in(raw: &str, vcx: ValueCx<'_>) -> DeclBlock {
 }
 
 fn parse_block(raw: &str, vcx: Option<ValueCx<'_>>) -> DeclBlock {
-    let raw = component_tokens::complete(raw);
+    // CSS Syntax §4.3.2: comments are consumed by tokenization in every
+    // context, a `style` attribute too, not only in style sheets (which strip
+    // them before their blocks reach here): `/**/color: red` is `color`.
+    let uncommented = strip_comments(raw);
+    let raw = component_tokens::complete(&uncommented);
     let mut out = DeclBlock::new();
     for item in split_top_level(&raw, ';') {
         // Двоеточие ищется НЕэкранированное: `bac\\kground` — это имя

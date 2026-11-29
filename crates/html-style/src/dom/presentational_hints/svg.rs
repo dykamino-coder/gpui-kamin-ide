@@ -1,8 +1,7 @@
 //! Презентационные атрибуты SVG, чьи CSS-соответствия участвуют в нашем каскаде.
 
 use super::hint;
-use crate::style::css::{DeclBlock, Rule, Selector};
-use crate::values::ValueCx;
+use crate::style::css::{Rule, Selector, parse_decls};
 use markup5ever_rcdom::{Handle, NodeData};
 
 /// The experimental mapping uses an SVG number as a CSS pixel length.
@@ -26,29 +25,26 @@ pub(super) fn path_length(tag: &str, attrs: &[(String, String)]) -> Option<Rule>
 /// `style` attributes win over them. `color` is mapped on every SVG element:
 /// its computed value is what `currentColor` in the drawing resolves to (CSS
 /// Color 4 §4.4), and the serializer exports that value
-/// (`resources::svg_document::serialize::export_color`). Built directly as a
-/// declaration: an attribute value cannot inject other properties.
-pub(in crate::dom) fn presentation(
-    handle: &Handle,
-    attrs: &[(String, String)],
-    vcx: ValueCx<'_>,
-) -> Option<Rule> {
+/// (`resources::svg_document::serialize::export_color`). The value goes
+/// through the declaration parser of every `color` declaration, so CSS-wide
+/// keywords, `var()` and colors that depend on `currentColor` are accepted as
+/// they are in a style sheet. The attribute holds a value, not a block: a
+/// result other than one normal `color` declaration is not that property's
+/// value and maps to nothing.
+pub(in crate::dom) fn presentation(handle: &Handle, attrs: &[(String, String)]) -> Option<Rule> {
     if !matches!(&handle.data, NodeData::Element { name, .. }
         if &*name.ns == "http://www.w3.org/2000/svg")
     {
         return None;
     }
     let (_, value) = attrs.iter().find(|(k, _)| k == "color")?;
-    let value = value.trim();
-    let valid = ["currentcolor", "inherit"]
-        .iter()
-        .any(|k| value.eq_ignore_ascii_case(k))
-        || crate::style::values::value::Color::parse(value, vcx).is_some();
-    if !valid {
+    let decls = parse_decls(&format!("color:{value}"));
+    let [decl] = decls.0.as_slice() else {
+        return None;
+    };
+    if decl.name != "color" || decl.important {
         return None;
     }
-    let mut decls = DeclBlock::new();
-    decls.set("color", value);
     Some(Rule {
         sel: Selector::parse("*")?,
         decls,
