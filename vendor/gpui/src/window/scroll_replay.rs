@@ -471,12 +471,16 @@ impl Window {
     /// The nodes and hitboxes a reused prepaint range copied from `start` on
     /// take the planned offsets, clips and shifts (`slots` of the plan).
     pub(super) fn place_scrolled_prepaint(&mut self, start: &PrepaintStateIndex, slots: Range<usize>, plan: &ScrollReplay) {
+        let scale = self.scale_factor();
         let frame = &mut self.next_frame;
         for (node, planned) in frame.scroll_nodes[start.scroll_nodes_index..].iter_mut().zip(&plan.nodes[slots]) {
             node.offset = planned.offset;
             node.visible = node.source.visible();
             // KaminIDE patch: the children landed moved by the plan (`scroll_step`).
             node.children_offset += planned.shift;
+            if let Some(motion) = &mut node.replayed_motion {
+                *motion += planned.shift.scale(scale).map(|v| if planned.whole { ScaledPixels(v.0.round()) } else { v });
+            }
             node.clip = planned.clip;
             node.chain = planned.chain;
             node.interest = planned.interest;

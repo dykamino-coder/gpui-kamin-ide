@@ -2,7 +2,7 @@
 //!
 //! The frame takes one command per layer (`PaintOperation::Layer`) that names
 //! the host's layer weakly, and one slot that holds the content it draws
-//! strongly through present for immutable scroll placements, and until present
+//! strongly through the next comparison for immutable scroll placements, and until present
 //! for mutable content (`Scene::release_layers`). A frame
 //! that replays the command reads the host's current content.
 

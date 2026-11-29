@@ -2,6 +2,8 @@
 //! opened inside itself lands with the column that shows it.
 
 use super::super::*;
+#[path = "../../scroll_replay/snapshot_ops.rs"]
+mod snapshot_ops;
 use crate::scene::{PaintOperation, Primitive};
 use crate::{Context, IntoElement, Quad, Render, ScrollHandle, ScrollNodeId, TestAppContext, div};
 
@@ -18,7 +20,7 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
 
 /// The placed quads of the next frame's scene, drawn ones only.
 fn quads(window: &Window) -> Vec<Bounds<ScaledPixels>> {
-    let operations = &window.next_frame.scene.paint_operations;
+    let operations = snapshot_ops::drawn(&window.next_frame.scene);
     let quad = |op: &PaintOperation| match op {
         PaintOperation::Primitive(p @ Primitive::Quad(_)) => Some(crate::scene::placed_bounds(p)),
         _ => None,

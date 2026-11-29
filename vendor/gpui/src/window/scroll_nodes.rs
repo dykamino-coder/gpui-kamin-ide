@@ -61,6 +61,10 @@ pub(crate) struct ScrollNodeRecord {
     /// Element offset the children were prepainted under: the offset at the
     /// node plus its own (`scroll_node_children_offset`).
     pub(crate) children_offset: Point<Pixels>,
+    /// Motion from the rendered frame when this node was replayed. Keep the
+    /// small device-space displacement instead of subtracting large CSS
+    /// coordinates, which lose fractional bits deep in a document.
+    pub(crate) replayed_motion: Option<Point<ScaledPixels>>,
     /// Real clip chain of the children: the enclosing node's clip and the
     /// content mask at the node (`chain`).
     pub(crate) clip: Bounds<Pixels>,
@@ -125,6 +129,8 @@ impl ScrollNodeRecord {
 mod anchor_trace;
 mod source;
 mod motion;
+#[cfg(test)]
+mod motion_tests;
 pub use motion::ScrollMotion;
 pub(crate) use source::NodeSource;
 
@@ -348,6 +354,7 @@ impl Window {
             parent,
             offset,
             children_offset,
+            replayed_motion: None,
             clip: if visible { clip } else { Bounds::default() },
             chain,
             interest,
@@ -494,6 +501,7 @@ impl Window {
             };
             self.next_frame.scroll_nodes.push(ScrollNodeRecord {
                 parent,
+                replayed_motion: Some(Point::default()),
                 paint: None,
                 painted_in: None,
                 more: Vec::new(),
@@ -617,7 +625,10 @@ pub(crate) fn scroll_step(old: &[ScrollNodeRecord], new: &[ScrollNodeRecord], sc
     let mut best: Option<(f32, Result<(i32, i32), &'static str>)> = None;
     for node in new.iter().filter(|n| n.paint.is_some()) {
         let Some(was) = before.get(&node.id) else { continue };
-        let d = ((node.children_offset.x.0 - was.x.0) * scale, (node.children_offset.y.0 - was.y.0) * scale);
+        let d = node.replayed_motion.map_or_else(
+            || ((node.children_offset.x.0 - was.x.0) * scale, (node.children_offset.y.0 - was.y.0) * scale),
+            |motion| (motion.x.0, motion.y.0),
+        );
         let whole = (d.0.round(), d.1.round());
         if d == (0.0, 0.0) {
             continue;

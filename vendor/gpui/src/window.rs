@@ -3969,6 +3969,8 @@ impl Window {
         self.window_profiler.begin_draw();
         #[cfg(feature = "profiler")]
         let scene_start = Instant::now();
+        #[cfg(feature = "profiler")]
+        let mut paint_parts = [Duration::ZERO; 4];
 
         // Set up the per-App arena for element allocation during this draw.
         // This ensures that multiple test Apps have isolated arenas.
@@ -4001,7 +4003,9 @@ impl Window {
             }
         }
         if !cx.mode.skip_drawing() {
-            self.draw_roots(cx);
+            let roots = self.draw_roots(cx);
+            #[cfg(feature = "profiler")]
+            { paint_parts = roots; }
             #[cfg(feature = "profiler")]
             {
                 let viewport_size = self.viewport_size;
@@ -4019,6 +4023,8 @@ impl Window {
             self.root_ranges = None;
             return arena_scope.exit(&cx.element_arena);
         }
+        #[cfg(feature = "profiler")]
+        let roots_painted = Instant::now();
         self.dirty_views.clear();
         self.dirty_outside_isolated = false;
         self.next_frame.window_active = self.active.get();
@@ -4058,6 +4064,8 @@ impl Window {
         self.sample_host_quads(cx);
         #[cfg(feature = "profiler")]
         let scene_painted = Instant::now();
+        #[cfg(feature = "profiler")]
+        { paint_parts[3] = scene_painted - roots_painted; }
         self.next_frame.finish(&mut self.rendered_frame);
         #[cfg(feature = "profiler")]
         let scene_finished = Instant::now();
@@ -4145,6 +4153,7 @@ impl Window {
                     shift: self.rendered_frame.scene.frame_shift().map(|s| s.delta),
                     refusal: self.rendered_frame.scene.frame_shift_miss(),
                     redraw_pixels: self.rendered_frame.scene.frame_shift().map_or(0, |s| s.redraw_area()),
+                    paint_parts,
                 });
             self.debug_frame_overlay.record_frame(draw_duration);
         }
@@ -4255,7 +4264,7 @@ impl Window {
         self.refresh();
     }
 
-    fn draw_roots(&mut self, cx: &mut App) {
+    fn draw_roots(&mut self, cx: &mut App) -> [Duration; 4] {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
 
@@ -4294,6 +4303,7 @@ impl Window {
             active_drag_element,
             tooltip_element,
         } = self.prepaint_roots_with_layout_inputs(root_size, _inspector_width, cx);
+        let root_prepaint_duration = _phase_started.elapsed();
         crate::frame_perf::PREPAINT_US.fetch_add(
             _phase_started.elapsed().as_micros() as u32,
             std::sync::atomic::Ordering::Relaxed,
@@ -4320,10 +4330,12 @@ impl Window {
             prepaint: root_prepaint,
             paint: root_paint_start..self.paint_index(),
         });
+        let root_paint_duration = _paint_started.elapsed();
         crate::frame_perf::PAINT_US.fetch_add(
             _paint_started.elapsed().as_micros() as u32,
             std::sync::atomic::Ordering::Relaxed,
         );
+        let deferred_started = Instant::now();
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         self.paint_inspector(inspector_element, cx);
@@ -4367,6 +4379,7 @@ impl Window {
                 self.platform_window.a11y_tree_update(tree_update);
             }
         }
+        [root_prepaint_duration, root_paint_duration, deferred_started.elapsed(), Duration::ZERO]
     }
 
     fn prepaint_tooltip(&mut self, cx: &mut App) -> Option<AnyElement> {

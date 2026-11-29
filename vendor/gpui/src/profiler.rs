@@ -792,6 +792,8 @@ pub struct SceneReuse {
     pub refusal: Option<&'static str>,
     /// Pixels scheduled for raster after copying the retained surface.
     pub redraw_pixels: u64,
+    /// Exclusive root prepaint, root paint, deferred/overlay paint and cleanup.
+    pub paint_parts: [Duration; 4],
 }
 
 #[cfg(feature = "profiler")]

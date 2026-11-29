@@ -123,6 +123,11 @@ impl Window {
                         node.chain = chain;
                         node.interest.origin += shift;
                         node.children_offset += shift;
+                        // The landing moves the replayed paint as well as its
+                        // CSS bookkeeping; preserve that exact small motion.
+                        if let Some(motion) = &mut node.replayed_motion {
+                            *motion += shift.scale(scale);
+                        }
                     }
                     node.clip = match parent {
                         Some(parent) => parent.intersect(&node.chain),

@@ -4,14 +4,18 @@
 use super::*;
 use gpui::Primitive;
 
-fn source() -> Scene {
+fn source(with_background: bool) -> Scene {
     let own = ContentMask {
         bounds: b(0., -100., W as f32, 2000.),
     };
     let mut background = quad([0., -100., W as f32, 2000.], hsla(0., 0., 1., 1.));
     background.corner_radii = Corners::default();
     background.content_mask = own;
-    let mut primitives = vec![Primitive::Quad(background)];
+    let mut primitives = if with_background {
+        vec![Primitive::Quad(background)]
+    } else {
+        Vec::new()
+    };
     let bounds = b(20., 60., 50., 30.);
     primitives.push(Primitive::Shadow(Shadow {
         blur_radius: ScaledPixels(5.),
@@ -44,52 +48,56 @@ fn retained_strips_equal_full_raster_on_hardware_and_software() {
     ] {
         let device =
             DirectXDevices::with_instrumentation(preference.clone(), Default::default()).unwrap();
-        let source = source();
-        let mut renderer = offscreen(&device, W, H);
-        let mut previous = Scene::default();
-        let tops = [-0.25, -1.25, -19.25, -6.25, -6.5, -7.5];
-        for (i, &top) in tops.iter().enumerate() {
-            let delta: f32 = if i == 0 { 0. } else { top - tops[i - 1] };
-            let step = (i > 0).then(|| {
-                if delta.fract() == 0. {
-                    Ok((0, delta as i32))
+        for with_background in [true, false] {
+            let source = source(with_background);
+            let mut renderer = offscreen(&device, W, H);
+            let mut previous = Scene::default();
+            let tops = [-0.25, -1.25, -19.25, -6.25, -6.5, -7.5];
+            for (i, &top) in tops.iter().enumerate() {
+                let delta: f32 = if i == 0 { 0. } else { top - tops[i - 1] };
+                let step = (i > 0).then(|| {
+                    if delta.fract() == 0. {
+                        Ok((0, delta as i32))
+                    } else {
+                        Err("fractional step")
+                    }
+                });
+                let (base, shift) = if i == 0 {
+                    (&source, top)
                 } else {
-                    Err("fractional step")
-                }
-            });
-            let (base, shift) = if i == 0 {
-                (&source, top)
-            } else {
-                (&previous, delta)
-            };
-            let mut frame = base.replay_scroll_for_test(
-                point(ScaledPixels(0.), ScaledPixels(shift)),
-                mask().bounds,
-            );
-            frame.note_frame_damage_moved(&previous, i as u64 + 1, (W, H), step);
-            if i > 0 && delta.fract() == 0. {
-                assert!(
-                    frame.frame_shift().is_some(),
-                    "{preference:?}: retained move at {top}"
+                    (&previous, delta)
+                };
+                let mut frame = base.replay_scroll_for_test(
+                    point(ScaledPixels(0.), ScaledPixels(shift)),
+                    mask().bounds,
                 );
+                frame.note_frame_damage_moved(&previous, i as u64 + 1, (W, H), step);
+                if i > 0 && delta.fract() == 0. {
+                    assert!(
+                        frame.frame_shift().is_some(),
+                        "{preference:?}: retained move at {top}"
+                    );
+                }
+                renderer
+                    .draw(&frame, WindowBackgroundAppearance::Opaque)
+                    .unwrap();
+                let got = target_bytes(&mut renderer);
+                let mut full = offscreen(&device, W, H);
+                let mut fresh = source.replay_scroll_for_test(
+                    point(ScaledPixels(0.), ScaledPixels(top)),
+                    mask().bounds,
+                );
+                fresh.note_frame_damage(&Scene::default(), 1, (W, H));
+                full.draw(&fresh, WindowBackgroundAppearance::Opaque)
+                    .unwrap();
+                let want = target_bytes(&mut full);
+                assert!(
+                    got == want,
+                    "{preference:?}: at {top}, {} pixels differ",
+                    differing(&got, &want)
+                );
+                previous = frame;
             }
-            renderer
-                .draw(&frame, WindowBackgroundAppearance::Opaque)
-                .unwrap();
-            let got = target_bytes(&mut renderer);
-            let mut full = offscreen(&device, W, H);
-            let mut fresh = source
-                .replay_scroll_for_test(point(ScaledPixels(0.), ScaledPixels(top)), mask().bounds);
-            fresh.note_frame_damage(&Scene::default(), 1, (W, H));
-            full.draw(&fresh, WindowBackgroundAppearance::Opaque)
-                .unwrap();
-            let want = target_bytes(&mut full);
-            assert!(
-                got == want,
-                "{preference:?}: at {top}, {} pixels differ",
-                differing(&got, &want)
-            );
-            previous = frame;
         }
     }
 }
