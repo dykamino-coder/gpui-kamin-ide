@@ -42,6 +42,11 @@ fn atoms(count: usize, style: &str) -> String {
 
 /// The page at each width equals a fresh document's; the stats at the end.
 fn compare(cx: &mut TestAppContext, page: &str, widths: &[f32]) -> KeepStats {
+    compare_far(cx, page, widths).0
+}
+
+/// `compare`, with the far blocks laid out without a build (`layout::reuse::far`).
+fn compare_far(cx: &mut TestAppContext, page: &str, widths: &[f32]) -> (KeepStats, u64) {
     let (view, cx) = open(cx, page);
     frame(cx);
     for &width in widths {
@@ -51,7 +56,8 @@ fn compare(cx: &mut TestAppContext, page: &str, widths: &[f32]) -> KeepStats {
         resize(&fresh, fcx, width);
         assert_eq!(kept, quads(fcx), "width {width}");
     }
-    stats(&view, cx)
+    let far = cx.update(|_, cx| view.read(cx).doc.far_blocks());
+    (stats(&view, cx), far)
 }
 
 #[gpui::test]
@@ -84,10 +90,12 @@ fn text_paragraphs_are_kept_across_width_changes(cx: &mut TestAppContext) {
     let text = "alpha beta gamma delta ".repeat(12);
     let rows: String = (0..40).map(|i| format!("<p>{i} {text}</p>")).collect();
     let page = format!("<body style='margin:0'><div style='padding:1px'>{rows}</div></body>");
-    let stats = compare(cx, &page, &[401., 300., 400.]);
+    let (stats, far) = compare_far(cx, &page, &[401., 300., 400.]);
+    // The wrapper's flow lays out its far paragraphs without a build
+    // (`layout::reuse::nested`): they resume no paragraph.
     assert!(
-        stats.recorded >= 40 && stats.resumed >= 2 * 40,
-        "text paragraphs were built again: {stats:?}"
+        stats.recorded >= 40 && stats.resumed + far >= 2 * 40,
+        "text paragraphs were built again: {stats:?}, far {far}"
     );
 }
 

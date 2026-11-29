@@ -9,8 +9,9 @@ use super::layered_replay_tests::scene;
 use super::tests::{View, frame, open};
 use gpui::{TestAppContext, VisualTestContext};
 
-/// A 3×3 table in a wrapper block (not a root-flow block, whose records
-/// replay it whole): `table` styles the table, `span` each cell's span.
+/// A 3×3 table in a wrapper block, whose flow replays the table whole when
+/// nothing in it follows the window (`layout::reuse::nested`): `table` styles
+/// the table, `span` each cell's span.
 fn cells(table: &str, span: &str, css: &str) -> String {
     let cells: String = (0..9)
         .map(|i| {
@@ -78,8 +79,10 @@ const FIXED: &str = "table-layout:fixed;width:300px";
 
 #[gpui::test]
 fn cells_of_a_fixed_column_replay_their_content_across_a_width_change(cx: &mut TestAppContext) {
+    // The wrapper's flow (`layout::reuse::nested`) replays the table whole,
+    // its clean cells with it: one block, no content of its own.
     let replays = resized(cx, &cells(FIXED, "", ""));
-    assert!(replays >= 9, "clean cell contents replayed: {replays}");
+    assert_eq!(replays, 1, "the table replayed whole");
 }
 
 #[gpui::test]
@@ -166,8 +169,9 @@ fn items_of_a_flex_line_and_grid_tracks_are_built_once(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn percentages_of_a_fixed_cell_replay_with_their_content(cx: &mut TestAppContext) {
+    // The table replays whole, the percentages of its fixed column with it.
     let replays = resized(cx, &cells(FIXED, "display:inline-block;width:50%", ""));
-    assert!(replays >= 9, "percentages of a fixed column: {replays}");
+    assert_eq!(replays, 1, "percentages of a fixed column: {replays}");
 }
 
 #[gpui::test]

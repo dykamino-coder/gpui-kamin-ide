@@ -128,7 +128,7 @@ impl FlowKey {
             _ => false,
         };
         *self.root == *other.root
-            && self.container.as_ref().map(|c| &**c) == other.container.as_ref().map(|c| &**c)
+            && self.container.as_deref() == other.container.as_deref()
             && (self.stripped(other)
                 || boxes(&self.html, &other.html) && boxes(&self.body, &other.body))
     }

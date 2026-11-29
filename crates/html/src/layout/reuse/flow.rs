@@ -1,5 +1,5 @@
-//! Поток с повтором (корневой или вложенный, `nested`): заместители и записи
-//! его блочных детей.
+//! A flow with reuse (the root one or a nested one, `nested`): the stand-ins
+//! and records of its block children.
 
 use super::{Counters, FlowKey, FlowReuse};
 use crate::dom::Element;
@@ -16,7 +16,7 @@ mod skip;
 mod substitute;
 use mark::{Mark, mark_of};
 
-/// Поток, занятый повтором в этой сборке.
+/// A flow claimed for reuse by this build.
 pub(crate) struct FlowCx {
     reuse: Rc<FlowReuse>,
     key: Rc<FlowKey>,

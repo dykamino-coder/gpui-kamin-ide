@@ -9,10 +9,11 @@ use crate::style::computed::BoxStyle;
 use std::rc::Rc;
 
 impl FlowReuse {
-    /// Занять поток контейнера `inherited`, если это корневой поток этого
-    /// документа (`body` или начальный содержащий блок снятых обёрток) в
-    /// обычной сборке: без фрагментации, обрезки строк, руби и отложенных
-    /// внепоточных сборок. Ключ, отличный от прошлой сборки, сбрасывает записи.
+    /// Claim the flow of container `inherited` in a plain build (no
+    /// fragmentation, line clamp, ruby or deferred out-of-flow builds): the
+    /// root flow of this document (`body` or the initial containing block of
+    /// dropped wrappers) or a nested one (`nested`). A key other than the last
+    /// build's drops records.
     pub(crate) fn claim(
         self: &Rc<Self>,
         inherited: &BoxStyle,
@@ -27,7 +28,7 @@ impl FlowReuse {
             && cx.position.oof_identities.is_none();
         let target = match self.root {
             Root::Body { body, .. } => inherited.self_node == body,
-            // Стиль начального содержащего блока есть только у корня.
+            // Only the root has the style of the initial containing block.
             Root::TopLevel => inherited.reset_context.icb,
         };
         if !plain {
@@ -37,7 +38,12 @@ impl FlowReuse {
         let state = match nested {
             true => self.nested_state(inherited, opts)?,
             false if self.claimed.replace(true) => return None,
-            false => self.store.root.clone(),
+            false => {
+                if !self.again {
+                    self.store.nested.tick();
+                }
+                self.store.root.clone()
+            }
         };
         let (html, body) = match self.root {
             _ if nested => (None, None),
@@ -63,9 +69,9 @@ impl FlowReuse {
             fonts: cx.doc().values.font_generation(),
         };
         let key = Rc::new(key);
-        // Первая сборка документа ничего не пишет: её кадр и так самый дорогой
-        // (каскад, шейпинг), а устоявшийся поток видно только со второй сборки
-        // с тем же ключом.
+        // The first build of a document records nothing: its frame costs most
+        // anyway (cascade, shaping), and a settled flow shows only from the
+        // second build with the same key.
         let last = if self.again {
             state.prev.borrow().clone()
         } else {
@@ -99,18 +105,25 @@ impl FlowReuse {
         let wm = inherited.wm();
         let resized = !settled && resized && !wm.rtl() && !wm.vertical();
         let warm = if self.again {
-            // Записи уже сверены первой сборкой кадра.
+            // The first build of the frame compared the records already.
             state.warm.get()
         } else {
             if resized {
-                // Записи, чья раскладка от ширины не зависит, годны и при новой.
+                // Records whose layout does not depend on the width hold at the new one.
                 self.store.keep_width_independent(&key);
             } else if !settled && nested {
                 // A nested flow's records are its own; a new one has none.
                 self.store.reset_flow(key.flow);
             } else if !settled {
-                // Записи другого ключа не подойдут, а держат стили кадра записи.
+                // Records of another key would not fit, and hold the styles of their frame.
                 self.store.reset();
+            }
+            // A rebuild compared the records of a nested flow by their own
+            // cascaded values and their block's (`Store::rebase`); a computed
+            // value inherited into the block, which only its key compares,
+            // changed but for the layout (a colour): their paint is stale.
+            if nested && last_exact == Some(false) {
+                self.store.reset_flow(key.flow);
             }
             // A new nested flow drops no replay: none was made under its key.
             if !keep_replays && (had_last || !nested) {

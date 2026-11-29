@@ -31,7 +31,7 @@ pub(super) struct FlowState {
     pub(super) settled: Cell<bool>,
     /// The first build of the frame found the flow warm (`FlowCx::warm`).
     pub(super) warm: Cell<bool>,
-    /// `Store::epoch` of the last build that claimed it.
+    /// The build of the document (`Flows::builds`) that last claimed it.
     seen: Cell<u64>,
 }
 
@@ -39,26 +39,52 @@ pub(super) struct FlowState {
 #[derive(Default)]
 pub(crate) struct Flows {
     map: RefCell<HashMap<u64, Rc<FlowState>>>,
-    /// `Store::epoch` of the last pruning.
+    /// Builds of the document so far (claims of its root flow, `tick`):
+    /// frames replayed without a build leave the states as they are.
+    builds: Cell<u64>,
+    /// `builds` at the last pruning.
     pruned: Cell<u64>,
 }
 
 impl Flows {
+    /// A build of the document claimed its root flow.
+    pub(super) fn tick(&self) {
+        self.builds.set(self.builds.get() + 1);
+    }
+
     /// The state of the flow of block `node`; states no build claimed for
-    /// two frames go (their blocks left the screen or the document).
-    fn state(&self, node: u64, epoch: u64) -> Rc<FlowState> {
-        let mut map = self.map.borrow_mut();
-        if self.pruned.replace(epoch) != epoch {
-            map.retain(|_, s| s.seen.get().saturating_add(2) >= epoch);
+    /// two builds go (their blocks left the screen or the document).
+    fn state(&self, node: u64) -> Rc<FlowState> {
+        let builds = self.builds.get();
+        // The map changes whole, with no borrow held over the states.
+        let mut map = self.map.take();
+        if self.pruned.replace(builds) != builds {
+            map.retain(|_, s| s.seen.get().saturating_add(2) >= builds);
         }
         let state = map.entry(node).or_default().clone();
-        state.seen.set(epoch);
+        self.map.replace(map);
+        state.seen.set(builds);
         state
     }
 
-    /// No nested flow state holds (`Store::start_over`, a rebuild's keys).
+    /// No nested flow state holds (`Store::start_over`, a rebuild that
+    /// found the root boxes different in layout values).
     pub(super) fn clear(&self) {
         self.map.take();
+    }
+
+    /// The children of block `node` ran as a nested flow lately: a rebuild
+    /// pairs them with their records (`rebase`).
+    pub(super) fn runs(&self, node: u64) -> bool {
+        self.map.borrow().contains_key(&node)
+    }
+
+    /// Over a rebuild: the key before the last served only a second build
+    /// of one frame; the last compares its block's box style by value.
+    pub(super) fn carry(&self) {
+        for state in self.map.borrow().values() {
+            state.prev.take();
+        }
     }
 }
 
@@ -122,8 +148,8 @@ impl FlowReuse {
         if !eligible {
             return None;
         }
-        self.nested.claimed.borrow_mut().push(node);
-        Some(self.store.nested.state(node, self.store.epoch.get()))
+        super::push(&self.nested.claimed, node);
+        Some(self.store.nested.state(node))
     }
 }
 

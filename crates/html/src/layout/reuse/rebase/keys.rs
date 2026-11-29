@@ -20,14 +20,17 @@ impl Store {
     /// key whose boxes differ goes whole, as the next build would drop it.
     /// The key before the last serves only a second build of one frame.
     pub(super) fn carry_keys(&self, roots: Roots) {
-        // The rebuild pairs only the root flow's blocks with their records
-        // (`holders::recorded_pairs`): nested flows start over.
-        self.nested.clear();
+        // The rebuild paired the nested flows' blocks with their records as
+        // the root flow's (`holders::recorded_pairs`): their keys go on.
+        self.nested.carry();
         self.root.prev.take();
         let mut last = self.root.last.take();
         match roots {
             Roots::Unknown => {}
-            Roots::Differ => last = None,
+            Roots::Differ => {
+                last = None;
+                self.nested.clear();
+            }
             Roots::Equal(equal) => {
                 // A key shared with records keeps its boxes: they hold them.
                 if let Some(key) = last.as_mut().and_then(std::rc::Rc::get_mut) {

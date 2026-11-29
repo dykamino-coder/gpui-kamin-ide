@@ -108,6 +108,11 @@ impl ReplayRecord {
         Some(out)
     }
 
+    /// The record is a nested flow's (`nested`): its key holds no root box.
+    pub(super) fn nested(&self) -> bool {
+        self.key.as_ref().is_some_and(|k| k.flow != 0)
+    }
+
     /// Запись подходит потоку `key` при счётчиках `start` и поддереве `e`:
     /// тем же или отличным только `color`, которым ни одна его коробка не
     /// рисует (`Source::same_unread_color`, `super::unread_color`).
