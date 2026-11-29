@@ -194,6 +194,17 @@ impl Batch {
         }
     }
 
+    /// The mutated elements, attribute changes first with their attributes
+    /// after the batch, then the elements whose states change, which keep
+    /// their attributes (past the end of the second list).
+    pub(super) fn mutated(&self) -> (Vec<Handle>, Vec<&[Attribute]>) {
+        let (mut mutated, after): (Vec<_>, Vec<&[_]>) = (self.elements.iter())
+            .map(|c| (c.element.clone(), &c.new[..]))
+            .unzip();
+        mutated.extend(self.states.changes.iter().map(|c| c.element.clone()));
+        (mutated, after)
+    }
+
     pub(super) fn changes_children(&self) -> bool {
         !self.children.is_empty()
     }

@@ -66,12 +66,7 @@ impl Document {
         let Ok(probe) = cache.probe(input, theme_css, media, values) else {
             return Levels::document(document, "probe");
         };
-        let (mut mutated, after): (Vec<_>, Vec<&[_]>) = (batch.elements.iter())
-            .map(|c| (c.element.clone(), &c.new[..]))
-            .unzip();
-        // Elements whose states change keep their attributes: past the end of
-        // `after`, their compounds are tested by the attributes they have.
-        mutated.extend(batch.states.changes.iter().map(|c| c.element.clone()));
+        let (mutated, after) = batch.mutated();
         let mut targets = cache.targets(&probe, changed, (&mutated, &after));
         // `attr()` reads an attribute of the element its declaration applies
         // to (css-values-5 §7.7): a changed name the sheets or a mutated

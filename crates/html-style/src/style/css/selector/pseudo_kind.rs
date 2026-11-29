@@ -185,6 +185,14 @@ impl PseudoKind {
         }
     }
 
+    /// The dynamic states this pseudo-class reads on its own element.
+    pub fn state(self) -> ElementState {
+        match self {
+            Self::State(state) => state,
+            _ => ElementState::NONE,
+        }
+    }
+
     /// The specificity this pseudo-class adds to its compound (selectors-4
     /// §17): `:where()` adds nothing; `:is()`, `:not()` and `:has()` add the
     /// most specific selector of their list; `:nth-child(… of S)` and

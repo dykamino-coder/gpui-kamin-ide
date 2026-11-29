@@ -23,7 +23,6 @@ impl Document {
         &mut self,
         states: &[(Handle, ElementState)],
     ) -> Result<BuildReport, ApplyError> {
-        #[cfg(feature = "engine-bench")]
         let started = crate::work::Clock::now();
         let root = self.source_dom();
         if !states.iter().all(|(element, _)| open(element, &root)) {
@@ -42,23 +41,13 @@ impl Document {
         let revision = self.budget().revision();
         let key = state_key(self.key, &batch);
         let invalidation = self.invalidation(&batch, &theme);
-        if let Some(plan) = self.plan(&mut batch, &theme, None, invalidation.as_ref(), &revision) {
-            batch.write();
-            self.commit(
-                plan,
-                key,
-                &revision,
-                #[cfg(feature = "engine-bench")]
-                super::super::BuildTimings {
-                    parse: std::time::Duration::ZERO,
-                    style: started.elapsed(),
-                },
-            );
-            return Ok(self.report());
-        }
-        crate::paint_path::add(&crate::paint_path::REFUSED_REBUILT, 1);
-        self.rebuild(&mut batch, invalidation, &theme, key, revision)
-            .map_err(ApplyError::Rejected)
+        self.settle(
+            &mut batch,
+            (invalidation, true),
+            &theme,
+            (key, revision),
+            started,
+        )
     }
 
     /// The element `target` of the source DOM is under the pointer (`None`:
@@ -87,6 +76,40 @@ impl Document {
             changes.push((node.clone(), state.union(ElementState::HOVER)));
         }
         self.set_states(&changes)
+    }
+
+    /// Commit `batch` by the targeted plan of its invalidation when
+    /// `planned`, else (or when the plan refuses) rebuild the document.
+    pub(super) fn settle(
+        &mut self,
+        batch: &mut Batch,
+        (invalidation, planned): (Option<crate::dom::invalidation::Changed>, bool),
+        theme_css: &str,
+        (key, revision): (u64, crate::budget::RevisionBudget),
+        started: crate::work::Clock,
+    ) -> Result<BuildReport, ApplyError> {
+        let plan = planned
+            .then(|| self.plan(batch, theme_css, None, invalidation.as_ref(), &revision))
+            .flatten();
+        if let Some(plan) = plan {
+            batch.write();
+            #[cfg(not(feature = "engine-bench"))]
+            let _ = started;
+            self.commit(
+                plan,
+                key,
+                &revision,
+                #[cfg(feature = "engine-bench")]
+                super::super::BuildTimings {
+                    parse: std::time::Duration::ZERO,
+                    style: started.elapsed(),
+                },
+            );
+            return Ok(self.report());
+        }
+        crate::paint_path::add(&crate::paint_path::REFUSED_REBUILT, 1);
+        self.rebuild(batch, invalidation, theme_css, key, revision)
+            .map_err(ApplyError::Rejected)
     }
 }
 
