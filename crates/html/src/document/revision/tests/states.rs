@@ -102,3 +102,56 @@ fn a_state_survives_a_rebuild_of_the_same_source() {
     doc.apply(&[record], "").unwrap();
     assert_eq!(look(&doc, "i"), (1.0, 0.0, Some(50.0)));
 }
+
+#[test]
+fn hover_reaches_labeled_controls_and_any_namespace() {
+    let page = "<!doctype html><style>input:hover{color:#f00} mi:hover{color:#f00}\
+        p:focus-within{color:#00f}</style>\
+        <label for=c id=l>x</label><input id=c>\
+        <math><mi id=m>y</mi></math><p id=p><a href=#x id=a>z</a></p>";
+    let mut doc = Document::builder(page, "").build().unwrap();
+    let dom = doc.source_dom();
+    doc.set_hovered(Some(&source(&dom, "l").unwrap())).unwrap();
+    assert_eq!(
+        look(&doc, "c").0,
+        1.0,
+        "the control of a hovered label is hovered"
+    );
+    doc.set_hovered(Some(&source(&dom, "m").unwrap())).unwrap();
+    assert_eq!(look(&doc, "c").0, 0.0);
+    assert_eq!(look(&doc, "m").0, 1.0, "MathML is hovered too");
+    doc.set_focused(Some(&source(&dom, "a").unwrap()), false)
+        .unwrap();
+    assert_eq!(
+        look(&doc, "p").1,
+        1.0,
+        ":focus-within holds on the ancestor"
+    );
+}
+
+#[test]
+fn a_removed_hovered_element_does_not_hold_the_state() {
+    let mut doc = Document::builder(PAGE, "").build().unwrap();
+    let dom = doc.source_dom();
+    let card = source(&dom, "c").unwrap();
+    doc.set_hovered(Some(&source(&dom, "i").unwrap())).unwrap();
+    let body = source(&dom, "d")
+        .and_then(|d| crate::dom::shadow::flat::dom_parent(&d))
+        .unwrap();
+    let record = crate::document::revision::Mutation::RemoveChild {
+        parent: body,
+        child: card.clone(),
+    };
+    doc.apply(&[record], "").unwrap();
+    doc.set_hovered(Some(&source(&dom, "j").unwrap())).unwrap();
+    assert_eq!(look(&doc, "j"), (1.0, 0.0, Some(50.0)));
+    let held = doc
+        .state
+        .values
+        .element_states
+        .with(crate::style::css::ElementState::HOVER);
+    assert!(
+        !held.iter().any(|n| Rc::ptr_eq(n, &card)),
+        "the removed card lost its state"
+    );
+}

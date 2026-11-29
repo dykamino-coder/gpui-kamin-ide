@@ -19,7 +19,7 @@ pub enum Position {
 /// states of its elements; a change of them restyles the elements whose
 /// matched rules read them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct ElementState(pub u8);
+pub struct ElementState(pub u32);
 
 impl ElementState {
     pub const NONE: Self = Self(0);
