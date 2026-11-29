@@ -130,6 +130,27 @@ fn hover_reaches_labeled_controls_and_any_namespace() {
 }
 
 #[test]
+fn states_within_name_what_a_subtree_holds() {
+    use crate::style::css::ElementState;
+    let mut doc = Document::builder(PAGE, "").build().unwrap();
+    let dom = doc.source_dom();
+    let (c, d, i) = (
+        source(&dom, "c").unwrap(),
+        source(&dom, "d").unwrap(),
+        source(&dom, "i").unwrap(),
+    );
+    assert_eq!(doc.states_within(&c), ElementState::NONE);
+    doc.set_hovered(Some(&i)).unwrap();
+    assert_eq!(doc.states_within(&c), ElementState::HOVER);
+    assert_eq!(doc.states_within(&i), ElementState::HOVER);
+    assert_eq!(
+        doc.states_within(&d),
+        ElementState::NONE,
+        "the other card holds none"
+    );
+}
+
+#[test]
 fn a_removed_hovered_element_does_not_hold_the_state() {
     let mut doc = Document::builder(PAGE, "").build().unwrap();
     let dom = doc.source_dom();

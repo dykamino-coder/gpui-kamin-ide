@@ -59,6 +59,22 @@ impl ElementStates {
         held.filter_map(|(node, _)| node.upgrade()).collect()
     }
 
+    /// The states held on `root` or on an element of its flat-tree subtree
+    /// in `document`: a state no element there holds cannot change the
+    /// subtree's styles from inside it (selectors read states on the subject
+    /// and its flat-tree ancestors only, plus `:has()` arguments, whose
+    /// anchors restyle through the same invalidation).
+    pub fn held_within(&self, root: &Handle, document: &Handle) -> ElementState {
+        let mut out = ElementState::NONE;
+        for node in self.with(ElementState(u32::MAX)) {
+            let chain = crate::dom::shadow::flat::flat_chain(&node, document, &self.hosts);
+            if chain.is_some_and(|c| c.iter().any(|n| Rc::ptr_eq(n, root))) {
+                out = out.union(self.of(&node));
+            }
+        }
+        out
+    }
+
     /// The states of the previous revision of the same source DOM.
     pub fn continuing(&self, previous: &Self) {
         self.held.replace(previous.held.borrow().clone());

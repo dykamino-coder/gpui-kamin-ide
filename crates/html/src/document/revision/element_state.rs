@@ -105,6 +105,15 @@ impl Document {
         )
     }
 
+    /// The element states held now on the source element `root` or inside
+    /// its flat-tree subtree: a retained layout of the subtree stays valid
+    /// for a state outside this set as long as the ancestors' states do not
+    /// change, and any change of them restyles through `set_states`.
+    pub fn states_within(&self, root: &Handle) -> ElementState {
+        let store = &self.state.values.element_states;
+        store.held_within(root, &self.source_dom())
+    }
+
     /// Give `target` the states `own`, it and its flat-tree ancestors the
     /// states `within` (`labels`: and the labeled control of each `<label>`
     /// among them); every other element loses both.
