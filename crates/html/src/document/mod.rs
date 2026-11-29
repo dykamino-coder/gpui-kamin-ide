@@ -34,9 +34,9 @@ mod resource_diagnostics_tests;
 mod timing;
 #[cfg(test)]
 mod work_budget_tests;
+pub use kamin_layout::document::parsed;
 #[cfg(feature = "engine-bench")]
 pub use timing::BuildTimings;
-pub mod parsed;
 mod revision;
 pub use crate::dom::outcome::{
     BuildReport, DocumentFailure, FailureReason, FailureScope, RevisionStatus, TraversalKind,
@@ -57,8 +57,8 @@ mod scope;
 mod scroll;
 pub use scroll::ScrollBehavior;
 mod source;
+pub use kamin_layout::document::state;
 use prepare::parse_document;
-pub mod state;
 #[cfg(test)]
 mod test_tree;
 #[cfg(test)]
@@ -71,17 +71,33 @@ use crate::document::canvas_background::any_containment;
 use crate::document::canvas_background::any_side;
 use crate::document::canvas_background::mark_canvas_background;
 use crate::document::canvas_background::viewport_overflow;
-pub use crate::document::embedded::Embedded;
 use crate::document::embedded::hash_of;
 #[cfg(test)]
 pub(crate) use crate::document::embedded::parse_embedded;
+pub(crate) use crate::document::embedded::parse_embedded_sized;
 use crate::document::embedded::unwrap_document;
-pub(crate) use crate::document::embedded::{EmbeddingScheme, parse_embedded_sized};
 use crate::document::logical_properties::resolve_logical;
 use crate::document::writing_mode::propagate_writing_mode;
 
 mod box_style;
-pub(crate) mod boxes;
+pub(crate) use kamin_layout::document::boxes;
+/// The render build contract the document binds at its entry points; paint
+/// probes it runs on its own (`paint::box_tree::styled::requested_painter`)
+/// receive it from here, since paint does not name render.
+pub(crate) fn bound_contract() -> crate::layout::build_contracts::BuildContract {
+    crate::render::child_builder::BUILD
+}
+
+/// A layout context with the render build contract bound, for the tests that
+/// build layout directly instead of through `Document`.
+#[cfg(test)]
+pub(crate) fn bound_cx() -> crate::layout::cx::LayoutCx {
+    crate::render::child_builder::bound_cx()
+}
+
+// Tests of `kamin-layout` document parts that need the full `Document`.
+#[cfg(test)]
+mod lower_tests;
 
 use crate::dom::Node;
 use state::DocState;

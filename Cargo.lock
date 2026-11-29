@@ -3933,6 +3933,7 @@ dependencies = [
  "image",
  "kamin-font-facts",
  "kamin-heap",
+ "kamin-layout",
  "kamin-style",
  "kurbo 0.13.1",
  "markup5ever_rcdom 0.39.0+unofficial",
@@ -3963,6 +3964,30 @@ name = "kamin-jobrun"
 version = "1.0.132"
 dependencies = [
  "windows 0.62.2",
+]
+
+[[package]]
+name = "kamin-layout"
+version = "1.0.132"
+dependencies = [
+ "foldhash 0.2.0",
+ "gpui-pre",
+ "html5ever 0.40.1",
+ "hypher",
+ "image",
+ "kamin-font-facts",
+ "kamin-heap",
+ "kamin-style",
+ "markup5ever_rcdom 0.39.0+unofficial",
+ "reblessive",
+ "taffy",
+ "ttf-parser",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-properties",
+ "unicode-segmentation",
+ "url",
+ "wuff",
 ]
 
 [[package]]

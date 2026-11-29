@@ -4,7 +4,7 @@ use crate::layout::cx::FrameCx;
 use crate::style::computed::BoxStyle;
 mod border_sides;
 mod borders;
-pub(crate) mod clone_hidden;
+pub(crate) use kamin_layout::paint::decorations::clone_hidden;
 mod fragments;
 pub(super) use borders::box_borders;
 pub(super) use borders::coloured_borders;

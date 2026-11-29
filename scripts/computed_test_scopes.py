@@ -4,6 +4,10 @@ Only exact cfg(test), test and cfg(any(test, feature = "engine-test-support"))
 attributes establish test ownership. Default-path
 external modules inherit it, including descendants. Custom path modules and other
 cfg branches remain production, conservatively; this inventory is not rustc.
+A directory `#[path = "dir"]` on a top-level inline module of a file (the
+facade's mirrors of lower crate tests, `lower_tests.rs`) only names where its
+nested modules live: they are tracked at that directory's module path, so a
+`#[cfg(test)] mod tests;` declared there owns the file at its own path.
 """
 
 from rust_layer_paths import file_module, tokens
@@ -23,6 +27,8 @@ def scope_words(source):
     stream = [word for word, _ in tokens(source, keep_literals=True)]
     selected = {index + 10 for index in range(len(stream))
                 if stream[index:index + len(SUPPORT)] == SUPPORT}
+    selected |= {index + 4 for index in range(len(stream))
+                 if stream[index:index + 4] == ['#', '[', 'path', '=']}
     return [word for index, word in enumerate(stream)
             if index in selected or not ('"' in word or (len(word) > 1 and word.endswith("'")))]
 
@@ -66,7 +72,12 @@ def scopes(sources):
                 ranges.append((start, end))
             if words[index] == '{':
                 parents.append(module)
-                if index >= 2 and words[index - 2] == 'mod':
+                directory = words[index - 8:index - 2] if index >= 8 else []
+                if (index >= 2 and words[index - 2] == 'mod' and len(parents) == 1
+                        and directory[:4] == ['#', '[', 'path', '='] and directory[5:] == [']']):
+                    folder = path.rsplit('/', 1)[0] + '/' + directory[4].strip('"')
+                    module = file_module(folder + '/mod.rs')
+                elif index >= 2 and words[index - 2] == 'mod':
                     module += (words[index - 1],)
             elif words[index] == '}' and parents:
                 module = parents.pop()

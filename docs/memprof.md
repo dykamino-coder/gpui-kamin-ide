@@ -73,7 +73,7 @@ in the bench JSON). See also [recorded peaks and source exports](memprof-peak.md
          +6.275    +16003      6.282     0.006  retained
    by site:                    <- first engine frame that allocated it, with [type] for Box/Rc/Arc
          +6.291        +6  elements         gpui::arena::Arena::allocate_next_chunk
-         +6.144    +16000  retained         kamin_html::layout::reuse::flow::FlowCx::record_skip
+         +6.144    +16000  retained         kamin_layout::layout::reuse::flow::FlowCx::record_skip
    by stack (depth 8 from the site):
    ```
 

@@ -146,16 +146,70 @@ layout, text или paint. Состояния фаз, платформенный
 `DocumentValues` параметром. `kamin-html` реэкспортирует нижние корни, а
 `document/dom.rs` сохраняет `kamin_html::dom::{Parsed, try_parse,
 try_parse_media, try_parse_xml}` с прежним полным состоянием документа.
-Граф внутренних крейтов: `kamin-html → kamin-style → kamin-font-facts`;
-`kamin-html → kamin-font-facts` также сохраняется. Layout и paint пока не
-выделены. Циклов и обратных зависимостей нет.
+Следующая фаза `crates/html-layout` (`kamin-layout`) владеет раскладкой и
+текстом: `layout/`, `text/`, адаптером `hooks`, счётчиками `paint_path`,
+состоянием документа между кадрами (`document/{state,boxes,parsed.rs}`,
+`document/viewport/root_scroll.rs`), часами `animation/clock`, примитивами
+прокрутки и выделения из `interactive/` и порядком краски, который зовёт
+раскладка (`paint/{coordinator,continuation,raster}`,
+`paint/decorations/clone_hidden.rs`). Файлы лежат по прежним путям внутри
+`src/`; `kamin-html` реэкспортирует корни (`pub(crate) use kamin_layout::layout`
+и т.д.), поэтому внутренние пути `crate::layout::…` прежние. Публичный API
+фасада прежний, кроме `kamin_html::{fonts, metrics, paint_path}`: они
+реэкспортируют модули `kamin-layout` целиком и открывают то, что фасад
+зовёт в них (временный долг, снимается явными списками в фасаде). `kamin-layout` не зависит от `kamin-html`, render, paint и svg фасада.
+Видимость `pub` в `kamin-layout` — только у того, что называет код фасада
+(продуктовый или тесты-зеркала), и у типов, которых требует `private_interfaces`;
+списки `pub use` разбиты по тому же правилу (остальные имена — `pub(crate) use`),
+остальное сохраняет видимость монолита.
+
+Граф внутренних крейтов: `kamin-html → kamin-layout → kamin-style →
+kamin-font-facts`; `kamin-html → kamin-style`, `kamin-html → kamin-font-facts`
+и `kamin-layout → kamin-font-facts` также есть. Paint и svg пока не выделены.
+Циклов и обратных зависимостей нет.
+
+Контракт построения детей. Раскладка просит render построить детей через
+`layout::build_contracts::ChildBuild` — статическую таблицу функций, которую
+заполняет render фасада (`render::child_builder::CHILD_BUILD`).
+`BuildContract` (`Option<&'static ChildBuild>`) лежит в контексте раскладки;
+`Default` — не привязан, и обращение к нему паникует. Привязывает его
+`kamin-html` в точках входа: `Document::frame_opts`, подготовленные кадры
+retained, `render`, `render_block`, `render::render_paged*`; пробы краски
+получают контракт параметром (`document::bound_contract()`). Вложенный
+документ (iframe, svg-документ) строится через тот же контракт
+(`build_contracts::embed::EmbedRequest`). Глобальной регистрации нет.
 
 Тесты полного документа принадлежат фасаду. Его `style`-обёртка физически
 лежит в `document/style/` и сохраняет исходные Rust-имена реестровых проверок;
 проверки нижних данных регистрируются под прежними именами через узкие
-assertion-помощники. Фича `engine-test-support` выбирается только
-dev-dependency фасада и отсутствует в обычном графе. Поэтапный генератор
-проверяет канонический нижний glob обёртки и запрещает зависимости снизу вверх.
+assertion-помощники. Модульные тесты `kamin-layout`, которым нужен полный
+документ или привязанный render, — тоже тесты фасада (тесты-зеркала): файл
+лежит в `crates/html/src/<прежний путь>`, монтируется из
+`crates/html/src/lower_tests.rs` или `crates/html/src/document/lower_tests.rs`
+через `#[path]`, а встроенный модуль-зеркало (`use crate::<модуль>::*` и
+собственные `use` нижнего модуля) заменяет прежний `super::*`. Остальные
+тесты `kamin-layout` остаются в своём крейте. Для зеркал `kamin-layout`
+открывает `pub` то, что они называют; помощники только для тестов —
+под `#[cfg(any(test, feature = "engine-test-support"))]`. Это временный долг:
+446 объявлений `kamin-layout` открыто только для зеркал (модуль реэкспортов
+их не заменит — Rust не реэкспортирует `pub(crate)`, E0364/E0365, а поля и
+методы реэкспортом не открываются). Следующее изменение переносит модульные
+тесты обратно в `kamin-layout` с тестовой реализацией `ChildBuild`, тесты
+уровня `Document` остаются чёрным ящиком фасада, и эти объявления
+возвращаются к `pub(crate)`. Пока долг не погашен, `scripts/check_engine_test_support.py`
+держит храповик: список `pub`-объявлений `kamin-layout`, которые продуктовый код
+фасада не называет, записан в `scripts/layout_test_visibility.json` и может
+только сокращаться.
+
+Фича `engine-test-support` отсутствует в обычном графе. Её выбирает только
+dev-dependency на крейт ниже владельца: фасад — у `kamin-style` и
+`kamin-layout`, `kamin-layout` — у `kamin-style`
+(`scripts/check_engine_test_support.py`, порядок
+`kamin-font-facts → kamin-style → kamin-layout → kamin-html`). Cargo включает
+фичи dev-dependencies и для examples, поэтому `wptrun` и `kamin-browser`
+собираются с ней; продуктовые `kaminide-gpui` и `engine_bench` — без неё.
+Поэтапный генератор проверяет канонический нижний glob обёртки и запрещает
+зависимости снизу вверх.
 
 Проверки
 исходников (`check_layer_imports`, `check_conventions`, `check_transitional`,

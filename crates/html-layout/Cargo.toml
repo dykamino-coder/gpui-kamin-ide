@@ -1,0 +1,65 @@
+[package]
+name = "kamin-layout"
+version.workspace = true
+edition.workspace = true
+
+# Layout and text of the HTML/CSS engine: block, floats, tables, multicol,
+# fragmentation, pages, positioning, paragraphs and fonts, plus what layout
+# builds its GPUI elements from (the `hooks` adapter, the paint order of
+# `paint::coordinator`, scroll and selection primitives) and the document state
+# it reads (`document::state`, `document::boxes`). Painting, frame assembly
+# (render) and the document stay in `kamin-html`: layout asks for children
+# through the `layout::build_contracts` contract that render binds.
+
+[features]
+# Lower test helpers for the tests of `kamin-html`; only its dev-dependency
+# selects it, the ordinary dependency graph does not.
+engine-test-support = []
+# Observational fragmentation probes of the WPT runner (`kamin-html/wpt-harness`).
+wpt-harness = []
+# Observational timers of the phase benchmark (`kamin-html/engine-bench`).
+engine-bench = []
+work-counters = ["kamin-style/work-counters"]
+# Memory report by owner for the bench (docs/memprof.md); walked only on request.
+heap-report = ["dep:kamin-heap", "kamin-style/heap-report"]
+
+[dependencies]
+kamin-font-facts = { path = "../font-facts" }
+kamin-style = { path = "../html-style" }
+kamin-heap = { path = "../heap", optional = true }
+# Продолжения обхода боксов в куче, без роста нативного стека.
+reblessive = "0.4.3"
+url = "2"
+# Deterministic fast hasher of paragraph layout keys (already in the tree via hashbrown).
+foldhash = "0.2"
+# Read OpenType MATH variants and assemblies without native dependencies.
+ttf-parser = "0.25.1"
+# Распаковка шрифтов в упаковках `woff` и `woff2` (правило `@font-face`).
+wuff = { version = "0.2.8", features = ["z", "brotli"] }
+gpui.workspace = true
+html5ever = { path = "../../vendor/html5ever" }
+markup5ever_rcdom = { path = "../../vendor/markup5ever_rcdom" }
+# Точки возможного разрыва строки по UAX-14 — для своей строчной раскладки.
+unicode-linebreak = "0.1"
+# Уровни встроенности по UBA: порядок прогонов строки на экране.
+unicode-bidi = "0.3.18"
+# Typographic units for text-combine-upright include combining marks.
+unicode-segmentation = "1.13.3"
+# Unicode categories for first-letter punctuation in every script.
+unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
+# Слогораздел по образцам Лианга — `hyphens: auto`.
+hypher = "0.1.7"
+image = { version = "0.25", default-features = false, features = [
+  "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp",
+] }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+taffy = "0.14.0"
+
+[dev-dependencies.kamin-style]
+path = "../html-style"
+features = ["engine-test-support"]
+
+[lints]
+workspace = true

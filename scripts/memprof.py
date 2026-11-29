@@ -98,8 +98,10 @@ PLUMBING = (
 # Ordered: the first prefix that matches a frame (from the site toward the root) names the owner.
 SUBSYSTEMS = (
     ("kamin_html::layout::reuse", "retained"),
+    ("kamin_layout::layout::reuse", "retained"),
     ("kamin_html::document::retained", "retained"),
     ("kamin_html::text", "text"),
+    ("kamin_layout::text", "text"),
     ("gpui::text_system", "text"),
     ("cosmic_text", "text"),
     ("swash", "text"),
@@ -125,6 +127,7 @@ SUBSYSTEMS = (
     ("cssparser", "style"),
     ("selectors", "style"),
     ("kamin_html::paint", "paint"),
+    ("kamin_layout::paint", "paint"),
     ("gpui::scene", "display-list"),
     ("gpui::window::Window::paint", "display-list"),
     ("gpui::window::Window::insert_primitive", "display-list"),
@@ -136,6 +139,7 @@ SUBSYSTEMS = (
     ("png::", "svg-images"),
     ("zune_", "svg-images"),
     ("kamin_html::layout", "layout"),
+    ("kamin_layout::layout", "layout"),
     ("taffy", "layout"),
     ("gpui::taffy", "layout"),
     ("kamin_html::render", "elements"),
@@ -147,10 +151,12 @@ SUBSYSTEMS = (
     ("gpui::platform", "gpu"),
     ("reblessive", "recursion-stacks"),
     ("kamin_html::document", "document"),
+    ("kamin_layout::document", "document"),
     ("kamin_html::host", "bench-host"),
     ("engine_bench", "bench-host"),
     ("gpui", "gpui-other"),
     ("kamin_html", "html-other"),
+    ("kamin_layout", "html-other"),
 )
 HEADER = re.compile(r"# engine_bench alloc stacks v([123]) base=([0-9a-f]+)(.*)")
 OWNED = re.compile(r"^alloc::(?:rc::Rc|sync::Arc|boxed::Box)(?:<[^>]*>)?::new\w*<(.+)>$")
@@ -192,9 +198,12 @@ def subsystem(names, start):
 # an unreported live block: (frame substring, owner path). Shown apart from measured owners.
 HELD_BY = (
     ("kamin_html::text::paragraph::paint::selection::", "gpui/listeners/selection-captures"),
+    ("kamin_layout::text::paragraph::paint::selection::", "gpui/listeners/selection-captures"),
     ("kamin_html::interactive::selection::track", "gpui/listeners/selection-captures"),
+    ("kamin_layout::interactive::selection::track", "gpui/listeners/selection-captures"),
     # track_selection inlined: the paragraph clone is attributed to the paint of the element.
     ("kamin_html::text::paragraph::element::impl$0::paint", "gpui/listeners/selection-captures"),
+    ("kamin_layout::text::paragraph::element::impl$0::paint", "gpui/listeners/selection-captures"),
 )
 
 
