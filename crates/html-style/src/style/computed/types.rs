@@ -37,12 +37,15 @@ pub use text::{
 };
 
 /// The timing of the first item of `transition` (css-transitions-1 §2):
-/// a style change animates over `seconds` after `delay` with `easing`.
+/// a change of one of `properties` animates over `seconds` after `delay`
+/// with `easing`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TransitionTiming {
     pub seconds: f32,
     pub delay: f32,
     pub easing: crate::style::animation::easing::Easing,
+    /// `transition-property`: the properties of every item.
+    pub properties: crate::style::animation::transition_properties::TransitionProperties,
 }
 
 /// `animation`: имя набора кадров и как его проигрывать.

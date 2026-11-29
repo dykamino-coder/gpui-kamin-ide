@@ -3,6 +3,7 @@
 mod inline_anchor;
 mod layout;
 mod painting;
+mod pointer_targets;
 mod prepaint;
 
 use crate::text::paragraph::*;

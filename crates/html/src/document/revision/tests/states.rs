@@ -16,7 +16,7 @@ const PAGE: &str = "<!doctype html><html><head><style>\
     <div class=card id=d><span class=icon id=j>y</span><b id=bd>2</b></div>\
     <p id=p>z</p></body></html>";
 
-fn source(node: &Handle, id: &str) -> Option<Handle> {
+pub(super) fn source(node: &Handle, id: &str) -> Option<Handle> {
     if let NodeData::Element { attrs, .. } = &node.data
         && attrs
             .borrow()
@@ -29,7 +29,7 @@ fn source(node: &Handle, id: &str) -> Option<Handle> {
     children.iter().find_map(|c| source(c, id))
 }
 
-fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
+pub(super) fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
     nodes.iter().find_map(|n| match n {
         Node::Element(e) if e.attrs.iter().any(|(k, v)| k == "id" && v == id) => Some(e),
         Node::Element(e) => find(&e.children, id),

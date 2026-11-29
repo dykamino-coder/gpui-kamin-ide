@@ -1,7 +1,7 @@
 //! The style change event of a restyle starts CSS transitions
-//! (css-transitions-1 §3): a value of an element changes between its
-//! before-change and after-change style, and its after-change style
-//! transitions. The transition runs from the before-change value, or from
+//! (css-transitions-1 §3): a value `transition-property` lists changes
+//! between the before-change and after-change style of an element, and
+//! those listed values transition; every other one changes at once. The transition runs from the before-change value, or from
 //! the value a running transition shows now (a reversed hover continues
 //! from where it is, §3.1), to the after-change style; the element's boxes
 //! are built again and play it on the document timeline
@@ -27,6 +27,10 @@ impl Document {
         if timing.seconds.max(0.0) + timing.delay <= 0.0 {
             return None;
         }
+        // Only a change of a listed property starts one (css-transitions-1 §3).
+        if !timing.properties.changed(old, new) {
+            return None;
+        }
         // A running CSS animation overrides the transitioned values (css-transitions-1 §3).
         if new.reset_context.animation.is_some() {
             return None;
@@ -38,7 +42,7 @@ impl Document {
         let from = match store.transition(key) {
             Some(running) if now < running.start + f64::from(running.seconds) => {
                 let progress = (now - running.start) / f64::from(running.seconds).max(1e-6);
-                let frames = [(0.0, running.eased()), (1.0, old.clone())];
+                let frames = [(0.0, running.eased(old)), (1.0, old.clone())];
                 crate::style::animation::frame_at(&frames, progress.max(0.0) as f32, vcx)
             }
             _ => old.clone(),
@@ -51,6 +55,7 @@ impl Document {
                 start: now + f64::from(timing.delay),
                 seconds: timing.seconds.max(0.0),
                 easing: timing.easing,
+                properties: timing.properties,
             },
             now,
         );

@@ -204,7 +204,9 @@ impl Element for Timed {
     ) {
         let started = Clock::now();
         kamin_html::work::switch!(Paint);
-        kamin_html::host::pointer::listen_pointer(window, self.view.clone(), |view| &mut view.doc);
+        kamin_html::host::pointer::listen_pointer(window, cx, self.view.clone(), |view| {
+            &mut view.doc
+        });
         self.root.paint(window, cx);
         kamin_html::work::switch!(RasterGpuReadback);
         self.phases.borrow_mut().paint += started.elapsed();

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::style::animation::easing::Easing;
+use crate::style::animation::transition_properties::TransitionProperties;
 use crate::style::computed::TransitionTiming;
 use crate::values::ValueCx;
 mod animation_props;
@@ -36,7 +37,10 @@ impl Computed {
             "transition" => {
                 self.reset_context.transition = parsed_value!(self, transition_value(v));
             }
-            "transition-duration" | "transition-delay" | "transition-timing-function" => {
+            "transition-duration"
+            | "transition-delay"
+            | "transition-timing-function"
+            | "transition-property" => {
                 let timing = transition_longhand(key, v, self.reset_context.transition);
                 self.reset_context.transition = parsed_value!(self, timing.map(Some));
             }
@@ -123,7 +127,8 @@ impl Computed {
 }
 
 /// The `transition` shorthand: every item valid, the timing of the first
-/// kept (`none`: no transition).
+/// kept for the properties of every item (an item without one: `all`;
+/// `none`: no transition).
 fn transition_value(v: &str) -> Option<Option<TransitionTiming>> {
     if v.is_empty() {
         return None;
@@ -131,10 +136,11 @@ fn transition_value(v: &str) -> Option<Option<TransitionTiming>> {
     if v == "none" {
         return Some(None);
     }
-    let mut first = None;
+    let (mut first, mut properties) = (None, TransitionProperties::NONE);
     for item in crate::style::css::split_args(v) {
         let (mut times, mut property, mut easing, mut behavior) = (0, false, false, false);
         let mut timing = TransitionTiming::default();
+        let mut named = TransitionProperties::ALL;
         let words = split_outside_parens(item);
         if words.is_empty() {
             return None;
@@ -163,13 +169,18 @@ fn transition_value(v: &str) -> Option<Option<TransitionTiming>> {
                     return None;
                 }
                 property = true;
+                named = TransitionProperties::of_name(&token);
             } else {
                 return None;
             }
         }
+        properties = properties.union(named);
         first.get_or_insert(timing);
     }
-    Some(first)
+    Some(first.map(|timing| TransitionTiming {
+        properties,
+        ..timing
+    }))
 }
 
 /// A timing longhand of `transition`: every item valid, the first one
@@ -181,6 +192,10 @@ fn transition_longhand(
 ) -> Option<TransitionTiming> {
     let items = crate::style::css::split_args(v);
     let mut timing = held.unwrap_or_default();
+    if key == "transition-property" {
+        timing.properties = transition_properties(v, &items)?;
+        return Some(timing);
+    }
     for (at, item) in items.iter().enumerate().rev() {
         match key {
             "transition-timing-function" => {
@@ -201,6 +216,22 @@ fn transition_longhand(
     }
     (!items.is_empty()).then_some(timing)
 }
+/// `transition-property`: `none` alone, or a list of property names
+/// (css-transitions-1 §2.1).
+fn transition_properties(v: &str, items: &[&str]) -> Option<TransitionProperties> {
+    if v == "none" {
+        return Some(TransitionProperties::NONE);
+    }
+    let mut properties = TransitionProperties::NONE;
+    for item in items {
+        if *item == "none" || !crate::style::css::selector_tokens::ident(item) {
+            return None;
+        }
+        properties = properties.union(TransitionProperties::of_name(item));
+    }
+    (!items.is_empty()).then_some(properties)
+}
+
 pub(super) fn time_value(v: &str) -> Option<f32> {
     let n = if let Some(ms) = v.strip_suffix("ms") {
         ms.parse::<f32>().ok()? / 1000.0

@@ -7,23 +7,27 @@
 //! is. The live animation path samples it every frame, layout values included.
 
 use super::easing::Easing;
+use super::transition_properties::TransitionProperties;
 use crate::style::computed::{AnimSpec, Computed};
 
-/// A transition from the before-change value to the after-change style,
-/// over `seconds` from `start` (its delay passed) on the document's
-/// animation timeline, eased by `easing`.
+/// A transition of `properties` from their values in `from` (the
+/// before-change style) to the after-change style, over `seconds` from
+/// `start` (its delay passed) on the document's animation timeline, eased
+/// by `easing`.
 #[derive(Debug)]
 pub struct Transition {
     pub from: Box<Computed>,
     pub start: f64,
     pub seconds: f32,
     pub easing: Easing,
+    pub properties: TransitionProperties,
 }
 
 impl Transition {
-    /// The before-change style as the first frame: it carries the easing.
-    pub fn eased(&self) -> Computed {
-        let mut from = (*self.from).clone();
+    /// The first frame towards `to`: `to` with the transitioned values
+    /// of the before-change style; it carries the easing.
+    pub fn eased(&self, to: &Computed) -> Computed {
+        let mut from = self.properties.compose(&self.from, to);
         from.reset_context.animation_easing = Some(self.easing);
         from
     }
@@ -46,6 +50,6 @@ impl Transition {
             reverse: false,
             timeline: true,
         });
-        vec![(0.0, self.eased()), (1.0, to)]
+        vec![(0.0, self.eased(&to)), (1.0, to)]
     }
 }

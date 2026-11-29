@@ -39,7 +39,7 @@ pub fn with_pointer<V: 'static>(
     let view = cx.entity().downgrade();
     Pointered {
         root: root.into_any_element(),
-        listen: Box::new(move |window| listen_pointer(window, view.clone(), doc)),
+        listen: Box::new(move |window, cx| listen_pointer(window, cx, view.clone(), doc)),
     }
     .hooked()
 }
@@ -47,7 +47,7 @@ pub fn with_pointer<V: 'static>(
 /// The element of `with_pointer`.
 struct Pointered {
     root: AnyElement,
-    listen: Box<dyn Fn(&mut Window)>,
+    listen: Box<dyn Fn(&mut Window, &mut App)>,
 }
 
 impl Wrap for Pointered {
@@ -56,14 +56,17 @@ impl Wrap for Pointered {
     }
 
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        (self.listen)(window);
+        (self.listen)(window, cx);
         self.root.paint(window, cx);
     }
 }
 /// The listeners of `with_pointer`, registered by the paint of a host
-/// element for this frame.
+/// element for this frame. A frame that moved the content under a still
+/// pointer (a scroll, a layout change) hovers the new target before the
+/// next frame, as a browser updates the hover after the content moved.
 pub fn listen_pointer<V: 'static>(
     window: &mut Window,
+    cx: &mut App,
     view: WeakEntity<V>,
     doc: fn(&mut V) -> &mut Document,
 ) {
@@ -88,6 +91,12 @@ pub fn listen_pointer<V: 'static>(
                 window.refresh();
             }
         });
+    }
+    let under = window.hovered_owner();
+    let stale = view.update(cx, |view, _| doc(view).pointer_stale(under));
+    if stale.unwrap_or(false) {
+        let view = view.clone();
+        window.on_next_frame(move |window, cx| on(&view, doc, Input::Move, window, cx));
     }
     let moved = view.clone();
     window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {

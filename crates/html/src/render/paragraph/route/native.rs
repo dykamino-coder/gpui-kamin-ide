@@ -126,6 +126,11 @@ pub(crate) fn native_paragraph(
         .spacer_edges(inline::spacer_edges(&pieces))
         .box_extents(inline::box_extents(&pieces))
         .fragments_to(crate::layout::reuse::fragment_target(opts, flow))
+        .pointer_targets({
+            use crate::style::css::ElementState;
+            let read = opts.cx.doc().values.element_states.read();
+            read.intersects(ElementState::HOVER.union(ElementState::ACTIVE))
+        })
         .flow_shapes(
             inherited
                 .reset_shapes

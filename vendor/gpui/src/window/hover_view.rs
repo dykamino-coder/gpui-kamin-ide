@@ -51,12 +51,29 @@ impl Window {
         }
     }
 
+    /// Insert a hitbox that names `owner` (not 0), as `Div::hit_owner` does
+    /// for a box: an element hit-tested by its own fragments (the line
+    /// fragments of an inline box) gives the host the box under the pointer.
+    pub fn insert_owned_hitbox(&mut self, bounds: Bounds<Pixels>, owner: u64) -> Hitbox {
+        let hitbox = self.insert_hitbox(bounds, HitboxBehavior::Normal);
+        if owner != 0 {
+            self.next_frame.hit_owners.insert(hitbox.id, owner);
+        }
+        hitbox
+    }
     /// The owner of the frontmost hitbox under the pointer that names one
     /// (`Div::hit_owner`): a host maps it to the element the pointer is over.
+    /// During paint it is that of the frame being drawn, whose hit test the
+    /// window took after its prepaint (a scroll moved the content under a
+    /// still pointer).
     pub fn hovered_owner(&self) -> Option<u64> {
+        let frame = match self.invalidator.phase() {
+            DrawPhase::Paint => &self.next_frame,
+            _ => &self.rendered_frame,
+        };
         let hit = &self.mouse_hit_test;
         let ids = hit.ids.iter().take(hit.hover_hitbox_count);
-        ids.into_iter().find_map(|id| self.rendered_frame.hit_owners.get(id).copied())
+        ids.into_iter().find_map(|id| frame.hit_owners.get(id).copied())
     }
 
     /// The hitboxes of hover styles (`Frame::hover_hitboxes`) that `prepaint`,

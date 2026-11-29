@@ -90,6 +90,19 @@ impl Document {
         Ok(true)
     }
 
+    /// The pointer is over the box of node key `key` (as `sync_pointer`
+    /// takes it) while another element is hovered: a frame moved the content
+    /// under a still pointer, and the next `sync_pointer` changes the hover.
+    pub fn pointer_stale(&self, key: Option<u64>) -> bool {
+        let store = &self.state.values.element_states;
+        let held = store
+            .hovered
+            .borrow()
+            .as_ref()
+            .and_then(std::rc::Weak::upgrade);
+        let target = key.and_then(|id| store.keyed(id, &self.source_dom()));
+        held.as_ref().map(Rc::as_ptr) != target.as_ref().map(Rc::as_ptr)
+    }
     /// The pointer is pressed (`true`) or released over the hovered element:
     /// it and its ancestors are active (selectors-4 §9.3).
     pub fn press_pointer(&mut self, down: bool) -> Result<bool, ApplyError> {
