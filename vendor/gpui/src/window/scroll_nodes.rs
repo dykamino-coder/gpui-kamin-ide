@@ -22,7 +22,7 @@ pub(crate) fn layer_spaces(operations: &[PaintOperation]) -> Vec<SceneSpace> {
     operations
         .iter()
         .filter_map(|operation| match operation {
-            PaintOperation::Layer(op) => op.cell.upgrade().map(|cell| cell.content.borrow().scene().scroll.space),
+            PaintOperation::Layer(op) => op.cell.upgrade().and_then(|cell| cell.content.borrow().recorded_space()),
             _ => None,
         })
         .collect()
@@ -674,6 +674,36 @@ fn trace_pairing(frame: &Frame, elements: &[ElementId], id: ScrollNodeId, cursor
 mod tests {
     use super::*;
     use crate::{TestAppContext, div, px, size};
+
+    #[cfg(feature = "profiler")]
+    #[test]
+    fn landing_scroll_placements_does_not_raster_their_content() {
+        use crate::scene::{Scene, scroll_marks::diagnostics::scroll_raster_counters};
+        let _trace = crate::profiler::trace_scope();
+        let clip = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.))).scale(1.);
+        let mut source = Scene::default();
+        source.scroll.open = Some((ScrollNodeId(1, 0), clip));
+        source.insert_primitive(crate::Quad {
+            bounds: clip,
+            content_mask: ContentMask { bounds: clip },
+            ..Default::default()
+        });
+        source.scroll.open = None;
+        source.finish();
+        let mut frame = Scene::default();
+        frame.replay_scrolled(
+            0..source.paint_operations.len(),
+            &source,
+            |_| (point(ScaledPixels(0.), ScaledPixels(-1.)), clip),
+            &mut [],
+        );
+        let before = scroll_raster_counters();
+        assert!(layer_spaces(&frame.paint_operations).is_empty());
+        assert_eq!(
+            scroll_raster_counters(), before,
+            "landing nodes must not expand the retained raster commands"
+        );
+    }
 
     struct Nested;
 

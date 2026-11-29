@@ -264,6 +264,13 @@ impl SceneLayer {
         &self.scene
     }
 
+    /// A recorded scene's scroll namespace. A scroll placement references a
+    /// reservoir, not a recording with nested nodes; inspecting it must never
+    /// expand the lazy raster commands.
+    pub(crate) fn recorded_space(&self) -> Option<super::scroll_marks::SceneSpace> {
+        self.scroll_source().is_none().then(|| self.scene.scroll.space)
+    }
+
     /// Whether the layer kept composition groups (`SceneLayer::copied`).
     pub fn has_groups(&self) -> bool {
         if self.scroll_source().is_some() {

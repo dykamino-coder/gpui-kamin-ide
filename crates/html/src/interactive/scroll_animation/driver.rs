@@ -33,7 +33,7 @@ impl Scroll {
             self.0.waiting.set(self.0.waiting.get().or(Some(now)));
             self.0.motion.replace(Some(motion));
             self.schedule(window);
-            window.refresh();
+            self.refresh(window);
             return;
         }
         if let Some(since) = self.0.waiting.take() {
@@ -56,6 +56,6 @@ impl Scroll {
             self.0.motion.replace(Some(motion));
             self.schedule(window);
         }
-        window.refresh();
+        self.refresh(window);
     }
 }

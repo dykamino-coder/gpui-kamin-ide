@@ -27,6 +27,7 @@ pub enum ScrollBehavior {
 #[derive(Clone)]
 pub struct Scroll(Rc<State>);
 struct State {
+    owner: Cell<Option<gpui::EntityId>>,
     handle: ScrollHandle,
     motion: RefCell<Option<Motion>>,
     smooth: Cell<bool>,
@@ -40,6 +41,7 @@ struct State {
 impl Scroll {
     pub(crate) fn new(handle: ScrollHandle, tracker: Rc<Tracker>) -> Self {
         let scroll = Self(Rc::new(State {
+            owner: Cell::new(None),
             coverage: Coverage::new(handle.offset()),
             waiting: Cell::new(None),
             last: Cell::new(handle.offset()),
@@ -55,6 +57,18 @@ impl Scroll {
 
     pub(crate) fn set_smooth(&self, smooth: bool) {
         self.0.smooth.set(smooth);
+    }
+
+    pub(crate) fn bind_owner(&self, window: &Window) {
+        self.0.owner.set(window.current_view_opt());
+    }
+
+    fn refresh(&self, window: &mut Window) {
+        if let Some(owner) = self.0.owner.get() {
+            window.refresh_view(owner);
+        } else {
+            window.refresh();
+        }
     }
 
     fn now(&self, cx: &App) -> Duration {
@@ -100,7 +114,7 @@ impl Scroll {
             self.0.handle.set_offset(target);
             self.0.last.set(target);
             if moved {
-                window.refresh();
+                self.refresh(window);
             }
             return changed || moved;
         }
@@ -126,7 +140,7 @@ impl Scroll {
                 .fold(0., f64::max);
             self.0.tracker.reserve(distance as f32);
             self.0.waiting.set(Some(now));
-            window.refresh();
+            self.refresh(window);
         }
         self.0.motion.replace(Some(motion));
         self.schedule(window);

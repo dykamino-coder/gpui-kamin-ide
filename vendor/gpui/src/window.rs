@@ -2749,6 +2749,17 @@ impl Window {
         }
     }
 
+    /// Schedule repaint of a view whose element state changed, preserving
+    /// isolated ancestors and the unchanged window shell.
+    #[track_caller]
+    pub fn refresh_view(&mut self, view: EntityId) {
+        if self.invalidator.not_drawing() {
+            crate::dirty_sources::note("refresh_view", std::panic::Location::caller());
+            self.mark_view_dirty(view);
+            self.invalidator.set_dirty(true);
+        }
+    }
+
     /// Close this window.
     pub fn remove_window(&mut self) {
         self.removed = true;

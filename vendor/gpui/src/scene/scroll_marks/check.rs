@@ -102,7 +102,7 @@ impl Scene {
                     return Err((ScrollRefusal::Unmarked, at));
                 }
                 (PaintOperation::StartLayer(..), None) => return Err((ScrollRefusal::UnmarkedLayer, at)),
-                (PaintOperation::Layer(layer), None) if layers.is_empty() && layer.cell.upgrade().is_some_and(|cell| still(cell.content.borrow().scene().scroll.space)) => {}
+                (PaintOperation::Layer(layer), None) if layers.is_empty() && layer.cell.upgrade().is_some_and(|cell| cell.content.borrow().recorded_space().is_some_and(still)) => {}
                 (PaintOperation::Layer(_), _) => return Err((ScrollRefusal::RetainedLayer, at)),
                 (PaintOperation::Reservoir(_), _) => return Err((ScrollRefusal::LayerReservoir, at)),
                 (PaintOperation::StartBottomLayer, _) => return Err((ScrollRefusal::BottomLayer, at)),

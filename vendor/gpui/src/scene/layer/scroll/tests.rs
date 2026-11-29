@@ -87,6 +87,7 @@ fn fractional_steps_share_the_original_source_without_expanding_commands() {
         "one retained placement regardless of the source length"
     );
     assert!(!b.samples_texture(&|_| true));
+    assert_eq!(b.recorded_space(), None);
     assert!(
         b.scene.ready.get().is_none(),
         "texture inventory does not replay content"
