@@ -29,8 +29,8 @@ use crate::style::computed::box_predicates::{contains_fixed, establishes_cb};
 use crate::style::computed::{Computed, Position};
 
 /// Whether every out-of-flow box of the subtree of `e` has its containing
-/// block inside it (see the module).
-pub(super) fn contained(e: &Element) -> bool {
+/// block inside it (see the module): the subtree paints only inside itself.
+pub(crate) fn contained(e: &Element) -> bool {
     let root = e.style.used();
     if !matches!(
         root.reset_positioned.position,
