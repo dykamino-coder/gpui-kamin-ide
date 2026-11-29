@@ -182,7 +182,7 @@ def main():
             {'reason': 'kamin-layout pub declarations only the mirrored kamin-html tests need; '
                        'they return to pub(crate) when the unit tests move back into kamin-layout '
                        'with a test ChildBuild (ARCHITECTURE.md)',
-             'test_only_pub': entries}, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+             'test_only_pub': entries}, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
         print(f'{VISIBILITY}: {len(entries)} entries')
         return 0
     errors = check(args.root, args.features) + visibility_errors(args.root)
