@@ -61,7 +61,7 @@ fn a_discrete_wheel_over_pre_without_vertical_overflow_chains_immediately(cx: &m
 fn a_discrete_wheel_reaches_each_pre_text_boundary_and_chains(cx: &mut TestAppContext) {
     for horizontal in [false, true] {
         let html = format!(
-            "{STYLE}<pre style='margin:0;padding:16px;overflow:auto;width:200px;height:100px;font:16px monospace'>{}</pre><main style='width:1600px;height:3000px'></main>",
+            "{STYLE}<pre style='margin:0;padding:16px;overflow:auto;white-space:pre;width:200px;height:100px;font:16px monospace'>{}</pre><main style='width:1600px;height:3000px'></main>",
             "abcdefghij abcdefghij abcdefghij\n".repeat(10)
         );
         let mut app = cx.clone();

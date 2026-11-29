@@ -136,13 +136,14 @@ impl Scroll {
     }
 
     pub(crate) fn clamp(&self, offset: Point<Pixels>) -> Point<Pixels> {
-        let max = self.0.extent.borrow().as_ref().map_or_else(
-            || self.0.handle.max_offset(),
-            |extent| {
-                let [x, y] = extent.range();
-                point(px(x), px(y))
-            },
-        );
+        // The native proxy projects the CSS extent into its child coordinate
+        // space. Intersect the two ranges: padding cannot extend CSS overflow,
+        // and a target cannot exceed the endpoint that native prepaint retains.
+        let native = self.0.handle.max_offset();
+        let max = self.0.extent.borrow().as_ref().map_or(native, |extent| {
+            let [x, y] = extent.range();
+            point(px(x).min(native.x), px(y).min(native.y))
+        });
         point(
             offset.x.clamp(-max.x, px(0.)),
             offset.y.clamp(-max.y, px(0.)),
