@@ -49,7 +49,7 @@ impl Frame {
     /// The innermost open paint node a command painted now is marked under:
     /// none in a paint record while only the nodes open before it began are
     /// (`ScrollBook::record_base`), which mark its copy where it lands.
-    fn recorded_node(&self) -> Option<u32> {
+    pub(super) fn recorded_node(&self) -> Option<u32> {
         let open = &self.scroll_paint.open;
         if self.scene.scroll.record_base.is_some_and(|base| open.len() <= base) {
             return None;
@@ -140,9 +140,15 @@ impl Window {
             (node.id, node.clip.scale(scale))
         });
         frame.scene.scroll.open = node;
+        // KaminIDE patch: copied hit entries land under the node too (`hits`).
+        frame.scene.hits.landing = open.map(|index| {
+            let node = &frame.scroll_nodes[index as usize];
+            crate::scene::hits::HitNode { id: node.id, at: node.children_offset }
+        });
         let result = f(self);
         let frame = &mut self.next_frame;
         frame.scene.scroll.open = None;
+        frame.scene.hits.landing = None;
         if std::mem::take(&mut frame.scene.scroll.lost) {
             if let Some(index) = open {
                 frame.scroll_nodes[index as usize].tear();

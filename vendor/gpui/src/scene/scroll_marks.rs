@@ -300,6 +300,9 @@ impl Scene {
         node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
         edges: &mut [(usize, usize)],
     ) {
+        // KaminIDE patch: entries keep their nodes; the query moves them by
+        // the nodes' offsets now (`hits`), so the copy names them unmoved.
+        self.hits.append_range(&prev.hits, range.clone(), self.paint_operations.len(), super::hits::Place::default());
         if prev.has_depth(&range) {
             return self.replay_depth_scrolled(range, prev, &node, edges);
         }

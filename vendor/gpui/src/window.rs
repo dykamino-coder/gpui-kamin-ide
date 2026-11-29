@@ -84,7 +84,8 @@ mod paint_record;
 /// KaminIDE patch: host-keyed retained subtrees (`window/retained.rs`).
 mod retained; mod group_replay;
 mod hover_view;
-pub use hover_view::{HitOwner, HoverView};
+pub use hover_view::HoverView;
+mod hit_entries;
 mod scroll_deferred;
 mod local_deferred;
 mod scroll_masks;
@@ -1111,8 +1112,6 @@ pub(crate) struct Frame {
     pub(crate) hitbox_scopes: FxHashMap<HitboxId, Rc<hit_transform::HitScope>>,
     /// KaminIDE patch: hitboxes a box paints a hover style over (`Window::retained_hovers`).
     pub(crate) hover_hitboxes: FxHashSet<HitboxId>,
-    /// KaminIDE patch: the owners of hitboxes that name one (`Div::hit_owner`).
-    pub(crate) hit_owners: FxHashMap<HitboxId, HitOwner>,
     /// KaminIDE patch: scopes of single segment placements (index in `hitboxes`),
     /// overriding the scope of their hitbox id.
     pub(crate) hitbox_entry_scopes: FxHashMap<usize, Option<Rc<hit_transform::HitScope>>>,
@@ -1278,7 +1277,6 @@ impl Frame {
             hitboxes: Vec::new(),
             hitbox_scopes: FxHashMap::default(),
             hover_hitboxes: FxHashSet::default(),
-            hit_owners: FxHashMap::default(),
             hitbox_entry_scopes: FxHashMap::default(),
             window_control_hitboxes: Vec::new(),
             scroll_nodes: Vec::new(),
@@ -1318,7 +1316,6 @@ impl Frame {
         self.hitboxes.clear();
         self.hitbox_scopes.clear();
         self.hover_hitboxes.clear();
-        self.hit_owners.clear();
         self.hitbox_entry_scopes.clear();
         self.window_control_hitboxes.clear();
         self.scroll_nodes.clear();
@@ -1509,6 +1506,9 @@ pub struct Window {
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     /// KaminIDE patch: `set_scroll_interest_margin`.
     pub(crate) scroll_interest_margin: Pixels,
+    /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
+    pub(crate) hit_space: u64,
+    pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -2479,6 +2479,8 @@ impl Window {
             plane_contexts: Vec::new(),
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
+            hit_space: 0,
+            hit_clip: None,
             hit_scope: None,
             element_opacity: 1.0,
             corner_ellipse: None,
@@ -4656,9 +4658,6 @@ impl Window {
             if self.rendered_frame.hover_hitboxes.contains(&hitbox.id) {
                 self.next_frame.hover_hitboxes.insert(hitbox.id);
             }
-            if let Some(owner) = self.rendered_frame.hit_owners.get(&hitbox.id) {
-                self.next_frame.hit_owners.insert(hitbox.id, *owner);
-            }
         }
         let shift = self.next_frame.hitboxes.len();
         for index in range.start.hitboxes_index..range.end.hitboxes_index {
@@ -4863,10 +4862,15 @@ impl Window {
             self.push_text_style_ref(text);
         }
         let _clip_scope = self.push_content_mask(style.overflow_mask_snapped(bounds, self));
-        self.with_restore(depth, |window, depth| {
-            window.text_style_stack = std::mem::take(&mut depth.0);
-            window.content_mask_stack.truncate(depth.1);
-        }, f).0
+        // KaminIDE patch: a rounded overflow clip clips the hit entries of
+        // the children by its curve (the content mask is its rectangle).
+        let hit_clip = self.rounded_overflow_hit_clip(style, bounds);
+        self.with_hit_clip(hit_clip, |window| {
+            window.with_restore(depth, |window, depth| {
+                window.text_style_stack = std::mem::take(&mut depth.0);
+                window.content_mask_stack.truncate(depth.1);
+            }, f).0
+        })
     }
 
     #[inline(never)]
@@ -6572,8 +6576,12 @@ impl Window {
         let scaled = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
 
-        let (result, mut inner) = self.with_isolated_scene_runs(true, f);
+        // KaminIDE patch: the group's rounded corners and `clip-path` clip
+        // what its boxes are hit by; a mask image does not (css-masking-1 §5).
+        let clip = self.group_hit_clip(bounds, corner_radii, polygon, mask_clip);
+        let (result, mut inner) = self.with_hit_clip(clip, |window| window.with_isolated_scene_runs(true, f));
         inner.finish();
+        let hits = inner.hits.take();
         // KaminIDE patch: подложки, поднятые из группы (`paint_backdrop_filter`
         // с `hoist`), — в объемлющую сцену; до кадра — сквозь все уровни.
         let hoisted = inner.take_backdrops();
@@ -6617,6 +6625,8 @@ impl Window {
         // (фон, рамка, дети — filter-effects-2 §3 шаг 5) композитится поверх.
         self.next_frame.scene.adopt_backdrops(hoisted);
         let unbounded = self.content_mask_stack.len() == 1;
+        let label = self.next_frame.scene.paint_operations.len();
+        self.next_frame.scene.adopt_hits(&hits, label, None);
         // KaminIDE patch: a label under a scroll node is marked there (`scroll_marks`).
         self.next_frame.with_scene_node(scale_factor, |scene| scene.insert_group_surface(PaintSurface {
             order: 0,
@@ -9865,7 +9875,6 @@ impl Frame {
         vec(sink, "gpui/hitboxes", &self.hitboxes);
         table::<(HitboxId, Rc<hit_transform::HitScope>)>(sink, path, self.hitbox_scopes.capacity());
         table::<HitboxId>(sink, path, self.hover_hitboxes.capacity());
-        table::<(HitboxId, HitOwner)>(sink, path, self.hit_owners.capacity());
         table::<(usize, Option<Rc<hit_transform::HitScope>>)>(sink, path, self.hitbox_entry_scopes.capacity());
         vec(sink, path, &self.window_control_hitboxes);
         vec(sink, path, &self.deferred_draws);

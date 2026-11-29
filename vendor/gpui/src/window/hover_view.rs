@@ -13,22 +13,6 @@
 use super::*;
 use smallvec::SmallVec;
 
-/// What a hitbox names (`Div::hit_owner`): a host's node key in the key space
-/// of its document. Keys are numbered per document, so two documents in one
-/// window tell their boxes apart by `space`, a number unique per document.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct HitOwner {
-    /// The document the key belongs to.
-    pub space: u64,
-    /// The node key; 0 for none.
-    pub key: u64,
-}
-
-impl HitOwner {
-    /// No owner.
-    pub const NONE: Self = Self { space: 0, key: 0 };
-}
-
 /// The hover the window shows now, without the window: the hitboxes under
 /// the pointer and what suppresses their hover (`Window::hover_shown`).
 #[derive(Clone, Debug, Default)]
@@ -65,31 +49,6 @@ impl Window {
             suppressed: cx.has_active_drag() || self.last_input_was_touch(),
             keyboard: self.last_input_was_keyboard(),
         }
-    }
-
-    /// Insert a hitbox that names `owner` (not 0), as `Div::hit_owner` does
-    /// for a box: an element hit-tested by its own fragments (the line
-    /// fragments of an inline box) gives the host the box under the pointer.
-    pub fn insert_owned_hitbox(&mut self, bounds: Bounds<Pixels>, owner: HitOwner) -> Hitbox {
-        let hitbox = self.insert_hitbox(bounds, HitboxBehavior::Normal);
-        if owner.key != 0 {
-            self.next_frame.hit_owners.insert(hitbox.id, owner);
-        }
-        hitbox
-    }
-    /// The owner of the frontmost hitbox under the pointer that names one
-    /// (`Div::hit_owner`): a host maps it to the element the pointer is over.
-    /// During paint it is that of the frame being drawn, whose hit test the
-    /// window took after its prepaint (a scroll moved the content under a
-    /// still pointer).
-    pub fn hovered_owner(&self) -> Option<HitOwner> {
-        let frame = match self.invalidator.phase() {
-            DrawPhase::Paint => &self.next_frame,
-            _ => &self.rendered_frame,
-        };
-        let hit = &self.mouse_hit_test;
-        let ids = hit.ids.iter().take(hit.hover_hitbox_count);
-        ids.into_iter().find_map(|id| frame.hit_owners.get(id).copied())
     }
 
     /// The hitboxes of hover styles (`Frame::hover_hitboxes`) that `prepaint`,

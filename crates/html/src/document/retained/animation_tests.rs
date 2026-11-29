@@ -128,9 +128,10 @@ fn live_hover_transition_requests_its_next_sample(cx: &mut TestAppContext) {
     cx.update(|window, _| window.take_frame_requests());
     // The entering pointer restyles the box and asks for a redraw.
     cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
-    let owner = cx.update(|window, _| window.hovered_owner());
-    assert!(owner.is_some(), "a box under the pointer names its element");
-    assert!(hovered(&view, cx));
+    assert!(
+        hovered(&view, cx),
+        "a box under the pointer names its element"
+    );
     assert!(cx.update(|window, _| window.take_frame_requests()) > 0);
 }
 

@@ -40,6 +40,8 @@ mod hover_replay_tests;
 #[cfg(test)]
 mod input_replay_tests;
 #[cfg(test)]
+mod pointer_axes_tests;
+#[cfg(test)]
 mod pointer_target_tests;
 mod snapshot;
 pub use snapshot::FrameCounters;

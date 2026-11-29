@@ -1897,11 +1897,21 @@ impl Div {
         self
     }
 
-    /// KaminIDE patch: give the box a hitbox that names `owner` (not 0), so a
-    /// host learns which box the pointer is over without a listener on it
-    /// (`Window::hovered_owner`); replayed with its record like the hitbox.
-    pub fn hit_owner(mut self, owner: crate::HitOwner) -> Self {
-        self.interactivity.hit_owner = owner;
+    /// KaminIDE patch: the box records a hit entry that names `key` (not 0)
+    /// in the current key space when it paints (`Window::record_hit`), with
+    /// the cursor it asks for: a host finds the box under a point with
+    /// `Window::element_at`, without a hitbox per box. The entry is replayed
+    /// with the box's paint.
+    pub fn hit_key(mut self, key: u64, cursor: Option<crate::CursorStyle>) -> Self {
+        self.interactivity.hit_key = key;
+        self.interactivity.hit_cursor = cursor;
+        self
+    }
+
+    /// KaminIDE patch: the box is the root of its key space (the root
+    /// element): its entry lies under the bottom layer (`Window::record_hit`).
+    pub fn hit_root(mut self) -> Self {
+        self.interactivity.hit_root = true;
         self
     }
 
@@ -2392,8 +2402,10 @@ pub struct Interactivity {
     /// KaminIDE patch: the owner the box's own paint binds its values to
     /// (`Window::with_paint_owner`); 0 for none.
     pub(crate) paint_owner: u32,
-    /// KaminIDE patch: the owner its hitbox names (`Div::hit_owner`); key 0 for none.
-    pub(crate) hit_owner: crate::HitOwner,
+    /// KaminIDE patch: the key its hit entry names (`Div::hit_key`); 0 for none.
+    pub(crate) hit_key: u64,
+    pub(crate) hit_cursor: Option<crate::CursorStyle>,
+    pub(crate) hit_root: bool,
     pub(super) box_run: crate::scene::BoxContents,
     /// The element ID of the element. In id is required to support a stateful subset of the interactivity such as on_click.
     pub element_id: Option<ElementId>,
@@ -2445,7 +2457,9 @@ impl Default for Interactivity {
         Self {
             box_painter: None,
             paint_owner: 0,
-            hit_owner: crate::HitOwner::NONE,
+            hit_key: 0,
+            hit_cursor: None,
+            hit_root: false,
             box_run: crate::scene::BoxContents::Own,
             element_id: None,
             active: None,
@@ -2828,11 +2842,7 @@ impl Interactivity {
                 // KaminIDE patch: a retained record notes the hover it paints
                 // over this hitbox (`Window::retained_hovers`).
                 let hover = self.rare().is_some_and(|rare| rare.hover_style.is_some());
-                let hitbox = window.insert_hitbox_with(bounds, self.hitbox_behavior, hover);
-                if self.hit_owner.key != 0 {
-                    window.next_frame.hit_owners.insert(hitbox.id, self.hit_owner);
-                }
-                Some(hitbox)
+                Some(window.insert_hitbox_with(bounds, self.hitbox_behavior, hover))
             } else {
                 None
             };
@@ -2843,7 +2853,6 @@ impl Interactivity {
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
         self.hitbox_behavior != HitboxBehavior::Normal
-            || self.hit_owner.key != 0
             || style.mouse_cursor.is_some()
             || self.group.is_some()
             || self.scroll_offset.is_some()
@@ -3784,6 +3793,11 @@ impl Interactivity {
         // whether this paint showed it (`compute_style`).
         let hovered = self.rare().is_some_and(|rare| rare.hover_style.is_some());
         window.run_hover = hitbox.filter(|_| hovered).map(|h| (h.id, window.hover_shown(h.id, cx)));
+        // KaminIDE patch: where the box lies, before its own commands.
+        if self.hit_key != 0 {
+            let radii = style.corner_radii.to_pixels(window.rem_size()).clamp_radii_for_quad_size(bounds.size);
+            window.record_hit(self.hit_key, bounds, radii, self.hit_cursor, self.hit_root);
+        }
         window.with_run(self.paint_owner, bounds, painter, |window| {
             style.paint_box_with(bounds, self.box_painter.as_ref(), window, cx)
         });

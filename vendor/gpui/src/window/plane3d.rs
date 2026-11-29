@@ -263,7 +263,11 @@ impl Window {
         let mut ids = vec![None; records.len()];
         let mut inline: Vec<Option<Scene>> = (0..records.len()).map(|_| None).collect();
         let mut first = vec![0u32; records.len()];
-        for (i, rec) in records.into_iter().enumerate() {
+        // KaminIDE patch: the entries of a plane composited as a group, seen
+        // through its map; they land at its frontmost piece (`hits`).
+        let mut hits: Vec<Option<(std::rc::Rc<crate::scene::hits::HitList>, Option<crate::scene::hits::PlaneMap>)>> =
+            (0..records.len()).map(|_| None).collect();
+        for (i, mut rec) in records.into_iter().enumerate() {
             if pieces[i] == 0 {
                 continue;
             }
@@ -288,6 +292,7 @@ impl Window {
             } else {
                 Vec::new()
             };
+            hits[i] = Some((rec.scene.hits.take(), rec.projection.map(crate::scene::hits::PlaneMap)));
             ids[i] = Some(self.push_plane_group(rec.scene, rec.projection, polygon, fragments, rec.build));
         }
         for p in &ordered {
@@ -303,7 +308,13 @@ impl Window {
             } else {
                 0
             };
+            let at = self.next_frame.scene.paint_operations.len();
             self.insert_plane_mark(id, fragment, ctx.content_mask.clone());
+            if fragment == 0 || fragment == pieces[p.owner] as u32 {
+                if let Some((list, map)) = hits[p.owner].take() {
+                    self.next_frame.scene.adopt_hits(&list, at, map);
+                }
+            }
         }
         result
     }
@@ -372,9 +383,13 @@ impl Window {
                     return result;
                 };
                 let polygon = if clipped { to_points(&pts) } else { Vec::new() };
+                let mut record = record;
+                let hits = (record.scene.hits.take(), record.projection.map(crate::scene::hits::PlaneMap));
                 let id =
                     self.push_plane_group(record.scene, record.projection, polygon, Vec::new(), record.build);
+                let at = self.next_frame.scene.paint_operations.len();
                 self.insert_plane_mark(id, 0, content_mask);
+                self.next_frame.scene.adopt_hits(&hits.0, at, hits.1);
             }
         }
         result

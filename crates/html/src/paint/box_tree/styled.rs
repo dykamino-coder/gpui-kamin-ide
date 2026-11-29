@@ -133,6 +133,24 @@ fn built_div(
             Some(crate::paint::apply::intrinsic_size::keywords_with_dimensions(c, &dimensions));
     }
     d = super::scroll::attach(d, e, c, cx);
+    // The box under the pointer: it records a hit entry naming its element
+    // as it paints, and the host gives the element the query finds the user
+    // action states and its cursor (`host::pointer`). A box with
+    // `pointer-events: none` or `visibility: hidden` is no target (css-ui-4
+    // §5.2, CSS 2.1 §11.2): the pointer goes to the box behind it.
+    if e.node_id != 0 && c.inh.ui.pointer_events_none != Some(true) && c.inh.ui.hidden != Some(true)
+    {
+        let cursor = c
+            .inh
+            .ui
+            .cursor
+            .as_deref()
+            .and_then(crate::paint::apply::css_cursor);
+        d = d.hit_key(e.node_id, cursor);
+        if e.tag == "html" {
+            d = d.hit_root();
+        }
+    }
     if !children {
         let d = clamp::apply(d, e, c, cx);
         return d.paint_owner(u32::try_from(e.node_id).unwrap_or(0));
@@ -168,25 +186,6 @@ fn built_div(
     }
     if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, cx.contracts.build) {
         d = d.child(probe);
-    }
-    // The box under the pointer: its hitbox names its element, and the host
-    // gives the frontmost named one the user action states
-    // (`Document::sync_pointer`). A box with `pointer-events: none` or
-    // `visibility: hidden` is no target (css-ui-4 §5.2, CSS 2.1 §11.2): the
-    // pointer goes to the box behind it; a document whose selectors read no
-    // pointer state needs no target at all.
-    let pointer =
-        crate::style::css::ElementState::HOVER.union(crate::style::css::ElementState::ACTIVE);
-    if e.node_id != 0
-        && c.inh.ui.pointer_events_none != Some(true)
-        && c.inh.ui.hidden != Some(true)
-        && cx.doc().values.element_states.read().intersects(pointer)
-    {
-        let space = cx.doc().values.element_states.space();
-        d = d.hit_owner(gpui::HitOwner {
-            space,
-            key: e.node_id,
-        });
     }
     let mut d = clamp::apply(d, e, c, cx);
     let empty = !e.children.iter().any(|n| !is_blank(n));

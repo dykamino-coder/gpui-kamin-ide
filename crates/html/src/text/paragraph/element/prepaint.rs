@@ -74,8 +74,6 @@ impl Paragraph {
             self.lines.iter().map(|l| f32::from(l.width + l.indent)),
         );
         self.publish_scroll_overflow(bounds, *state, window);
-        // Before the atoms: an atom's own hitbox lies in front of its line.
-        self.insert_pointer_targets(bounds, window);
         self.place_atoms(*state, window, _cx);
         // Куски вне потока встают на своё место в строке: раскладываются
         // по содержимому и подготавливаются от угла своего знака.

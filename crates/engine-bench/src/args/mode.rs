@@ -12,6 +12,9 @@ pub(crate) enum Mode {
     Smooth,
     /// Local markup edits between frames (`edit::Edit`, `edits`).
     Edit,
+    /// Pointer moves over a drawn frame, each a query of the element under
+    /// it (`pointer_moves`): its time and work, no frame.
+    Pointer,
 }
 
 #[cfg(windows)]
@@ -23,7 +26,7 @@ impl Mode {
             Self::Both => &[("cold", true), ("warm", false)],
             Self::Relayout => &[("relayout", false)],
             Self::Scroll => &[("scroll", false)],
-            Self::Edit | Self::Smooth => &[],
+            Self::Edit | Self::Smooth | Self::Pointer => &[],
         }
     }
 }

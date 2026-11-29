@@ -21,6 +21,8 @@ pub(crate) mod segments;
 pub(crate) mod scroll_marks;
 mod transform_pivot;
 pub use transform_pivot::{QuarterSnap, TransformBuild, TransformPivot};
+pub(crate) mod hits;
+pub use hits::{HitClip, HitTarget, InlineHit, hit_counters};
 impl Scene {
     /// KaminIDE patch: the display list's buffers for the engine bench's memory report
     /// (`crate::heap_report`). Paths' vertices and the bounds tree nodes are not walked.
@@ -41,6 +43,11 @@ impl Scene {
         vec(sink, path, &self.surfaces);
         vec(sink, path, &self.book.layers);
         vec(sink, path, &self.book.layer_order);
+        // The leaves this scene painted, their indices included.
+        let hits = self.hits.bytes();
+        if hits > 0 {
+            sink("display-list/hit-entries", std::ptr::null(), hits);
+        }
         heap_masks::report(self, sink);
     }
 }
@@ -227,6 +234,8 @@ pub struct Scene {
     pub(crate) ink_allowed: (u32, u32),
     /// KaminIDE patch: the frame's damage and retained layers (`SceneBook`).
     pub(crate) book: Box<SceneBook>,
+    /// KaminIDE patch: where the boxes painted here lie (`hits`).
+    pub(crate) hits: hits::SceneHits,
 }
 
 /// KaminIDE patch: what a scene keeps for its damage and its retained layers,
@@ -488,6 +497,7 @@ impl Scene {
         self.ink.clear();
         self.ink_scope = 0;
         self.ink_allowed = (0, 0);
+        self.hits.clear();
         self.clear_damage_index();
         crate::window::reset_ink_scopes();
     }
@@ -662,6 +672,8 @@ impl Scene {
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
         let landed = self.paint_operations.len();
         self.scroll.raise = 0;
+        let place = self.hit_place();
+        self.hits.append_range(&prev_scene.hits, range.clone(), landed, place);
         self.replay_unmarked(range.clone(), prev_scene);
         self.copy_scroll_marks(prev_scene, range, landed);
     }
@@ -696,6 +708,10 @@ impl Scene {
         // KaminIDE patch: under a scroll node, what the record marked under it.
         let restored = self.scroll.open.and_then(|(node, _)| scene.unscrolled_under(node));
         let operations = restored.as_deref().unwrap_or(&scene.paint_operations);
+        if let Some(list) = scene.hits.sealed() {
+            let (at, place) = (self.paint_operations.len(), self.hit_place());
+            self.hits.append_list(list, at, place);
+        }
         self.copying_pivots(scene, Point::default(), |this| {
             if !this.replay_shifted(operations, source, &scene.book.images, |_| true) {
                 for operation in operations {
@@ -716,6 +732,8 @@ impl Scene {
         offset: Point<ScaledPixels>,
         clip: Bounds<ScaledPixels>,
     ) {
+        let place = hits::Place { offset, clip: Some(clip), ..self.hit_place() };
+        self.hits.append_range(&prev_scene.hits, range.clone(), self.paint_operations.len(), place);
         // KaminIDE patch: what a scroll node kept, with its own masks.
         let mut operations = prev_scene.unscrolled(range);
         operations.retain_mut(|operation| match operation {
@@ -766,7 +784,8 @@ impl Scene {
         // KaminIDE patch: under a scroll node, what the record marked under it.
         let restored = self.scroll.open.and_then(|(node, _)| scene.unscrolled_under(node));
         let operations = restored.as_deref().unwrap_or(&scene.paint_operations);
-        self.copying_pivots(scene, offset, |this| this.replay_shifted(operations, source, &scene.book.images, |operation| match operation {
+        let (landed, place) = (self.paint_operations.len(), hits::Place { offset, clip, ..self.hit_place() });
+        let placed = self.copying_pivots(scene, offset, |this| this.replay_shifted(operations, source, &scene.book.images, |operation| match operation {
             PaintOperation::Primitive(primitive) => {
                 record::geometry::primitive(primitive, offset, clip);
                 !placed_bounds(primitive)
@@ -781,7 +800,11 @@ impl Scene {
             // stay as drawn, unmarked, so a scrolled replay builds instead.
             PaintOperation::Reservoir(_) => false,
             _ => true,
-        }))
+        }));
+        if placed && let Some(list) = scene.hits.sealed() {
+            self.hits.append_list(list, landed, place);
+        }
+        placed
     }
 
     /// KaminIDE patch: whether every order in `operations` comes from the
@@ -1117,6 +1140,11 @@ impl Scene {
             scene.tree_mut().insert_graft(graft);
         }
         scene.tree_mut().freeze();
+        // KaminIDE patch: the copy names this scene's entries, placed.
+        if let Some(list) = self.hits.sealed() {
+            scene.hits.append_list(list, 0, hits::Place { offset, clip, ..hits::Place::default() });
+        }
+        scene.hits.seal();
         scene
     }
 
@@ -1166,6 +1194,42 @@ impl Scene {
         self.polychrome_sprites.sort_by_key(|sprite| sprite.order);
         self.surfaces.sort_by_key(|surface| surface.order);
         self.finish_layers();
+        self.hits.seal();
+    }
+
+    /// KaminIDE patch: the class flags of a hit entry painted now
+    /// (`hits::class_of`): in the bottom layer, or the box the host names
+    /// its root (`root`: the root element, whose background the bottom
+    /// layer lies above, CSS 2.1 Appendix E).
+    pub(crate) fn hit_flags(&self, root: bool) -> u32 {
+        if self.layer_stack.last() == Some(&BOTTOM_LAYER) {
+            hits::BOTTOM
+        } else if root {
+            hits::ROOT
+        } else {
+            0
+        }
+    }
+
+    /// KaminIDE patch: the place of entries copied here now: in the bottom
+    /// layer when one is open.
+    fn hit_place(&self) -> hits::Place {
+        hits::Place { bottom: self.layer_stack.last() == Some(&BOTTOM_LAYER), ..Default::default() }
+    }
+
+    /// KaminIDE patch: the entries of a scene composited here as one result
+    /// (a group, a plane), landed before command `at`, seen through
+    /// `projection` when the result is a 3D plane.
+    pub(crate) fn adopt_hits(&mut self, list: &std::rc::Rc<hits::HitList>, at: usize, projection: Option<hits::PlaneMap>) {
+        let place = hits::Place { projection, ..self.hit_place() };
+        self.hits.append_list(list, at, place);
+    }
+
+    /// KaminIDE patch: record one hit entry painted now (`Window::record_hit`).
+    pub(crate) fn push_hit(&mut self, space: u64, scale: f32, mut entry: hits::HitEntry, root: bool, side: Option<hits::HitSide>, node: Option<hits::HitNode>) {
+        entry.at = self.paint_operations.len() as u32;
+        entry.aux |= self.hit_flags(root);
+        self.hits.push(space, scale, entry, side, node);
     }
 
     #[cfg_attr(

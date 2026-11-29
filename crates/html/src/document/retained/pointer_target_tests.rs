@@ -1,7 +1,7 @@
 //! The element under the pointer (`Document::sync_pointer`): a box names
-//! itself by its hitbox, an inline box by the hitboxes of its line fragments
-//! (`text::paragraph::element::pointer_targets`), and the frontmost named one
-//! is hovered — not the block of its line, not a box beside it.
+//! itself by its hit entry, an inline box by the fragments of its lines
+//! (`text::paragraph::element::pointer_targets`), and the frontmost one is
+//! hovered — not the block of its line, not a box beside it.
 
 use super::tests::{View, frame, open};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};

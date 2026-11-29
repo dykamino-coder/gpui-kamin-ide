@@ -160,9 +160,10 @@ impl Args {
                         "scroll" => Mode::Scroll,
                         "smooth-scroll" => Mode::Smooth,
                         "edit" => Mode::Edit,
+                        "pointer" => Mode::Pointer,
                         _ => {
                             return Err(
-                                "mode must be cold, warm, both, relayout, scroll, smooth-scroll or edit".into()
+                                "mode must be cold, warm, both, relayout, scroll, smooth-scroll, edit or pointer".into()
                             );
                         }
                     };
@@ -213,7 +214,12 @@ impl Args {
             && (out.runs < 5
                 || matches!(
                     out.mode,
-                    Mode::Cold | Mode::Relayout | Mode::Scroll | Mode::Smooth | Mode::Edit
+                    Mode::Cold
+                        | Mode::Relayout
+                        | Mode::Scroll
+                        | Mode::Smooth
+                        | Mode::Edit
+                        | Mode::Pointer
                 ))
         {
             return Err("memory audit requires at least five unchanged warm frames".into());

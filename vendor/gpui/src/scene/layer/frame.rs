@@ -19,6 +19,9 @@ pub(crate) struct LayerSlot {
     /// Id and version of the content the frame drew: after its present the
     /// next frame finds that content again only by them (`damage::shift`).
     pub(crate) drawn: (u64, u64),
+    /// The command of the frame scene the layer draws at (its hit entries
+    /// lie there in composition order, `hits`).
+    pub(crate) at: u32,
 }
 
 /// Id and version of a layer's content.
@@ -56,9 +59,10 @@ impl Scene {
         layer.0.damage.take();
         self.book.fresh += 1;
         let cell = Rc::downgrade(&layer.0);
+        let at = self.paint_operations.len() as u32;
         self.paint_operations.push(PaintOperation::Layer(LayerOp { cell: cell.clone(), bounds, order }));
         let held = layer.content();
-        self.book.layers.push(LayerSlot { order, cell, drawn: drawn(&held), held: Some(held) });
+        self.book.layers.push(LayerSlot { order, cell, drawn: drawn(&held), held: Some(held), at });
     }
 
     /// Add the slot of a replayed layer command (its order already set);
@@ -71,8 +75,24 @@ impl Scene {
         if let Some(rect) = cell.damage.take() {
             self.book.layer_damage = Some(self.book.layer_damage.map_or(rect, |d| d.union(&rect)));
         }
-        self.book.layers.push(LayerSlot { order: op.order, cell: op.cell.clone(), drawn: drawn(&held), held: Some(held) });
+        // Called as the command is pushed: it lands at the end.
+        let at = self.paint_operations.len() as u32;
+        self.book.layers.push(LayerSlot { order: op.order, cell: op.cell.clone(), drawn: drawn(&held), held: Some(held), at });
         true
+    }
+
+    /// KaminIDE patch: the hit entries of every layer this scene draws, with
+    /// the command each draws at and whether it lies in the bottom layer.
+    pub(crate) fn layer_hits(&self) -> Vec<(u32, bool, Rc<crate::scene::hits::HitList>)> {
+        let content = |slot: &LayerSlot| slot.held.clone().or_else(|| slot.cell.upgrade().map(|cell| cell.content.borrow().clone()));
+        self.book
+            .layers
+            .iter()
+            .filter_map(|slot| {
+                let list = content(slot)?.scene.hits.sealed()?.clone();
+                Some((slot.at, slot.order > ORDER_STEP && slot.order < 2 * ORDER_STEP, list))
+            })
+            .collect()
     }
 
     /// The content of layer `index` (`PrimitiveBatch::Layer`), while the scene
@@ -187,6 +207,8 @@ impl Scene {
                 space: self.scroll.space,
                 ..Default::default()
             },
+            // KaminIDE patch: a value write keeps where the boxes lie.
+            hits: self.hits.shared(),
             ..Scene::default()
         }
     }

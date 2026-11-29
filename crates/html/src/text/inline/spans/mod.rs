@@ -206,25 +206,33 @@ pub fn decor_spans(
     out
 }
 
-/// The inline boxes the pointer hits over the text (`Paragraph::pointer_targets`):
-/// a text piece inside an inline box names its innermost box, the element of
-/// its style (`BoxStyle::self_node`), apart from the box whose band it paints;
-/// the block's own text (`block`) names none, nor does a piece that is no
-/// target (`visibility: hidden`, `pointer-events: none`, CSS 2.1 §11.2,
-/// css-ui-4 §5.2): the box behind it takes the pointer. Adjacent pieces of
-/// one box are one span. Blink: `NGBoxFragmentPainter::HitTestLineBoxFragment`.
-pub fn pointer_spans(pieces: &[Piece], block: u64) -> Vec<(std::ops::Range<usize>, u64)> {
-    let mut out: Vec<(std::ops::Range<usize>, u64)> = Vec::new();
+/// The boxes the pointer hits over the text (`Paragraph::pointer_targets`):
+/// a text piece names its innermost box, the element of its style
+/// (`BoxStyle::self_node`; the block's own text the block), with the cursor
+/// its style asks for; a piece that is no target (`visibility: hidden`,
+/// `pointer-events: none`, CSS 2.1 §11.2, css-ui-4 §5.2) names none: the box
+/// behind it takes the pointer. Adjacent pieces of one box are one span.
+/// Blink: `NGBoxFragmentPainter::HitTestLineBoxFragment`.
+pub fn pointer_spans(
+    pieces: &[Piece],
+) -> Vec<(std::ops::Range<usize>, u64, Option<gpui::CursorStyle>)> {
+    let mut out: Vec<(std::ops::Range<usize>, u64, Option<gpui::CursorStyle>)> = Vec::new();
     for (range, text, style) in text_ranges(pieces) {
         let ui = &style.inh.ui;
         let none = ui.hidden == Some(true) || ui.pointer_events_none == Some(true);
         let owner = style.self_node;
-        if none || owner == 0 || owner == block || text.is_empty() {
+        if none || owner == 0 || text.is_empty() {
             continue;
         }
         match out.last_mut() {
-            Some((at, o)) if *o == owner && at.end == range.start => at.end = range.end,
-            _ => out.push((range, owner)),
+            Some((at, o, _)) if *o == owner && at.end == range.start => at.end = range.end,
+            _ => out.push((
+                range,
+                owner,
+                ui.cursor
+                    .as_deref()
+                    .and_then(crate::paint::apply::css_cursor),
+            )),
         }
     }
     out

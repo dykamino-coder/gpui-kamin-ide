@@ -122,6 +122,33 @@ impl Path {
         dedup(&mut out);
         Some(out)
     }
+    /// The contour as a polygon, each curve cut into `steps` chords (the
+    /// region pointer hits test; a chord lies within a pixel of its curve
+    /// for corners of a page's size).
+    pub(crate) fn flattened(&self, steps: usize) -> Vec<P> {
+        let mut out = vec![self.start];
+        let mut at = self.start;
+        for s in &self.segs {
+            match *s {
+                Seg::Line(p) => out.push(p),
+                Seg::Cubic(a, b, c) => {
+                    for i in 1..=steps {
+                        let t = i as f32 / steps as f32;
+                        let u = 1.0 - t;
+                        let (w0, w1, w2, w3) =
+                            (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                        out.push((
+                            w0 * at.0 + w1 * a.0 + w2 * b.0 + w3 * c.0,
+                            w0 * at.1 + w1 * a.1 + w2 * b.1 + w3 * c.1,
+                        ));
+                    }
+                }
+            }
+            at = *out.last().unwrap_or(&at);
+        }
+        dedup(&mut out);
+        out
+    }
     /// Resolved contour commands shared by masks, shadows and outlines.
     pub(crate) fn commands(&self, d: &mut impl Sink, dx: f32, dy: f32) {
         let point = |(x, y): P| [x + dx, y + dy];
