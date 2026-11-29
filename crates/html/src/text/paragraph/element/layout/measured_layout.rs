@@ -63,7 +63,8 @@ pub(crate) fn measured_layout(
     if vertical {
         probe.refresh_run_metrics(window);
     }
-    let lines = probe.split(limit, window);
+    let split = probe.split(limit, window);
+    let lines = probe.current_fragment_lines(split);
     // Ширина — по самой длинной строке. Вся отведённая ширина
     // берётся только под выключку по ширине: там остаток строки
     // раздаётся пробелам, и без полной колонки раздавать нечего.

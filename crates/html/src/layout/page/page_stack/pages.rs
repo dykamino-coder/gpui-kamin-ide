@@ -47,7 +47,8 @@ impl PageStack {
                 })
             });
             let clone_leaf = leaf.is_some_and(|l| l.edges.clone);
-            let full_h = if clone_leaf {
+            let local_inline = self.kids[f.kid].inline.is_some();
+            let full_h = if clone_leaf || local_inline {
                 f.h
             } else if let Some(leaf) = leaf {
                 leaf.content_block + leaf.edges.sum()
@@ -71,7 +72,13 @@ impl PageStack {
             } else {
                 (
                     ax,
-                    ay + f.y - if clone_leaf { 0.0 } else { f.from } - inner_top,
+                    ay + f.y
+                        - if clone_leaf || local_inline {
+                            0.0
+                        } else {
+                            f.from
+                        }
+                        - inner_top,
                     aw,
                     full_h,
                 )

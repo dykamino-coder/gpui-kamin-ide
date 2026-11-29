@@ -8,7 +8,7 @@ pub(crate) fn fill_measured(
     space: Space,
     remeasure: &mut super::Remeasure<'_>,
 ) -> (usize, f32, Plan) {
-    // Потребители копий сохраняют прежний контракт; token consumer ошибок не скрывает.
+    // Copy consumers keep their existing contract; token consumers propagate errors.
     fill_resumed(
         kids,
         &|col| crate::layout::fragment::token::Space {

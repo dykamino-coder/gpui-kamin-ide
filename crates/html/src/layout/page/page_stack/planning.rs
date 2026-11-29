@@ -42,9 +42,9 @@ impl PageStack {
         interned.dedup();
         let mut geoms = vec![g];
         let mut names = vec![first.clone()];
-        let mut fragments = Vec::new();
+        let mut fragments = super::prepared::Prepared::new(&self.kids);
         let result = settle(|| {
-            fragments.clear();
+            fragments = super::prepared::Prepared::new(&self.kids);
             let geom_for = self.geom_for.clone();
             let pages = super::spaces::Pages {
                 names: &names,
@@ -87,30 +87,16 @@ impl PageStack {
                     .block_size
                     .unwrap()
             };
-            let leaves: Vec<_> = self
-                .kids
-                .iter()
-                .map(|p| p.leaf.as_ref().map(|l| l.geometry.clone()))
-                .collect();
+            let context = std::cell::RefCell::new((&mut *window, &mut *cx));
             let mut continuation_error = None;
             let planned = plan::fill_continued(
                 &kids,
                 &|col| spaces.at(col).expect("resolved page geometry"),
                 Space::pages(limit),
                 &mut |index, col, offset, space_at| {
-                    let Some(leaf_at) = &leaves[index] else {
-                        return Ok(None);
-                    };
-                    let prepared = crate::layout::fragment::flow::fragment_leaf_with_space(
-                        &|space| leaf_at(space),
-                        index,
-                        col,
-                        offset,
-                        space_at,
-                    )?;
-                    let geometry = prepared.iter().map(|part| part.geometry).collect();
-                    fragments.push((index, prepared));
-                    Ok(Some(geometry))
+                    let mut context = context.borrow_mut();
+                    let (window, cx) = &mut *context;
+                    fragments.resume(index, col, offset, space_at, window, cx)
                 },
                 &mut |request| {
                     let plan::MeasureRequest {
@@ -130,14 +116,17 @@ impl PageStack {
                     } else {
                         (pg.area.0, block_size)
                     };
-                    let geometry =
-                        match self.remeasure_copy(kid, copy, area, from, page, window, cx) {
-                            Ok(geometry) => geometry,
-                            Err(error) => {
-                                continuation_error = Some(error);
-                                None
-                            }
-                        };
+                    let geometry = match {
+                        let mut context = context.borrow_mut();
+                        let (window, cx) = &mut *context;
+                        self.remeasure_copy(kid, copy, area, from, page, window, cx)
+                    } {
+                        Ok(geometry) => geometry,
+                        Err(error) => {
+                            continuation_error = Some(error);
+                            None
+                        }
+                    };
                     plan::Measurement {
                         copy: geometry,
                         inline: self
@@ -147,6 +136,7 @@ impl PageStack {
                     }
                 },
             );
+            drop(context);
             if let Some(error) = continuation_error {
                 return (
                     true,
@@ -199,27 +189,9 @@ impl PageStack {
         })
         .map_err(|Incomplete| Failure::Settlement)?
         .map_err(Failure::Continuation)?;
-        for (index, prepared) in fragments {
-            let kid = &mut self.kids[index];
-            let leaf = kid.leaf.as_ref().expect("prepared leaf consumer");
-            let count = prepared
-                .len()
-                .checked_sub(1)
-                .ok_or(Failure::Continuation(Error::InvalidToken))?;
-            kid.frags.clear();
-            kid.frags
-                .try_reserve(count)
-                .map_err(|_| Failure::Continuation(Error::ResourceExhausted))?;
-            for part in prepared {
-                // Paint the FC output under the same constraints that produced it.
-                let element = (leaf.build)(part.space, part.content);
-                if part.geometry.copy == 0 {
-                    kid.el = element;
-                } else {
-                    kid.frags.push(element);
-                }
-            }
-        }
+        fragments
+            .install(&mut self.kids)
+            .map_err(Failure::Continuation)?;
         for (pk, k) in self.kids.iter().zip(&kids) {
             pk.end.set(k.h);
         }

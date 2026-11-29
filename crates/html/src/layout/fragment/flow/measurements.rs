@@ -78,6 +78,21 @@ pub(crate) struct Record {
 }
 
 impl FlowMeasure {
+    pub(crate) fn for_fragment(cursor: Rc<super::inline::Cursor>) -> Self {
+        Self {
+            resumes: RefCell::new(vec![cursor]),
+            ..Self::for_lines()
+        }
+    }
+
+    pub(crate) fn fragment_cursor(&self) -> Option<Rc<super::inline::Cursor>> {
+        self.resumes
+            .borrow()
+            .first()
+            .filter(|cursor| cursor.is_fragment())
+            .cloned()
+    }
+
     fn paragraph_growth(&self) -> Rc<RefCell<Vec<f32>>> {
         let index = self.next.get();
         self.next.set(index + 1);

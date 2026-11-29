@@ -4,6 +4,7 @@ use super::Paragraph;
 use crate::layout::fragment::flow::{FlowGeometry, FlowMeasure, FlowNode};
 use crate::layout::fragment::types::StackAxis;
 use std::rc::Rc;
+mod current;
 
 /// The paragraph's line boxes in a measured fragmentation flow, with the
 /// `orphans`/`widows` of its block container (css-break-3 §4.4).

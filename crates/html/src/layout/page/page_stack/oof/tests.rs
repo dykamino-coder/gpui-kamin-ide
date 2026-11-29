@@ -15,6 +15,7 @@ fn kid(source: PageSource) -> super::super::PageKid {
         regrow: None,
         percentages: None,
         leaf: None,
+        inline: None,
         oof: Some(source),
         watched: None,
         float_id: None,
