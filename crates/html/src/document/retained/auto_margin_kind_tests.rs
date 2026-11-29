@@ -99,7 +99,8 @@ fn a_horizontal_child_of_a_vertical_container_is_never_stretched(cx: &mut TestAp
         "<div style='height:20px;background:#654321'></div>\
          <div style='writing-mode:vertical-rl;height:300px'>{child}</div>"
     );
-    let in_block = rects(cx, "orthogonal block", &block_page, 0x123456);
+    // A directory name of its own: `orthogonal-block` belongs to the test above.
+    let in_block = rects(cx, "horizontal in vertical block", &block_page, 0x123456);
     let image = rects(
         cx,
         "orthogonal vertical image",
