@@ -40,7 +40,8 @@ pub(crate) fn fill_resumed(
         kids,
         space_at,
         space,
-        &mut |kid, col, offset, spaces| {
+        &mut (),
+        &mut |_, kid, col, offset, spaces| {
             if leaf_at(kid, spaces(col)).is_none() {
                 return Ok(None);
             }
@@ -53,6 +54,6 @@ pub(crate) fn fill_resumed(
             )
             .map(Some)
         },
-        remeasure,
+        &mut |_, request| remeasure(request),
     )
 }

@@ -119,7 +119,8 @@ pub(crate) use consumers::fill_measured;
 pub(crate) use consumers::fill_resumed;
 // A parallel group retains its start and its furthest child extent.
 type ParallelGroup = ((usize, f32, bool), (usize, f32));
-pub(super) type Continuation<'a> = dyn FnMut(
+pub(super) type Continuation<'a, Context> = dyn FnMut(
+        &mut Context,
         usize,
         usize,
         f32,
@@ -128,6 +129,8 @@ pub(super) type Continuation<'a> = dyn FnMut(
     + 'a;
 pub(super) type Remeasure<'a> = dyn FnMut(MeasureRequest) -> Option<(Kid, f32)> + 'a;
 pub(super) type ResumeMeasure<'a> = dyn FnMut(MeasureRequest) -> Measurement + 'a;
+pub(super) type ContextMeasure<'a, Context> =
+    dyn FnMut(&mut Context, MeasureRequest) -> Measurement + 'a;
 
 #[cfg(test)]
 mod repeat_tests;

@@ -22,12 +22,13 @@ pub(crate) struct Measurement {
 }
 
 /// A consumer returns completed placement geometry and retains its FC output.
-pub(crate) fn fill_continued(
+pub(crate) fn fill_continued<Context>(
     kids: &[Kid],
     space_at: &dyn Fn(usize) -> crate::layout::fragment::token::Space,
     space: Space,
-    continuation: &mut super::Continuation<'_>,
-    remeasure: &mut super::ResumeMeasure<'_>,
+    context: &mut Context,
+    continuation: &mut super::Continuation<'_, Context>,
+    remeasure: &mut super::ContextMeasure<'_, Context>,
 ) -> Result<(usize, f32, Plan), crate::layout::fragment::token::Error> {
     let target_at = &|col| space_at(col).block_size.expect("definite fragmentainer");
     let limit = space.limit;
@@ -63,7 +64,7 @@ pub(crate) fn fill_continued(
             k,
         );
         let cur = y + lead;
-        if let Some(fragments) = continuation(kid, col, cur, space_at)? {
+        if let Some(fragments) = continuation(context, kid, col, cur, space_at)? {
             if let Some(end) = fragments.last() {
                 col = end.col;
                 y = end.y + end.h;
@@ -121,7 +122,7 @@ pub(crate) fn fill_continued(
             rg,
             &mut |mut request| {
                 request.page = space_at(request.col).page;
-                remeasure(request)
+                remeasure(context, request)
             },
         )?;
         // Флоат ушёл целиком в следующую колонку, а в текущей осталось

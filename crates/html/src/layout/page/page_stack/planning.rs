@@ -87,18 +87,17 @@ impl PageStack {
                     .block_size
                     .unwrap()
             };
-            let context = std::cell::RefCell::new((&mut *window, &mut *cx));
+            let mut context = (&mut *window, &mut *cx);
             let mut continuation_error = None;
             let planned = plan::fill_continued(
                 &kids,
                 &|col| spaces.at(col).expect("resolved page geometry"),
                 Space::pages(limit),
-                &mut |index, col, offset, space_at| {
-                    let mut context = context.borrow_mut();
-                    let (window, cx) = &mut *context;
+                &mut context,
+                &mut |(window, cx), index, col, offset, space_at| {
                     fragments.resume(index, col, offset, space_at, window, cx)
                 },
-                &mut |request| {
+                &mut |(window, cx), request| {
                     let plan::MeasureRequest {
                         kid,
                         copy,
@@ -116,17 +115,14 @@ impl PageStack {
                     } else {
                         (pg.area.0, block_size)
                     };
-                    let geometry = match {
-                        let mut context = context.borrow_mut();
-                        let (window, cx) = &mut *context;
-                        self.remeasure_copy(kid, copy, area, from, page, window, cx)
-                    } {
-                        Ok(geometry) => geometry,
-                        Err(error) => {
-                            continuation_error = Some(error);
-                            None
-                        }
-                    };
+                    let geometry =
+                        match self.remeasure_copy(kid, copy, area, from, page, window, cx) {
+                            Ok(geometry) => geometry,
+                            Err(error) => {
+                                continuation_error = Some(error);
+                                None
+                            }
+                        };
                     plan::Measurement {
                         copy: geometry,
                         inline: self
@@ -136,7 +132,6 @@ impl PageStack {
                     }
                 },
             );
-            drop(context);
             if let Some(error) = continuation_error {
                 return (
                     true,

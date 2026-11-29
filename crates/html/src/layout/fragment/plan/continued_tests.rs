@@ -24,7 +24,8 @@ fn root_consumer_retains_output_and_actual_space_beyond_the_copy_limit() {
         &kids,
         &|col| page(if col == 1 { 60.0 } else { 100.0 }),
         Space::pages(1),
-        &mut |kid, col, offset, spaces| {
+        &mut (),
+        &mut |_, kid, col, offset, spaces| {
             calls.push((kid, col, offset));
             if kid != 1 {
                 return Ok(None);
@@ -43,7 +44,7 @@ fn root_consumer_retains_output_and_actual_space_beyond_the_copy_limit() {
             retained = fragments;
             Ok(Some(geometry))
         },
-        &mut |_| Measurement::default(),
+        &mut |_, _| Measurement::default(),
     )
     .unwrap();
     assert_eq!(pages, 3);
@@ -86,8 +87,9 @@ fn root_failure_cannot_publish_a_partial_plan() {
         }],
         &|_| page(100.0),
         Space::pages(1),
-        &mut |_, _, _, _| Err(Error::InvalidToken),
-        &mut |_| {
+        &mut (),
+        &mut |_, _, _, _, _| Err(Error::InvalidToken),
+        &mut |_, _| {
             measured += 1;
             Measurement::default()
         },
