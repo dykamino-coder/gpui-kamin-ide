@@ -46,8 +46,19 @@ pub(super) fn child_options(
     let outer = &opts.cx.constraints;
     // Explicit percentages also resolve in flex/grid items, whose automatic
     // stretch width is unknown here. Do not give auto items that fallback.
-    let percentage_width = matches!(sizes.preferred[0], Some(Len::Pct(_) | Len::Calc(_)));
-    let basis = percentage_width
+    // Table cells and inline-blocks defer this width to layout; reading the
+    // unused basis here would make their retained contents follow the window.
+    let percentage_width = matches!(
+        inherited.reset_box_layout.display,
+        None | Some(Display::Block | Display::ListItem | Display::Flex | Display::Grid)
+    ) && matches!(sizes.preferred[0], Some(Len::Pct(_) | Len::Calc(_)));
+    let resolve_basis = percentage_width
+        && (matches!(sizes.preferred[0], Some(Len::Calc(_)))
+            || matches!(
+                inherited.reset_box_layout.display,
+                Some(Display::Flex | Display::Grid)
+            ));
+    let basis = resolve_basis
         .then(|| outer.avail_w().or_else(|| outer.cb_width()))
         .flatten();
     let mut resolved = *sizes;
@@ -93,12 +104,8 @@ pub(super) fn child_options(
         if cb_width.is_some() {
             cx.constraints.set_cb_width(cb_width);
         }
-        cx.constraints.derive_avail_w(|outer| {
-            available_width::inner_with_dimensions(
-                inherited,
-                sizes,
-                outer.or(basis.filter(|_| percentage_width)),
-            )
+        cx.constraints.derive_avail_w(percentage_width, |outer| {
+            available_width::inner_with_dimensions(inherited, sizes, outer)
         });
         cx.constraints.avail_h = avail_h;
         cx.constraints.cell_bfc = false;

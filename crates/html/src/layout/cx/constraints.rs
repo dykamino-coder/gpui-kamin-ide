@@ -142,10 +142,23 @@ impl BoxConstraints {
     /// does not need the outer width (`inner(None)` is definite), it is the
     /// child's own; otherwise it is derived from the outer width and stays
     /// outside, so only a later consumer records the read.
-    pub(crate) fn derive_avail_w(&mut self, inner: impl Fn(Option<f32>) -> Option<f32>) {
+    pub(crate) fn derive_avail_w(
+        &mut self,
+        containing_fallback: bool,
+        inner: impl Fn(Option<f32>) -> Option<f32>,
+    ) {
         match inner(None) {
             Some(own) => self.set_avail_w(Some(own)),
-            None => self.avail_w = inner(self.avail_w),
+            None => {
+                // A percentage may use a definite flex/grid containing width
+                // without turning an automatic item into stretch-fit. Copy
+                // provenance too: only a later consumer records the read.
+                if containing_fallback && self.avail_w.is_none() {
+                    self.avail_w = self.cb_width;
+                    self.avail_outside.set(self.cb_outside.get());
+                }
+                self.avail_w = inner(self.avail_w);
+            }
         }
     }
 
