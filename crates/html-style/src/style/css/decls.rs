@@ -31,11 +31,10 @@ pub fn parse_decls_in(raw: &str, vcx: ValueCx<'_>) -> DeclBlock {
 fn parse_block(raw: &str, vcx: Option<ValueCx<'_>>) -> DeclBlock {
     let mut out = DeclBlock::new();
     for d in lexical_decls(raw) {
-        // Повтор того же свойства НЕ затирает прежнее на разборе:
-        // действительность значения известна только применению
-        // (CSS 2.1 §4.1.7 — недействительное объявление игнорируется,
-        // а не гасит предыдущее). Повтор — отдельная запись блока на
-        // своём месте.
+        // A repeated property does NOT replace the earlier one at parse
+        // time: validity is known only when the value is applied (CSS 2.1
+        // §4.1.7: an invalid declaration is ignored, it does not cancel the
+        // previous one). A repeat is a separate entry of the block in place.
         property::push_declared(&mut out, d.name, &d.value, d.important, vcx);
     }
     out

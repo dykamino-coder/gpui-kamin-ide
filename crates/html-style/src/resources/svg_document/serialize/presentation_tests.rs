@@ -2,23 +2,7 @@
 //! path, cascade then export of the computed value (parse -> cascade ->
 //! serialize).
 
-use crate::dom::{Element, Node, parse};
-use crate::values::DocumentValues;
-
-fn find(nodes: &[Node], tag: &str) -> Option<Element> {
-    nodes.iter().find_map(|node| match node {
-        Node::Element(e) if e.tag == tag => Some(e.clone()),
-        Node::Element(e) => find(&e.children, tag),
-        Node::Text(_) => None,
-    })
-}
-
-fn exported(html: &str, css: &str) -> String {
-    let doc = DocumentValues::detached(Default::default());
-    let page = format!("<style>{css}</style>{html}");
-    let root = find(&parse(&page, ""), "svg").expect("svg");
-    super::serialize_viewport(&root, (20.0, 20.0), 20.0, 20.0, 0.0, 0.0, doc.values())
-}
+use super::color_tests::{BLUE, RED, colors, exported, pairs};
 
 /// The markup of the first `<rect>`.
 fn rect(out: &str) -> &str {
@@ -75,4 +59,37 @@ fn invalid_presentation_attribute_maps_to_nothing() {
     let out = exported(r#"<svg fill="green"><rect fill="bogus"/></svg>"#, "");
     assert!(!out.contains("bogus"), "{out}");
     assert!(!rect(&out).contains("fill"), "{out}");
+}
+
+#[test]
+fn own_value_equal_to_the_parent_is_exported_for_use_references() {
+    // The referenced group inherits from the `<use>` in its shadow tree
+    // (SVG 2 §5.6.3): its own red must survive, though equal to its parent's.
+    let out = exported(
+        r##"<svg color="red"><defs><g id="a" color="red"><rect fill="currentColor"/></g></defs><use href="#a" color="blue"/></svg>"##,
+        "",
+    );
+    assert_eq!(
+        colors(&out),
+        pairs(&[
+            ("svg", Some(RED)),
+            ("defs", None),
+            ("g", Some(RED)),
+            ("rect", None),
+            ("use", Some(BLUE)),
+        ]),
+        "{out}"
+    );
+}
+
+#[test]
+fn style_declarations_without_a_document_are_kept_as_written() {
+    // A shorthand whose expansion needs the document stays one declaration.
+    let out = exported(
+        r#"<svg style="--f: 12px serif"><text style="font: var(--f); color: red">x</text></svg>"#,
+        "",
+    );
+    assert!(out.contains("font:var(--f)"), "{out}");
+    assert!(out.contains("--f:12px serif"), "{out}");
+    assert!(out.contains(RED), "{out}");
 }

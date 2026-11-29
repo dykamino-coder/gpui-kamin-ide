@@ -5,9 +5,9 @@
 use crate::dom::{Element, Node, parse};
 use crate::values::DocumentValues;
 
-const GREEN: &str = "color:rgba(0,128,0,1)";
-const RED: &str = "color:rgba(255,0,0,1)";
-const BLUE: &str = "color:rgba(0,0,255,1)";
+pub(super) const GREEN: &str = "color:rgba(0,128,0,1)";
+pub(super) const RED: &str = "color:rgba(255,0,0,1)";
+pub(super) const BLUE: &str = "color:rgba(0,0,255,1)";
 
 fn find(nodes: &[Node], tag: &str) -> Option<Element> {
     nodes.iter().find_map(|node| match node {
@@ -18,7 +18,7 @@ fn find(nodes: &[Node], tag: &str) -> Option<Element> {
 }
 
 /// The markup the rasterizer gets for the first `<svg>` of `html` under `css`.
-fn exported(html: &str, css: &str) -> String {
+pub(super) fn exported(html: &str, css: &str) -> String {
     let doc = DocumentValues::detached(Default::default());
     let page = format!("<style>{css}</style>{html}");
     let root = find(&parse(&page, ""), "svg").expect("svg");
@@ -26,7 +26,7 @@ fn exported(html: &str, css: &str) -> String {
 }
 
 /// The tag of each element and its exported color declaration.
-fn colors(out: &str) -> Vec<(String, Option<&'static str>)> {
+pub(super) fn colors(out: &str) -> Vec<(String, Option<&'static str>)> {
     out.split('<')
         .filter(|t| !t.is_empty() && !t.starts_with('/'))
         .map(|t| {
@@ -40,7 +40,7 @@ fn colors(out: &str) -> Vec<(String, Option<&'static str>)> {
         .collect()
 }
 
-fn pairs(list: &[(&str, Option<&'static str>)]) -> Vec<(String, Option<&'static str>)> {
+pub(super) fn pairs(list: &[(&str, Option<&'static str>)]) -> Vec<(String, Option<&'static str>)> {
     list.iter().map(|(t, d)| (t.to_string(), *d)).collect()
 }
 
@@ -220,37 +220,4 @@ fn every_spelling_of_color_in_style_is_resolved_and_not_copied() {
         assert_eq!(out.matches("color").count(), 2, "{style}: {out}");
         assert!(out.contains("opacity:0.5"), "{style}: {out}");
     }
-}
-
-#[test]
-fn own_value_equal_to_the_parent_is_exported_for_use_references() {
-    // The referenced group inherits from the `<use>` in its shadow tree
-    // (SVG 2 §5.6.3): its own red must survive, though equal to its parent's.
-    let out = exported(
-        r##"<svg color="red"><defs><g id="a" color="red"><rect fill="currentColor"/></g></defs><use href="#a" color="blue"/></svg>"##,
-        "",
-    );
-    assert_eq!(
-        colors(&out),
-        pairs(&[
-            ("svg", Some(RED)),
-            ("defs", None),
-            ("g", Some(RED)),
-            ("rect", None),
-            ("use", Some(BLUE)),
-        ]),
-        "{out}"
-    );
-}
-
-#[test]
-fn style_declarations_without_a_document_are_kept_as_written() {
-    // A shorthand whose expansion needs the document stays one declaration.
-    let out = exported(
-        r#"<svg style="--f: 12px serif"><text style="font: var(--f); color: red">x</text></svg>"#,
-        "",
-    );
-    assert!(out.contains("font:var(--f)"), "{out}");
-    assert!(out.contains("--f:12px serif"), "{out}");
-    assert!(out.contains(RED), "{out}");
 }

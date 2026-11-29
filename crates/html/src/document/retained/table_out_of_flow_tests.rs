@@ -2,31 +2,13 @@
 //! §9.6, §17.2.1): it is not wrapped in an anonymous cell, and its
 //! containing block is the padding box of the positioned table.
 
-use super::tests::{frame, open};
+use super::tests::open;
 use gpui::TestAppContext;
 
 /// Rectangles `[x, y, width, height]` painted in `color`, in CSS pixels.
 fn rects(cx: &mut TestAppContext, html: &str, color: u32) -> Vec<[f32; 4]> {
     let (_view, cx) = open(cx, html);
-    for _ in 0..3 {
-        frame(cx);
-    }
-    cx.update(|window, _| {
-        let scale = window.scale_factor();
-        window
-            .painted_quads()
-            .iter()
-            .filter(|q| q.background == gpui::rgb(color).into())
-            .map(|q| {
-                [
-                    q.bounds.origin.x.0 / scale,
-                    q.bounds.origin.y.0 / scale,
-                    q.bounds.size.width.0 / scale,
-                    q.bounds.size.height.0 / scale,
-                ]
-            })
-            .collect()
-    })
+    super::painted_rects::painted_rects(cx, color)
 }
 
 fn assert_rect(found: &[[f32; 4]], expected: [f32; 4], case: &str) {

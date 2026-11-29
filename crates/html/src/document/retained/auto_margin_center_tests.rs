@@ -3,7 +3,7 @@
 //! width that `min-width`/`max-width` (§10.4) and the natural ratio produced,
 //! not from the stretch width the box would have had without them.
 
-use super::tests::{frame, open_document};
+use super::tests::open_document;
 use crate::Document;
 use crate::resources::images::tests_support::{TempDir, png_sized};
 use gpui::TestAppContext;
@@ -39,25 +39,7 @@ pub(super) fn rects(cx: &mut TestAppContext, case: &str, body: &str, color: u32)
     let html = format!("<style>body{{margin:0;width:400px}}</style>{body}");
     let doc = Document::builder(&html, "").path(&page).build().unwrap();
     let (_view, cx) = open_document(cx, doc);
-    for _ in 0..3 {
-        frame(cx);
-    }
-    cx.update(|window, _| {
-        let scale = window.scale_factor();
-        window
-            .painted_quads()
-            .iter()
-            .filter(|q| q.background == gpui::rgb(color).into())
-            .map(|q| {
-                [
-                    q.bounds.origin.x.0 / scale,
-                    q.bounds.origin.y.0 / scale,
-                    q.bounds.size.width.0 / scale,
-                    q.bounds.size.height.0 / scale,
-                ]
-            })
-            .collect()
-    })
+    super::painted_rects::painted_rects(cx, color)
 }
 
 pub(super) fn assert_box(found: Vec<(f32, f32)>, expected: (f32, f32), case: &str) {
