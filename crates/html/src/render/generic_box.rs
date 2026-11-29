@@ -167,26 +167,23 @@ pub(super) async fn generic_box_stack(
             || (e.style.used().reset_context.flow_root == Some(true)
                 && e.style.used().reset_box_layout.display == Some(Display::Block)))
     {
-        // Вертикальное письмо: ось блочного потока — горизонтальная.
-        // Дети идут слева направо (`vertical-lr`) или справа налево
-        // (`vertical-rl`).
+        // Вертикальное письмо: ось блочного потока горизонтальна, дети идут
+        // слева направо (`vertical-lr`) или справа налево (`vertical-rl`).
         d = d.flex();
         d = if merged.wm().block_rl() {
             d.flex_row_reverse()
         } else {
             d.flex_row()
         };
-        // The row stands for a block container too: auto inline margins
-        // share what its children leave of the line (taffy `is_stretched`).
+        // A block container row (auto inline margins: taffy `is_stretched`).
         d.style().block_baselines = Some(true);
-        // `sideways-lr`: строка идёт снизу вверх — начало строчной
-        // оси у НИЖНЕГО края (css-writing-modes-4 §block-flow).
-        // Прижим коробки к низу — ЗАПЛАТКА того времени, когда абзац
-        // вертелся по часовой и его содержимое росло от верха.
-        // С поворотом против часовой (`VerticalText::ccw`) строка сама
-        // начинается у нижнего края, и второй прижим снова уводит
-        // рисунок. Снимать ВМЕСТЕ с патчем поворота и мерить
-        // `wm-propagation-body-047`, `abs-pos-border-offset-002` —
+        // `sideways-lr`: строка идёт снизу вверх — начало строчной оси у
+        // НИЖНЕГО края (css-writing-modes-4 §block-flow).
+        // Прижим коробки к низу — ЗАПЛАТКА того времени, когда абзац вертелся
+        // по часовой и его содержимое росло от верха. С поворотом против
+        // часовой (`VerticalText::ccw`) строка сама начинается у нижнего
+        // края, и второй прижим снова уводит рисунок. Снимать ВМЕСТЕ с
+        // патчем поворота и мерить `wm-propagation-body-047`, `abs-pos-border-offset-002` —
         // ровно те две пары, ради которых заплатка ставилась.
         if e.style.used().reset_box_layout.width.is_none() {
             d = d.flex_shrink_0();
