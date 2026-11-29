@@ -171,10 +171,15 @@ impl FlexItem {
     }
 
     /// KaminIDE patch: растяжение не зависит от выбора first/last baseline.
-    fn is_stretched(&self, dir: FlexDirection) -> bool {
+    /// In a block container (`block_container`) auto inline margins do not
+    /// cancel the stretch: CSS 2 §10.3.3 fills the line with the box first,
+    /// its min/max limits clamp it (§10.4), and only what remains goes to the
+    /// auto margins (`resolve_cross_axis_auto_margins`).
+    fn is_stretched(&self, constants: &AlgoConstants) -> bool {
+        let dir = constants.dir;
         let cross = self.size_style.cross(dir);
-        !self.margin_is_auto.cross_start(dir)
-            && !self.margin_is_auto.cross_end(dir)
+        (constants.block_container
+            || (!self.margin_is_auto.cross_start(dir) && !self.margin_is_auto.cross_end(dir)))
             && (cross.is_stretch()
                 || (self.align_self.keyword == AlignItemsKeyword::Stretch && cross.is_auto()))
     }
@@ -240,6 +245,10 @@ struct AlgoConstants {
     is_wrap: bool,
     /// KaminIDE patch: block-container baselines (`Style::block_baselines`), column containers only
     block_baselines: bool,
+    /// KaminIDE patch: the flex box stands for a block container
+    /// (`Style::block_baselines`) in either block flow direction: a column
+    /// for horizontal writing, a row for vertical writing.
+    block_container: bool,
     /// Is the wrap direction inverted
     is_wrap_reverse: bool,
     /// Physical sides trimmed before flexible lengths are resolved.
@@ -1112,6 +1121,7 @@ fn compute_constants(
         is_column,
         is_wrap,
         block_baselines: is_column && style.block_baselines(),
+        block_container: style.block_baselines(),
         is_wrap_reverse,
         margin_trim: style.margin_trim(),
         #[cfg(feature = "flexbox_balance")]
@@ -2277,12 +2287,7 @@ fn item_known_dimension_definiteness(constants: &AlgoConstants, item: &FlexItem)
     // definite (<https://www.w3.org/TR/css-sizing-3/#definite>). The same does not apply to cross
     // heights, which are content-based and therefore indefinite when not stretched.
 
-    let has_cross_auto_margins = item.margin_is_auto.cross_start(dir) || item.margin_is_auto.cross_end(dir);
-    let cross_size = item.size_style.cross(dir);
-    let is_stretched = !has_cross_auto_margins
-        && (cross_size.is_stretch()
-            || (item.align_self.keyword == AlignItemsKeyword::Stretch && cross_size.is_auto()));
-    let cross_is_definite = is_stretched
+    let cross_is_definite = item.is_stretched(constants)
         || item.size.cross(dir).is_some()
         || (!dir.is_row() && constants.cross_axis_available_space_is_definite);
 
@@ -2841,7 +2846,7 @@ fn determine_hypothetical_cross_size(
     for child in line.items.iter_mut() {
         // Финальная раскладка измеряет метрики; пропускается лишь неиспользуемая cross-проба.
         if line_cross_size_is_known
-            && child.is_stretched(constants.dir)
+            && child.is_stretched(constants)
             && !child.participates_in_baseline_alignment(constants.dir)
             && !child.participates_in_last_baseline_alignment(constants.dir)
         {
@@ -3144,7 +3149,7 @@ fn determine_used_cross_size(
             // (but regardless of the alignment style)
             child.target_size.set_cross(
                 constants.dir,
-                if child.is_stretched(constants.dir) {
+                if child.is_stretched(constants) {
                     // For some reason this particular usage of max_width is an exception to the rule that max_width's transfer
                     // using the aspect_ratio (if set). Both Chrome and Firefox agree on this. And reading the spec, it seems like
                     // a reasonable interpretation. Although it seems to me that the spec *should* apply aspect_ratio here.

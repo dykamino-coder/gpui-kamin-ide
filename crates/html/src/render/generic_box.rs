@@ -176,6 +176,9 @@ pub(super) async fn generic_box_stack(
         } else {
             d.flex_row()
         };
+        // The row stands for a block container too: auto inline margins
+        // share what its children leave of the line (taffy `is_stretched`).
+        d.style().block_baselines = Some(true);
         // `sideways-lr`: строка идёт снизу вверх — начало строчной
         // оси у НИЖНЕГО края (css-writing-modes-4 §block-flow).
         // Прижим коробки к низу — ЗАПЛАТКА того времени, когда абзац

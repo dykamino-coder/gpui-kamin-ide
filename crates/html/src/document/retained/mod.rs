@@ -15,6 +15,8 @@
 
 #[cfg(test)]
 mod animation_tests;
+#[cfg(test)]
+mod auto_margin_center_tests;
 mod box_repaint;
 #[cfg(test)]
 mod box_repaint_tests;
