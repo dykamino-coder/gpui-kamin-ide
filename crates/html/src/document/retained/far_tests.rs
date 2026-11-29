@@ -104,3 +104,35 @@ fn blocks_below_far_paragraphs_stand_where_a_fresh_build_puts_them(cx: &mut Test
     assert!(far(&view, cx) > 100, "the paragraphs above were built");
     assert_eq!(rebuilt(&view, cx), 0);
 }
+
+/// A root scroll policy (here `scrollbar-color`) wraps the document in the
+/// window's synthetic scroll box (`document::viewport`), whose content is
+/// prepainted at an exact offset: the children of `body` are still the root
+/// flow, and at rest on the device grid they draw in window coordinates, so
+/// far paragraphs keep their records and the frame equals a fresh build's.
+#[gpui::test]
+fn far_paragraphs_inside_the_root_scroll_box_are_laid_out_without_a_build(cx: &mut TestAppContext) {
+    let page = format!(
+        "<style>html{{scrollbar-color:red blue}}</style>{}",
+        paragraphs(6000)
+    );
+    let (view, cx) = open(cx, &page);
+    frame(cx);
+    resize(&view, cx, 401.);
+    let kept = records(&view, cx);
+    assert!(
+        kept > 100,
+        "paragraphs in the root scroll box keep far records: {kept}"
+    );
+    // One pixel steps: a wider step rewraps the paragraphs above and moves a
+    // claimed block near the screen, which the check builds again (`validate_far`).
+    for width in [400., 401., 400.] {
+        resize(&view, cx, width);
+        let reused = quads(cx);
+        let (fresh, fcx) = open(cx, &page);
+        resize(&fresh, fcx, width);
+        assert_eq!(reused, quads(fcx), "width {width}");
+    }
+    assert!(far(&view, cx) > 100, "the paragraphs above were built");
+    assert_eq!(rebuilt(&view, cx), 0);
+}

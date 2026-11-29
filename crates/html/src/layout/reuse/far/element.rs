@@ -147,7 +147,7 @@ impl Wrap for FarRecorder {
         }
         // Ink only grows the boxes (`clear_of`): a block whose boxes are not
         // far already is near, and is painted without measuring.
-        let screen = screen_of(window);
+        let screen = screen_of(&self.reuse, window);
         let far = self
             .pending
             .placed

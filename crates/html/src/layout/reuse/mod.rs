@@ -41,6 +41,7 @@ mod rebase;
 mod record;
 mod recorder;
 mod replay;
+mod root;
 mod source;
 mod stats;
 mod store;
@@ -57,18 +58,12 @@ use gpui::{Bounds, LayoutSnapshot, Pixels, Point, ScaledPixels, Window, point, p
 pub(crate) use key::{Counters, FlowKey};
 pub(crate) use placeholder::Replay;
 pub(crate) use record::Record;
+use root::{Root, flow_blocks};
 use source::{Shells, Source};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 pub(crate) use store::{Damage, Store};
-
-/// Какой поток документа корневой: дети `body` или блоки верхнего уровня.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Root {
-    Body { html: Option<u64>, body: u64 },
-    TopLevel,
-}
 
 /// Повтор блоков одной сборки документа.
 pub(crate) struct FlowReuse {
@@ -129,30 +124,6 @@ pub(crate) struct FlowReuse {
     hover: gpui::HoverView,
 }
 
-fn find<'a>(nodes: impl Iterator<Item = &'a Node>, tag: &str) -> Option<&'a Element> {
-    nodes.into_iter().find_map(|n| match n {
-        Node::Element(e) if e.tag == tag => Some(e),
-        _ => None,
-    })
-}
-
-/// The children of the root flow of `nodes` (`Root`), and the `html`/`body`
-/// boxes above them; `None` for blocks of unwrapped roots, whose styles the
-/// root style folds.
-fn flow_blocks(nodes: &[Node]) -> (&[Node], Option<Vec<&Element>>) {
-    let (flow, roots) = match find(nodes.iter(), "html") {
-        Some(html) => match find(html.children.iter(), "body") {
-            Some(body) => (body.children.as_slice(), Some(vec![html, body])),
-            None => (&[][..], None),
-        },
-        None => match find(nodes.iter(), "body") {
-            Some(body) => (body.children.as_slice(), Some(vec![body])),
-            None => (nodes, None),
-        },
-    };
-    (flow, roots)
-}
-
 impl FlowReuse {
     /// Повтор для сборки дерева `nodes`: корень `html` с `body`, `body` без
     /// снятого `html` или блоки снятых обёрток.
@@ -165,25 +136,14 @@ impl FlowReuse {
         again: bool,
         hover: gpui::HoverView,
     ) -> Option<Rc<Self>> {
-        let root = match find(nodes.iter(), "html") {
-            Some(html) => Root::Body {
-                html: Some(html.node_id),
-                body: find(html.children.iter(), "body")?.node_id,
-            },
-            None => match find(nodes.iter(), "body") {
-                Some(body) => Root::Body {
-                    html: None,
-                    body: body.node_id,
-                },
-                None => Root::TopLevel,
-            },
-        };
+        let doc = (nodes.as_ptr() as usize, nodes.len());
+        let root = Root::of(nodes)?;
         Some(Rc::new(Self {
             store,
             allow,
             drawn,
             again,
-            doc: (nodes.as_ptr() as usize, nodes.len()),
+            doc,
             root,
             seen: Default::default(),
             claimed: Cell::new(false),

@@ -110,15 +110,29 @@ impl Window {
     /// Whether the current element draws in window coordinates without an
     /// enclosing transform, opacity, mask, 3D plane, composition group or
     /// segment capture: replayed commands carry their environment baked in.
+    ///
+    /// An exact offset scope (`with_exact_element_offset`, a scrollport's
+    /// content) differs from the window's only by not snapping the element
+    /// offset to device pixels: at an offset on the device grid both give the
+    /// same bounds, so the content of a scrollport at rest on that grid (the
+    /// window's own scroll box at its top, Blink's `LayoutView`) draws in
+    /// window coordinates as well.
     pub fn retained_root_environment(&self) -> bool {
         self.transformation_stack.is_empty()
             && self.element_opacity == 1.0
             && self.mask_map.is_none()
             && self.mask_scale.is_none()
             && self.plane_contexts.is_empty()
-            && self.exact_element_offset_depth == 0
+            && (self.exact_element_offset_depth == 0 || self.element_offset_on_device_grid())
             && !self.next_frame.scene.in_group
             && self.next_frame.scene.segment_capture.is_none()
+    }
+
+    /// The accumulated element offset is a whole number of device pixels:
+    /// snapping it changes nothing (`layout_bounds`).
+    fn element_offset_on_device_grid(&self) -> bool {
+        let offset = self.element_offset_stack.last().copied().unwrap_or_default();
+        self.pixel_snap_point(offset) == offset
     }
 
     /// Counter of window inputs that can change element state without the
