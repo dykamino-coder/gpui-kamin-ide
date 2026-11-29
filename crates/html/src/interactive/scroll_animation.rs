@@ -28,6 +28,7 @@ pub struct Scroll(Rc<State>);
 struct State {
     owner: Cell<Option<gpui::EntityId>>,
     handle: ScrollHandle,
+    extent: RefCell<Option<super::scroll_extent::Frame>>,
     motion: RefCell<Option<Motion>>,
     smooth: Cell<bool>,
     pending: Cell<bool>,
@@ -41,6 +42,7 @@ impl Scroll {
             owner: Cell::new(None),
             last: Cell::new(handle.offset()),
             handle,
+            extent: RefCell::new(None),
             tracker,
             motion: RefCell::new(None),
             smooth: Cell::new(false),
@@ -48,6 +50,12 @@ impl Scroll {
         }));
         scroll.0.tracker.register(&scroll.0);
         scroll
+    }
+
+    /// CSS scrolling uses the overflow measured for this box, rather than the
+    /// native proxy child bounds (which include implementation geometry).
+    pub(crate) fn set_extent(&self, extent: Option<super::scroll_extent::Frame>) {
+        self.0.extent.replace(extent);
     }
 
     pub(crate) fn set_smooth(&self, smooth: bool) {
@@ -127,8 +135,14 @@ impl Scroll {
         true
     }
 
-    fn clamp(&self, offset: Point<Pixels>) -> Point<Pixels> {
-        let max = self.0.handle.max_offset();
+    pub(crate) fn clamp(&self, offset: Point<Pixels>) -> Point<Pixels> {
+        let max = self.0.extent.borrow().as_ref().map_or_else(
+            || self.0.handle.max_offset(),
+            |extent| {
+                let [x, y] = extent.range();
+                point(px(x), px(y))
+            },
+        );
         point(
             offset.x.clamp(-max.x, px(0.)),
             offset.y.clamp(-max.y, px(0.)),

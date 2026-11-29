@@ -51,11 +51,7 @@ pub(super) fn listen(
             );
         }
         // Clamp here so a boundary event can chain to the parent in this event.
-        let max = handle.max_offset();
-        let next = point(
-            current.x.clamp(-max.x, px(0.)),
-            current.y.clamp(-max.y, px(0.)),
-        );
+        let next = animation.clamp(current);
         handle.set_offset(next);
         if next != before.get() {
             cx.stop_propagation();

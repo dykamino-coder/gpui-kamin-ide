@@ -125,6 +125,7 @@ impl ScrollArea {
         let animation = state.animation.get_or_insert_with(|| {
             super::scroll_animation::Scroll::new(state.handle.clone(), self.animation.clone())
         });
+        animation.set_extent(self.tree.as_ref().map(|_| state.extent.clone()));
         animation.set_smooth(self.style.reset_box_layout.scroll.smooth == Some(true));
         if let Some(root) = &self.root {
             root.animation.replace(Some(animation.clone()));
