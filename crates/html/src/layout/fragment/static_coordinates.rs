@@ -32,7 +32,6 @@ pub(crate) fn enter(
     impl Drop for Scope<'_> {
         fn drop(&mut self) {
             if let Some(coordinates) = self.0 {
-                let coordinates: &RefCell<Vec<Mapping>> = coordinates;
                 coordinates.borrow_mut().pop();
             }
         }
