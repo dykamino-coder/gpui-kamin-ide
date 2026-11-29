@@ -1,12 +1,12 @@
-//! Прокручиваемое переполнение строк абзаца — выход его раскладки (css-overflow-3
-//! §2.2: в переполнение входят строчные коробки, а не чернила глифов и не
-//! длина самой длинной строки). Каждая строка стоит там же, где её ставит
-//! отрисовка (`point_of`): выключка, отступ первой строки, вырез обтекания.
-//! Оси меряются от их начала, как Taffy меряет прокручиваемое переполнение
-//! (зеркально на обратной оси): по строке — от начального края строки, по
-//! блоку — от начала блока. Поэтому одна геометрия служит горизонтальному и
-//! вертикальному письму: физические оси меняются местами, начала остаются
-//! началами, а отрицательный отступ уходит до начала — в недостижимую часть.
+//! The scrollable overflow of a paragraph's lines, an output of its layout
+//! (CSS Overflow 3 §2.2: line boxes are scrollable overflow, not glyph ink
+//! and not the length of the longest line). Each line stands where paint
+//! places it (`point_of`): alignment, first-line indent, float cut.
+//! Axes are measured from their start, as Taffy measures scrollable overflow
+//! (mirrored on a reverse axis): inline from the line's start edge, block
+//! from the block start. So one geometry serves horizontal and vertical
+//! writing: the physical axes swap, starts stay starts, and a negative
+//! indent goes before the start, into the unreachable part.
 
 use crate::text::paragraph::*;
 use gpui::{Bounds, Pixels, Size, point, px, size};
