@@ -41,6 +41,17 @@ pub(super) fn open<'a>(
     open_document(cx, Document::builder(html, "").build().unwrap())
 }
 
+/// `open`, the document drawing every subtree: a reference, or a test of
+/// boxes painted off the screen, which no skipped far subtree stands in for.
+pub(super) fn open_drawn<'a>(
+    cx: &'a mut TestAppContext,
+    html: &str,
+) -> (gpui::Entity<View>, &'a mut VisualTestContext) {
+    let doc = Document::builder(html, "").build().unwrap();
+    doc.state.far.draw_all.set(true);
+    open_document(cx, doc)
+}
+
 /// The host with the document step over an already built document.
 pub(super) fn open_document(
     cx: &mut TestAppContext,

@@ -139,7 +139,9 @@ impl Hooks for ColumnStack {
     ) {
         let bounds = *prepaint;
         if self.axis.is_vertical() {
-            self.paint_axis(bounds, window, cx);
+            // Copies name no skipped subtree (`paint_columns`).
+            let no_far = None::<std::rc::Rc<crate::layout::reuse::FarSkipped>>;
+            window.with_render_context(no_far, |window| self.paint_axis(bounds, window, cx));
             return;
         }
         match self.measured_layout.clone() {
@@ -160,7 +162,13 @@ impl ColumnStack {
         let (parts, plan_all, plan) = self.prepare_paint_plan();
         let col_w = self.col_w.get();
         let step = col_w + self.gap;
-        self.paint_frags(window, cx, bounds, col_w, step, parts, plan_all, plan);
+        // Each column copy paints the flow's boxes of its piece: a box skipped
+        // far from one copy may be drawn by another, so copies name no
+        // skipped subtree (`reuse::far_paint`).
+        let no_far = None::<std::rc::Rc<crate::layout::reuse::FarSkipped>>;
+        window.with_render_context(no_far, |window| {
+            self.paint_frags(window, cx, bounds, col_w, step, parts, plan_all, plan)
+        });
         let spans = self.spans_plan.borrow().clone();
         for (kid, _) in spans {
             self.children[kid].el.paint(window, cx);

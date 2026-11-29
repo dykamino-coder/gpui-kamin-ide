@@ -146,6 +146,11 @@ fn built_div(
     ) {
         d = d.child(probe);
     }
+    // A subtree far from the window is neither prepainted nor painted; its
+    // layout overflow stands for it in the scrollport (`layout::far_cull`).
+    if let Some(owner) = crate::layout::far_cull::owner(e, c, cx) {
+        d = d.cull_far(owner);
+    }
     // Проба якоря (css-anchor-position-1 §anchor-name) и содержащего блока
     // (§position-area): канвас во всю коробку пишет её рамку в реестр кадра
     // на подготовке — позже по дереву её прочтёт `anchor::AnchorPlace`

@@ -4,11 +4,13 @@
 //! record deferred (`layout::reuse::deferred`). The frames that bring either
 //! onto the screen (a taller window, a taller viewport) equal a fresh
 //! document's; a box the frame showed, even in part, is recorded again or
-//! builds the frame, never left stale.
+//! builds the frame, never left stale. Every subtree is drawn here: a box
+//! skipped far from the window is not painted off the screen at all
+//! (`far_edit_tests`).
 
 use super::box_repaint_tests::{frames, quads};
-use super::reuse_tests::{settled, update};
-use super::tests::{View, frame, open};
+use super::reuse_tests::{settled_drawn, update};
+use super::tests::{View, frame, open_drawn};
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
 /// Edits off the screen that the layer cannot record (`revision::offscreen`).
@@ -73,7 +75,7 @@ fn fresh(
     html: &str,
     then: impl FnOnce(&gpui::Entity<View>, &mut VisualTestContext),
 ) -> (Vec<String>, Vec<String>) {
-    let (view, fresh) = open(cx, html);
+    let (view, fresh) = open_drawn(cx, html);
     small(fresh);
     let first = quads(fresh);
     then(&view, fresh);
@@ -90,7 +92,7 @@ fn edited(
     then: impl FnOnce(&gpui::Entity<View>, &mut VisualTestContext),
 ) -> (bool, usize, Vec<String>, Vec<String>) {
     let page = |edit: &str| framed(at, edit, wrapped);
-    let (view, vcx) = settled(cx, &page(""), &page(" data-x"));
+    let (view, vcx) = settled_drawn(cx, &page(""), &page(" data-x"));
     small(vcx);
     update(&view, vcx, &page(" data-x"));
     update(&view, vcx, &page(""));
