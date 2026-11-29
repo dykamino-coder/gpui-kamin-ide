@@ -16,8 +16,8 @@ pub struct Paragraph {
     pub(super) paint_context: std::rc::Rc<crate::text::vertical::VerticalPaint>,
     pub(super) clamp_rows: Option<crate::text::clamp::ClampMeasure>,
     pub(super) measures: std::rc::Rc<super::MeasureCache>,
-    /// Scroll owner and the shift chain the paragraph is built in.
-    pub(super) scroll_owner: Option<super::scroll_overflow::ScrollOwner>,
+    /// Scroll owner and the shift chain the paragraph is built in (boxed: kept::tests).
+    pub(super) scroll_owner: Option<Box<super::scroll_overflow::ScrollOwner>>,
     pub(super) text: SharedString,
     pub(super) runs: Vec<TextRun>,
     pub(super) font_size: Pixels,
@@ -239,12 +239,12 @@ pub struct Paragraph {
     /// шла одна высота по самому крупному куску.
     pub(super) box_spans: Vec<(std::ops::Range<usize>, f32)>,
     /// Шрифт и кегль струта (шрифт самого блока) — для `box_spans`.
-    pub(super) strut_run: Option<(gpui::Font, Pixels)>,
+    pub(super) strut_run: Option<Box<(gpui::Font, Pixels)>>,
     /// Подъём и спуск струта в точках (меряются в `request_layout`).
     pub(super) strut_box: (f32, f32),
     pub(super) first_strut: Option<super::first_line::Strut>,
     pub(super) lines: Vec<Line>, // Line byte ranges, measured and painted.
-    pub(super) fragment: Option<crate::text::paragraph::fragment::LineFlow>,
+    pub(super) fragment: Option<Box<crate::text::paragraph::fragment::LineFlow>>,
     pub(super) kept: super::kept::Kept,
     pub(super) fragments: Option<std::rc::Rc<crate::layout::retained::FragmentTarget>>,
 }

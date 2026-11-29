@@ -30,10 +30,12 @@ fn collect(nodes: &[Node], urls: &mut HashSet<String>) {
         let Node::Element(e) = node else { continue };
         style(e.style.cascaded(), urls);
         for c in [
-            e.hover.as_ref().map(crate::dom::SharedStyle::cascaded),
-            e.first_line.as_ref().map(crate::dom::SharedStyle::cascaded),
+            e.hover.as_deref().map(crate::dom::SharedStyle::cascaded),
+            e.first_line
+                .as_deref()
+                .map(crate::dom::SharedStyle::cascaded),
             e.first_letter
-                .as_ref()
+                .as_deref()
                 .map(crate::dom::SharedStyle::cascaded),
         ]
         .into_iter()

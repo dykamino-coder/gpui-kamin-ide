@@ -41,7 +41,7 @@ impl Paragraph {
     ) -> Self {
         self.invalidate_prepared();
         self.box_spans = spans;
-        self.strut_run = strut;
+        self.strut_run = strut.map(Box::new);
         self
     }
 }

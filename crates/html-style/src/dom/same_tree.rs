@@ -100,7 +100,7 @@ fn same_styles(a: &Element, b: &Element) -> bool {
 }
 
 pub(super) fn layers(e: &Element) -> [Option<&SharedStyle>; 3] {
-    [&e.hover, &e.first_letter, &e.first_line].map(Option::as_ref)
+    [&e.hover, &e.first_letter, &e.first_line].map(Option::as_deref)
 }
 
 /// Whether two subtrees carry the same values throughout.

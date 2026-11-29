@@ -49,7 +49,7 @@ impl Paragraph {
         // Root inline box metrics: boxed lines and the shared baseline of a
         // turned central line (`shared_base`) both start from them.
         if (!self.box_spans.is_empty() || self.rotated_central)
-            && let Some((font, size)) = self.strut_run.clone()
+            && let Some((font, size)) = self.strut_run.as_deref().cloned()
         {
             let ts = window.text_system();
             let id = ts.resolve_font(&font);

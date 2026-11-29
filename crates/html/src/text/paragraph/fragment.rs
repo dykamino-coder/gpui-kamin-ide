@@ -55,15 +55,17 @@ impl Paragraph {
         axis: StackAxis,
         keep: (usize, usize),
     ) -> Self {
-        self.fragment = flow.filter(|f| f.lines).map(|f| LineFlow {
-            node: FlowNode::new(f, axis),
-            keep,
+        self.fragment = flow.filter(|f| f.lines).map(|f| {
+            Box::new(LineFlow {
+                node: FlowNode::new(f, axis),
+                keep,
+            })
         });
         self
     }
 
     pub(super) fn publish_fragment_lines(&self, pads: &[(f32, f32)], height: f32) {
-        if let Some(LineFlow { node, keep }) = &self.fragment {
+        if let Some(LineFlow { node, keep }) = self.fragment.as_deref() {
             // CSS Break 3 section 4.1: break between line boxes. The same
             // padding accounts for atoms, emphasis and ruby in the box size.
             let mut geometry = FlowGeometry::lines(pads.iter().map(|(a, b)| height + a + b));

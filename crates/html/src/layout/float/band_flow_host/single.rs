@@ -11,7 +11,7 @@ pub(super) async fn build(
     inherited: &BoxStyle,
     opts: &RenderOpts,
 ) -> Option<AnyElement> {
-    let host = e.marks.shape_flow?;
+    let host = e.marks.shape_flow.as_deref().copied()?;
     if host.count != 1
         || host.wm.vertical()
         || opts.frag.watch.is_some()

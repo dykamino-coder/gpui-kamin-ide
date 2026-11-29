@@ -42,7 +42,7 @@ impl Paragraph {
         if !info.names.is_empty() {
             let edges: [f32; 4] = std::array::from_fn(|k| info.pad[k] + info.border[k]);
             let mut base = gpui::TextStyle::default();
-            if let Some((font, _)) = &self.strut_run {
+            if let Some((font, _)) = self.strut_run.as_deref() {
                 base.font_family = font.family.clone();
                 base.font_fallbacks = font.fallbacks.clone();
             }

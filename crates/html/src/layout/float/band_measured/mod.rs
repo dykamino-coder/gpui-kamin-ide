@@ -195,7 +195,7 @@ pub(super) fn band_host_m(
 /// `band_flow_host`, which lays its children out with `band_flow::BandFlow`.
 fn measured_host(flow: crate::dom::ShapeFlow, children: Vec<Node>) -> Element {
     let marks = crate::dom::Marks {
-        shape_flow: Some(flow),
+        shape_flow: Some(Box::new(flow)),
         ..Default::default()
     };
     Element::synthetic("shape-flow", Default::default(), marks, children)

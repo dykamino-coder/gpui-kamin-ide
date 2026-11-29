@@ -33,7 +33,9 @@ pub struct Marks {
     /// Ряд колонок или продолжение предка спаннера с собственным остатком.
     pub spanner_content_box: bool,
     /// Исходный содержащий блок, удалённый из пути при разрыве inline.
-    pub inline_cb: Option<InlineCb>,
+    /// Rare marks of synthetic boxes live out of line (`inline_cb`, `shape_flow`,
+    /// `lead`): inline they took 88 of the 152 bytes every node copy carries.
+    pub inline_cb: Option<Box<InlineCb>>,
     /// Block whose auto height is proven zero by its float host
     /// (`layout::block::margin_height`).
     pub auto_zero_height: bool,
@@ -51,7 +53,7 @@ pub struct Marks {
     /// The element is the `style_parent` of a moved element.
     pub lends_style: bool,
     /// Synthetic measured float band host (`band_flow_host`).
-    pub shape_flow: Option<ShapeFlow>,
+    pub shape_flow: Option<Box<ShapeFlow>>,
     /// The band host's in-flow content alone sizes it (CSS 2.1 §10.6.3).
     pub inflow_height: bool,
     /// The band host's first child margin adjoins its container's top.
@@ -65,7 +67,7 @@ pub struct Marks {
     /// The box is an initial letter placed by the measured band host.
     pub initial_letter: bool,
     /// Width probe of inline content before the floats of a measured band host.
-    pub lead: Option<LeadProbe>,
+    pub lead: Option<Box<LeadProbe>>,
     /// Why layout made this element's box (`style::box_input::BoxOrigin`);
     /// copies keep it. None for author elements and anonymous table wrappers.
     pub box_origin: Option<crate::style::box_input::BoxOrigin>,

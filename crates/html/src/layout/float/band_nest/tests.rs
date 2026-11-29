@@ -56,10 +56,11 @@ fn nested_float_keeps_its_paragraph_and_completed_line_probe() {
     assert!(probes.iter().all(|c| {
         c.marks
             .lead
+            .as_deref()
             .is_some_and(|p| p.from == float && p.to == float + 1)
     }));
     assert!(matches!(&probes[0].children[0], Node::Text(t) if t == "before"));
-    assert!(probes[1].marks.lead.unwrap().base);
+    assert!(probes[1].marks.lead.as_deref().unwrap().base);
     assert!(seq.iter().any(|n| matches!(n, Node::Element(c) if c.marks.anon
         && c.marks.lead.is_none() && c.children.iter().any(|n| matches!(n, Node::Text(t) if t == "after")))));
 }

@@ -17,7 +17,7 @@ impl Paragraph {
         sticky: Option<crate::interactive::scroll_extent::StickyShift>,
         frame: Option<crate::interactive::scroll_extent::Frame>,
     ) -> Self {
-        self.scroll_owner = frame.map(|frame| ScrollOwner { id, sticky, frame });
+        self.scroll_owner = frame.map(|frame| Box::new(ScrollOwner { id, sticky, frame }));
         self
     }
     pub(super) fn publish_scroll_overflow(

@@ -72,7 +72,12 @@ pub(crate) fn band_kids(
             .iter()
             .filter_map(|n| match n {
                 Node::Element(p) => {
-                    let lead = p.marks.lead.filter(|l| l.base == base)?;
+                    let lead = p
+                        .marks
+                        .lead
+                        .as_deref()
+                        .copied()
+                        .filter(|l| l.base == base)?;
                     Some((lead.from, lead.to, mk_build(p)))
                 }
                 _ => None,

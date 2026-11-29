@@ -9,6 +9,7 @@ mod document_mode;
 mod filtered_content;
 mod iterative_order;
 mod namespace_has_rules;
+mod node_size;
 mod property_registry;
 mod rendering_rules;
 mod shadow_selectors;

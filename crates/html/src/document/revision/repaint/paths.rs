@@ -160,8 +160,10 @@ const TABLE_PARTS: &[&str] = &[
 ];
 
 /// The hover and first-letter/-line layers of a box.
-fn layers(b: &Element) -> impl Iterator<Item = &Option<crate::dom::SharedStyle>> {
-    [&b.hover, &b.first_letter, &b.first_line].into_iter()
+fn layers(b: &Element) -> impl Iterator<Item = Option<&crate::dom::SharedStyle>> {
+    [&b.hover, &b.first_letter, &b.first_line]
+        .map(Option::as_deref)
+        .into_iter()
 }
 
 /// Whether the colours of the borders of a box with the cascaded style
