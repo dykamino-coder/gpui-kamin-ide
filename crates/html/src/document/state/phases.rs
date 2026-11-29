@@ -11,6 +11,8 @@ pub struct DocState {
     /// Shared frame time and diagnostics across revisions of this document.
     pub(crate) animation: Rc<crate::animation::clock::Clock>,
     pub(crate) scrolling: Rc<crate::interactive::scroll_animation::Tracker>,
+    /// Whether far subtrees are skipped, and how many (layout::far_cull).
+    pub(crate) far: Rc<crate::layout::far_cull::FarSkips>,
     /// The full-page view's canonical scroll owner; absent for ordinary builds and print.
     pub(crate) root_scroll: Option<Rc<crate::document::viewport::RootScroll>>,
     /// The single mutable box tree of this line of document revisions.
@@ -69,6 +71,7 @@ impl DocState {
             root_scroll: previous.root_scroll.clone(),
             animation: previous.animation.clone(),
             scrolling: previous.scrolling.clone(),
+            far: previous.far.clone(),
             boxes: previous.boxes.clone(),
             values: previous.values.clone(),
             layout: Rc::new(crate::layout::layout_state::LayoutState::continuing(
@@ -102,6 +105,7 @@ impl DocState {
             root_scroll,
             animation: previous.map(|p| p.animation.clone()).unwrap_or_default(),
             scrolling: previous.map(|p| p.scrolling.clone()).unwrap_or_default(),
+            far: previous.map(|p| p.far.clone()).unwrap_or_default(),
             boxes: previous.map(|p| p.boxes.clone()).unwrap_or_default(),
             values,
             layout: Default::default(),

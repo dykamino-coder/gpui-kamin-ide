@@ -8,7 +8,6 @@
 use super::box_repaint_tests::{frames, quads};
 use super::reuse_tests::{settled, update};
 use super::tests::{View, frame, open};
-use crate::layout::far_cull::SKIPPED;
 use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px, size};
 
 type Then = fn(&gpui::Entity<View>, &mut VisualTestContext);
@@ -89,7 +88,7 @@ fn edited(
     update(&view, vcx, &page(" data-x"));
     update(&view, vcx, &page(""));
     update(&view, vcx, &page(""));
-    let skipped = SKIPPED.with(|n| n.get());
+    let skipped = vcx.update(|_, cx| view.read(cx).doc.state.far.skipped.get());
     let before = frames(&view, vcx);
     update(&view, vcx, &page(" data-edit"));
     let kept = frames(&view, vcx) == (before.0, before.1 + 1);

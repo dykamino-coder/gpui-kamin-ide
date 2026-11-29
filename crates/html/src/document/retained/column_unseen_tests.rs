@@ -8,8 +8,8 @@
 //! in a taller viewport equals a fresh document's.
 
 use super::box_repaint_tests::{first_difference, frames, quads};
-use super::reuse_tests::{settled, update};
-use super::tests::{View, frame, open};
+use super::reuse_tests::{settled_drawn, update};
+use super::tests::{View, frame, open_drawn};
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
 /// What the edit marks in section `at`.
@@ -91,7 +91,7 @@ fn edited(
     then: Then,
 ) -> (bool, usize, Vec<String>, Vec<String>) {
     let page = |edit: &str| page(at, target, edit);
-    let (view, vcx) = settled(cx, &page(""), &page(" data-x"));
+    let (view, vcx) = settled_drawn(cx, &page(""), &page(" data-x"));
     window(vcx, 600.);
     update(&view, vcx, &page(" data-x"));
     update(&view, vcx, &page(""));
@@ -107,7 +107,7 @@ fn edited(
 
 /// A fresh document of the edited page in the 600px window, then `then`.
 fn fresh(cx: &mut TestAppContext, at: usize, target: Target, then: Then) -> [Vec<String>; 2] {
-    let (view, vcx) = open(cx, &page(at, target, " data-edit"));
+    let (view, vcx) = open_drawn(cx, &page(at, target, " data-edit"));
     window(vcx, 600.);
     let now = quads(vcx);
     then(&view, vcx);
@@ -119,12 +119,8 @@ fn fresh(cx: &mut TestAppContext, at: usize, target: Target, then: Then) -> [Vec
 /// Every subtree is drawn: the column pieces off the screen hold their boxes
 /// (a skipped far subtree holds none, `far_edit_tests`).
 fn check(cx: &mut TestAppContext, at: usize, target: Target, defers: bool, then: Then) {
-    let drawn = |cx: &mut TestAppContext| {
-        crate::layout::far_cull::drawing_all(|| {
-            (edited(cx, at, target, then), fresh(cx, at, target, then))
-        })
-    };
-    let ((kept, waiting, now, after), [fresh_now, fresh_after]) = drawn(cx);
+    let (kept, waiting, now, after) = edited(cx, at, target, then);
+    let [fresh_now, fresh_after] = fresh(cx, at, target, then);
     assert_eq!(
         first_difference(&now, &fresh_now),
         None,

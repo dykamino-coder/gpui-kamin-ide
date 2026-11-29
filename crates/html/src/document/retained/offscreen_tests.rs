@@ -7,8 +7,8 @@
 //! left waiting.
 
 use crate::document::retained::box_repaint_tests::{frames, quads};
-use crate::document::retained::reuse_tests::{settled, update};
-use crate::document::retained::tests::{View, frame, open};
+use crate::document::retained::reuse_tests::{settled, settled_drawn, update};
+use crate::document::retained::tests::{View, frame, open, open_drawn};
 use crate::dom::Node;
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
@@ -76,21 +76,7 @@ fn edited(
     (Vec<String>, Vec<String>),
 ) {
     // Boxes painted off the screen wait: no subtree is skipped far away.
-    crate::layout::far_cull::drawing_all(|| edited_drawn(cx, page, then))
-}
-
-#[allow(clippy::type_complexity)]
-fn edited_drawn(
-    cx: &mut TestAppContext,
-    page: impl Fn(&str) -> String,
-    then: impl Fn(&gpui::Entity<View>, &mut VisualTestContext),
-) -> (
-    bool,
-    usize,
-    (Vec<String>, Vec<String>),
-    (Vec<String>, Vec<String>),
-) {
-    let (view, vcx) = settled(cx, &page(""), &page(" data-x"));
+    let (view, vcx) = settled_drawn(cx, &page(""), &page(" data-x"));
     window(vcx, 300.);
     update(&view, vcx, &page(" data-x"));
     update(&view, vcx, &page(""));
@@ -102,7 +88,7 @@ fn edited_drawn(
     let now = quads(vcx);
     then(&view, vcx);
     let edited = (now, quads(vcx));
-    let (fview, fresh) = open(cx, &page(" data-edit"));
+    let (fview, fresh) = open_drawn(cx, &page(" data-edit"));
     window(fresh, 300.);
     let first = quads(fresh);
     then(&fview, fresh);

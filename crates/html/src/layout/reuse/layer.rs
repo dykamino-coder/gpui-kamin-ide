@@ -224,7 +224,9 @@ pub(crate) fn far_paint(id: u64) -> gpui::FarPaint {
         if let Some(far) = window.render_context::<FarSkipped>()
             && id != 0
         {
-            far.0.borrow_mut().insert(id);
+            let mut skipped = far.0.take();
+            skipped.insert(id);
+            far.0.replace(skipped);
         }
     })
 }

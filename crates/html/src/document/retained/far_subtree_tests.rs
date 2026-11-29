@@ -1,11 +1,10 @@
 //! Subtrees far from the window are neither prepainted nor painted
-//! (`layout::far_cull`, counted per thread, not speed): the cold frame, the
+//! (`layout::far_cull`, counted per document, not speed): the cold frame, the
 //! scroll range their layout overflow gives and every frame a scroll shows
 //! equal those of a document that draws every subtree.
 
 use super::kept_plan_tests::resize;
-use super::tests::{frame, open};
-use crate::layout::far_cull::{DRAW_ALL, SKIPPED};
+use super::tests::{View, frame, open, open_drawn};
 use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px};
 
 fn quads(cx: &mut VisualTestContext) -> Vec<String> {
@@ -17,8 +16,8 @@ fn quads(cx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
-fn skipped() -> u64 {
-    SKIPPED.with(std::cell::Cell::get)
+fn skipped(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
+    cx.update(|_, cx| view.read(cx).doc.state.far.skipped.get())
 }
 
 /// 300 wrapped paragraphs the root scrolls; a hover rule keeps their blocks
@@ -65,34 +64,30 @@ fn apply(view: &gpui::Entity<super::tests::View>, cx: &mut VisualTestContext, op
 
 /// The quads of a document that draws every subtree, after `ops`.
 fn reference(cx: &mut TestAppContext, page: &str, ops: &[Op]) -> Vec<String> {
-    DRAW_ALL.with(|all| all.set(true));
-    let (view, vcx) = open(cx, page);
+    let (view, vcx) = open_drawn(cx, page);
     frame(vcx);
     for &op in ops {
         apply(&view, vcx, op);
     }
-    let all = quads(vcx);
-    DRAW_ALL.with(|all| all.set(false));
-    all
+    quads(vcx)
 }
 
 /// Each prefix of `ops` on a document that skips far subtrees paints as on
 /// one that draws them all; `skips` is the least skipped after each op.
 fn compare(cx: &mut TestAppContext, page: &str, ops: &[Op], skips: u64) {
-    let before = skipped();
     let (view, vcx) = open(cx, page);
     frame(vcx);
-    let cold = skipped() - before;
+    let cold = skipped(&view, vcx);
     assert!(
         cold > skips,
         "cold: far subtrees were drawn: {cold} skipped"
     );
     let mut frames = vec![quads(vcx)];
     for &op in ops {
-        let before = skipped();
+        let before = skipped(&view, vcx);
         apply(&view, vcx, op);
         if matches!(op, Op::Width(_)) {
-            let n = skipped() - before;
+            let n = skipped(&view, vcx) - before;
             assert!(n > skips, "{op:?}: far subtrees were drawn: {n} skipped");
         }
         frames.push(quads(vcx));
