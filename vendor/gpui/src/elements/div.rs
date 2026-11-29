@@ -1836,6 +1836,7 @@ pub fn div() -> Div {
         layout_observer: None,
         child_painter: None,
         paint_metadata: None,
+        far_cull: None,
     }
 }
 
@@ -1850,7 +1851,15 @@ pub struct Div {
     prepaint_order_fn: Option<Box<dyn Fn(&mut Window, &mut App) -> SmallVec<[usize; 8]>>>,
     // KaminIDE patch: layout inputs must observe this node, not a wrapper box.
     layout_observer: Option<Box<dyn LayoutObserver>>,
+    // KaminIDE patch: the subtree may be skipped far from the window (`Window::far_subtree`).
+    far_cull: Option<FarCull>,
 }
+
+/// KaminIDE patch: the owner of a subtree that may be skipped far from the
+/// window, given the subtree's window rect from layout; it returns whether
+/// the subtree may be skipped and keeps what the skipped prepaint would have
+/// published (the subtree's scrollable overflow, for instance).
+pub type FarCull = Box<dyn FnOnce(Bounds<Pixels>, &mut Window) -> bool>;
 
 /// KaminIDE patch: observes a box's layout lifecycle without adding a node.
 /// The request phase records identity; prepaint sees the completed layout.
@@ -1904,6 +1913,14 @@ impl Div {
         self
     }
 
+    /// KaminIDE patch: skip the prepaint and paint of this subtree when its
+    /// layout overflow lies far from the window and cull agrees
+    /// (Window::far_subtree); its rect is offered to the open ink sinks.
+    pub fn cull_far(mut self, cull: FarCull) -> Self {
+        self.far_cull = Some(cull);
+        self
+    }
+
     /// Observe this box's own layout, including its resolved padding and gutters.
     pub fn observe_layout(mut self, observer: impl LayoutObserver) -> Self {
         self.layout_observer = Some(Box::new(observer));
@@ -1954,6 +1971,8 @@ pub struct DivFrameState {
     /// bounds (set in prepaint) for device-pixel snapping of CSS borders.
     layout_id: Option<LayoutId>,
     exact_bounds: Option<Bounds<Pixels>>,
+    /// KaminIDE patch: the window rect of a subtree skipped far from the window.
+    far: Option<Bounds<Pixels>>,
 }
 
 /// Interactivity state displayed an manipulated in the inspector.
@@ -2083,6 +2102,7 @@ impl Element for Div {
                 child_layout_ids,
                 layout_id: Some(layout_id),
                 exact_bounds: None,
+                far: None,
             },
         )
     }
@@ -2101,6 +2121,16 @@ impl Element for Div {
         if let Some(observer) = &mut self.layout_observer
             && !observer.prepaint(window)
         {
+            return None;
+        }
+        // KaminIDE patch: a subtree far from the window is not drawn.
+        request_layout.far = None;
+        if let Some(cull) = self.far_cull.take()
+            && let Some(id) = request_layout.layout_id
+            && let Some(far) = window.far_subtree(id, bounds)
+            && cull(far, window)
+        {
+            request_layout.far = Some(far);
             return None;
         }
         let image_cache = self
@@ -2238,6 +2268,11 @@ impl Element for Div {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // KaminIDE patch: a skipped subtree's rect is the ink it paints for records.
+        if let Some(far) = request_layout.far {
+            window.offer_ink(far);
+            return;
+        }
         let image_cache = self
             .image_cache
             .as_mut()

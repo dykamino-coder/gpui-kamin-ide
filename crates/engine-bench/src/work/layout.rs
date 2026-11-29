@@ -49,6 +49,7 @@ fn profile(counters: &kamin_html::work::Snapshot) -> Value {
             Counter::BandIntrinsicCalls,
             Counter::FloatChildBuilds,
             Counter::FloatChildrenCulled,
+            Counter::FarSubtreesCulled,
             Counter::BandPlansReused,
             Counter::BandPlansKept,
             Counter::BandPlanNoReuse,

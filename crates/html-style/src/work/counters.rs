@@ -46,6 +46,7 @@ vocabulary!(Counter {
     MulticolTrialRestores => "multicol_trial_restores",
     FloatChildBuilds => "float_child_builds",
     FloatChildrenCulled => "float_children_culled",
+    FarSubtreesCulled => "far_subtrees_culled",
     BandPlansReused => "band_plans_reused",
     BandPlansKept => "band_plans_kept",
     BandPlanNoReuse => "band_plan_no_reuse",

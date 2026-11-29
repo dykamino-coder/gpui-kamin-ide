@@ -103,6 +103,18 @@ pub(crate) fn report(
         open.making.lines.note(width, one);
     }
 }
+/// A subtree of the open record was not prepainted (`layout::far_cull`):
+/// its paragraphs' lines are unknown, as a wrapped paragraph's would be.
+pub(crate) fn report_unknown(window: &Window) {
+    let Some(reuse) = window.render_context::<FlowReuse>() else {
+        return;
+    };
+    let Some(at) = reuse.open.get() else { return };
+    if let Some(open) = reuse.pending.borrow().get(at) {
+        open.making.lines.note(0.0, None);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
