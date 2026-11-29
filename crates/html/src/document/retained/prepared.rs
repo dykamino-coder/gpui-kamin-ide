@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 /// Дерево кадра, собранное и разложенное шагом документа.
 pub(super) struct Prepared {
+    pub(super) preparation: Rc<super::preparation::Preparation>,
     pub(super) key: FrameKey,
     pub(super) phases: crate::why::root::Attempt,
     /// Счётчики до сборки шага: повторная сборка в кадре начинает с них, как
@@ -93,17 +94,23 @@ impl Document {
                         let environment =
                             super::window_key::WindowKey::capture(bounds, window, cx, &self.state);
                         let epoch = record.begin(&self.reuse, window);
-                        let replay = match self.state.values.resources_unchanged() {
-                            true if !self.state.scrolling.preparing() => {
+                        let resources = self.retained.resources_unchanged(&self.state, window);
+                        let replay = match resources {
+                            true => {
                                 let slot = &self.retained;
                                 let candidate = record.inputs.as_ref().map_or_else(
                                     || environment.clone(),
                                     |inputs| inputs.step_environment(environment.clone()),
                                 );
-                                record.replay(slot, Some(&key), &candidate, window, &self.reuse)
-                            }
-                            _ if self.state.scrolling.preparing() => {
-                                Err(super::record::FrameMiss::ScrollPrepare.noted())
+                                record.replay(
+                                    slot,
+                                    Some(&key),
+                                    &candidate,
+                                    window,
+                                    &self.reuse,
+                                    false,
+                                    &window.hover_view(cx),
+                                )
                             }
                             _ => Err(super::record::FrameMiss::Resources.noted()),
                         };
@@ -113,20 +120,28 @@ impl Document {
                         if replay {
                             return;
                         }
-                        let mut builder = self.frame_builder(opts, &Some(key.clone()));
+                        let mut builder = self.frame_builder(opts);
+                        builder.layout_keys = resources;
                         builder.phases = self.frame_attempt(opts, true);
                         let before = window.next_frame_callback_count();
-                        let (tree, flow, layout_inputs) =
-                            builder.layout_checked(bounds, window, cx, |phase| {
+                        let (tree, flow, layout_inputs, preparation) = builder.layout_checked(
+                            bounds,
+                            record.layout.clone(),
+                            window,
+                            cx,
+                            |phase| {
                                 if phase == UpdatePhase::Built {
                                     self.retained.builds.set(self.retained.builds.get() + 1);
                                     kamin_style::journal::window_document_build();
                                 }
                                 observe(phase);
-                            });
+                            },
+                        );
                         let checked = CheckedRoot::new(epoch, environment, window);
                         let scheduled = window.next_frame_callback_count().saturating_sub(before);
+                        self.retained.preparation.replace(Some(preparation.clone()));
                         self.retained.prepared.replace(Some(Prepared {
+                            preparation,
                             key: key.clone(),
                             phases: builder.phases.clone(),
                             counters: builder.counters.get(),
@@ -172,11 +187,7 @@ impl Document {
         self.root_phases.take()
     }
 
-    pub(super) fn frame_builder(
-        &self,
-        opts: &crate::RenderOpts,
-        key: &Option<FrameKey>,
-    ) -> Builder {
+    pub(super) fn frame_builder(&self, opts: &crate::RenderOpts) -> Builder {
         Builder {
             state: self.state.clone(),
             nodes: self.nodes.clone(),
@@ -185,7 +196,7 @@ impl Document {
             opts: opts.with_doc(self.state.clone()),
             store: self.reuse.clone(),
             counters: Cell::new(None),
-            layout_keys: key.is_some() && self.state.values.resources_unchanged(),
+            layout_keys: false,
             phases: Default::default(),
             work: self.root_phases.clone(),
         }

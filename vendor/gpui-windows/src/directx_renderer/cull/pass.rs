@@ -15,7 +15,7 @@
 use super::super::{
     DirectXRenderer, batch_area, group_batch::LayerInstances, group_region::Region,
 };
-use super::{bounds, disjoint, extent, gather, region};
+use super::{bounds, disjoint, extent, gather, meets, region};
 use anyhow::Result;
 use gpui::{AtlasTextureId, ContentMask, GradientData, PrimitiveBatch, Quad, ScaledPixels, Scene};
 use std::ops::Range;
@@ -185,7 +185,25 @@ impl DirectXRenderer {
                 PrimitiveBatch::Layer(index) => {
                     if let Some(layer) = scene.layer(index) {
                         self.layer_cache.keep(layer.id());
-                        self.gather_scene(layer.scene(), rects, all, g);
+                    // Scroll-layer bounds already include raster fringes.
+                    // Do not materialize commands outside the damage region.
+                        if layer.is_scroll_layer()
+                            && let Some(bounds) = layer.bounds()
+                            && !rects.iter().any(|rect| {
+                                meets(
+                                    Some([
+                                        bounds.left().0,
+                                        bounds.top().0,
+                                        bounds.right().0,
+                                        bounds.bottom().0,
+                                    ]),
+                                    rect,
+                                )
+                            })
+                        {
+                            continue;
+                        }
+                        self.gather_scene(layer.scene_within(rects), rects, all, g);
                     }
                 }
                 PrimitiveBatch::Paths(_) | PrimitiveBatch::Surfaces(_) => {

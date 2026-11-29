@@ -148,6 +148,20 @@ fn a_parent_redraw_draws_the_isolated_view_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn refreshing_element_state_keeps_the_isolated_views_shell(cx: &mut TestAppContext) {
+    let (window, counts) = open(cx, false);
+    let before = label_bounds(&window, cx);
+    for expected in [2, 3] {
+        window.update(cx, |root, window, cx| {
+            window.refresh_view(root.panel.read(cx).label.entity_id());
+        }).unwrap();
+        cx.run_until_parked();
+        assert_eq!(counts.get(), (1, 1, expected));
+        assert_eq!(label_bounds(&window, cx), before);
+    }
+}
+
+#[gpui::test]
 fn an_isolated_view_in_a_reused_cached_view_is_redrawn_alone(cx: &mut TestAppContext) {
     let (window, counts) = open(cx, true);
     // The root redraws; the cached panel and the label inside it are replayed.

@@ -10,6 +10,8 @@
 pub mod data_url;
 mod ingress;
 mod limits;
+#[cfg(windows)]
+mod revisions;
 #[cfg(test)]
 mod tests;
 
@@ -172,6 +174,10 @@ pub trait ResourceLoader: Send + Sync {
     fn load(&self, url: &ResourceUrl, ingress: &Ingress<'_>) -> Result<Loaded, LoadError>;
     /// Текущая ревизия без чтения содержимого — для перепроверки прежних результатов.
     fn revision(&self, url: &ResourceUrl) -> Revision;
+    /// Current revisions in request order, with one result per URL.
+    fn revisions(&self, urls: &[&ResourceUrl]) -> Vec<Revision> {
+        urls.iter().map(|url| self.revision(url)).collect()
+    }
 }
 
 /// Синхронный бэкенд: `data:` из адреса, файлы с диска.
@@ -179,6 +185,11 @@ pub trait ResourceLoader: Send + Sync {
 pub struct SyncLoader;
 
 impl ResourceLoader for SyncLoader {
+    #[cfg(windows)]
+    fn revisions(&self, urls: &[&ResourceUrl]) -> Vec<Revision> {
+        revisions::read(urls)
+    }
+
     fn load(&self, url: &ResourceUrl, ingress: &Ingress<'_>) -> Result<Loaded, LoadError> {
         match &url.locator {
             Locator::Data => {

@@ -35,46 +35,46 @@ impl Retained {
                 ));
                 let epoch = record.begin(&self.builder.store, window);
                 // A tree the document step built already counted its reason.
-                let preparing = self.builder.state.scrolling.preparing();
-                if preparing {
-                    crate::why::note("scroll_animation.prepare", || {
-                        format!("interest margin {}px", f32::from(margin))
-                    });
-                }
-                let replay = (self.tree.is_none() && !preparing).then(|| {
-                    let store = &self.builder.store;
-                    let replay = record.replay(&self.slot, self.key.as_ref(), &key, window, store);
-                    let boxes = |replay| match self.builder.repaint_boxes(window, cx) {
-                        true => Ok(replay),
-                        false => Err(FrameMiss::Boxes.noted()),
-                    };
-                    replay
-                        .and_then(boxes)
-                        .inspect_err(|miss| self.slot.missed(*miss))
-                        .ok()
+                let replay = self.tree.is_none().then(|| {
+                    let replay = self.plan_replay(&record, &key, window, cx);
+                    replay.inspect_err(|miss| self.slot.missed(*miss)).ok()
                 });
                 if let Some(Some(replay)) = replay {
                     if let Some(inputs) = &record.inputs {
                         window.replay_layout_inputs(&inputs.layout);
                     }
-                    let plan = match replay {
+                    let mut plan = match replay {
                         Replay::Still => None,
                         Replay::Scrolled(plan) => Some(plan),
                     };
+                    if let (Some(preparation), Some(plan)) = (&self.preparation, &mut plan) {
+                        preparation.queue.protect(window, plan);
+                    }
                     self.replay = true;
                     self.builder.store.forget_replays();
                     self.slot.replays.set(self.slot.replays.get() + 1);
-                    let prepaint = match &plan {
-                        Some(plan) => {
-                            window.replay_retained_prepaint_scrolled(&record.prepaint, plan)
+                    let (_, prepaint) = window.record_retained_prepaint(|window| {
+                        let prepaint = match &plan {
+                            Some(plan) => {
+                                window.replay_retained_prepaint_scrolled(&record.prepaint, plan)
+                            }
+                            None => window.replay_retained_prepaint(&record.prepaint),
+                        };
+                        if let Some(preparation) = &self.preparation {
+                            preparation.queue.replayed(&record.prepaint, &prepaint);
+                            preparation.prepaint(window, cx);
                         }
-                        None => window.replay_retained_prepaint(&record.prepaint),
-                    };
+                    });
                     // A moved replay remaps scene and scroll-node ranges.
                     self.same_prepaint =
                         plan.is_none() && prepaint.preserves_window_slots(&record.prepaint);
                     record.prepaint = prepaint;
-                    self.deferred = Some(window.prepaint_local_deferred(&record.prepaint, cx));
+                    self.deferred = Some(match &self.preparation {
+                        Some(preparation) => preparation.enter(window, |window| {
+                            window.prepaint_local_deferred(&record.prepaint, cx)
+                        }),
+                        None => window.prepaint_local_deferred(&record.prepaint, cx),
+                    });
                     self.scroll_plan = plan;
                     return ((), record);
                 }
@@ -97,7 +97,13 @@ impl Retained {
                     Some(tree) if self.laid_out.is_some() => {
                         window
                             .record_retained_prepaint(|window| {
-                                tree.prepaint_at(bounds.origin, window, cx)
+                                if let Some(preparation) = &self.preparation {
+                                    preparation.enter(window, |window| {
+                                        tree.prepaint_at(bounds.origin, window, cx)
+                                    });
+                                } else {
+                                    tree.prepaint_at(bounds.origin, window, cx);
+                                }
                             })
                             .1
                     }
@@ -106,13 +112,18 @@ impl Retained {
                             .record_retained_prepaint(|window| tree.prepaint(window, cx))
                             .1
                     }
-                    None => self.build_in(bounds, window, cx),
+                    None => self.build_in(bounds, record.layout.clone(), window, cx),
                 };
                 record.inputs = self.key.clone().map(|frame| {
                     Inputs::new(frame, key, window, std::mem::take(&mut self.layout_inputs))
                 });
                 record.prepaint = prepaint;
-                self.deferred = Some(window.prepaint_local_deferred(&record.prepaint, cx));
+                self.deferred = Some(match &self.preparation {
+                    Some(preparation) => preparation.enter(window, |window| {
+                        window.prepaint_local_deferred(&record.prepaint, cx)
+                    }),
+                    None => window.prepaint_local_deferred(&record.prepaint, cx),
+                });
                 self.scheduled += window.next_frame_callback_count().saturating_sub(before);
                 record.paint = RetainedPaint::default();
                 record.layered = None;
@@ -133,20 +144,35 @@ impl Retained {
                 }
                 match (self.scroll_plan.take(), record.layered.clone()) {
                     (Some(plan), Some(inner)) => {
+                        let preparation = self.preparation.clone();
                         (record.paint, record.layered) = self.builder.replay_paint_scrolled(
                             window,
                             &record.paint.in_layer(&inner),
                             &plan,
+                            |window| {
+                                if let Some(preparation) = preparation {
+                                    preparation.paint(window, cx);
+                                }
+                            },
                         );
                     }
                     (Some(plan), None) => {
-                        record.paint = window.replay_retained_paint_scrolled(&record.paint, &plan);
+                        record.paint = window.replay_retained_paint_scrolled_preparing(
+                            &record.paint,
+                            &plan,
+                            |window| {
+                                if let Some(preparation) = &self.preparation {
+                                    preparation.paint(window, cx);
+                                }
+                            },
+                        );
                         self.builder.store.leave_framed_layer();
                     }
                     (None, _) => {
                         record.replay_paint(window, &self.builder.store, self.same_prepaint)
                     }
                 }
+                record.hovers = window.retained_hovers(&record.prepaint, cx);
                 record.painted();
                 record.track_continuity(window);
                 if let Some(inputs) = &record.inputs {
@@ -160,12 +186,19 @@ impl Retained {
             let before = window.next_frame_callback_count();
             let deferred = self.deferred.take();
             let (paint, layered) = self.builder.record_paint(window, |w| {
-                tree.paint(w, cx);
-                if let Some(range) = deferred {
-                    w.paint_local_deferred(range, cx);
-                }
+                let paint = |w: &mut Window| {
+                    tree.paint(w, cx);
+                    if let Some(range) = deferred {
+                        w.paint_local_deferred(range, cx);
+                    }
+                };
+                match &self.preparation {
+                    Some(preparation) => preparation.enter(w, paint),
+                    None => paint(w),
+                };
             });
             record.layered = layered;
+            record.hovers = window.retained_hovers(&record.prepaint, cx);
             record.layer = self.builder.store.layer_version();
             if let Some(flow) = &self.flow {
                 flow.finish();

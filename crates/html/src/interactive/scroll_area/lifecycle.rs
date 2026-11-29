@@ -39,6 +39,7 @@ impl Element for ScrollArea {
                 .extent
                 .set_handle(state.handle.clone(), window.scale_factor());
             let animation = self.animator(&mut state);
+            animation.bind_owner(window);
             let (layout_id, el) = {
                 let frame = state.extent.begin(self.tree.as_deref());
                 let mut el = super::timed_build(&build, &state.handle, (h, v), frame);
@@ -89,7 +90,6 @@ impl Element for ScrollArea {
             });
         }
         let paint_bounds = self.paint_bounds(bounds, child.3, window);
-        child.5.recorded(window.scroll_interest_margin());
         if let (Some(parent), Some(tree)) = (&self.parent_extent, self.tree.as_deref()) {
             parent.record_border_box(
                 tree.node_id,

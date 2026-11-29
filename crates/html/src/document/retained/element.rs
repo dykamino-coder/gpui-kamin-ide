@@ -4,6 +4,7 @@
 use super::{Builder, FrameKey, Slot};
 mod build_in;
 mod frame_record;
+mod frame_replay;
 use crate::layout::reuse::FlowReuse;
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
@@ -12,6 +13,7 @@ use gpui::{
 use std::rc::Rc;
 
 pub(super) struct Retained {
+    preparation: Option<Rc<super::preparation::Preparation>>,
     slot: Rc<Slot>,
     key: Option<FrameKey>,
     builder: Builder,
@@ -50,6 +52,7 @@ impl Retained {
     ) -> Self {
         if let Some(prepared) = prepared {
             return Self {
+                preparation: Some(prepared.preparation),
                 slot,
                 key,
                 builder: {
@@ -70,7 +73,9 @@ impl Retained {
                 deferred: None,
             };
         }
+        let preparation = slot.preparation.borrow().clone();
         Self {
+            preparation,
             slot,
             key,
             builder,

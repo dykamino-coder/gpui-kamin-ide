@@ -22,7 +22,7 @@ pub(crate) fn layer_spaces(operations: &[PaintOperation]) -> Vec<SceneSpace> {
     operations
         .iter()
         .filter_map(|operation| match operation {
-            PaintOperation::Layer(op) => op.cell.upgrade().map(|cell| cell.content.borrow().scene().scroll.space),
+            PaintOperation::Layer(op) => op.cell.upgrade().and_then(|cell| cell.content.borrow().recorded_space()),
             _ => None,
         })
         .collect()
@@ -61,6 +61,10 @@ pub(crate) struct ScrollNodeRecord {
     /// Element offset the children were prepainted under: the offset at the
     /// node plus its own (`scroll_node_children_offset`).
     pub(crate) children_offset: Point<Pixels>,
+    /// Motion from the rendered frame when this node was replayed. Keep the
+    /// small device-space displacement instead of subtracting large CSS
+    /// coordinates, which lose fractional bits deep in a document.
+    pub(crate) replayed_motion: Option<Point<ScaledPixels>>,
     /// Real clip chain of the children: the enclosing node's clip and the
     /// content mask at the node (`chain`).
     pub(crate) clip: Bounds<Pixels>,
@@ -71,6 +75,9 @@ pub(crate) struct ScrollNodeRecord {
     /// window's interest margin (`set_scroll_interest_margin`). A replay
     /// may show the children only inside it.
     pub(crate) interest: Bounds<Pixels>,
+    /// Every omitted child has an owned preparation slot on retained layout.
+    /// Such a node extends coverage by preparing children, never by rebuilding.
+    pub(crate) prepared_children: bool,
     /// An anchor (`with_scroll_anchor_prepaint`): its mask is fixed to the
     /// viewport, not to the enclosing node's content.
     pub(crate) anchored: bool,
@@ -125,6 +132,8 @@ impl ScrollNodeRecord {
 mod anchor_trace;
 mod source;
 mod motion;
+#[cfg(test)]
+mod motion_tests;
 pub use motion::ScrollMotion;
 pub(crate) use source::NodeSource;
 
@@ -348,9 +357,11 @@ impl Window {
             parent,
             offset,
             children_offset,
+            replayed_motion: None,
             clip: if visible { clip } else { Bounds::default() },
             chain,
             interest,
+            prepared_children: prepared_subtrees::active().is_some() && parent.is_none(),
             anchored,
             source,
             visible,
@@ -494,6 +505,7 @@ impl Window {
             };
             self.next_frame.scroll_nodes.push(ScrollNodeRecord {
                 parent,
+                replayed_motion: Some(Point::default()),
                 paint: None,
                 painted_in: None,
                 more: Vec::new(),
@@ -617,7 +629,10 @@ pub(crate) fn scroll_step(old: &[ScrollNodeRecord], new: &[ScrollNodeRecord], sc
     let mut best: Option<(f32, Result<(i32, i32), &'static str>)> = None;
     for node in new.iter().filter(|n| n.paint.is_some()) {
         let Some(was) = before.get(&node.id) else { continue };
-        let d = ((node.children_offset.x.0 - was.x.0) * scale, (node.children_offset.y.0 - was.y.0) * scale);
+        let d = node.replayed_motion.map_or_else(
+            || ((node.children_offset.x.0 - was.x.0) * scale, (node.children_offset.y.0 - was.y.0) * scale),
+            |motion| (motion.x.0, motion.y.0),
+        );
         let whole = (d.0.round(), d.1.round());
         if d == (0.0, 0.0) {
             continue;
@@ -674,6 +689,36 @@ fn trace_pairing(frame: &Frame, elements: &[ElementId], id: ScrollNodeId, cursor
 mod tests {
     use super::*;
     use crate::{TestAppContext, div, px, size};
+
+    #[cfg(feature = "profiler")]
+    #[test]
+    fn landing_scroll_placements_does_not_raster_their_content() {
+        use crate::scene::{Scene, scroll_marks::diagnostics::scroll_raster_counters};
+        let _trace = crate::profiler::trace_scope();
+        let clip = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(100.))).scale(1.);
+        let mut source = Scene::default();
+        source.scroll.open = Some((ScrollNodeId(1, 0), clip));
+        source.insert_primitive(crate::Quad {
+            bounds: clip,
+            content_mask: ContentMask { bounds: clip },
+            ..Default::default()
+        });
+        source.scroll.open = None;
+        source.finish();
+        let mut frame = Scene::default();
+        frame.replay_scrolled(
+            0..source.paint_operations.len(),
+            &source,
+            |_| (point(ScaledPixels(0.), ScaledPixels(-1.)), clip),
+            &mut [],
+        );
+        let before = scroll_raster_counters();
+        assert!(layer_spaces(&frame.paint_operations).is_empty());
+        assert_eq!(
+            scroll_raster_counters(), before,
+            "landing nodes must not expand the retained raster commands"
+        );
+    }
 
     struct Nested;
 

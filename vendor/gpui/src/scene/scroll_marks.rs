@@ -14,10 +14,17 @@
 
 pub(crate) mod carry;
 mod check;
+pub(crate) mod diagnostics;
 mod depth;
+mod grid;
+mod raster;
+mod prepared;
+#[cfg(feature = "test-support")]
+mod test_support;
 #[cfg(test)]
 mod live_tests;
 pub(crate) mod pivots;
+mod runs;
 use super::*;
 use crate::ScrollNodeId;
 
@@ -51,6 +58,10 @@ pub(crate) struct ScrollBook {
     /// The node a primitive inserted now paints under, with that node's real
     /// clip chain (set by `Window::insert_scene_primitive` around one insert).
     pub(crate) open: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
+    /// Of a box run painted again (`Window::paint_box_run`): the node its
+    /// recording painted it under, with that node's clip chain then, so the
+    /// new commands are marked and clipped as the old ones (`runs`).
+    pub(crate) rerecord: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
     /// The order raise of the last `replay_shifted` copy (0 for any other).
     pub(crate) raise: DrawOrder,
     /// A primitive under `open` that a later offset may show could not be
@@ -191,13 +202,17 @@ impl Scene {
                 self.scroll.marks.push(mark);
                 false
             }
+            PaintOperation::Layer(layer) if layer.cell.upgrade().is_some_and(|cell| cell.prepared.get()) => {
+                self.mark_layer(layer.bounds);
+                false
+            }
             _ => false,
         }
     }
 
     /// Mark the layer `push_layer` opens now under the open node: its bounds
     /// (clipped by the own mask) move with the node, as its primitives do.
-    pub(super) fn mark_layer(&mut self, bounds: Bounds<ScaledPixels>) {
+    pub(crate) fn mark_layer(&mut self, bounds: Bounds<ScaledPixels>) {
         if let Some((node, _)) = self.scroll.open {
             let op = self.paint_operations.len() as u32;
             let mark = ScrollMark { op, node, own: bounds, placed: bounds, moved: Point::default(), raised: 0, pivot: None };
@@ -301,10 +316,20 @@ impl Scene {
         edges: &mut [(usize, usize)],
     ) {
         if prev.has_depth(&range) {
+            diagnostics::note(1, 1);
             return self.replay_depth_scrolled(range, prev, &node, edges);
         }
         let mut edge = 0;
         let marks = prev.scroll.within(&range);
+        // A rebuilt projection can cross neighbouring runs. Keep the whole
+        // replay in one primitive order space if any command cannot transfer.
+        let retained = marks.iter().all(|mark| mark.pivot.is_none())
+            && prev.paint_operations[range.clone()].iter().all(grid::retained_operation);
+        if marks.iter().any(|mark| mark.pivot.is_some()) {
+            diagnostics::note(2, 1);
+        } else if !retained {
+            diagnostics::note(3, 1);
+        }
         let mut marks = marks.iter().peekable();
         let mut run: Vec<PaintOperation> = Vec::new();
         let mut run_shift: Point<ScaledPixels> = Point::default();
@@ -319,7 +344,9 @@ impl Scene {
             let found = match source {
                 PaintOperation::Reservoir(reservoir) => {
                     at += 1 + reservoir.drawn as usize;
-                    Some(((**reservoir).clone(), node(reservoir.run.node)))
+                    let mut next = (**reservoir).clone();
+                    next.run = Run::refresh(&next.run);
+                    Some((next, node(reservoir.run.node)))
                 }
                 _ => match marks.peek() {
                     Some(mark) if mark.op as usize == at => {
@@ -328,8 +355,17 @@ impl Scene {
                         // must keep its own reservoir, even under the same node.
                         let end = edges.get(edge).map_or(range.end, |edge| edge.0.min(range.end));
                         let items = Item::collect(&prev.paint_operations, &mut marks, &mut at, end, id);
-                        let run = std::rc::Rc::new(Run::new(id, items));
-                        Some((ReservoirOp { run, shift: Point::default(), raised: 0, drawn: 0 }, node(id)))
+                        let run = std::rc::Rc::new(Run::new(id, items, prev.book.images.clone()));
+                        Some((
+                            ReservoirOp {
+                                run,
+                                shift: Point::default(),
+                                raised: 0,
+                                drawn: 0,
+                                retained: None,
+                            },
+                            node(id),
+                        ))
                     }
                     _ => None,
                 },
@@ -351,16 +387,51 @@ impl Scene {
             }
             run_shift = Point::default();
             reservoir.shift = reservoir.shift + shift;
+            // A surrounding paint layer gives every primitive the same
+            // order. Replacing only part by a retained layer would move it
+            // after the other primitive kinds at that tied order.
+        // Moving one command directly costs less than allocating, rasterizing,
+        // and compositing a separate surface for it.
+            if retained && reservoir.run.retainable && reservoir.run.items.len() > 1
+                && self.at_root() && !self.in_group {
+                diagnostics::note(0, 1);
+                let layer =
+                    super::SceneLayer::scrolling(reservoir.run.clone(), reservoir.shift, chain);
+                let op = super::layer::LayerOp {
+                    retained: None,
+                    cell: std::rc::Rc::downgrade(&layer.0),
+                    bounds: layer.content().scroll_source().expect("retained scroll placement").bounds(),
+                    order: 0,
+                };
+                reservoir.retained = Some(layer);
+                reservoir.drawn = 1;
+                run.push(PaintOperation::Reservoir(Box::new(reservoir)));
+                run.push(PaintOperation::Layer(op));
+                self.replay_run(&run, &prev.book.images);
+                run.clear();
+                continue;
+            }
+            if !reservoir.run.retainable {
+                diagnostics::note(4, 1);
+            }
+            if !self.at_root() || self.in_group {
+                diagnostics::note(5, 1);
+            }
             run.push(PaintOperation::Dormant(std::rc::Rc::new(Primitive::Quad(Default::default()))));
             reservoir.run.draw(reservoir.shift, reservoir.raised, chain, &mut run);
             reservoir.drawn = (run.len() - 1) as u32;
+            diagnostics::note(6, reservoir.drawn as usize);
             let source = if reservoir.run.live {
                 // The old index is valid only for translation. A spatially
                 // rebuilt projection orders against its current drawn bounds.
                 ReplaySource::Pack
             } else {
                 let tree = reservoir.run.tree.clone();
-                let graft = crate::bounds_tree::Graft::new(tree, reservoir.shift, Some(chain), reservoir.raised / ORDER_STEP);
+                // Order by each command's own mask, as mark_scrolled does.
+                // The chain clips drawing, not ordering: a surface may extend
+                // across a scrollbar outside that chain, and later paint must
+                // still see that overlap after a replay.
+                let graft = crate::bounds_tree::Graft::new(tree, reservoir.shift, None, reservoir.raised / ORDER_STEP);
                 ReplaySource::Graft(graft, true)
             };
             run[0] = PaintOperation::Reservoir(Box::new(reservoir));
@@ -400,6 +471,8 @@ const SPREAD: usize = 16;
 #[derive(Clone)]
 pub(crate) enum Piece {
     Primitive(Primitive),
+    /// An ordered subtree slot and the immutable content this run sees.
+    Prepared { handle: LayerHandle, content: std::rc::Rc<SceneLayer>, order: DrawOrder },
     /// A layer (a text line) and its order; its commands follow up to `end`.
     Layer(DrawOrder),
     End,
@@ -420,6 +493,13 @@ pub(crate) struct Item {
 impl Item {
     /// A marked primitive with the shift and raise it has not taken yet.
     fn of(operation: &PaintOperation, mark: &ScrollMark) -> Self {
+        if let PaintOperation::Layer(op) = operation {
+            let handle = LayerHandle(op.cell.upgrade().expect("a live preparation slot"));
+            return Item {
+                piece: Piece::Prepared { content: handle.content(), handle, order: op.order + mark.raised },
+                own: mark.own, placed: mark.placed, end: 0, pivot: None,
+            };
+        }
         let mut primitive = match operation {
             PaintOperation::Primitive(primitive) => primitive.clone(),
             PaintOperation::Dormant(primitive) => Primitive::clone(primitive),
@@ -478,7 +558,16 @@ impl Item {
 /// with a tile grid over where they land (CSR: `cells` offsets into `tiled`).
 #[derive(Clone)] pub(crate) struct Run {
     pub(crate) node: ScrollNodeId,
+    /// Conservative command ink in the source coordinates, computed once.
+    pub(crate) ink: Bounds<ScaledPixels>,
     pub(crate) items: Vec<Item>,
+    /// Selection bounds include the overflow of a paint layer's descendants.
+    /// Its declared bounds determine order, not a clip on their ink.
+    coverage: Vec<Bounds<ScaledPixels>>,
+    pub(crate) images: image_resources::ImageResources,
+    pub(crate) textures: Vec<u32>,
+    retainable: bool,
+    pub(crate) paths: bool,
     origin: Point<ScaledPixels>,
     columns: usize,
     rows: usize,
@@ -501,81 +590,11 @@ pub(crate) struct ReservoirOp {
     pub(crate) shift: Point<ScaledPixels>,
     pub(crate) raised: DrawOrder,
     pub(crate) drawn: u32,
+    /// Own the cell named weakly by the one retained draw after this command.
+    retained: Option<super::LayerHandle>,
 }
 
 impl Run {
-    fn new(node: ScrollNodeId, items: Vec<Item>) -> Self {
-        let live = items.iter().any(|item| item.pivot.is_some());
-        // The grid and the tree hold the top commands: a layer stands for
-        // what it holds, as `Scene::packed` and the bounds tree see it.
-        let mut top = Vec::with_capacity(items.len());
-        let mut at = 0;
-        while at < items.len() {
-            top.push(at as u32);
-            at = match items[at].piece {
-                Piece::Layer(_) => (items[at].end as usize).max(at + 1),
-                _ => at + 1,
-            };
-        }
-        let area = top.iter().map(|&at| &items[at as usize]).map(|item| item.placed.intersect(&item.own)).reduce(|a, b| a.union(&b));
-        let area = area.unwrap_or_default();
-        let tile = |value: ScaledPixels, from: ScaledPixels| ((value.0 - from.0) / TILE).floor().max(0.) as usize;
-        let columns = tile(area.right(), area.left()) + 1;
-        let rows = tile(area.bottom(), area.top()) + 1;
-        let span = |bounds: &Bounds<ScaledPixels>| {
-            let (left, right) = (tile(bounds.left(), area.left()), tile(bounds.right(), area.left()).min(columns - 1));
-            let (top, bottom) = (tile(bounds.top(), area.top()), tile(bounds.bottom(), area.top()).min(rows - 1));
-            (left, right, top, bottom)
-        };
-        let mut counts = vec![0u32; columns * rows + 1];
-        let mut spread = Vec::new();
-        let reach: Vec<_> = top
-            .iter()
-            .map(|&index| {
-                let shown = items[index as usize].placed.intersect(&items[index as usize].own);
-                let (left, right, top, bottom) = span(&shown);
-                let wide = live || shown.is_empty() || (right - left + 1) * (bottom - top + 1) > SPREAD;
-                if wide {
-                    spread.push(index);
-                } else {
-                    for row in top..=bottom {
-                        for column in left..=right {
-                            counts[row * columns + column + 1] += 1;
-                        }
-                    }
-                }
-                (wide, left, right, top, bottom)
-            })
-            .collect();
-        for cell in 1..counts.len() {
-            counts[cell] += counts[cell - 1];
-        }
-        let mut fill = counts.clone();
-        let mut tiled = vec![0u32; *counts.last().unwrap_or(&0) as usize];
-        for (&index, &(wide, left, right, top, bottom)) in top.iter().zip(&reach) {
-            if wide {
-                continue;
-            }
-            for row in top..=bottom {
-                for column in left..=right {
-                    let cell = row * columns + column;
-                    tiled[fill[cell] as usize] = index;
-                    fill[cell] += 1;
-                }
-            }
-        }
-        let rects = top
-            .iter()
-            .map(|&at| &items[at as usize])
-            .map(|item| (item.placed.intersect(&item.own), item.order() / ORDER_STEP))
-            .filter(|(rect, _)| !rect.is_empty())
-            .collect();
-        let mut tree = crate::bounds_tree::BoundsTree::packed(rects, |coordinate| coordinate.0);
-        tree.freeze();
-        let tree = std::rc::Rc::new(tree);
-        Run { node, items, origin: area.origin, columns, rows, cells: counts, tiled, spread, live, tree }
-    }
-
     /// Append every command of the run moved by `shift` and raised by
     /// `raised`, primitives with their own masks (a moved copy of it).
     fn expand(&self, shift: Point<ScaledPixels>, raised: DrawOrder, out: &mut Vec<PaintOperation>) {
@@ -588,70 +607,8 @@ impl Run {
                     primitive.content_mask_mut().bounds = record::geometry::bounds(item.own, shift);
                     out.push(PaintOperation::Primitive(primitive));
                 }
+                Piece::Prepared { .. } => item.draw(shift, raised, item.own, out),
                 _ => item.draw(shift, raised, Bounds::default(), out),
-            }
-        }
-    }
-
-    /// Append the primitives `chain` shows with the run moved by `shift`, in
-    /// paint order, each moved and drawn with (own + shift) ∩ chain.
-    fn draw(&self, shift: Point<ScaledPixels>, raised: DrawOrder, chain: Bounds<ScaledPixels>, out: &mut Vec<PaintOperation>) {
-        // The clip in the run's coordinates, as tiles.
-        let seen = record::geometry::bounds(chain, point(ScaledPixels(-shift.x.0), ScaledPixels(-shift.y.0)));
-        let tile = |value: ScaledPixels, from: ScaledPixels| ((value.0 - from.0) / TILE).floor();
-        let (left, right) = (tile(seen.left(), self.origin.x), tile(seen.right(), self.origin.x));
-        let (top, bottom) = (tile(seen.top(), self.origin.y), tile(seen.bottom(), self.origin.y));
-        let mut picked: Vec<u32> = self.spread.clone();
-        if right >= 0. && bottom >= 0. && (left as usize) < self.columns && (top as usize) < self.rows && !seen.is_empty() {
-            let clamp = |value: f32, count: usize| (value.max(0.) as usize).min(count - 1);
-            for row in clamp(top, self.rows)..=clamp(bottom, self.rows) {
-                let cells = row * self.columns;
-                let (from, to) = (cells + clamp(left, self.columns), cells + clamp(right, self.columns));
-                picked.extend_from_slice(&self.tiled[self.cells[from] as usize..self.cells[to + 1] as usize]);
-            }
-        }
-        // Indices are paint order: sorting restores it, the grid only selects.
-        picked.sort_unstable();
-        picked.dedup();
-        for index in picked {
-            let item = &self.items[index as usize];
-            if !self.live && item.placed.intersect(&item.own.intersect(&seen)).is_empty() {
-                continue;
-            }
-            match item.piece {
-                Piece::Layer(_) => {
-                    let start = out.len();
-                    for inner in &self.items[index as usize..(item.end as usize).max(index as usize + 1)] {
-                        inner.draw(shift, raised, seen, out);
-                    }
-                    if self.live {
-                        // Text layers order their contents as one unit. Their
-                        // source bounds need the same live projection as glyphs.
-                        let mut open: Vec<(usize, Option<Bounds<ScaledPixels>>)> = Vec::new();
-                        for at in start..out.len() {
-                            match &out[at] {
-                                PaintOperation::StartLayer(..) => open.push((at, None)),
-                                PaintOperation::Primitive(p) => {
-                                    let bounds = placed_bounds(p).intersect(&p.content_mask().bounds);
-                                    if !bounds.is_empty() {
-                                        for (_, ink) in &mut open {
-                                            *ink = Some(ink.map_or(bounds, |ink| ink.union(&bounds)));
-                                        }
-                                    }
-                                }
-                                PaintOperation::EndLayer => {
-                                    if let Some((begin, ink)) = open.pop() {
-                                        if let PaintOperation::StartLayer(bounds, _) = &mut out[begin] {
-                                            *bounds = ink.unwrap_or_default();
-                                        }
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                }
-                _ => item.draw(shift, raised, seen, out),
             }
         }
     }
@@ -661,6 +618,7 @@ impl Item {
     fn order(&self) -> DrawOrder {
         match &self.piece {
             Piece::Primitive(primitive) => primitive.order(),
+            Piece::Prepared { order, .. } => *order,
             Piece::Layer(order) => *order,
             Piece::End => 0,
         }
@@ -671,6 +629,9 @@ impl Item {
     /// it, with (own ∩ seen) + shift as its mask; a layer's ends always.
     fn draw(&self, shift: Point<ScaledPixels>, raised: DrawOrder, seen: Bounds<ScaledPixels>, out: &mut Vec<PaintOperation>) {
         match &self.piece {
+            Piece::Prepared { content, order, .. } => {
+                prepared::draw(content, *order + raised, shift, self.own.intersect(&seen), out);
+            }
             Piece::Primitive(primitive) => {
                 let mask = self.own.intersect(&seen);
                 if mask.is_empty() {

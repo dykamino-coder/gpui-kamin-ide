@@ -12,7 +12,7 @@
 //! (`Children::positioned_fact`), so each list is walked once per change.
 
 use crate::dom::{Children, Element, Node, PositionedQuery};
-use crate::style::computed::{Computed, Position};
+use crate::style::computed::{Computed, Overflow, Position};
 
 /// Whether the subtree of `e` may be skipped far from the window.
 pub(crate) fn may_skip(e: &Element) -> bool {
@@ -37,6 +37,8 @@ fn off_layout_own(e: &Element) -> bool {
 fn off_layout(c: &Computed) -> bool {
     let p = &c.reset_positioned;
     let t = &c.reset_transforms;
+    let b = &c.reset_box_layout;
+    let effects = &c.reset_effects;
     matches!(
         p.position,
         Some(Position::Absolute | Position::Fixed | Position::Sticky)
@@ -51,6 +53,14 @@ fn off_layout(c: &Computed) -> bool {
         || t.scale_prop.is_some()
         || t.offset_path.is_some()
         || c.reset_box_layout.snap.align != [0; 2]
+        // These descendants own independent spatial/effect records. They must
+        // be registered in the document traversal, not hidden inside a future
+        // child scene translated solely by the root scroll node.
+        || [b.overflow_x, b.overflow_y].into_iter().any(|v| matches!(v, Some(Overflow::Scroll | Overflow::Hidden)))
+        || effects.opacity.is_some_and(|v| v < 1.)
+        || effects.filter.is_some() || effects.filter_ref.is_some()
+        || effects.backdrop_filter_set || effects.blend.is_some()
+        || effects.isolate == Some(true)
 }
 
 /// Whether a document skips far subtrees, and how many it skipped (a

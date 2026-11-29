@@ -46,7 +46,7 @@ pub(super) fn root(view: &Entity<DocumentView>, cx: &mut VisualTestContext) -> g
 pub(super) fn boxes(cx: &mut VisualTestContext) -> Vec<(f32, f32)> {
     cx.update(|window, _| {
         let s = window.scale_factor();
-        window
+        let mut boxes: Vec<_> = window
             .painted_quads()
             .into_iter()
             .filter(|q| {
@@ -61,7 +61,10 @@ pub(super) fn boxes(cx: &mut VisualTestContext) -> Vec<(f32, f32)> {
                     (q.bounds.origin.y.0 + t[1]) / s,
                 )
             })
-            .collect()
+            .collect();
+        // Geometry is independent of batching; paint order has its own tests.
+        boxes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        boxes
     })
 }
 

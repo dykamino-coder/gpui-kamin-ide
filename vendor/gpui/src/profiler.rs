@@ -776,6 +776,24 @@ pub struct FrameTiming {
     pub draw_start: Instant,
     /// When `Window::draw` finished.
     pub draw_end: Instant,
+    /// Scene painting, finalization and damage comparison durations.
+    pub scene_phases: [Duration; 3],
+    /// Retained-surface plan selected by scene comparison for this draw.
+    pub scene_reuse: SceneReuse,
+}
+
+/// Retained-surface decision, observed before platform submission.
+#[cfg(feature = "profiler")]
+#[derive(Debug, Copy, Clone, Default)]
+pub struct SceneReuse {
+    /// Device-pixel translation of the retained surface, if selected.
+    pub shift: Option<(i32, i32)>,
+    /// Why scene comparison declined the retained-surface move.
+    pub refusal: Option<&'static str>,
+    /// Pixels scheduled for raster after copying the retained surface.
+    pub redraw_pixels: u64,
+    /// Exclusive root prepaint, root paint, deferred/overlay paint and cleanup.
+    pub paint_parts: [Duration; 4],
 }
 
 #[cfg(feature = "profiler")]
@@ -1012,6 +1030,11 @@ impl WindowProfiler {
 
     /// Records the end of a window draw and returns the draw duration.
     pub fn end_draw(&mut self, dirty_at: Option<Instant>, invalidations: u64) -> Duration {
+        self.end_draw_phased(dirty_at, invalidations, [Duration::ZERO; 3], SceneReuse::default())
+    }
+
+    /// Finish a frame with separate scene preparation timings.
+    pub fn end_draw_phased(&mut self, dirty_at: Option<Instant>, invalidations: u64, scene_phases: [Duration; 3], scene_reuse: SceneReuse) -> Duration {
         let Some(WindowActivity::Draw {
             started_at: draw_start,
         }) = self.active_activities.pop()
@@ -1028,6 +1051,8 @@ impl WindowProfiler {
             invalidations,
             draw_start,
             draw_end,
+            scene_phases,
+            scene_reuse,
         };
         let draw_duration = frame_timing.draw_duration();
         if !journal::power_interrupted_since(draw_start) {
@@ -1618,6 +1643,8 @@ mod tests {
             invalidations: 1,
             draw_start: draw_end - Duration::from_millis(2),
             draw_end,
+            scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         });
     }
 }

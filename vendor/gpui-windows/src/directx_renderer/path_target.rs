@@ -52,6 +52,7 @@ impl DirectXRenderer {
         // Damage that misses paths must not throw away a reusable intermediate.
         fn has_paths(scene: &Scene) -> bool {
             !scene.paths.is_empty() || scene.groups.iter().any(|g| has_paths(&g.scene))
+                || (0..scene.layer_count()).filter_map(|i| scene.layer(i)).any(|l| l.has_paths())
         }
         if self.res().path_intermediate_msaa_texture.is_some() && !has_paths(scene) {
             self.release_path_target();

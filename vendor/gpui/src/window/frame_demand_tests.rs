@@ -12,6 +12,30 @@ impl Render for EmptyView {
 }
 
 #[gpui::test]
+fn unchanged_content_bounds_notify_observers_without_redrawing(cx: &mut TestAppContext) {
+    cx.app.borrow_mut().mode = crate::app::GpuiMode::Production;
+    let window = cx.add_window(|_, _| EmptyView);
+    let platform = cx.test_window(window.into());
+    platform.simulate_frame_request(RequestFrameOptions::default());
+    let observed = Rc::new(Cell::new(0));
+    let seen = observed.clone();
+    let _observer = window.update(cx, |_, window, cx| {
+        cx.observe_window_bounds(window, move |_, _, _| seen.set(seen.get() + 1))
+    }).unwrap();
+    cx.update_window(window.into(), |_, window, cx| {
+        assert!(!window.invalidator.is_dirty());
+        window.bounds_changed(cx);
+        assert!(!window.invalidator.is_dirty(), "origin alone does not change the scene");
+    }).unwrap();
+    assert_eq!(observed.get(), 1);
+    let content_size = platform.content_size();
+    platform.clone().simulate_resize(size(content_size.width + px(10.), content_size.height));
+    window.update(cx, |_, window, _| {
+        assert!(window.invalidator.is_dirty(), "resizing still invalidates the scene");
+    }).unwrap();
+}
+
+#[gpui::test]
 fn reentrant_forced_presentation_is_retained_without_borrowing_app(cx: &mut TestAppContext) {
     cx.app.borrow_mut().mode = crate::app::GpuiMode::Production;
     let window = cx.add_window(|_, _| EmptyView);

@@ -2,7 +2,8 @@
 //!
 //! The frame takes one command per layer (`PaintOperation::Layer`) that names
 //! the host's layer weakly, and one slot that holds the content it draws
-//! strongly from its draw to its present (`Scene::release_layers`). A frame
+//! strongly through the next comparison for immutable scroll placements, and until present
+//! for mutable content (`Scene::release_layers`). A frame
 //! that replays the command reads the host's current content.
 
 use super::{LayerCell, LayerHandle, SceneLayer, layer_counters};
@@ -11,7 +12,8 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// A layer in a frame scene: its order there, the host's layer and, from the
-/// frame's draw to its present, the content the frame draws.
+/// frame's draw through comparison of its successor for immutable scroll
+/// placements, otherwise until present, the content the frame draws.
 pub(crate) struct LayerSlot {
     pub(crate) order: DrawOrder,
     pub(crate) cell: Weak<LayerCell>,
@@ -30,6 +32,8 @@ fn drawn(content: &SceneLayer) -> (u64, u64) {
 /// the frame (clipped by the content mask) and its order there.
 #[derive(Clone)]
 pub(crate) struct LayerOp {
+    /// A generated placement owns its cell until the receiving scene takes it.
+    pub(crate) retained: Option<LayerHandle>,
     pub(crate) cell: Weak<LayerCell>,
     pub(crate) bounds: Bounds<ScaledPixels>,
     pub(crate) order: DrawOrder,
@@ -42,6 +46,8 @@ impl Scene {
         if bounds.is_empty() {
             return;
         }
+        // A skipped layer must not leave a mark at the next command's index.
+        if layer.0.prepared.get() { self.mark_layer(bounds); }
         crate::window::ink_add(&self.ink, self.ink_scope, bounds);
         crate::window::scoped_ink(self.ink_scope, |sink| sink.add_in(self.ink_scope, bounds));
         let order = match self.layer_stack.last().copied() {
@@ -56,7 +62,8 @@ impl Scene {
         layer.0.damage.take();
         self.book.fresh += 1;
         let cell = Rc::downgrade(&layer.0);
-        self.paint_operations.push(PaintOperation::Layer(LayerOp { cell: cell.clone(), bounds, order }));
+        let retained = layer.0.prepared.get().then(|| layer.clone());
+        self.paint_operations.push(PaintOperation::Layer(LayerOp { cell: cell.clone(), bounds, order, retained }));
         let held = layer.content();
         self.book.layers.push(LayerSlot { order, cell, drawn: drawn(&held), held: Some(held) });
     }
@@ -93,11 +100,14 @@ impl Scene {
         self.book.layers.len()
     }
 
-    /// The scene was presented: let the content of its layers go, so a write
-    /// before the next draw does not copy it.
+    /// Release mutable content after present so the next write does not copy
+    /// it. Immutable scroll placements must survive until the next frame's
+    /// damage comparison: their newly placed successors have different ids.
     pub(crate) fn release_layers(&mut self) {
         for slot in &mut self.book.layers {
-            slot.held = None;
+            if !slot.held.as_ref().is_some_and(|layer| layer.scroll_source().is_some()) {
+                slot.held = None;
+            }
         }
         // The sources served this frame's damage (`damage::shift`), noted
         // before its draw: no later write copies them.
@@ -144,7 +154,13 @@ impl Scene {
             + self.subpixel_sprites.len()
             + self.polychrome_sprites.len()
             + self.surfaces.len()
-            + self.book.layers.iter().filter_map(|s| s.held.as_ref()).map(|l| l.scene.primitive_count()).sum::<usize>()
+            + self
+                .book
+                .layers
+                .iter()
+                .filter_map(|s| s.held.as_ref())
+                .map(|l| l.counted_primitives())
+                .sum::<usize>()
     }
 
     /// `finish`, returning where each quad moved (`moved[old] == new`).

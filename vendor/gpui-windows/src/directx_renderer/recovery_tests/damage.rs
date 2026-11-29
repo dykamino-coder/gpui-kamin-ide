@@ -17,6 +17,7 @@ mod ellipse_large;
 mod groups;
 // KaminIDE patch: a scroll step drawn as the canvas moved; path batches in a rectangle.
 mod moved;
+mod retained_scroll;
 mod paths;
 // KaminIDE patch: a colour sprite reads the same pixels at any atlas place.
 mod sprites;
@@ -25,7 +26,6 @@ mod tiles;
 
 const W: u32 = 256;
 const H: u32 = 192;
-
 fn b(x: f32, y: f32, w: f32, h: f32) -> Bounds<ScaledPixels> {
     Bounds::new(point(ScaledPixels(x), ScaledPixels(y)), size(ScaledPixels(w), ScaledPixels(h)))
 }

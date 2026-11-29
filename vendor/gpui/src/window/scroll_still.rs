@@ -23,6 +23,11 @@ pub(super) fn still_layers<'a>(still: &[ScrollNodeId], spans: impl Iterator<Item
         let PaintOperation::Layer(op) = operation else { continue };
         let Some(cell) = op.cell.upgrade() else { continue };
         let content = cell.content.borrow();
+        // A placed scroll source is not a recorded fixed layer. Reading its
+        // scene would replay its entire reservoir just to discover that.
+        if content.recorded_space().is_none() {
+            continue;
+        }
         let scene = content.scene();
         let all = 0..scene.paint_operations.len();
         let reservoirs = scene.paint_operations.iter().all(|operation| match operation {

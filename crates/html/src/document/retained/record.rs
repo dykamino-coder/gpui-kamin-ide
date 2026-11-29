@@ -79,12 +79,17 @@ impl Inputs {
 
 #[derive(Default)]
 pub(super) struct Record {
+    /// Layout identities belong to this embedding across document edits.
+    pub(super) layout: Rc<gpui::RetainedLayoutTree>,
     /// One embedding snapshot per live element, preserved across DOM generations.
     pub(super) placement: Option<super::placement::Placement>,
     pub(super) inputs: Option<Rc<Inputs>>,
     pub(super) prepaint: RetainedPrepaint,
     pub(super) paint: RetainedPaint,
     pub(super) layered: Option<RetainedPaint>,
+    /// Hover states actually painted by the last build. A copied scene may
+    /// lack replaceable runs, and moving hitboxes need not notify a listener.
+    pub(super) hovers: Box<[(gpui::HitboxId, bool)]>,
     /// Layer whose unchanged commands still occupy the nested block ranges.
     pub(super) layer: Option<(u64, u64)>,
     pub(super) root: bool,

@@ -83,7 +83,10 @@ pub(super) fn same_paint(
             }
             let (ox, oy) = (find(a, &x.0), find(a, &y.0));
             if (x.1 < y.1) != (ox < oy) {
-                return Err(format!("overlapping quads swap order: {} / {}", x.0, y.0));
+                return Err(format!(
+                    "overlapping quads swap order ({ox:?}/{oy:?} vs {}/{}): {} / {}",
+                    x.1, y.1, x.0, y.0
+                ));
             }
         }
     }

@@ -40,6 +40,45 @@ impl HoverView {
 }
 
 impl Window {
+    /// Changed hover styles need their own painter. Ahead-of-view prepaint
+    /// can contain unpainted hitboxes; unchanged styles need no repaint.
+    pub fn layer_hovers_hold(
+        &self,
+        layer: &crate::LayerHandle,
+        prepaint: &RetainedPrepaint,
+        hover: &HoverView,
+        painted: &[(HitboxId, bool)],
+    ) -> bool {
+        let range = prepaint.range();
+        let Some(hitboxes) = self
+            .rendered_frame
+            .hitboxes
+            .get(range.start.hitboxes_index..range.end.hitboxes_index)
+        else {
+            return false;
+        };
+        let retained: FxHashSet<_> = super::hover_layers::hover_layers(layer)
+            .iter()
+            .flat_map(|layer| {
+                let content = layer.content();
+                content
+                    .hover_runs()
+                    .iter()
+                    .filter_map(|&at| content.boxes[at as usize].env.hover.map(|(id, _)| id))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        hitboxes
+            .iter()
+            .filter(|hitbox| self.rendered_frame.hover_hitboxes.contains(&hitbox.id))
+            .filter(|hitbox| !retained.contains(&hitbox.id))
+            .all(|hitbox| {
+                let shown = painted.iter().find(|(id, _)| *id == hitbox.id)
+                    .is_some_and(|(_, shown)| *shown);
+                hover.shown(hitbox.id) == shown
+            })
+    }
+
     /// The hover the window shows now (`HoverView`).
     pub fn hover_view(&self, cx: &App) -> HoverView {
         let hit = &self.mouse_hit_test;

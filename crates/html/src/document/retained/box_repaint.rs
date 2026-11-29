@@ -19,52 +19,7 @@
 use super::Builder;
 use gpui::{App, Refineable, Styled, Window};
 
-/// Paint box `owner`, all its group holds, again with its decorations
-/// (`gpui::Window::rerecord_layer_group`): its own paint, then each
-/// decoration in the box layout gives it from the padding box, as the box's
-/// child elements paint them. `None`, the layer unchanged, when the group
-/// cannot take it, or layout would place a decoration otherwise: the box's
-/// recording knew no unrounded box equal to its snapped one, a decoration's
-/// box is off the device grid, or the box clips its children. The error
-/// names the reason for the DevTools `why` journal.
-fn group_paint(
-    window: &mut Window,
-    cx: &mut App,
-    layer: &gpui::LayerHandle,
-    owner: u32,
-    style: &gpui::Style,
-    mut painters: crate::paint::decorations::Painters,
-) -> Result<(), &'static str> {
-    let mut why =
-        "the layer refused the group's new paint (no group root, or it does not fit the group)";
-    let painted = window.rerecord_layer_group(layer, owner, cx, |window, cx, bounds, exact| {
-        if !painters.is_empty() {
-            if exact != Some(bounds) {
-                why = "the recording knew no unrounded box equal to the snapped one";
-                return None;
-            }
-            if style.overflow_mask_snapped(bounds, window).is_some() {
-                why = "the box clips its decorations";
-                return None;
-            }
-        }
-        style.paint_box(bounds, window, cx);
-        if painters.is_empty() {
-            return Some(());
-        }
-        let edges = style.border_widths.to_pixels(window.rem_size());
-        let padding = gpui::Bounds::from_corners(
-            gpui::point(bounds.left() + edges.left, bounds.top() + edges.top),
-            gpui::point(bounds.right() - edges.right, bounds.bottom() - edges.bottom),
-        );
-        let painted = painters.paint(padding, window.scale_factor(), window);
-        if painted.is_none() {
-            why = "a decoration's box is off the device grid";
-        }
-        painted
-    });
-    painted.ok_or(why)
-}
+mod group;
 
 /// The path of the element with `node_id` in `nodes`: a walk, made only for
 /// the few boxes the pointer entered or left.
@@ -88,11 +43,10 @@ fn path_of(nodes: &[crate::dom::Node], node_id: u64) -> Option<Vec<usize>> {
 }
 
 impl Builder {
-    /// Record the queued boxes again before the frame replays; `false` when
-    /// the frame must be built.
-    pub(super) fn repaint_boxes(&self, window: &mut Window, cx: &mut App) -> bool {
+    /// Repaint the queue: `None` refuses; `Some(true)` moved recorded ranges.
+    pub(super) fn repaint_boxes(&self, window: &mut Window, cx: &mut App) -> Option<bool> {
         let done = self.repaint_queued(window, cx);
-        if !done {
+        if done.is_none() {
             // Runs already replaced leave the layer neither old nor new.
             self.store.void_frame_records();
             self.store.drop_layer();
@@ -100,14 +54,14 @@ impl Builder {
         done
     }
 
-    fn repaint_queued(&self, window: &mut Window, cx: &mut App) -> bool {
+    fn repaint_queued(&self, window: &mut Window, cx: &mut App) -> Option<bool> {
         // Deferred boxes this replay shows are recorded with the queued ones.
         if let Some(layer) = self.store.scene_layer() {
             let shown = window.content_mask().bounds.scale(window.scale_factor());
             // An edit the layer cannot record that this replay shows: one
             // frame is built for every edit waiting (`layout::reuse::Wait`).
             if self.store.due_frames(shown) {
-                return false;
+                return None;
             }
             self.store
                 .queue_repaints(self.store.due_repaints(&layer, shown));
@@ -123,24 +77,31 @@ impl Builder {
                     })
                     .collect();
                 if paths.len() != hovers.len() {
-                    return false;
+                    return None;
                 }
                 self.store.queue_repaints(paths);
             }
         }
         let ids = self.store.take_repaints();
         if ids.is_empty() {
-            return true;
+            return Some(false);
         }
         let mut moved = false;
         let mut last = None;
         for (path, id) in &ids {
             let Some(layer) = self.store.owner_layer(*id) else {
-                return false;
+                crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                    format!("no unique painter for box {id}")
+                });
+                return None;
             };
+            let root = self
+                .store
+                .scene_layer()
+                .is_some_and(|root| root.same_layer(&layer));
             // The box at its path, without a walk of the tree.
             let Some(e) = crate::document::revision::at(&self.nodes, path, *id) else {
-                return false;
+                return None;
             };
             // Fragments of one element share an owner and are repainted together.
             if last == Some(e.node_id) {
@@ -148,19 +109,19 @@ impl Builder {
             }
             last = Some(e.node_id);
             let Ok(owner) = u32::try_from(e.node_id) else {
-                return false;
+                return None;
             };
             // An inline box: the pieces of its band, from its new band.
             if layer.painter(owner) == Some(gpui::LayerPainter::Band) {
                 let Some(parent) = crate::document::revision::parent_at(&self.nodes, path) else {
-                    return false;
+                    return None;
                 };
                 let band = crate::text::inline::band_of(e, parent, self.opts.cx.vcx());
                 match window.rerecord_layer_band(&layer, owner, cx, band) {
-                    Some(shifted) => moved |= shifted,
+                    Some(shifted) => moved |= shifted && root,
                     None => {
                         crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
-                        return false;
+                        return None;
                     }
                 }
                 continue;
@@ -190,7 +151,7 @@ impl Builder {
             if grouped || decorated || painters.as_ref().is_some_and(|p| !p.is_empty()) {
                 let painted = match painters {
                     Some(painters) if layer.holds_group_root(owner) => {
-                        group_paint(window, cx, &layer, owner, &style, painters)
+                        group::paint(window, cx, &layer, owner, &style, painters)
                     }
                     Some(_) => Err("a decorated box that is not all its group holds"),
                     None => Err("its decorations need layout (no group painters)"),
@@ -199,7 +160,7 @@ impl Builder {
                     crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
                         format!("group repaint of box {owner}: {why}")
                     });
-                    return false;
+                    return None;
                 }
                 continue;
             }
@@ -207,10 +168,16 @@ impl Builder {
                 style.paint_box(bounds, window, cx)
             });
             match painted {
-                Some(shifted) => moved |= shifted,
+                Some(shifted) => moved |= shifted && root,
                 None => {
-                    crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
-                    return false;
+                    crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                        format!(
+                            "box {owner}: {:?}; painters {:?}",
+                            layer.no_run(owner),
+                            layer.run_painters(owner)
+                        )
+                    });
+                    return None;
                 }
             }
         }
@@ -218,7 +185,7 @@ impl Builder {
             // Ranges recorded in the layer moved with the new commands.
             self.store.void_frame_records();
         }
-        true
+        Some(moved)
     }
 
     /// The document's paint, recorded into its scene layer; a frame that
@@ -240,9 +207,10 @@ impl Builder {
         window: &mut Window,
         inner: &gpui::RetainedPaint,
         plan: &gpui::ScrollReplay,
+        prepare: impl FnOnce(&mut Window),
     ) -> (gpui::RetainedPaint, Option<gpui::RetainedPaint>) {
         self.store.record_layered(window, false, |window| {
-            window.replay_retained_paint_scrolled(inner, plan);
+            window.replay_retained_paint_scrolled_preparing(inner, plan, prepare);
         })
     }
 }

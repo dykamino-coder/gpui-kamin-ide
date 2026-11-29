@@ -26,7 +26,9 @@ pub(super) fn opaque_backdrop(scene: &Scene, width: u32, height: u32) -> Option<
         // KaminIDE patch: a frame that starts with a retained layer starts
         // with the layer's first batch (the renderer skips that quad there).
         Some(PrimitiveBatch::Layer(index)) if scene.groups.is_empty() => {
-            return opaque_backdrop(scene.layer(index)?.scene(), width, height);
+            let layer = scene.layer(index)?;
+            if layer.is_scroll_layer() { return None; }
+            return opaque_backdrop(layer.scene(), width, height);
         }
         _ => return None,
     }

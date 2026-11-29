@@ -71,12 +71,7 @@ impl Window {
         };
         let rect = Bounds { origin: origin + extent.origin, size: extent.size };
         let mask = self.content_mask().bounds;
-        let viewport = self.viewport_size();
-        let far = viewport.width.max(viewport.height) + px(1.);
-        let keep = Bounds {
-            origin: point(mask.origin.x - far, mask.origin.y - far),
-            size: size(mask.size.width + far * 2., mask.size.height + far * 2.),
-        };
+        let keep = ScrollCull::bounds(mask, self.viewport_size());
         (!rect.intersects(&keep)).then_some(rect)
     }
 

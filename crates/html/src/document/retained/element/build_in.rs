@@ -10,7 +10,12 @@ impl Retained {
         window: &mut Window,
         cx: &mut App,
     ) -> LayoutId {
+        let resources = self.slot.resources_unchanged(&self.builder.state, window);
+        self.builder.layout_keys = self.key.is_some() && resources;
+        self.unbuilt |= !resources && self.tree.is_none();
         if std::mem::take(&mut self.unbuilt) {
+            self.preparation = None;
+            self.slot.preparation.take();
             self.slot.builds.set(self.slot.builds.get() + 1);
             kamin_style::journal::window_document_build();
             self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
@@ -58,6 +63,8 @@ impl Retained {
             self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
             // The old tree goes first: what it took from the records returns there.
             self.tree = None;
+            self.preparation = None;
+            self.slot.preparation.take();
             let (tree, flow) = self.builder.build(true, false, window.hover_view(cx));
             self.tree = Some(tree);
             self.flow = flow;
@@ -68,20 +75,26 @@ impl Retained {
     pub(super) fn build_in(
         &mut self,
         bounds: Bounds<Pixels>,
+        layout: std::rc::Rc<gpui::RetainedLayoutTree>,
         window: &mut Window,
         cx: &mut App,
     ) -> RetainedPrepaint {
         self.tree = None;
-        let (mut tree, flow, inputs) = self.builder.layout_checked(bounds, window, cx, |phase| {
-            if phase == UpdatePhase::Built {
-                self.slot.builds.set(self.slot.builds.get() + 1);
-                kamin_style::journal::window_document_build();
-                self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
-            }
-        });
+        let (mut tree, flow, inputs, preparation) =
+            self.builder
+                .layout_checked(bounds, layout, window, cx, |phase| {
+                    if phase == UpdatePhase::Built {
+                        self.slot.builds.set(self.slot.builds.get() + 1);
+                        kamin_style::journal::window_document_build();
+                        self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
+                    }
+                });
         self.layout_inputs = inputs;
-        let (_, prepaint) =
-            window.record_retained_prepaint(|w| tree.prepaint_at(bounds.origin, w, cx));
+        let (_, prepaint) = window.record_retained_prepaint(|w| {
+            preparation.enter(w, |w| tree.prepaint_at(bounds.origin, w, cx));
+        });
+        self.slot.preparation.replace(Some(preparation.clone()));
+        self.preparation = Some(preparation);
         self.tree = Some(tree);
         self.flow = flow;
         prepaint

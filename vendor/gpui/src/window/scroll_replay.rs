@@ -30,18 +30,30 @@ pub struct ScrollReplay {
 
 #[derive(Clone, Copy)]
 pub(super) struct PlannedNode {
-    offset: Point<Pixels>,
+    pub(super) offset: Point<Pixels>,
     /// Shift of the node's children since the record (window pixels).
-    shift: Point<Pixels>,
+    pub(super) shift: Point<Pixels>,
     /// The shift is whole device pixels (not a follower's own function).
     whole: bool,
-    clip: Bounds<Pixels>,
+    pub(super) clip: Bounds<Pixels>,
     chain: Bounds<Pixels>,
     interest: Bounds<Pixels>,
     visibility_changed: bool,
 }
 
 impl ScrollReplay {
+    pub(super) fn hold(&mut self, window: &Window) {
+        for old in &window.rendered_frame.scroll_nodes {
+            let Some(&at) = self.by_id.get(&old.id) else { continue };
+            let node = &mut self.nodes[at];
+            node.offset = old.offset;
+            node.shift = Point::default();
+            node.clip = old.clip;
+            node.chain = old.chain;
+            node.interest = old.interest;
+            node.visibility_changed = false;
+        }
+    }
     /// Whether nothing moves (a plain replay draws the same).
     pub fn is_still(&self) -> bool {
         self.nodes.iter().all(|node| node.shift == Point::default() && !node.visibility_changed)
@@ -390,8 +402,9 @@ impl Window {
                 if (!painted && shift != parent_shift && !clip.is_empty()) || (layered && (shift != Point::default() || clip != node.clip)) {
                     return Err(at_node(ScrollRefusal::Node, index));
                 }
-                let interest = moved(node.interest, shift);
-                if !inside(clip, interest) {
+                let interest = if node.prepared_children { clip.dilate(ScrollCull::interest_margin()) }
+                    else { moved(node.interest, shift) };
+                if !node.prepared_children && !inside(clip, interest) {
                     return Err(at(ScrollRefusal::Interest));
                 }
                 if layered {
@@ -471,12 +484,16 @@ impl Window {
     /// The nodes and hitboxes a reused prepaint range copied from `start` on
     /// take the planned offsets, clips and shifts (`slots` of the plan).
     pub(super) fn place_scrolled_prepaint(&mut self, start: &PrepaintStateIndex, slots: Range<usize>, plan: &ScrollReplay) {
+        let scale = self.scale_factor();
         let frame = &mut self.next_frame;
         for (node, planned) in frame.scroll_nodes[start.scroll_nodes_index..].iter_mut().zip(&plan.nodes[slots]) {
             node.offset = planned.offset;
             node.visible = node.source.visible();
             // KaminIDE patch: the children landed moved by the plan (`scroll_step`).
             node.children_offset += planned.shift;
+            if let Some(motion) = &mut node.replayed_motion {
+                *motion += planned.shift.scale(scale).map(|v| if planned.whole { ScaledPixels(v.0.round()) } else { v });
+            }
             node.clip = planned.clip;
             node.chain = planned.chain;
             node.interest = planned.interest;
@@ -495,9 +512,18 @@ impl Window {
     /// `replay_retained_paint` of a planned scrolled replay
     /// (`Scene::replay_scrolled`).
     pub fn replay_retained_paint_scrolled(&mut self, record: &RetainedPaint, plan: &ScrollReplay) -> RetainedPaint {
+        self.replay_retained_paint_scrolled_preparing(record, plan, |_| {})
+    }
+
+    /// Replay state first, then publish newly prepared descendants in their
+    /// reserved scene slots before copying geometry. Descendant listeners
+    /// therefore follow their ancestors in the window's dispatch order.
+    pub fn replay_retained_paint_scrolled_preparing(&mut self, record: &RetainedPaint,
+        plan: &ScrollReplay, prepare: impl FnOnce(&mut Window)) -> RetainedPaint {
         let start = self.paint_index();
         let range = record.range();
         self.reuse_paint_state(&range);
+        prepare(self);
         let scenes = range.start.scene_index..range.end.scene_index;
         let scale = self.scale_factor();
         let node = |id: ScrollNodeId| plan.scaled(id, scale);

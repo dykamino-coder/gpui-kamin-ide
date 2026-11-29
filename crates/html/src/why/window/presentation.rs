@@ -37,6 +37,8 @@ mod tests {
                 invalidations: 2,
                 draw_start: at(2),
                 draw_end: at(4),
+                scene_phases: Default::default(),
+                scene_reuse: Default::default(),
             },
             presentation: PresentTiming {
                 window_id,

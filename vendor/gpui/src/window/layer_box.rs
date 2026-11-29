@@ -37,8 +37,49 @@ impl Window {
             layer: None,
             painter,
             hover,
+            scroll: self.next_frame.scene_node(self.scale_factor()),
         };
         let area = self.box_area(&env);
+        if hover.is_some()
+            && !self.next_frame.scene.in_group
+            && self.next_frame.scene.segment_capture.is_none()
+            && matches!(painter, RunPainter::Box(crate::scene::BoxContents::Own))
+        {
+            // A reservoir copies primitive commands immutably. Keep paint
+            // affected by hover behind its own mutable handle instead, so a
+            // later hit test can repaint it without rebuilding its ancestors.
+            // The outer layer command owns the scroll placement and clip;
+            // its editable contents must not inherit that node a second time.
+            let mut env = env;
+            env.scroll = None;
+            let (result, mut scene) = self.with_isolated_scene_runs(true, |window| {
+                window.next_frame.scene.scroll.record_base = Some(window.next_frame.scroll_paint.open.len());
+                window.next_frame.scene.open_box(owner, area, env);
+                let result = window.with_paint_owner(owner, f);
+                let range = window.next_frame.scene.close_box();
+                if let Some(range) = range {
+                    window
+                        .next_frame
+                        .scene
+                        .book
+                        .group_runs
+                        .as_mut()
+                        .unwrap()
+                        .push(range);
+                }
+                result
+            });
+            let boxes = scene.book.group_runs.take().unwrap_or_default();
+            let layer =
+                LayerHandle::new(crate::scene::SceneLayer::finish_hover(scene, Vec::new(), boxes));
+            layer.0.prepared.set(true);
+            let bounds = layer.content().bounds().unwrap_or(area);
+            let scale = self.scale_factor();
+            self.next_frame.with_scene_node(scale, |scene| {
+                scene.insert_layer(&layer, bounds);
+            });
+            return result;
+        }
         if !self.next_frame.scene.open_box(owner, area, env) {
             if let Some(why) = self.next_frame.scene.run_refusal() {
                 crate::scene::no_run::note(owner, why);
@@ -92,7 +133,13 @@ impl Window {
             content_mask: env.mask.scale(scale),
             ..Default::default()
         };
-        crate::scene::ink_of(&Primitive::Quad(quad))
+        if env.hover.is_some() {
+            // An inactive hover can paint nothing. Keep its full border box
+            // so a prepared, initially off-screen painter still has a slot.
+            crate::scene::placed_bounds(&Primitive::Quad(quad))
+        } else {
+            crate::scene::ink_of(&Primitive::Quad(quad))
+        }
     }
 
     /// Paint the own commands of box `owner` in `layer` again with `paint`
@@ -125,6 +172,7 @@ impl Window {
         mut paint: impl FnMut(&mut Self, &mut App, &BoxEnv),
     ) -> Option<bool> {
         if self.layer_recording.is_some() || !layer.accepts(owner, painter) {
+            crate::scene::no_run::note(owner, "run does not accept the requested painter");
             return None;
         }
         let runs: Vec<usize> = {
@@ -133,19 +181,22 @@ impl Window {
         };
         let mut moved = false;
         for at in runs {
-            let (area, mut env, placed) = {
+            let (area, mut env, placed, pivot) = {
                 let content = layer.0.content.borrow();
                 let b = &content.boxes[at];
-                (b.area, b.env, b.placed)
+                (b.area, b.env, b.placed, content.run_pivot(at))
             };
             // The run now records the hover the box shows now.
             env.hover = env.hover.map(|(id, _)| (id, self.hover_shown(id, cx)));
             // A run in a stacking layer keeps the layer's order
             // (`SceneLayer::plan_layer_run`): only band pieces are there.
-            let (scene, bindings) = self.paint_box_run(owner, area, env, cx, &mut paint);
+            let (scene, bindings) = self.paint_box_run(owner, area, (env, pivot), cx, &mut paint);
             // A run placed from a paint record: the new commands are placed the same way.
             let (scene, bindings) = match placed {
-                Some(placed) => crate::scene::place_run(scene, bindings, placed)?,
+                Some(placed) => crate::scene::place_run(scene, bindings, placed).or_else(|| {
+                    crate::scene::no_run::note(owner, "replacement run could not be placed");
+                    None
+                })?,
                 None => (scene, bindings),
             };
             let mut current = layer.0.content.borrow_mut();
@@ -200,26 +251,29 @@ impl Window {
     /// as Blink restyles the element whose hover state changed
     /// (`Element::SetHovered`) and repaints only its display items.
     pub fn layer_hover_changes(&self, layer: &LayerHandle, cx: &App) -> Vec<u32> {
-        let content = layer.0.content.borrow();
         let mut owners: Vec<u32> = Vec::new();
-        for &at in content.hover_runs() {
-            let run = &content.boxes[at as usize];
-            if let Some((id, shown)) = run.env.hover
-                && self.hover_shown(id, cx) != shown
-                && owners.last() != Some(&run.owner)
-            {
-                owners.push(run.owner);
+        for layer in super::hover_layers::hover_layers(layer) {
+            let content = layer.0.content.borrow();
+            for &at in content.hover_runs() {
+                let run = &content.boxes[at as usize];
+                if let Some((id, shown)) = run.env.hover
+                    && self.hover_shown(id, cx) != shown
+                    && owners.last() != Some(&run.owner)
+                {
+                    owners.push(run.owner);
+                }
             }
         }
         owners
     }
 
-    /// Paint one run of box `owner` into a scratch scene, in `env`.
+    /// Paint one run of box `owner` into a scratch scene, in `env`, through
+    /// `pivot` (the transform pivot its marks kept, `Scene::run_pivot`).
     pub(super) fn paint_box_run(
         &mut self,
         owner: u32,
         area: Bounds<ScaledPixels>,
-        env: BoxEnv,
+        (env, pivot): (BoxEnv, Option<Rc<crate::TransformPivot>>),
         cx: &mut App,
         paint: &mut impl FnMut(&mut Self, &mut App, &BoxEnv),
     ) -> (Scene, Vec<crate::scene::Binding>) {
@@ -240,6 +294,13 @@ impl Window {
         let unit = env.transformation == TransformationMatrix::unit();
         let restored = if unit { Vec::new() } else { vec![env.transformation] };
         let transforms = mem::replace(&mut self.transformation_stack, restored);
+        // Under the scroll node of its recording, through the flat transform
+        // its marks kept: marked, clipped and pivoted as that paint was.
+        // An unmarked run is local to its enclosing layer or paint record;
+        // a node open at the replacement site does not own its commands.
+        self.next_frame.scene.scroll.record_base = Some(self.next_frame.scroll_paint.open.len());
+        self.next_frame.scene.scroll.rerecord = env.scroll;
+        let pivot = mem::replace(&mut self.transform_pivot, pivot.filter(|p| p.matrix() == env.transformation));
         self.box_fill = env.fill;
         // The unrounded box its border snapping read when it was recorded.
         let exact = mem::replace(&mut self.raster_frame.exact_bounds, env.exact.map(|exact| (env.bounds, exact)));
@@ -250,6 +311,8 @@ impl Window {
         self.next_frame.scene.close_box();
         self.raster_frame.exact_bounds = exact;
         self.box_fill = None;
+        self.transform_pivot = pivot;
+        self.next_frame.scene.scroll.rerecord = None;
         self.transformation_stack = transforms;
         self.element_opacity = opacity;
         self.content_mask_stack.pop();

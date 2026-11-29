@@ -4,6 +4,8 @@
 //! two of its landings show stay torn.
 
 use super::super::*;
+#[path = "../../scroll_replay/snapshot_ops.rs"]
+mod snapshot_ops;
 use crate::scene::{PaintOperation, Primitive};
 use crate::{Context, IntoElement, Quad, Render, ScrollHandle, ScrollNodeId, TestAppContext, div};
 
@@ -23,7 +25,7 @@ fn quads(window: &Window) -> Vec<Bounds<ScaledPixels>> {
         PaintOperation::Primitive(p @ Primitive::Quad(_)) => Some(crate::scene::placed_bounds(p)),
         _ => None,
     };
-    window.next_frame.scene.paint_operations.iter().filter_map(quad).collect()
+    snapshot_ops::drawn(&window.next_frame.scene).iter().filter_map(quad).collect()
 }
 
 fn quad(window: &mut Window, bounds: Bounds<Pixels>) {

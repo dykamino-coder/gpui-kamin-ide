@@ -84,6 +84,8 @@ mod paint_record;
 /// KaminIDE patch: host-keyed retained subtrees (`window/retained.rs`).
 mod retained; mod group_replay;
 mod hover_view;
+mod hover_layers;
+mod scroll_hover;
 pub use hover_view::HoverView;
 mod scroll_deferred;
 mod local_deferred;
@@ -92,6 +94,8 @@ mod scroll_nodes;
 mod scroll_replay; mod scroll_refusal; mod scroll_still;
 // KaminIDE patch: subtrees far from the window are not drawn.
 mod far_subtree;
+mod scroll_cull;
+pub use scroll_cull::ScrollCull;
 pub use far_subtree::take_far_env_refusals;
 pub use scroll_nodes::{ScrollMotion, ScrollNodeId, ScrollSegment};
 pub use scroll_replay::ScrollReplay; pub use scroll_refusal::ScrollRefusal;
@@ -99,6 +103,7 @@ pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
 pub(crate) use retained::InkSinks;
 pub use retained::{InkScope, InkSink, InkSinkList, LayoutSnapshot, ink_scope_tainted, RetainedPaint, RetainedSubtree, RetainedPrepaint};
 mod retained_continuity;
+mod state_replay;
 // KaminIDE patch: live host properties are sampled after document recording.
 mod animated_opacity;
 mod host_quad;
@@ -110,7 +115,7 @@ mod hit_transform;
 pub use hit_transform::PaintHitScope;
 pub use paint_record::{PaintRecord, PaintRecordError, PaintPlacement, PaintPlan, PaintSegment, PaintSegmentId, PaintSegmentRecords, PaintSegmentSlice, PaintSegmentClips,
     PaintScopeDescriptor, PaintGroupDescriptor};
-mod paint_snapshot;
+pub(crate) mod paint_snapshot;
 mod text_style_scope;
 pub use text_style_scope::TextStyleScope;
 mod raster_frame;
@@ -131,9 +136,11 @@ use isolated::{IsolatedDraw, RootRanges};
 mod retained_layout_inputs;
 pub use retained_layout_inputs::RetainedLayoutInputs;
 mod retained_layout;
+pub(crate) mod prepared_subtrees;
+pub use prepared_subtrees::{PreparedSubtrees, preparing_subtrees};
 mod update_rendering;
 pub use update_rendering::ElementPlace;
-pub use retained_layout::{ElementIdContext, ElementLayoutContext, RetainedLayout};
+pub use retained_layout::{ElementIdContext, ElementLayoutContext, RetainedLayout, RetainedLayoutTree};
 use layout_inputs::PrepaintRoots;
 pub use layout_inputs::LayoutInputId;
 pub use plane3d::{PlaneBuild, PlaneSpec};
@@ -1103,6 +1110,8 @@ pub(crate) struct Frame {
     pub(crate) window_active: bool,
     pub(crate) element_states: FxHashMap<(GlobalElementId, TypeId), ElementStateBox>,
     accessed_element_states: Vec<(GlobalElementId, TypeId)>,
+    state_replay: state_replay::StateReplay,
+    state_keys_exact: bool,
     pub(crate) mouse_listeners: Vec<Option<AnyMouseListener>>,
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
@@ -1270,6 +1279,8 @@ impl Frame {
             window_active: false,
             element_states: FxHashMap::default(),
             accessed_element_states: Vec::new(),
+            state_replay: Default::default(),
+            state_keys_exact: true,
             mouse_listeners: Vec::new(),
             dispatch_tree,
             scene: Scene::default(),
@@ -1306,6 +1317,8 @@ impl Frame {
     pub(crate) fn clear(&mut self) {
         self.element_states.clear();
         self.accessed_element_states.clear();
+        self.state_replay.clear();
+        self.state_keys_exact = true;
         self.mouse_listeners.clear();
         self.dispatch_tree.clear();
         self.scene.clear();
@@ -1356,6 +1369,15 @@ impl Frame {
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
+        self.hit_test_with(|_, hitbox, scope| {
+            hit_transform::HitScope::hitbox_contains(scope, hitbox, position)
+        })
+    }
+
+    pub(crate) fn hit_test_with(
+        &self,
+        mut contains: impl FnMut(usize, &Hitbox, Option<&Rc<hit_transform::HitScope>>) -> bool,
+    ) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         for (index, hitbox) in self.hitboxes.iter().enumerate().rev() {
@@ -1363,7 +1385,7 @@ impl Frame {
                 Some(scope) => scope.as_ref(),
                 None => self.hitbox_scopes.get(&hitbox.id),
             };
-            if hit_transform::HitScope::hitbox_contains(scope, hitbox, position) {
+            if contains(index, hitbox, scope) {
                 hit_test.ids.push(hitbox.id);
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
@@ -1389,11 +1411,24 @@ impl Frame {
     }
 
     pub(crate) fn finish(&mut self, prev_frame: &mut Self) {
-        for element_state_key in &self.accessed_element_states {
-            if let Some((element_state_key, element_state)) =
-                prev_frame.element_states.remove_entry(element_state_key)
-            {
-                self.element_states.insert(element_state_key, element_state);
+        if prev_frame.state_keys_exact
+            && self.state_replay.covers(prev_frame.accessed_element_states.len(), |gap| {
+                prev_frame.accessed_element_states[gap].iter()
+                    .all(|key| !prev_frame.element_states.contains_key(key))
+            })
+        {
+            // A retained tree transfers its table without hashing every key again.
+            mem::swap(&mut self.element_states, &mut prev_frame.element_states);
+            for (key, state) in prev_frame.element_states.drain() {
+                self.element_states.entry(key).or_insert(state);
+            }
+        } else {
+            for element_state_key in &self.accessed_element_states {
+                if let Some((element_state_key, element_state)) =
+                    prev_frame.element_states.remove_entry(element_state_key)
+                {
+                    self.element_states.insert(element_state_key, element_state);
+                }
             }
         }
 
@@ -2752,6 +2787,17 @@ impl Window {
         }
     }
 
+    /// Schedule repaint of a view whose element state changed, preserving
+    /// isolated ancestors and the unchanged window shell.
+    #[track_caller]
+    pub fn refresh_view(&mut self, view: EntityId) {
+        if self.invalidator.not_drawing() {
+            crate::dirty_sources::note("refresh_view", std::panic::Location::caller());
+            self.mark_view_dirty(view);
+            self.invalidator.set_dirty(true);
+        }
+    }
+
     /// Close this window.
     pub fn remove_window(&mut self) {
         self.removed = true;
@@ -3189,12 +3235,18 @@ impl Window {
     /// the platform window, then notifies observers. Normally called automatically
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
+        let previous = (self.scale_factor, self.viewport_size, self.display_id);
         self.scale_factor = self.platform_window.scale_factor();
         self.viewport_size = self.platform_window.content_size();
         self.display_id = self.platform_window.display().map(|display| display.id());
         self.mouse_position = self.platform_window.mouse_position();
 
-        self.refresh();
+        // The scene uses window-local coordinates. Moving the same content
+        // on the same display only moves its presented surface; observers
+        // still receive the new global bounds and may invalidate their views.
+        if previous != (self.scale_factor, self.viewport_size, self.display_id) {
+            self.refresh();
+        }
 
         self.bounds_observers
             .clone()
@@ -3221,23 +3273,13 @@ impl Window {
     /// whose bounds don't intersect their content mask are culled at paint time and won't appear.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_quads(&self) -> Vec<Quad> {
-        let scene = &self.rendered_frame.scene;
-        let mut quads = scene.quads.clone();
-        for layer in scene.layer_contents() {
-            quads.extend(layer.scene().quads.iter().copied());
-        }
-        quads
+        crate::scene::snapshots::quads(&self.rendered_frame.scene)
     }
 
     /// Paths in the rendered frame, including retained layers.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_paths(&self) -> Vec<Path<ScaledPixels>> {
-        let scene = &self.rendered_frame.scene;
-        let mut paths = scene.paths.clone();
-        for layer in scene.layer_contents() {
-            paths.extend(layer.scene().paths.iter().cloned());
-        }
-        paths
+        crate::scene::snapshots::paths(&self.rendered_frame.scene)
     }
 
     /// KaminIDE patch: the areas the most recently rendered frame hit-tests
@@ -3253,12 +3295,7 @@ impl Window {
     /// Returns the underlines in the most recently rendered frame's scene.
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_underlines(&self) -> Vec<Underline> {
-        let scene = &self.rendered_frame.scene;
-        let mut underlines = scene.underlines.clone();
-        for layer in scene.layer_contents() {
-            underlines.extend(layer.scene().underlines.iter().cloned());
-        }
-        underlines
+        crate::scene::snapshots::underlines(&self.rendered_frame.scene)
     }
 
     /// KaminIDE patch: paint later frames into scene layers (`true`, the
@@ -3968,6 +4005,10 @@ impl Window {
         let frame_dirty = self.invalidator.take_frame_dirty();
         #[cfg(feature = "profiler")]
         self.window_profiler.begin_draw();
+        #[cfg(feature = "profiler")]
+        let scene_start = Instant::now();
+        #[cfg(feature = "profiler")]
+        let mut paint_parts = [Duration::ZERO; 4];
 
         // Set up the per-App arena for element allocation during this draw.
         // This ensures that multiple test Apps have isolated arenas.
@@ -4000,7 +4041,9 @@ impl Window {
             }
         }
         if !cx.mode.skip_drawing() {
-            self.draw_roots(cx);
+            let roots = self.draw_roots(cx);
+            #[cfg(feature = "profiler")]
+            { paint_parts = roots; }
             #[cfg(feature = "profiler")]
             {
                 let viewport_size = self.viewport_size;
@@ -4018,6 +4061,8 @@ impl Window {
             self.root_ranges = None;
             return arena_scope.exit(&cx.element_arena);
         }
+        #[cfg(feature = "profiler")]
+        let roots_painted = Instant::now();
         self.dirty_views.clear();
         self.dirty_outside_isolated = false;
         self.next_frame.window_active = self.active.get();
@@ -4055,7 +4100,13 @@ impl Window {
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
         self.sample_host_quads(cx);
+        #[cfg(feature = "profiler")]
+        let scene_painted = Instant::now();
+        #[cfg(feature = "profiler")]
+        { paint_parts[3] = scene_painted - roots_painted; }
         self.next_frame.finish(&mut self.rendered_frame);
+        #[cfg(feature = "profiler")]
+        let scene_finished = Instant::now();
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
         // redraws only there.
@@ -4068,6 +4119,8 @@ impl Window {
         self.next_frame
             .scene
             .note_frame_damage_moved(&self.rendered_frame.scene, self.frame_serial + 1, device, moved);
+        #[cfg(feature = "profiler")]
+        let scene_compared = Instant::now();
 
         self.invalidator.set_phase(DrawPhase::Focus);
         let previous_focus_path = self.rendered_frame.focus_path();
@@ -4130,7 +4183,16 @@ impl Window {
         {
             let draw_duration = self
                 .window_profiler
-                .end_draw(frame_dirty.dirty_at, frame_dirty.invalidations);
+                .end_draw_phased(frame_dirty.dirty_at, frame_dirty.invalidations, [
+                    scene_painted - scene_start,
+                    scene_finished - scene_painted,
+                    scene_compared - scene_finished,
+                ], crate::profiler::SceneReuse {
+                    shift: self.rendered_frame.scene.frame_shift().map(|s| s.delta),
+                    refusal: self.rendered_frame.scene.frame_shift_miss(),
+                    redraw_pixels: self.rendered_frame.scene.frame_shift().map_or(0, |s| s.redraw_area()),
+                    paint_parts,
+                });
             self.debug_frame_overlay.record_frame(draw_duration);
         }
 
@@ -4240,7 +4302,7 @@ impl Window {
         self.refresh();
     }
 
-    fn draw_roots(&mut self, cx: &mut App) {
+    fn draw_roots(&mut self, cx: &mut App) -> [Duration; 4] {
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.tooltip_bounds.take();
 
@@ -4279,6 +4341,7 @@ impl Window {
             active_drag_element,
             tooltip_element,
         } = self.prepaint_roots_with_layout_inputs(root_size, _inspector_width, cx);
+        let root_prepaint_duration = _phase_started.elapsed();
         crate::frame_perf::PREPAINT_US.fetch_add(
             _phase_started.elapsed().as_micros() as u32,
             std::sync::atomic::Ordering::Relaxed,
@@ -4305,10 +4368,12 @@ impl Window {
             prepaint: root_prepaint,
             paint: root_paint_start..self.paint_index(),
         });
+        let root_paint_duration = _paint_started.elapsed();
         crate::frame_perf::PAINT_US.fetch_add(
             _paint_started.elapsed().as_micros() as u32,
             std::sync::atomic::Ordering::Relaxed,
         );
+        let deferred_started = Instant::now();
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         self.paint_inspector(inspector_element, cx);
@@ -4352,6 +4417,7 @@ impl Window {
                 self.platform_window.a11y_tree_update(tree_update);
             }
         }
+        [root_prepaint_duration, root_paint_duration, deferred_started.elapsed(), Duration::ZERO]
     }
 
     fn prepaint_tooltip(&mut self, cx: &mut App) -> Option<AnyElement> {
@@ -4671,6 +4737,10 @@ impl Window {
                 .iter_mut()
                 .map(|request| request.take()),
         );
+        self.next_frame.state_replay.copied(
+            range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+            self.next_frame.accessed_element_states.len(),
+        );
         self.next_frame.accessed_element_states.extend(
             self.rendered_frame.accessed_element_states[range.start.accessed_element_states_index
                 ..range.end.accessed_element_states_index]
@@ -4769,6 +4839,10 @@ impl Window {
                 [range.start.mouse_listeners_index..range.end.mouse_listeners_index]
                 .iter_mut()
                 .map(|listener| listener.take()),
+        );
+        self.next_frame.state_replay.copied(
+            range.start.accessed_element_states_index..range.end.accessed_element_states_index,
+            self.next_frame.accessed_element_states.len(),
         );
         self.next_frame.accessed_element_states.extend(
             self.rendered_frame.accessed_element_states[range.start.accessed_element_states_index
@@ -5170,6 +5244,8 @@ impl Window {
             self.next_frame
                 .accessed_element_states
                 .truncate(index.accessed_element_states_index);
+            self.next_frame.state_replay.truncate(index.accessed_element_states_index);
+            self.next_frame.state_keys_exact = false;
             self.text_system.truncate_layouts(index.line_layout_index);
         }
         result

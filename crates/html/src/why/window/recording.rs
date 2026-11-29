@@ -149,6 +149,17 @@ impl Recording {
                         index,
                         json!({"phases_ms": {
                             "draw_without_document_step": ms(frame.draw_duration()),
+                            "scene_paint": ms(frame.scene_phases[0]),
+                            "scene_finish": ms(frame.scene_phases[1]),
+                            "scene_damage": ms(frame.scene_phases[2]),
+                            "root_prepaint": ms(frame.scene_reuse.paint_parts[0]),
+                            "root_paint": ms(frame.scene_reuse.paint_parts[1]),
+                            "deferred_paint": ms(frame.scene_reuse.paint_parts[2]),
+                            "paint_cleanup": ms(frame.scene_reuse.paint_parts[3]),
+                        }, "scene_reuse": {
+                            "shift": frame.scene_reuse.shift,
+                            "refusal": frame.scene_reuse.refusal,
+                            "redraw_pixels": frame.scene_reuse.redraw_pixels,
                         }}),
                     );
                     self.drawn.push((frame, index));

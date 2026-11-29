@@ -79,6 +79,7 @@ mod paint_damage_tests;
 #[cfg(all(test, windows))]
 mod paint_pixels_tests;
 mod placement;
+mod preparation;
 mod prepared;
 #[cfg(test)]
 mod rebuild_key_tests;
@@ -110,6 +111,7 @@ mod far_edit_tests;
 #[cfg(test)]
 mod far_subtree_tests;
 mod record;
+mod resources;
 pub(crate) use record::frame_miss_code;
 mod builder;
 #[cfg(test)]
@@ -147,6 +149,7 @@ use std::cell::Cell;
 /// Записи сохраняемого кадра одного дерева документа.
 #[derive(Default)]
 pub(super) struct Slot {
+    preparation: std::cell::RefCell<Option<std::rc::Rc<preparation::Preparation>>>,
     /// Опции хоста последнего записанного устоявшегося кадра.
     recorded: std::cell::RefCell<std::rc::Weak<record::Inputs>>,
     /// Сборки и повторы кадра — наблюдение для тестов и стенда.
@@ -160,6 +163,8 @@ pub(super) struct Slot {
     misses: Cell<[u64; record::MISSES]>,
     /// Why the last painted record was not published for replay.
     unsettled: Cell<Option<record::FrameMiss>>,
+    /// Resource revisions sampled once for this document in a window frame.
+    resources: resources::FrameResources,
 }
 
 /// Опции хоста, от которых зависит кадр. Остальные поля `RenderOpts` хосту
@@ -190,10 +195,9 @@ impl Document {
         self.root_phases
             .called(crate::why::root::Work::RenderViewport);
         let key = FrameKey::of(opts);
-        let candidate =
-            self.retained.inputs(key.as_ref()).is_ok() && self.state.values.resources_unchanged();
+        let candidate = self.retained.inputs(key.as_ref()).is_ok();
         let prepared = self.retained.take_prepared(&key);
-        let mut builder = self.frame_builder(opts, &key);
+        let mut builder = self.frame_builder(opts);
         builder.phases = prepared.as_ref().map_or_else(
             || self.frame_attempt(opts, false),
             |prepared| prepared.phases.clone(),
@@ -219,7 +223,11 @@ mod extent_settle_tests;
 #[cfg(test)]
 mod moved_glyph_tests;
 #[cfg(test)]
+mod preparation_scroll_tests;
+#[cfg(test)]
 mod scroll_open_tests;
+#[cfg(test)]
+mod transformed_scroll_tests;
 
 #[cfg(test)]
 mod deferred_group_tests;

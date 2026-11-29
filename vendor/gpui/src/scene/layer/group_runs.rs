@@ -68,7 +68,10 @@ impl SceneLayer {
         }
         let members: Vec<usize> = (0..self.boxes.len()).filter(|&i| self.boxes[i].group == Some(g)).collect();
         let local = members.iter().position(|&i| i == at)?;
-        let group = self.scene.groups.get_mut(g as usize)?;
+        let group = self.scene.groups.get_mut(g as usize).or_else(|| {
+            super::no_run::note(self.boxes[at].owner, "run refers to an absent composition group");
+            None
+        })?;
         // The new run may reach where the group or the old run reached: a
         // transformed box inks outside the group's untransformed bounds, and
         // a fresh paint puts the same ink there. Beyond both it is refused.
@@ -77,7 +80,7 @@ impl SceneLayer {
         let scene = Scene::unshared(std::mem::take(&mut group.scene));
         let boxes = members.iter().map(|&i| BoxRange { group: None, ..self.boxes[i].clone() }).collect();
         let mut sub = SceneLayer {
-            scene,
+            scene: scene.into(),
             id: self.id,
             version: 0,
             bounds: Some(bounds),
@@ -90,7 +93,7 @@ impl SceneLayer {
         for (k, &i) in members.iter().enumerate() {
             self.boxes[i] = BoxRange { group: Some(g), ..sub.boxes[k].clone() };
         }
-        self.scene.groups[g as usize].scene = std::rc::Rc::new(sub.scene);
+        self.scene.groups[g as usize].scene = std::rc::Rc::new(sub.scene.into_scene());
         let (damage, shifted) = done?;
         self.version += 1;
         Some((damage.map(|d| self.composite_area(g).or(self.bounds).unwrap_or(d)), shifted))

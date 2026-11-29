@@ -3,7 +3,6 @@
 mod coverage;
 mod driver;
 mod motion;
-use coverage::Coverage;
 pub(crate) use coverage::Tracker;
 use gpui::{App, Pixels, Point, ScrollHandle, Window, point, px};
 use motion::Motion;
@@ -27,23 +26,23 @@ pub enum ScrollBehavior {
 #[derive(Clone)]
 pub struct Scroll(Rc<State>);
 struct State {
+    owner: Cell<Option<gpui::EntityId>>,
     handle: ScrollHandle,
+    extent: RefCell<Option<super::scroll_extent::Frame>>,
     motion: RefCell<Option<Motion>>,
     smooth: Cell<bool>,
     pending: Cell<bool>,
     last: Cell<Point<Pixels>>,
     tracker: Rc<Tracker>,
-    coverage: Coverage,
-    waiting: Cell<Option<Duration>>,
 }
 
 impl Scroll {
     pub(crate) fn new(handle: ScrollHandle, tracker: Rc<Tracker>) -> Self {
         let scroll = Self(Rc::new(State {
-            coverage: Coverage::new(handle.offset()),
-            waiting: Cell::new(None),
+            owner: Cell::new(None),
             last: Cell::new(handle.offset()),
             handle,
+            extent: RefCell::new(None),
             tracker,
             motion: RefCell::new(None),
             smooth: Cell::new(false),
@@ -53,8 +52,26 @@ impl Scroll {
         scroll
     }
 
+    /// CSS scrolling uses the overflow measured for this box, rather than the
+    /// native proxy child bounds (which include implementation geometry).
+    pub(crate) fn set_extent(&self, extent: Option<super::scroll_extent::Frame>) {
+        self.0.extent.replace(extent);
+    }
+
     pub(crate) fn set_smooth(&self, smooth: bool) {
         self.0.smooth.set(smooth);
+    }
+
+    pub(crate) fn bind_owner(&self, window: &Window) {
+        self.0.owner.set(window.current_view_opt());
+    }
+
+    fn refresh(&self, window: &mut Window) {
+        if let Some(owner) = self.0.owner.get() {
+            window.refresh_view(owner);
+        } else {
+            window.refresh();
+        }
     }
 
     fn now(&self, cx: &App) -> Duration {
@@ -71,11 +88,6 @@ impl Scroll {
 
     pub(crate) fn cancel(&self) {
         self.0.motion.replace(None);
-        self.0.waiting.set(None);
-    }
-
-    pub(crate) fn recorded(&self, margin: Pixels) {
-        self.0.coverage.recorded(self.0.handle.offset(), margin);
     }
 
     pub(crate) fn to(
@@ -100,14 +112,14 @@ impl Scroll {
             self.0.handle.set_offset(target);
             self.0.last.set(target);
             if moved {
-                window.refresh();
+                self.refresh(window);
             }
             return changed || moved;
         }
         if !changed {
             return false;
         }
-        let now = self.0.waiting.get().unwrap_or_else(|| self.now(cx));
+        let now = self.now(cx);
         let old = self.0.motion.borrow_mut().take();
         let sample = old
             .as_ref()
@@ -118,23 +130,20 @@ impl Scroll {
         });
         let motion = Motion::new(start, velocity, numbers(target), now, source);
         self.0.last.set(self.0.handle.offset());
-        let (low, high) = motion.extent();
-        if !self.0.coverage.contains(low, high) {
-            let at = numbers(self.0.handle.offset());
-            let distance = (0..2)
-                .flat_map(|a| [(low[a] - at[a]).abs(), (high[a] - at[a]).abs()])
-                .fold(0., f64::max);
-            self.0.tracker.reserve(distance as f32);
-            self.0.waiting.set(Some(now));
-            window.refresh();
-        }
         self.0.motion.replace(Some(motion));
         self.schedule(window);
         true
     }
 
-    fn clamp(&self, offset: Point<Pixels>) -> Point<Pixels> {
-        let max = self.0.handle.max_offset();
+    pub(crate) fn clamp(&self, offset: Point<Pixels>) -> Point<Pixels> {
+        // The native proxy projects the CSS extent into its child coordinate
+        // space. Intersect the two ranges: padding cannot extend CSS overflow,
+        // and a target cannot exceed the endpoint that native prepaint retains.
+        let native = self.0.handle.max_offset();
+        let max = self.0.extent.borrow().as_ref().map_or(native, |extent| {
+            let [x, y] = extent.range();
+            point(px(x).min(native.x), px(y).min(native.y))
+        });
         point(
             offset.x.clamp(-max.x, px(0.)),
             offset.y.clamp(-max.y, px(0.)),

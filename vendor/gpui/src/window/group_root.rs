@@ -27,7 +27,7 @@ impl Window {
         if self.layer_recording.is_some() {
             return None;
         }
-        let (at, area, env, placed) = {
+        let (at, area, env, placed, pivot) = {
             let content = layer.0.content.borrow();
             let mut runs = content.runs_of(owner);
             let at = runs.next()?;
@@ -35,11 +35,11 @@ impl Window {
                 return None;
             }
             let b = &content.boxes[at];
-            (at, b.area, b.env, b.placed)
+            (at, b.area, b.env, b.placed, content.run_pivot(at))
         };
         let mut painted = None;
         let mut paint = |w: &mut Self, cx: &mut App, env: &BoxEnv| painted = paint(w, cx, env.bounds, env.exact);
-        let (scene, bindings) = self.paint_box_run(owner, area, env, cx, &mut paint);
+        let (scene, bindings) = self.paint_box_run(owner, area, (env, pivot), cx, &mut paint);
         painted?;
         // A run placed from a paint record: the new commands are placed the same way.
         let scene = match placed {

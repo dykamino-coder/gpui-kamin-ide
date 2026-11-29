@@ -54,7 +54,7 @@ use std::collections::HashSet;
 
 fn main() {
     let options = cli::parse(std::env::args_os().skip(1));
-    gpui_platform::application()
+    application(&options)
         .with_instrumentation(kamin_html::host::instrumentation::from_env())
         .run(move |cx| {
             cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
@@ -130,4 +130,25 @@ fn main() {
             .detach();
             cx.activate(true);
         });
+}
+
+/// Use software rasterization for comparable window measurements.
+fn application(options: &Result<cli::Options, String>) -> gpui::Application {
+    #[cfg(target_os = "windows")]
+    if options
+        .as_ref()
+        .ok()
+        .and_then(|o| o.time.as_ref())
+        .is_some_and(|o| o.software)
+    {
+        let platform = gpui_windows::WindowsPlatform::with_gpu_adapter(
+            false,
+            gpui_windows::GpuAdapterPreference::Software,
+        )
+        .expect("software raster platform");
+        return gpui::Application::with_platform(std::rc::Rc::new(platform));
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = options;
+    gpui_platform::application()
 }

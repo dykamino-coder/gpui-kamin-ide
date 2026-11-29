@@ -20,6 +20,7 @@ pub struct Report {
 pub struct Watch {
     frames: FrameCounters,
     path: [u64; crate::paint_path::NAMES.len()],
+    scroll_raster: [u64; gpui::SCROLL_RASTER_NAMES.len()],
     between: Value,
 }
 
@@ -48,6 +49,7 @@ impl Report {
         Watch {
             frames: doc.frame_counters(),
             path: crate::paint_path::read(),
+            scroll_raster: gpui::scroll_raster_counters(),
             between,
         }
     }
@@ -103,6 +105,19 @@ impl Report {
         let mut entry = super::to_json(&super::take());
         entry["document_roots"] = doc.take_root_phases();
         let after = crate::paint_path::read();
+        let raster = gpui::scroll_raster_counters();
+        entry["scroll_raster"] = gpui::SCROLL_RASTER_NAMES
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| raster[i] != watch.scroll_raster[i])
+            .map(|(i, name)| {
+                (
+                    (*name).into(),
+                    json!(raster[i].wrapping_sub(watch.scroll_raster[i])),
+                )
+            })
+            .collect::<serde_json::Map<String, Value>>()
+            .into();
         let path: serde_json::Map<String, Value> = crate::paint_path::NAMES
             .iter()
             .enumerate()

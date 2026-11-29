@@ -129,6 +129,26 @@ fn native_resize_releases_scenario_preset_and_reaches_document(cx: &mut TestAppC
     assert_document_box(cx, 1142.4);
 }
 
+#[gpui::test]
+fn unchanged_native_content_bounds_do_not_redraw_the_document(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx);
+    let page = cx.update(|_, cx| view.read(cx).page.clone().unwrap());
+    let before = cx.update(|_, cx| page.read(cx).document().frame_counters());
+    for _ in 0..8 {
+        cx.update(|window, cx| window.bounds_changed(cx));
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| {
+        let delta = page
+            .read(cx)
+            .document()
+            .frame_counters()
+            .since(&before)
+            .unwrap();
+        assert_eq!((delta.0, delta.1, delta.2), (0, 0, 0));
+    });
+}
+
 #[cfg(feature = "why-profiler")]
 #[gpui::test]
 fn controlled_mouse_series_reaches_input_journal_without_document_work(cx: &mut TestAppContext) {

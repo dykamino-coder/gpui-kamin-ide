@@ -221,9 +221,13 @@ fn clipped_away(run: &BoxRange, at: Option<Placed>, dest: &Scene) -> Option<BoxR
     let at = at?;
     let placed = run.placed.map_or(at, |p| p.then(at));
     let area = record::geometry::bounds(run.area, at.offset);
-    let clip = placed.clip?;
-    if !area.intersect(&clip).is_empty() {
-        return None;
+    // A transparent painter already had no commands before placement. It
+    // still owns its empty run: a later hover or value edit can add paint.
+    if !run.ops.is_empty() {
+        let clip = placed.clip?;
+        if !area.intersect(&clip).is_empty() {
+            return None;
+        }
     }
     let end = dest.paint_operations.len() as u32;
     Some(BoxRange {

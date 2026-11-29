@@ -1677,6 +1677,8 @@ mod tests {
             invalidations: 1,
             draw_start: start,
             draw_end: start + Duration::from_millis(20),
+            scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         };
         record_draw(frame);
         record_present(presentation_timing(window_id, frame.draw_end), Some(frame));
@@ -1856,6 +1858,8 @@ mod tests {
             invalidations: 1,
             draw_start: start + Duration::from_millis(3),
             draw_end: start + Duration::from_millis(4),
+            scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         };
         let presentation = PresentTiming {
             window_id: frame.window_id,
@@ -3488,6 +3492,8 @@ mod tests {
             invalidations: 1,
             draw_start: draw_end,
             draw_end,
+            scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         }
     }
 

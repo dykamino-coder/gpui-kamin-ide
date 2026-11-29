@@ -132,6 +132,8 @@ mod tests {
             invalidations: 0,
             draw_start: now,
             draw_end: now,
+            scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         };
         let entries = [
             Entry::PlatformSignal(PlatformSignal {

@@ -74,6 +74,9 @@ pub(crate) struct BoxEnv {
     /// and whether the run was painted hovered: a later recording paints the
     /// style the box shows now (`Window::layer_box_hover`).
     pub(crate) hover: Option<(crate::HitboxId, bool)>,
+    /// The scroll node the run's commands were marked under and its clip
+    /// chain then (`Frame::scene_node`): a later recording is marked there.
+    pub(crate) scroll: Option<(crate::ScrollNodeId, Bounds<ScaledPixels>)>,
 }
 
 /// A box's own paint in a layer: its owner, its placed area and ink, its run

@@ -96,13 +96,15 @@ impl Scene {
             match (&self.paint_operations[at], mark) {
                 (PaintOperation::Reservoir(reservoir), None) if layers.is_empty() => at += reservoir.drawn as usize,
                 (PaintOperation::Primitive(_) | PaintOperation::Dormant(_), Some(_)) => {}
+                (PaintOperation::Layer(op), Some(_))
+                    if op.cell.upgrade().is_some_and(|cell| cell.prepared.get()) => {}
                 (PaintOperation::StartLayer(..), Some(mark)) => layers.push(mark.node),
                 (PaintOperation::EndLayer, None) if layers.pop().is_some() => {}
                 (PaintOperation::Primitive(_) | PaintOperation::Dormant(_), None) => {
                     return Err((ScrollRefusal::Unmarked, at));
                 }
                 (PaintOperation::StartLayer(..), None) => return Err((ScrollRefusal::UnmarkedLayer, at)),
-                (PaintOperation::Layer(layer), None) if layers.is_empty() && layer.cell.upgrade().is_some_and(|cell| still(cell.content.borrow().scene().scroll.space)) => {}
+                (PaintOperation::Layer(layer), None) if layers.is_empty() && layer.cell.upgrade().is_some_and(|cell| cell.content.borrow().recorded_space().is_some_and(still)) => {}
                 (PaintOperation::Layer(_), _) => return Err((ScrollRefusal::RetainedLayer, at)),
                 (PaintOperation::Reservoir(_), _) => return Err((ScrollRefusal::LayerReservoir, at)),
                 (PaintOperation::StartBottomLayer, _) => return Err((ScrollRefusal::BottomLayer, at)),

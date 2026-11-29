@@ -1,4 +1,4 @@
-//! Weak vsync driver, external cancellation and trajectory preparation barrier.
+//! Weak vsync driver and external cancellation.
 
 use super::*;
 
@@ -22,22 +22,12 @@ impl Scroll {
     }
 
     pub(super) fn synchronize_at(&self, now: Duration, window: &mut Window, cx: &App) {
-        let Some(mut motion) = self.0.motion.borrow_mut().take() else {
+        let Some(motion) = self.0.motion.borrow_mut().take() else {
             return;
         };
         // A drag, script assignment or scroll anchor may supersede the request.
         if self.0.last.get() != self.0.handle.offset() {
             return;
-        }
-        if self.0.tracker.preparing() {
-            self.0.waiting.set(self.0.waiting.get().or(Some(now)));
-            self.0.motion.replace(Some(motion));
-            self.schedule(window);
-            window.refresh();
-            return;
-        }
-        if let Some(since) = self.0.waiting.take() {
-            motion.delay(now.saturating_sub(since));
         }
         let sample = motion.sample(now);
         let target = self.clamp(pixels(motion.target));
@@ -56,6 +46,6 @@ impl Scroll {
             self.0.motion.replace(Some(motion));
             self.schedule(window);
         }
-        window.refresh();
+        self.refresh(window);
     }
 }

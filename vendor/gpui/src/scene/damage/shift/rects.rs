@@ -1,18 +1,18 @@
 //! KaminIDE patch: the damage of a moved frame as a few rectangles sized by
 //! what changed (`plan_shift`).
 //!
-//! Damaged parts of cells are united per row of cells into one span, rows
+//! Damaged parts of cells keep disjoint spans per row of cells, rows
 //! with a span stack into rectangles, and the cheapest unions bring them to
 //! the limit: a strip uncovered by the step, a fixed bar and a scroll thumb
 //! stay three rectangles of their own size, not the cells of a grid.
 
 use super::super::DAMAGE_TILE;
 
-/// Damage of one frame: per row of cells the union of its parts (x0, y0, x1, y1).
+/// Damage of one frame: disjoint horizontal parts (x0, y0, x1, y1) per cell row.
 pub(super) struct Damage {
     w: u32,
     h: u32,
-    rows: Vec<Option<[u32; 4]>>,
+    rows: Vec<Vec<[u32; 4]>>,
     /// Whole bands outside the moved window.
     bands: Vec<[u32; 4]>,
     /// Area of the row unions and the bands: they are disjoint, and every
@@ -38,19 +38,30 @@ impl Damage {
         Self {
             w,
             h,
-            rows: vec![None; h.div_ceil(DAMAGE_TILE) as usize],
+            rows: vec![Vec::new(); h.div_ceil(DAMAGE_TILE) as usize],
             bands: Vec::new(),
             total: 0,
         }
     }
 
     /// A damaged rectangle inside one row of cells.
-    pub(super) fn add(&mut self, r: [u32; 4]) {
+    pub(super) fn add(&mut self, mut r: [u32; 4]) {
         let row = &mut self.rows[(r[1] / DAMAGE_TILE) as usize];
-        let before = row.as_ref().map_or(0, area);
-        let after = row.map_or(r, |u| union(&u, &r));
-        *row = Some(after);
-        self.total += area(&after) - before;
+        // Joining separated fixed sidebars would damage the scrolling document
+        // between them. Unite only touching spans, including any bridged by r.
+        let mut at = 0;
+        while at < row.len() {
+            if row[at][0] <= r[2] && r[0] <= row[at][2] {
+                let old = row.swap_remove(at);
+                self.total -= area(&old);
+                r = union(&r, &old);
+                at = 0;
+            } else {
+                at += 1;
+            }
+        }
+        self.total += area(&r);
+        row.push(r);
     }
 
     /// Everything outside `copy` (x, y, w, h): the moved pixels do not reach it.
@@ -80,13 +91,13 @@ impl Damage {
         let mut rects: Vec<[u32; 4]> = Vec::new();
         for r in self.rows.into_iter().flatten() {
             // A row continues the rectangle above when their spans meet.
-            match rects.last_mut() {
-                Some(last)
-                    if last[3] >= r[1]
-                        && last[0] <= r[2]
-                        && r[0] <= last[2]
-                        && area(&union(last, &r)) <= area(last) + area(&r) * 2 =>
-                {
+            match rects.iter_mut().find(|last| {
+                last[3] >= r[1]
+                    && last[0] <= r[2]
+                    && r[0] <= last[2]
+                    && area(&union(last, &r)) <= area(last) + area(&r)
+            }) {
+                Some(last) => {
                     *last = union(last, &r);
                 }
                 _ => rects.push(r),
@@ -126,5 +137,35 @@ impl Damage {
         out.into_iter()
             .map(|r| [r[0], r[1], r[2] - r[0], r[3] - r[1]])
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_edges_do_not_damage_the_scrolling_middle() {
+        let mut damage = Damage::new(1808, 1005);
+        damage.uncovered([0, 0, 1808, 1001]);
+        for y in (0..1001).step_by(DAMAGE_TILE as usize) {
+            let bottom = (y + DAMAGE_TILE).min(1001);
+            damage.add([0, y, 240, bottom]);
+            damage.add([1790, y, 1808, bottom]);
+        }
+        assert_eq!(damage.area(), 258 * 1001 + 1808 * 4);
+        let rects = damage.finish(4);
+        assert_eq!(rects.len(), 3);
+        assert!(rects.iter().all(|r| r[2] <= 240 || r[3] == 4), "{rects:?}");
+    }
+
+    #[test]
+    fn a_bridging_span_unites_both_sides_without_double_counting() {
+        let mut damage = Damage::new(100, 100);
+        damage.add([0, 0, 10, 10]);
+        damage.add([30, 0, 40, 10]);
+        damage.add([5, 0, 35, 10]);
+        assert_eq!(damage.area(), 400);
+        assert_eq!(damage.finish(4), vec![[0, 0, 40, 10]]);
     }
 }

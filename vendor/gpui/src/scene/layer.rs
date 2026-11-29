@@ -20,6 +20,9 @@
 
 mod boxes;
 mod frame;
+mod handle;
+mod hover_copy;
+mod prepared;
 mod group_content;
 mod group_runs;
 pub(crate) mod no_run;
@@ -28,6 +31,7 @@ mod order_line;
 mod placed;
 mod placed_groups;
 mod reorder;
+pub(crate) mod scroll;
 mod splice;
 mod write;
 
@@ -61,7 +65,7 @@ pub(crate) struct Binding {
 
 /// A finished scene with its version and bindings.
 pub struct SceneLayer {
-    pub(crate) scene: Scene,
+    pub(crate) scene: scroll::LayerScene,
     id: u64,
     version: u64,
     /// Union of the primitives' bounds within their content masks.
@@ -135,27 +139,12 @@ pub mod layer_counters {
 pub struct LayerHandle(pub(crate) Rc<LayerCell>);
 
 pub(crate) struct LayerCell {
+    /// A laid-out subtree whose commands may be published after its parent.
+    pub(crate) prepared: Cell<bool>,
     pub(crate) content: RefCell<Rc<SceneLayer>>,
     /// Union of the rectangles written since a frame last took the layer
     /// (`Scene::push_layer_slot`): that frame's damage from this layer.
     pub(crate) damage: Cell<Option<Bounds<ScaledPixels>>>,
-}
-
-impl Clone for SceneLayer {
-    /// A write's copy: only while a frame or snapshot holds the content.
-    fn clone(&self) -> Self {
-        layer_counters::COW_CLONES.fetch_add(1, Relaxed);
-        Self {
-            scene: self.scene.copy_finished(),
-            id: self.id,
-            version: self.version,
-            bounds: self.bounds,
-            bindings: self.bindings.clone(),
-            boxes: self.boxes.clone(),
-            by_owner: self.by_owner.clone(),
-            hovers: self.hovers.clone(),
-        }
-    }
 }
 
 impl SceneLayer {
@@ -210,11 +199,19 @@ impl SceneLayer {
                 .map(|b| b.area)
                 .reduce(|a, b| a.union(&b))
         });
-        static NEXT: AtomicU64 = AtomicU64::new(1);
         layer_counters::RECORDS.fetch_add(1, Relaxed);
         let by_owner = std::cell::OnceCell::new();
         let hovers = std::cell::OnceCell::new();
-        Self { scene, id: NEXT.fetch_add(1, Relaxed), version: 0, bounds, bindings, boxes, by_owner, hovers }
+        Self {
+            scene: scene.into(),
+            id: next_id(),
+            version: 0,
+            bounds,
+            bindings,
+            boxes,
+            by_owner,
+            hovers,
+        }
     }
 
     /// `(owner, index into boxes)` sorted, built at the first lookup: a layer
@@ -271,26 +268,25 @@ impl SceneLayer {
         &self.scene
     }
 
+    /// A recorded scene's scroll namespace. A scroll placement references a
+    /// reservoir, not a recording with nested nodes; inspecting it must never
+    /// expand the lazy raster commands.
+    pub(crate) fn recorded_space(&self) -> Option<super::scroll_marks::SceneSpace> {
+        self.scroll_source().is_none().then(|| self.scene.scroll.space)
+    }
+
     /// Whether the layer kept composition groups (`SceneLayer::copied`).
     pub fn has_groups(&self) -> bool {
+        if self.scroll_source().is_some() {
+            return false;
+        }
         !self.scene.groups.is_empty()
     }
 }
 
-impl LayerHandle {
-    pub(crate) fn new(layer: SceneLayer) -> Self {
-        Self(Rc::new(LayerCell { content: RefCell::new(Rc::new(layer)), damage: Cell::new(None) }))
-    }
-
-    /// The current content.
-    pub fn content(&self) -> Rc<SceneLayer> {
-        self.0.content.borrow().clone()
-    }
-
-    /// Whether two handles name the same layer.
-    pub fn same_layer(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
-    }
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Relaxed)
 }
 
 #[cfg(test)]
