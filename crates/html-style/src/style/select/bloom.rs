@@ -59,8 +59,8 @@ impl Bloom {
                 out.insert(3, &attr.name.to_ascii_lowercase());
             }
             for p in ancestor.pseudo.iter() {
-                if let Some(arg) = p.strip_prefix("has(").and_then(|s| s.strip_suffix(')')) {
-                    out.relational(super::has::has_id(arg));
+                if let crate::style::css::PseudoKind::Has(id) = ancestor.pseudo_of(p).1 {
+                    out.relational(id);
                 }
             }
             // Токены предыдущего брата не обязаны встречаться у предков.

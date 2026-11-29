@@ -10,6 +10,8 @@
 pub fn user_agent_css() -> &'static str {
     r#"
 head, title, meta, link, template { display: none }
+    [hidden]:not([hidden="until-found" i]) { display: none }
+    [hidden="until-found" i] { content-visibility: hidden }
     slot { display: contents }
     h1 { font-size: 24px; font-weight: 700; margin: 12px 0 6px }
     h2 { font-size: 20px; font-weight: 700; margin: 10px 0 5px }
