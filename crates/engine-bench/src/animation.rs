@@ -31,7 +31,9 @@ pub(super) fn place_pointer(
     let Some((x, y)) = args.pointer else {
         return Ok(());
     };
-    window.update(cx, |_, window, cx| {
+    // The window, not its root view: the pointer listener updates the view,
+    // which restyles the hovered element before the next frame.
+    gpui::AppContext::update_window(cx, window.into(), |_, window, cx| {
         let event = gpui::MouseMoveEvent {
             position: gpui::point(gpui::px(x), gpui::px(y)),
             pressed_button: None,
