@@ -44,10 +44,13 @@ pub fn with_pointer<V: 'static>(
     .hooked()
 }
 
+/// Registers the pointer listeners of a frame (`listen_pointer`).
+type Listen = Box<dyn Fn(&mut Window, &mut App)>;
+
 /// The element of `with_pointer`.
 struct Pointered {
     root: AnyElement,
-    listen: Box<dyn Fn(&mut Window, &mut App)>,
+    listen: Listen,
 }
 
 impl Wrap for Pointered {
