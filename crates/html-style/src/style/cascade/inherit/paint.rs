@@ -80,6 +80,7 @@ pub(super) fn inherit_paint(
         {
             image.filter_stops(&f, &operations);
         }
+        gradient_filter::apply_urls(&mut paint.background, f, &operations);
         if !own.reset_effects.shadows.is_empty() {
             for sh in &mut paint.shadows {
                 if let crate::style::values::value::StyleColor::Absolute(col) = &mut sh.color {

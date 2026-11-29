@@ -17,6 +17,21 @@ pub(crate) fn inner_with_dimensions(
     sizes: &BoxDimensions,
     outer: Option<f32>,
 ) -> Option<f32> {
+    match st.reset_box_layout.display {
+        Some(Display::Contents) => return outer,
+        None | Some(Display::Block) | Some(Display::ListItem) => {}
+        _ => return None,
+    }
+    containing_with_dimensions(st, sizes, outer)
+}
+
+/// A flex/grid container has a definite content width even when its auto
+/// items need layout. Keep that percentage basis separate from stretch-fit.
+pub(crate) fn containing_with_dimensions(
+    st: &Computed,
+    sizes: &BoxDimensions,
+    outer: Option<f32>,
+) -> Option<f32> {
     // Доли полей и отступов — от ширины содержащего блока (CSS 2.1 §8.3,
     // §8.4), то есть от `outer`. Прежде доля роняла всю цепочку в `None`, и
     // у детей процентные отступы считались от случайной базы
@@ -30,7 +45,7 @@ pub(crate) fn inner_with_dimensions(
     match st.reset_box_layout.display {
         // Коробки нет — дети живут в потоке родителя.
         Some(Display::Contents) => return outer,
-        None | Some(Display::Block) | Some(Display::ListItem) => {}
+        None | Some(Display::Block | Display::ListItem | Display::Flex | Display::Grid) => {}
         _ => return None,
     }
     if st.wm().vertical()

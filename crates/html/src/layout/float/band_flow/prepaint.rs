@@ -30,6 +30,7 @@ impl BandFlow {
             Some(p) => p,
             None => {
                 let kids = self.kids.clone();
+                let begun = self.plan.begin();
                 let mut engine = gpui::RetainedLayout::default();
                 let retained = engine.clone();
                 let plan = window.with_retained_layout(&mut engine, |window| {
@@ -45,7 +46,7 @@ impl BandFlow {
                     p.engine = Some(retained);
                     plan(&kids, cb, contain_floats, &mut p)
                 });
-                self.plan.insert(plan)
+                self.plan.insert_made(plan, begun)
             }
         };
         self.built.clear();
@@ -66,6 +67,11 @@ impl BandFlow {
         // (шаг 5): флоат лежит поверх блока, под которым стоит
         // (`clear-004`); анонимные строчные прогоны (шаг 7) — поверх флоатов
         // (`shape-outside-content-box-001`: атомы шире выреза).
+        // Kids far from the mask are skipped (`cull`): the plan holds every
+        // kid for its size, this frame builds only the near ones.
+        let work = self.plan.keeper().map(|k| k.work());
+        let cull = super::cull::Cull::new(origin, window, work)
+            .filter(|_| self.fragment.is_none() && self.clamp.is_none());
         let at = super::holders::Placing {
             paint: &self.paint,
             build: &self.build,
@@ -73,6 +79,7 @@ impl BandFlow {
             height: p.height,
             vert,
             inline_up: self.inline_up,
+            cull: cull.as_ref(),
         };
         let host = div()
             .relative()
@@ -96,5 +103,6 @@ impl BandFlow {
         );
         el.prepaint_at(point(px(0.0), px(0.0)), window, cx);
         self.built.push(el);
+        self.culled = cull.and_then(|c| c.skipped());
     }
 }

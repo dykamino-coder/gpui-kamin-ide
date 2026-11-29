@@ -10,7 +10,7 @@ use crate::budget::admission::Admission;
 use crate::dom::outcome::DocumentFailure;
 use crate::dom::shadow::Scope;
 use crate::style::css::{LayerRegistry, Media, Rule, parse_document_sheet, parse_keyframes};
-use crate::style::select::has::{HasArg, parse_has_arg, retain_valid_rules};
+use crate::style::select::has::{HasArg, retain_valid_rules};
 use crate::values::ValueCx;
 use std::rc::Rc;
 
@@ -112,12 +112,8 @@ pub(super) fn document_rules(
     // `:has()`: аргументы собираются со всех селекторов, правила с
     // вложенным `:has` выкидываются (спека: cannot be nested), отметки
     // считаются отдельным проходом до обхода.
-    let mut has_args_raw: Vec<String> = vec![];
-    retain_valid_rules(admission, &mut rules, &mut has_args_raw)?;
-    let has_args: Vec<HasArg> = has_args_raw
-        .iter()
-        .filter_map(|a| parse_has_arg(a))
-        .collect();
+    let mut has_args = vec![];
+    retain_valid_rules(admission, &mut rules, &mut has_args)?;
     // Тени (`<template shadowrootmode>`): области стилей и распределение
     // слотов считаются ДО обхода, как отметки `:has`; обход получает их
     // индексом по узлу. Документ без теней предпроход не платит.

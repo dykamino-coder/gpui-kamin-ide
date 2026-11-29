@@ -73,6 +73,12 @@ pub(super) fn element_ancestor(
         id,
         classes,
         attrs: attrs.clone(),
+        qualified_attrs: match &handle.data {
+            markup5ever_rcdom::NodeData::Element { attrs, .. } => {
+                crate::style::select::qualified_attrs(&attrs.borrow())
+            }
+            _ => None,
+        },
         spot,
         href: attrs
             .iter()

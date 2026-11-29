@@ -91,10 +91,16 @@ mod replaced_max_width_tests;
 #[cfg(test)]
 mod replaced_owner_tests;
 #[cfg(test)]
+mod replaced_svg_limits_tests;
+#[cfg(test)]
 mod slot_display_tests;
 pub use prepared::UpdatePhase;
 #[cfg(test)]
 mod attr_scope_tests;
+#[cfg(test)]
+mod band_cull_tests;
+#[cfg(test)]
+mod band_plan_tests;
 #[cfg(test)]
 mod band_rerecord_tests;
 #[cfg(test)]
