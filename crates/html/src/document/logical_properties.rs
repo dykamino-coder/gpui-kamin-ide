@@ -140,9 +140,9 @@ mod tests {
         assert!(published.ptr_eq(&element.style.published().unwrap()));
         for style in [
             Some(&element.style),
-            element.hover.as_ref(),
-            element.first_letter.as_ref(),
-            element.first_line.as_ref(),
+            element.hover.as_deref(),
+            element.first_letter.as_deref(),
+            element.first_line.as_deref(),
         ]
         .into_iter()
         .flatten()

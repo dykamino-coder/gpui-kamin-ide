@@ -14,7 +14,7 @@ pub(crate) fn probes(nodes: Vec<Node>, from: usize, to: usize, preserve: bool) -
             Default::default(),
             Marks {
                 anon: true,
-                lead: Some(LeadProbe { base, from, to }),
+                lead: Some(Box::new(LeadProbe { base, from, to })),
                 ..Default::default()
             },
             children,

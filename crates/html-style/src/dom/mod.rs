@@ -156,12 +156,16 @@ pub struct Element {
     pub style: SharedStyle,
     /// Стиль наведения, собранный из правил с `:hover`. Пустой, если таких
     /// правил не было.
-    pub hover: Option<SharedStyle>,
+    ///
+    /// The three layers below are rare and live out of line, as Blink keeps
+    /// them in `ElementRareData`: inline they took 168 of the element's 504
+    /// bytes, in the document and in every layout copy of its node lists.
+    pub hover: Option<Box<SharedStyle>>,
     /// Стиль первой буквы абзаца (`::first-letter`) — отдельным слоем поверх
     /// базового: это буквица, а не стиль всего блока.
-    pub first_letter: Option<SharedStyle>,
+    pub first_letter: Option<Box<SharedStyle>>,
     /// Стиль первой строки абзаца (`::first-line`).
-    pub first_line: Option<SharedStyle>,
+    pub first_line: Option<Box<SharedStyle>>,
     pub children: Children,
     /// Атрибуты, которые нужны при отрисовке: `src`, `href`, `colspan`.
     pub attrs: Vec<(String, String)>,

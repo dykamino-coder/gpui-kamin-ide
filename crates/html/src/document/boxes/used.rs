@@ -7,15 +7,20 @@
 //! used style, so the tree keeps one value per pair, as Gecko keeps the
 //! inheriting anonymous-box styles on their parent style.
 //!
-//! Keys are the computed values themselves, compared by identity (`Base`):
-//! the key owns its value, so no other value can take its place while the
-//! entry exists. Entries whose computed value no one else holds any more are
-//! dropped when the table is full.
+//! An entry lives as long as the computed value it is derived from: only a
+//! holder of that value can look the entry up. The key is a weak reference
+//! compared by address, so the table does not keep the value alive, and its
+//! allocation, held by the weak count, cannot be reused for another value
+//! while the entry exists. A base derived anew in every frame (the container
+//! style of a frame's prepared copy) dies with its frame, and so does its entry.
+//! Entries of dead bases are swept when the table has doubled since the last
+//! sweep: the table stays within twice the entries some box can still reach,
+//! at an amortized constant cost per insert.
 
 use crate::style::computed::Computed;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 /// What a used style is derived for. Each role is a pure function of the
 /// computed style it is derived from.
@@ -46,14 +51,13 @@ pub(crate) struct CellUsed {
     pub(crate) clear_width: bool,
 }
 
-const CAPACITY: usize = 4096;
-
-/// A computed value as a key: the same allocation, held by the key.
-struct Base(Rc<Computed>);
+/// A computed value as a key: its allocation, by address, without holding
+/// the value.
+struct Base(Weak<Computed>);
 
 impl PartialEq for Base {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Weak::ptr_eq(&self.0, &other.0)
     }
 }
 
@@ -61,42 +65,45 @@ impl Eq for Base {}
 
 impl std::hash::Hash for Base {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        std::ptr::hash(Rc::as_ptr(&self.0), state);
+        std::ptr::hash(Weak::as_ptr(&self.0), state);
     }
 }
 
 #[derive(Default)]
-pub(crate) struct UsedStyles(RefCell<HashMap<(Base, UsedRole), Rc<Computed>>>);
+pub(crate) struct UsedStyles {
+    table: RefCell<HashMap<(Base, UsedRole), Rc<Computed>>>,
+    /// Entries left by the last sweep.
+    swept: Cell<usize>,
+}
 
 impl UsedStyles {
     /// The used style of `role` already derived over `base`, if any.
     pub(crate) fn find(&self, base: &Rc<Computed>, role: UsedRole) -> Option<Rc<Computed>> {
-        let key = (Base(base.clone()), role);
-        self.0.borrow().get(&key).cloned()
+        let key = (Base(Rc::downgrade(base)), role);
+        self.table.borrow().get(&key).cloned()
     }
 
     /// Keep `used`, derived for `role` over `base` by its owner (layout or
     /// render writes it once), for the next box of the same style and role.
     pub(crate) fn insert(&self, base: &Rc<Computed>, role: UsedRole, used: Rc<Computed>) {
-        let mut table = self.0.borrow_mut();
-        if table.len() >= CAPACITY {
-            table.retain(|(base, _), _| Rc::strong_count(&base.0) > 1);
-            if table.len() >= CAPACITY {
-                table.clear();
-            }
+        let mut table = self.table.borrow_mut();
+        if table.len() > 2 * self.swept.get() {
+            table.retain(|(base, _), _| base.0.strong_count() > 0);
+            self.swept.set(table.len());
         }
-        table.insert((Base(base.clone()), role), used);
+        table.insert((Base(Rc::downgrade(base)), role), used);
     }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.0.borrow().len()
+        self.table.borrow().len()
     }
 
     #[cfg(feature = "heap-report")]
     pub(crate) fn heap_size(&self) -> usize {
         // The table and one header per used value; their groups are shared
         // with the computed styles (written groups are the few the role sets).
-        let table = self.0.borrow();
+        let table = self.table.borrow();
         table.capacity() * size_of::<((Base, UsedRole), Rc<Computed>)>()
             + table.len() * size_of::<Computed>()
     }
@@ -134,15 +141,25 @@ mod tests {
     }
 
     #[test]
-    fn a_full_table_drops_only_styles_no_box_holds() {
+    fn the_table_does_not_keep_its_bases_alive() {
+        let table = UsedStyles::default();
+        let base = Rc::new(Computed::default());
+        spacer(&table, &base);
+        assert_eq!(Rc::strong_count(&base), 1, "only the box holds its style");
+    }
+
+    #[test]
+    fn bases_of_past_frames_leave_the_table_and_held_ones_stay() {
         let table = UsedStyles::default();
         let kept = Rc::new(Computed::default());
         let first = spacer(&table, &kept);
-        for _ in 1..CAPACITY {
-            spacer(&table, &Rc::new(Computed::default()));
+        // Every frame derives its container styles anew; their spacers are
+        // unreachable once the frame drops them.
+        for _ in 0..10_000 {
+            let frame = Rc::new(Computed::default());
+            spacer(&table, &frame);
+            assert!(table.len() <= 3, "{} entries for 2 live bases", table.len());
         }
-        spacer(&table, &Rc::new(Computed::default()));
-        assert_eq!(table.len(), 2, "only the held style and the new one stay");
         let again = table.find(&kept, UsedRole::AtomSpacer).unwrap();
         assert!(Rc::ptr_eq(&first, &again));
     }

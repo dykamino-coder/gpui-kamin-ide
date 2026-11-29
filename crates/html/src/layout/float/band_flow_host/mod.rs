@@ -156,7 +156,7 @@ pub(crate) async fn band_flow_host(
     if let Some(el) = stk.run(|stk| single::build(stk, e, inherited, opts)).await {
         return el;
     }
-    let host = e.marks.shape_flow.unwrap_or_default();
+    let host = e.marks.shape_flow.as_deref().copied().unwrap_or_default();
     let count = host.count;
     let em: f32 = host.em.unwrap_or(opts.base_size());
     let (cbh, cbw) = (host.cbh, host.cbw);

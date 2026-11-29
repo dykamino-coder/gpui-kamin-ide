@@ -20,3 +20,17 @@ fn an_empty_slot_is_not_filled() {
     assert!(!slot.is_filled());
     assert!(slot.take().is_none());
 }
+
+/// The element is built, measured by a copy (`ProbeMeasure`) and kept
+/// (`KeptSlot`) in every frame, so its size counts three times per paragraph.
+/// Rare fields live out of line (`scroll_owner`, `fragment`, `strut_run`:
+/// 272 of 1592 bytes inline); a new inline field must earn its place against
+/// this bound, as rustc's `static_assert_size!` guards its hot types.
+#[test]
+fn a_paragraph_element_stays_within_its_size() {
+    assert!(
+        std::mem::size_of::<Paragraph>() <= 1320,
+        "{}",
+        std::mem::size_of::<Paragraph>()
+    );
+}

@@ -24,9 +24,9 @@ impl BoxStyles {
         let [hover, first_letter, first_line] = self.layers.as_deref().cloned().unwrap_or_default();
         Element {
             style: self.style.clone(),
-            hover,
-            first_letter,
-            first_line,
+            hover: hover.map(Box::new),
+            first_letter: first_letter.map(Box::new),
+            first_line: first_line.map(Box::new),
             ..shell.clone()
         }
     }

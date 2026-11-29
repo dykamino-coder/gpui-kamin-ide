@@ -52,6 +52,20 @@ impl From<Box<Computed>> for SharedStyle {
     }
 }
 
+// An element's pseudo-element layers are boxed (`Element::hover`); a layer is
+// made from a style as the element's own one is.
+impl From<Computed> for Box<SharedStyle> {
+    fn from(style: Computed) -> Self {
+        Box::new(style.into())
+    }
+}
+
+impl From<Box<Computed>> for Box<SharedStyle> {
+    fn from(style: Box<Computed>) -> Self {
+        Box::new(style.into())
+    }
+}
+
 impl SharedStyle {
     /// The cascaded style (css-cascade-5 §4.2): input of the computed-value stage.
     pub fn cascaded(&self) -> &Computed {
