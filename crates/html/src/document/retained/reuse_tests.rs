@@ -35,7 +35,22 @@ pub(super) fn settled<'a>(
     first: &str,
     second: &str,
 ) -> (gpui::Entity<View>, &'a mut VisualTestContext) {
-    let (view, cx) = open(cx, first);
+    settle(open(cx, first), second)
+}
+
+/// `settled`, the document drawing every subtree (`open_drawn`).
+pub(super) fn settled_drawn<'a>(
+    cx: &'a mut TestAppContext,
+    first: &str,
+    second: &str,
+) -> (gpui::Entity<View>, &'a mut VisualTestContext) {
+    settle(super::tests::open_drawn(cx, first), second)
+}
+
+fn settle<'a>(
+    (view, cx): (gpui::Entity<View>, &'a mut VisualTestContext),
+    second: &str,
+) -> (gpui::Entity<View>, &'a mut VisualTestContext) {
     frame(cx);
     assert_eq!(
         reused(&view, cx),
