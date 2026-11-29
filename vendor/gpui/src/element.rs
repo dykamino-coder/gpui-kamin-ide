@@ -490,7 +490,6 @@ impl<E: Element> Drawable<E> {
         }
     }
 
-    #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
     pub(crate) fn prepaint(&mut self, window: &mut Window, cx: &mut App) {
         let context = PrepaintContext::new(window, cx);
         reblessive::Stack::new()
@@ -815,7 +814,6 @@ impl AnyElement {
 
     /// Prepares the element to be painted by storing its bounds, giving it a chance to draw hitboxes and
     /// request autoscroll before the final paint pass is confirmed.
-    #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
     pub fn prepaint(&mut self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
         let context = PrepaintContext::new(window, cx);
         reblessive::Stack::new()
