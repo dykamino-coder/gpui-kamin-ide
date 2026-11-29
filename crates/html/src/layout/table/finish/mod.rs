@@ -16,6 +16,8 @@ mod grid_box;
 use grid_box::{paint_table_border, table_grid_box};
 mod captions;
 use captions::{collect_captions, wrap_with_captions};
+mod out_of_flow;
+use out_of_flow::out_of_flow;
 
 use super::context::{RowsOut, TableGeom, TableLayers};
 
@@ -220,6 +222,7 @@ pub(super) async fn table_finish(
         inherited,
         outer,
     );
+    outer = gpui::ParentElement::children(outer, out_of_flow(stk, geom, opts).await);
     let shrink_wrap = root_table
         || (geom.e.style.used().reset_box_layout.width.is_none()
             // Заданная высота или её порог приходят от РАСКЛАДКИ родителя:
