@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-from check_engine_test_support import check, graph_errors, manifest_errors
+from check_engine_test_support import check, graph_errors, manifest_errors, test_only_pub
+from html_source_inventory import inventory
 
 
 def document(owner, **entries):
@@ -109,6 +110,25 @@ kamin-layout = { path = "../lower", features = ["engine-test-support"] }
             manifest.write_text(source.replace('path = "../lower" }',
                 'path = "../lower", features = ["engine-test-support"] }'), encoding='utf-8')
             self.assertTrue(any('normal Cargo graph' in error for error in check(root)))
+
+class TestOnlyVisibility(unittest.TestCase):
+    def sources(self, lower, upper):
+        return inventory({'crates/html-layout/src/layout/x.rs': lower,
+                          'crates/html/src/render.rs': upper})
+
+    def test_lists_pub_names_product_code_does_not_spell(self):
+        lower = ('pub fn used() {}\npub fn only_tests() {}\npub(crate) fn inner() {}\n'
+                 'pub struct S { pub field: u8, pub(crate) hidden: u8 }\npub const fn make() {}\n'
+                 'pub const LIMIT: u8 = 1;\npub use a::b;\n')
+        upper = 'fn f() { used(); }\n#[cfg(test)]\nmod tests { fn t() { only_tests(); field; } }\n'
+        self.assertEqual(test_only_pub(self.sources(lower, upper)), [
+            'crates/html/src/layout/x.rs::LIMIT', 'crates/html/src/layout/x.rs::S',
+            'crates/html/src/layout/x.rs::field', 'crates/html/src/layout/x.rs::make',
+            'crates/html/src/layout/x.rs::only_tests'])
+
+    def test_examples_count_as_product_and_lower_tests_are_not_declarations(self):
+        lower = 'pub fn shown() {}\n#[cfg(test)]\nmod tests { pub fn helper() {} }\n'
+        self.assertEqual(test_only_pub(self.sources(lower, ''), ['fn main() { shown(); }']), [])
 
 
 if __name__ == '__main__':

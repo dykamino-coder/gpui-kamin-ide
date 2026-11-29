@@ -4,13 +4,23 @@ Only a dev-dependency of kamin-html or of a lower crate may select the reviewed
 support feature, and only of a crate below its owner (`ORDER`).
 Cargo's resolved normal/feature edges complement manifest checks, including
 workspace inheritance and target-specific dependencies. This never builds code.
+
+It also ratchets the `pub` declarations of kamin-layout that no kamin-html
+product code spells (the ones its mirrored tests need): the recorded list in
+`scripts/layout_test_visibility.json` must match exactly, so it can only shrink.
 """
 
 import argparse
+from collections import Counter
+import json
 from pathlib import Path
 import re
 import subprocess
 import tomllib
+
+from computed_test_scopes import scopes
+from html_source_inventory import read as read_sources
+from rust_layer_paths import tokens
 
 
 FEATURE = 'engine-test-support'
@@ -93,12 +103,89 @@ def check(root, features=()):
     return errors
 
 
+VISIBILITY = 'scripts/layout_test_visibility.json'
+ITEMS = {'fn', 'struct', 'enum', 'union', 'trait', 'type', 'const', 'static', 'mod'}
+
+
+def test_only_pub(sources, extra_product=()):
+    """`kamin-layout` `pub` declarations whose name no product code of kamin-html spells.
+
+    The facade's mirrored lower tests need these open (Rust cannot re-export a
+    `pub(crate)` item, nor a field or a method). Product code is kamin-html outside
+    its test scopes, plus `extra_product` sources (the examples). A name, not a
+    resolved path: an item whose name product code spells elsewhere is not counted.
+    Returns sorted `logical path::name` entries, one per declaration.
+    """
+    streams = scopes({item.logical: item.text for item in sources.values()})
+
+    def outside(logical):
+        words, whole, ranges = streams[logical]
+        if whole:
+            return []
+        return [(index, word) for index, word in enumerate(words)
+                if not any(start <= index < end for start, end in ranges)]
+
+    product = {word for item in sources.values() if item.package == 'kamin-html'
+               for _, word in outside(item.logical)}
+    for text in extra_product:
+        product.update(word for word, _ in tokens(text))
+    found = []
+    for item in sources.values():
+        if item.package != 'kamin-layout':
+            continue
+        words = streams[item.logical][0]
+        for index, word in outside(item.logical):
+            if word != 'pub' or index + 3 >= len(words) or words[index + 1] == '(':
+                continue
+            at = index + 1
+            while words[at] in ('unsafe', 'async') or (
+                    words[at] == 'const' and words[at + 1] in ('fn', 'unsafe', 'async')):
+                at += 1
+            if words[at] in ITEMS:
+                name = words[at + 1]
+            elif words[at + 1] == ':' and words[at + 2] != ':':
+                name = words[at]
+            else:
+                continue
+            if name not in product:
+                found.append(f'{item.logical}::{name}')
+    return sorted(found)
+
+
+def visibility_errors(root):
+    """Ratchet: the recorded test-only `pub` list may only shrink, and stays exact."""
+    root = Path(root)
+    examples = [path.read_text(encoding='utf-8')
+                for path in sorted((root / 'crates/html/examples').rglob('*.rs'))]
+    found = Counter(test_only_pub(read_sources(root), examples))
+    recorded = Counter(json.loads((root / VISIBILITY).read_text(encoding='utf-8'))['test_only_pub'])
+    errors = [f'{VISIBILITY}: new test-only pub in kamin-layout: {entry} '
+              '(keep it pub(crate), or name it from product code)'
+              for entry in sorted((found - recorded).elements())]
+    errors += [f'{VISIBILITY}: stale entry, remove it: {entry}'
+               for entry in sorted((recorded - found).elements())]
+    return errors
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--features', action='append', default=[])
+    parser.add_argument('--write-visibility', action='store_true',
+                        help='rewrite the test-only pub list (only to record a reduction)')
     args = parser.parse_args()
-    errors = check(args.root, args.features)
+    if args.write_visibility:
+        examples = [path.read_text(encoding='utf-8')
+                    for path in sorted((args.root / 'crates/html/examples').rglob('*.rs'))]
+        entries = test_only_pub(read_sources(args.root), examples)
+        (args.root / VISIBILITY).write_text(json.dumps(
+            {'reason': 'kamin-layout pub declarations only the mirrored kamin-html tests need; '
+                       'they return to pub(crate) when the unit tests move back into kamin-layout '
+                       'with a test ChildBuild (ARCHITECTURE.md)',
+             'test_only_pub': entries}, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+        print(f'{VISIBILITY}: {len(entries)} entries')
+        return 0
+    errors = check(args.root, args.features) + visibility_errors(args.root)
     for error in errors:
         print(error)
     if not errors:
