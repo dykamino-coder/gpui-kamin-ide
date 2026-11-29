@@ -30,7 +30,7 @@ impl Selector {
         (prepared, kind)
     }
 
-    pub(super) fn prepare_arguments(&mut self) {
+    pub(super) fn prepare_arguments(&mut self, cx: &SelectorCx) {
         self.arguments = self
             .pseudo
             .iter()
@@ -44,36 +44,46 @@ impl Selector {
                 {
                     match name {
                         "is" | "where" | "matches" | "any" => {
-                            list = crate::style::css::default_ns::is_args(
-                                arg,
-                                self.argument_namespace,
-                            );
+                            list = split_selector_list(arg)
+                                .into_iter()
+                                .filter_map(|s| Selector::parse_in(s.trim(), cx))
+                                .filter(|s| !s.has_pseudo_element())
+                                .collect();
                         }
-                        "host" | "slotted" => list.extend(Selector::parse(arg)),
+                        "host" | "host-context" | "slotted" => {
+                            list.extend(Selector::parse_in(arg, cx))
+                        }
                         "not" => {
                             list = split_selector_list(arg)
                                 .into_iter()
-                                .filter_map(Selector::parse)
+                                .filter_map(|s| Selector::parse_in(s, cx))
                                 .collect()
                         }
                         "has" => {
                             list = split_selector_list(arg)
                                 .into_iter()
                                 .filter_map(|s| {
-                                    Selector::parse(s.trim().trim_start_matches(['>', '+', '~']))
+                                    let s = s.trim();
+                                    let rest = if s.starts_with(['>', '+', '~']) {
+                                        &s[1..]
+                                    } else {
+                                        s
+                                    };
+                                    Selector::parse_in(rest.trim(), cx)
                                 })
                                 .collect()
                         }
                         "has-slotted" => {
                             list = split_selector_list(arg)
                                 .into_iter()
-                                .filter_map(Selector::parse)
+                                .filter_map(|s| Selector::parse_in(s, cx))
                                 .collect()
                         }
                         "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
                             anb = AnB::parse(arg);
                             if matches!(name, "nth-child" | "nth-last-child")
-                                && let Some((formula, parsed)) = nth_of_parts(arg)
+                                && let Some((formula, parsed)) =
+                                    super::pseudo::nth_of_parts_in(arg, cx)
                             {
                                 anb = AnB::parse(&formula);
                                 nth = Some(formula);
@@ -108,7 +118,10 @@ impl Selector {
                 let nth_cacheable = !["link", "visited", "target", "host", "slotted"]
                     .iter()
                     .any(|name| lower.contains(name));
-                let kind = PseudoKind::of(raw, nth.is_some());
+                let kind = match PseudoKind::of(raw, nth.is_some()) {
+                    PseudoKind::Has(id) => PseudoKind::Has(namespace_id(id, &list)),
+                    kind => kind,
+                };
                 Rc::new(Prepared {
                     kind,
                     raw: raw.clone(),
@@ -124,6 +137,27 @@ impl Selector {
     }
 }
 
+// An identical argument in two sheets can bind the same prefix to different URIs.
+fn namespace_id(id: u64, list: &[Selector]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hash);
+    let mut bound = false;
+    let mut stack: Vec<_> = list.iter().collect();
+    while let Some(sel) = stack.pop() {
+        for attr in &sel.attrs {
+            if let Some(uri) = &attr.namespace {
+                bound = true;
+                uri.hash(&mut hash);
+            }
+        }
+        stack.extend(sel.arguments.iter().flat_map(|p| &p.list));
+        stack.extend(sel.prev.iter().map(|p| &p.0));
+        stack.extend(sel.ancestor.iter().map(|p| &p.0));
+    }
+    if bound { hash.finish() } else { id }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,7 +168,7 @@ mod tests {
             sel.prepared("is(.Upper, :unknown)").unwrap().list[0].classes,
             ["Upper"]
         );
-        let nth = sel.prepared("nth-child(2n of .keep)").unwrap();
+        let nth = sel.prepared("nth-child(2n of .Keep)").unwrap();
         assert_eq!(nth.nth.as_deref(), Some("2n"));
         assert!(nth.anb.unwrap().matches(4));
         assert_eq!(nth.list.len(), 1);

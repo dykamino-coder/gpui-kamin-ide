@@ -34,6 +34,9 @@ pub struct Ancestor {
     pub classes: Vec<String>,
     /// Все атрибуты узла: нужны атрибутным селекторам.
     pub attrs: Vec<(String, String)>,
+    /// Only allocated on elements carrying a namespaced attribute. All raw
+    /// attributes are retained there to distinguish duplicate local names.
+    pub qualified_attrs: Option<Rc<Vec<(String, String, String)>>>,
     /// Место среди соседей: нужно структурным псевдоклассам.
     pub spot: Spot,
     /// Адрес ссылки: нужен `:link`/`:visited`.
@@ -139,6 +142,7 @@ impl<'a> Sibs<'a> {
 }
 
 mod node;
+pub(crate) use node::qualified_attrs;
 pub use node::{ancestor_of, census_of, is_empty_node, link_visited};
 
 /// ASCII lowercase of a token, copying only text that has an uppercase letter.

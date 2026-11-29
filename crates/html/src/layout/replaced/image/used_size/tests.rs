@@ -1,6 +1,7 @@
 //! Решения о размере рисунка по стилю и природным размерам источника.
 
 use super::{Picture, PictureSizing};
+mod percentage_limits;
 use crate::layout::replaced::natural::Intrinsic;
 use crate::style::computed::Computed;
 use crate::style::values::value::Len;
