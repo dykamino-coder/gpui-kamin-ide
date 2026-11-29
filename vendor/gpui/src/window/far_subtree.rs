@@ -11,23 +11,24 @@
 //! than the larger viewport side from the content mask, the distance the
 //! band and paragraph culls of the HTML engine use. Under a scroll node the
 //! mask is its interest rect: a scroll that would show a skipped subtree
-//! leaves that rect, and the host builds again. Outside the root paint
-//! environment (transforms, opacity, groups, exact offsets) the mask is not
-//! in window space, and nothing is skipped.
+//! leaves that rect, and the host builds again. Under a transform, a mask
+//! map or a plane the paint is not at its layout place, and a group or a
+//! captured segment may be drawn at another place later: nothing is skipped
+//! there. An opacity or an exact element offset moves no paint.
 
 use super::*;
 
 thread_local! {
     /// Subtrees given a cull owner outside the root paint environment.
-    static ENV_REFUSALS: std::cell::Cell<[u64; 4]> = const { std::cell::Cell::new([0; 4]) };
+    static ENV_REFUSALS: std::cell::Cell<[u64; 3]> = const { std::cell::Cell::new([0; 3]) };
 }
 
 /// KaminIDE patch: the subtrees given a cull owner that were drawn because
 /// they lay outside the root paint environment since the last call, by
-/// cause: a transform or mask, an opacity or group, an exact element offset,
-/// a segment capture (DevTools work counters tell why far subtrees are drawn).
-pub fn take_far_env_refusals() -> [u64; 4] {
-    ENV_REFUSALS.with(|n| n.replace([0; 4]))
+/// cause: a transform or mask, a group, a segment capture (DevTools work
+/// counters tell why far subtrees are drawn).
+pub fn take_far_env_refusals() -> [u64; 3] {
+    ENV_REFUSALS.with(|n| n.replace([0; 3]))
 }
 
 impl Window {
@@ -35,15 +36,20 @@ impl Window {
     /// prepaint places at `bounds`, when it lies far from the content mask
     /// (see the module); `None` when the subtree must be drawn.
     pub fn far_subtree(&mut self, id: LayoutId, bounds: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
-        if !self.retained_root_environment() {
-            let why = if !self.transformation_stack.is_empty() || self.mask_map.is_some() || self.mask_scale.is_some() || !self.plane_contexts.is_empty() {
+        // Only what moves paint away from its layout place, or keeps it to
+        // be drawn at another place, stops the skip: an opacity changes no
+        // place, and an exact element offset only keeps layout's fraction.
+        let moved = !self.transformation_stack.is_empty()
+            || self.mask_map.is_some()
+            || self.mask_scale.is_some()
+            || !self.plane_contexts.is_empty();
+        if moved || self.next_frame.scene.in_group || self.next_frame.scene.segment_capture.is_some() {
+            let why = if moved {
                 0
-            } else if self.element_opacity != 1.0 || self.next_frame.scene.in_group {
+            } else if self.next_frame.scene.in_group {
                 1
-            } else if self.exact_element_offset_depth != 0 {
-                2
             } else {
-                3
+                2
             };
             ENV_REFUSALS.with(|n| {
                 let mut all = n.get();

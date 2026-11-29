@@ -90,10 +90,9 @@ pub(crate) fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Opti
     #[cfg(feature = "work-counters")]
     {
         crate::work::add!(FarOwners, 1);
-        let [transform, opacity, offset, capture] = gpui::take_far_env_refusals();
+        let [transform, group, capture] = gpui::take_far_env_refusals();
         crate::work::add!(FarRefusedTransform, transform);
-        crate::work::add!(FarRefusedOpacity, opacity);
-        crate::work::add!(FarRefusedOffset, offset);
+        crate::work::add!(FarRefusedGroup, group);
         crate::work::add!(FarRefusedCapture, capture);
     }
     if cx.position.geometry_record.is_some() || !may_skip(e) {

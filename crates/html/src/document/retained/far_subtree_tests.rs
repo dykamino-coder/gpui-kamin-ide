@@ -78,10 +78,9 @@ fn reference(cx: &mut TestAppContext, page: &str, ops: &[Op]) -> Vec<String> {
 
 /// Each prefix of `ops` on a document that skips far subtrees paints as on
 /// one that draws them all; `skips` is the least skipped after each op.
-fn compare(cx: &mut TestAppContext, ops: &[Op], skips: u64) {
-    let page = page();
+fn compare(cx: &mut TestAppContext, page: &str, ops: &[Op], skips: u64) {
     let before = skipped();
-    let (view, vcx) = open(cx, &page);
+    let (view, vcx) = open(cx, page);
     frame(vcx);
     let cold = skipped() - before;
     assert!(
@@ -99,7 +98,7 @@ fn compare(cx: &mut TestAppContext, ops: &[Op], skips: u64) {
         frames.push(quads(vcx));
     }
     for (at, kept) in frames.iter().enumerate() {
-        let all = reference(cx, &page, &ops[..at]);
+        let all = reference(cx, page, &ops[..at]);
         assert_eq!(kept, &all, "after {:?}", &ops[..at]);
     }
 }
@@ -115,12 +114,38 @@ fn scrolls_show_skipped_subtrees_as_a_full_build(cx: &mut TestAppContext) {
         Scroll(-100_000., 0.),
         Scroll(0., 2500.),
     ];
-    compare(cx, &ops, 200);
+    compare(cx, &page(), &ops, 200);
 }
 
 #[gpui::test]
 fn width_changes_skip_far_subtrees_as_a_full_build_paints(cx: &mut TestAppContext) {
     use Op::{Scroll, Width};
     let ops = [Scroll(0., -2000.), Width(401.), Width(397.), Width(400.)];
-    compare(cx, &ops, 100);
+    compare(cx, &page(), &ops, 100);
+}
+
+/// A scroll in small steps into the skipped subtrees: each frame equals a
+/// full build's.
+#[gpui::test]
+fn small_scroll_steps_show_skipped_subtrees_as_a_full_build(cx: &mut TestAppContext) {
+    compare(cx, &page(), &[Op::Scroll(0., -120.); 25], 200);
+}
+
+/// Under a fractional relative shift (an exact element offset) far subtrees
+/// are skipped too, and paint as a full build.
+#[gpui::test]
+fn a_fractional_shift_skips_far_subtrees_as_a_full_build(cx: &mut TestAppContext) {
+    let page = page()
+        .replacen(
+            "<body style='margin:0'>",
+            "<body style='margin:0'><div style='position:relative;top:0.4px;left:0.3px'>",
+            1,
+        )
+        .replace("</body>", "</div></body>");
+    let ops = [
+        Op::Scroll(0., -3000.),
+        Op::Width(401.),
+        Op::Scroll(0., 1500.),
+    ];
+    compare(cx, &page, &ops, 100);
 }
