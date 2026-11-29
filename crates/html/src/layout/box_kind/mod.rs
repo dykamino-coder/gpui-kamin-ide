@@ -25,10 +25,8 @@ pub(crate) use crate::style::flow::out_of_flow;
 /// the form controls (`button`, `input`, `select`, `textarea`) their
 /// fit-content inline size. The element's box carries the kind to layout
 /// (`paint::box_tree::styled`, `keeps_inline_size`), so the block container
-/// does not stretch it.
-/// A kind without a size algorithm of its own (`own_inline_size`) takes the
-/// fit-content `width` where block children are prepared
-/// (`render::blocks::prepare_children`). The kind belongs to the element's
+/// does not stretch it and layout sizes it by its content: this is the only
+/// path, its `width` is not rewritten. The kind belongs to the element's
 /// principal box: a part of a multicol container split around its spanners
 /// (`marks.spanner_content_box`, `layout::multicol`) spans the container's
 /// content box whatever the element.
@@ -44,13 +42,15 @@ pub(crate) fn fit_content_inline(e: &Element) -> bool {
 /// (css-writing-modes-4 §7.3) sizes its block axis, which lies along the
 /// container's inline axis, from its content. The element's own box carries
 /// this to layout (taffy `Style::item_fit_content_inline`), in both
-/// directions and whatever wraps the box. The writing mode of `body` is the
-/// principal one and is propagated to the root and the initial containing
-/// block (css-writing-modes-4 §8), so `body` never starts an orthogonal flow.
+/// directions. `context.cb_wm` is the used writing mode of the parent: the
+/// root carries the principal writing mode it takes from `body` unless
+/// containment stops the propagation (`document::writing_mode`,
+/// css-writing-modes-4 §8), so `body` is orthogonal to it exactly when the
+/// propagation was stopped. The initial containing block takes the root's
+/// used writing mode (§8), so the root element is never orthogonal to it.
 pub(crate) fn keeps_inline_size(e: &Element, style: &crate::style::computed::BoxStyle) -> bool {
     fit_content_inline(e)
-        || (!matches!(e.tag.as_str(), "html" | "body")
-            && style.wm().is_orthogonal_to(style.context.cb_wm))
+        || (e.tag != "html" && style.wm().is_orthogonal_to(style.context.cb_wm))
 }
 
 /// A box that resolves its automatic inline size by its own algorithm: a

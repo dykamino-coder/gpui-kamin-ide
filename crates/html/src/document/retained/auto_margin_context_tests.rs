@@ -44,20 +44,60 @@ fn auto_margins_center_in_every_block_container(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_block_level_button_is_not_stretched_by_its_auto_margins(cx: &mut TestAppContext) {
+fn a_block_level_button_is_centered_by_its_auto_margins_in_every_frame(cx: &mut TestAppContext) {
     // HTML §15.5.3: an `auto` inline size of a button is its fit-content
-    // size; the block container's stretch must not reach it.
-    let found = boxes(
+    // size, and CSS 2 §10.3.3 centers it in the line (Chrome: 150, 100 in a
+    // 400px line). The first frame, a scrolled frame and a frame at another
+    // width place it alike.
+    use super::tests::{frame, open};
+    let (view, vcx) = open(
         cx,
-        "button",
-        "<button style='display:block;margin:0 auto;padding:0;border:0;\
-         background:#123456'><span style='display:inline-block;width:100px;height:10px'></span></button>",
-        0x123456,
+        "<body style='margin:0'><div style='width:50%;background:#654321'>\
+         <button style='display:block;margin:0 auto;padding:0;border:0;background:#123456'>\
+         <span style='display:inline-block;width:100px;height:10px'></span></button>\
+         <div style='height:3000px'></div></div></body>",
     );
-    assert!(
-        found.iter().any(|(_, w)| (100.0..150.0).contains(w)),
-        "button: {found:?}"
-    );
+    let check = |vcx: &mut gpui::VisualTestContext, case: &str| {
+        let line = super::painted_rects::painted_rects(vcx, 0x654321);
+        let button = super::painted_rects::painted_rects(vcx, 0x123456);
+        let [x, _, w, _] = line.first().copied().unwrap_or_default();
+        assert!(
+            button
+                .iter()
+                .any(|r| (100.0..150.0).contains(&r[2]) && (r[0] - (x + (w - r[2]) / 2.0)).abs() < 1.0),
+            "{case}: line {line:?}, button {button:?}"
+        );
+    };
+    check(vcx, "first frame");
+    vcx.update(|_, cx| view.update(cx, |v, _| v.doc.set_root_scroll_offset((0., 4.))));
+    frame(vcx);
+    check(vcx, "scrolled");
+    vcx.update(|_, cx| view.update(cx, |v, _| v.viewport.0 = 600.0));
+    frame(vcx);
+    check(vcx, "another width");
+}
+
+#[gpui::test]
+fn a_contained_root_keeps_the_writing_mode_of_body_orthogonal(cx: &mut TestAppContext) {
+    // css-writing-modes-4 §8: containment on the root or on `body` stops
+    // the propagation of the principal writing mode, so a vertical `body`
+    // is an orthogonal flow in the horizontal root and its block size is
+    // its content's (Chrome: 0, 20 for each).
+    for (case, contain) in [
+        ("html paint", "html{contain:paint}"),
+        ("html layout", "html{contain:layout}"),
+        ("body layout", "body{contain:layout}"),
+    ] {
+        let (_view, vcx) = super::tests::open(
+            cx,
+            &format!(
+                "<style>{contain} html{{background:#fff}} body{{margin:0;writing-mode:vertical-rl;\
+                 background:#123456}}</style><div style='width:20px;height:30px'></div>"
+            ),
+        );
+        let found = super::painted_rects::painted_rects(vcx, 0x123456);
+        assert_box(found.iter().map(|r| (r[0], r[2])).collect(), (0.0, 20.0), case);
+    }
 }
 #[gpui::test]
 fn block_axis_auto_margins_are_zero_in_a_vertical_flow(cx: &mut TestAppContext) {

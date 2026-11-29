@@ -9,7 +9,6 @@ use crate::layout::block::sizing::BoxDimensions;
 use crate::layout::box_kind::fit_content_inline;
 use crate::layout::box_kind::in_flow;
 use crate::layout::box_kind::inline_level_box;
-use crate::layout::box_kind::own_inline_size;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::relative::hoist_inset_abs;
 use crate::layout::table::anon::wrap_anon_tables;
@@ -102,17 +101,19 @@ pub(crate) fn prepare_children(
                 // (флекс-колонка блока их исполняет). `left`/`right` разбор
                 // уже свёл к `start`/`end`; сторона — по письму родителя
                 // (`justify-self-auto-margins-2`: `margin: auto` центрирует
-                // 100 в 200). Таблица и замещаемый размер по содержимому уже
-                // имеют — им только поля.
+                // 100 в 200). A box that keeps its own inline size
+                // (`fit_content_inline`) is not stretched by its block
+                // container in the first place (taffy `item_fit_content_inline`),
+                // so it takes only the margins.
                 Node::Element(mut e)
                     if in_flow(&e.style.used())
                         && !inline_level_box(&e)
                         && !inherited.wm().vertical()
-                        && (justified(&e) || fit_content_inline(&e)) =>
+                        && justified(&e) =>
                 {
                     let auto = |l: Option<Len>| l == Some(Len::Auto);
                     if matches!(e.style.used().reset_box_layout.width, None | Some(Len::Auto))
-                        && !own_inline_size(&e)
+                        && !fit_content_inline(&e)
                     {
                         e.style.used_mut().reset_box_layout.width = Some(Len::FitContent);
                     }
@@ -230,8 +231,7 @@ pub(super) fn container_flags(inherited: &BoxStyle) -> (bool, bool) {
 
 /// A non-`normal`/`stretch` `justify-self` of a block-level box (css-align-3
 /// §6.1): its automatic width fits the content and the alignment is
-/// expressed by its margins. A fit-content box of its own kind
-/// (`fit_content_inline`) takes the same width without the alignment.
+/// expressed by its margins.
 fn justified(e: &crate::dom::Element) -> bool {
     matches!(
         e.style.used().reset_flex.justify_self,
