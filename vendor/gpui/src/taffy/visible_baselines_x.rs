@@ -28,8 +28,6 @@ fn visible(lines: Vec<Pixels>, from: Pixels, width: Pixels) -> (Option<Pixels>, 
     (first, lines.last().or(first))
 }
 
-// KaminIDE patch: keep the optional stacker feature optional.
-#[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
 fn collect(
     tree: &TaffyTree<NodeContext>,
     node: NodeId,
@@ -83,13 +81,16 @@ fn collect(
             {
                 continue;
             }
-            collect(
-                tree,
-                child,
-                x + tree.unrounded_layout(child).location.x / scale,
-                scale,
-                result,
-            );
+            // KaminIDE patch: tree depth continues on new stack segments.
+            taffy::descend(|| {
+                collect(
+                    tree,
+                    child,
+                    x + tree.unrounded_layout(child).location.x / scale,
+                    scale,
+                    result,
+                )
+            });
         }
     }
 }

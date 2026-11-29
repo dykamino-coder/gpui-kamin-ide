@@ -21,7 +21,7 @@ where
 
     // KaminIDE patch: the resolution temporaries must not live in the native
     // frame of `compute_child_layout`, which waits for the recursive layout of
-    // every descendant (a 2052-level box tree on the 8 MiB stack).
+    // every descendant: each level of depth costs this frame (`util::descend`).
     /// Resolves the calc-size expressions of a node that has at least one.
     #[inline(never)]
     fn resolve_calc_size_expressions(&mut self, node: NodeId, inputs: LayoutInput) -> LayoutInput {

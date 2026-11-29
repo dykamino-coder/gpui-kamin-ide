@@ -86,13 +86,16 @@ use taffy::{
 
 #[cfg(feature = "stacker")]
 type StackSafe<T> = stacksafe::StackSafe<T>;
-#[cfg(not(feature = "stacker"))]
-type StackSafe<T> = T;
 
 /// Actual content geometry includes both physical baseline axes and optional line metadata.
 /// Legacy horizontal callback APIs adapt to this contract without synthesizing X baselines.
 type MeasureFn = dyn Measure;
+#[cfg(feature = "stacker")]
 type NodeMeasureFn = StackSafe<Box<MeasureFn>>;
+// KaminIDE patch: a measure closure may own the layout of a whole subtree
+// (a fragmented box keeps its measured content), so its drop descends.
+#[cfg(not(feature = "stacker"))]
+type NodeMeasureFn = ::taffy::Deep<Box<MeasureFn>>;
 
 /// KaminIDE patch: the measure function of a measured leaf. Every closure of
 /// the measured-layout requests is one; a host type may in addition offer a
@@ -181,6 +184,8 @@ fn node_measure(
 fn boxed_measure(measure: Box<MeasureFn>) -> NodeMeasureFn {
     #[cfg(feature = "stacker")]
     let measure = StackSafe::new(measure);
+    #[cfg(not(feature = "stacker"))]
+    let measure = ::taffy::Deep::new(measure);
     measure
 }
 

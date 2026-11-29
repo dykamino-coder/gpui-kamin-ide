@@ -2,6 +2,9 @@
 mod math;
 mod resolve;
 pub(crate) mod sys;
+// KaminIDE patch: depth-independent stack for recursive tree phases.
+mod stack;
+pub use stack::{Deep, descend};
 
 pub use math::MaybeMath;
 pub use resolve::{MaybeResolve, ResolveOrZero};

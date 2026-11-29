@@ -3,7 +3,7 @@
 use super::*;
 
 impl TaffyLayoutEngine {
-    #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
+
     pub fn measure_size(
         &mut self,
         id: LayoutId,

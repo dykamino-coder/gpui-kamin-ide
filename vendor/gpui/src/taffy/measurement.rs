@@ -44,18 +44,15 @@ fn copy_tree(source: &TaffyTree<NodeContext>, root: NodeId) -> (TaffyTree<NodeCo
     (tree, root)
 }
 
-// KaminIDE patch: keep the optional stacker feature optional.
-#[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
 fn subtree_nodes(source: &TaffyTree<NodeContext>, node: NodeId) -> usize {
     let children = source.children_slice(node);
     1 + children
         .iter()
-        .map(|&child| subtree_nodes(source, child))
+        // KaminIDE patch: tree depth continues on new stack segments.
+        .map(|&child| taffy::descend(|| subtree_nodes(source, child)))
         .sum::<usize>()
 }
 
-// KaminIDE patch: keep the optional stacker feature optional.
-#[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
 fn copy_subtree(
     source: &TaffyTree<NodeContext>,
     target: &mut TaffyTree<NodeContext>,
@@ -65,7 +62,8 @@ fn copy_subtree(
         .children(node)
         .expect(EXPECT_MESSAGE)
         .into_iter()
-        .map(|child| copy_subtree(source, target, child))
+        // KaminIDE patch: tree depth continues on new stack segments.
+        .map(|child| taffy::descend(|| copy_subtree(source, target, child)))
         .collect();
     let copy = target
         .new_with_children(source.shared_style(node).expect(EXPECT_MESSAGE), &children)
@@ -92,9 +90,7 @@ impl LayoutMeasurement {
 
     /// Measure logical CSS size and content baseline sets without paint rounding.
     /// Callbacks have the same restrictions as ordinary native layout callbacks.
-    // KaminIDE patch: native measure callbacks are stack-safe values; enter the
-    // stack-safe context like `TaffyLayoutEngine::compute_layout`.
-    #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
+
     pub fn measure(
         &mut self,
         available: Size<AvailableSpace>,
