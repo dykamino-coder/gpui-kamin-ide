@@ -1,4 +1,4 @@
-//! Общие часы прокрутки; запас краски ограничен окрестностью scrollport.
+//! Shared scroll clocks and paint coverage around the scrollport.
 
 use gpui::Pixels;
 use std::{

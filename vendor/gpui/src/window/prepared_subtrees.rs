@@ -13,7 +13,9 @@ pub(crate) fn active() -> Option<PreparedSubtrees> { ACTIVE.with(|q| q.borrow().
 
 /// Whether far children must be retained for future preparation. Host-level
 /// culls may not discard an unpainted child while this owner is active.
-pub fn preparing_subtrees() -> bool { ACTIVE.with(|q| q.borrow().is_some()) }
+pub fn preparing_subtrees(window: &Window) -> bool {
+    active().is_some() && PreparationCtx::available(window)
+}
 
 struct Job {
     element: AnyElement,
@@ -53,7 +55,9 @@ impl PreparedSubtrees {
     /// scroll request is left intact. No content along the jump is visited.
     pub fn protect(&self, window: &Window, plan: &mut ScrollReplay) -> bool {
         let mut blocked = false;
-        for job in &mut self.0.borrow_mut().waiting {
+        let mut pending = self.0.borrow_mut();
+        let Pending { waiting, ready } = &mut *pending;
+        for job in waiting.iter_mut().chain(ready.iter_mut()) {
             job.destination = job.context.destination(window, plan);
             blocked |= job.destination.is_some_and(|target| job.context.distance_to(target) == px(0.));
         }
@@ -63,13 +67,17 @@ impl PreparedSubtrees {
 
     /// Remap saved dispatch parents after copying the owning document's output.
     pub fn replayed(&self, old: &RetainedPrepaint, next: &RetainedPrepaint) {
-        for job in &mut self.0.borrow_mut().waiting { job.context.remap(old, next); }
+        let mut pending = self.0.borrow_mut();
+        let Pending { waiting, ready } = &mut *pending;
+        for job in waiting.iter_mut().chain(ready.iter_mut()) { job.context.remap(old, next); }
     }
 
     /// Prepare incoming children nearest the current scrollport first. A child
     /// is visited once; no request_layout or compute_layout runs here.
     /// The caller includes this output in its retained prepaint range.
     pub fn prepaint(&self, window: &mut Window, cx: &mut App, budget: Duration) -> usize {
+        // Finish already prepainted children before adding more paint work.
+        if !self.0.borrow().ready.is_empty() { return 0; }
         let started = Instant::now();
         let mut count = 0;
         loop {
@@ -85,7 +93,7 @@ impl PreparedSubtrees {
             };
             let Some(next) = next else { break };
             let mut job = self.0.borrow_mut().waiting.swap_remove(next);
-            self.enter(|| job.context.enter(window, false, |window| job.element.prepaint(window, cx)));
+            self.enter(|| job.context.enter(window, |window| job.element.prepaint(window, cx)));
             self.0.borrow_mut().ready.push(job);
             count += 1;
         }
@@ -102,15 +110,21 @@ impl PreparedSubtrees {
 
     /// Publish prepared children into the ordered slots reserved by the first
     /// paint. A previously submitted frame retains its immutable old content.
-    pub fn paint(&self, window: &mut Window, cx: &mut App) -> usize {
-        let ready = std::mem::take(&mut self.0.borrow_mut().ready);
-        let count = ready.len();
-        for mut job in ready {
+    pub fn paint(&self, window: &mut Window, cx: &mut App, budget: Duration) -> usize {
+        let started = Instant::now();
+        let mut count = 0;
+        loop {
+            if count != 0 && started.elapsed() >= budget { break; }
+            let Some(mut job) = self.0.borrow_mut().ready.pop() else { break };
             let shift = job.context.shift(window);
-            let (_, scene) = window.with_isolated_scene(|window| {
-                job.context.enter(window, true, |window| job.element.paint(window, cx));
-            });
+            let (_, scene) = self.enter(|| window.with_isolated_scene(|window| {
+                job.context.enter(window, |window| job.element.paint(window, cx));
+            }));
             job.slot.publish_subtree(scene.copy_record((Point::default() - shift).scale(window.scale_factor()), None));
+            count += 1;
+        }
+        if !self.0.borrow().ready.is_empty() {
+            window.on_next_frame(|window, _| window.refresh());
         }
         count
     }

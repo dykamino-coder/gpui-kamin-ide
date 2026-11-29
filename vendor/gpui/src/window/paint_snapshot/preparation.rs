@@ -30,15 +30,18 @@ impl PreparationCtx {
         (bounds.top() - clip.bottom()).max(clip.top() - bounds.bottom())
             .max(bounds.left() - clip.right()).max(clip.left() - bounds.right()).max(px(0.))
     }
+    pub(crate) fn available(window: &Window) -> bool {
+        window.transformation_stack.is_empty() && window.mask_map.is_none()
+            && window.mask_scale.is_none() && window.plane_contexts.is_empty()
+            && !window.next_frame.scene.in_group && window.next_frame.scene.segment_capture.is_none()
+            && window.next_frame.scroll_node_stack.len() == 1
+            && window.next_frame.scroll_node_stack.last().is_some_and(|&index|
+                window.next_frame.scroll_nodes[index as usize].prepared_children)
+    }
+
     pub(crate) fn capture(window: &Window, bounds: Bounds<Pixels>) -> Option<Self> {
-        if !window.transformation_stack.is_empty() || window.mask_map.is_some()
-            || window.mask_scale.is_some() || !window.plane_contexts.is_empty()
-            || window.next_frame.scene.in_group || window.next_frame.scene.segment_capture.is_some()
-        { return None; }
+        if !Self::available(window) { return None; }
         let &index = window.next_frame.scroll_node_stack.last()?;
-        // A prepared slot is translated by this node. Nested independent
-        // scrollers must keep their own spatial records in the document.
-        if window.next_frame.scroll_node_stack.len() != 1 { return None; }
         let node = &window.next_frame.scroll_nodes[index as usize];
         let &depth = window.next_frame.scroll_paint.depths.last()?;
         let mut base = window.paint_ctx();
@@ -69,7 +72,7 @@ impl PreparationCtx {
             .expect("preparation's scroll node was replayed").children_offset - self.offset
     }
 
-    pub(crate) fn enter<R>(&self, window: &mut Window, paint: bool,
+    pub(crate) fn enter<R>(&self, window: &mut Window,
         f: impl FnOnce(&mut Window) -> R) -> R {
         assert!(Rc::ptr_eq(&self.window, &window.paint_window), "preparation belongs to another window");
         let index = window.next_frame.scroll_nodes.iter().position(|n| n.id == self.node)
@@ -91,7 +94,9 @@ impl PreparationCtx {
         let old_parent = window.next_frame.dispatch_tree.active_node_id();
         if let Some(parent) = self.parent { window.next_frame.dispatch_tree.set_active_node(parent); }
         let old_stack = window.next_frame.scroll_node_stack.clone();
-        if !paint { window.next_frame.scroll_node_stack.push(index); }
+        // The logical spatial owner is also needed while painting the isolated
+        // scene: line culling must retain the entire prepared child there.
+        window.next_frame.scroll_node_stack.push(index);
         window.with_restore((old_parent, old_stack), |window, old| {
             window.next_frame.scroll_node_stack = std::mem::take(&mut old.1);
             if let Some(parent) = old.0 { window.next_frame.dispatch_tree.set_active_node(parent); }

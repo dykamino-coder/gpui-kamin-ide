@@ -42,7 +42,11 @@ impl Cull {
             .render_context::<crate::layout::fragment::line_admission::Lines>()
             .is_some();
         let all = work.is_some_and(|w| w.build_all.get());
-        if admission || !window.retained_root_environment() || all || gpui::preparing_subtrees() {
+        if admission
+            || !window.retained_root_environment()
+            || all
+            || gpui::preparing_subtrees(window)
+        {
             return None;
         }
         let mut keep = ScrollCull::bounds(window.content_mask().bounds, window.viewport_size());

@@ -84,7 +84,7 @@ impl Cull {
             .render_context::<crate::layout::fragment::line_admission::Lines>()
             .is_some();
         if admission
-            || gpui::preparing_subtrees()
+            || gpui::preparing_subtrees(window)
             || !window.retained_root_environment()
             || p.fragment.is_some()
             || p.ruby_layers.is_some()

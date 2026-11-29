@@ -2147,7 +2147,7 @@ impl Element for Div {
         // KaminIDE patch: a subtree far from the window is not drawn.
         request_layout.far = None;
         if let Some(cull) = self.far_cull.take()
-            && !crate::preparing_subtrees()
+            && !crate::preparing_subtrees(window)
             && let Some(id) = request_layout.layout_id
             && let Some(far) = window.far_subtree(id, bounds)
             && let Some(paint) = cull(far, id, window)

@@ -1057,8 +1057,6 @@ impl Scene {
         clip: Option<Bounds<ScaledPixels>>,
         mut place: impl FnMut(&mut PaintOperation),
     ) -> Self {
-        // Layers are recorded only in the root environment, never in a record.
-        debug_assert!(self.book.layers.is_empty(), "a paint record with a scene layer");
         let mut scene = Self { in_group: self.in_group, ..Self::default() };
         // Without an output clip every command is kept (a composition
         // group's copy, which the frame keeps): reserve exactly. With one,
@@ -1094,6 +1092,14 @@ impl Scene {
                 scene.add_primitive_ink(clipped);
                 scene.copy_image(primitive, &self.book.images);
                 scene.push_ordered(primitive);
+            }
+            // A record may contain preparation slots. Keep the command's
+            // recorded order and hold the content this copy will draw, just
+            // as a replay does; the source frame keeps its own held version.
+            if let PaintOperation::Layer(layer) = &operation {
+                if layer.bounds.is_empty() || !scene.push_layer_slot(layer) {
+                    continue;
+                }
             }
             if let Some(mark) = mark {
                 let moved = |bounds| {
