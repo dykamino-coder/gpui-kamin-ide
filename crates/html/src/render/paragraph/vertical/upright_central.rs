@@ -109,7 +109,7 @@ fn collect(
                 };
                 out.boxes
                     .push((shift, line_height(&child, size, opts.base_size()) / 2.0));
-                collect(&e.children, &child, shift, opts, out)?;
+                gpui::descend(|| collect(&e.children, &child, shift, opts, out))?;
             }
         }
     }

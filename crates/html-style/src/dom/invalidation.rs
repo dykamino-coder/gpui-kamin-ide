@@ -149,6 +149,7 @@ pub fn has_reads(args: &[crate::style::select::has::HasArg], changed: &Changed) 
 
 /// `sel` reads a name of `changed` in one of its compounds or arguments.
 fn reads(sel: &Selector, changed: &Changed) -> bool {
+    let nested = |s: &Selector| gpui::descend(|| reads(s, changed));
     let among = |names: &[String], name: &str| names.iter().any(|n| n.eq_ignore_ascii_case(name));
     // An unparsed argument is read as text: any mention of a name counts.
     let text = |raw: &String| {
@@ -166,12 +167,9 @@ fn reads(sel: &Selector, changed: &Changed) -> bool {
         || sel.attrs.iter().any(|a| among(&changed.attrs, &a.name))
         || sel.pseudo.iter().chain(&sel.also).any(state)
         || sel.pseudo.iter().chain(&sel.also).any(text)
-        || sel
-            .arguments
-            .iter()
-            .any(|p| p.list.iter().any(|s| reads(s, changed)))
-        || sel.ancestor.as_ref().is_some_and(|a| reads(&a.0, changed))
-        || sel.prev.as_ref().is_some_and(|p| reads(&p.0, changed))
+        || sel.arguments.iter().any(|p| p.list.iter().any(nested))
+        || sel.ancestor.as_ref().is_some_and(|a| nested(&a.0))
+        || sel.prev.as_ref().is_some_and(|p| nested(&p.0))
 }
 
 /// `raw` has `name` (ASCII lowercase) as a whole identifier, ignoring ASCII

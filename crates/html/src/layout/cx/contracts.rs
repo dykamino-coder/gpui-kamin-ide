@@ -17,8 +17,7 @@ pub(crate) struct BuildContext {
     pub(crate) document_tree: Option<u64>,
     /// Document::frame_opts уже начал кадр измерений текста этого документа.
     pub(crate) paragraph_frame_started: bool,
-    /// Семантические коробки на пути сборки; не число служебных обёрток GPUI.
-    pub(crate) reflow_depth: usize,
+
     pub(crate) lengths:
         std::rc::Rc<std::cell::RefCell<crate::layout::fragment::line_shape::LengthFacts>>,
     /// Повтор устоявшихся блоков корневого потока этой сборки (layout::reuse).

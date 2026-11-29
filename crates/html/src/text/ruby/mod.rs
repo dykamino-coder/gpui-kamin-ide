@@ -55,7 +55,7 @@ fn ruby_unit_blank(unit: &[Node]) -> bool {
         Node::Element(k)
             if ruby_role(k).is_some_and(|r| r != crate::style::computed::RubyRole::Container) =>
         {
-            ruby_unit_blank(&k.children)
+            gpui::descend(|| ruby_unit_blank(&k.children))
         }
         Node::Element(_) => false,
     })

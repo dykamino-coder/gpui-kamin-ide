@@ -98,7 +98,7 @@ fn intrinsic_sizes_with(kids: &[Kid], measure: &mut impl FnMut(&Kid) -> (f32, f3
                 // детей плюс рамка с отступом.
                 Some(nest) => {
                     let [_, ir, _, il] = nest.inset.map(|e| e.at(0.0));
-                    let (min, max) = intrinsic_sizes_with(&nest.kids, measure);
+                    let (min, max) = gpui::descend(|| intrinsic_sizes_with(&nest.kids, measure));
                     let sizes = (min + il + ir, max + il + ir);
                     kid.intrinsic.set(Some(sizes));
                     sizes

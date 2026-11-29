@@ -33,12 +33,12 @@ pub(crate) fn refusal(
             Some(Display::Flex) | Some(Display::Grid)
         ) && e.style.used().reset_flex.gap.is_some())
             || (children(&e.children)
-                .any(|n| matches!(n, Node::Element(k) if !monolith_box(k) && gapped(k))))
+                .any(|n| matches!(n, Node::Element(k) if !monolith_box(k) && gpui::descend(|| gapped(k)))))
     }
     fn has_flex(e: &Element) -> bool {
         e.style.used().reset_box_layout.display == Some(Display::Flex)
             || (children(&e.children)
-                .any(|n| matches!(n, Node::Element(k) if !monolith_box(k) && has_flex(k))))
+                .any(|n| matches!(n, Node::Element(k) if !monolith_box(k) && gpui::descend(|| has_flex(k)))))
     }
     if c.inline
         || out_of_flow(&c.style.used())

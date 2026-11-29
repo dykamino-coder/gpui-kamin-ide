@@ -106,7 +106,7 @@ fn collect(
             },
             Node::Element(e) => {
                 let generated = generated || e.tag.starts_with("::");
-                collect(&e.children, edits, generated, path, found)
+                gpui::descend(|| collect(&e.children, edits, generated, path, found))
             }
         };
         path.pop();

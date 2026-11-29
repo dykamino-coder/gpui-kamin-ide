@@ -42,7 +42,7 @@ pub(super) fn element<'a>(nodes: &'a [Node], id: &str) -> &'a Element {
     fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
         nodes.iter().find_map(|node| match node {
             Node::Element(e) if e.attr("id") == Some(id) => Some(e),
-            Node::Element(e) => find(&e.children, id),
+            Node::Element(e) => gpui::descend(|| find(&e.children, id)),
             _ => None,
         })
     }

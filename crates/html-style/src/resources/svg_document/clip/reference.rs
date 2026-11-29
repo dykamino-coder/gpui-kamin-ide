@@ -88,7 +88,7 @@ pub fn shape_box(e: &Element, stroke: bool) -> Option<(f32, f32, f32, f32)> {
                     Some(t) => translate_only(t)?,
                     None => (0.0, 0.0),
                 };
-                let (cx, cy, cw, ch) = shape_box(c, stroke)?;
+                let (cx, cy, cw, ch) = gpui::descend(|| shape_box(c, stroke))?;
                 let (x0, y0) = (cx + dx, cy + dy);
                 let (x1, y1) = (x0 + cw, y0 + ch);
                 acc = Some(match acc {
@@ -151,7 +151,7 @@ pub fn reference_box(e: &Element, stroke: bool) -> Option<(f32, f32, f32, f32)> 
             let mut acc: Option<(f32, f32, f32, f32)> = None;
             for n in &e.children {
                 let Node::Element(c) = n else { continue };
-                let Some((x, y, w, h)) = reference_box(c, stroke) else {
+                let Some((x, y, w, h)) = gpui::descend(|| reference_box(c, stroke)) else {
                     continue;
                 };
                 acc = Some(match acc {

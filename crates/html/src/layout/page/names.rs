@@ -40,7 +40,7 @@ pub(crate) fn page_names(e: &Element, inherited: &str) -> (String, String) {
         .collect();
     let via = |n: Option<&&Node>| match n {
         Some(Node::Element(k)) if !item_container(e) && class_a_box(k) => {
-            Some(page_names(k, &used))
+            Some(gpui::descend(|| page_names(k, &used)))
         }
         _ => None,
     };
@@ -70,7 +70,7 @@ pub(super) fn fill_used_page(nodes: &mut [Node], inherited: &str) {
             }
             let page = &e.style.used().reset_fragmentation.page;
             let used = page.clone().unwrap_or_default();
-            fill_used_page(&mut e.children, &used);
+            gpui::descend(|| fill_used_page(&mut e.children, &used));
         }
     }
 }
@@ -90,7 +90,7 @@ fn renames_inside(e: &Element) -> bool {
         && kids
             .windows(2)
             .any(|w| page_names(w[0], "").1 != page_names(w[1], "").0))
-        || kids.iter().any(|k| renames_inside(k))
+        || kids.iter().any(|k| gpui::descend(|| renames_inside(k)))
 }
 
 /// Есть ли внутри коробки принудительный разрыв МЕЖДУ соседями класса A
@@ -125,7 +125,7 @@ fn breaks_inside(e: &Element, vcx: FrameCx<'_>) -> bool {
         // `<div><div>A</div><div><p break-before>` breaks before the inner div.
         (i > 0 && crate::layout::fragment::breaks::edge_break(k, false, vcx))
             || (i + 1 < n && crate::layout::fragment::breaks::edge_break(k, true, vcx))
-            || breaks_inside(k, vcx)
+            || gpui::descend(|| breaks_inside(k, vcx))
     })
 }
 

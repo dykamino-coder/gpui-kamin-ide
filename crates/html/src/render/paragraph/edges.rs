@@ -20,7 +20,7 @@ pub(crate) fn has_flow_text(nodes: &[Node]) -> bool {
         Node::Text(t) => !crate::dom::whitespace::blank_text(t),
         Node::Element(e) => {
             !crate::style::flow::absolutely_positioned(e.style.used().reset_positioned.position)
-                && has_flow_text(&e.children)
+                && gpui::descend(|| has_flow_text(&e.children))
         }
     })
 }

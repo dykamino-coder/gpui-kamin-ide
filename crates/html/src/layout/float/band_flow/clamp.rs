@@ -26,7 +26,7 @@ pub(super) fn publish(output: &RefCell<MeasuredClamp>, plan: &Plan, vert: Option
                 Some(false) => (s.y, if up { plan.width - s.x - s.i } else { s.x }),
             };
             out.append(&s.clamp, point(px(x), px(y)));
-            append(out, &s.kids, plan, vert, up);
+            gpui::descend(|| append(out, &s.kids, plan, vert, up));
         }
     }
     let mut out = MeasuredClamp::default();

@@ -73,7 +73,7 @@ pub(super) fn resolve(
                 }
             }
         }
-        resolve(&mut e.children, &base, svg, admission)?;
+        gpui::descend(|| resolve(&mut e.children, &base, svg, admission))?;
     }
     Ok(())
 }

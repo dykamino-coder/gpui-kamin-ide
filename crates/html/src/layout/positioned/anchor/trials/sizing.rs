@@ -76,10 +76,10 @@ fn size_len(l: Option<Len>, vcx: ValueCx<'_>) -> Option<Len> {
             s => s,
         });
         for a in &mut f.alts {
-            change(a);
+            gpui::descend(|| change(a));
         }
     }
     change(&mut f);
-    f.fallback = size_len(f.fallback, vcx);
+    f.fallback = gpui::descend(|| size_len(f.fallback, vcx));
     Some(Len::Anchor(anchor_store(f, vcx)))
 }

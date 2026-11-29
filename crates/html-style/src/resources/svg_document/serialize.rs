@@ -115,7 +115,7 @@ pub(super) fn write_with(
     for child in &e.children {
         match child {
             Node::Text(t) => escape_text(t, out),
-            Node::Element(el) => write_with(el, out, ids, child_cx, vcx),
+            Node::Element(el) => gpui::descend(|| write_with(el, out, ids, child_cx, vcx)),
         }
     }
     out.push_str("</");

@@ -157,7 +157,7 @@ pub(super) fn col_elements(children: &[Node]) -> Vec<Option<&Element>> {
         match col_role(el) {
             Some(false) => out.extend(std::iter::repeat_n(Some(el), col_span(el))),
             Some(true) => {
-                let inner = col_elements(&el.children);
+                let inner = gpui::descend(|| col_elements(&el.children));
                 if inner.is_empty() {
                     // Группа без колонок внутри сама стоит колонкой: её
                     // пролёт и стиль ложатся на каждую дорожку.

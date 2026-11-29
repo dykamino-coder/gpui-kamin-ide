@@ -18,7 +18,7 @@ pub(super) fn grow_before(c: &mut Element, id: u64, grow: f32) -> bool {
             k.style.used_mut().reset_box_layout.margin.top = Some(Len::Px(old + grow));
             return true;
         }
-        if grow_before(k, id, grow) {
+        if gpui::descend(|| grow_before(k, id, grow)) {
             return true;
         }
     }

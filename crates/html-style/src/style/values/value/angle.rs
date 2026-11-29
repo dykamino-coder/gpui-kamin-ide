@@ -26,7 +26,10 @@ pub fn fraction(token: &str, vcx: ValueCx<'_>) -> Option<f32> {
                     at += 1;
                 }
                 if at > end {
-                    expression.push_str(&format!("{}px", fraction(&token[start..at], vcx)?));
+                    expression.push_str(&format!(
+                        "{}px",
+                        gpui::descend(|| fraction(&token[start..at], vcx))?
+                    ));
                 } else {
                     expression.push_str(&token[start..at]);
                 }

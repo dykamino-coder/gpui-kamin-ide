@@ -215,10 +215,10 @@ fn transform(
     fn change(f: &mut AnchorFn, side: &impl Fn(AnchorSide) -> AnchorSide) {
         f.side = side(f.side);
         for a in &mut f.alts {
-            change(a, side);
+            gpui::descend(|| change(a, side));
         }
     }
     change(&mut f, &side);
-    f.fallback = transform(f.fallback, old, map, cb, own, vcx);
+    f.fallback = gpui::descend(|| transform(f.fallback, old, map, cb, own, vcx));
     Some(Len::Anchor(anchor_store(f, vcx)))
 }

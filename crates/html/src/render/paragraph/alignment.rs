@@ -75,7 +75,7 @@ pub(crate) fn atom_line_align(
                 (k.style.cascaded().inh.writing.writing_mode.is_some()
                     && !sized_by_parent
                     && floated)
-                    || has_vertical(&k.children, box_layout(&k.style.used()))
+                    || gpui::descend(|| has_vertical(&k.children, box_layout(&k.style.used())))
             }
             _ => false,
         })

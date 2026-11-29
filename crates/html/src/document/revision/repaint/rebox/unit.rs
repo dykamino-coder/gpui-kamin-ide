@@ -142,7 +142,7 @@ fn adopt_identities(mut built: Element, retained: &Element) -> Element {
         let pairs = a.children.iter_mut().zip(b.children.iter());
         for (x, y) in pairs {
             if let (Node::Element(x), Node::Element(y)) = (x, y) {
-                walk(x, y);
+                gpui::descend(|| walk(x, y));
             }
         }
     }

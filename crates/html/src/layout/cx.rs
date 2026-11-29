@@ -17,6 +17,7 @@ pub(crate) mod conversions;
 pub(crate) mod deferred;
 mod fragmentation;
 mod frame;
+pub(crate) mod heap_build;
 mod inline;
 mod inner;
 mod position;

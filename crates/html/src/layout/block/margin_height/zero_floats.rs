@@ -83,7 +83,9 @@ fn zero_child(node: &Node, inherited: &BoxStyle, vcx: ValueCx<'_>) -> bool {
         .all(zero_len)
         && e.style.cascaded().inh.text_flow.keep_spaces != Some(true)
         && e.style.cascaded().inh.text_flow.preserve_newlines != Some(true)
-        && e.children.iter().all(|node| zero_child(node, &merged, vcx))
+        && e.children
+            .iter()
+            .all(|node| gpui::descend(|| zero_child(node, &merged, vcx)))
 }
 
 /// Apply the zero-content proof with the real parent's inherited white-space.

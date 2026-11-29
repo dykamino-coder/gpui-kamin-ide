@@ -15,9 +15,11 @@ pub(super) fn float_box(
     inherited: &BoxStyle,
     opts: &RenderOpts,
 ) -> AnyElement {
-    reblessive::Stack::new()
-        .enter(|stk| float_box_stack(stk, copy, source, cb, inherited, opts))
-        .finish()
+    crate::layout::cx::heap_build::on_heap(|stack| {
+        stack
+            .enter(|stk| float_box_stack(stk, copy, source, cb, inherited, opts))
+            .finish()
+    })
 }
 
 pub(super) async fn float_box_stack(

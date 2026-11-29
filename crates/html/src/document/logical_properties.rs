@@ -71,7 +71,7 @@ pub(super) fn resolve_logical(mut nodes: Vec<Node>, vcx: ValueCx<'_>) -> Vec<Nod
                 e.style.cascaded_mut().reset_box_layout.own_margin =
                     Some(e.style.cascaded().reset_box_layout.margin);
             }
-            walk(&mut e.children, props, sharing, vcx);
+            gpui::descend(|| walk(&mut e.children, props, sharing, vcx));
         }
     }
     walk(
@@ -107,7 +107,7 @@ fn settle_mask_orientation(nodes: &mut [Node], parent: Option<bool>) {
         if e.style.cascaded().reset_mask.mask_image.is_some() {
             e.style.cascaded_mut().inh.ui.image_orient_none = orientation;
         }
-        settle_mask_orientation(&mut e.children, orientation);
+        gpui::descend(|| settle_mask_orientation(&mut e.children, orientation));
     }
 }
 

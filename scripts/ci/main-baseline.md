@@ -84,11 +84,9 @@ pending or expired run has no downloadable baseline; use the persistent local
 main slot in that case. Updating `origin/main` remains the caller's responsibility.
 
 The html test executables need the same test corpora and working directory as
-`cargo html-test`. Direct execution must also set the test-thread stack environment
-from `.cargo/config.toml`. Run from the matching source checkout, for example:
+`cargo html-test`. Run from the matching source checkout, for example:
 
 ```powershell
-$env:RUST_MIN_STACK = "8388608"
 & C:\baselines\<full-SHA>\html-tests-wpt.exe --list
 & C:\baselines\<full-SHA>\html-tests-wpt.exe <test-name> --exact
 ```

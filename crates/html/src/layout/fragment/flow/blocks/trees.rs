@@ -28,7 +28,7 @@ pub(super) fn stacks_blocks(e: &Element) -> bool {
 pub(crate) fn plain_tree(e: &Element) -> bool {
     stacks_blocks(e)
         && children(&e.children).all(|n| match n {
-            Node::Element(k) => k.inline || plain_tree(k),
+            Node::Element(k) => k.inline || gpui::descend(|| plain_tree(k)),
             _ => true,
         })
 }
@@ -41,9 +41,11 @@ pub(crate) fn stacked_tree(e: &Element) -> bool {
         && children(&e.children).all(|n| match n {
             Node::Element(k) if crate::layout::fragment::flex_lines::inline_display(k) => true,
             Node::Element(k) if out_of_flow(&k.style.used()) || k.inline => {
-                !holds_blocks(k) || stacked_tree(k)
+                !holds_blocks(k) || gpui::descend(|| stacked_tree(k))
             }
-            Node::Element(k) => monolith_box(k) || stacked_tree(k) || table_tree(k),
+            Node::Element(k) => {
+                monolith_box(k) || gpui::descend(|| stacked_tree(k)) || table_tree(k)
+            }
             _ => true,
         })
 }
@@ -70,7 +72,10 @@ pub(crate) fn table_tree(e: &Element) -> bool {
                 children(&k.children).all(part)
             }
             Node::Element(k) => {
-                stacked_tree(k) || table_tree(k) || super::grid_tree(k) || super::flex_tree(k)
+                stacked_tree(k)
+                    || gpui::descend(|| table_tree(k))
+                    || super::grid_tree(k)
+                    || super::flex_tree(k)
             }
             _ => true,
         }
@@ -89,7 +94,9 @@ pub(super) fn holds_blocks(e: &Element) -> bool {
             false
         }
         Node::Element(k) if !k.inline => true,
-        Node::Element(k) => k.style.used().reset_box_layout.display.is_none() && holds_blocks(k),
+        Node::Element(k) => {
+            k.style.used().reset_box_layout.display.is_none() && gpui::descend(|| holds_blocks(k))
+        }
         _ => false,
     })
 }

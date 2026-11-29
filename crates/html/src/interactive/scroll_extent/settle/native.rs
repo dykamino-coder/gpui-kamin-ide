@@ -19,7 +19,7 @@ pub(super) fn area(
         .children
         .iter()
         .filter_map(|node| match node {
-            Node::Element(child) => area(child, boxes, text),
+            Node::Element(child) => gpui::descend(|| area(child, boxes, text)),
             _ => None,
         })
         .chain(text.get(&e.node_id).copied())

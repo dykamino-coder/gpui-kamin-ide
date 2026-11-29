@@ -134,7 +134,7 @@ A release build misleads a profile in two ways, and `memprof.py build` removes b
   the merged functions. Generic code makes this common (one fat-LTO build: about 1400 functions in 476
   bodies), and a profile then blames, say, `TaffyTree::with_capacity` for blocks a different
   function allocated. `build` links with `/OPT:NOICF` and keeps the linker flags of
-  `.cargo/config.toml` (the 8 MiB stack).
+  `.cargo/config.toml`.
 
 After the build the command checks the image: the stack reserve in the PE header equals the
 `/STACK` of the cargo config, the PDB has function records, and no two functions share an address.

@@ -16,7 +16,7 @@ pub(super) fn has_text(children: &[Node]) -> bool {
                 )
                 && element.style.used().reset_box_layout.float.unwrap_or(0) == 0
                 && element.children.box_summary().map_or_else(
-                    || has_text(&element.children),
+                    || gpui::descend(|| has_text(&element.children)),
                     |summary| summary.text.in_flow,
                 )
         }

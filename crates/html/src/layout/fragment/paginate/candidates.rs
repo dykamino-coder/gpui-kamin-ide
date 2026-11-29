@@ -37,13 +37,13 @@ pub(super) fn walk(p: &Element, out: &mut Vec<(u64, Cand)>, vcx: FrameCx<'_>) ->
                         },
                     ));
                 } else {
-                    walk(k, out, vcx)?;
+                    gpui::descend(|| walk(k, out, vcx))?;
                 }
             }
             continue;
         }
         if k.inline {
-            walk(k, out, vcx)?;
+            gpui::descend(|| walk(k, out, vcx))?;
             continue;
         }
         if k.list_item.is_some()
@@ -104,7 +104,7 @@ pub(super) fn walk(p: &Element, out: &mut Vec<(u64, Cand)>, vcx: FrameCx<'_>) ->
                 },
             ));
         }
-        walk(k, out, vcx)?;
+        gpui::descend(|| walk(k, out, vcx))?;
     }
     Some(())
 }

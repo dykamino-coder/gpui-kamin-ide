@@ -18,10 +18,11 @@ use crate::style::computed::Display;
 /// Preparing descendants first lets the parent's leading/trailing chains
 /// see those boxes instead of an inline node that prematurely stops them.
 pub(super) fn prepare(nodes: &mut [Node], clearance_possible: bool) {
-    if let Some(prepared) = reblessive::Stack::new()
-        .enter(|stk| prepare_stack(stk, nodes, clearance_possible))
-        .finish()
-    {
+    if let Some(prepared) = crate::layout::cx::heap_build::on_heap(|stack| {
+        stack
+            .enter(|stk| prepare_stack(stk, nodes, clearance_possible))
+            .finish()
+    }) {
         nodes.clone_from_slice(&prepared);
     }
 }

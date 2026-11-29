@@ -35,7 +35,7 @@ pub(crate) fn blends_inside(nodes: &[Node], depth: usize) -> bool {
         && nodes.iter().any(|n| match n {
             Node::Element(c) => {
                 c.style.used().reset_effects.blend.is_some_and(|b| b != 0)
-                    || blends_inside(&c.children, depth + 1)
+                    || gpui::descend(|| blends_inside(&c.children, depth + 1))
             }
             Node::Text(_) => false,
         })

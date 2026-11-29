@@ -38,7 +38,7 @@ pub(crate) fn empty_floats(e: &Element) -> bool {
                 }
                 floats = true;
             } else {
-                floats |= walk(f)?;
+                floats |= gpui::descend(|| walk(f))?;
             }
         }
         Some(floats)

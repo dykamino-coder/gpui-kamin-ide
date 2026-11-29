@@ -87,7 +87,7 @@ impl MaskResources {
                         },
                     );
                 }
-                walk(&e.children, out, vcx);
+                gpui::descend(|| walk(&e.children, out, vcx));
             }
         }
         let mut definitions = MaskDefinitions::default();

@@ -75,7 +75,7 @@ pub(crate) fn table_key(e: &Element) -> u64 {
     fn first(e: &Element) -> Option<u64> {
         e.children.iter().find_map(|n| match n {
             Node::Element(k) if k.node_id != 0 => Some(k.node_id),
-            Node::Element(k) => first(k),
+            Node::Element(k) => gpui::descend(|| first(k)),
             _ => None,
         })
     }

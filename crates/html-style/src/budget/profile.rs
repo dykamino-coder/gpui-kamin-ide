@@ -165,9 +165,8 @@ impl Default for DocumentLimits {
 
 impl DocumentLimits {
     pub const PROFILE_ID: &'static str = "kaminide-document";
-    pub const VERSION: u32 = 4;
-    pub const BOX_DEPTH: usize = 2052;
-    pub const LAYOUT_DEPTH: usize = 1026;
+    pub const VERSION: u32 = 5;
+
     pub const CSS_NESTING: usize = 128;
     pub const RESOURCE_BYTES: u64 = 256 * MIB;
     pub const DATA_URL_BYTES: u64 = 3 * Self::RESOURCE_BYTES + 4096;

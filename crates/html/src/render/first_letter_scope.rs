@@ -76,21 +76,23 @@ fn in_flow(node: &Node, spaces: bool, newlines: bool) -> bool {
         }
         Node::Element(e) if e.style.used().reset_box_layout.display == Some(Display::Contents) => {
             e.children.iter().any(|n| {
-                in_flow(
-                    n,
-                    e.style
-                        .cascaded()
-                        .inh
-                        .text_flow
-                        .keep_spaces
-                        .unwrap_or(spaces),
-                    e.style
-                        .cascaded()
-                        .inh
-                        .text_flow
-                        .preserve_newlines
-                        .unwrap_or(newlines),
-                )
+                gpui::descend(|| {
+                    in_flow(
+                        n,
+                        e.style
+                            .cascaded()
+                            .inh
+                            .text_flow
+                            .keep_spaces
+                            .unwrap_or(spaces),
+                        e.style
+                            .cascaded()
+                            .inh
+                            .text_flow
+                            .preserve_newlines
+                            .unwrap_or(newlines),
+                    )
+                })
             })
         }
         Node::Element(e) => e.tag != "wbr",

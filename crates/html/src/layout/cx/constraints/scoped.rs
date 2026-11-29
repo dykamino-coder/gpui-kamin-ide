@@ -14,12 +14,20 @@ impl WidthSink for Cell<bool> {
 }
 
 /// A nested subtree's sink and its tracked ancestor's (`track_widths_below`).
-pub(super) struct BothSinks(pub(super) Rc<dyn WidthSink>, pub(super) Rc<dyn WidthSink>);
+/// Nested tracked subtrees chain one link per level, so both the note and the
+/// drop of the ancestor descend.
+pub(super) struct BothSinks(Rc<dyn WidthSink>, gpui::Deep<Rc<dyn WidthSink>>);
+
+impl BothSinks {
+    pub(super) fn new(own: Rc<dyn WidthSink>, outer: Rc<dyn WidthSink>) -> Self {
+        Self(own, gpui::Deep::new(outer))
+    }
+}
 
 impl WidthSink for BothSinks {
     fn note(&self) {
         self.0.note();
-        self.1.note();
+        gpui::descend(|| self.1.note());
     }
 }
 
@@ -66,7 +74,7 @@ impl BoxConstraints {
         let outside = (self.cb_outside.get(), self.avail_outside.get());
         let sink = self.widths.sink();
         let own: Rc<dyn WidthSink> = match sink.clone().filter(|_| outside.0 || outside.1) {
-            Some(outer) => Rc::new(BothSinks(read, outer)),
+            Some(outer) => Rc::new(BothSinks::new(read, outer)),
             None => read,
         };
         self.widths.sink.set(Some(own));

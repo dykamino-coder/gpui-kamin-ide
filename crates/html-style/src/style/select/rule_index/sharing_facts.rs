@@ -36,7 +36,10 @@ fn stable(sel: &Selector) -> bool {
         && sel.also.is_empty()
         && sel.arguments.is_empty()
         && sel.prev.is_none()
-        && sel.ancestor.as_deref().is_none_or(|(a, _)| stable(a))
+        && sel
+            .ancestor
+            .as_deref()
+            .is_none_or(|(a, _)| gpui::descend(|| stable(a)))
 }
 
 /// Текст значения, способный зависеть от места элемента среди братьев

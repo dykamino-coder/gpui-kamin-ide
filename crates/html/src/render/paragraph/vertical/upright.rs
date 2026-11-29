@@ -28,7 +28,7 @@ pub(super) fn only_mixed_text(nodes: &[Node], inherited: &BoxStyle, vcx: ValueCx
                     &element.style,
                     vcx,
                 );
-                visit(&element.children, &child, seen, vcx)
+                gpui::descend(|| visit(&element.children, &child, seen, vcx))
             }
             _ => true,
         })

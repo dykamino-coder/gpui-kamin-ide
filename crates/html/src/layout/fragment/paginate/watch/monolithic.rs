@@ -35,7 +35,7 @@ fn collect(blocks: &BlockBox, ids: &mut HashSet<u64>) {
             ids.insert(id);
         }
         if let Some(inner) = inner {
-            collect(inner, ids);
+            gpui::descend(|| collect(inner, ids));
         }
     }
 }

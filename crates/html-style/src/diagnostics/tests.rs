@@ -90,7 +90,7 @@ fn take_delivers_each_key_once_and_the_suppressed_delta() {
 fn codes_severity_scope_and_phase_come_from_typed_outcomes() {
     let limit = TraversalLimit {
         scope: Scope::EmbeddedDocument,
-        traversal: TraversalKind::Layout,
+        traversal: TraversalKind::Selectors,
         limit: 1026,
         attempted: 1027,
     };
@@ -99,7 +99,7 @@ fn codes_severity_scope_and_phase_come_from_typed_outcomes() {
     assert_eq!(record.code.as_str(), limit.code());
     assert_eq!(record.severity, Severity::Warning);
     assert_eq!(record.scope, Scope::EmbeddedDocument);
-    assert_eq!(record.phase, Phase::Traversal(TraversalKind::Layout));
+    assert_eq!(record.phase, Phase::Traversal(TraversalKind::Selectors));
     assert_eq!(
         record.measure,
         Some(Measure::Depth {
@@ -145,7 +145,7 @@ fn codes_severity_scope_and_phase_come_from_typed_outcomes() {
 fn console_lines_render_typed_fields_terminal_first_and_suppressed_total() {
     let limit = TraversalLimit {
         scope: Scope::Document,
-        traversal: TraversalKind::BoxBuild,
+        traversal: TraversalKind::Counters,
         limit: 2052,
         attempted: 2053,
     };
@@ -167,7 +167,7 @@ fn console_lines_render_typed_fields_terminal_first_and_suppressed_total() {
         out,
         "t|r|error KAMINIDE_XML_SYNTAX scope=document phase=parse at=1:2 count=1 \
          revision=00000000000000ab\n\
-         t|r|warning KAMINIDE_LIMIT_TRAVERSAL_DEPTH scope=document phase=traversal-BoxBuild \
+         t|r|warning KAMINIDE_LIMIT_TRAVERSAL_DEPTH scope=document phase=traversal-Counters \
          limit=2052 attempted=2053 unit=depth count=3 revision=00000000000000ab\n\
          t|r|warning KAMINIDE_DIAGNOSTICS_SUPPRESSED count=5 revision=00000000000000ab\n"
     );
@@ -179,7 +179,7 @@ fn console_lines_render_typed_fields_terminal_first_and_suppressed_total() {
 fn display_status_names_the_first_cause_and_groups_the_rest() {
     let limit = TraversalLimit {
         scope: Scope::Document,
-        traversal: TraversalKind::BoxBuild,
+        traversal: TraversalKind::Counters,
         limit: 2052,
         attempted: 2053,
     };

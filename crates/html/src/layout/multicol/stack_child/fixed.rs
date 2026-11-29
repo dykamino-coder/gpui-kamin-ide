@@ -77,7 +77,7 @@ pub(super) fn drop_viewport_fixed(n: &Node, fixed_cb: bool) -> Option<Node> {
             c.children = k
                 .children
                 .iter()
-                .filter_map(|kid| drop_viewport_fixed(kid, deeper))
+                .filter_map(|kid| gpui::descend(|| drop_viewport_fixed(kid, deeper)))
                 .collect();
             Some(Node::Element(c))
         }

@@ -30,7 +30,7 @@ pub(crate) fn float_copy(e: &Element, vcx: FrameCx<'_>) -> bool {
                     || !crate::layout::fragment::clone::content_monolith_blockified(e)))
             || e.children
                 .iter()
-                .any(|n| matches!(n, Node::Element(k) if separate(k)))
+                .any(|n| matches!(n, Node::Element(k) if gpui::descend(|| separate(k))))
     }
     !separate(e)
         && paginate::gate(e, None, false, vcx)

@@ -76,7 +76,7 @@ pub(crate) fn clone_record(root: &Element) -> bool {
     fn nested(e: &Element) -> bool {
         e.children
             .iter()
-            .any(|n| matches!(n, Node::Element(c) if clone_dec(c).is_some() || nested(c)))
+            .any(|n| matches!(n, Node::Element(c) if clone_dec(c).is_some() || gpui::descend(|| nested(c))))
     }
     clone_dec(root).is_some() && replayable(root).0 && !nested(root)
 }

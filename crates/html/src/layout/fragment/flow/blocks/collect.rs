@@ -143,7 +143,7 @@ pub(super) fn push_kids(
                     && k.style.used().reset_box_layout.display.is_none()
                     && holds_blocks(k) =>
             {
-                push_kids(&k.children, out, adjoins, lines, cx, vcx);
+                gpui::descend(|| push_kids(&k.children, out, adjoins, lines, cx, vcx));
                 continue;
             }
             // Строчное содержимое между блоками — анонимный блок строк: его

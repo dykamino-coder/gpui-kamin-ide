@@ -39,7 +39,7 @@ pub(crate) fn drop_uncontained_oof(n: &Node, abs_cb: bool, fixed_cb: bool) -> Op
             c.children = k
                 .children
                 .iter()
-                .filter_map(|kid| drop_uncontained_oof(kid, abs, fixed))
+                .filter_map(|kid| gpui::descend(|| drop_uncontained_oof(kid, abs, fixed)))
                 .collect();
             Some(Node::Element(c))
         }

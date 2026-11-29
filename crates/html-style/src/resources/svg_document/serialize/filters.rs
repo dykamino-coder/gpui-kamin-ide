@@ -11,7 +11,7 @@ use crate::dom::{Element, Node};
 pub(super) fn subtree_has(e: &Element, tag: &str) -> bool {
     e.tag.eq_ignore_ascii_case(tag)
         || e.children.iter().any(|n| match n {
-            Node::Element(c) => subtree_has(c, tag),
+            Node::Element(c) => gpui::descend(|| subtree_has(c, tag)),
             _ => false,
         })
 }
@@ -81,7 +81,7 @@ pub(super) fn untaint_filters(e: &mut Element) {
     }
     for child in e.children.iter_mut() {
         if let Node::Element(c) = child {
-            untaint_filters(c);
+            gpui::descend(|| untaint_filters(c));
         }
     }
 }

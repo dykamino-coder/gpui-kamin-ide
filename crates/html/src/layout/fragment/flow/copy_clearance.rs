@@ -38,7 +38,7 @@ pub(crate) fn reaches(e: &Element) -> bool {
     !own_context(e)
         && e.children
             .iter()
-            .any(|n| matches!(n, Node::Element(k) if reaches(k)))
+            .any(|n| matches!(n, Node::Element(k) if gpui::descend(|| reaches(k))))
 }
 
 #[cfg(test)]

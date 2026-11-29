@@ -46,7 +46,7 @@ fn collect(nodes: &[Node], urls: &mut HashSet<String>) {
                 style(c, urls);
             }
         }
-        collect(&e.children, urls);
+        gpui::descend(|| collect(&e.children, urls));
     }
 }
 
@@ -74,7 +74,7 @@ fn style(c: &Computed, urls: &mut HashSet<String>) {
     .into_iter()
     .flatten()
     {
-        style(c, urls);
+        gpui::descend(|| style(c, urls));
     }
 }
 
@@ -83,10 +83,10 @@ fn operand(image: &ImageSource, urls: &mut HashSet<String>) {
         ImageSource::Url(raw) | ImageSource::Fallback { url: raw, .. } => {
             urls.insert(raw.clone());
         }
-        ImageSource::Filter { image, .. } => operand(image, urls),
+        ImageSource::Filter { image, .. } => gpui::descend(|| operand(image, urls)),
         ImageSource::CrossFade(items) => {
             for (image, _) in items {
-                operand(image, urls);
+                gpui::descend(|| operand(image, urls));
             }
         }
         _ => {}

@@ -157,7 +157,8 @@ pub(crate) fn col_element_widths(
                 pcts.extend(std::iter::repeat_n(p, span));
             }
             Some(true) => {
-                let (w, c, p) = col_element_widths(&el.children, base_font, family);
+                let (w, c, p) =
+                    gpui::descend(|| col_element_widths(&el.children, base_font, family));
                 if w.is_empty() {
                     // Группа без колонок внутри САМА стоит колонкой (см.
                     // `col_elements`), значит и §10.4 к ней применяется тот

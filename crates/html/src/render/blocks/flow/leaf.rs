@@ -84,7 +84,6 @@ fn candidate(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> bool {
         && opts.frag.watch.is_none()
         && opts.frag.outer_space.is_none()
         && cx.values.viewport == opts.viewport
-        && cx.contracts.reflow_depth < crate::layout::depth::MAX_REFLOW_DEPTH
         && crate::text::clamp::clamp_context(cx).is_none()
         && cx.clamp.frame.is_none()
         && cx.deferred.gap_items.is_none()
@@ -144,11 +143,10 @@ pub(in crate::render::blocks::flow) fn try_build(
     let mut d = styled_div_with(e, &merged, &opts.cx).flex().flex_col();
     d.style().block_baselines = Some(true);
     if !e.children.is_empty() {
-        // One copy of the options carries the child sizes, the entered depth
-        // and the paragraph's trim owner.
+        // One copy of the options carries the child sizes and the paragraph's
+        // trim owner.
         let sizes = BoxDimensions::for_element(e, &merged);
         let mut child = context::child_options(&merged, &sizes, opts, false);
-        child.cx.contracts.reflow_depth += 1;
         child.cx.inline.trim_para = Some((
             merged.self_node,
             super::trim::para_flags(Trim::default(), true, true),
@@ -173,9 +171,8 @@ pub(in crate::render::blocks::flow) async fn generic(
     inherited: &BoxStyle,
     opts: &RenderOpts,
 ) -> AnyElement {
-    let entered = opts.inner(|cx| cx.contracts.reflow_depth += 1);
     let built = stk
-        .run(|stk| dispatch_element(stk, e, *merged, inherited, &entered, None, None))
+        .run(|stk| dispatch_element(stk, e, *merged, inherited, opts, None, None))
         .await;
     transformed_node(
         built,

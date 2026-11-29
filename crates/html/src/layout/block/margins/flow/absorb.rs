@@ -75,7 +75,7 @@ pub(crate) fn absorb_margin(
     });
     match edge_child {
         Some(c) => {
-            let inner = absorb_margin(c, tail_side, reverse, vcx);
+            let inner = gpui::descend(|| absorb_margin(c, tail_side, reverse, vcx));
             // Поглощать есть что только при ненулевом внутреннем поле;
             // иначе стили НЕ переписываются: заморозка `Em` в точки
             // до разрешения кегля портила поле (`font-size: 5em` у

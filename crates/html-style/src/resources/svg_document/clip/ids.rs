@@ -36,7 +36,7 @@ fn mentions(e: &Element, needle: &str) -> bool {
     e.attrs.iter().any(|(_, v)| v.contains(needle))
         || e.children.iter().any(|n| match n {
             Node::Text(t) => t.contains(needle),
-            Node::Element(c) => mentions(c, needle),
+            Node::Element(c) => gpui::descend(|| mentions(c, needle)),
         })
 }
 

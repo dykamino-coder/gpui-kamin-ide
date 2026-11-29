@@ -60,7 +60,7 @@ pub(crate) fn logical_copy(c: &Element, rl: bool) -> Option<Element> {
         e.style.used_mut().inh.writing.flat_mode = Some(HorizontalTb);
         for n in &mut e.children {
             if let Node::Element(k) = n {
-                horizontal(k);
+                gpui::descend(|| horizontal(k));
             }
         }
     }
@@ -87,7 +87,7 @@ fn separate(e: &Element, vertical: bool) -> bool {
             || crate::layout::multicol::spanner::multicol_container(&e.style.used())))
         || e.children
             .iter()
-            .any(|n| matches!(n, Node::Element(k) if separate(k, vertical)))
+            .any(|n| matches!(n, Node::Element(k) if gpui::descend(|| separate(k, vertical))))
 }
 
 #[cfg(test)]

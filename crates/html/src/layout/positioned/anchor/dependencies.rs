@@ -74,7 +74,7 @@ impl Inputs {
                 && let Some(f) = anchor_get(i, vcx)
             {
                 names.push(f.name.clone());
-                collect(f.fallback, names, vcx, depth - 1);
+                gpui::descend(|| collect(f.fallback, names, vcx, depth - 1));
                 for alt in &f.alts {
                     names.push(alt.name.clone());
                 }

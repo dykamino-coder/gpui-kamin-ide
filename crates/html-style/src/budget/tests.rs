@@ -75,10 +75,6 @@ fn profiles_are_finite_and_only_lowerable() {
             assert!(process.lower(kind, 0).is_err());
         }
     }
-    assert_eq!(
-        (DocumentLimits::BOX_DEPTH, DocumentLimits::LAYOUT_DEPTH),
-        (2052, 1026)
-    );
 }
 
 #[test]

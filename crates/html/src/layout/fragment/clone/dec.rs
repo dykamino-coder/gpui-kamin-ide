@@ -29,7 +29,7 @@ pub(crate) fn clone_dec(c: &Element) -> Option<(f32, f32)> {
     fn oof_inside(e: &Element) -> bool {
         e.children
             .iter()
-            .any(|n| matches!(n, Node::Element(k) if out_of_flow(&k.style.used()) || oof_inside(k)))
+            .any(|n| matches!(n, Node::Element(k) if out_of_flow(&k.style.used()) || gpui::descend(|| oof_inside(k))))
     }
     if c.inline
         || solid_box(c)

@@ -49,7 +49,7 @@ fn selector_strict(s: &str, cx: &SelectorCx) -> bool {
                 if f == ":has(" {
                     p = p.trim_start_matches(['>', '+', '~']).trim_start();
                 }
-                if p.is_empty() || !selector_strict(p, cx) {
+                if p.is_empty() || !gpui::descend(|| selector_strict(p, cx)) {
                     return false;
                 }
             }

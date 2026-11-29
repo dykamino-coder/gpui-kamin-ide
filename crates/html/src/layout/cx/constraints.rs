@@ -148,7 +148,7 @@ impl BoxConstraints {
     pub(crate) fn track_widths_below(&mut self, sink: Rc<dyn WidthSink>) {
         let outside = self.cb_outside.get() || self.avail_outside.get();
         let sink = match self.widths.sink().filter(|_| outside) {
-            Some(outer) => Rc::new(BothSinks(sink, outer)),
+            Some(outer) => Rc::new(BothSinks::new(sink, outer)),
             None => sink,
         };
         self.widths.sink.set(Some(sink));

@@ -54,5 +54,5 @@ pub(super) fn strip_through_top(c: &mut Element, depth: u8) {
         return;
     }
     k.style.used_mut().reset_box_layout.margin.top = None;
-    strip_through_top(k, depth - 1);
+    gpui::descend(|| strip_through_top(k, depth - 1));
 }

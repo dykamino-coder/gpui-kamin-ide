@@ -68,7 +68,7 @@ pub(crate) fn hoist_inset_abs<'a>(
                     out.push(Node::Element(k));
                 }
                 Node::Element(mut k) if passable(&k) => {
-                    take(&mut k, out, &parent, vcx);
+                    gpui::descend(|| take(&mut k, out, &parent, vcx));
                     e.children.push(Node::Element(k));
                 }
                 other => e.children.push(other),
@@ -77,7 +77,7 @@ pub(crate) fn hoist_inset_abs<'a>(
     }
     fn has(e: &Element) -> bool {
         e.children.iter().any(|n| match n {
-            Node::Element(k) => movable(k) || (passable(k) && has(k)),
+            Node::Element(k) => movable(k) || (passable(k) && gpui::descend(|| has(k))),
             _ => false,
         })
     }

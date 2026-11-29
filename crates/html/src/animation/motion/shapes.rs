@@ -17,7 +17,7 @@ pub(super) fn collect_shapes(nodes: &[Node], out: &mut std::collections::HashMap
         {
             out.entry(id.to_string()).or_insert(d);
         }
-        collect_shapes(&e.children, out);
+        gpui::descend(|| collect_shapes(&e.children, out));
     }
 }
 

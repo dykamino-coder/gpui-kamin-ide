@@ -52,7 +52,7 @@ impl LayoutCx {
             }
             for child in &e.children {
                 if let Node::Element(child) = child {
-                    visit(cx, child, None, ids);
+                    gpui::descend(|| visit(cx, child, None, ids));
                 }
             }
         }

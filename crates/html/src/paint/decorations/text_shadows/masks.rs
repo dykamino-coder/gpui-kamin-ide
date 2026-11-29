@@ -90,7 +90,8 @@ pub(super) fn mask_nodes(
                 s.inh.text_ink.text_shadow = None;
                 s.inh.text_ink.text_shadow_rest.clear();
                 s.reset_text_box.text_shadow_raw = None;
-                e.children = mask_nodes(&e.children, &list, group, shadow, vcx).into();
+                e.children =
+                    gpui::descend(|| mask_nodes(&e.children, &list, group, shadow, vcx)).into();
                 Node::Element(e)
             }
         })

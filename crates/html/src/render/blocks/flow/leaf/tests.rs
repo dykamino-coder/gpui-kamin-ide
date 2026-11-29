@@ -64,9 +64,7 @@ fn element_children_special_tags_and_own_display_keep_the_general_route() {
 fn build_contexts_that_wrap_or_count_the_box_keep_the_general_route() {
     let parent = BoxStyle::default();
     let e = block("div", Computed::default(), text());
-    let mut deep = opts();
-    deep.cx.contracts.reflow_depth = crate::layout::depth::MAX_REFLOW_DEPTH;
-    assert!(!candidate(&e, &parent, &deep));
+
     let mut other_viewport = opts();
     other_viewport.viewport = (640.0, 480.0);
     assert!(!candidate(&e, &parent, &other_viewport));

@@ -10,7 +10,7 @@ pub(super) fn text(nodes: &[Node]) -> String {
     for node in nodes {
         match node {
             Node::Text(t) => out.push_str(t),
-            Node::Element(e) => out.push_str(&text(&e.children)),
+            Node::Element(e) => out.push_str(&gpui::descend(|| text(&e.children))),
         }
     }
     out

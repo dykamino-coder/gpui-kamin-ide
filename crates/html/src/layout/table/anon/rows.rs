@@ -74,7 +74,7 @@ pub(in crate::layout::table) fn collect_rows<'a>(
                     group: Some(e),
                     ..shift
                 };
-                collect_rows(&e.children, Some(e), deeper, out);
+                gpui::descend(|| collect_rows(&e.children, Some(e), deeper, out));
             }
         }
     }

@@ -1,4 +1,4 @@
-"""Unit tests of the English-only rule in check_conventions.py."""
+"""Unit tests of the English-only and descend rules in check_conventions.py."""
 
 from pathlib import Path
 import sys
@@ -25,6 +25,20 @@ class EnglishOnlyTests(unittest.TestCase):
                      "vendor/gpui-component/src/lib.rs", "vendor/gpui-kaminide.patch",
                      "scripts/check_event_routing.py", "docs/guide.md"):
             self.assertFalse(conventions.cyrillic_added(path, WORD), path)
+
+class DescendTests(unittest.TestCase):
+    def test_bare_self_calls_of_free_functions_are_counted(self):
+        src = "fn walk(n: &N) { for c in &n.kids { walk(c); } }\n"
+        self.assertEqual(conventions.bare_recursions(src), 1)
+
+    def test_descending_methods_async_and_tests_are_not_counted(self):
+        src = (
+            "fn walk(n: &N) { for c in &n.kids { gpui::descend(|| walk(c)); } }\n"
+            "impl N { fn paint(&self) { paint(self.x) } }\n"
+            "async fn build(stk: &mut Stk) { build(stk).await }\n"
+            "#[cfg(test)]\nmod tests { fn t(n: u8) { t(n) } }\n"
+        )
+        self.assertEqual(conventions.bare_recursions(src), 0)
 
 
 if __name__ == "__main__":

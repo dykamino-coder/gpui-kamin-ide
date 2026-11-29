@@ -98,6 +98,45 @@ PARTIAL_FALLBACK = re.compile(
 )
 
 
+# Rule 9: a directly recursive free function calls itself through `descend`
+# (`taffy::util::descend`, re-exported as `gpui::descend`), so the depth of the
+# document never bounds the thread stack. Methods, async heap-stack builders and
+# test modules are not counted; a changed file may not add bare self-calls.
+FN_HEAD = re.compile(r"\b(async\s+)?fn\s+([a-z_][a-z0-9_]*)\s*(?:<[^{;]*?>)?\s*\(")
+
+
+def _close(text, i, opening, closing):
+    depth = 0
+    for j in range(i, len(text)):
+        if text[j] == opening:
+            depth += 1
+        elif text[j] == closing:
+            depth -= 1
+            if depth == 0:
+                return j
+    return len(text)
+
+
+def bare_recursions(src):
+    """Self-calls of free functions that do not go through `descend`."""
+    end = src.find("#[cfg(test)]")
+    text = src if end < 0 else src[:end]
+    found = 0
+    for head in FN_HEAD.finditer(text):
+        name = head.group(2)
+        params_end = _close(text, head.end() - 1, "(", ")")
+        params = text[head.end():params_end]
+        start, semi = text.find("{", params_end), text.find(";", params_end)
+        if (name == "drop" or head.group(1) or "Stk" in params or re.search(r"\bself\b", params)
+                or start < 0 or 0 <= semi < start):
+            continue
+        body = text[start + 1:_close(text, start, "{", "}")]
+        for call in re.finditer(r"(?<![\w.:])" + re.escape(name) + r"\s*\(", body):
+            before = body[max(0, call.start() - 20):call.start()]
+            if not before.endswith("fn ") and "descend(||" not in before:
+                found += 1
+    return found
+
 def windows(src):
     lines = [re.sub(r"\s+", "", line) for line in src.splitlines()]
     lines = [line for line in lines if line and not line.startswith("//")
@@ -163,6 +202,10 @@ def check(args):
                 bad.append(("5 file over 250 lines (grew)", filename, f"{old_size} -> {size}"))
             if not src.lstrip("\ufeff").startswith("//!"):
                 bad.append(("5 missing //! header", filename, ""))
+            if filename.endswith(".rs"):
+                bare, old_bare = bare_recursions(src), bare_recursions(old_sources.get(filename, ""))
+                if bare > old_bare:
+                    bad.append(("9 depth: recursive call outside descend", filename, f"{old_bare} -> {bare}"))
             found = len(PARTIAL_FALLBACK.findall(src))
             old_found = len(PARTIAL_FALLBACK.findall(old_sources.get(filename, "")))
             if found > old_found:

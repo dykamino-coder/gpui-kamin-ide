@@ -15,7 +15,7 @@ pub(super) fn gather_cols(nodes: &[Node], out: &mut String) {
         match n {
             Node::Text(t) => out.push_str(t),
             Node::Element(e) if e.tag == "br" => out.push('\u{2028}'),
-            Node::Element(e) => gather_cols(&e.children, out),
+            Node::Element(e) => gpui::descend(|| gather_cols(&e.children, out)),
         }
     }
 }
