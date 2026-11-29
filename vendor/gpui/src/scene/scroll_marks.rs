@@ -14,6 +14,7 @@
 
 pub(crate) mod carry;
 mod check;
+pub(crate) mod diagnostics;
 mod depth;
 mod grid;
 mod raster;
@@ -305,6 +306,7 @@ impl Scene {
         edges: &mut [(usize, usize)],
     ) {
         if prev.has_depth(&range) {
+            diagnostics::note(1, 1);
             return self.replay_depth_scrolled(range, prev, &node, edges);
         }
         let mut edge = 0;
@@ -313,6 +315,11 @@ impl Scene {
         // replay in one primitive order space if any command cannot transfer.
         let retained = marks.iter().all(|mark| mark.pivot.is_none())
             && prev.paint_operations[range.clone()].iter().all(grid::retained_operation);
+        if marks.iter().any(|mark| mark.pivot.is_some()) {
+            diagnostics::note(2, 1);
+        } else if !retained {
+            diagnostics::note(3, 1);
+        }
         let mut marks = marks.iter().peekable();
         let mut run: Vec<PaintOperation> = Vec::new();
         let mut run_shift: Point<ScaledPixels> = Point::default();
@@ -372,6 +379,7 @@ impl Scene {
             // order. Replacing only part by a retained layer would move it
             // after the other primitive kinds at that tied order.
             if retained && reservoir.run.retainable && self.at_root() && !self.in_group {
+                diagnostics::note(0, 1);
                 let layer =
                     super::SceneLayer::scrolling(reservoir.run.clone(), reservoir.shift, chain);
                 let op = super::layer::LayerOp {
@@ -387,9 +395,16 @@ impl Scene {
                 run.clear();
                 continue;
             }
+            if !reservoir.run.retainable {
+                diagnostics::note(4, 1);
+            }
+            if !self.at_root() || self.in_group {
+                diagnostics::note(5, 1);
+            }
             run.push(PaintOperation::Dormant(std::rc::Rc::new(Primitive::Quad(Default::default()))));
             reservoir.run.draw(reservoir.shift, reservoir.raised, chain, &mut run);
             reservoir.drawn = (run.len() - 1) as u32;
+            diagnostics::note(6, reservoir.drawn as usize);
             let source = if reservoir.run.live {
                 // The old index is valid only for translation. A spatially
                 // rebuilt projection orders against its current drawn bounds.

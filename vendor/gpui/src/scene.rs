@@ -23,6 +23,7 @@ pub use projected::homography_image;
 pub(crate) mod affine_transform;
 pub(crate) mod segments;
 pub(crate) mod scroll_marks;
+pub use scroll_marks::diagnostics::{SCROLL_RASTER_NAMES, scroll_raster_counters};
 mod transform_pivot;
 pub use transform_pivot::{QuarterSnap, TransformBuild, TransformPivot};
 impl Scene {

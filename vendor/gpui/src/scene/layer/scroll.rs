@@ -68,9 +68,13 @@ impl DerefMut for LayerScene {
 
 impl ScrollSource {
     fn raster(&self, regions: &[Bounds<ScaledPixels>]) -> Scene {
+        super::super::scroll_marks::diagnostics::note(
+            if regions == [self.chain] { 7 } else { 8 }, 1,
+        );
         let mut ops = Vec::new();
         self.run
             .draw_regions(self.shift, self.chain, regions, &mut ops);
+        super::super::scroll_marks::diagnostics::note(9, ops.len());
         let mut scene = Scene::default();
         for op in ops {
             scene.replay_image_operation(op, &self.run.images);
