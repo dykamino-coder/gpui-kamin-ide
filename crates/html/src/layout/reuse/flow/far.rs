@@ -45,7 +45,14 @@ impl FlowCx {
     ) {
         // A build that read an outside width gives no far record. Widths are
         // read during the build only, so the flag is final here.
-        let far = mark.far && mark.shared_widths && !self.reuse.far_widths.get();
+        // A nested flow's candidate reads into its own flag (`child_opts`).
+        let far = mark.far
+            && match mark.shared_widths {
+                true => !self.reuse.far_widths.get(),
+                false => {
+                    self.nested && !mark.replay && mark.widths.as_ref().is_some_and(|w| !w.get())
+                }
+            };
         if !far && skip.is_none() {
             return;
         }

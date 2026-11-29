@@ -20,8 +20,11 @@ impl Store {
     /// key whose boxes differ goes whole, as the next build would drop it.
     /// The key before the last serves only a second build of one frame.
     pub(super) fn carry_keys(&self, roots: Roots) {
-        self.prev.take();
-        let mut last = self.last.take();
+        // The rebuild pairs only the root flow's blocks with their records
+        // (`holders::recorded_pairs`): nested flows start over.
+        self.nested.clear();
+        self.root.prev.take();
+        let mut last = self.root.last.take();
         match roots {
             Roots::Unknown => {}
             Roots::Differ => last = None,
@@ -33,6 +36,6 @@ impl Store {
                 self.repainted_roots.set(!equal);
             }
         }
-        self.last.replace(last);
+        self.root.last.replace(last);
     }
 }

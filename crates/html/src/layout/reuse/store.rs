@@ -41,17 +41,9 @@ pub(crate) struct Store {
     /// Blocks whose last skip wrap (`recorder::Making`) ended without a
     /// record: a build at a changed width wraps them for subtree replay too.
     pub(super) unrecorded: Cell<HashSet<u64>>,
-    /// Ключ потока прошлой сборки: записи делаются, только пока он устоялся,
-    /// иначе (ширина меняется каждый кадр) запись не окупается.
-    pub(super) last: RefCell<Option<Rc<FlowKey>>>,
-    /// Ключ кадра до `last`: повторная сборка того же кадра сравнивает с
-    /// ним, как первая (`FlowReuse::again`).
-    pub(super) prev: RefCell<Option<Rc<FlowKey>>>,
-    /// Прошлая сборка потока была устоявшейся (ключ равен предыдущему).
-    pub(super) settled: Cell<bool>,
-    /// Первая сборка кадра нашла поток тёплым (`FlowCx::warm`): повторная
-    /// сборка того же кадра берёт это, а не свой ответ.
-    pub(super) warm: Cell<bool>,
+    /// The root flow's state between builds; the nested flows' (`nested`).
+    pub(super) root: Rc<super::nested::FlowState>,
+    pub(super) nested: super::nested::Flows,
     /// Blocks whose text wrapped: not recorded in a flow no wider (`narrow`).
     pub(super) narrow: narrow::Wraps,
     /// Блоки, отказанные `FlowReuse::validate`: пересборка кадра их собирает.
@@ -147,7 +139,7 @@ impl Store {
     /// The last flow key holds `html`/`body` boxes, for tests.
     #[cfg(test)]
     pub(crate) fn key_holds_boxes(&self) -> Option<bool> {
-        let last = self.last.borrow();
+        let last = self.root.last.borrow();
         last.as_ref().map(|key| key.body.is_some())
     }
 
@@ -164,7 +156,7 @@ impl Store {
     pub(super) fn keep_width_independent(&self, key: &FlowKey) {
         // Записи держат стили: карта меняется целиком, без `&mut` на них.
         let mut records = self.records.take();
-        records.retain(|_, r| r.fits_width(key));
+        records.retain(|_, r| r.key.flow != key.flow || r.fits_width(key));
         self.records.replace(records);
     }
 

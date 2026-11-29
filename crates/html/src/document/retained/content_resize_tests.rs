@@ -24,8 +24,12 @@ fn cells(table: &str, span: &str, css: &str) -> String {
     )
 }
 
+/// Contents and blocks of flows replayed (`layout::reuse::content`, `nested`).
 fn replayed(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
-    cx.update(|_, cx| view.read(cx).doc.replayed_contents())
+    cx.update(|_, cx| {
+        let doc = &view.read(cx).doc;
+        doc.replayed_contents() + doc.replayed_blocks()
+    })
 }
 
 fn resize(view: &gpui::Entity<View>, cx: &mut VisualTestContext, width: f32) {
