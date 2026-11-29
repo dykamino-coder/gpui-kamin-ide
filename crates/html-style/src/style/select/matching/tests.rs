@@ -93,3 +93,13 @@ fn negation_takes_the_specificity_of_its_argument_in_the_cascade() {
     let html = "<style>:not(#absent){color:red}.x{color:green}</style><div id=d class=x>X</div>";
     assert_eq!(red(html, "d"), 1.0);
 }
+
+#[test]
+fn a_subject_of_pseudo_classes_only_under_a_negated_ancestor() {
+    let html = "<style>.g:not(.v)>:not(:last-child):not(.t):not(.m){color:red}</style>\
+        <div class=g> <input id=a> <b id=b>x</b> </div>\
+        <div class='g v'> <i id=c>x</i> <b>y</b> </div>";
+    assert_eq!(red(html, "a"), 1.0);
+    assert_eq!(red(html, "b"), 0.0);
+    assert_eq!(red(html, "c"), 0.0);
+}
