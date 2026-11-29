@@ -94,12 +94,12 @@ fn a_fixed_width_table_is_replayed_across_a_width_change(cx: &mut TestAppContext
 
 /// An auto-width table wider than the flow is held at its min-content width
 /// (CSS 2.1 §17.5.2.2) at the start edge of its wrapper, which paints nothing:
-/// the same block at every narrower flow. Fixed margins keep it there, and so
-/// do auto margins, which are zero for a box wider than its container
-/// (§10.3.3 over-constrained; css-flexbox-1 §8.1 with negative free space).
+/// the same block at every narrower flow. Fixed margins keep it there. Auto
+/// margins place the table by the flow width (§10.3.3: they center it while
+/// it fits), so such a table follows the flow like a fitting one below.
 #[gpui::test]
 fn an_overflowing_auto_width_table_is_replayed_across_a_width_change(cx: &mut TestAppContext) {
-    for style in ["", ";margin-left:7px", ";margin:0 auto"] {
+    for style in ["", ";margin-left:7px"] {
         let ((recorded, skipped, rebuilt), replayed) = resized(cx, &table(style));
         assert_eq!(
             (recorded, skipped),

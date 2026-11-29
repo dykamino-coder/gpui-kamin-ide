@@ -1,0 +1,1 @@
+Block containers (Style::block_baselines; a column in horizontal and a row in vertical writing): auto inline margins do not cancel the stretch; the stretched size is clamped by min/max and the auto margins share the rest (CSS 2 section 10.3.3, 10.3.4, 10.4).

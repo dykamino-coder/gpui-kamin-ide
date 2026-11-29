@@ -81,10 +81,12 @@ pub(crate) fn prepare_children(
         )
         .into_owned()
     };
-    // §10.3.3: у блока в потоке с `width: auto` боковое `auto`-поле
-    // используется НУЛЁМ, а коробка занимает всю ширину. У нас блок — гибкая
-    // колонка, и любое auto-поле на поперечной оси отменяет растяжение до
-    // дорожки: абзац сжимался по содержимому и уезжал к краю.
+    // CSS 2 §10.3.3/§10.3.4 in the inline axis is the block column's own rule
+    // (taffy `FlexItem::is_stretched`): auto margins share what the box,
+    // clamped by its limits, leaves of the line. In a vertical block flow the
+    // physical left/right margins of a box in the same writing mode lie in
+    // the block axis, where `auto` is zero (§10.6.3 in logical axes); the
+    // flex row of that flow would hand them free space instead.
     let split = if ordered_context {
         split
     } else {
@@ -135,10 +137,10 @@ pub(crate) fn prepare_children(
                 }
                 Node::Element(mut e)
                     if in_flow(&e.style.used())
+                        && inherited.wm().vertical()
                         // Orthogonal auto block size fits content; its margins
                         // position it in the containing block (WM 4 section 7.3).
-                        && (e.style.cascaded().vertical_decl().or(inherited.vertical_decl()) == Some(true))
-                            == (inherited.wm().vertical())
+                        && e.style.cascaded().vertical_decl().or(inherited.vertical_decl()) == Some(true)
                         && matches!(e.style.used().reset_box_layout.width, None | Some(Len::Auto))
                         && (e.style.used().reset_box_layout.margin.left == Some(Len::Auto)
                             || e.style.used().reset_box_layout.margin.right == Some(Len::Auto)) =>

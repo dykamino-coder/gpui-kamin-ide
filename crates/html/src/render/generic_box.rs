@@ -167,24 +167,23 @@ pub(super) async fn generic_box_stack(
             || (e.style.used().reset_context.flow_root == Some(true)
                 && e.style.used().reset_box_layout.display == Some(Display::Block)))
     {
-        // Вертикальное письмо: ось блочного потока — горизонтальная.
-        // Дети идут слева направо (`vertical-lr`) или справа налево
-        // (`vertical-rl`).
+        // Vertical writing: the block flow axis is horizontal, children run
+        // left to right (`vertical-lr`) or right to left (`vertical-rl`).
         d = d.flex();
         d = if merged.wm().block_rl() {
             d.flex_row_reverse()
         } else {
             d.flex_row()
         };
-        // `sideways-lr`: строка идёт снизу вверх — начало строчной
-        // оси у НИЖНЕГО края (css-writing-modes-4 §block-flow).
-        // Прижим коробки к низу — ЗАПЛАТКА того времени, когда абзац
-        // вертелся по часовой и его содержимое росло от верха.
-        // С поворотом против часовой (`VerticalText::ccw`) строка сама
-        // начинается у нижнего края, и второй прижим снова уводит
-        // рисунок. Снимать ВМЕСТЕ с патчем поворота и мерить
-        // `wm-propagation-body-047`, `abs-pos-border-offset-002` —
-        // ровно те две пары, ради которых заплатка ставилась.
+        // A block container row (auto inline margins: taffy `is_stretched`).
+        d.style().block_baselines = Some(true);
+        // `sideways-lr`: lines run bottom to top, the inline axis starts at the
+        // BOTTOM edge (css-writing-modes-4 §block-flow). Pinning the box to the
+        // bottom is a PATCH from when a paragraph turned clockwise and grew
+        // from the top; with the counter-clockwise turn (`VerticalText::ccw`)
+        // the line starts at the bottom itself and a second pin moves the
+        // drawing away. Remove it TOGETHER with the turn patch and measure
+        // `wm-propagation-body-047` and `abs-pos-border-offset-002`.
         if e.style.used().reset_box_layout.width.is_none() {
             d = d.flex_shrink_0();
         }
