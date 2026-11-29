@@ -17,12 +17,25 @@
 
 use super::*;
 
+thread_local! {
+    /// Subtrees given a cull owner outside the root paint environment.
+    static ENV_REFUSALS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// KaminIDE patch: the subtrees given a cull owner that were drawn because
+/// they lay outside the root paint environment since the last call (DevTools
+/// work counters tell why far subtrees are drawn).
+pub fn take_far_env_refusals() -> u64 {
+    ENV_REFUSALS.with(|n| n.replace(0))
+}
+
 impl Window {
     /// The window rect of the subtree of layout node `id`, whose border box
     /// prepaint places at `bounds`, when it lies far from the content mask
     /// (see the module); `None` when the subtree must be drawn.
     pub fn far_subtree(&mut self, id: LayoutId, bounds: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
         if !self.retained_root_environment() {
+            ENV_REFUSALS.with(|n| n.set(n.get() + 1));
             return None;
         }
         let scale = self.scale_factor();

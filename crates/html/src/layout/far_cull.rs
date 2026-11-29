@@ -87,6 +87,11 @@ pub(crate) fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Opti
     if !enabled() {
         return None;
     }
+    #[cfg(feature = "work-counters")]
+    {
+        crate::work::add!(FarOwners, 1);
+        crate::work::add!(FarRefusedEnvironment, gpui::take_far_env_refusals());
+    }
     if cx.position.geometry_record.is_some() || !may_skip(e) {
         return refusal(cx.position.geometry_record.is_some());
     }

@@ -51,6 +51,8 @@ vocabulary!(Counter {
     FarRefusedScrollport => "far_refused_scrollport",
     FarRefusedLines => "far_refused_lines",
     FarRefusedRecord => "far_refused_record",
+    FarRefusedEnvironment => "far_refused_environment",
+    FarOwners => "far_owners",
     BandPlansReused => "band_plans_reused",
     BandPlansKept => "band_plans_kept",
     BandPlanNoReuse => "band_plan_no_reuse",

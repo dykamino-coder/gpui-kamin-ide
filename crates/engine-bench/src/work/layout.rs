@@ -54,6 +54,8 @@ fn profile(counters: &kamin_html::work::Snapshot) -> Value {
             Counter::FarRefusedScrollport,
             Counter::FarRefusedLines,
             Counter::FarRefusedRecord,
+            Counter::FarRefusedEnvironment,
+            Counter::FarOwners,
             Counter::BandPlansReused,
             Counter::BandPlansKept,
             Counter::BandPlanNoReuse,
