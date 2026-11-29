@@ -49,6 +49,72 @@ fn an_orthogonal_child_keeps_its_content_block_size_between_auto_margins(cx: &mu
 }
 
 #[gpui::test]
+fn a_vertical_child_of_a_horizontal_block_is_never_stretched(cx: &mut TestAppContext) {
+    // Blink `block_layout_algorithm.cc` stretches only a child in the
+    // parallel flow: the box itself decides, whatever wraps it. An explicit
+    // `width: auto` keeps its block size the content's (Chrome: 190, 20 with
+    // `margin: 0 auto` in vertical-rl and sideways-lr; 0, 20 without margins).
+    let content = "<div style='width:20px;height:30px'></div>";
+    for (case, mode, margin, expected) in [
+        ("vertical-rl", "vertical-rl", "margin:0 auto", (190.0, 20.0)),
+        ("sideways-lr", "sideways-lr", "margin:0 auto", (190.0, 20.0)),
+        ("no margins", "vertical-rl", "margin:0", (0.0, 20.0)),
+    ] {
+        let found = boxes(
+            cx,
+            &format!("orthogonal-auto-{case}"),
+            &format!(
+                "<div style='writing-mode:{mode};width:auto;{margin};background:#123456'>{content}</div>"
+            ),
+            0x123456,
+        );
+        assert_box(found, expected, case);
+    }
+    // A replaced orthogonal child keeps its natural size too (Chrome: 150, 100).
+    let found = boxes(
+        cx,
+        "orthogonal-image",
+        "<img src='small.png' style='writing-mode:vertical-rl;display:block;margin:0 auto;\
+         background:#654321'>",
+        0x654321,
+    );
+    assert_box(found, (150.0, 100.0), "orthogonal image");
+}
+
+#[gpui::test]
+fn a_horizontal_child_of_a_vertical_container_is_never_stretched(cx: &mut TestAppContext) {
+    // The reverse direction: the child's block size is its content's 30px and
+    // `margin: auto 0` centers it in the 300px inline size of a vertical
+    // aligned cell and of a vertical block (Chrome: 135 below the top of
+    // each; a horizontal image the same, 125 for its 50px).
+    let child = "<div style='writing-mode:horizontal-tb;width:50px;margin:auto 0;background:#123456'>\
+                 <span style='display:inline-block;width:20px;height:30px;vertical-align:top'></span></div>";
+    let cell_page = format!(
+        "<table style='writing-mode:vertical-rl;border-spacing:0'><tr><td style='height:300px;\
+         padding:0;align-content:start;background:#654321'>{child}</td></tr></table>"
+    );
+    let cell = rects(cx, "orthogonal cell", &cell_page, 0x654321);
+    let in_cell = rects(cx, "orthogonal cell", &cell_page, 0x123456);
+    let block_page = format!(
+        "<div style='height:20px;background:#654321'></div>\
+         <div style='writing-mode:vertical-rl;height:300px'>{child}</div>"
+    );
+    let in_block = rects(cx, "orthogonal block", &block_page, 0x123456);
+    let image = rects(
+        cx,
+        "orthogonal vertical image",
+        "<div style='writing-mode:vertical-rl;height:300px'><img src='small.png' \
+         style='writing-mode:horizontal-tb;display:block;margin:auto 0;background:#654321'></div>",
+        0x654321,
+    );
+    let all = format!("cell {cell:?} {in_cell:?}, block {in_block:?}, image {image:?}");
+    let [_, top, _, _] = cell.first().copied().unwrap_or_default();
+    assert_vertical(&in_cell, top + 135.0, 30.0, &all);
+    assert_vertical(&in_block, 20.0 + 135.0, 30.0, &all);
+    assert_vertical(&image, 125.0, 50.0, &all);
+}
+
+#[gpui::test]
 fn anonymous_blocks_of_a_vertical_flow_stretch_their_children(cx: &mut TestAppContext) {
     // The inline axis is vertical: the child fills its column, its limit
     // makes it 100px, and the auto margins center it in the column (Chrome:

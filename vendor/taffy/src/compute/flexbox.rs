@@ -89,11 +89,12 @@ struct FlexItem {
     margin: Rect<f32>,
     /// Whether each margin is an auto margin or not
     margin_is_auto: Rect<bool>,
-    /// KaminIDE patch: the item is a block-level box of a block container whose automatic
-    /// inline size is the stretch (Blink `AutoSizeBehavior::kStretchImplicit`): its kind does
-    /// not keep its own inline size (`FlexboxItemStyle::fit_content_inline`). Its auto inline
-    /// margins do not cancel the stretch (`FlexItem::is_stretched`).
-    block_stretch: bool,
+    /// KaminIDE patch: `Some` for a block-level box of a block container. `Some(true)`: its
+    /// automatic inline size is the stretch (Blink `AutoSizeBehavior::kStretchImplicit`) and its
+    /// auto inline margins do not cancel it. `Some(false)`: the box keeps its own automatic
+    /// inline size (`FlexboxItemStyle::fit_content_inline`) and takes no implicit stretch
+    /// (`FlexItem::is_stretched`).
+    block_stretch: Option<bool>,
     /// The padding of this item
     padding: Rect<f32>,
     /// The border of this item
@@ -180,13 +181,17 @@ impl FlexItem {
     /// auto inline margins do not cancel the stretch: CSS 2 §10.3.3 fills the
     /// line with the box first, its min/max limits clamp it (§10.4), and only
     /// what remains goes to the auto margins (`resolve_cross_axis_auto_margins`).
+    /// A box of a block container that keeps its own inline size is stretched
+    /// only by an explicit `stretch` size.
     fn is_stretched(&self, constants: &AlgoConstants) -> bool {
         let dir = constants.dir;
         let cross = self.size_style.cross(dir);
-        (self.block_stretch
+        let implicit = self.block_stretch != Some(false)
+            && self.align_self.keyword == AlignItemsKeyword::Stretch
+            && cross.is_auto();
+        (self.block_stretch == Some(true)
             || (!self.margin_is_auto.cross_start(dir) && !self.margin_is_auto.cross_end(dir)))
-            && (cross.is_stretch()
-                || (self.align_self.keyword == AlignItemsKeyword::Stretch && cross.is_auto()))
+            && (cross.is_stretch() || implicit)
     }
 
     /// Returns true if the item is a <https://www.w3.org/TR/css-overflow-3/#scroll-container>
@@ -1298,10 +1303,11 @@ fn generate_anonymous_flex_items(
                     }),
                 margin_is_auto: child_style.margin().map(LengthPercentageAuto::is_auto),
                 // Blink `block_layout_algorithm.cc` `CreateConstraintSpaceForChild`: the item's
-                // own kind decides (`fit_content_inline`), not the container. An orthogonal
-                // block child reaches the container through its in-flow adapter row, which is
-                // a stretching anonymous item (crates/html `layout::writing_mode::vertical_hug`).
-                block_stretch: constants.block_container && !child_style.fit_content_inline(),
+                // own kind and flow decide (`fit_content_inline`: crates/html
+                // `layout::box_kind::keeps_inline_size`), not the container.
+                block_stretch: constants
+                    .block_container
+                    .then(|| !child_style.fit_content_inline()),
                 padding,
                 border,
                 align_self: resolve_normal_alignment(
