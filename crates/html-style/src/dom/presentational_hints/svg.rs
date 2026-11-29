@@ -1,6 +1,7 @@
 //! Презентационные атрибуты SVG, чьи CSS-соответствия участвуют в нашем каскаде.
 
 use super::hint;
+use crate::dom::Element;
 use crate::style::css::{Rule, Selector, parse_decls};
 use markup5ever_rcdom::{Handle, NodeData};
 
@@ -20,34 +21,86 @@ pub(super) fn path_length(tag: &str, attrs: &[(String, String)]) -> Option<Rule>
     hint(&format!("path-length: {number}px"))
 }
 
+/// An SVG presentation attribute whose property the cascade computes, and
+/// that computed value of an element in the attribute's syntax.
+pub(crate) struct Presented {
+    pub(crate) name: &'static str,
+    pub(crate) computed: fn(&Element) -> Option<String>,
+}
+
+/// The SVG 2 §6.6 presentation attributes mapped into the cascade, one row
+/// per attribute and its property of the same name (Blink
+/// `CssPropertyIdForSVGAttributeName`). Both ends of the inline SVG path read
+/// this one table: the cascade maps each attribute here as a hint
+/// ([`presentation`]), and the serializer drops the attribute and its
+/// `style` declarations from the markup and exports the computed value
+/// instead (`resources::svg_document::serialize::presentation`). An
+/// attribute of a property the cascade does not compute yet reaches the
+/// rasterizer as written and joins this table with its computed value.
+pub(crate) const PRESENTED: [Presented; 4] = [
+    Presented {
+        name: "color",
+        computed: |e| {
+            let c = e.style.used().inh.ui.color?;
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            Some(format!(
+                "rgba({},{},{},{})",
+                byte(c.r),
+                byte(c.g),
+                byte(c.b),
+                c.a.clamp(0.0, 1.0)
+            ))
+        },
+    },
+    Presented {
+        name: "fill",
+        computed: |e| e.style.used().reset_svg_math.svg_fill.clone(),
+    },
+    Presented {
+        name: "stroke",
+        computed: |e| e.style.used().reset_svg_math.svg_stroke.clone(),
+    },
+    Presented {
+        name: "stroke-width",
+        computed: |e| e.style.used().reset_svg_math.svg_stroke_width.clone(),
+    },
+];
+
 /// SVG 2 §6.6: presentation attributes of SVG elements are specificity-0
 /// author declarations (css-cascade-5 §6.4), so author style sheets and
-/// `style` attributes win over them. `color` is mapped on every SVG element:
-/// its computed value is what `currentColor` in the drawing resolves to (CSS
-/// Color 4 §4.4), and the serializer exports that value
-/// (`resources::svg_document::serialize::export_color`). The value goes
-/// through the declaration parser of every `color` declaration, so CSS-wide
-/// keywords, `var()` and colors that depend on `currentColor` are accepted as
-/// they are in a style sheet. The attribute holds a value, not a block: a
-/// result other than one normal `color` declaration is not that property's
-/// value and maps to nothing.
+/// `style` attributes win over them. Each attribute of [`PRESENTED`] on an
+/// SVG element is mapped (`currentColor` in the drawing is the computed
+/// `color`, CSS Color 4 §4.4). The value goes through the declaration parser
+/// of every declaration of its property, so CSS-wide keywords, `var()` and
+/// values that depend on `currentColor` are accepted as they are in a style
+/// sheet. An attribute holds a value, not a block: a result other than one
+/// normal declaration of its property is not that property's value and maps
+/// to nothing.
 pub(in crate::dom) fn presentation(handle: &Handle, attrs: &[(String, String)]) -> Option<Rule> {
     if !matches!(&handle.data, NodeData::Element { name, .. }
         if &*name.ns == "http://www.w3.org/2000/svg")
     {
         return None;
     }
-    let (_, value) = attrs.iter().find(|(k, _)| k == "color")?;
-    let decls = parse_decls(&format!("color:{value}"));
-    let [decl] = decls.0.as_slice() else {
-        return None;
-    };
-    if decl.name != "color" || decl.important {
+    let mut valid: Vec<String> = Vec::new();
+    for p in &PRESENTED {
+        let Some((_, value)) = attrs.iter().find(|(k, _)| k == p.name) else {
+            continue;
+        };
+        let decls = parse_decls(&format!("{}:{value}", p.name));
+        if let [decl] = decls.0.as_slice()
+            && decl.name == p.name
+            && !decl.important
+        {
+            valid.push(format!("{}:{}", decl.name, decl.value));
+        }
+    }
+    if valid.is_empty() {
         return None;
     }
     Some(Rule {
         sel: Selector::parse("*")?,
-        decls,
+        decls: parse_decls(&valid.join(";")),
         order: 0,
         origin: crate::style::css::Origin::PresHint,
         layer: Vec::new(),

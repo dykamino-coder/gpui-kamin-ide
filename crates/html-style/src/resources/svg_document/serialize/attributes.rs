@@ -10,11 +10,11 @@ pub fn write_attributes(
     combined: &Option<String>,
     clip_id: &Option<String>,
     attr_bad: bool,
-    color: Option<&str>,
+    exported: Option<&str>,
 ) {
     for (k, v) in &e.attrs {
-        // The cascade resolved `color` (`super::export_color`).
-        if super::is_color_source(k) {
+        // The cascade resolved the presented properties (`super::export_presented`).
+        if super::is_presented(k) {
             continue;
         }
         if combined.is_some() && (k == "transform" || k == "transform-origin") {
@@ -63,7 +63,7 @@ pub fn write_attributes(
                             | "scale"
                     ) || (clip_id.is_some() && name == "clip-path")
                 },
-                color,
+                exported,
             ))
         } else {
             std::borrow::Cow::Borrowed(v.as_str())
@@ -77,5 +77,5 @@ pub fn write_attributes(
         escape_attr(&v, out);
         out.push('"');
     }
-    super::write_color_style(e, color, out);
+    super::write_presented_style(e, exported, out);
 }

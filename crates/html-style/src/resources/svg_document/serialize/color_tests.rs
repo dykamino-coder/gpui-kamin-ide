@@ -1,5 +1,6 @@
 //! Tests: `currentColor` of an inline SVG is the cascaded `color` of each
-//! element, exported once where it changes (parse -> cascade -> serialize).
+//! element, exported on every element the cascade gave a value of its own
+//! (parse -> cascade -> serialize).
 
 use crate::dom::{Element, Node, parse};
 use crate::values::DocumentValues;
@@ -71,7 +72,7 @@ fn presentation_attribute_wins_over_inheritance() {
 }
 
 #[test]
-fn nested_groups_export_only_where_the_color_changes() {
+fn nested_groups_export_every_own_value() {
     let out = exported(
         r#"<svg color="red"><g color="blue"><rect fill="currentColor"/></g><circle/><g><path/></g></svg>"#,
         "g { color: green }",
@@ -115,7 +116,8 @@ fn important_rule_wins_over_the_style_attribute_and_replaces_it() {
         "{out}"
     );
     assert!(out.contains("opacity:0.5"), "{out}");
-    assert_eq!(out.matches("style=").count(), 1, "{out}");
+    let root = &out[..out.find('>').expect("root")];
+    assert_eq!(root.matches("style=").count(), 1, "{out}");
 }
 
 #[test]
@@ -218,4 +220,37 @@ fn every_spelling_of_color_in_style_is_resolved_and_not_copied() {
         assert_eq!(out.matches("color").count(), 2, "{style}: {out}");
         assert!(out.contains("opacity:0.5"), "{style}: {out}");
     }
+}
+
+#[test]
+fn own_value_equal_to_the_parent_is_exported_for_use_references() {
+    // The referenced group inherits from the `<use>` in its shadow tree
+    // (SVG 2 §5.6.3): its own red must survive, though equal to its parent's.
+    let out = exported(
+        r##"<svg color="red"><defs><g id="a" color="red"><rect fill="currentColor"/></g></defs><use href="#a" color="blue"/></svg>"##,
+        "",
+    );
+    assert_eq!(
+        colors(&out),
+        pairs(&[
+            ("svg", Some(RED)),
+            ("defs", None),
+            ("g", Some(RED)),
+            ("rect", None),
+            ("use", Some(BLUE)),
+        ]),
+        "{out}"
+    );
+}
+
+#[test]
+fn style_declarations_without_a_document_are_kept_as_written() {
+    // A shorthand whose expansion needs the document stays one declaration.
+    let out = exported(
+        r#"<svg style="--f: 12px serif"><text style="font: var(--f); color: red">x</text></svg>"#,
+        "",
+    );
+    assert!(out.contains("font:var(--f)"), "{out}");
+    assert!(out.contains("--f:12px serif"), "{out}");
+    assert!(out.contains(RED), "{out}");
 }

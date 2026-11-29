@@ -12,6 +12,7 @@ use crate::style::css::{Rule, Selector, parse_decls};
 use crate::values::ValueCx;
 
 mod svg;
+pub(crate) use svg::PRESENTED as SVG_PRESENTED;
 use svg::foreign_object;
 pub(super) use svg::presentation as svg_presentation;
 

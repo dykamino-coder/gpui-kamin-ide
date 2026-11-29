@@ -6,16 +6,26 @@ use crate::style::css::LonghandId;
 use crate::style::values::value::Len;
 use crate::values::ValueCx;
 
-/// `<paint>` (css-fill-stroke-3 §2.1): `none | <color> | <url> |
-/// context-fill | context-stroke`.
+/// `<paint>` (css-fill-stroke-3 §2.1): `none | <color> | <url> [none |
+/// <color>]? | context-fill | context-stroke`.
 pub fn paint(v: &str, vcx: ValueCx<'_>) -> Option<String> {
-    let lower = v.to_ascii_lowercase();
-    (matches!(
-        lower.as_str(),
-        "none" | "context-fill" | "context-stroke" | "currentcolor"
-    ) || crate::style::values::value::Color::parse(v, vcx).is_some()
-        || (lower.starts_with("url(") && v.ends_with(')')))
-    .then(|| v.to_string())
+    let plain = |v: &str| {
+        let lower = v.to_ascii_lowercase();
+        matches!(
+            lower.as_str(),
+            "none" | "context-fill" | "context-stroke" | "currentcolor"
+        ) || crate::style::values::value::Color::parse(v, vcx).is_some()
+    };
+    let v = v.trim();
+    let url = v.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("url("))
+        && v.find(')').is_some_and(|end| {
+            let fallback = v[end + 1..].trim();
+            fallback.is_empty()
+                || (!fallback.eq_ignore_ascii_case("context-fill")
+                    && !fallback.eq_ignore_ascii_case("context-stroke")
+                    && plain(fallback))
+        });
+    (url || plain(v)).then(|| v.to_string())
 }
 
 /// `stroke-width: <length-percentage [0,∞]> | <number [0,∞]>`: точки без доли

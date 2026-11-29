@@ -77,14 +77,14 @@ pub fn serialize_viewport(
     // при запасе влево/вверх — сдвигается на него.
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
-    // The root's `currentColor` comes from the cascade (`export_color`).
-    let (color, color_decl) = super::export_color(e, None);
+    // The root's presented properties come from the cascade (`export_presented`).
+    let exported = super::export_presented(e);
     for (k, v) in &e.attrs {
-        if k == "width" || k == "height" || super::is_color_source(k) {
+        if k == "width" || k == "height" || super::is_presented(k) {
             continue;
         }
         if k == "style" {
-            let style = super::style_value(v, |_| false, color_decl.as_deref());
+            let style = super::style_value(v, |_| false, exported.as_deref());
             if !style.is_empty() {
                 out.push_str(" style=\"");
                 escape_attr(&style, &mut out);
@@ -117,14 +117,13 @@ pub fn serialize_viewport(
         escape_attr(v, &mut out);
         out.push('"');
     }
-    super::write_color_style(e, color_decl.as_deref(), &mut out);
+    super::write_presented_style(e, exported.as_deref(), &mut out);
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.
     let cx = SerializeCx {
         view_box: view_box_ratio(e).unwrap_or(viewport),
         in_clip: false,
-        color,
     };
     for child in &e.children {
         match child {
