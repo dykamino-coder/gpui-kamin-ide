@@ -11,6 +11,8 @@ use crate::layout::cx::FrameCx;
 use crate::layout::fragment::ShapeCx;
 
 mod collect;
+// The source adapters are not yet part of the production build.
+#[cfg(test)]
 pub(crate) mod content;
 pub(crate) mod leaf;
 mod registry;

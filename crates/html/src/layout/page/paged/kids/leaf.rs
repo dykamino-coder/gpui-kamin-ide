@@ -43,14 +43,14 @@ pub(super) fn paint_leaf(
             if leaf.edges.clone {
                 let edges = leaf
                     .edges
-                    .fit_clone(f.h, (leaf.content_block - f.from).max(0.0));
+                    .fit_clone(f.block_size, (leaf.content_block - f.from).max(0.0));
                 *c = crate::layout::fragment::clone::clone_fragment(
                     c,
                     leaf.edges.start,
                     leaf.edges.end,
                     f.from,
-                    f.h,
-                    (f.h - edges.sum()).max(0.0),
+                    f.block_size,
+                    (f.block_size - edges.sum()).max(0.0),
                 );
             }
             frame

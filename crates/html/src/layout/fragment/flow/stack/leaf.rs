@@ -1,42 +1,42 @@
 //! Исполнение leaf до завершения: число фрагментов определяется токенами, не запасом копий.
 
-use crate::layout::fragment::flow::blocks::leaf::Leaf;
-use crate::layout::fragment::token::{Error, Space, TokenStore};
+use super::continuations::{self, Output, Piece};
+use crate::layout::fragment::flow::blocks::leaf::{Fragment, Leaf};
+use crate::layout::fragment::token::{Error, Space};
 use crate::layout::fragment::types::Frag;
 
 pub(crate) fn fragment_leaf(
     leaf_at: &dyn Fn(Space) -> Leaf,
     kid: usize,
-    mut col: usize,
-    mut offset: f32,
+    col: usize,
+    offset: f32,
     space_at: &dyn Fn(usize) -> Space,
 ) -> Result<Vec<Frag>, Error> {
-    let mut store = TokenStore::default();
-    let mut token = None;
-    let mut fragments = Vec::new();
-    loop {
-        let space = space_at(col);
-        let output = leaf_at(space).resume(space, offset, token, &mut store)?;
-        if let Some(f) = output.fragment {
-            fragments
-                .try_reserve(1)
-                .map_err(|_| Error::ResourceExhausted)?;
-            fragments.push(Frag {
-                kid,
-                copy: fragments.len(),
-                col,
-                y: offset,
-                from: f.from,
-                h: f.block_size,
-                head: 0.0,
-                foot: 0.0,
-            });
-        }
-        let Some(next) = output.next else {
-            return Ok(fragments);
-        };
-        token = Some(next);
-        col = col.checked_add(1).ok_or(Error::ResourceExhausted)?;
-        offset = 0.0;
-    }
+    fragment_leaf_with_space(leaf_at, kid, col, offset, space_at).map(|fragments| {
+        fragments
+            .into_iter()
+            .map(|fragment| fragment.geometry)
+            .collect()
+    })
+}
+
+/// Preserve the FC output and the exact constraints used to produce it.
+pub(crate) fn fragment_leaf_with_space(
+    leaf_at: &dyn Fn(Space) -> Leaf,
+    kid: usize,
+    col: usize,
+    offset: f32,
+    space_at: &dyn Fn(usize) -> Space,
+) -> Result<Vec<continuations::Placed<Fragment>>, Error> {
+    continuations::fragment(kid, col, offset, space_at, |space, offset, input, store| {
+        let output = leaf_at(space).resume(space, offset, input, store)?;
+        Ok(Output {
+            fragment: output.fragment.map(|fragment| Piece {
+                from: fragment.from,
+                block_size: fragment.block_size,
+                content: fragment,
+            }),
+            next: output.next,
+        })
+    })
 }

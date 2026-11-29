@@ -42,7 +42,9 @@ impl PageStack {
         interned.dedup();
         let mut geoms = vec![g];
         let mut names = vec![first.clone()];
+        let mut fragments = Vec::new();
         let result = settle(|| {
+            fragments.clear();
             let geom_for = self.geom_for.clone();
             let pages = super::spaces::Pages {
                 names: &names,
@@ -91,11 +93,25 @@ impl PageStack {
                 .map(|p| p.leaf.as_ref().map(|l| l.geometry.clone()))
                 .collect();
             let mut continuation_error = None;
-            let planned = plan::fill_resumed(
+            let planned = plan::fill_continued(
                 &kids,
                 &|col| spaces.at(col).expect("resolved page geometry"),
                 Space::pages(limit),
-                &|index, space| leaves[index].as_ref().map(|at| at(space)),
+                &mut |index, col, offset, space_at| {
+                    let Some(leaf_at) = &leaves[index] else {
+                        return Ok(None);
+                    };
+                    let prepared = crate::layout::fragment::flow::fragment_leaf_with_space(
+                        &|space| leaf_at(space),
+                        index,
+                        col,
+                        offset,
+                        space_at,
+                    )?;
+                    let geometry = prepared.iter().map(|part| part.geometry).collect();
+                    fragments.push((index, prepared));
+                    Ok(Some(geometry))
+                },
                 &mut |request| {
                     let plan::MeasureRequest {
                         kid,
@@ -183,32 +199,24 @@ impl PageStack {
         })
         .map_err(|Incomplete| Failure::Settlement)?
         .map_err(Failure::Continuation)?;
-        for (index, kid) in self.kids.iter_mut().enumerate() {
-            if let Some(leaf) = &kid.leaf {
-                let count = result
-                    .1
-                    .iter()
-                    .filter(|f| f.kid == index)
-                    .count()
-                    .checked_sub(1)
-                    .ok_or(Failure::Continuation(Error::InvalidToken))?;
-                kid.frags.clear();
-                kid.frags
-                    .try_reserve(count)
-                    .map_err(|_| Failure::Continuation(Error::ResourceExhausted))?;
-                let pages = super::spaces::Pages {
-                    names: &names,
-                    interned: &interned,
-                    geoms: &geoms,
-                    geom_for: &self.geom_for,
-                    principal: self.principal,
-                };
-                for f in result.1.iter().filter(|f| f.kid == index) {
-                    if f.copy == 0 {
-                        kid.el = (leaf.build)(pages.at(f.col), *f);
-                    } else {
-                        kid.frags.push((leaf.build)(pages.at(f.col), *f));
-                    }
+        for (index, prepared) in fragments {
+            let kid = &mut self.kids[index];
+            let leaf = kid.leaf.as_ref().expect("prepared leaf consumer");
+            let count = prepared
+                .len()
+                .checked_sub(1)
+                .ok_or(Failure::Continuation(Error::InvalidToken))?;
+            kid.frags.clear();
+            kid.frags
+                .try_reserve(count)
+                .map_err(|_| Failure::Continuation(Error::ResourceExhausted))?;
+            for part in prepared {
+                // Paint the FC output under the same constraints that produced it.
+                let element = (leaf.build)(part.space, part.content);
+                if part.geometry.copy == 0 {
+                    kid.el = element;
+                } else {
+                    kid.frags.push(element);
                 }
             }
         }

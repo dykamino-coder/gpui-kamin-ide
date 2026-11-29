@@ -13,7 +13,7 @@ pub(crate) struct LeafPaint {
     pub(crate) build: std::rc::Rc<
         dyn Fn(
             crate::layout::fragment::token::Space,
-            crate::layout::fragment::types::Frag,
+            crate::layout::fragment::flow::blocks::leaf::Fragment,
         ) -> AnyElement,
     >,
 }

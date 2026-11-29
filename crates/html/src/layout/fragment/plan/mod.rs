@@ -112,7 +112,16 @@ pub(crate) fn skip_float(
 }
 
 mod measured;
-pub(crate) use measured::{MeasureRequest, Measurement, fill_measured, fill_resumed};
+pub(crate) use measured::{MeasureRequest, Measurement, fill_continued};
+mod consumers;
+pub(crate) use consumers::{fill_measured, fill_resumed};
+pub(super) type Continuation<'a> = dyn FnMut(
+        usize,
+        usize,
+        f32,
+        &dyn Fn(usize) -> token::Space,
+    ) -> Result<Option<Vec<crate::layout::fragment::types::Frag>>, token::Error>
+    + 'a;
 pub(super) type Remeasure<'a> = dyn FnMut(MeasureRequest) -> Option<(Kid, f32)> + 'a;
 pub(super) type ResumeMeasure<'a> = dyn FnMut(MeasureRequest) -> Measurement + 'a;
 
@@ -122,3 +131,6 @@ mod repeat_tests;
 mod resumed_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod continued_tests;

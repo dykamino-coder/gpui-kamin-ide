@@ -21,7 +21,7 @@ pub(crate) use continuation::ContentLine;
 pub(crate) use line_growth::LinePush;
 mod stack;
 pub(crate) use measurements::{FlowMeasure, FlowNode, Record};
-pub(crate) use stack::fragment_leaf;
+pub(crate) use stack::{fragment_leaf, fragment_leaf_with_space};
 
 /// Строки блочного контейнера дают разрывы класса B (css-break-3 §4.3).
 /// Подписи и ячейки таблицы сохраняют собственные неделимые строки внутри
