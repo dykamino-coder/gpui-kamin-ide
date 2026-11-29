@@ -46,18 +46,22 @@ impl Frame {
                 f32::from(o.bottom()),
             ]
         });
-        // Layout measures a reversed axis (right-to-left inline or block
-        // flow) from its start edge too, mirrored: its far end is the
-        // overflow on the physical start side (Taffy
-        // `compute_scrollable_overflow_contribution`, `BlockFlow::output`).
+        // A reversed axis scrolls from its physical end toward the content
+        // on its physical start side. Layout gives the rectangle in physical
+        // coordinates (Taffy runs left to right; `direction` and sideways
+        // inline flows are placed by the engine), except along the block
+        // axis of a vertical flow, which the block flow measures from its
+        // block start and transposes (`BlockFlow::output`): there the far
+        // end is the rectangle's end, measured from the scrollport's end.
         let reversed = crate::interactive::scrollbar_gutter::reversed(c);
+        let from_start = [c.wm().vertical() && reversed[0], false];
         self.range.set(std::array::from_fn(|axis| {
-            let start = if reversed[axis] {
-                insets[axis + 2]
-            } else {
-                insets[axis]
-            };
-            let range = (overflow[axis + 2] - start - view[axis]).max(0.0);
+            let range = match (reversed[axis], from_start[axis]) {
+                (false, _) => overflow[axis + 2] - insets[axis] - view[axis],
+                (true, true) => overflow[axis + 2] - insets[axis + 2] - view[axis],
+                (true, false) => insets[axis] - overflow[axis],
+            }
+            .max(0.0);
             if range <= 0.5 { 0.0 } else { range }
         }));
         let bars_changed = classic::update(self, c, view);

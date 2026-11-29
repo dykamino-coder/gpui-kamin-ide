@@ -44,9 +44,8 @@ pub struct MeasuredContent {
     /// Every vertical-text line offset in content order, using the selected X origin.
     pub lines_x: Option<Vec<Pixels>>,
     /// KaminIDE patch: the content's scrollable overflow where it leaves `size` (its line
-    /// boxes, its floated descendants), in content coordinates measured on each physical
-    /// axis from that axis's start edge (mirrored where the axis runs reversed, as Taffy's
-    /// scrollable overflow rectangles are); it may begin before zero.
+    /// boxes, its floated descendants), in the content coordinates of Taffy's scrollable
+    /// overflow rectangles (physical, as the leaf is placed); it may begin before zero.
     pub overflow: Option<Bounds<Pixels>>,
     /// KaminIDE patch: the line fit of a paragraph, kept with the performed
     /// layout (`TaffyLayoutEngine::subtree_line_fits`).

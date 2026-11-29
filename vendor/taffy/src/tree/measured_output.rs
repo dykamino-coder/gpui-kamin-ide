@@ -20,9 +20,9 @@ pub struct MeasureOutput {
     /// X offsets are measured from the final content-box right when true.
     pub baseline_x_from_right: bool,
     /// KaminIDE patch: the scrollable overflow of the content (its line boxes, its floats)
-    /// where it leaves `size`, in content-box coordinates measured on each physical axis from
-    /// that axis's start edge, as scrollable overflow rectangles are (mirrored where the axis
-    /// runs reversed); it may begin before zero. It only adds to the scrollable overflow.
+    /// where it leaves `size`, in the content-box coordinates scrollable overflow rectangles
+    /// use (physical, as the leaf is placed); it may begin before zero. It only adds to the
+    /// scrollable overflow.
     pub overflow: Option<Rect<f32>>,
 }
 

@@ -1,5 +1,5 @@
 //! Tests: the range of a scrollport comes from its layout's scrollable overflow rectangle,
-//! measured from the start edge of each axis (mirrored for a reversed axis), and a frame
+//! physical, a reversed axis reaching what lies past its start side, and a frame
 //! begun again keeps nothing of its last prepaint.
 use super::*;
 use crate::layout::table::anon::anon_element;
@@ -49,12 +49,14 @@ fn the_range_is_the_layout_overflow_past_the_scrollport() {
 }
 
 #[test]
-fn a_reversed_axis_measures_its_overflow_from_its_start_edge() {
-    // Right-to-left content is measured from the right padding edge
-    // leftwards (Taffy mirrors the inline axis): its far end is the start
-    // side's overflow.
-    let mirrored = Bounds::new(point(px(0.0), px(0.0)), size(px(130.0), px(50.0)));
-    assert_eq!(range(true, mirrored), [30.0, 0.0]);
+fn a_reversed_axis_reaches_the_overflow_past_its_start_side() {
+    // Right-to-left content scrolls from the right padding edge leftwards:
+    // layout's rectangle is physical, so its far end is the overflow past
+    // the left edge, and what lies past the right edge is unreachable.
+    let left = Bounds::new(point(px(-30.0), px(0.0)), size(px(130.0), px(50.0)));
+    assert_eq!(range(true, left), [30.0, 0.0]);
+    let right = Bounds::new(point(px(0.0), px(0.0)), size(px(130.0), px(50.0)));
+    assert_eq!(range(true, right), [0.0, 0.0]);
 }
 
 #[test]

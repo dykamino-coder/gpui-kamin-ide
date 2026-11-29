@@ -2,11 +2,13 @@
 //! (CSS Overflow 3 §2.2: line boxes are scrollable overflow, not glyph ink
 //! and not the length of the longest line). Each line stands where paint
 //! places it (`point_of`): alignment, first-line indent, float cut.
-//! Axes are measured from their start, as Taffy measures scrollable overflow
-//! (mirrored on a reverse axis): inline from the line's start edge, block
-//! from the block start. So one geometry serves horizontal and vertical
-//! writing: the physical axes swap, starts stay starts, and a negative
-//! indent goes before the start, into the unreachable part.
+//! The inline axis is physical, as layout's rectangles are (Taffy runs left
+//! to right): a right-to-left line too long for its box reaches past the
+//! left edge, the side its scroller scrolls to. The block axis counts from
+//! the block start, which the block flow transposes for vertical writing
+//! (`BlockFlow::output`). So one geometry serves horizontal and vertical
+//! writing: the physical axes swap, and a negative indent goes before the
+//! start edge, into the unreachable part.
 
 use crate::text::paragraph::*;
 use gpui::{Bounds, Pixels, Size, point, px, size};
@@ -14,7 +16,7 @@ use gpui::{Bounds, Pixels, Size, point, px, size};
 impl Paragraph {
     /// The union of the laid out line boxes (`self.lines`, block steps `pads`
     /// over `line_height`) in a content box of size `content` whose inline
-    /// extent is `along`, in start-relative content coordinates, when it
+    /// extent is `along`, in content coordinates (see the module), when it
     /// leaves that box; `None` when every line box lies inside it.
     pub(super) fn line_boxes_overflow(
         &self,
@@ -32,13 +34,8 @@ impl Paragraph {
             let free = along - line.width - line.indent - px(cut_right);
             let lead = if self.wrap.rtl { px(0.) } else { line.indent } + px(cut_left);
             let left = line_offset(self.line_align(row, line), self.wrap.rtl, free) + lead;
-            let start = if self.wrap.rtl {
-                along - left - line.width
-            } else {
-                left
-            };
-            first = first.min(start);
-            last = last.max(start + line.width);
+            first = first.min(left);
+            last = last.max(left + line.width);
             block += line_height + px(above + below);
         }
         if self.lines.is_empty() {
@@ -92,14 +89,19 @@ mod tests {
     }
 
     #[test]
-    fn a_long_line_reaches_past_the_end_from_its_start_in_either_direction() {
-        for rtl in [false, true] {
+    fn a_long_line_reaches_past_its_end_edge_in_either_direction() {
+        // A right-to-left line starts at the right edge and runs past the left.
+        for (rtl, reach) in [(false, (0., 200.)), (true, (-100., 100.))] {
             let align = if rtl { Align::Right } else { Align::Left };
             let p = line("XXXXXXXXXXXXXXXXXXXX", 200., 0., align, rtl);
             let o = p
                 .line_boxes_overflow(px(100.), px(20.), &[], size(px(100.), px(20.)))
                 .expect("the line is longer than the box");
-            assert_eq!((o.left(), o.right()), (px(0.), px(200.)), "rtl {rtl}");
+            assert_eq!(
+                (o.left(), o.right()),
+                (px(reach.0), px(reach.1)),
+                "rtl {rtl}"
+            );
         }
         let fits = line("XXXXX", 50., 0., Align::Center, false);
         let none = fits.line_boxes_overflow(px(100.), px(20.), &[], size(px(100.), px(20.)));

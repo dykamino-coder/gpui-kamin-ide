@@ -51,3 +51,35 @@ fn a_vertical_line_overflows_the_viewport_along_its_inline_axis(cx: &mut TestApp
         );
     }
 }
+
+/// Layout's rectangles are physical: a right-to-left scroller reaches the
+/// snap area on its left and snaps to it on the first layout (the WPT
+/// `snap-after-initial-layout/direction-rtl`): the 300px green area lands at
+/// x 200, its start (right) edge on the scroller's.
+#[gpui::test]
+fn a_right_to_left_scroller_snaps_to_the_area_on_its_left(cx: &mut TestAppContext) {
+    let html = "<style>div{position:absolute;margin:0}#s{width:500px;height:500px;\
+                overflow:hidden;scroll-snap-type:both mandatory;direction:rtl}\
+                #t{width:200px;height:200px;border:solid green 50px;top:50px;right:150px;\
+                margin:50px;background:green;scroll-snap-align:start}\
+                #f{width:300px;height:300px;top:100px;right:700px;background:red;\
+                scroll-snap-align:start}.a{width:2000px;height:2000px}</style>\
+                <div id=s><div class=a></div><div id=t></div><div id=f></div></div>";
+    let mut app = cx.clone();
+    let (_, vcx) = open(&mut app, html);
+    frame(vcx);
+    let green = vcx.update(|window, _| {
+        let s = window.scale_factor();
+        window
+            .painted_quads()
+            .into_iter()
+            // The opaque green of the area (hue a third of the circle).
+            .filter(|q| {
+                let fill = format!("{:?}", q.background);
+                fill.contains("h: 0.33333334") && fill.contains("a: 1.0")
+            })
+            .map(|q| (q.bounds.origin.x.0 / s, q.bounds.origin.y.0 / s))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(green.first(), Some(&(200., 0.)), "{green:?}");
+}
