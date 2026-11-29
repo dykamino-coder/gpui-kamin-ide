@@ -110,6 +110,7 @@ vocabulary!(Counter {
     SubtreeQueries => "subtree_queries",
     SubtreeNodesVisited => "subtree_nodes_visited",
     StyleMatchAttempts => "style_match_attempts",
+    SelectorUnsupported => "selector_unsupported",
     ParagraphAtomQueries => "paragraph_atom_queries",
     ParagraphAtomSteps => "paragraph_atom_steps",
     ParagraphRubyQueries => "paragraph_ruby_queries",

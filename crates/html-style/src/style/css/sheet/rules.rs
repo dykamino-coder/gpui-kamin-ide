@@ -56,6 +56,18 @@ pub(super) fn sheet_rules(
             // (css-cascade-5 §6.4.2): имена регистрируются по месту.
             Piece::Statement { head } => {
                 let h = head.trim();
+                let name = h
+                    .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ';'))
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if name == "@namespace" {
+                    if cx.prologue && frame.top {
+                        super::declare_namespace(h, &mut cx.selectors);
+                    }
+                    continue;
+                }
+                cx.prologue &= matches!(name.as_str(), "@charset" | "@import" | "@layer");
                 // `get`, а не срез: шестой байт бывает внутри многобайтового
                 // знака (`@chars…` в чужой кодировке, `at-charset-029`), и
                 // срез ронял весь стенд паникой.
@@ -71,6 +83,7 @@ pub(super) fn sheet_rules(
             }
             Piece::Block { head, body } => (head.trim(), body),
         };
+        cx.prologue = false;
         // Незакрытый блок в КОНЦЕ таблицы закрывается неявно (CSS Syntax
         // §5.4.1): правило всё равно действует. Прежде такое правило
         // отбрасывалось целиком — а в наборе оно встречается прямо в тесте

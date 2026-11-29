@@ -221,9 +221,13 @@ fn pseudo<'s>(sel: &'s Selector, raw: &str, changed: &Changed) -> Vec<Reach<'s>>
         | PseudoKind::TargetCurrent
         | PseudoKind::Root
         | PseudoKind::Empty
-        | PseudoKind::UserAction => inner(None),
+        | PseudoKind::AnyLink
+        | PseudoKind::Scope
+        | PseudoKind::Defined
+        | PseudoKind::State(_)
+        | PseudoKind::Element => inner(None),
         // Shadow-tree and unsupported pseudo-classes: anywhere.
-        PseudoKind::HasSlotted | PseudoKind::Host | PseudoKind::Other => {
+        PseudoKind::HasSlotted | PseudoKind::Host | PseudoKind::Unsupported => {
             match !inner(None).is_empty() || text() {
                 true => anywhere(),
                 false => Vec::new(),

@@ -57,30 +57,34 @@ fn extended_lang_filter(range: &str, tag: &str) -> bool {
     true
 }
 
-/// Выполняется ли ОДИН псевдокласс на узле: предметный (`matches`) и
-/// дополнительные псевдоклассы компаунда решаются по виду, разобранному
-/// вместе с селектором. Неизвестный или слойный (`:hover`) здесь считается
-/// НЕвыполненным: базовый каскад такое правило не применяет, а `:host` вне
-/// тени «matches nothing» (css-shadow-1 §3.1).
+/// Выполняется ли ОДИН псевдокласс на узле — в любом компаунде селектора:
+/// вид разобран вместе с селектором. Псевдоэлемент на самом узле не
+/// выполняется (его слой сопоставляет остаток селектора), `:host` вне тени
+/// «matches nothing» (css-shadow-1 §3.1), а псевдокласс, которого
+/// сопоставитель не вычисляет, не выполняется и считается.
 pub(super) fn pseudo_holds(
     sel: &Selector,
     pseudo: &str,
     me: &Ancestor,
     path: &[Ancestor],
     sibs: Sibs,
+    cx: MatchCx<'_>,
 ) -> bool {
     let (prepared, kind) = sel.pseudo_of(pseudo);
     match kind {
         // Matches when no selector of its list does (selectors-4 §4.3).
         PseudoKind::Not => prepared
             .filter(|p| p.single)
-            .is_some_and(|p| !p.list.iter().any(|inner| matches(inner, me, path, sibs))),
-        PseudoKind::Is => list_holds(prepared, me, path, sibs),
+            .is_some_and(|p| !(p.list.iter()).any(|inner| matches_in(inner, me, path, sibs, cx))),
+        // Хоть один годный селектор списка (selectors-4 §4.2 «forgiving»).
+        PseudoKind::Is => prepared
+            .is_some_and(|p| (p.list.iter()).any(|inner| matches_in(inner, me, path, sibs, cx))),
         PseudoKind::Empty => me.empty,
         // `:visited` — адрес в истории (`link_visited`, с ограничением
         // `:visited` каскада элемента).
         PseudoKind::Link => me.href.is_some() && !me.visited,
         PseudoKind::Visited => me.href.is_some() && me.visited,
+        PseudoKind::AnyLink => me.href.is_some(),
         // Своё направление, иначе ближайшего предка с `dir`; по умолчанию
         // слева направо (селекторы-4 §direction-pseudo).
         PseudoKind::Dir(rtl) => {
@@ -93,28 +97,45 @@ pub(super) fn pseudo_holds(
         PseudoKind::Checked => me.checked,
         // Корень документа — `<html>`: не структурный по месту среди соседей.
         PseudoKind::Root => me.tag == "html",
+        PseudoKind::Scope => cx.scope.map_or(me.tag == "html", |root| me.key == *root),
+        PseudoKind::Defined => me.foreign || !custom_element_name(&me.tag),
+        PseudoKind::State(state) => me.state.contains(state),
         PseudoKind::HasSlotted => has_slotted_holds(sel, pseudo, me),
         PseudoKind::Lang => pseudo
             .strip_prefix("lang(")
             .and_then(|r| r.strip_suffix(')'))
             .is_some_and(|want| lang_matches(want, me, path)),
         PseudoKind::Has(id) => me.has_marks.contains(&id),
-        PseudoKind::NthOf(backwards) => {
-            nth_of_holds_prepared(sel, pseudo, prepared, backwards, me, path, sibs)
-        }
+        PseudoKind::NthOf(_) => nth_of_holds_prepared(sel, pseudo, prepared, me, path, sibs, cx),
         PseudoKind::Structural(position, of_type) => {
             structural_at(position, of_type, prepared, me.spot)
         }
-        PseudoKind::Host | PseudoKind::UserAction | PseudoKind::Other => false,
+        PseudoKind::Host | PseudoKind::Element => false,
+        PseudoKind::Unsupported => {
+            crate::work::add!(SelectorUnsupported, 1);
+            false
+        }
     }
 }
 
-/// Хоть один годный селектор списка `:is()`/`:where()` совпадает
-/// (selectors-4 §4.2 «forgiving selector list»).
-fn list_holds(prepared: Option<&Prepared>, me: &Ancestor, path: &[Ancestor], sibs: Sibs) -> bool {
-    prepared.is_some_and(|p| p.list.iter().any(|inner| matches(inner, me, path, sibs)))
+/// A valid custom element name (HTML §4.13.2): a lowercase ASCII letter
+/// first, a hyphen inside, and not one of the reserved SVG/MathML names.
+fn custom_element_name(tag: &str) -> bool {
+    const RESERVED: [&str; 8] = [
+        "annotation-xml",
+        "color-profile",
+        "font-face",
+        "font-face-src",
+        "font-face-uri",
+        "font-face-format",
+        "font-face-name",
+        "missing-glyph",
+    ];
+    tag.starts_with(|c: char| c.is_ascii_lowercase())
+        && tag.contains('-')
+        && !tag.bytes().any(|b| b.is_ascii_uppercase())
+        && !RESERVED.contains(&tag)
 }
-
 /// `:host` / `:host(S)` на безликом хосте: голый совпадает всегда, с
 /// аргументом — если хост В СВОЁМ СВЕТЛОМ КОНТЕКСТЕ совпадает с S
 /// (css-shadow-1 §3.1 «in its normal context»; Blink `CheckPseudoHost`
@@ -172,19 +193,4 @@ pub(super) fn has_slotted_holds(sel: &Selector, pseudo: &str, me: &Ancestor) -> 
         };
         list.iter().any(|s| matches(s, &c.anc, &c.path[..], sibs))
     })
-}
-
-/// `:is()`/`:where()` (и устаревшие `:matches()`/`:any()`) по виду
-/// псевдокласса. `None` — не этот псевдокласс.
-pub(super) fn is_holds(
-    sel: &Selector,
-    pseudo: &str,
-    me: &Ancestor,
-    path: &[Ancestor],
-    sibs: Sibs,
-) -> Option<bool> {
-    match sel.pseudo_of(pseudo) {
-        (prepared, PseudoKind::Is) => Some(list_holds(prepared, me, path, sibs)),
-        _ => None,
-    }
 }
