@@ -78,7 +78,25 @@ pub(crate) fn underlines(scene: &Scene) -> Vec<Underline> {
 /// content mask.
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn draw_sequence(scene: &Scene, out: &mut Vec<(String, Bounds<ScaledPixels>)>) {
-    fn push(out: &mut Vec<(String, Bounds<ScaledPixels>)>, kind: &str, p: Primitive) {
+    fn push(out: &mut Vec<(String, Bounds<ScaledPixels>)>, kind: &str, mut p: Primitive) {
+        // An equivalent translation may live in bounds or in the matrix.
+        let geometry = match &mut p {
+            Primitive::Quad(q) => Some((&mut q.bounds, &mut q.transformation)),
+            Primitive::Gradient(g) => Some((&mut g.quad.bounds, &mut g.quad.transformation)),
+            Primitive::MonochromeSprite(q) => Some((&mut q.bounds, &mut q.transformation)),
+            Primitive::SubpixelSprite(q) => Some((&mut q.bounds, &mut q.transformation)),
+            Primitive::PolychromeSprite(q) => Some((&mut q.bounds, &mut q.transformation)),
+            _ => None,
+        };
+        if let Some((bounds, matrix)) = geometry
+            && matrix.rotation_scale == [[1., 0.], [0., 1.]]
+        {
+            bounds.origin += point(
+                ScaledPixels(matrix.translation[0]),
+                ScaledPixels(matrix.translation[1]),
+            );
+            matrix.translation = [0., 0.];
+        }
         let text = match &p {
             Primitive::Shadow(x) => format!("{x:?}"),
             Primitive::Quad(x) => format!("{x:?}"),

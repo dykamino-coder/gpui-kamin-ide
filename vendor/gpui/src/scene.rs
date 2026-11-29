@@ -1142,6 +1142,7 @@ impl Scene {
             PaintOperation::Layer(layer) => {
                 if let Some(cell) = layer.cell.upgrade() {
                     let (fresh, damage) = (self.book.fresh, cell.damage.take());
+                    if cell.prepared.get() { self.mark_layer(layer.bounds); }
                     self.insert_layer(&LayerHandle(cell), layer.bounds);
                     self.book.fresh = fresh;
                     if let Some(rect) = damage {

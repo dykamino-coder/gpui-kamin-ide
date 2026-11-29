@@ -202,6 +202,10 @@ impl Scene {
                 self.scroll.marks.push(mark);
                 false
             }
+            PaintOperation::Layer(layer) if layer.cell.upgrade().is_some_and(|cell| cell.prepared.get()) => {
+                self.mark_layer(layer.bounds);
+                false
+            }
             _ => false,
         }
     }

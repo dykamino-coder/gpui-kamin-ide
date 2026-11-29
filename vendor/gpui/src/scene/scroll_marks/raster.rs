@@ -90,9 +90,9 @@ impl Run {
                     {
                         inner.draw(shift, raised, mask, out);
                     }
-                    if self.live {
+                    {
                         // Text layers order their contents as one unit. Their
-                        // source bounds need the same live projection as glyphs.
+                        // bounds include overflowing descendants, also without a matrix.
                         let mut open: Vec<(usize, Option<Bounds<ScaledPixels>>)> = Vec::new();
                         for at in start..out.len() {
                             match &out[at] {
@@ -104,6 +104,15 @@ impl Run {
                                         for (_, ink) in &mut open {
                                             *ink =
                                                 Some(ink.map_or(bounds, |ink| ink.union(&bounds)));
+                                        }
+                                    }
+                                }
+                                PaintOperation::Layer(layer) => {
+                                    if !layer.bounds.is_empty() {
+                                        for (_, ink) in &mut open {
+                                            *ink = Some(ink.map_or(layer.bounds, |ink| {
+                                                ink.union(&layer.bounds)
+                                            }));
                                         }
                                     }
                                 }

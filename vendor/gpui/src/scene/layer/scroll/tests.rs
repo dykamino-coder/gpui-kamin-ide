@@ -1,7 +1,7 @@
 //! Exposed strips, later damage and shared scroll source regressions.
 
 use super::*;
-use crate::{ContentMask, Quad, ScrollNodeId, point, size};
+use crate::{ContentMask, PaintOperation, Quad, ScrollNodeId, point, size};
 
 fn rect(y: f32, height: f32) -> Bounds<ScaledPixels> {
     Bounds::new(
@@ -210,4 +210,13 @@ fn an_exposed_strip_selects_a_layers_overflow_outside_its_ordering_box() {
         let primitive = crate::scene::Primitive::Quad(quad.clone());
         assert_eq!(crate::scene::placed_bounds(&primitive), rect(y, 20.));
     }
+    let mut sequence = Vec::new();
+    crate::scene::snapshots::draw_sequence(&strip, &mut sequence);
+    assert_eq!(sequence.len(), 2, "the wrapper preserves its own overflow");
+    assert!(
+        strip.paint_operations.iter().any(|op| matches!(op,
+            PaintOperation::StartLayer(bounds, _) if *bounds == rect(0., 50.)
+        )),
+        "layer ordering includes all visible overflow"
+    );
 }

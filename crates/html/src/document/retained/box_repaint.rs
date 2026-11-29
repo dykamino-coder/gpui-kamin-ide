@@ -88,11 +88,10 @@ fn path_of(nodes: &[crate::dom::Node], node_id: u64) -> Option<Vec<usize>> {
 }
 
 impl Builder {
-    /// Record the queued boxes again before the frame replays; `false` when
-    /// the frame must be built.
-    pub(super) fn repaint_boxes(&self, window: &mut Window, cx: &mut App) -> bool {
+    /// Repaint the queue: `None` refuses; `Some(true)` moved recorded ranges.
+    pub(super) fn repaint_boxes(&self, window: &mut Window, cx: &mut App) -> Option<bool> {
         let done = self.repaint_queued(window, cx);
-        if !done {
+        if done.is_none() {
             // Runs already replaced leave the layer neither old nor new.
             self.store.void_frame_records();
             self.store.drop_layer();
@@ -100,14 +99,14 @@ impl Builder {
         done
     }
 
-    fn repaint_queued(&self, window: &mut Window, cx: &mut App) -> bool {
+    fn repaint_queued(&self, window: &mut Window, cx: &mut App) -> Option<bool> {
         // Deferred boxes this replay shows are recorded with the queued ones.
         if let Some(layer) = self.store.scene_layer() {
             let shown = window.content_mask().bounds.scale(window.scale_factor());
             // An edit the layer cannot record that this replay shows: one
             // frame is built for every edit waiting (`layout::reuse::Wait`).
             if self.store.due_frames(shown) {
-                return false;
+                return None;
             }
             self.store
                 .queue_repaints(self.store.due_repaints(&layer, shown));
@@ -123,24 +122,24 @@ impl Builder {
                     })
                     .collect();
                 if paths.len() != hovers.len() {
-                    return false;
+                    return None;
                 }
                 self.store.queue_repaints(paths);
             }
         }
         let ids = self.store.take_repaints();
         if ids.is_empty() {
-            return true;
+            return Some(false);
         }
         let mut moved = false;
         let mut last = None;
         for (path, id) in &ids {
             let Some(layer) = self.store.owner_layer(*id) else {
-                return false;
+                return None;
             };
             // The box at its path, without a walk of the tree.
             let Some(e) = crate::document::revision::at(&self.nodes, path, *id) else {
-                return false;
+                return None;
             };
             // Fragments of one element share an owner and are repainted together.
             if last == Some(e.node_id) {
@@ -148,19 +147,19 @@ impl Builder {
             }
             last = Some(e.node_id);
             let Ok(owner) = u32::try_from(e.node_id) else {
-                return false;
+                return None;
             };
             // An inline box: the pieces of its band, from its new band.
             if layer.painter(owner) == Some(gpui::LayerPainter::Band) {
                 let Some(parent) = crate::document::revision::parent_at(&self.nodes, path) else {
-                    return false;
+                    return None;
                 };
                 let band = crate::text::inline::band_of(e, parent, self.opts.cx.vcx());
                 match window.rerecord_layer_band(&layer, owner, cx, band) {
                     Some(shifted) => moved |= shifted,
                     None => {
                         crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
-                        return false;
+                        return None;
                     }
                 }
                 continue;
@@ -199,7 +198,7 @@ impl Builder {
                     crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
                         format!("group repaint of box {owner}: {why}")
                     });
-                    return false;
+                    return None;
                 }
                 continue;
             }
@@ -210,7 +209,7 @@ impl Builder {
                 Some(shifted) => moved |= shifted,
                 None => {
                     crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
-                    return false;
+                    return None;
                 }
             }
         }
@@ -218,7 +217,7 @@ impl Builder {
             // Ranges recorded in the layer moved with the new commands.
             self.store.void_frame_records();
         }
-        true
+        Some(moved)
     }
 
     /// The document's paint, recorded into its scene layer; a frame that

@@ -161,8 +161,7 @@ impl Run {
         }
         let rects = top
             .iter()
-            .map(|&at| &items[at as usize])
-            .map(|item| (item.placed.intersect(&item.own), item.order() / ORDER_STEP))
+            .map(|&at| (coverage[at as usize], items[at as usize].order() / ORDER_STEP))
             .filter(|(rect, _)| !rect.is_empty())
             .collect();
         let mut tree = crate::bounds_tree::BoundsTree::packed(rects, |coordinate| coordinate.0);

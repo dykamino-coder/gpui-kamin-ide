@@ -122,4 +122,33 @@ mod tests {
         assert_eq!(copy.scroll_check(&(0..1), std::iter::once(0..1)), Ok(()),
             "the scene owns a published subtree after the preparation job and tree are gone");
     }
+
+    #[test]
+    fn a_record_marks_its_preparation_slots_where_it_lands() {
+        let slot = LayerHandle::pending_subtree(rect(6000.));
+        let mut record = Scene::default();
+        record.insert_layer(&slot, rect(6000.));
+        record.finish();
+        for grouped in [false, true] {
+            let mut scene = Scene::default();
+            scene.scroll.open = Some((crate::ScrollNodeId(1, 0), rect(0.)));
+            if grouped {
+                scene.push_layer(rect(0.));
+            }
+            let start = scene.paint_operations.len();
+            scene.replay_record(&record);
+            let end = scene.paint_operations.len();
+            if grouped {
+                scene.pop_layer();
+            }
+            scene.scroll.open = None;
+            scene.finish();
+            assert_eq!(end - start, 1);
+            assert_eq!(
+                scene.scroll_check(&(start..end), std::iter::once(start..end)),
+                Ok(())
+            );
+        }
+    }
+
 }

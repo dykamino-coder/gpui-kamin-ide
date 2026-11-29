@@ -37,15 +37,14 @@ impl Retained {
                 // A tree the document step built already counted its reason.
                 let replay = self.tree.is_none().then(|| {
                     let store = &self.builder.store;
-                    let replay = record.replay(&self.slot, self.key.as_ref(), &key, window, store);
-                    let boxes = |replay| match self.builder.repaint_boxes(window, cx) {
-                        true => Ok(replay),
-                        false => Err(FrameMiss::Boxes.noted()),
+                    // Plan and recorded ranges must describe the updated scene.
+                    let replay = match self.builder.repaint_boxes(window, cx) {
+                        Some(false) => {
+                            record.replay(&self.slot, self.key.as_ref(), &key, window, store)
+                        }
+                        Some(true) | None => Err(FrameMiss::Boxes.noted()),
                     };
-                    replay
-                        .and_then(boxes)
-                        .inspect_err(|miss| self.slot.missed(*miss))
-                        .ok()
+                    replay.inspect_err(|miss| self.slot.missed(*miss)).ok()
                 });
                 if let Some(Some(replay)) = replay {
                     if let Some(inputs) = &record.inputs {

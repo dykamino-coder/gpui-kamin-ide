@@ -3,7 +3,9 @@
 //! the same offset draws, whether the step replays or builds.
 
 use super::tests::{View, frame, open_document};
-use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px};
+use gpui::{
+    MouseMoveEvent, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px,
+};
 
 /// 300 wrapped paragraphs inside a wrapper styled `wrap`; `inner` goes in
 /// every tenth row. A hover rule keeps the rows out of the root flow's
@@ -54,7 +56,12 @@ fn offset(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> (f32, f32) {
 /// What the frame draws, in draw order: kind and bounds within the mask.
 fn sequence(cx: &mut VisualTestContext) -> Vec<String> {
     cx.update(|window, _| {
-        let seq = window.painted_sequence().into_iter();
+        // Prepared strips may add their own layer wrappers;
+        // compare their drawing commands in the original order.
+        let seq = window
+            .painted_sequence()
+            .into_iter()
+            .filter(|(what, bounds)| what != "layer" && what != "end layer" && !bounds.is_empty());
         seq.map(|(what, bounds)| format!("{what} {bounds:?}"))
             .collect()
     })
@@ -74,6 +81,11 @@ fn compare(cx: &mut TestAppContext, html: &str, steps: &[(f32, f32)]) {
             let mut fresh_app = cx.clone();
             let (fresh, fcx) = opened(&mut fresh_app, html, true);
             fcx.update(|_, cx| fresh.update(cx, |v, _| v.doc.set_root_scroll_offset(at)));
+            frame(fcx);
+            fcx.simulate_event(MouseMoveEvent {
+                position: point(px(10.), px(10.)),
+                ..Default::default()
+            });
             frame(fcx);
             assert_eq!(offset(&fresh, fcx), at);
             let built = sequence(fcx);
@@ -130,7 +142,11 @@ fn opacity_mask_clip_path_and_filter_scroll_as_a_fresh_build(cx: &mut TestAppCon
         "mask-image:linear-gradient(#000,transparent);transform:translate(0.5px,0)",
         MIXED,
     );
-    wrapped(cx, "clip-path:inset(5px 20px);transform:translate(0.5px,0)", MIXED);
+    wrapped(
+        cx,
+        "clip-path:inset(5px 20px);transform:translate(0.5px,0)",
+        MIXED,
+    );
     wrapped(cx, "filter:blur(1px);transform:translate(0.5px,0)", MIXED);
 }
 
@@ -139,10 +155,8 @@ fn fixed_and_sticky_boxes_under_a_transform_scroll_as_a_fresh_build(cx: &mut Tes
     let fixed = "<span style='position:fixed;top:5px;left:5px;width:20px;height:10px;background:#f00'></span>";
     compare(cx, &page("transform:translate(0.5px,0)", fixed), MIXED);
     let sticky = "<div style='position:sticky;top:0;height:5px;background:#0f0'></div>";
-    let html = page("transform:translate(0.5px,0)", "").replace(
-        "<div id=w>",
-        &format!("<div id=w>{sticky}"),
-    );
+    let html = page("transform:translate(0.5px,0)", "")
+        .replace("<div id=w>", &format!("<div id=w>{sticky}"));
     compare(cx, &html, MIXED);
 }
 

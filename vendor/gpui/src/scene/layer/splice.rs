@@ -69,8 +69,8 @@ impl SceneLayer {
     /// holds the run (the layer's or its group's).
     pub(crate) fn run_pivot(&self, at: usize) -> Option<std::rc::Rc<crate::TransformPivot>> {
         let b = self.boxes.get(at)?;
-        let scene = match b.group {
-            Some(g) => &self.scene.groups.get(g as usize)?.scene,
+        let scene: &Scene = match b.group {
+            Some(g) => self.scene.groups.get(g as usize)?.scene.as_ref(),
             None => &self.scene,
         };
         scene.run_pivot(&(b.ops.start as usize..b.ops.end as usize))
