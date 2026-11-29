@@ -24,9 +24,12 @@ pub(crate) use crate::style::flow::out_of_flow;
 /// Tables (CSS 2.1 §17.5.2) and replaced elements (§10.3.4) reach the same
 /// kind of size through their own algorithms. Read where block children are
 /// prepared (`render::blocks::prepare_children`), the one place that turns
-/// the kind into the used `width`.
+/// the kind into the used `width`. The kind belongs to the element's
+/// principal box: a part of a multicol container split around its spanners
+/// (`marks.spanner_content_box`, `layout::multicol`) spans the container's
+/// content box whatever the element.
 pub(crate) fn fit_content_inline(e: &Element) -> bool {
-    e.tag == "button"
+    e.tag == "button" && !e.marks.spanner_content_box
 }
 
 /// Настоящий ли это строчный элемент.
