@@ -1,6 +1,7 @@
 //! Достройка детей таблицы и ряда анонимными объектами (CSS 2.1 §17.2.1).
 
 use super::anon_element;
+use super::out_of_flow::out_of_flow;
 use crate::dom::{Element, Node};
 use crate::layout::table::columns::col_role;
 use crate::layout::table::{is_cell, table_roles};
@@ -93,24 +94,6 @@ pub(crate) fn fixup_row_children(row: &Element) -> Vec<Node> {
 
 pub(crate) fn fixup_table_children(children: &[Node]) -> Vec<Node> {
     fixup_children(children, false)
-}
-
-/// An absolutely positioned child of the table box is out of flow (CSS 2
-/// §9.6): it is not table content, so §17.2.1 wraps it in no anonymous table
-/// object. It stays a child of the table box, whose padding box is its
-/// containing block when the table is positioned (css-tables-3 §3.3, Blink
-/// `LayoutTable` and Gecko `nsTableWrapperFrame` keep it out of the grid).
-fn out_of_flow(el: &Element) -> bool {
-    crate::style::flow::absolutely_positioned(el.style.used().reset_positioned.position)
-}
-
-/// The out-of-flow children of a table box (`out_of_flow`), after
-/// `display: contents` children are replaced by their own children.
-pub(crate) fn table_out_of_flow(children: &[Node]) -> Vec<Node> {
-    flatten_contents(children)
-        .into_iter()
-        .filter(|n| matches!(n, Node::Element(el) if out_of_flow(el)))
-        .collect()
 }
 
 fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
@@ -221,7 +204,7 @@ fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
 /// Replace `display: contents` elements by their children, merging the
 /// dissolved element's inherited style into them; bare text gets an inline
 /// wrapper that carries that style.
-fn flatten_contents(children: &[Node]) -> Vec<Node> {
+pub(super) fn flatten_contents(children: &[Node]) -> Vec<Node> {
     let mut out = Vec::with_capacity(children.len());
     for n in children {
         let Node::Element(el) = n else {

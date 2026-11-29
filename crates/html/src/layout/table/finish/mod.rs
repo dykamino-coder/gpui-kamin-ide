@@ -16,6 +16,8 @@ mod grid_box;
 use grid_box::{paint_table_border, table_grid_box};
 mod captions;
 use captions::{collect_captions, wrap_with_captions};
+mod out_of_flow;
+use out_of_flow::out_of_flow;
 
 use super::context::{RowsOut, TableGeom, TableLayers};
 
@@ -220,19 +222,7 @@ pub(super) async fn table_finish(
         inherited,
         outer,
     );
-    // Out-of-flow children are boxes of the table box itself, not of its grid
-    // (`anon::table_out_of_flow`): laid out against its padding box and
-    // painted after its in-flow content.
-    let out_of_flow = crate::layout::table::anon::table_out_of_flow(&geom.e.children);
-    if !out_of_flow.is_empty() {
-        let boxes = opts
-            .cx
-            .contracts
-            .build
-            .blocks_stack(stk, &out_of_flow, geom.inherited, opts)
-            .await;
-        outer = gpui::ParentElement::children(outer, boxes);
-    }
+    outer = gpui::ParentElement::children(outer, out_of_flow(stk, geom, opts).await);
     let shrink_wrap = root_table
         || (geom.e.style.used().reset_box_layout.width.is_none()
             // Заданная высота или её порог приходят от РАСКЛАДКИ родителя:

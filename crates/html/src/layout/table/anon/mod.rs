@@ -10,7 +10,9 @@ use crate::style::computed::Computed;
 mod fixup;
 #[cfg(test)]
 pub(super) use fixup::fixup_row_children;
-pub(crate) use fixup::{fixup_table_children, table_out_of_flow};
+pub(crate) use fixup::fixup_table_children;
+mod out_of_flow;
+pub(crate) use out_of_flow::table_out_of_flow;
 
 mod rows;
 pub(super) use rows::{RowCarry, TableRow, collect_rows, row_collapsed};

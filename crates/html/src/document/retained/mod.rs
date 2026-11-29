@@ -17,8 +17,6 @@
 mod animation_tests;
 mod box_repaint;
 #[cfg(test)]
-mod table_out_of_flow_tests;
-#[cfg(test)]
 mod box_repaint_tests;
 #[cfg(test)]
 mod child_removal_tests;
@@ -42,6 +40,8 @@ mod hover_replay_tests;
 #[cfg(test)]
 mod input_replay_tests;
 mod snapshot;
+#[cfg(test)]
+mod table_out_of_flow_tests;
 pub use snapshot::FrameCounters;
 #[cfg(test)]
 mod decorated_fill_tests;
