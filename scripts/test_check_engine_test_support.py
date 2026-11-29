@@ -9,6 +9,7 @@ import unittest
 from check_engine_test_support import (check, graph_errors, manifest_errors, marks_errors,
                                        test_pub_marks)
 from html_source_inventory import inventory
+from rust_layer_paths import tokens
 
 
 def document(owner, **entries):
@@ -144,6 +145,11 @@ class TestPubMarks(unittest.TestCase):
         found = test_pub_marks(self.sources(lower, upper))
         # fn, struct attribute + its two fields, module, test helper.
         self.assertEqual(found, {'crates/html/src/layout/x.rs': 6})
+
+    def test_marked_module_stays_a_module_level_declaration(self):
+        words = [word for word, _ in tokens('test_pub_mod! { #[cfg(test)] mod inner; }\nmod next;')]
+        self.assertEqual(words, ['#', '[', 'test_pub_mod', ']', '#', '[', 'cfg', '(', 'test', ')',
+                                 ']', 'mod', 'inner', ';', 'mod', 'next', ';'])
 
     def test_ratchet_rejects_growth_and_asks_to_record_a_reduction(self):
         with tempfile.TemporaryDirectory() as directory:

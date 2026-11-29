@@ -14,7 +14,7 @@ use std::cell::RefCell;
 /// Все соседи должны измеряться до плана: предварительные планы clone и
 /// вложенных рядов иначе прочитали бы ещё не разложенные высоты соседей.
 #[test_pub]
-pub(crate) fn children(
+pub(super) fn children(
     host: &Element,
     merged: &BoxStyle,
     vcx: FrameCx<'_>,
