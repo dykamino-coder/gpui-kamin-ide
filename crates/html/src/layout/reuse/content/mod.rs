@@ -58,6 +58,8 @@ pub(super) struct PendingContent {
 
 /// The content of container `inherited` in this build: the key for replay and record.
 pub(crate) struct Content {
+    /// The container's node: its children may be a nested flow (`nested`).
+    node: u64,
     owner: BoxId,
     key: ContentKey,
     at: u32,
@@ -112,7 +114,11 @@ impl FlowReuse {
                 super::Root::Body { body, .. } => boxes.box_of(body),
                 super::Root::TopLevel => Some(crate::dom::BoxId::NONE),
             };
-            if flow == Some(parent) || boxes.get(parent).is_none() {
+            // So is a block of a nested flow (`nested`).
+            if flow == Some(parent)
+                || boxes.get(parent).is_none()
+                || self.under_nested(parent, &boxes)
+            {
                 return None;
             }
             (owner, boxes.clock(), boxes.distributed(owner))
@@ -125,6 +131,7 @@ impl FlowReuse {
         Some(Content {
             images_at,
             follows,
+            node: inherited.self_node,
             owner,
             at,
             start: Counters::read(&inner.cx),

@@ -25,7 +25,10 @@ fn page(edited: Option<usize>) -> String {
 }
 
 fn replayed(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
-    cx.update(|_, cx| view.read(cx).doc.replayed_contents())
+    cx.update(|_, cx| {
+        let doc = &view.read(cx).doc;
+        doc.replayed_contents() + doc.replayed_blocks()
+    })
 }
 
 #[gpui::test]
@@ -74,14 +77,16 @@ fn contents_below_a_grown_block_replay_at_their_new_place(cx: &mut TestAppContex
     // The first block grows: every block below it moves down.
     update(&view, vcx, &blocks(Some(0), tall));
     let replays = replayed(&view, vcx) - start;
-    let after = scene(vcx);
+    // The wrapper's flow replays its moved blocks with the move in the
+    // translation (`landed`).
+    let after = landed(vcx);
     let (_, fresh) = open(cx, &blocks(Some(0), tall));
     frame(fresh);
     // Blocks 0 and 8 changed; the moved and the unmoved others replay.
     assert!(replays >= 7, "clean block contents replayed: {replays}");
     assert_eq!(
         after,
-        scene(fresh),
+        landed(fresh),
         "the moved replay differs from a fresh build"
     );
 }
@@ -200,6 +205,27 @@ pub(super) fn placed(cx: &mut VisualTestContext) -> Vec<String> {
     quads.sort();
     quads
 }
+/// The painted quads where they land with their masks (`placed`, for quads
+/// that their masks clip, as the sides of a border).
+fn landed(cx: &mut VisualTestContext) -> Vec<String> {
+    let mut quads: Vec<String> = cx.update(|window, _| {
+        window
+            .painted_quads()
+            .into_iter()
+            .map(|mut q| {
+                let [x, y] = q.transformation.translation;
+                q.bounds.origin.x.0 += x;
+                q.bounds.origin.y.0 += y;
+                q.transformation.translation = [0.0, 0.0];
+                q.order = 0;
+                format!("{q:?}")
+            })
+            .collect()
+    });
+    quads.sort();
+    quads
+}
+
 /// Root-flow blocks replayed so far.
 pub(super) fn cx_replays(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
     cx.update(|_, cx| view.read(cx).doc.replayed_blocks())

@@ -53,6 +53,10 @@ pub(crate) struct FlowKey {
     /// Коробки `html` и `body`, если они не сняты.
     pub(super) html: Option<Element>,
     pub(super) body: Option<Element>,
+    /// The flow's container: 0 for the root flow, else the node of a nested
+    /// flow's block (`nested`), whose box style `container` is.
+    pub(super) flow: u64,
+    pub(super) container: Option<BoxStyle>,
     pub(super) constraints: BoxConstraints,
     pub(super) viewport: (f32, f32),
     pub(super) text: gpui::TextStyle,
@@ -83,6 +87,11 @@ impl FlowKey {
         let (a, b) = (&self.constraints, &other.constraints);
         // The root style folds the unwrapped `html`/`body` (see `same_boxes`).
         self.root.same_layout(&other.root)
+            && self.flow == other.flow
+            && match (&self.container, &other.container) {
+                (Some(a), Some(b)) => a.same_layout(b),
+                (a, b) => a.is_none() && b.is_none(),
+            }
             && (self.stripped(other)
                 || same_boxes(&self.html, &other.html) && same_boxes(&self.body, &other.body))
             && a.avail_h == b.avail_h
@@ -119,6 +128,7 @@ impl FlowKey {
             _ => false,
         };
         *self.root == *other.root
+            && self.container.as_deref() == other.container.as_deref()
             && (self.stripped(other)
                 || boxes(&self.html, &other.html) && boxes(&self.body, &other.body))
     }

@@ -13,7 +13,7 @@ mod holders;
 mod keys;
 use super::{Store, flow_blocks};
 use crate::dom::{CascadedMemo, Element, Node, same_cascaded_box, same_cascaded_tree};
-use holders::{holder, holders};
+use holders::{holders, path, recorded_pairs};
 use keys::Roots;
 use std::collections::HashMap;
 
@@ -37,17 +37,26 @@ impl Store {
         if self.patched.get() {
             return;
         }
+        // A replay record of a nested flow answers by its key and its source's
+        // computed values (`ReplayRecord::fits`), as a content record does:
+        // it holds over the rebuild. The root flow's keys hold the previous
+        // `html`/`body` boxes, whose comparison is the rebuild's.
+        let mut replays = self.replays.take();
+        replays.retain(|_, r| r.nested());
         self.reset_replays();
+        self.replays.replace(replays);
         let ((was, a), (now, b)) = (flow_blocks(old), flow_blocks(new));
         let mut memo = CascadedMemo::default();
+        // The blocks whose children are nested flows (`nested`).
+        let runs = |id| self.nested.runs(id);
         let known = match (&a, &b, restyled) {
-            (Some(a), Some(b), Some(ids)) => invalidated(was, now, a, b, ids, &mut memo),
+            (Some(a), Some(b), Some(ids)) => invalidated(was, now, a, b, ids, &runs, &mut memo),
             _ => None,
         };
         // A restyle whose elements all lie in flow blocks restyled no root box.
         // Its blocks may still change what follows them in document order
         // (counters, list numbers), so the blocks are compared all the same.
-        let confined = restyled.and_then(|ids| holders(now, ids));
+        let confined = restyled.and_then(|ids| holders(now, ids, &runs));
         let mut records = self.records.take();
         let recorded = records.len();
         // What the root boxes' comparison tells the flow keys (`carry_keys`).
@@ -70,13 +79,17 @@ impl Store {
                     } else {
                         blocks.get(id)
                     };
+                    // The root boxes reach the root flow's blocks; a nested
+                    // flow's block, unrestyled here, answers for its children
+                    // by its key (`FlowCx::claim`).
+                    let above = roots || record.key.flow != 0;
                     let verdict = match pair {
                         Some(&(x, y)) => keep(
                             record.far.get(),
-                            roots && same_cascaded_tree(x, y, false, &mut memo),
+                            above && same_cascaded_tree(x, y, false, &mut memo),
                             &|| same_cascaded_tree(x, y, true, &mut CascadedMemo::default()),
                         ),
-                        None => keep(record.far.get(), roots, &|| true),
+                        None => keep(record.far.get(), above, &|| true),
                     };
                     verdict
                         .inspect(|&repaint| {
@@ -106,8 +119,17 @@ impl Store {
                 {
                     roots_seen = Roots::Equal(roots);
                 }
-                for (record, x, y) in holders::recorded_pairs(was, now, &records) {
-                    let exact = roots && same_cascaded_tree(x, y, false, &mut memo);
+                // A nested flow's block is compared by its cascaded values here
+                // and by its computed ones, which its inherited values reach, by
+                // the flow key at the next build (`FlowCx::claim`).
+                let mut pairs = Vec::new();
+                let mut container = |x, y| {
+                    same_cascaded_box(x, y, true, &mut memo)
+                        .then(|| same_cascaded_box(x, y, false, &mut memo))
+                };
+                recorded_pairs(was, now, &records, &runs, &mut container, roots, &mut pairs);
+                for (record, x, y, above) in pairs {
+                    let exact = above && same_cascaded_tree(x, y, false, &mut memo);
                     let repaint =
                         !exact && record.far.get() && same_cascaded_tree(x, y, true, &mut memo);
                     if exact || repaint {
@@ -166,6 +188,7 @@ fn invalidated<'a>(
     a: &[&'a Element],
     b: &[&'a Element],
     ids: &[u64],
+    runs: &dyn Fn(u64) -> bool,
     memo: &mut CascadedMemo<'a>,
 ) -> Option<(Option<bool>, Blocks<'a>)> {
     let paired = |x: &[&Element], y: &[&Element]| {
@@ -188,17 +211,31 @@ fn invalidated<'a>(
             }
             continue;
         }
-        let at = holder(now, id)?;
-        match (&was[at], &now[at]) {
-            // A block that differs in more than paint-only values may change
-            // what follows it in document order (CSS counters and list numbers
-            // baked into later boxes): then every block is compared.
-            (Node::Element(x), Node::Element(y))
-                if x.node_id == y.node_id && same_cascaded_tree(x, y, true, memo) =>
-            {
-                blocks.insert(y.node_id, (x, y));
+        // The blocks holding it in each flow: a record of any of them may
+        // hold the restyled element.
+        let path = path(now, id, runs)?;
+        let mut level = was;
+        for (depth, &(at, y)) in path.iter().enumerate() {
+            match level.get(at) {
+                // A block that differs in more than paint-only values may change
+                // what follows it in document order (CSS counters and list numbers
+                // baked into later boxes): then every block is compared. The
+                // root flow's block covers the blocks below it.
+                Some(Node::Element(x))
+                    if x.node_id == y.node_id
+                        && (depth > 0 || same_cascaded_tree(x, y, true, memo)) =>
+                {
+                    blocks.insert(y.node_id, (x, y));
+                    level = x.children.as_slice();
+                }
+                _ => return None,
             }
-            _ => return None,
+        }
+        // A restyled block of a nested flow reaches its children's layout as a
+        // root box reaches the root flow's: they are compared under it
+        // (`holders::recorded_pairs`).
+        if runs(id) {
+            return None;
         }
     }
     Some((Some(roots), blocks))

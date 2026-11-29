@@ -70,10 +70,11 @@ impl Store {
         self.unrecorded.take();
         self.restyled_blocks.take();
         self.refused.take();
-        self.last.take();
-        self.prev.take();
-        self.settled.set(false);
-        self.warm.set(false);
+        self.root.last.take();
+        self.root.prev.take();
+        self.root.settled.set(false);
+        self.root.warm.set(false);
+        self.nested.clear();
     }
 
     /// The last frame wrapped blocks and none gave a record.

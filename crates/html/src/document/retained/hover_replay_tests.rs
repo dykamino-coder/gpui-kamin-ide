@@ -11,7 +11,10 @@ use gpui::{Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point, p
 const HOVER: &str = ".h:hover{background:green}";
 
 fn replays(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
-    cx.update(|_, cx| view.read(cx).doc.replayed_contents())
+    cx.update(|_, cx| {
+        let doc = &view.read(cx).doc;
+        doc.replayed_contents() + doc.replayed_blocks()
+    })
 }
 
 /// Nine items in a wrapper, each led by a hover box 200px wide; the last

@@ -1,23 +1,23 @@
-//! Пропуск устоявшихся блоков корневого потока документа вне экрана.
+//! Skipping the settled blocks of a document's flows off the screen.
 //!
-//! Корневой поток — дети `body`, а если стандартный документ снял обёртки
-//! `html`/`body` (`document::embedded::unwrap_document`), то сами блоки
-//! верхнего уровня. Блочный ребёнок потока, чьё поддерево после проходов
-//! подготовки равно по значениям записанному (`dom::same_tree`) и чей поток
-//! имеет тот же ключ (`FlowKey`: стиль корня, коробки `html`/`body`,
-//! ограничения, опции хоста, поколение шрифтовых входов), раскладывается так
-//! же, как в кадре записи (Blink `LayoutResult` cache, Taffy `Cache`:
-//! результат по ключу пространства ограничений). Такой ребёнок не
-//! собирается: на его месте точный лист раскладки (`gpui::LayoutSnapshot`)
-//! того же размера и полей. Пропуск допустим, только если ни один его
-//! примитив не попал бы на экран: записанные чернила (`gpui::InkSink`, с
-//! отсечёнными) на новом месте проверяются до prepaint кадра, и любой промах
-//! собирает кадр заново без заместителей (`FlowReuse::validate`).
-//! Записываются только инертные поддеревья: обычный поток без
-//! позиционирования, флоатов и эффектов, без hitbox, состояния элементов,
-//! ввода и отложенных отрисовок GPUI, и сборка которых меняет лишь счётчики
-//! ключей краски и якорей. Запись не копирует поддерево: элемент делит детей
-//! и стили с деревом кадра, а лист — несколько чисел.
+//! The root flow is the children of `body` (the top-level blocks when the
+//! document dropped its wrappers, `document::embedded::unwrap_document`); a
+//! flow's block built near the screen runs the flow of its own children
+//! (`nested`). A child of a flow whose subtree after the preparation passes
+//! equals the recorded one by value (`dom::same_tree`) and whose flow has the
+//! same key (`FlowKey`: the root style, the `html`/`body` boxes, the
+//! constraints, the host options, the generation of the font inputs) lays out
+//! as in the frame of its record (Blink `LayoutResult` cache, Taffy `Cache`:
+//! a result by the key of the constraint space). Such a child is not built:
+//! in its place stands the exact layout leaf (`gpui::LayoutSnapshot`) of the
+//! same size and margins. The skip holds only if none of its primitives would
+//! reach the screen: the recorded ink (`gpui::InkSink`, with the clipped) is
+//! tested at its new place before the frame's prepaint, and any miss builds
+//! the frame again without stand-ins (`FlowReuse::validate`). Only inert
+//! subtrees are recorded (normal flow without positioning, floats, effects,
+//! hitboxes, element state, input or deferred GPUI draws), whose build moves
+//! only the counters of paint keys and anchors. A record copies no subtree:
+//! the element shares its children and styles with the frame tree.
 
 pub(crate) mod band_plan;
 pub(crate) mod child_plan;
@@ -33,6 +33,7 @@ mod layer;
 pub(crate) mod layered;
 pub(crate) mod lines;
 mod narrow;
+mod nested;
 pub(crate) mod paragraph;
 mod placeholder;
 mod plain;
@@ -83,6 +84,7 @@ pub(crate) struct FlowReuse {
     root: Root,
     seen: (OnceCell<Element>, OnceCell<Element>),
     claimed: Cell<bool>,
+    nested: nested::BuildFlows,
     next: RefCell<HashMap<u64, Rc<Record>>>,
     /// The flow width changes in this build (`narrow`).
     resized: Cell<bool>,
@@ -186,6 +188,7 @@ impl FlowReuse {
             root,
             seen: Default::default(),
             claimed: Cell::new(false),
+            nested: Default::default(),
             next: Default::default(),
             resized: Cell::new(false),
             narrowed: Default::default(),

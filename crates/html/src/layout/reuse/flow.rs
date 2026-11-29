@@ -1,13 +1,13 @@
-//! Корневой поток с повтором: заместители и записи его блочных детей.
+//! A flow with reuse (the root one or a nested one, `nested`): the stand-ins
+//! and records of its block children.
 
-use super::plain::edges_free;
-use super::{Counters, FlowKey, FlowReuse, Root};
+use super::{Counters, FlowKey, FlowReuse};
 use crate::dom::Element;
 use crate::layout::options::RenderOpts;
-use crate::style::computed::BoxStyle;
 use gpui::AnyElement;
 use std::rc::Rc;
 
+mod claim;
 mod far;
 mod held;
 pub(crate) mod mark;
@@ -16,7 +16,7 @@ mod skip;
 mod substitute;
 use mark::{Mark, mark_of};
 
-/// Поток `body`, занятый повтором в этой сборке.
+/// A flow claimed for reuse by this build.
 pub(crate) struct FlowCx {
     reuse: Rc<FlowReuse>,
     key: Rc<FlowKey>,
@@ -43,124 +43,9 @@ pub(crate) struct FlowCx {
     /// values or are unknown: children are recorded for replay only if they
     /// paint nothing in their colour (`mark::recolour_worth_recording`).
     recolour: bool,
-}
-
-impl FlowReuse {
-    /// Занять поток контейнера `inherited`, если это корневой поток этого
-    /// документа (`body` или начальный содержащий блок снятых обёрток) в
-    /// обычной сборке: без фрагментации, обрезки строк, руби и отложенных
-    /// внепоточных сборок. Ключ, отличный от прошлой сборки, сбрасывает записи.
-    pub(crate) fn claim(
-        self: &Rc<Self>,
-        inherited: &BoxStyle,
-        opts: &RenderOpts,
-    ) -> Option<FlowCx> {
-        let cx = &opts.cx;
-        let plain = cx.contracts.document_root == Some(self.doc)
-            && cx.fragmentation.lines.is_none()
-            && cx.clamp.input.is_none()
-            && cx.ruby.base.is_none()
-            && cx.inline.trim_requests.is_empty()
-            && cx.position.oof_identities.is_none();
-        let target = match self.root {
-            Root::Body { body, .. } => inherited.self_node == body,
-            // Стиль начального содержащего блока есть только у корня.
-            Root::TopLevel => inherited.reset_context.icb,
-        };
-        if !target || !plain || self.claimed.replace(true) {
-            return None;
-        }
-        let (html, body) = match self.root {
-            Root::Body { html, .. } => (
-                match html {
-                    Some(_) => Some(self.seen.0.get()?.clone()),
-                    None => None,
-                },
-                Some(self.seen.1.get()?.clone()),
-            ),
-            Root::TopLevel => (None, None),
-        };
-        let key = FlowKey {
-            root: opts.root_style(),
-            html,
-            body,
-            constraints: cx.constraints.clone(),
-            viewport: opts.viewport,
-            text: opts.text.clone(),
-            normal_line_height: opts.normal_line_height,
-            fonts: cx.doc().values.font_generation(),
-        };
-        let key = Rc::new(key);
-        // Первая сборка документа ничего не пишет: её кадр и так самый дорогой
-        // (каскад, шейпинг), а устоявшийся поток видно только со второй сборки
-        // с тем же ключом.
-        let last = if self.again {
-            self.store.prev.borrow().clone()
-        } else {
-            let last = self.store.last.replace(Some(key.clone()));
-            self.store.prev.replace(last.clone());
-            last
-        };
-        // A key whose boxes a rebuild compared and dropped (`Store::rebase`)
-        // takes the rebuild's verdict on their paint-only values.
-        let last_exact = last.as_ref().map(|last| {
-            last.same_paint(&key) && !(last.stripped(&key) && self.store.repainted_roots.get())
-        });
-        // Without a last key after a rebuild (a store started over by a
-        // restyle) the replay records answer by their own keys
-        // (`ReplayRecord::fits`); a fresh document has none.
-        let unknown = last.is_none() && self.store.rebased.get();
-        let (settled, resized, settled_outside_widths) = match last {
-            Some(last) => (
-                last.same(&key),
-                last.same_except_width(&key),
-                last.same_outside_widths(&key),
-            ),
-            None => (false, false, false),
-        };
-        // After a paint-only change of the root boxes the replays stay for the
-        // blocks that paint nothing in an inherited colour (`unread_color`),
-        // but none is recorded for the next frame.
-        let keep_replays = settled_outside_widths || unknown;
-        let settled_outside_widths = settled_outside_widths && last_exact != Some(false);
-        let wm = inherited.wm();
-        let resized = !settled && resized && !wm.rtl() && !wm.vertical();
-        let warm = if self.again {
-            // Записи уже сверены первой сборкой кадра.
-            self.store.warm.get()
-        } else {
-            if resized {
-                // Записи, чья раскладка от ширины не зависит, годны и при новой.
-                self.store.keep_width_independent(&key);
-            } else if !settled {
-                // Записи другого ключа не подойдут, а держат стили кадра записи.
-                self.store.reset();
-            }
-            if !keep_replays {
-                self.store.reset_replays();
-            }
-            let warm = self.store.settled.replace(settled) && settled;
-            self.store.warm.set(warm);
-            warm
-        };
-        self.resized.set(resized);
-        let edges = match self.root {
-            Root::Body { .. } => edges_free(key.html.as_ref()) && edges_free(key.body.as_ref()),
-            Root::TopLevel => false,
-        };
-        Some(FlowCx {
-            reuse: self.clone(),
-            key,
-            settled,
-            resized,
-            edges,
-            settled_outside_widths,
-            warm,
-            restyled: self.store.restyled.get(),
-            recolour: self.store.restyled.get() || keep_replays && !settled_outside_widths,
-            floats: std::cell::Cell::new(false),
-        })
-    }
+    /// The flow of a block below the root flow (`nested`): its options may
+    /// track widths for an outer record already, so each child tracks its own.
+    nested: bool,
 }
 
 impl FlowCx {

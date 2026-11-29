@@ -24,6 +24,10 @@ impl FlowReuse {
             crate::work::add!(ContentsUnrecordedResized, 1);
             return;
         }
+        // A nested flow's children have the flow's own records (`nested`).
+        if self.nested.holds(content.node) {
+            return;
+        }
         let end = Counters::read(&opts.cx);
         let images = opts
             .cx

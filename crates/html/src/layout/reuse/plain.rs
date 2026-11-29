@@ -138,18 +138,18 @@ pub(super) fn escaping_floats(e: &Element) -> bool {
     }
 }
 
-/// Элемент `e` сам по себе не мешает повтору поддерева (`replayable`), а
-/// в далёком блоке — и без позиционирования и слоёв (`far`).
+/// Element `e` alone bars neither a subtree replay (`replayable`) nor a far block (`far`).
 pub(super) fn replayable_node(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
     inert(e) && layout_reads_outside_nothing(e, vcx)
 }
 
-/// Без вертикального письма, единиц области просмотра, гибких и сеточных коробок.
+/// No vertical writing, viewport lengths (folded ones too, `ComputedSlot`), flex or grid boxes.
 fn layout_reads_outside_nothing(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
     use crate::style::computed::Display;
     let style = e.style.used();
     !style.wm().vertical()
         && !style.has_viewport_lengths(vcx)
+        && !e.style.slot().reads_viewport()
         && !matches!(
             style.reset_box_layout.display,
             Some(Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid)

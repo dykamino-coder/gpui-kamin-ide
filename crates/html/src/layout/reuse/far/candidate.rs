@@ -20,10 +20,12 @@ pub(in crate::layout::reuse) fn far_replayable(
     vcx: crate::values::ValueCx<'_>,
 ) -> bool {
     use crate::style::computed::Display;
+    // A `:hover` style does not bar it: a far block paints nothing and its
+    // boxes and ink lie clear of the screen, checked at its new place before
+    // prepaint (`FlowReuse::validate_far`), so the pointer is never over it;
+    // one that nears the screen is built, with the hover it then shows.
     within(e, |e| {
-        // A far stand-in keeps no note of the hover it paints.
         plain::replayable_node(e, vcx)
-            && plain::hover_free(e)
             && !plain::table(e)
             && matches!(
                 e.style.used().reset_box_layout.display,

@@ -47,7 +47,10 @@ impl super::FlowCx {
             return None;
         }
         let sink = mark.widths.clone()?;
-        Some(opts.inner(|cx| cx.constraints.track_widths(sink)))
+        Some(opts.inner(|cx| match self.nested {
+            true => cx.constraints.track_widths_below(sink),
+            false => cx.constraints.track_widths(sink),
+        }))
     }
 
     /// The build of the child is over: the flow's options stop recording.
@@ -81,6 +84,8 @@ impl super::FlowCx {
     /// может оказаться далёким блоком (`far_worth_recording`).
     pub(crate) fn mark(&self, e: &Element, opts: &RenderOpts, out: usize) -> Mark {
         let mut mark = mark_of(opts, out);
+        // Its own children may be a nested flow (`nested`).
+        self.reuse.nested.child.set(e.node_id);
         let restyled = self.restyled(e);
         mark.replay = match self.recolour || restyled {
             true => self.recolour_worth_recording(e),
@@ -96,6 +101,8 @@ impl super::FlowCx {
                 .paint
                 .held_paint_last
                 .set(crate::layout::cx::deferred::HeldPaintLast::Asked(e.node_id));
+        } else if mark.far && self.nested {
+            mark.widths = Some(Rc::default());
         } else if mark.far {
             // Width reads happen during the child's build only, and
             // `record_far` reads the flag right after it.
