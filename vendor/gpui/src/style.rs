@@ -334,6 +334,8 @@ pub struct Style {
     /// KaminIDE patch: a flex column emulating a block container takes its baselines from
     /// the first/last child that has one (taffy `Style::block_baselines`).
     pub block_baselines: bool,
+    /// KaminIDE patch: the box is a block container (taffy `Style::block_container`).
+    pub block_container: bool,
     /// KaminIDE patch: размеры — `content-box` (CSS `box-sizing`). Обычно
     /// html-слой сам прибавляет отбивки к размеру, но долю отступа он в точки
     /// не переведёт — тогда пересчёт делает раскладка (`taffy::BoxSizing`).
@@ -397,6 +399,9 @@ pub struct Style {
     /// min-content его содержимого (css-tables-3 §3.9: GRIDMIN сильнее
     /// `min-width`/`max-width`/`flex-shrink`).
     pub item_is_table: bool,
+    /// KaminIDE patch: a block-level box whose kind or orthogonal flow keeps its automatic
+    /// inline size in a block container (taffy `Style::item_fit_content_inline`).
+    pub fit_content_inline: bool,
     /// Sets the initial main axis size of the item
     pub flex_basis: Length,
     /// The relative rate at which this item grows when it is expanding to fill space, 0.0 is the default value, and this value must be positive.
@@ -1255,6 +1260,7 @@ impl Default for Style {
             flex_balance_lines: 0,
             flex_cross_reverse: false,
             block_baselines: false,
+            block_container: false,
             content_box: false,
             percent_basis_from_parent: false,
             calc_size: [None; 4],
@@ -1278,6 +1284,7 @@ impl Default for Style {
             flex_grow: 0.0,
             flex_shrink: 1.0,
             item_is_table: false,
+            fit_content_inline: false,
             flex_basis: Length::Auto,
             background: None,
             border_color: None,

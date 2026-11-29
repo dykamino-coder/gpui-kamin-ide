@@ -21,6 +21,27 @@ pub(super) fn prepare(
     Ok(())
 }
 
+/// `--pointer X,Y`: one platform pointer move before the first frame, so hover
+/// styles and their transitions start there, as a mouse resting on the page.
+pub(super) fn place_pointer(
+    cx: &mut AsyncApp,
+    window: WindowHandle<View>,
+    args: &Args,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let Some((x, y)) = args.pointer else {
+        return Ok(());
+    };
+    window.update(cx, |_, window, cx| {
+        let event = gpui::MouseMoveEvent {
+            position: gpui::point(gpui::px(x), gpui::px(y)),
+            pressed_button: None,
+            modifiers: gpui::Modifiers::default(),
+        };
+        window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+    })?;
+    Ok(())
+}
+
 pub(super) fn journal(frame: Option<AnimationFrame>) -> Value {
     let Some(frame) = frame else {
         return Value::Null;

@@ -63,22 +63,8 @@ pub type Build = Rc<
     ) -> AnyElement,
 >;
 
-/// Длина поля: точки или доля ширины содержащего блока (§8.3: проценты
-/// полей — от ШИРИНЫ содержащего блока по обеим осям).
-#[derive(Clone, Copy, Debug)]
-pub enum Edge {
-    Px(f32),
-    Pct(f32),
-}
-
-impl Edge {
-    fn at(self, cb: f32) -> f32 {
-        match self {
-            Edge::Px(v) => v,
-            Edge::Pct(k) => k * cb,
-        }
-    }
-}
+mod edge;
+pub use edge::Edge;
 
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
@@ -148,10 +134,13 @@ fn frame(
     // Вертикальное письмо: строчная ось — физическая высота, каркас — ряд
     // высотой в окно, поперечная ось ряда и есть строчная (css-writing-modes-4
     // §7.1: shrink-to-fit §10.3.5 считается по строчной оси).
+    // The frame continues the flow of its band: its main axis is the block
+    // axis, a column or a row that is never reversed (one piece per frame).
+    let col = crate::layout::block::anonymous_block(div(), [vert, false, false]);
     let col = if vert {
-        div().flex().flex_row().h(px(avail.max(0.0)))
+        col.flex().flex_row().h(px(avail.max(0.0)))
     } else {
-        div().flex().flex_col().w(px(avail.max(0.0)))
+        col.flex().flex_col().w(px(avail.max(0.0)))
     };
     let mut col = if matches!(kind, Kind::Float { .. }) {
         col.items_start()

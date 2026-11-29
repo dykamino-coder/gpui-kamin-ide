@@ -230,7 +230,7 @@ pub async fn band_flow_host(
     // containing block does not stretch, so a host at the root fills it
     // explicitly (`float-root`: the floated root sat at the left of a
     // shrunk host).
-    gpui::div()
+    crate::layout::block::anonymous_block(gpui::div(), crate::layout::block::flow_axes(inherited))
         .w_full()
         .flex()
         .flex_col()

@@ -56,11 +56,17 @@ pub(super) fn independent(e: &Element, vcx: ValueCx<'_>) -> Width {
     let style = e.style.used();
     let b = &style.reset_box_layout;
     let (m, p) = (&b.margin, &b.padding);
+    // An auto inline margin places the block by the flow width while the
+    // block fits it; held wider than the flow by its floor, the margins are
+    // zero (§10.3.3 over-constrained, `Width::Floor` only).
+    let auto = |l: Option<Len>| l == Some(Len::Auto);
+    let auto_inline = auto(m.left) || auto(m.right);
     let edges = !style.wm().vertical()
         && !style.wm().rtl()
-        && [m.top, m.right, m.bottom, m.left]
+        && [m.top, m.bottom].into_iter().all(px_or_none)
+        && [m.right, m.left]
             .into_iter()
-            .all(px_or_none)
+            .all(|l| px_or_none(l) || auto(l))
         && [p.top, p.right, p.bottom, p.left]
             .into_iter()
             .all(px_or_none)
@@ -70,6 +76,7 @@ pub(super) fn independent(e: &Element, vcx: ValueCx<'_>) -> Width {
         return Width::Dependent;
     }
     match b.width {
+        _ if auto_inline && (b.width.is_some() || text_only(e)) => Width::Dependent,
         Some(Len::Px(_)) => Width::Fixed,
         None if text_only(e) => Width::Stretch,
         None => Width::Floor,

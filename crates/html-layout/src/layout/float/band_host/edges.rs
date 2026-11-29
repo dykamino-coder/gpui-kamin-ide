@@ -4,14 +4,16 @@
 use crate::style::computed::Computed;
 use crate::style::values::value::Len;
 
-/// Поле для измеряемого хоста: точки, доля ширины содержащего блока или
-/// `em` по кеглю `em`; `auto` — ноль (у флоата так велит §10.3.5, у куска
-/// хвоста — как `px_margin` статического хоста). Прочее (`calc`, `vw`…) —
-/// `None`, хост отменяется.
+/// A margin for the measured host: pixels, a fraction of the containing
+/// block width, or `em` of the font size `em`. `auto` stays `Edge::Auto`:
+/// zero for a float (§10.3.5), a share of the free inline space for a block
+/// in flow (§10.3.3). Anything else (`calc`, `vw`…) is `None`, and the host
+/// is not used.
 pub(crate) fn band_edge(l: &Option<Len>, em: f32) -> Option<crate::layout::float::band_flow::Edge> {
     use crate::layout::float::band_flow::Edge;
     match l {
-        None | Some(Len::Auto) => Some(Edge::Px(0.0)),
+        None => Some(Edge::Px(0.0)),
+        Some(Len::Auto) => Some(Edge::Auto),
         Some(Len::Px(v)) => Some(Edge::Px(*v)),
         Some(Len::Pct(k)) => Some(Edge::Pct(*k)),
         Some(Len::Em(k)) => Some(Edge::Px(*k * em)),

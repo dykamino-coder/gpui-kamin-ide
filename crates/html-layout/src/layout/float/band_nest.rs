@@ -75,13 +75,13 @@ fn band_inset(c: &Element, em: f32) -> Option<[crate::layout::float::band_flow::
         let pe = band_edge(p, em)?;
         let be = match band_edge(b, em)? {
             Edge::Px(v) => v,
-            // Рамка долей не бывает (css-backgrounds-3 §4.3).
-            Edge::Pct(_) => return None,
+            // A border is never a percentage or `auto` (css-backgrounds-3 §4.3).
+            Edge::Pct(_) | Edge::Auto => return None,
         };
         Some(match pe {
             Edge::Px(v) => Edge::Px(v + be),
             Edge::Pct(k) if be == 0.0 => Edge::Pct(k),
-            Edge::Pct(_) => return None,
+            Edge::Pct(_) | Edge::Auto => return None,
         })
     };
     Some([
