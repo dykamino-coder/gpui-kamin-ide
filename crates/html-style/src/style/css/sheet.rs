@@ -6,6 +6,7 @@ use crate::values::ValueCx;
 pub mod default_ns;
 mod nesting;
 mod parse_cx;
+mod prologue;
 pub use parse_cx::LayerRegistry;
 pub use parse_cx::{CustomMedia, SelectorCx, SheetCx};
 mod rules;
@@ -25,10 +26,12 @@ pub fn parse_stylesheet(css: &str) -> Result<Vec<Rule>, crate::dom::outcome::Doc
 /// non-ignored at-rules and style rules … Otherwise the @namespace rule is
 /// invalid». The parser of the sheet reads it in place (`sheet_rules`), so a
 /// prefix exists for the selectors after it; even an empty `@media {}` or
-/// `@supports (…) {}` closes the prologue (`at-media-003`, `at-supports-045`).
-pub(super) fn declare_namespace(head: &str, cx: &mut SelectorCx) {
+/// `@supports (…) {}` closes the prologue (`at-media-003`, `at-supports-045`),
+/// an ignored rule does not (`prologue`). Whether it declared a namespace:
+/// a malformed rule is ignored.
+pub(super) fn declare_namespace(head: &str, cx: &mut SelectorCx) -> bool {
     let Some((prefix, uri)) = namespace_declaration(&head.trim()["@namespace".len()..]) else {
-        return;
+        return false;
     };
     match prefix {
         Some(prefix) => {
@@ -37,6 +40,7 @@ pub(super) fn declare_namespace(head: &str, cx: &mut SelectorCx) {
         }
         None => cx.default_ns = Some(uri == "http://www.w3.org/1999/xhtml"),
     }
+    true
 }
 /// CSS Namespaces 3: an optional identifier followed by a string or URL.
 fn namespace_declaration(raw: &str) -> Option<(Option<String>, String)> {
@@ -162,7 +166,7 @@ pub fn parse_document_sheet(
             default_ns: None,
         },
         custom_media: resolve_custom_media(custom_media_of(css), media, vcx)?,
-        prologue: true,
+        prologue: Default::default(),
     };
     sheet_rules(css, media, true, &mut cx)
 }

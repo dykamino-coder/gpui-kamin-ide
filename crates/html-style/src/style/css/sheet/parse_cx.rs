@@ -110,10 +110,9 @@ pub struct SheetCx<'a> {
     pub(super) layer_now: (String, Vec<u32>),
     pub selectors: SelectorCx,
     pub custom_media: HashMap<String, crate::style::css::SupTri>,
-    /// The parser is still in the prologue where `@namespace` is valid
-    /// (css-namespaces-3 §2): only `@charset`, `@import`, `@layer` and
-    /// `@namespace` statements came before.
-    pub(super) prologue: bool,
+    /// How far the top-level rules came past the prologue where
+    /// `@namespace` is valid (css-namespaces-3 §2).
+    pub(super) prologue: super::prologue::Prologue,
 }
 
 impl SheetCx<'_> {
