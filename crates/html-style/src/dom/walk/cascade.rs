@@ -111,6 +111,8 @@ pub(super) fn cascade_element(
     matched.extend(hints.iter());
     let math_hints = crate::dom::mathml::hints(handle, attrs, vcx);
     matched.extend(math_hints.iter());
+    let svg_hints = presentational_hints::svg_presentation(handle, attrs, vcx);
+    matched.extend(svg_hints.iter());
     // Карта собирается, только когда её читают: пользовательские свойства
     // берут из неё одни имена `--*`, формы — `appearance`, промах кэша —
     // всё. Попадание без них карты не строит.

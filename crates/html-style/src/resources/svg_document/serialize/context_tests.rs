@@ -70,65 +70,6 @@ fn used_viewport_preserves_the_natural_size_and_expands_viewbox_from_css_size() 
     assert_eq!(super::size_of(&root), natural);
 }
 
-fn set_color(e: &mut Element, c: crate::style::values::value::Color) {
-    e.style.used_mut().inh.ui.color = Some(c);
-}
-
-#[test]
-fn css_color_reaches_current_color_where_it_changes() {
-    use crate::style::values::value::Color;
-    let doc = DocumentValues::detached(Default::default());
-    let green = Color {
-        r: 0.0,
-        g: 1.0,
-        b: 0.0,
-        a: 1.0,
-    };
-    let red = Color {
-        r: 1.0,
-        g: 0.0,
-        b: 0.0,
-        a: 1.0,
-    };
-    let mut root = find(
-        &parse(
-            r#"<svg width="20" height="20"><path stroke="currentColor"/><g><rect fill="currentColor"/></g><circle color="blue"/></svg>"#,
-            "",
-        ),
-        "svg",
-    )
-    .expect("svg");
-    set_color(&mut root, green);
-    for (i, child) in root.children.iter_mut().enumerate() {
-        if let Node::Element(child) = child {
-            set_color(child, if i == 1 { red } else { green });
-            for inner in &mut child.children {
-                if let Node::Element(inner) = inner {
-                    set_color(inner, red);
-                }
-            }
-        }
-    }
-    let out = super::serialize_viewport(&root, (20.0, 20.0), 20.0, 20.0, 0.0, 0.0, doc.values());
-    // The root carries the inherited green; the `<g>` switches to red once and
-    // its child inherits it; the authored attribute wins on the circle.
-    assert_eq!(
-        out.matches(r#"color="rgba(0,255,0,1)""#).count(),
-        1,
-        "{out}"
-    );
-    assert_eq!(
-        out.matches(r#"color="rgba(255,0,0,1)""#).count(),
-        1,
-        "{out}"
-    );
-    assert!(
-        out.starts_with("<svg") && out.find("rgba(0,255,0,1)") < out.find("<path"),
-        "{out}"
-    );
-    assert!(out.contains(r#"<circle color="blue""#), "{out}");
-}
-
 #[test]
 fn used_viewport_supplies_the_child_percentage_reference_without_a_viewbox() {
     let doc = DocumentValues::detached(Default::default());

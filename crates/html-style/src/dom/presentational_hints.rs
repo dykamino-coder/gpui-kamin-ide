@@ -13,6 +13,7 @@ use crate::values::ValueCx;
 
 mod svg;
 use svg::foreign_object;
+pub(super) use svg::presentation as svg_presentation;
 
 /// HTML rendering §15.3.8: cell nowrap is a presentational hint, with a
 /// nonzero-length width exception in quirks mode. Author CSS takes precedence.

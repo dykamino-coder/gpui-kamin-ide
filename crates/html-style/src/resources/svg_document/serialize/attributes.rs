@@ -10,8 +10,13 @@ pub fn write_attributes(
     combined: &Option<String>,
     clip_id: &Option<String>,
     attr_bad: bool,
+    color: Option<&str>,
 ) {
     for (k, v) in &e.attrs {
+        // The cascade resolved `color` (`super::export_color`).
+        if super::is_color_source(k) {
+            continue;
+        }
         if combined.is_some() && (k == "transform" || k == "transform-origin") {
             continue;
         }
@@ -42,14 +47,13 @@ pub fn write_attributes(
         // а CSS-запись `translate(100px, 0)` парсер SVG не понимает —
         // получалась единичная матрица (`svg-inline-styles-001..013`).
         let v = if k == "style" {
-            let kept: Vec<&str> = v
-                .split(';')
-                .filter(|d| {
-                    let name = d.split(':').next().unwrap_or("").trim();
+            std::borrow::Cow::Owned(super::style_value(
+                v,
+                |name| {
                     // `clip-path` из `style=` уже ушёл синтезированным
                     // `<clipPath>`: в usvg объявление `style` перебивает
                     // презентационный атрибут и погасило бы нашу ссылку.
-                    !(matches!(
+                    matches!(
                         name,
                         "transform"
                             | "transform-origin"
@@ -57,10 +61,10 @@ pub fn write_attributes(
                             | "translate"
                             | "rotate"
                             | "scale"
-                    ) || (clip_id.is_some() && name == "clip-path"))
-                })
-                .collect();
-            std::borrow::Cow::Owned(kept.join(";"))
+                    ) || (clip_id.is_some() && name == "clip-path")
+                },
+                color,
+            ))
         } else {
             std::borrow::Cow::Borrowed(v.as_str())
         };
@@ -70,4 +74,5 @@ pub fn write_attributes(
         escape_attr(&v, out);
         out.push('"');
     }
+    super::write_color_style(e, color, out);
 }

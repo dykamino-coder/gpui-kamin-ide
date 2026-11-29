@@ -77,8 +77,19 @@ pub fn serialize_viewport(
     // при запасе влево/вверх — сдвигается на него.
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
+    // The root's `currentColor` comes from the cascade (`export_color`).
+    let (color, color_decl) = super::export_color(e, None);
     for (k, v) in &e.attrs {
-        if k == "width" || k == "height" {
+        if k == "width" || k == "height" || super::is_color_source(k) {
+            continue;
+        }
+        if k == "style" {
+            out.push_str(" style=\"");
+            escape_attr(
+                &super::style_value(v, |_| false, color_decl.as_deref()),
+                &mut out,
+            );
+            out.push('"');
             continue;
         }
         out.push(' ');
@@ -106,8 +117,7 @@ pub fn serialize_viewport(
         escape_attr(v, &mut out);
         out.push('"');
     }
-    // The root's `currentColor` comes from its HTML ancestors (`write_color`).
-    let color = super::write_color(e, None, &mut out);
+    super::write_color_style(e, color_decl.as_deref(), &mut out);
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.
