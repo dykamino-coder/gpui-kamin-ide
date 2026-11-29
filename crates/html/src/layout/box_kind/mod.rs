@@ -18,6 +18,17 @@ use crate::style::computed::{Computed, Display};
 
 pub(crate) use crate::style::flow::out_of_flow;
 
+/// A block-level box whose automatic inline size is its fit-content size
+/// rather than the stretch of CSS 2.1 §10.3.3: HTML rendering §15.5.3 gives
+/// a `button` the fit-content inline size when its inline size is `auto`.
+/// Tables (CSS 2.1 §17.5.2) and replaced elements (§10.3.4) reach the same
+/// kind of size through their own algorithms. Read where block children are
+/// prepared (`render::blocks::prepare_children`), the one place that turns
+/// the kind into the used `width`.
+pub(crate) fn fit_content_inline(e: &Element) -> bool {
+    e.tag == "button"
+}
+
 /// Настоящий ли это строчный элемент.
 ///
 /// `display: inline` хранится как строчная коробка с пометкой — по одному

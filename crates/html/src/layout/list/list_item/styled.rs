@@ -166,7 +166,7 @@ pub(crate) async fn render_with_style(
     // (`marker-text-align-001-ref`).
     .child(
         anchor.content(
-            div()
+            crate::layout::block::anonymous_block(div())
                 .w_full()
                 .flex()
                 .flex_col()

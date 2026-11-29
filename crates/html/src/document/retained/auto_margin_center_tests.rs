@@ -9,7 +9,12 @@ use crate::resources::images::tests_support::{TempDir, png_sized};
 use gpui::TestAppContext;
 
 /// Left edges and widths of the boxes painted in `color`, in CSS pixels.
-fn boxes(cx: &mut TestAppContext, case: &str, body: &str, color: u32) -> Vec<(f32, f32)> {
+pub(super) fn boxes(
+    cx: &mut TestAppContext,
+    case: &str,
+    body: &str,
+    color: u32,
+) -> Vec<(f32, f32)> {
     rects(cx, case, body, color)
         .into_iter()
         .map(|[x, _, w, _]| (x, w))
@@ -18,7 +23,7 @@ fn boxes(cx: &mut TestAppContext, case: &str, body: &str, color: u32) -> Vec<(f3
 
 /// Physical rectangles `[x, y, width, height]` of the boxes painted in
 /// `color`, in CSS pixels.
-fn rects(cx: &mut TestAppContext, case: &str, body: &str, color: u32) -> Vec<[f32; 4]> {
+pub(super) fn rects(cx: &mut TestAppContext, case: &str, body: &str, color: u32) -> Vec<[f32; 4]> {
     // One directory per case: the tests of this file run in parallel.
     let case: String = case
         .chars()
@@ -55,7 +60,7 @@ fn rects(cx: &mut TestAppContext, case: &str, body: &str, color: u32) -> Vec<[f3
     })
 }
 
-fn assert_box(found: Vec<(f32, f32)>, expected: (f32, f32), case: &str) {
+pub(super) fn assert_box(found: Vec<(f32, f32)>, expected: (f32, f32), case: &str) {
     assert!(
         found
             .iter()

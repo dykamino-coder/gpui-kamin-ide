@@ -1209,6 +1209,7 @@ impl ToTaffy<taffy::style::Style> for Style {
             // KaminIDE patch: обратная поперечная ось однострочного контейнера.
             flex_cross_reverse: self.flex_cross_reverse,
             block_baselines: self.block_baselines,
+            block_container: self.block_container,
             // KaminIDE patch: `box-sizing: content-box` силами раскладки.
             box_sizing: if self.content_box {
                 taffy::style::BoxSizing::ContentBox

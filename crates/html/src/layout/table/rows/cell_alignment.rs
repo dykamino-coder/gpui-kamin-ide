@@ -52,7 +52,9 @@ pub(super) fn subject(cm: &Computed, contents: Vec<gpui::AnyElement>) -> Vec<gpu
     if !cm.reset_flex.align_content_block {
         return contents;
     }
-    let mut subject = div().flex().flex_shrink_0();
+    let mut subject = crate::layout::block::anonymous_block(div())
+        .flex()
+        .flex_shrink_0();
     subject = if cm.wm().vertical() {
         if cm.wm().block_rl() {
             subject.flex_row_reverse()

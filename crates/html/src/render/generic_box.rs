@@ -175,8 +175,6 @@ pub(super) async fn generic_box_stack(
         } else {
             d.flex_row()
         };
-        // A block container row (auto inline margins: taffy `is_stretched`).
-        d.style().block_baselines = Some(true);
         // `sideways-lr`: lines run bottom to top, the inline axis starts at the
         // BOTTOM edge (css-writing-modes-4 §block-flow). Pinning the box to the
         // bottom is a PATCH from when a paragraph turned clockwise and grew

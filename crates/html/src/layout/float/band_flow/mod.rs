@@ -149,10 +149,11 @@ fn frame(
     // Вертикальное письмо: строчная ось — физическая высота, каркас — ряд
     // высотой в окно, поперечная ось ряда и есть строчная (css-writing-modes-4
     // §7.1: shrink-to-fit §10.3.5 считается по строчной оси).
+    let col = crate::layout::block::anonymous_block(div());
     let col = if vert {
-        div().flex().flex_row().h(px(avail.max(0.0)))
+        col.flex().flex_row().h(px(avail.max(0.0)))
     } else {
-        div().flex().flex_col().w(px(avail.max(0.0)))
+        col.flex().flex_col().w(px(avail.max(0.0)))
     };
     let mut col = if matches!(kind, Kind::Float { .. }) {
         col.items_start()

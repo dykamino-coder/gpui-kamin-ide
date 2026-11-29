@@ -246,8 +246,8 @@ struct AlgoConstants {
     /// KaminIDE patch: block-container baselines (`Style::block_baselines`), column containers only
     block_baselines: bool,
     /// KaminIDE patch: the flex box stands for a block container
-    /// (`Style::block_baselines`) in either block flow direction: a column
-    /// for horizontal writing, a row for vertical writing.
+    /// (`Style::block_container`) and its main axis is its block axis: a
+    /// column for horizontal writing, a row for vertical writing.
     block_container: bool,
     /// Is the wrap direction inverted
     is_wrap_reverse: bool,
@@ -1121,7 +1121,8 @@ fn compute_constants(
         is_column,
         is_wrap,
         block_baselines: is_column && style.block_baselines(),
-        block_container: style.block_baselines(),
+        block_container: style.block_container()
+            && is_column != style.block_flow().is_some_and(|flow| flow.vertical),
         is_wrap_reverse,
         margin_trim: style.margin_trim(),
         #[cfg(feature = "flexbox_balance")]

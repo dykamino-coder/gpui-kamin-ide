@@ -1077,6 +1077,12 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// css-align-3 9.1 block containers), not a baseline synthesized from an item edge.
     #[cfg(feature = "flexbox")]
     pub block_baselines: bool,
+    /// KaminIDE patch: a flex container emulating a block container (CSS 2.1 §9.2.1,
+    /// css-display-3 flow layout) when its main axis is its block axis. Its items are
+    /// block-level boxes: their auto margins solve CSS 2.1 §10.3.3 against the stretched
+    /// size instead of cancelling the stretch (`compute::flexbox`).
+    #[cfg(feature = "flexbox")]
+    pub block_container: bool,
     /// KaminIDE patch: анонимный ряд строки — доли высоты детей решаются от
     /// высоты родителя ряда (CSS 2.1 §10.1: строка не содержащий блок).
     #[cfg(feature = "flexbox")]
@@ -1285,6 +1291,8 @@ impl<S: CheapCloneStr> Style<S> {
         flex_cross_reverse: false,
         #[cfg(feature = "flexbox")]
         block_baselines: false,
+        #[cfg(feature = "flexbox")]
+        block_container: false,
         percent_basis_from_parent: false,
         #[cfg(any(feature = "flexbox", feature = "grid"))]
         margin_trim: 0,
@@ -1810,6 +1818,10 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
         self.block_baselines
     }
     #[inline(always)]
+    fn block_container(&self) -> bool {
+        self.block_container
+    }
+    #[inline(always)]
     fn percent_basis_from_parent(&self) -> bool {
         self.percent_basis_from_parent
     }
@@ -1861,6 +1873,10 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
     #[inline(always)]
     fn block_baselines(&self) -> bool {
         (*self).block_baselines()
+    }
+    #[inline(always)]
+    fn block_container(&self) -> bool {
+        (*self).block_container()
     }
     #[inline(always)]
     fn percent_basis_from_parent(&self) -> bool {
@@ -2241,6 +2257,8 @@ mod tests {
             flex_cross_reverse: false,
             #[cfg(feature = "flexbox")]
             block_baselines: false,
+            #[cfg(feature = "flexbox")]
+            block_container: false,
             percent_basis_from_parent: false,
             #[cfg(any(feature = "flexbox", feature = "grid"))]
             margin_trim: 0,

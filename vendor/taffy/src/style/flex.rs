@@ -40,6 +40,11 @@ pub trait FlexboxContainerStyle: CoreStyle {
     fn block_baselines(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.block_baselines
     }
+    /// KaminIDE patch: a block-container emulation (see `Style::block_container`).
+    #[inline(always)]
+    fn block_container(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.block_container
+    }
     /// KaminIDE patch: анонимный ряд строки — доли высоты детей решаются от
     /// высоты родителя ряда, а не от самого ряда (CSS 2.1 §10.1).
     #[inline(always)]
