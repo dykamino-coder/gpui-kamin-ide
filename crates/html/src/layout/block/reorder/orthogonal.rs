@@ -50,9 +50,10 @@ pub(crate) fn orthogonal_vertical_children(children: Vec<Node>, container: &Comp
         // Корень с vertical-rl прижат к ПРАВОМУ краю окна (§8.2 principal
         // flow). Прижим самим стилем корня (align-self) — контейнеры-колонки
         // его уважают; для корня с ФОНОМ-КАРТИНКОЙ якорь ранее гасил
-        // canvas-слой — тем страницам якорь не ставится. Containment on the
-        // root or on `body` stops the propagation (`wm_contained`): then
-        // `body` is no principal flow and is not pinned (as in `layers`).
+        // canvas-слой — тем страницам якорь не ставится.
+        // Containment on the root or on `body` stops the propagation
+        // (`wm_contained`): then `body` is no principal flow and is not
+        // pinned (as in `layers`).
         if matches!(ch.tag.as_str(), "html" | "body")
             && ch.style.cascaded().wm().block_rl()
             && !ch.style.used().reset_context.wm_contained

@@ -57,17 +57,17 @@ fn a_block_level_button_is_centered_by_its_auto_margins_in_every_frame(cx: &mut 
          <span style='display:inline-block;width:100px;height:10px'></span></button>\
          <div style='height:3000px'></div></div></body>",
     );
-    let check = |vcx: &mut gpui::VisualTestContext, case: &str| {
-        let line = super::painted_rects::painted_rects(vcx, 0x654321);
-        let button = super::painted_rects::painted_rects(vcx, 0x123456);
-        let [x, _, w, _] = line.first().copied().unwrap_or_default();
-        assert!(
-            button
-                .iter()
-                .any(|r| (100.0..150.0).contains(&r[2]) && (r[0] - (x + (w - r[2]) / 2.0)).abs() < 1.0),
-            "{case}: line {line:?}, button {button:?}"
-        );
-    };
+    let check =
+        |vcx: &mut gpui::VisualTestContext, case: &str| {
+            let line = super::painted_rects::painted_rects(vcx, 0x654321);
+            let button = super::painted_rects::painted_rects(vcx, 0x123456);
+            let [x, _, w, _] = line.first().copied().unwrap_or_default();
+            assert!(
+                button.iter().any(|r| (100.0..150.0).contains(&r[2])
+                    && (r[0] - (x + (w - r[2]) / 2.0)).abs() < 1.0),
+                "{case}: line {line:?}, button {button:?}"
+            );
+        };
     check(vcx, "first frame");
     vcx.update(|_, cx| view.update(cx, |v, _| v.doc.set_root_scroll_offset((0., 4.))));
     frame(vcx);
@@ -96,7 +96,11 @@ fn a_contained_root_keeps_the_writing_mode_of_body_orthogonal(cx: &mut TestAppCo
             ),
         );
         let found = super::painted_rects::painted_rects(vcx, 0x123456);
-        assert_box(found.iter().map(|r| (r[0], r[2])).collect(), (0.0, 20.0), case);
+        assert_box(
+            found.iter().map(|r| (r[0], r[2])).collect(),
+            (0.0, 20.0),
+            case,
+        );
     }
 }
 #[gpui::test]

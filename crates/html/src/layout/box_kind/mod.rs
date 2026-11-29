@@ -49,8 +49,7 @@ pub(crate) fn fit_content_inline(e: &Element) -> bool {
 /// propagation was stopped. The initial containing block takes the root's
 /// used writing mode (§8), so the root element is never orthogonal to it.
 pub(crate) fn keeps_inline_size(e: &Element, style: &crate::style::computed::BoxStyle) -> bool {
-    fit_content_inline(e)
-        || (e.tag != "html" && style.wm().is_orthogonal_to(style.context.cb_wm))
+    fit_content_inline(e) || (e.tag != "html" && style.wm().is_orthogonal_to(style.context.cb_wm))
 }
 
 /// A box that resolves its automatic inline size by its own algorithm: a

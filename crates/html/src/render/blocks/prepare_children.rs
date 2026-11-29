@@ -101,10 +101,11 @@ pub(crate) fn prepare_children(
                 // (флекс-колонка блока их исполняет). `left`/`right` разбор
                 // уже свёл к `start`/`end`; сторона — по письму родителя
                 // (`justify-self-auto-margins-2`: `margin: auto` центрирует
-                // 100 в 200). A box that keeps its own inline size
-                // (`fit_content_inline`) is not stretched by its block
-                // container in the first place (taffy `item_fit_content_inline`),
-                // so it takes only the margins.
+                // 100 в 200). Таблица и замещаемый размер по содержимому уже
+                // имеют — им только поля.
+                // A box that keeps its own inline size (`fit_content_inline`)
+                // is not stretched by its block container in the first place
+                // (taffy `item_fit_content_inline`), so it takes only the margins.
                 Node::Element(mut e)
                     if in_flow(&e.style.used())
                         && !inline_level_box(&e)
