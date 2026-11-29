@@ -58,12 +58,12 @@ const PROBE_SIZE: f32 = 100.0;
 // спецификация для шрифта, в котором знака `水` нет (CSS Values §6.1.4).
 const FALLBACK: (f32, f32, f32, f32) = (0.5, 0.5, FALLBACK_NORMAL_LINE_HEIGHT, 1.0);
 
-mod normal_px;
+pub mod normal_px;
 pub use normal_px::{content_px, normal_px};
 
 /// Поставить щуп вертикальных метрик. Зовётся оттуда же, откуда `install_probe`.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn install_vprobe(
+pub(crate) fn install_vprobe(
     probe: impl Fn(&str, f32) -> (f32, f32, f32) + 'static,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -133,7 +133,7 @@ pub fn mono_family_for(lang: Option<&str>, vcx: ValueCx<'_>) -> &'static str {
 
 /// Override this document's measurements and invalidate its horizontal cache.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn install_probe(
+pub(crate) fn install_probe(
     probe: impl Fn(&str, f32) -> (f32, f32, f32, f32) + 'static,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -160,7 +160,7 @@ pub fn ch_ex_px(
 /// Своя метрика, а не синоним `em`: у текстового шрифта иероглиф либо шире
 /// кегля, либо его нет вовсе, и подмена кеглем врала на четверть
 /// (`ic-unit-*`).
-pub fn ic_px(
+pub(crate) fn ic_px(
     family: &str,
     size_px: f32,
     fonts: &crate::text::text_fonts::TextFonts,

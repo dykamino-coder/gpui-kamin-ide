@@ -6,7 +6,7 @@ use crate::tolerance::COORD_EPS;
 /// Ряд без охвата ячеек в следующие ряды, после предыдущего ряда той же таблицы.
 /// Координаты — от верха ребёнка стопки.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RowKeep {
+pub(crate) struct RowKeep {
     /// Начало предыдущего ряда: «at least one row did fit entirely» — он целиком во
     /// фрагменте, когда начинается не выше начала фрагмента.
     pub(crate) prev: f32,

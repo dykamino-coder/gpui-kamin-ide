@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 #[derive(Clone, Debug)]
-pub struct LinePush {
+pub(crate) struct LinePush {
     pub(crate) at: f32,
     pub(crate) line: usize,
     pub(crate) growth: Rc<RefCell<Vec<f32>>>,

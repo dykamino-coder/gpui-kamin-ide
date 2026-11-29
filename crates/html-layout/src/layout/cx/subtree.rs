@@ -63,7 +63,7 @@ fn own(e: &Element, descendants: BoxTreeSummary) -> BoxTreeSummary {
 
 mod preparation;
 #[cfg(any(test, feature = "engine-test-support"))]
-pub use preparation::Preparation;
+pub(crate) use preparation::Preparation;
 pub(crate) use preparation::PreparationCache;
 
 impl SubtreeFacts {

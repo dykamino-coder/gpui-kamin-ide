@@ -105,7 +105,7 @@ pub(crate) fn outside_source<R>(window: &mut Window, f: impl FnOnce(&mut Window)
     })
 }
 
-pub fn record(
+pub(crate) fn record(
     extent: Bounds<Pixels>,
     segments: Rc<[PaintSegment]>,
     slices: SourceSlices,
@@ -162,7 +162,7 @@ pub(crate) fn prepaint(
     source.failure.take().map_or(Ok(()), Err)
 }
 
-pub fn node(
+pub(crate) fn node(
     id: u64,
     cb: Option<u64>,
     placed: gpui::Point<Pixels>,

@@ -22,7 +22,7 @@ const CAPACITY: usize = 32;
 /// equal values, as the cascade does not always share the storage of equal
 /// cells.
 #[derive(Default)]
-pub struct EdgeStyles(Cell<Vec<Entry>>, Cell<usize>);
+pub(in crate::layout::table) struct EdgeStyles(Cell<Vec<Entry>>, Cell<usize>);
 
 /// The three groups the write touches.
 type Groups = (

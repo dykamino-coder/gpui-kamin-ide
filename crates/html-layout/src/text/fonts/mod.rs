@@ -109,7 +109,7 @@ use crate::text::fonts::font_faces::is_quote;
 use crate::text::fonts::font_faces::read_font;
 pub use crate::text::fonts::loading::covers_space;
 #[cfg(any(test, feature = "engine-test-support"))]
-pub use crate::text::fonts::loading::load_faces;
+pub(crate) use crate::text::fonts::loading::load_faces;
 pub use crate::text::fonts::loading::load_faces_sheets;
 pub use crate::text::fonts::loading::size_adjust;
 pub use crate::text::fonts::sfnt_metrics::sfnt_family;

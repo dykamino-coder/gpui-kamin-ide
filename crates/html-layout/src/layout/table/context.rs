@@ -8,7 +8,7 @@ use crate::style::values::value::Color;
 use gpui::AnyElement;
 use std::collections::HashMap;
 
-pub struct TableGeom<'a> {
+pub(super) struct TableGeom<'a> {
     pub e: &'a Element,
     pub inherited: &'a BoxStyle,
     pub cols: u16,
@@ -33,19 +33,19 @@ pub struct TableGeom<'a> {
     pub have_rows: bool,
 }
 
-pub struct ColumnLayer<'a> {
+pub(super) struct ColumnLayer<'a> {
     pub element: Option<&'a Element>,
     pub rects: Option<RowRects>,
 }
 
 #[derive(Clone, Copy)]
-pub struct GroupEdge<'a> {
+pub(super) struct GroupEdge<'a> {
     pub element: &'a Element,
     pub first: bool,
     pub last: bool,
 }
 
-pub struct TableLayers<'a> {
+pub(super) struct TableLayers<'a> {
     pub columns: Vec<ColumnLayer<'a>>,
     pub groups: Vec<ColumnLayer<'a>>,
     pub group_of: HashMap<u64, GroupEdge<'a>>,
@@ -53,7 +53,7 @@ pub struct TableLayers<'a> {
     pub rules_groups: bool,
 }
 
-pub struct RowCursor {
+pub(super) struct RowCursor {
     pub row_ix: usize,
     pub col_ix: usize,
     /// Порядок ячеек в сетке, независимо от стабильного ключа DOM.
@@ -63,7 +63,7 @@ pub struct RowCursor {
 }
 
 #[derive(Default)]
-pub struct RowsOut {
+pub(super) struct RowsOut {
     pub under: Vec<AnyElement>,
     pub cells: Vec<AnyElement>,
     pub cells_over: Vec<AnyElement>,

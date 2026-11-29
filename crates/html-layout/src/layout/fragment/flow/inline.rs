@@ -8,16 +8,16 @@ use crate::layout::fragment::token::{Error, Space, Token, TokenId, TokenStore};
 use crate::tolerance::COORD_EPS;
 
 #[derive(Clone, Debug, Default)]
-pub struct Inline {
+pub(crate) struct Inline {
     pub(crate) scope: Vec<usize>,
-    pub lines: Vec<super::ContentLine>,
+    pub(crate) lines: Vec<super::ContentLine>,
     pub(crate) orphans: usize,
     pub(crate) widows: usize,
 }
 
 /// Строки и структурные запреты одного измеренного снимка.
 #[derive(Clone, Debug, Default)]
-pub struct Geometry {
+pub(crate) struct Geometry {
     pub(crate) floats: Vec<super::float_resume::Snapshot>,
     pub(crate) paragraphs: Vec<Inline>,
     pub(crate) barriers: Vec<(f32, f32)>,

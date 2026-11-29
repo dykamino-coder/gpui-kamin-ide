@@ -5,7 +5,7 @@ use super::{arrangement, parameters::Kind};
 use crate::hooks::Hooks;
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window, point, px, size};
 
-pub(super) struct Content {
+pub struct Content {
     /// Text backend font state of the document: MATH tables for stretched glyphs.
     pub fonts: std::rc::Rc<crate::text::text_fonts::TextFonts>,
     pub children: Vec<AnyElement>,

@@ -3,7 +3,7 @@
 use crate::layout::positioned::containing_block::{LineBoxSlot, Spot, SpotCell, placed_bounds};
 use gpui::{Bounds, LayoutSpace, Pixels, Point, Window, point, px};
 
-pub enum StaticPosition {
+pub(super) enum StaticPosition {
     Probe(SpotCell, Option<LineBoxSlot>, Point<Pixels>),
     Inline {
         line: LineBoxSlot,

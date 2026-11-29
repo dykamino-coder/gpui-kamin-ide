@@ -152,7 +152,7 @@ impl FlowMeasure {
         self.at(bounds.origin, bounds.size, axis, window)
     }
 
-    pub fn at(
+    pub(crate) fn at(
         &self,
         origin: Point<Pixels>,
         size: Size<Pixels>,

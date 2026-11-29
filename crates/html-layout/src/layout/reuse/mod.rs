@@ -20,7 +20,7 @@
 //! и стили с деревом кадра, а лист — несколько чисел.
 
 pub(crate) mod band_plan;
-pub mod child_plan;
+pub(crate) mod child_plan;
 mod content;
 mod deferred;
 mod lifted;
@@ -28,7 +28,7 @@ pub(crate) use layer::{FarSkipped, far_paint};
 pub use lifted::deferred_layer;
 mod far;
 mod flow;
-pub mod frame;
+mod frame;
 mod key;
 mod layer;
 pub(crate) mod layered;
@@ -40,7 +40,7 @@ mod plain;
 mod rebase;
 mod record;
 mod recorder;
-pub mod replay;
+mod replay;
 mod source;
 mod stats;
 mod store;

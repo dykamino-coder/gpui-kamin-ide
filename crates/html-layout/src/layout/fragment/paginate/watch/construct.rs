@@ -3,7 +3,7 @@ use super::*;
 use crate::layout::fragment::flow::FlowMeasure;
 
 impl Watched {
-    pub fn new(ids: &[u64]) -> Rc<Self> {
+    pub(crate) fn new(ids: &[u64]) -> Rc<Self> {
         Rc::new(Watched {
             ids: Rc::new(ids.iter().copied().collect()),
             seen: Rc::default(),
@@ -13,7 +13,7 @@ impl Watched {
     }
 
     /// Ось копии задаёт направление native flex growth и consumed-space clipping.
-    pub fn for_blocks_axis(blocks: BlockBox, axis: StackAxis, lines: bool) -> Rc<Self> {
+    pub(crate) fn for_blocks_axis(blocks: BlockBox, axis: StackAxis, lines: bool) -> Rc<Self> {
         let flow = if lines {
             Rc::new(crate::layout::fragment::flow::FlowMeasure::for_lines())
         } else {

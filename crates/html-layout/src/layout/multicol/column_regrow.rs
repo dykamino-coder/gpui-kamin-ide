@@ -3,20 +3,20 @@
 //! (css-break-3 §box-splitting; Blink `FinishFragmentation`).
 
 use crate::layout::fragment::types::BreaksAt;
-pub use crate::layout::multicol::column_stack::ColumnStack;
+use crate::layout::multicol::column_stack::ColumnStack;
 use gpui::{App, AvailableSpace, Window, px, size};
 
-pub mod copies;
+mod copies;
 mod extent;
 mod growth;
 mod items;
 mod nest;
-pub mod numeric;
+mod numeric;
 pub(crate) use nest::{first_row_overflow, fragmentainer_extent};
 mod owners;
 mod progress;
 mod record;
-pub mod trial;
+mod trial;
 
 impl ColumnStack {
     /// Раскладка главной копии ребёнка `i` в колонку до укладки.
@@ -24,7 +24,7 @@ impl ColumnStack {
     /// Копия может сама содержать многоколоночник, и его раскладка идёт внутри
     /// этой: кадр, живущий на время вложенной раскладки, держится малым, а
     /// разбор её итога — отдельным кадром (`record_main`) после возврата.
-    pub fn lay_out_main(&mut self, i: usize, window: &mut Window, cx: &mut App) {
+    pub(crate) fn lay_out_main(&mut self, i: usize, window: &mut Window, cx: &mut App) {
         let axis = self.axis;
         let c = &mut self.children[i];
         let (measured, w) = match (c.measure, c.breaks_w) {

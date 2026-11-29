@@ -5,21 +5,21 @@ use super::spans::{column_span, row_span_in_group};
 use crate::dom::{Element, Node};
 
 #[derive(Clone, Copy)]
-pub struct CellSlot<'a> {
+pub(super) struct CellSlot<'a> {
     pub element: &'a Element,
     pub column: usize,
     pub colspan: u16,
     pub rowspan: usize,
 }
 
-pub struct GridRow<'a> {
+pub(super) struct GridRow<'a> {
     pub element: &'a Element,
     pub group: Option<&'a Element>,
     pub cells: Vec<CellSlot<'a>>,
     pub covered: bool,
 }
 
-pub struct TableGrid<'a> {
+pub(super) struct TableGrid<'a> {
     pub rows: Vec<GridRow<'a>>,
     pub columns: usize,
 }

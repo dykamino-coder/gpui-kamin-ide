@@ -4,11 +4,11 @@
 //! a publication changes the existing records, and a removal bumps the slot generation.
 
 mod adapter;
-pub mod arena;
+mod arena;
 mod by_node;
-pub mod epochs;
+mod epochs;
 pub(crate) use epochs::Epochs;
-pub mod finish;
+mod finish;
 mod flows;
 pub(crate) use finish::MixedText;
 #[cfg(feature = "heap-report")]
@@ -20,7 +20,7 @@ mod level;
 mod links;
 mod publish;
 mod reuse;
-pub mod source;
+mod source;
 #[cfg(test)]
 mod source_tests;
 mod sources;
@@ -31,15 +31,15 @@ use arena::Arena;
 use source::Source;
 
 pub struct BoxRecord {
-    pub parent: BoxId,
-    pub first: BoxId,
-    pub next: BoxId,
-    pub source: u64,
-    pub origin: Source,
+    pub(crate) parent: BoxId,
+    pub(crate) first: BoxId,
+    pub(crate) next: BoxId,
+    source: u64,
+    origin: Source,
     pub inline: Option<inline::InlineContent>,
     prepared: Option<Box<finish::Prepared>>,
     /// Publication numbers at which the layout inputs changed.
-    pub epochs: Epochs,
+    pub(crate) epochs: Epochs,
     /// The contribution to the ancestor's intrinsic sizes does not depend on the content.
     external: bool,
     /// The box sizes its children from all their intrinsic contributions
@@ -51,15 +51,15 @@ pub struct BoxRecord {
 
 #[derive(Default)]
 pub struct BoxTree {
-    pub arena: Arena,
+    arena: Arena,
     flows: flows::Flows,
     /// The first box of each keyed source element (`Element::node_id`):
     /// layout finds its box in O(1); fragment copies share it.
     by_node: by_node::ByNode,
-    pub first: BoxId,
-    pub epoch: u64,
+    first: BoxId,
+    epoch: u64,
     /// Publication number for the layout epochs (`Epochs`).
-    pub clock: u32,
+    clock: u32,
     finished: Option<(u64, crate::text::inline::normalization::Inputs)>,
     /// The flows the last publication walked, until a frame prepares them.
     visited: finish::Visited,
@@ -89,14 +89,14 @@ impl BoxTree {
 
     /// Live boxes without walking the adapter tree Element/Children.
     /// The slot order is not the document order: first/next give it.
-    pub fn iter(&self) -> impl Iterator<Item = (BoxId, &BoxRecord)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (BoxId, &BoxRecord)> {
         self.arena.iter()
     }
 
     /// Publish an accepted input of the same shape.
     /// The source is given by the DOM NodeKey, the synthetic role apart from it.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn publish(&mut self, nodes: &[Node]) {
+    fn publish(&mut self, nodes: &[Node]) {
         self.publish_sources(nodes, &[]);
     }
 

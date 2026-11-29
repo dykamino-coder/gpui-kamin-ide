@@ -109,7 +109,7 @@ impl Source {
 
     /// The recorded element, for tests.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn element(&self) -> Option<Element> {
+    pub(super) fn element(&self) -> Option<Element> {
         self.with(|t| Element {
             node_id: self.id,
             children: t.children.clone(),

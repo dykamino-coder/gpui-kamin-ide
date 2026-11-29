@@ -18,7 +18,7 @@ use crate::style::values::value::Len;
 use std::cell::RefCell;
 
 #[allow(clippy::too_many_arguments)]
-pub fn measure_children(
+pub(crate) fn measure_children(
     ge: &Element,
     merged: &BoxStyle,
     opts: &RenderOpts,
@@ -188,7 +188,7 @@ pub fn measure_children(
 }
 
 /// Ребёнок-многоколоночник, чью высоту меряет раскладка копии.
-pub fn measured_nested(
+fn measured_nested(
     c: &Element,
     w: f32,
     measured_kids: &RefCell<Vec<(u64, f32)>>,

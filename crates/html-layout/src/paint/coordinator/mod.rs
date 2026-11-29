@@ -1,7 +1,7 @@
 //! Один CSS paint pass: Appendix E, atomic export и непрозрачные границы.
 //! GPUI хранит только окружение и вызывает обход внутри прежних scopes.
 
-pub mod capture;
+mod capture;
 mod children;
 mod collector;
 mod deferred;
@@ -11,7 +11,7 @@ mod root;
 pub mod segments;
 mod state;
 
-pub use capture::{LineCapture, capture, movable, replay_moved};
+pub(crate) use capture::{LineCapture, capture, movable, replay_moved};
 pub use children::{atomic, box_policy};
 pub use collector::PaintCollect;
 pub use deferred::{PaintInline, PaintLast, REPLAY};
@@ -136,7 +136,7 @@ fn boundary(window: &mut Window) -> Box<dyn std::any::Any> {
 
 /// Место очередей строк кадров открытого прохода, от внешнего к внутреннему.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn inline_capacities(window: &Window) -> Vec<usize> {
+pub(crate) fn inline_capacities(window: &Window) -> Vec<usize> {
     current(window).map_or_else(Vec::new, |pass| pass.jobs.inline_capacities())
 }
 

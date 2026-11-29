@@ -9,7 +9,7 @@ use crate::style::computed::{BoxStyle, Computed};
 /// CSS Color 4 §opacity, CSS Transforms 1 §transform-rendering) or a mask or
 /// clip that applies to the box and its descendants as one image
 /// (CSS Masking 1 §clipping-paths, §the-mask).
-pub fn paint_group(c: &Computed) -> bool {
+pub(crate) fn paint_group(c: &Computed) -> bool {
     crate::style::computed::stacking::stacking_context(c)
         || c.reset_mask.mask_image.is_some()
         || c.reset_mask.clip_shape.is_some()
@@ -23,7 +23,7 @@ pub fn paint_group(c: &Computed) -> bool {
 }
 
 /// An absolutely or fixed positioned descendant at any depth.
-pub fn positioned_inside(nodes: &[Node]) -> bool {
+pub(super) fn positioned_inside(nodes: &[Node]) -> bool {
     nodes.iter().any(|n| match n {
         Node::Element(e) => {
             matches!(
@@ -40,7 +40,7 @@ pub fn positioned_inside(nodes: &[Node]) -> bool {
 /// the same chain as a block in the flow (`position_element`) — the folded
 /// shift and opacity on the box, then its transform, then the grouped
 /// effects. The shell of the box carries none of them (`group_shell`).
-pub fn group_wrap(
+pub(super) fn group_wrap(
     c: &Element,
     inherited: &BoxStyle,
     cx: &crate::layout::cx::LayoutCx,
@@ -58,7 +58,7 @@ pub fn group_wrap(
 
 /// The box shell of paint group `c`: its group effects move to the container
 /// around it and its descendants (`group_wrap`).
-pub fn group_shell(c: &mut Computed) {
+pub(crate) fn group_shell(c: &mut Computed) {
     c.reset_effects.opacity = None;
     c.reset_transforms.translate = None;
     c.reset_transforms.transform = None;

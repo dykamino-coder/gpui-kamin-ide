@@ -193,7 +193,7 @@ impl FlowReuse {
     }
 }
 
-pub fn scaled(p: Point<Pixels>, scale: f32) -> Point<ScaledPixels> {
+pub(super) fn scaled(p: Point<Pixels>, scale: f32) -> Point<ScaledPixels> {
     point(
         ScaledPixels(p.x.as_f32() * scale),
         ScaledPixels(p.y.as_f32() * scale),
@@ -240,7 +240,7 @@ fn recorded(
 
 /// Replaying rasterized output must preserve its device-pixel phase.
 /// Widen before subtraction so f32 cancellation cannot hide a phase change.
-pub fn raster_phase_matches(from: Point<ScaledPixels>, to: Point<ScaledPixels>) -> bool {
+pub(super) fn raster_phase_matches(from: Point<ScaledPixels>, to: Point<ScaledPixels>) -> bool {
     [
         f64::from(to.x.0) - f64::from(from.x.0),
         f64::from(to.y.0) - f64::from(from.y.0),

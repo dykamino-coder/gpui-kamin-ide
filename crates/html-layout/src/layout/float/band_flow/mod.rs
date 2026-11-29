@@ -26,22 +26,22 @@ use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
 pub use kid::{GroupWrap, Kid, Kind, Nest, ShapeOf};
 use std::{cell::Cell, rc::Rc, sync::Arc};
-pub mod place;
+mod place;
 use place::place_seq;
-pub mod float_kid;
-pub mod flow_kid;
+mod float_kid;
+mod flow_kid;
 use float_kid::{place_float, place_nest};
 use flow_kid::place_flow;
 mod element;
-pub mod fragment;
-pub mod holders;
+mod fragment;
+mod holders;
 pub use element::BandFlow;
-pub mod tap;
+mod tap;
 use tap::Tap;
 mod cache;
-pub mod prepared;
-pub mod probe;
-pub mod temporary;
+mod prepared;
+mod probe;
+mod temporary;
 use probe::{intrinsic, intrinsic_of, probe, probe_of};
 
 /// Вырезы обтекания для строк потокового ребёнка: левые и правые формы от
@@ -82,32 +82,32 @@ impl Edge {
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
 #[derive(Clone, Debug, Default)]
-pub struct Slot {
-    pub prepared: prepared::Prepared,
-    pub clamp: crate::text::clamp::MeasuredClamp,
-    pub geometry: crate::layout::fragment::flow::FlowGeometry,
-    pub overflow: gpui::Bounds<gpui::Pixels>,
-    pub x: f32,
-    pub y: f32,
-    pub avail: f32,
-    pub shapes: Option<Shapes>,
+struct Slot {
+    prepared: prepared::Prepared,
+    clamp: crate::text::clamp::MeasuredClamp,
+    geometry: crate::layout::fragment::flow::FlowGeometry,
+    overflow: gpui::Bounds<gpui::Pixels>,
+    x: f32,
+    y: f32,
+    avail: f32,
+    shapes: Option<Shapes>,
     /// Resolved block margins of a float, preserved by fragmentation.
-    pub float_margins: [f32; 2],
+    float_margins: [f32; 2],
     /// Высота содержимого `Kind::Nest`.
-    pub h: Option<f32>,
+    h: Option<f32>,
     /// Места детей `Kind::Nest`.
-    pub kids: Vec<Slot>,
+    kids: Vec<Slot>,
     /// Блочный размер border-box: в вертикальном письме по нему ставится
     /// физический левый край (`vertical-rl` идёт от ПРАВОГО края).
-    pub b: f32,
+    b: f32,
     /// Measured border-box inline extent, for a bottom-to-top line axis.
-    pub i: f32,
+    i: f32,
 }
 
 /// Пробы одного плана в логических осях (Blink `BfcOffset`): `vert` меняет
 /// физическую ширину и высоту местами. Каркасы проб и держатели физические;
 /// преобразование координат происходит в `holders`.
-pub struct Probe<'a> {
+pub(super) struct Probe<'a> {
     engine: Option<prepared::Engine>,
     last_prepared: prepared::Prepared,
     paint: Rc<crate::layout::cx::deferred::Deferred>,
@@ -123,7 +123,7 @@ pub struct Probe<'a> {
     last_overflow: gpui::Bounds<gpui::Pixels>,
 }
 
-pub mod overflow;
+mod overflow;
 use overflow::Plan;
 
 pub(super) use crate::tolerance::COORD_EPS;

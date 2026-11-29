@@ -12,10 +12,10 @@ pub(crate) mod marker;
 mod outside;
 mod outside_flow;
 mod placement;
-pub mod styled;
+mod styled;
 pub use styled::render_with_style;
 
-pub fn shrink0(d: gpui::Div, li: &Element, parent: &Computed) -> gpui::Div {
+fn shrink0(d: gpui::Div, li: &Element, parent: &Computed) -> gpui::Div {
     let flex_parent = matches!(
         parent.reset_box_layout.display,
         Some(Display::Flex)
@@ -33,7 +33,7 @@ pub fn shrink0(d: gpui::Div, li: &Element, parent: &Computed) -> gpui::Div {
 /// CSS Lists 3 §3.1.1 UA sheet: `::marker { font-variant-numeric: tabular-nums }`.
 /// It overrides the item's inherited numeric variant; only an author
 /// `::marker` rule naming a numeric variant replaces it.
-pub fn tabular_marker(style: &mut Computed, item: &Computed, layer: Option<&Computed>) {
+fn tabular_marker(style: &mut Computed, item: &Computed, layer: Option<&Computed>) {
     const NUMERIC: [&str; 8] = [
         "lnum", "onum", "pnum", "tnum", "frac", "afrc", "ordn", "zero",
     ];

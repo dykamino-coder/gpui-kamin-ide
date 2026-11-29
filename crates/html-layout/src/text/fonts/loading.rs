@@ -22,7 +22,7 @@ pub(super) fn range_has_space(value: Option<&str>) -> bool {
 
 /// Разобрать правила `@font-face` из таблицы стилей и загрузить шрифты.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn load_faces(
+pub(crate) fn load_faces(
     css: &str,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,

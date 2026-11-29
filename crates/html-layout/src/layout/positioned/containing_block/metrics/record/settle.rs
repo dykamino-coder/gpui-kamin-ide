@@ -8,11 +8,11 @@ use gpui::{Pixels, Point, Window};
 use std::{collections::HashMap, rc::Rc};
 
 /// Prepaint context of a settling pass: where each anchored box was placed.
-pub struct Settling(pub(crate) Rc<Recorder>);
+pub(crate) struct Settling(pub(crate) Rc<Recorder>);
 
 /// Report the settled placement (window origin) of anchored box `key` to a
 /// settling pass, if one runs.
-pub fn settled_offset(key: u64, placed: Point<Pixels>, window: &Window) {
+pub(crate) fn settled_offset(key: u64, placed: Point<Pixels>, window: &Window) {
     if let Some(settling) = window.render_context::<Settling>() {
         note(&settling.0.offsets, key, placed);
     }

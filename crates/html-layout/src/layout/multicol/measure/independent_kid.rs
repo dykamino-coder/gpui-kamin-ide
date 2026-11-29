@@ -25,7 +25,7 @@ fn multicol_wrapper(c: &Element) -> bool {
 /// Блочный поточный ребёнок с сеткой, flex или таблицей в стопке с известной
 /// шириной колонки;
 /// `fits` — стопка допускает меру раскладкой (без рядов колонок).
-pub fn gate(c: &Element, fits: bool, line_col_w: Option<f32>) -> bool {
+pub(super) fn gate(c: &Element, fits: bool, line_col_w: Option<f32>) -> bool {
     fits && line_col_w.is_some()
         && !c.inline
         && c.style.used().reset_fragmentation.column_span != Some(true)
@@ -43,7 +43,7 @@ pub fn gate(c: &Element, fits: bool, line_col_w: Option<f32>) -> bool {
 
 /// Flex, вложенные колонки и clamp-контейнер сами определяют свои строки; DOM-пагинация
 /// теряет членство линий и точку среза.
-pub fn own_layout_gate(c: &Element, fits: bool, w: Option<f32>) -> bool {
+pub(super) fn own_layout_gate(c: &Element, fits: bool, w: Option<f32>) -> bool {
     gate(c, fits, w)
         && (crate::layout::fragment::flow::blocks::flex_tree(c)
             || multicol_wrapper(c)
@@ -52,7 +52,7 @@ pub fn own_layout_gate(c: &Element, fits: bool, w: Option<f32>) -> bool {
 
 /// Запись ребёнка, чью высоту меряет раскладка копии; поля не в точках —
 /// прежняя мера.
-pub fn measured(
+pub(super) fn measured(
     c: &Element,
     merged: &BoxStyle,
     vcx: FrameCx<'_>,

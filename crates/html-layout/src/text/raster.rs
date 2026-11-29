@@ -4,9 +4,9 @@ use gpui::{Bounds, Pixels, Point, TransformationMatrix, Window};
 use std::rc::Rc;
 
 /// Фон строки/группы таблицы перенесён на ячейку только для рисования.
-pub struct ReplicatedBackground;
+pub(crate) struct ReplicatedBackground;
 
-pub struct Background {
+pub(crate) struct Background {
     pub bounds: Bounds<Pixels>,
     pub offset: Point<Pixels>,
     pub transform: TransformationMatrix,
@@ -14,7 +14,7 @@ pub struct Background {
 }
 
 /// Прозрачный потомок использует содержащую подложку в той же системе координат.
-pub fn background_offset(window: &Window, baseline: Point<Pixels>) -> Option<Point<Pixels>> {
+pub(crate) fn background_offset(window: &Window, baseline: Point<Pixels>) -> Option<Point<Pixels>> {
     let transform = window.current_transformation();
     let mut background = window.raster_context::<Background>();
     while let Some(frame) = background {

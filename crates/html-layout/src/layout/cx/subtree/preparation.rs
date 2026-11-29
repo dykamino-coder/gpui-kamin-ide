@@ -10,7 +10,7 @@ pub struct Preparation {
     pub clearance_possible: bool,
     /// The preparation walked the whole tree (`new`), not only copied lists.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub full: bool,
+    full: bool,
 }
 
 type Snapshot = (u64, Rc<Preparation>);
@@ -67,7 +67,7 @@ impl PreparationCache {
 
     /// The preparation of the last document tree, and whether it was a full walk.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn last(&self) -> Option<(Rc<Preparation>, bool)> {
+    pub(crate) fn last(&self) -> Option<(Rc<Preparation>, bool)> {
         let snapshot = self.snapshot.take();
         let last = snapshot.as_ref().map(|(_, p)| (p.clone(), p.full));
         self.snapshot.set(snapshot);
@@ -78,7 +78,7 @@ impl PreparationCache {
 #[cfg(any(test, feature = "engine-test-support"))]
 impl Preparation {
     /// A full preparation of `nodes`, as a new tree gets it.
-    pub fn fresh(nodes: &[Node]) -> Self {
+    pub(crate) fn fresh(nodes: &[Node]) -> Self {
         Self::new(nodes)
     }
 }

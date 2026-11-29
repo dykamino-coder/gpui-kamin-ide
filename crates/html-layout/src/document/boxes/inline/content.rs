@@ -74,7 +74,7 @@ impl InlineContent {
         }
     }
 
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
     }
 
@@ -88,7 +88,7 @@ impl InlineContent {
     }
 
     /// The same stored flow, not only an equal one.
-    pub fn same(&self, other: &Self) -> bool {
+    pub(crate) fn same(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.chunk, &other.chunk)
             && self.items == other.items
             && self.text == other.text
@@ -132,13 +132,13 @@ impl kamin_heap::HeapSize for InlineContent {
 }
 
 /// An offset in an inline buffer (below 4 GiB on any page a browser loads).
-pub fn len(n: usize) -> u32 {
+pub(crate) fn len(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// A closed flow of a publication: its text and item ranges in the
 /// publication's buffers.
-pub type Closed = (BoxId, Option<((u32, u32), (u32, u32))>);
+pub(super) type Closed = (BoxId, Option<((u32, u32), (u32, u32))>);
 
 /// The closed flows with their content: a flow equal to its previous content
 /// (`old`) keeps it, the others go into one new chunk.
@@ -193,7 +193,7 @@ pub(super) fn seal<'a>(
 }
 
 /// Append `text` to `buffer`: its range there.
-pub fn append(buffer: &mut String, text: &str) -> (u32, u32) {
+pub(super) fn append(buffer: &mut String, text: &str) -> (u32, u32) {
     let start = len(buffer.len());
     buffer.push_str(text);
     (start, len(buffer.len()))

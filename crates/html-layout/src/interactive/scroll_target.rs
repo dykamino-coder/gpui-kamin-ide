@@ -112,7 +112,7 @@ impl Target {
         })
     }
 
-    pub fn new(
+    pub(crate) fn new(
         node: u64,
         handle: &ScrollHandle,
         horizontal: bool,
@@ -129,7 +129,7 @@ impl Target {
         })
     }
 
-    pub fn applied(&self) -> bool {
+    pub(crate) fn applied(&self) -> bool {
         self.applied.get()
     }
 }

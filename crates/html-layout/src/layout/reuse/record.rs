@@ -3,7 +3,7 @@
 use super::*;
 
 /// Запись блока: вход сборки и то, что нужно заместителю и проверке экрана.
-pub struct Record {
+pub(crate) struct Record {
     /// What a later build of the block is compared with (`source`); released
     /// (`Source::holds` false): the block was compared at a rebuild of the
     /// document, by its document boxes (`Store::rebase`), and has not been

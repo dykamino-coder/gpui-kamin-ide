@@ -5,7 +5,7 @@ use crate::layout::fragment::types::Kid;
 /// Ограничения и курсор содержимого перед мерой очередной копии. Полная высота
 /// фрагментаинера отличается от оставшегося места и от процентной базы.
 #[derive(Clone, Copy, Debug)]
-pub struct MeasureRequest {
+pub(crate) struct MeasureRequest {
     pub(crate) kid: usize,
     pub(crate) copy: usize,
     pub(crate) col: usize,
@@ -16,13 +16,13 @@ pub struct MeasureRequest {
 
 /// IFC принадлежат снимку страничного consumer; общий Kid не хранит их адреса.
 #[derive(Default)]
-pub struct Measurement {
+pub(crate) struct Measurement {
     pub(crate) copy: Option<(Kid, f32)>,
     pub(crate) inline: crate::layout::fragment::flow::inline::Geometry,
 }
 
 // Filling returns column geometry and continuation metadata together.
-pub fn fill_measured(
+pub(crate) fn fill_measured(
     kids: &[Kid],
     target_at: &dyn Fn(usize) -> f32,
     space: Space,
@@ -46,7 +46,7 @@ pub fn fill_measured(
 }
 
 #[allow(clippy::type_complexity)]
-pub fn fill_resumed(
+pub(crate) fn fill_resumed(
     kids: &[Kid],
     space_at: &dyn Fn(usize) -> crate::layout::fragment::token::Space,
     space: Space,

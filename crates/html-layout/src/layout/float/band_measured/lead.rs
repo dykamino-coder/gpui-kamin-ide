@@ -5,7 +5,7 @@ use crate::layout::box_kind::{atomic_inline, inline_level, out_of_flow, replaced
 
 /// The same paragraph probes serve top-level and nested floats. Their ranges
 /// refer to node positions before the non-painting probes are appended.
-pub fn probes(nodes: Vec<Node>, from: usize, to: usize, preserve: bool) -> Vec<Node> {
+pub(crate) fn probes(nodes: Vec<Node>, from: usize, to: usize, preserve: bool) -> Vec<Node> {
     use crate::dom::{Element, LeadProbe, Marks};
     let (base, line) = split(nodes, preserve);
     let probe = |children, base| {

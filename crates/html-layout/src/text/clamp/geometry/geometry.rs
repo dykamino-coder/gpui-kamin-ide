@@ -11,7 +11,7 @@ pub struct ClampGeometry {
     pub trim_end: f32,
 }
 
-pub use crate::text::clamp::ClampPlan;
+pub(super) use crate::text::clamp::ClampPlan;
 
 impl ClampGeometry {
     pub fn compute(

@@ -13,7 +13,7 @@ use crate::style::values::value::Len;
 use gpui::AnyElement;
 
 #[allow(clippy::too_many_arguments)]
-pub fn build_band_kid(
+pub(super) fn build_band_kid(
     float: bool,
     node: &Element,
     inherited: &BoxStyle,

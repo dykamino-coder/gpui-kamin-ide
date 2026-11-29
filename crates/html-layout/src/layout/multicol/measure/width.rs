@@ -40,7 +40,7 @@ pub(crate) fn column_layout_width(
 /// (`table_tree`) — ширина колонки и без условия простого потока
 /// (`column_layout_width`), её ряды кладёт раскладка; прочим — ширина меры
 /// строк.
-pub fn kid_layout_w(
+pub(crate) fn kid_layout_w(
     c: &Element,
     line_col_w: Option<f32>,
     layout_col_w: Option<f32>,

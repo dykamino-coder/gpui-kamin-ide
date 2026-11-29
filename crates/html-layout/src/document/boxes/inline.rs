@@ -18,7 +18,7 @@ use crate::layout::box_kind;
 use crate::style::computed::{Display, RubyRole};
 use std::string::String;
 
-pub mod content;
+mod content;
 pub(super) use content::len as offset;
 use content::{Closed, append, len};
 pub use content::{InlineContent, Item, ItemKind};

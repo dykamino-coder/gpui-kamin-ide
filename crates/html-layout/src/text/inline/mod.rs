@@ -51,7 +51,7 @@ mod tabs;
 pub use crate::text::inline::bidi_controls::bidi_marks;
 pub use crate::text::inline::tabs::tab_stops;
 
-pub mod normalization;
+pub(crate) mod normalization;
 mod text_case;
 
 use crate::dom::{Element, Node};
@@ -62,7 +62,7 @@ pub use crate::text::inline::collect::to_rotated_frame;
 use crate::text::inline::collect::*;
 pub use collect::band_of;
 #[cfg(any(test, feature = "engine-test-support"))]
-pub use collect::retained::Runs;
+pub(crate) use collect::retained::Runs;
 pub(super) mod hyphenate;
 pub use crate::text::inline::hyphenate::*;
 pub(super) mod spans;
@@ -223,7 +223,7 @@ fn collect_cx(
 
 /// The pieces of a flow with inline boxes from the runs the box tree prepared,
 /// if every text node takes its run.
-pub fn collect_mixed(
+pub(crate) fn collect_mixed(
     children: &[Node],
     inherited: &BoxStyle,
     atom: &mut dyn FnMut(&Element, &atom_parent::AtomCx) -> Option<Piece>,

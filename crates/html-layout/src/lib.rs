@@ -29,7 +29,7 @@ pub mod document {
     /// preparation stays with the document in `kamin-html`.
     pub mod viewport {
         pub mod root_scroll;
-        pub use root_scroll::RootScroll;
+        pub(crate) use root_scroll::RootScroll;
     }
 }
 

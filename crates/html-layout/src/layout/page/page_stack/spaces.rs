@@ -12,7 +12,7 @@ impl PageStack {
     }
 }
 
-pub struct Pages<'a> {
+pub(super) struct Pages<'a> {
     pub(super) names: &'a [String],
     pub(super) interned: &'a [String],
     pub(super) geoms: &'a [PageGeom],

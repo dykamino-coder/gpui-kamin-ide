@@ -8,7 +8,7 @@ use std::rc::Rc;
 const CAPACITY: usize = 4;
 
 #[derive(Default)]
-pub struct Plans {
+pub(super) struct Plans {
     slots: [Cell<Option<Rc<Plan>>>; CAPACITY],
     next: Cell<usize>,
     /// The plans of earlier frames (`reuse::band_plan`).
@@ -49,7 +49,7 @@ impl Plans {
         self.insert(plan)
     }
 
-    pub fn get(&self, width: f32) -> Option<Rc<Plan>> {
+    pub(super) fn get(&self, width: f32) -> Option<Rc<Plan>> {
         for slot in &self.slots {
             let plan = slot.take();
             let found = plan.as_ref().filter(|p| p.width == width).cloned();

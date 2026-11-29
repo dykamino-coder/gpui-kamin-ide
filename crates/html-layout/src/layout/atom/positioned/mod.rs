@@ -13,7 +13,7 @@ use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 mod children;
 mod paint_last;
 mod replaced;
-pub use paint_last::inline_abs_paint_last;
+pub(crate) use paint_last::inline_abs_paint_last;
 use replaced::replaced_abs_atom;
 
 mod static_box;

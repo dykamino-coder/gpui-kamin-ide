@@ -7,19 +7,19 @@ use crate::style::computed::Display;
 /// Сдвиг, фон и САМА ГРУППА рядов: от неё нужны и наследуемый стиль, и
 /// `node_id` с рамками — кромки группы строит ряд.
 #[derive(Clone, Copy, Default)]
-pub struct RowCarry<'a> {
+pub(in crate::layout::table) struct RowCarry<'a> {
     pub dx: f32,
     pub dy: f32,
     pub background: Option<crate::style::values::value::Color>,
     pub group: Option<&'a Element>,
 }
 
-pub struct TableRow<'a> {
+pub(in crate::layout::table) struct TableRow<'a> {
     pub element: &'a Element,
     pub carry: RowCarry<'a>,
 }
 
-pub fn collect_rows<'a>(
+pub(in crate::layout::table) fn collect_rows<'a>(
     nodes: &'a [Node],
     parent: Option<&'a Element>,
     carry: RowCarry<'a>,
@@ -81,7 +81,7 @@ pub fn collect_rows<'a>(
 }
 
 /// Row-group collapse applies even when a row specifies visible.
-pub fn row_collapsed(row: &Element, group: Option<&Element>) -> bool {
+pub(in crate::layout::table) fn row_collapsed(row: &Element, group: Option<&Element>) -> bool {
     row.style.used().reset_context.collapsed == Some(true)
         || group.is_some_and(|g| g.style.used().reset_context.collapsed == Some(true))
 }

@@ -14,7 +14,7 @@ impl Recipe {
 
     // Сборка детей — свой кадр: раскладка их копий в `prepare` вложена глубже.
     #[inline(never)]
-    pub fn recorded_children(
+    pub(super) fn recorded_children(
         &self,
         width: f32,
         host_box: Option<(f32, Option<f32>)>,

@@ -2,10 +2,10 @@
 //! строчный размер колонки, высота хвостового ряда после спаннера, подготовка и
 //! замер детей стопки колонок. Сборку элементов из этих мер ведёт `render`.
 
-pub mod children;
+mod children;
 mod floats;
-pub mod independent_kid;
-pub mod laid;
+mod independent_kid;
+pub(crate) mod laid;
 pub(crate) mod native_float;
 mod prepared;
 mod rows;
@@ -19,7 +19,7 @@ use floats::block_floats;
 pub use rows::{RowPlan, row_plan, row_plan_in};
 pub use stack_plan::{StackPlan, plan_at, stack_plan};
 pub use tail::{RowExtent, SpannerRow, tail_rest_height};
-pub use width::kid_layout_w;
+pub(crate) use width::kid_layout_w;
 use width::{column_layout_width, column_measure_width};
 
 #[cfg(test)]

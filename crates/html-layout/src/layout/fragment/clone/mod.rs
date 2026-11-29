@@ -10,7 +10,7 @@ use crate::layout::multicol::spanner::multicol_container;
 use crate::style::computed::Display;
 use crate::style::values::value::Len;
 mod dec;
-pub use dec::clone_dec;
+pub(crate) use dec::clone_dec;
 pub(crate) use dec::clone_fragment;
 
 /// Гибкий контейнер или сетка БЕЗ своей коробки (ни рамок, ни отбивок, ни фона,

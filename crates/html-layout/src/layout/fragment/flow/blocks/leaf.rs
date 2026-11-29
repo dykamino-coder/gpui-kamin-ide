@@ -10,7 +10,7 @@ pub(crate) use edges::Edges;
 mod piece;
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Leaf {
+pub(crate) struct Leaf {
     pub(crate) content_block: f32,
     pub(crate) edges: Edges,
 }

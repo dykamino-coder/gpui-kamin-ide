@@ -3,14 +3,14 @@
 use crate::layout::fragment::token;
 use crate::layout::fragment::types::Kid;
 mod result;
-pub use result::{Completion, Plan};
+pub(crate) use result::{Completion, Plan};
 mod piece;
 mod pieces;
 use piece::fill_pieces;
 mod open;
 use open::open_kid;
 mod cuts;
-pub mod oof;
+pub(crate) mod oof;
 use cuts::{cut_at, forced_or_fits, place_cut};
 mod clone_dec;
 use clone_dec::fill_clone_dec;
@@ -21,7 +21,7 @@ use clone_dec::fill_clone_dec;
 /// только укладка по копиям. Высота каждого фрагментаинера — отдельный
 /// аргумент `target_at`: её подбирает балансировка.
 #[derive(Clone, Copy, Debug)]
-pub struct Space {
+pub(crate) struct Space {
     pub(crate) limit: usize,
     pub(crate) space: token::Space,
 }
@@ -112,7 +112,7 @@ pub(crate) fn skip_float(
 }
 
 mod measured;
-pub use measured::{MeasureRequest, Measurement, fill_measured, fill_resumed};
+pub(crate) use measured::{MeasureRequest, Measurement, fill_measured, fill_resumed};
 pub(super) type Remeasure<'a> = dyn FnMut(MeasureRequest) -> Option<(Kid, f32)> + 'a;
 pub(super) type ResumeMeasure<'a> = dyn FnMut(MeasureRequest) -> Measurement + 'a;
 

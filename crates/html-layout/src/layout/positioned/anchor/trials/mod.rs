@@ -1,7 +1,7 @@
 //! Раздельные layout-пробы position-try; реестры prepaint видит лишь победитель.
 
 pub mod inline;
-mod run;
+pub mod run;
 pub use run::run;
 mod candidates;
 mod owned;

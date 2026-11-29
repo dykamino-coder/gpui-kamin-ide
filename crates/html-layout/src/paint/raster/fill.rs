@@ -2,7 +2,7 @@
 
 use gpui::{Bounds, Pixels, Style, Window, point, px};
 
-pub fn bounds(style: &Style, bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
+pub(crate) fn bounds(style: &Style, bounds: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
     bounds_with_exact(style, bounds, window.raster_frame().exact_bounds, window)
 }
 

@@ -8,7 +8,7 @@ use super::{
 use crate::style::computed::{Computed, Display};
 use gpui::{AnyElement, Pixels};
 
-pub(super) fn probe(frame: Frame, c: &Computed, sticky: Option<StickyShift>) -> Option<AnyElement> {
+pub fn probe(frame: Frame, c: &Computed, sticky: Option<StickyShift>) -> Option<AnyElement> {
     if !matches!(
         c.reset_box_layout.display,
         Some(Display::Grid | Display::InlineGrid | Display::GridLanes)

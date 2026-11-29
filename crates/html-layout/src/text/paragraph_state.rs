@@ -12,7 +12,7 @@ use std::rc::Rc;
 #[derive(Default)]
 pub struct ParagraphState {
     /// Previous-frame sizes and per-frame occurrence keys of rotated subtrees.
-    pub vertical: Rc<VerticalMeasures>,
+    pub(crate) vertical: Rc<VerticalMeasures>,
     /// Shaped paragraphs and fit results shared only inside this document.
     pub paragraphs: Rc<MeasureCache>,
 }

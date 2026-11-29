@@ -10,7 +10,7 @@ use crate::style::values::value::Len;
 /// Вложенный многоколоночник, который внешняя стопка ведёт РЯДАМИ (`nest_row`):
 /// обычный блок с колонками, высотой в точках, без вертикального письма; свои
 /// ряды (`column-height`) режет внешний фрагментаинер (`Rows::outer`).
-pub fn nested_rows_box(c: &Element) -> bool {
+pub(crate) fn nested_rows_box(c: &Element) -> bool {
     let s = &c.style.used();
     let sizes = BoxDimensions::for_element(c, s);
     multicol_container(s)

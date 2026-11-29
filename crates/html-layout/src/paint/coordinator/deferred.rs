@@ -11,7 +11,7 @@ static POSITIONED: PositionedTag = PositionedTag;
 /// A positioned root replayed from its native record (`paint::continuation`):
 /// its paint needs only the captured window state, so it joins the positioned
 /// phase of its stacking context even behind an opaque consumer.
-pub struct ReplayTag;
+pub(crate) struct ReplayTag;
 pub static REPLAY: ReplayTag = ReplayTag;
 
 pub(super) fn positioned(tag: &dyn std::any::Any) -> bool {

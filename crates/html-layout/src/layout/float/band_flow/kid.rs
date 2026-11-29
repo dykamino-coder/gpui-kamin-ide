@@ -77,17 +77,17 @@ pub type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div) -> gpui::AnyElement>;
 
 pub struct Kid {
     /// Постоянный слот узла; смена входов и dirty-путь не зависят от кадра.
-    pub intrinsic: crate::dom::IntrinsicSizes,
-    pub flow: Option<std::rc::Rc<crate::layout::fragment::flow::FlowMeasure>>,
-    pub watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
-    pub flow_key: usize,
+    pub(crate) intrinsic: crate::dom::IntrinsicSizes,
+    pub(crate) flow: Option<std::rc::Rc<crate::layout::fragment::flow::FlowMeasure>>,
+    pub(crate) watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
+    pub(crate) flow_key: usize,
     pub kind: Kind,
     /// Source identity for the canonical pagination recorder.
     pub node_id: u64,
     /// Independent float displacement returned by the pagination solver.
     pub pagination_offset: f32,
     /// Граница фрагмента для начала margin-box, в координатах BFC.
-    pub float_floor: Option<f32>,
+    pub(crate) float_floor: Option<f32>,
     /// CSS Break 3 section 4.1: an indivisible box, independent of its height.
     pub monolithic: bool,
     /// `clear` куска или блока потока (шаг F6): верх его border-box не выше
@@ -122,5 +122,5 @@ pub struct Kid {
     /// The kid paints only inside its box and layout overflow: no box of
     /// it has a containing block outside it (`reuse::layered::contained`).
     /// Far from the content mask it is not built (`holders`).
-    pub cull: bool,
+    pub(crate) cull: bool,
 }

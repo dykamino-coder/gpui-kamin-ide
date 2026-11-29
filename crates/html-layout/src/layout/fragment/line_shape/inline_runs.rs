@@ -13,7 +13,7 @@ use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 /// колонка делает копию обычным ребёнком: её поля и растяжение решает
 /// раскладка (CSS 2.1 §10.3.3). Только горизонтальная стопка и только при
 /// полях, которым нужна раскладка относительно ширины колонки.
-pub fn side_margin_wrap(el: AnyElement, copy: &Element, vertical: bool) -> AnyElement {
+pub(crate) fn side_margin_wrap(el: AnyElement, copy: &Element, vertical: bool) -> AnyElement {
     if vertical || !has_side_margins(copy) {
         return el;
     }

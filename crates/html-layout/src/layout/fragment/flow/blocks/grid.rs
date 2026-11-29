@@ -20,7 +20,7 @@ use crate::tolerance::COORD_EPS;
 
 /// Поточные элементы сетки в порядке документа.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct GridBox {
+pub(crate) struct GridBox {
     pub(crate) items: Vec<GridItem>,
     /// Сетка — подсетка родителя по блочной оси с тем же направлением потока: её ряды —
     /// дорожки родителя в том же порядке.
@@ -82,7 +82,7 @@ impl BlockBox {
 }
 
 /// Контейнер сетки, чьи ряды дают точки разрыва его элементам.
-pub fn grid_container(e: &Element) -> bool {
+pub(crate) fn grid_container(e: &Element) -> bool {
     let display = e.style.used().reset_box_layout.display;
     matches!(display, Some(Display::Grid) | Some(Display::InlineGrid))
 }
@@ -138,7 +138,7 @@ fn inherits_rows(grid: &Element, k: &Element) -> bool {
 /// (индекс экспортированных дорожек `Laid::rows`), размеры дорожек и элементов прежних рядов
 /// не меняются, охватывающие элементы растут со своей областью.
 #[derive(Clone, Debug, PartialEq)]
-pub struct RowPush {
+pub(crate) struct RowPush {
     pub(crate) grid: u64,
     pub(crate) track: usize,
 }
@@ -156,7 +156,7 @@ enum Edge {
 
 /// Куда встаёт распорка роста в разложенной стопке.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Pushed {
+pub(crate) enum Pushed {
     /// Независимое смещение float, не меняющее нормальную высоту родителя.
     Float(u64),
     /// Строка абзаца в независимом потоке flex-item.

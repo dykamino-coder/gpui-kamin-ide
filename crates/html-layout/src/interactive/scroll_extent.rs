@@ -149,7 +149,7 @@ impl Frame {
 }
 
 mod probes;
-mod projection;
+pub mod projection;
 mod settle;
 pub use probes::{FarRecord, decoration_clip, marker, probe, record_text, viewport_decoration};
 pub use projection::{project, projection};

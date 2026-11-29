@@ -166,7 +166,7 @@ pub(crate) fn relative_shift(e: &Element, parent: Option<&Element>) -> (f32, f32
 /// Спускаемся ПОКА у коробки ровно один непустой ребёнок: только тогда сдвиг
 /// заведомо общий для всего, что фрагмент рисует. Складываются лишь точечные
 /// края (`Len::Px`) — процентный край остаётся коробке, иначе он пропал бы.
-pub fn hoist_relative(e: &mut Element) -> (f32, f32) {
+pub(crate) fn hoist_relative(e: &mut Element) -> (f32, f32) {
     let (mut dx, mut dy) = (0.0f32, 0.0f32);
     let mut cur = e;
     loop {

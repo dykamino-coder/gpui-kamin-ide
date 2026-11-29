@@ -98,7 +98,7 @@ pub fn contains_block(children: &[Node]) -> bool {
     false
 }
 
-pub use crate::dom::whitespace::is_blank;
+pub(crate) use crate::dom::whitespace::is_blank;
 
 /// Схлопываются ли отступы этого элемента с соседями и родителем.
 ///

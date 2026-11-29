@@ -13,7 +13,7 @@ use crate::layout::fragment::{
 mod measure;
 mod project;
 
-pub struct Serial {
+pub(super) struct Serial {
     nodes: Vec<Node>,
     leaves: Vec<Lines>,
 }
@@ -32,7 +32,7 @@ enum Kind {
 
 impl Serial {
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn uncommitted(&self) -> bool {
+    pub(super) fn uncommitted(&self) -> bool {
         self.leaves
             .iter()
             .all(|l| l.pushes.iter().all(|p| p.growth.borrow().is_empty()))

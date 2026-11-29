@@ -20,7 +20,7 @@ use crate::layout::options::RenderOpts;
 use gpui::{AnyElement, IntoElement};
 
 /// `child` in its step-8 wrapper with paint key `key`.
-pub fn paint_last(child: AnyElement, key: u64) -> AnyElement {
+pub(super) fn paint_last(child: AnyElement, key: u64) -> AnyElement {
     crate::paint::coordinator::PaintLast::new(child)
         .key(key)
         .into_any_element()

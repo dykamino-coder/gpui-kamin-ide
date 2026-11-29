@@ -222,7 +222,7 @@ impl Watched {
         self.ids.contains(&id) || self.positioned.get().is_some_and(|p| p.contains(&id))
     }
 
-    pub fn normal(&self, id: u64, window: &Window) -> Option<gpui::Bounds<Pixels>> {
+    pub(crate) fn normal(&self, id: u64, window: &Window) -> Option<gpui::Bounds<Pixels>> {
         self.seen.borrow().get(&id)?.bounds(window)
     }
 

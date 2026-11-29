@@ -7,9 +7,9 @@ use crate::style::computed::BoxStyle;
 use gpui::{AnyElement, App, LayoutId, Window};
 use std::rc::Rc;
 
-pub mod native;
+mod native;
 mod source;
-pub use native::Native;
+pub(crate) use native::Native;
 pub use source::{collect, collect_nodes, collect_paged};
 
 pub(crate) fn contains_positioned(e: &Element) -> bool {
@@ -38,12 +38,12 @@ pub(super) fn any_box(e: &Element, hit: impl Fn(&Element) -> bool) -> bool {
     false
 }
 
-pub type PageSource = Rc<dyn Fn((f32, f32), &mut Window, &mut App) -> Rc<super::Snapshot>>;
+pub(crate) type PageSource = Rc<dyn Fn((f32, f32), &mut Window, &mut App) -> Rc<super::Snapshot>>;
 
 type Build = Box<dyn FnOnce(RenderOpts) -> AnyElement>;
 
 /// Построение, которому нужен Window, переносится в request_layout, без prepaint.
-pub fn defer(
+pub(crate) fn defer(
     kids: Vec<Node>,
     parent: BoxStyle,
     width: Option<f32>,

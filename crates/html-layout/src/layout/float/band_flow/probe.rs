@@ -35,7 +35,7 @@ pub fn probe(kid: &Kid, cb: f32, avail: f32, shapes: Option<Shapes>, p: &mut Pro
 }
 
 /// `probe` для любого построителя: каркас по виду `kind`.
-pub fn probe_of(
+pub(super) fn probe_of(
     kind: Kind,
     build: &Build,
     cb: f32,
@@ -137,7 +137,7 @@ pub(super) fn unrounded(tap: &Rc<Cell<Option<LayoutId>>>, window: &mut Window) -
 }
 
 /// Внутренние ширины ребёнка (min-content, max-content) border-box.
-pub fn intrinsic(kid: &Kid, p: &mut Probe) -> (f32, f32) {
+pub(super) fn intrinsic(kid: &Kid, p: &mut Probe) -> (f32, f32) {
     if let Some(size) = kid.intrinsic.get() {
         return size;
     }
@@ -156,7 +156,7 @@ pub fn intrinsic(kid: &Kid, p: &mut Probe) -> (f32, f32) {
 }
 
 /// Внутренние ширины того, что строит `build` (ребёнок или голова прогона).
-pub fn intrinsic_of(build: &Build, p: &mut Probe) -> (f32, f32) {
+pub(super) fn intrinsic_of(build: &Build, p: &mut Probe) -> (f32, f32) {
     p.temporary_layout(|p| intrinsic_layout(build, p))
 }
 

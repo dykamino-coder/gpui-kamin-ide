@@ -4,7 +4,7 @@ use super::*;
 
 /// Outermost absolute/fixed roots of `kids` continued by their native source;
 /// boxes inside a nested multicol belong to that container's own source.
-pub fn continuation_roots<'a>(kids: impl Iterator<Item = &'a Element>) -> Rc<[u64]> {
+pub(crate) fn continuation_roots<'a>(kids: impl Iterator<Item = &'a Element>) -> Rc<[u64]> {
     let mut roots = Vec::new();
     let mut pending: Vec<&Element> = kids.collect();
     while let Some(e) = pending.pop() {
@@ -25,6 +25,6 @@ pub fn continuation_roots<'a>(kids: impl Iterator<Item = &'a Element>) -> Rc<[u6
 
 /// An anchor-positioned box takes its place from anchors published on
 /// prepaint: the source settles it before its snapshot (`layout::source`).
-pub fn anchored(e: &Element) -> bool {
+pub(super) fn anchored(e: &Element) -> bool {
     crate::layout::positioned::anchor::resolve::needs_deferred(&e.style.used())
 }

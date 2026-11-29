@@ -18,16 +18,16 @@ use crate::style::computed::{BoxStyle, Computed, Display};
 use crate::style::values::value::Len;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled};
 mod inline_run;
-pub mod lift;
+mod lift;
 mod nested_lift;
 pub(super) use lift::band_flow_rest_lift;
 pub(in crate::layout::float) use lift::flow_interior_plain;
-pub mod kids;
-pub use kids::band_kids;
-pub mod build_kid;
+mod kids;
+pub(super) use kids::band_kids;
+mod build_kid;
 mod continuation;
-pub mod float_box;
-pub mod single;
+mod float_box;
+mod single;
 #[cfg(test)]
 mod tests;
 use build_kid::build_band_kid;
@@ -35,7 +35,7 @@ use build_kid::build_band_kid;
 /// Письмо коробки отличается от письма содержащего блока хоста —
 /// ортогональный поток (css-writing-modes-4 §7.3): shrink-to-fit и место по
 /// чужой оси каркас пробы не считает.
-pub fn band_orthogonal(c: &Computed, wm: WritingMode) -> bool {
+pub(super) fn band_orthogonal(c: &Computed, wm: WritingMode) -> bool {
     // Письмо наследуется: незаданное у коробки — письмо содержащего блока,
     // ортогональна только коробка, ЗАДАВШАЯ другое.
     c.vertical_decl().is_some_and(|v| v != wm.vertical())
@@ -135,7 +135,7 @@ pub(super) fn band_flow_block(c: &Element, em: f32) -> bool {
 /// строчные элементы, атомы) собирается в АНОНИМНЫЙ блок (CSS 2.1 §9.2.1.1)
 /// — у него своя строка и свои вырезы. Внепоточный сосед хост отменяет
 /// (как у `band_piece`).
-pub fn band_flow_rest(
+pub(super) fn band_flow_rest(
     rest: Vec<Node>,
     em: f32,
     wm: WritingMode,

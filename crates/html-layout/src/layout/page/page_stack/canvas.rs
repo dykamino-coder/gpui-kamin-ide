@@ -18,7 +18,7 @@ pub type CanvasLayerFn = std::rc::Rc<dyn Fn(f32, f32) -> AnyElement>;
 
 /// The image part of a propagated background: everything but the colour,
 /// which `PageGeom::canvas` paints. `None` when there is no image layer.
-pub fn image_layers(s: &Computed) -> Option<Computed> {
+pub(crate) fn image_layers(s: &Computed) -> Option<Computed> {
     if s.reset_background.gradient.is_none() && s.reset_background.bg_image.is_none() {
         return None;
     }
@@ -44,7 +44,7 @@ pub fn image_layers(s: &Computed) -> Option<Computed> {
 }
 
 /// A builder that lays the image layers out as a `w × h` block.
-pub fn builder(layers: Computed, root: BoxStyle, opts: RenderOpts) -> CanvasLayerFn {
+pub(crate) fn builder(layers: Computed, root: BoxStyle, opts: RenderOpts) -> CanvasLayerFn {
     std::rc::Rc::new(move |w, h| {
         let vcx = opts.cx.vcx();
         let mut st = layers.clone();

@@ -9,17 +9,17 @@ use crate::style::values::value::Len;
 
 /// Publication numbers at which the layout inputs of a box changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Epochs {
+pub(crate) struct Epochs {
     /// Own inputs: the used layout style, the attributes layout reads,
     /// marks, inline content, the list of child boxes.
-    pub layout: u32,
+    pub(crate) layout: u32,
     /// A descendant's own inputs changed (set on every ancestor up to the root).
-    pub child: u32,
+    pub(crate) child: u32,
     /// The box's min/max-content contribution to its ancestor may change.
-    pub intrinsic: u32,
+    pub(crate) intrinsic: u32,
     /// Something the element build of the box or of its subtree reads changed:
     /// layout inputs or paint-only ones (set on every ancestor).
-    pub paint: u32,
+    pub(crate) paint: u32,
 }
 
 /// Why a box is dirty at this publication.
