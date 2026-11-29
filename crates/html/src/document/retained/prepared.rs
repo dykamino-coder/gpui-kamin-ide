@@ -182,7 +182,11 @@ impl Document {
             nodes: self.nodes.clone(),
             tree: self.tree,
             // The frame builds into this document: the host's empty one is never made.
-            opts: opts.with_doc(self.state.clone()),
+            opts: {
+                let mut opts = opts.with_doc(self.state.clone());
+                crate::render::child_builder::bind(&mut opts.cx);
+                opts
+            },
             store: self.reuse.clone(),
             counters: Cell::new(None),
             layout_keys: key.is_some() && self.state.values.resources_unchanged(),
