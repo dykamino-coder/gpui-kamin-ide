@@ -193,7 +193,7 @@ impl Retained {
             let before = window.next_frame_callback_count();
             let deferred = self.deferred.take();
             let (paint, layered) = self.builder.record_paint(window, |w| {
-                let mut paint = |w: &mut Window| {
+                let paint = |w: &mut Window| {
                     tree.paint(w, cx);
                     if let Some(range) = deferred {
                         w.paint_local_deferred(range, cx);
