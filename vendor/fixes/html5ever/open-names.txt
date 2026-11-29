@@ -1,0 +1,1 @@
+Scope queries: the tree builder counts the local names of its open HTML elements, and a scope query for a name with no open element answers false without scanning the stack of open elements. Every block start tag asks whether a p is in button scope, so the scan over all ancestors made parsing a deeply nested document quadratic in its depth.

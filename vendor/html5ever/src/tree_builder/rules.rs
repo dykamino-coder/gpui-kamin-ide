@@ -344,7 +344,7 @@ where
                         self.sink.mark_script_already_started(&elem);
                     }
                     self.insert_appropriately(AppendNode(elem.clone()), None)?;
-                    self.push_into(&self.open_elems, elem)?;
+                    self.push(&elem)?;
                     self.to_raw_text_mode(ScriptData)
                 },
 
@@ -574,7 +574,7 @@ where
 
                 // FIXME: can we get here in the fragment case?
                 // What to do with the first element then?
-                self.open_elems.borrow_mut().truncate(1);
+                self.truncate_open(1);
                 self.insert_element_for(tag)?;
                 self.mode.set(InsertionMode::InFrameset);
                 ProcessResult::Done
@@ -1760,7 +1760,7 @@ where
                     }
 
                     if eq {
-                        self.open_elems.borrow_mut().truncate(stack_idx);
+                        self.truncate_open(stack_idx);
                         return Ok(ProcessResult::Done);
                     }
 
