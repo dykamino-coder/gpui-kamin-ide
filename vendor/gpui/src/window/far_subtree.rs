@@ -13,14 +13,15 @@
 //! What a subtree reaches comes from layout, not from the prepaint of its
 //! descendants: the node's border box with the scrollable overflow it shows
 //! (`TaffyLayoutEngine::overflow_extent`), placed at the node's window
-//! position. The test runs at prepaint only (`Div::prepaint`). Under a
-//! transform the rect is tested by its mapped image, as Blink tests a rect
-//! under a transform (`CullRect::IntersectsTransformed`): a transformed
-//! subtree prepaints in local space under a hit scope
+//! position. Under a transform that rect is tested by its mapped image, as
+//! Blink tests a rect under a transform (`CullRect::IntersectsTransformed`):
+//! at prepaint a transformed subtree runs in local space under a hit scope
 //! (`with_hitbox_transform`), so the rect and the visible part of the local
-//! mask are mapped out scope by scope and clipped by each parent's clip at
-//! entry; the matrices themselves apply only at paint, so none is pending
-//! at prepaint. Under a scroll node the mask is its interest rect:
+//! mask are mapped out scope by scope and clipped by each parent's clip; at
+//! paint the current transformation maps the rect into window space, where
+//! the mask already is (masks are mapped as they are pushed). A
+//! group or a captured segment paints in window space against its own mask,
+//! so the same test holds. Under a scroll node the mask is its interest rect:
 //! a scroll that would show a skipped subtree leaves that rect, and the host
 //! builds again. Only a 3D plane has no flat image of the rect (its
 //! projection depends on depth): nothing is skipped there.
@@ -77,6 +78,24 @@ impl Window {
         grown_by(self.content_mask().bounds, self.cull_distance())
     }
 
+    /// KaminIDE patch: the window-space bounds of the image of `bounds`, given
+    /// in the current paint space, under the current transformation.
+    pub fn bounds_in_window(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        if self.transformation_stack.is_empty() {
+            return bounds;
+        }
+        let m = self.current_transformation();
+        let s = self.scale_factor().max(0.01);
+        let corners = [bounds.origin, bounds.top_right(), bounds.bottom_left(), bounds.bottom_right()]
+            .map(|p| m.apply(point(p.x * s, p.y * s)));
+        let (mut lo, mut hi) = (corners[0], corners[0]);
+        for c in &corners[1..] {
+            lo = point(lo.x.min(c.x), lo.y.min(c.y));
+            hi = point(hi.x.max(c.x), hi.y.max(c.y));
+        }
+        Bounds::from_corners(point(lo.x / s, lo.y / s), point(hi.x / s, hi.y / s))
+    }
+
     /// The window rect of the subtree of layout node `id`, whose border box
     /// prepaint places at `bounds`, when it lies outside the cull rect (see
     /// the module); `None` when the subtree must be drawn.
@@ -108,9 +127,7 @@ impl Window {
             visible = s.forward.map_bounds(visible).intersect(&s.clip);
             scope = s.parent.as_deref();
         }
-        // Transforms apply at paint: during prepaint the transformation stack is empty and the
-        // hit scopes carry every transform entered, so `rect` is in window space now.
-        debug_assert!(self.transformation_stack.is_empty(), "far_subtree runs at prepaint");
+        let rect = self.bounds_in_window(rect);
         (!rect.intersects(&grown_by(visible, self.cull_distance()))).then_some(rect)
     }
 
