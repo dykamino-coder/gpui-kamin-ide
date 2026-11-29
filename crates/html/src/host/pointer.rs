@@ -96,15 +96,23 @@ impl Wrap for Pointered {
 /// When the pointer reaches the document (`reach`, the host's hitbox: no
 /// window content above it takes the pointer), the element of its space
 /// under `position` (`None` over no box: the document element, key 0 for
-/// `Document::sync_pointer`); `None` when it does not reach it.
+/// `Document::sync_pointer`); `None` when it does not reach it. A host
+/// without a hitbox has no bounds of its own: its document is only where it
+/// painted, and a pointer over none of its boxes (or off the window) does
+/// not reach it.
 fn target(
     window: &mut Window,
     space: u64,
     reach: Option<&Hitbox>,
     position: Point<Pixels>,
 ) -> Option<Option<gpui::HitTarget>> {
-    let reached = reach.is_none_or(|hitbox| hitbox.id.should_handle_scroll(window));
-    reached.then(|| window.element_at(position, space))
+    match reach {
+        Some(hitbox) => hitbox
+            .id
+            .should_handle_scroll(window)
+            .then(|| window.element_at(position, space)),
+        None => window.element_at(position, space).map(Some),
+    }
 }
 
 /// The key `Document::sync_pointer` takes for `target`.
