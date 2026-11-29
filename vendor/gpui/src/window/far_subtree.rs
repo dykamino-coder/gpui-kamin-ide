@@ -46,4 +46,14 @@ impl Window {
         };
         (!rect.intersects(&keep)).then_some(rect)
     }
+
+    /// The line fit and box width of each paragraph under layout node `id`
+    /// from its last layout, while `f` asks for more
+    /// (`TaffyLayoutEngine::subtree_line_fits`).
+    pub fn subtree_line_fits(&self, id: LayoutId, mut f: impl FnMut(Pixels, crate::LineFit) -> bool) {
+        let scale = self.scale_factor();
+        if let Some(engine) = self.layout_engine.as_ref() {
+            engine.subtree_line_fits(id, scale, &mut f);
+        }
+    }
 }

@@ -48,4 +48,24 @@ impl TaffyLayoutEngine {
             ),
         }
     }
+
+    /// KaminIDE patch: the line fit of each paragraph in the subtree of `id`
+    /// with its box width, from the last layout, in tree order, while `f`
+    /// asks for more: a subtree not prepainted still tells its lines.
+    pub fn subtree_line_fits(
+        &self,
+        id: LayoutId,
+        scale: f32,
+        f: &mut dyn FnMut(Pixels, super::LineFit) -> bool,
+    ) -> bool {
+        use taffy::TraversePartialTree;
+        let node = id.into();
+        if let Some(fit) = self.taffy.get_node_context(node).and_then(|c| c.measure.borrow().line_fit()) {
+            let width = self.taffy.unrounded_layout(node).size.width / scale;
+            return f(Pixels(width), fit);
+        }
+        self.taffy
+            .child_ids(node)
+            .all(|child| self.subtree_line_fits(LayoutId::from(child), scale, f))
+    }
 }

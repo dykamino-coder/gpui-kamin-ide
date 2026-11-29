@@ -1856,10 +1856,15 @@ pub struct Div {
 }
 
 /// KaminIDE patch: the owner of a subtree that may be skipped far from the
-/// window, given the subtree's window rect from layout; it returns whether
-/// the subtree may be skipped and keeps what the skipped prepaint would have
-/// published (the subtree's scrollable overflow, for instance).
-pub type FarCull = Box<dyn FnOnce(Bounds<Pixels>, &mut Window) -> bool>;
+/// window, given the subtree's window rect and layout node from layout; it
+/// keeps what the skipped prepaint would have published (the subtree's
+/// scrollable overflow, for instance) and returns what the skipped paint
+/// does instead, or `None` when the subtree is drawn.
+pub type FarCull = Box<dyn FnOnce(Bounds<Pixels>, LayoutId, &mut Window) -> Option<FarPaint>>;
+
+/// KaminIDE patch: run at the paint of a subtree skipped far from the window:
+/// only a painted frame learns which boxes it left out, not a probe's prepaint.
+pub type FarPaint = Box<dyn FnOnce(&mut Window)>;
 
 /// KaminIDE patch: observes a box's layout lifecycle without adding a node.
 /// The request phase records identity; prepaint sees the completed layout.
@@ -1972,7 +1977,7 @@ pub struct DivFrameState {
     layout_id: Option<LayoutId>,
     exact_bounds: Option<Bounds<Pixels>>,
     /// KaminIDE patch: the window rect of a subtree skipped far from the window.
-    far: Option<Bounds<Pixels>>,
+    far: Option<(Bounds<Pixels>, Option<FarPaint>)>,
 }
 
 /// Interactivity state displayed an manipulated in the inspector.
@@ -2128,9 +2133,9 @@ impl Element for Div {
         if let Some(cull) = self.far_cull.take()
             && let Some(id) = request_layout.layout_id
             && let Some(far) = window.far_subtree(id, bounds)
-            && cull(far, window)
+            && let Some(paint) = cull(far, id, window)
         {
-            request_layout.far = Some(far);
+            request_layout.far = Some((far, Some(paint)));
             return None;
         }
         let image_cache = self
@@ -2269,8 +2274,11 @@ impl Element for Div {
         cx: &mut App,
     ) {
         // KaminIDE patch: a skipped subtree's rect is the ink it paints for records.
-        if let Some(far) = request_layout.far {
-            window.offer_ink(far);
+        if let Some((far, paint)) = request_layout.far.as_mut() {
+            window.offer_ink(*far);
+            if let Some(paint) = paint.take() {
+                paint(window);
+            }
             return;
         }
         let image_cache = self

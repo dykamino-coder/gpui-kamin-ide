@@ -40,6 +40,12 @@ impl LineSink {
         self.broken.get()
     }
 
+    /// No more paragraph changes the answers: one has wrapped, and so the
+    /// block has no slack either.
+    fn settled(&self) -> bool {
+        self.broken.get()
+    }
+
     /// Абзац ширины `width` из одной строки `one` (`None` — иначе).
     fn note(&self, width: f32, one: Option<f32>) {
         self.paragraphs.set(self.paragraphs.get() + 1);
@@ -103,15 +109,24 @@ pub(crate) fn report(
         open.making.lines.note(width, one);
     }
 }
-/// A subtree of the open record was not prepainted (`layout::far_cull`):
-/// its paragraphs' lines are unknown, as a wrapped paragraph's would be.
-pub(crate) fn report_unknown(window: &Window) {
+/// The subtree of layout node `id` in the open record was not prepainted
+/// (`layout::far_cull`): its paragraphs tell their lines from layout. The
+/// walk ends where the sink can learn nothing more (`LineSink::settled`).
+pub(crate) fn report_laid_out(window: &Window, id: gpui::LayoutId) {
     let Some(reuse) = window.render_context::<FlowReuse>() else {
         return;
     };
     let Some(at) = reuse.open.get() else { return };
     if let Some(open) = reuse.pending.borrow().get(at) {
-        open.making.lines.note(0.0, None);
+        let sink = &open.making.lines;
+        window.subtree_line_fits(id, |width, fit| {
+            let one = match fit {
+                gpui::LineFit::One(line) => Some(f32::from(line)),
+                gpui::LineFit::Many => None,
+            };
+            sink.note(f32::from(width), one);
+            !sink.settled()
+        });
     }
 }
 

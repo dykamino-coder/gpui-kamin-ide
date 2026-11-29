@@ -197,10 +197,13 @@ pub(crate) fn measured_layout(
         } else {
             width
         };
-        return probe.vertical_content_baselines(size(
-            known.width.unwrap_or(across),
-            known.height.unwrap_or(width),
-        ));
+        return gpui::MeasuredContent {
+            line_fit: Some(gpui::LineFit::Many),
+            ..probe.vertical_content_baselines(size(
+                known.width.unwrap_or(across),
+                known.height.unwrap_or(width),
+            ))
+        };
     }
 
     let baseline = probe.measured_first_baseline(line_height, first_above, window);
@@ -225,6 +228,12 @@ pub(crate) fn measured_layout(
             let (w, h) = (known.width.unwrap_or(width), known.height.unwrap_or(across));
             (content > w || across > h).then(|| size(content.max(w), across.max(h)))
         },
+        // The lines a record of the block learns when its prepaint is
+        // skipped (`reuse::lines::report_laid_out`), as the paint splits them.
+        line_fit: Some(match lines.as_slice() {
+            [one] => gpui::LineFit::One(one.width + one.indent),
+            _ => gpui::LineFit::Many,
+        }),
         ..gpui::MeasuredContent::new(size(
             known.width.unwrap_or(width),
             known.height.unwrap_or(across),

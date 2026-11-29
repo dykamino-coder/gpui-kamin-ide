@@ -4,11 +4,14 @@
 //! record deferred (`layout::reuse::deferred`). The frames that bring either
 //! onto the screen (a taller window, a taller viewport) equal a fresh
 //! document's; a box the frame showed, even in part, is recorded again or
-//! builds the frame, never left stale.
+//! builds the frame, never left stale. Every subtree is drawn here: a box
+//! skipped far from the window is not painted off the screen at all
+//! (`far_edit_tests`).
 
 use super::box_repaint_tests::{frames, quads};
 use super::reuse_tests::{settled, update};
 use super::tests::{View, frame, open};
+use crate::layout::far_cull::drawing_all;
 use gpui::{TestAppContext, VisualTestContext, px, size};
 
 /// Edits off the screen that the layer cannot record (`revision::offscreen`).
@@ -73,11 +76,13 @@ fn fresh(
     html: &str,
     then: impl FnOnce(&gpui::Entity<View>, &mut VisualTestContext),
 ) -> (Vec<String>, Vec<String>) {
-    let (view, fresh) = open(cx, html);
-    small(fresh);
-    let first = quads(fresh);
-    then(&view, fresh);
-    (first, quads(fresh))
+    drawing_all(|| {
+        let (view, fresh) = open(cx, html);
+        small(fresh);
+        let first = quads(fresh);
+        then(&view, fresh);
+        (first, quads(fresh))
+    })
 }
 
 /// The edit of row `at` from a settled frame: whether it kept the frame
@@ -89,19 +94,21 @@ fn edited(
     wrapped: bool,
     then: impl FnOnce(&gpui::Entity<View>, &mut VisualTestContext),
 ) -> (bool, usize, Vec<String>, Vec<String>) {
-    let page = |edit: &str| framed(at, edit, wrapped);
-    let (view, vcx) = settled(cx, &page(""), &page(" data-x"));
-    small(vcx);
-    update(&view, vcx, &page(" data-x"));
-    update(&view, vcx, &page(""));
-    update(&view, vcx, &page(""));
-    let before = frames(&view, vcx);
-    update(&view, vcx, &page(" data-edit"));
-    let kept = frames(&view, vcx) == (before.0, before.1 + 1);
-    let waiting = vcx.update(|_, cx| view.read(cx).doc.reuse.deferred_repaints());
-    let after = quads(vcx);
-    then(&view, vcx);
-    (kept, waiting, after, quads(vcx))
+    drawing_all(|| {
+        let page = |edit: &str| framed(at, edit, wrapped);
+        let (view, vcx) = settled(cx, &page(""), &page(" data-x"));
+        small(vcx);
+        update(&view, vcx, &page(" data-x"));
+        update(&view, vcx, &page(""));
+        update(&view, vcx, &page(""));
+        let before = frames(&view, vcx);
+        update(&view, vcx, &page(" data-edit"));
+        let kept = frames(&view, vcx) == (before.0, before.1 + 1);
+        let waiting = vcx.update(|_, cx| view.read(cx).doc.reuse.deferred_repaints());
+        let after = quads(vcx);
+        then(&view, vcx);
+        (kept, waiting, after, quads(vcx))
+    })
 }
 
 /// The edit of row `at` keeps the frame (`keeps`), defers the record of its

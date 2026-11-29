@@ -75,6 +75,21 @@ fn edited(
     (Vec<String>, Vec<String>),
     (Vec<String>, Vec<String>),
 ) {
+    // Boxes painted off the screen wait: no subtree is skipped far away.
+    crate::layout::far_cull::drawing_all(|| edited_drawn(cx, page, then))
+}
+
+#[allow(clippy::type_complexity)]
+fn edited_drawn(
+    cx: &mut TestAppContext,
+    page: impl Fn(&str) -> String,
+    then: impl Fn(&gpui::Entity<View>, &mut VisualTestContext),
+) -> (
+    bool,
+    usize,
+    (Vec<String>, Vec<String>),
+    (Vec<String>, Vec<String>),
+) {
     let (view, vcx) = settled(cx, &page(""), &page(" data-x"));
     window(vcx, 300.);
     update(&view, vcx, &page(" data-x"));

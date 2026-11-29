@@ -116,9 +116,15 @@ fn fresh(cx: &mut TestAppContext, at: usize, target: Target, then: Then) -> [Vec
 
 /// The edit keeps the frame, waits (`defers`) or not, and every frame
 /// equals a fresh document's.
+/// Every subtree is drawn: the column pieces off the screen hold their boxes
+/// (a skipped far subtree holds none, `far_edit_tests`).
 fn check(cx: &mut TestAppContext, at: usize, target: Target, defers: bool, then: Then) {
-    let (kept, waiting, now, after) = edited(cx, at, target, then);
-    let [fresh_now, fresh_after] = fresh(cx, at, target, then);
+    let drawn = |cx: &mut TestAppContext| {
+        crate::layout::far_cull::drawing_all(|| {
+            (edited(cx, at, target, then), fresh(cx, at, target, then))
+        })
+    };
+    let ((kept, waiting, now, after), [fresh_now, fresh_after]) = drawn(cx);
     assert_eq!(
         first_difference(&now, &fresh_now),
         None,

@@ -61,6 +61,16 @@ thread_local! {
     pub(crate) static SKIPPED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// Run `f` with every subtree drawn: a test of what boxes painted off the
+/// screen do, which no skipped subtree may stand in for.
+#[cfg(test)]
+pub(crate) fn drawing_all<R>(f: impl FnOnce() -> R) -> R {
+    let was = DRAW_ALL.replace(true);
+    let result = f();
+    DRAW_ALL.set(was);
+    result
+}
+
 /// Count a subtree skipped far from the window.
 fn note_skipped() {
     crate::work::add!(FarSubtreesCulled, 1);
@@ -74,8 +84,11 @@ fn note_skipped() {
 /// (`scroll_extent::FarRecord`); a scrollport's own box and a paragraph
 /// admitting lines into fragments are drawn.
 pub(crate) fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Option<gpui::FarCull> {
-    if !enabled() || cx.position.geometry_record.is_some() || !may_skip(e) {
+    if !enabled() {
         return None;
+    }
+    if cx.position.geometry_record.is_some() || !may_skip(e) {
+        return refusal(cx.position.geometry_record.is_some());
     }
     let record = crate::interactive::scroll_extent::FarRecord::new(
         cx.scroll.frame.as_ref(),
@@ -83,17 +96,41 @@ pub(crate) fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Opti
         c,
         cx.scroll.sticky.as_ref(),
     );
-    Some(Box::new(move |rect, window| {
+    let id = e.node_id;
+    Some(Box::new(move |rect, layout, window| {
         use super::fragment::line_admission::Lines;
-        if record.scrollport() || window.render_context::<Lines>().is_some() {
-            return false;
+        if record.scrollport() {
+            crate::work::add!(FarRefusedScrollport, 1);
+            return None;
+        }
+        if window.render_context::<Lines>().is_some() {
+            crate::work::add!(FarRefusedLines, 1);
+            return None;
         }
         record.keep(rect);
-        // A block record in the making learns no lines of the subtree.
-        super::reuse::lines::report_unknown(window);
+        // A block record in the making learns the subtree's lines from layout.
+        super::reuse::lines::report_laid_out(window, layout);
         note_skipped();
-        true
+        Some(super::reuse::far_paint(id))
     }))
+}
+
+/// A box that draws its subtree whole: the work counters learn why when the
+/// subtree is far (a count of every box would not tell what drawing costs).
+fn refusal(record: bool) -> Option<gpui::FarCull> {
+    #[cfg(feature = "work-counters")]
+    return Some(Box::new(move |_, _, _| {
+        match record {
+            true => crate::work::add!(FarRefusedRecord, 1),
+            false => crate::work::add!(FarRefusedOutside, 1),
+        }
+        None
+    }));
+    #[cfg(not(feature = "work-counters"))]
+    {
+        let _ = record;
+        None
+    }
 }
 
 /// Whether this build lets boxes skip far subtrees.

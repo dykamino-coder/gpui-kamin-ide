@@ -25,6 +25,9 @@ pub(crate) struct Kept {
     /// The root-flow blocks the layer's frame skipped off the screen
     /// (`FlowReuse::finish`): no box of theirs is in the layer.
     unpainted: RefCell<HashSet<u64>>,
+    /// The boxes whose subtrees the layer's frame skipped far from the window
+    /// (`far_paint`): no box of theirs is in the layer.
+    far: std::rc::Rc<FarSkipped>,
     /// Records of boxes off the screen, waiting for a frame that shows them.
     deferred: super::deferred::Deferred,
 }
@@ -88,14 +91,17 @@ impl Store {
             }
             // The frame painting now names its skipped blocks when it finishes.
             self.layer.unpainted.take();
+            self.layer.far.0.take();
             let shown = window.content_mask().bounds.scale(window.scale_factor());
             self.layer
                 .deferred
                 .start(Some(shown), self.epoch.get(), window.scale_factor());
         }
         let mut inner = None;
+        // Only the paint of this frame names the subtrees it skipped far away.
+        let far = Some(self.layer.far.clone());
         let (_, layer) = window.record_scene_layer(source.as_ref(), |window| {
-            inner = Some(window.record_retained_paint(f).1);
+            inner = Some(window.with_render_context(far, |w| w.record_retained_paint(f).1));
         });
         let (layer, why) = match layer {
             gpui::RecordedLayer::Layer(layer) => {
@@ -199,11 +205,31 @@ impl Store {
     /// edit of a skipped block in Blink only marks it for paint when the cull
     /// rect reaches it (`cull_rect_updater.cc`).
     pub(crate) fn unpainted(&self, id: u64) -> bool {
-        self.layer.unpainted.borrow().contains(&id)
+        self.layer.unpainted.borrow().contains(&id) || self.layer.far.0.borrow().contains(&id)
     }
 
     /// Whether the layer's frame skipped any block.
     pub(crate) fn skipped_any(&self) -> bool {
-        !self.layer.unpainted.borrow().is_empty()
+        !self.layer.unpainted.borrow().is_empty() || !self.layer.far.0.borrow().is_empty()
     }
 }
+
+/// What the paint of box `id`, whose subtree the frame skips far from the
+/// window (`layout::far_cull`), does instead: the layer's frame names it
+/// skipped (`Store::unpainted`). Only the paint of a frame names it, not the
+/// prepaint of a probe or of a discarded engine, and a box with no node
+/// (`0`, synthetic) names nothing.
+pub(crate) fn far_paint(id: u64) -> gpui::FarPaint {
+    Box::new(move |window| {
+        if let Some(far) = window.render_context::<FarSkipped>()
+            && id != 0
+        {
+            far.0.borrow_mut().insert(id);
+        }
+    })
+}
+
+/// The boxes whose subtrees the layer's frame skipped far from the window,
+/// named by its paint (`Store::paint_layered`, `far_paint`).
+#[derive(Default)]
+pub(crate) struct FarSkipped(RefCell<HashSet<u64>>);
