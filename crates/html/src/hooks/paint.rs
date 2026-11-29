@@ -70,6 +70,14 @@ pub(crate) fn with_replay_pieces<R>(
     crate::paint::continuation::replayed::with_pieces(pieces, window, f)
 }
 
+/// Keep replay admission active while descendant prepaint visits are suspended.
+pub(crate) fn enter_replay_pieces(
+    pieces: std::rc::Rc<crate::layout::fragment::replay_pieces::ReplayPieces>,
+    window: &mut Window,
+) -> impl Sized + use<> {
+    crate::paint::continuation::replayed::enter_pieces(pieces, window)
+}
+
 /// Record of a split child's main copy in which the own paint of clone roots `ids` is hidden.
 pub(crate) fn with_clone_hidden<R>(
     ids: std::rc::Rc<std::collections::HashSet<u64>>,

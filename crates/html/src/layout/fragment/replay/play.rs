@@ -67,7 +67,7 @@ impl Routes {
             pieces: self.slots.clone(),
         });
         let scopes = context.with(|window, _| {
-            let pieces = crate::paint::continuation::replayed::enter_pieces(pieces, window);
+            let pieces = crate::hooks::enter_replay_pieces(pieces, window);
             let hits = window.enter_prepaint_segments(self.extent, self.routes.clone())?;
             let slices = window.enter_paint_segment_slices(self.slices.clone())?;
             Ok::<_, PaintRecordError>((slices, hits, pieces))

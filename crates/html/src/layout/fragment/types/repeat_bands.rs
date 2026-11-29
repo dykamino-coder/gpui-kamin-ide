@@ -48,8 +48,7 @@ impl Repeat {
                     .get_mut(f.copy - 1)
                     .map(|el| (el, -f.head - src))
             });
-        let foot =
-            foot_offset.and_then(|offset| self.foot_els.get_mut(f.copy).map(|el| (el, offset)));
+        let foot = self.foot_els.get_mut(f.copy).zip(foot_offset);
         head.into_iter().chain(foot)
     }
 

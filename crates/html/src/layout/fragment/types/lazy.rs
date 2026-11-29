@@ -85,13 +85,8 @@ impl Hooks for Deferred {
         context: gpui::PrepaintContext<'env>,
     ) -> gpui::PrepaintFuture<'a, ()> {
         Box::pin(async move {
-            self.0
-                .element
-                .borrow_mut()
-                .as_mut()
-                .unwrap()
-                .prepaint_async(stack, context)
-                .await;
+            let mut element = crate::hooks::SharedElement::take(&self.0.element);
+            element.element().prepaint_async(stack, context).await;
         })
     }
 
