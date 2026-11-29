@@ -758,7 +758,7 @@ where
         {
             let style = &self.taffy.nodes[node_id.into()].style;
             let border = || crate::util::ResolveOrZero::resolve_or_zero(style.border, None, calc_value);
-            output = super::kamin_output::clip_overflow(output, style, border);
+            super::kamin_output::clip_overflow(&mut output, style, border);
         }
         // Still inside the cache-miss closure, so cache entries include OOF placement.
         // Measure passes must not commit hoisted box layouts.

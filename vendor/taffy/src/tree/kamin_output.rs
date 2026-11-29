@@ -50,22 +50,25 @@ pub(super) fn adapt(mut output: LayoutOutput, style: &Style) -> LayoutOutput {
 /// `ScrollableOverflowCalculator::ScrollableOverflowForPropagation`). `border` resolves the
 /// box's border, only for a box that clips; the rectangle is relative to its padding box. The
 /// ancestors then take it as it is (`compute_scrollable_overflow_contribution`).
+/// Out of line and in place: it runs in every node's layout frame, and the recursion of deep
+/// documents keeps that frame small.
 #[cfg(feature = "content_size")]
+#[inline(never)]
 pub(super) fn clip_overflow(
-    mut output: LayoutOutput,
+    output: &mut LayoutOutput,
     style: &Style,
     border: impl FnOnce() -> crate::geometry::Rect<f32>,
-) -> LayoutOutput {
+) {
     use crate::style::{Contain, Overflow};
     // A scroll container keeps its overflow: it is its scroll range, and its ancestors take
     // its border box alone.
     if style.overflow.x.is_scroll_container() || style.overflow.y.is_scroll_container() {
-        return output;
+        return;
     }
     let paint = style.contain.contains(Contain::PAINT);
     let clips = (paint || style.overflow.x == Overflow::Clip, paint || style.overflow.y == Overflow::Clip);
     if !clips.0 && !clips.1 {
-        return output;
+        return;
     }
     let margin = if clips.0 && clips.1 { style.overflow_clip_margin } else { crate::geometry::Rect::ZERO };
     let padding_box = output.size - border().sum_axes();
@@ -78,7 +81,6 @@ pub(super) fn clip_overflow(
         rect.top = rect.top.max(-margin.top);
         rect.bottom = rect.bottom.min(padding_box.height + margin.bottom).max(rect.top);
     }
-    output
 }
 
 #[cfg(test)]
@@ -197,7 +199,8 @@ mod tests {
         let mut output = measured();
         output.scrollable_overflow_rect = Rect { left: -100.0, right: 136.0, top: -100.0, bottom: 146.0 };
         let border = Rect { left: 2.0, right: 2.0, top: 2.0, bottom: 2.0 };
-        clip_overflow(output, style, || border).scrollable_overflow_rect
+        clip_overflow(&mut output, style, || border);
+        output.scrollable_overflow_rect
     }
 
     #[test]
