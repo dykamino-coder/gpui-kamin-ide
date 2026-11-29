@@ -95,6 +95,24 @@ pub(crate) fn fixup_table_children(children: &[Node]) -> Vec<Node> {
     fixup_children(children, false)
 }
 
+/// An absolutely positioned child of the table box is out of flow (CSS 2
+/// §9.6): it is not table content, so §17.2.1 wraps it in no anonymous table
+/// object. It stays a child of the table box, whose padding box is its
+/// containing block when the table is positioned (css-tables-3 §3.3, Blink
+/// `LayoutTable` and Gecko `nsTableWrapperFrame` keep it out of the grid).
+fn out_of_flow(el: &Element) -> bool {
+    crate::style::flow::absolutely_positioned(el.style.used().reset_positioned.position)
+}
+
+/// The out-of-flow children of a table box (`out_of_flow`), after
+/// `display: contents` children are replaced by their own children.
+pub(crate) fn table_out_of_flow(children: &[Node]) -> Vec<Node> {
+    flatten_contents(children)
+        .into_iter()
+        .filter(|n| matches!(n, Node::Element(el) if out_of_flow(el)))
+        .collect()
+}
+
 fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
     let mut out: Vec<Node> = vec![];
     let mut stray: Vec<Node> = vec![];
@@ -134,7 +152,7 @@ fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
             Node::Element(el) => {
                 // Колоночные элементы — не содержимое: их читают дорожки.
                 // Роль задаётся тегом ИЛИ `display` (§17.2.1).
-                if !in_group && col_role(el).is_some() {
+                if !in_group && (col_role(el).is_some() || out_of_flow(el)) {
                     continue;
                 }
                 let group = el.style.used().reset_box_layout.display
@@ -176,6 +194,7 @@ fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
                     Some(Node::Element(el)) => {
                         el.style.used().reset_box_layout.display != Some(Display::Contents)
                             && col_role(el).is_none()
+                            && !out_of_flow(el)
                             && !is_cell(el)
                             && el.tag != "caption"
                             && el.style.used().reset_context.is_caption != Some(true)

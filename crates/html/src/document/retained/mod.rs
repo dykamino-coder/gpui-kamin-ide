@@ -17,6 +17,8 @@
 mod animation_tests;
 mod box_repaint;
 #[cfg(test)]
+mod table_out_of_flow_tests;
+#[cfg(test)]
 mod box_repaint_tests;
 #[cfg(test)]
 mod child_removal_tests;
