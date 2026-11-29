@@ -145,7 +145,7 @@ fn built_div(
             .ui
             .cursor
             .as_deref()
-            .and_then(crate::paint::apply::css_cursor);
+            .and_then(crate::interactive::hitbox::css_cursor);
         d = d.hit_key(e.node_id, cursor);
         if e.tag == "html" {
             d = d.hit_root();
@@ -184,7 +184,7 @@ fn built_div(
     ) {
         d = d.child(probe);
     }
-    if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, cx.contracts.build) {
+    if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, *cx.contracts.build) {
         d = d.child(probe);
     }
     let mut d = clamp::apply(d, e, c, cx);

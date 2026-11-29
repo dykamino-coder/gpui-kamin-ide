@@ -31,26 +31,34 @@
 
 #[cfg(test)]
 mod depth_tests;
+// Tests of `kamin-layout` modules that need the full document or render.
+#[cfg(test)]
+mod lower_tests;
 
 pub use kamin_style::budget;
 #[cfg(test)]
 pub mod coverage;
 pub mod group_reasons;
-pub mod paint_path;
+/// Counters of the paint-only path of restyles (`kamin_layout::paint_path`) and
+/// the census of a document's boxes for it.
+pub mod paint_path {
+    pub use crate::paint_census::census;
+    pub use kamin_layout::paint_path::*;
+}
+mod paint_census;
 pub mod why;
 /// The memory report's walk state (`Document::heap_report`) for hosts and DevTools.
 #[cfg(feature = "heap-report")]
 pub use kamin_heap as heap;
+pub(crate) use kamin_layout::hooks;
 pub(crate) use kamin_style::defaults;
 pub use kamin_style::diagnostics;
 pub use kamin_style::work;
-pub(crate) mod hooks;
 pub mod host;
 pub use crate::document::dom;
 pub use dom::NodeKey;
 pub use dom::encoding;
 pub use kamin_font_facts::font_facts;
-pub(crate) use kamin_style::box_facts;
 pub use kamin_style::tolerance;
 pub use style::css;
 /// Внешний путь геометрии страниц (`kamin_html::flow::PageGeom`).
@@ -72,19 +80,14 @@ pub use animation::clock::{AnimationFrame, AnimationTimeSource};
 pub(crate) use kamin_style::cache;
 #[expect(unused_imports, reason = "корень нижней фазы без верхних читателей")]
 pub(crate) use kamin_style::color;
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "корень нижней фазы читают только тесты")
-)]
-pub(crate) use kamin_style::css_syntax;
 pub(crate) mod document;
 pub(crate) mod interactive;
-pub(crate) mod layout;
+pub(crate) use kamin_layout::layout;
 pub(crate) mod paint;
 pub(crate) use kamin_style::resources;
 #[path = "document/style/mod.rs"]
 pub(crate) mod style;
-pub(crate) mod text;
+pub(crate) use kamin_layout::text;
 pub(crate) use kamin_style::values;
 
 pub use style::ua::BROWSER_CSS;

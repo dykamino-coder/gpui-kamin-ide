@@ -18,7 +18,7 @@ fn direct_static_anchors_survive_filtering_and_a_changed_normal_sibling(
         );
         let mut opts = RenderOpts {
             viewport: (400., 400.), normal_line_height: 1.2,
-            text: Default::default(), cx: Default::default(), frag: Default::default(),
+            text: Default::default(), cx: crate::document::bound_cx(), frag: Default::default(),
         };
         opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
         opts.cx.values.viewport = opts.viewport;
@@ -101,7 +101,7 @@ fn direct_children_resolve_insets_and_percentages_against_the_host_box(
         );
         let mut opts = RenderOpts {
             viewport: (400., 400.), normal_line_height: 1.2,
-            text: Default::default(), cx: Default::default(), frag: Default::default(),
+            text: Default::default(), cx: crate::document::bound_cx(), frag: Default::default(),
         };
         opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
         opts.cx.values.viewport = opts.viewport;
@@ -145,7 +145,7 @@ fn nested_containing_block_keeps_its_flow_place_in_the_host_box(cx: &mut gpui::T
             let tree = crate::document::parsed::parse(markup, "");
             let mut opts = RenderOpts {
                 viewport: (400., 400.), normal_line_height: 1.2,
-                text: Default::default(), cx: Default::default(), frag: Default::default(),
+                text: Default::default(), cx: crate::document::bound_cx(), frag: Default::default(),
             };
             opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
             opts.cx.values.viewport = opts.viewport;

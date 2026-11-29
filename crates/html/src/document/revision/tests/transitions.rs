@@ -5,7 +5,6 @@
 use super::states::{find, source};
 use crate::document::Document;
 use crate::style::values::value::Len;
-use std::rc::Rc;
 
 /// The document with `#b` hovered at 2 s on its timeline.
 fn hovered(page: &str) -> Document {

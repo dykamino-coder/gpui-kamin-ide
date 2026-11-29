@@ -13,7 +13,7 @@ mod sizing;
 mod text_context;
 
 fn block_cx() -> crate::layout::cx::LayoutCx {
-    let mut cx = crate::layout::cx::LayoutCx::default();
+    let mut cx = crate::document::bound_cx();
     cx.constraints.set_avail_w(Some(100.));
     cx
 }

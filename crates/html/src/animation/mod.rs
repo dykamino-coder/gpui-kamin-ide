@@ -8,7 +8,7 @@
 
 mod animation_frame;
 pub(super) mod animation_live;
-pub(crate) mod clock;
+pub(crate) use kamin_layout::animation::clock;
 pub mod frames;
 mod keyframe;
 mod keyframe_time;

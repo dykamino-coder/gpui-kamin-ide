@@ -8,7 +8,7 @@ fn sample(html: &str, width: f32, window: &mut Window, app: &mut App) -> (Rc<Sna
         viewport: (400., 400.),
         normal_line_height: 1.2,
         text: Default::default(),
-        cx: Default::default(),
+        cx: crate::document::bound_cx(),
         frag: Default::default(),
     };
     opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
