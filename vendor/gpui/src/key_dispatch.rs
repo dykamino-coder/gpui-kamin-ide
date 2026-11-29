@@ -295,8 +295,8 @@ impl DispatchTree {
         let outer_parent = self.node_stack.last().copied();
         self.nodes.reserve(old_range.len());
         for source_node in &mut source.nodes[old_range.clone()] {
-            // Родители уже стоят перед потомками. Перенос меняет их индексы,
-            // но не требует повторно открывать контексты каждого элемента.
+        // Parents precede their descendants. Rebase their indices without
+        // reopening the context stacks of every retained node.
             let parent = source_node
                 .parent
                 .filter(|id| old_range.contains(&id.0))

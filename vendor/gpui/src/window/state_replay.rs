@@ -1,8 +1,8 @@
-//! Перенос таблицы состояний целиком, когда replay сохранил все её ключи.
+//! Transfers the state table when replay has preserved every remaining key.
 //!
-//! Диапазоны относятся к прежнему списку обращений и к месту его копии.
-//! Пропущенные обращения разрешены только после извлечения их состояния:
-//! так удалённые поддеревья не остаются в таблице следующих кадров.
+//! Ranges identify accesses in the previous frame and their copied destinations.
+//! A gap is allowed only after its states have been removed, so a deleted
+//! subtree cannot survive in the state table of a subsequent frame.
 
 use std::ops::Range;
 
@@ -31,7 +31,7 @@ impl StateReplay {
         });
     }
 
-    /// Каждый оставшийся ключ прежней таблицы входит в скопированный диапазон.
+    /// Every remaining key of the old table belongs to a copied range.
     pub(super) fn covers(
         &self,
         length: usize,

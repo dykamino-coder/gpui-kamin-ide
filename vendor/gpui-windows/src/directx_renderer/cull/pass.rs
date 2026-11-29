@@ -185,8 +185,8 @@ impl DirectXRenderer {
                 PrimitiveBatch::Layer(index) => {
                     if let Some(layer) = scene.layer(index) {
                         self.layer_cache.keep(layer.id());
-                        // Границы scroll-слоя уже включают растровые края.
-                        // Не раскрываем команды, если damage не касается слоя.
+                    // Scroll-layer bounds already include raster fringes.
+                    // Do not materialize commands outside the damage region.
                         if layer.is_scroll_layer()
                             && let Some(bounds) = layer.bounds()
                             && !rects.iter().any(|rect| {

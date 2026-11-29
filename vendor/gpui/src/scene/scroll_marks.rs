@@ -378,8 +378,8 @@ impl Scene {
             // A surrounding paint layer gives every primitive the same
             // order. Replacing only part by a retained layer would move it
             // after the other primitive kinds at that tied order.
-            // Единственную команду дешевле сдвинуть напрямую, чем выделять,
-            // рисовать и компоновать для неё отдельную поверхность.
+        // Moving one command directly costs less than allocating, rasterizing,
+        // and compositing a separate surface for it.
             if retained && reservoir.run.retainable && reservoir.run.items.len() > 1
                 && self.at_root() && !self.in_group {
                 diagnostics::note(0, 1);

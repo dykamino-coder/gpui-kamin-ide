@@ -48,8 +48,8 @@ fn retained_strips_equal_full_raster_on_hardware_and_software() {
     ] {
         let device =
             DirectXDevices::with_instrumentation(preference.clone(), Default::default()).unwrap();
-        // Короткий слой целиком вне вошедшей полосы: отсечение сохраняет
-        // его прежние пиксели, включая полупрозрачный хвост тени.
+    // A short layer stays outside the entering strip. Culling must preserve
+    // its previous pixels, including the translucent shadow fringe.
         for (with_background, rows) in [(true, 50), (false, 50), (false, 2)] {
             let source = source(with_background, rows);
             let mut renderer = offscreen(&device, W, H);
