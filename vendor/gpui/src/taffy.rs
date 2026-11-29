@@ -32,7 +32,7 @@ mod overflow_contribution;
 mod subtree_bounds;
 pub use final_geometry::{FinalLayout, LayoutEpoch, LayoutSpace, LayoutTreeId};
 pub use measured_box::MeasuredBox;
-pub use measured_content::{MeasuredContent, MeasuredStaticPosition};
+pub use measured_content::{LineFit, MeasuredContent, MeasuredStaticPosition};
 pub use measurement::LayoutMeasurement;
 
 impl TaffyLayoutEngine {
@@ -118,6 +118,16 @@ pub trait Measure: 'static {
     /// A kept leaf is claimed for a new pass (`Window::prepare_retained_measures`):
     /// make at request time what its measures of that pass will read.
     fn prepare(&mut self) {}
+
+    /// The measure the leaf's performed layout took (`measured`): what it
+    /// keeps of it is the leaf's until the next one (`line_fit`).
+    fn performed(&mut self, _measured: &MeasuredContent) {}
+
+    /// The paragraph's line fit in its last performed layout
+    /// (`TaffyLayoutEngine::subtree_line_fits`).
+    fn line_fit(&self) -> Option<LineFit> {
+        None
+    }
 }
 
 /// KaminIDE patch: a host measure that may give a smaller form of itself

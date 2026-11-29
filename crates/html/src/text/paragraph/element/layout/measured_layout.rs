@@ -197,10 +197,13 @@ pub(crate) fn measured_layout(
         } else {
             width
         };
-        return probe.vertical_content_baselines(size(
-            known.width.unwrap_or(across),
-            known.height.unwrap_or(width),
-        ));
+        return gpui::MeasuredContent {
+            line_fit: Some(gpui::LineFit::Many),
+            ..probe.vertical_content_baselines(size(
+                known.width.unwrap_or(across),
+                known.height.unwrap_or(width),
+            ))
+        };
     }
 
     let baseline = probe.measured_first_baseline(line_height, first_above, window);
@@ -216,10 +219,21 @@ pub(crate) fn measured_layout(
         first_y: baseline,
         last_y: last_baseline,
         lines_y: Some(probe.content_line_baselines(baseline)),
-        // Lines longer than the box overflow it: layout decides the bars of
-        // the scrollport around from them (`scroll_extent::classic`).
-        overflow: (content > known.width.unwrap_or(width))
-            .then(|| size(content, known.height.unwrap_or(across))),
+        // Lines longer than the box, or more of them than its height holds,
+        // overflow it (CSS Overflow 3 §2.2: line boxes are scrollable
+        // overflow): layout decides the bars of the scrollport around from
+        // them (`scroll_extent::classic`), and a subtree skipped far from
+        // the window reaches as far (`layout::far_cull`).
+        overflow: {
+            let (w, h) = (known.width.unwrap_or(width), known.height.unwrap_or(across));
+            (content > w || across > h).then(|| size(content.max(w), across.max(h)))
+        },
+        // The lines a record of the block learns when its prepaint is
+        // skipped (`reuse::lines::report_laid_out`), as the paint splits them.
+        line_fit: Some(match lines.as_slice() {
+            [one] => gpui::LineFit::One(one.width + one.indent),
+            _ => gpui::LineFit::Many,
+        }),
         ..gpui::MeasuredContent::new(size(
             known.width.unwrap_or(width),
             known.height.unwrap_or(across),

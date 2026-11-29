@@ -197,6 +197,8 @@ pub(super) fn leaf(
         let output = measured.to_native(scale);
         // Intrinsic probes must not replace metadata belonging to a cached full layout.
         if performed {
+            // KaminIDE patch: the measure keeps what only the performed layout tells.
+            context.measure.borrow_mut().performed(&measured);
             let size = output.size;
             if let Some((positions, lines, lines_x, from_right, old_size)) = &before {
                 context.remeasured |= *old_size != size

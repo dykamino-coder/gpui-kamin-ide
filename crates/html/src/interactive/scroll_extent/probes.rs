@@ -106,3 +106,54 @@ pub(crate) fn record_text(
         .and_modify(|r| *r = super::geometry::union(*r, rect))
         .or_insert(rect);
 }
+
+/// What a box whose subtree is skipped far from the window keeps in its
+/// scrollport (`layout::far_cull`): the subtree's scrollable overflow, from
+/// layout, joins the range as the box's own area, in place of the boxes and
+/// lines its descendants would have recorded.
+pub(crate) struct FarRecord {
+    frame: Option<Frame>,
+    id: u64,
+    clip: Clip,
+    sticky: Option<super::exact_probe::StickyShift>,
+}
+
+impl FarRecord {
+    pub(crate) fn new(
+        frame: Option<&Frame>,
+        id: u64,
+        c: &Computed,
+        sticky: Option<&super::exact_probe::StickyShift>,
+    ) -> Self {
+        Self {
+            frame: frame.cloned(),
+            id,
+            clip: Clip::new(c),
+            sticky: sticky.cloned(),
+        }
+    }
+
+    /// The box owns its scrollport: its prepaint measures the range.
+    pub(crate) fn scrollport(&self) -> bool {
+        self.frame
+            .as_ref()
+            .is_some_and(|f| f.root.get() == Some(self.id))
+    }
+
+    /// Keep `b`, the subtree's window rect from layout.
+    pub(crate) fn keep(self, mut b: Bounds<Pixels>) {
+        let Some(frame) = self.frame else { return };
+        b.origin -= super::exact_probe::sticky_shift(self.sticky.as_ref());
+        frame.boxes.push(super::BoxRecord {
+            id: self.id,
+            rect: [
+                f32::from(b.left()),
+                f32::from(b.top()),
+                f32::from(b.right()),
+                f32::from(b.bottom()),
+            ],
+            clip: self.clip,
+            snap: None,
+        });
+    }
+}
