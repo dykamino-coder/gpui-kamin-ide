@@ -19,8 +19,6 @@ mod animation_tests;
 mod auto_margin_center_tests;
 #[cfg(test)]
 mod auto_margin_context_tests;
-#[cfg(test)]
-mod painted_rects;
 mod box_repaint;
 #[cfg(test)]
 mod box_repaint_tests;
@@ -45,6 +43,8 @@ mod hover_repaint_tests;
 mod hover_replay_tests;
 #[cfg(test)]
 mod input_replay_tests;
+#[cfg(test)]
+mod painted_rects;
 #[cfg(test)]
 mod scrollbar_track_tests;
 mod snapshot;
