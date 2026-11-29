@@ -16,6 +16,36 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    /// A copy without the probes' elements: those belong to the frame that
+    /// made them, a kept plan outlives it (`reuse::band_plan`).
+    pub(super) fn detached(&self) -> Self {
+        fn slots(of: &[Slot]) -> Vec<Slot> {
+            of.iter()
+                .map(|s| Slot {
+                    prepared: Default::default(),
+                    clamp: s.clamp.clone(),
+                    geometry: s.geometry.clone(),
+                    overflow: s.overflow,
+                    x: s.x,
+                    y: s.y,
+                    avail: s.avail,
+                    shapes: s.shapes.clone(),
+                    float_margins: s.float_margins,
+                    h: s.h,
+                    kids: slots(&s.kids),
+                    b: s.b,
+                    i: s.i,
+                })
+                .collect()
+        }
+        Plan {
+            width: self.width,
+            height: self.height,
+            slots: slots(&self.slots),
+            measured_extent: self.measured_extent.clone(),
+        }
+    }
+
     pub(super) fn measured(&self, vert: Option<bool>, inline_up: bool) -> MeasuredContent {
         let mut measured = MeasuredContent::new(match vert {
             None => size(px(self.width), px(self.height)),

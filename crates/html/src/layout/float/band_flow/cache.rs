@@ -1,6 +1,7 @@
 //! Ограниченный кэш планов по точной ширине для layout и prepaint.
 
 use super::Plan;
+use crate::layout::reuse::band_plan::KeptBand;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -10,9 +11,44 @@ const CAPACITY: usize = 4;
 pub(super) struct Plans {
     slots: [Cell<Option<Rc<Plan>>>; CAPACITY],
     next: Cell<usize>,
+    /// The plans of earlier frames (`reuse::band_plan`).
+    keep: Option<KeptBand>,
 }
 
 impl Plans {
+    /// Plans seeded with the kept ones of earlier frames; new ones are kept.
+    pub(super) fn kept(keep: KeptBand) -> Self {
+        let plans = Self::default();
+        for plan in keep.plans() {
+            if let Ok(plan) = plan.downcast::<Plan>() {
+                crate::work::add!(BandPlansReused, 1);
+                plans.put(plan);
+            }
+        }
+        Self {
+            keep: Some(keep),
+            ..plans
+        }
+    }
+
+    pub(super) fn keeper(&self) -> Option<&KeptBand> {
+        self.keep.as_ref()
+    }
+
+    /// Where a plan starts (`insert`): the image log of a kept host.
+    pub(super) fn begin(&self) -> Option<usize> {
+        self.keep.as_ref().map(KeptBand::mark)
+    }
+
+    /// `insert`, and keep a copy without this frame's elements for later
+    /// frames when the plan began at `begun` (`begin`).
+    pub(super) fn insert_made(&self, plan: Plan, begun: Option<usize>) -> Rc<Plan> {
+        if let (Some(keep), Some(at)) = (&self.keep, begun) {
+            keep.keep(plan.width, Rc::new(plan.detached()), at);
+        }
+        self.insert(plan)
+    }
+
     pub(super) fn get(&self, width: f32) -> Option<Rc<Plan>> {
         for slot in &self.slots {
             let plan = slot.take();
@@ -30,13 +66,17 @@ impl Plans {
         if let Some(cached) = self.get(plan.width) {
             return cached;
         }
+        let plan = Rc::new(plan);
+        self.put(plan.clone());
+        plan
+    }
+
+    fn put(&self, plan: Rc<Plan>) {
         // FIFO ограничивает удержание больших подготовленных деревьев независимо
         // от числа запросов ширины. Вытесненный план живёт у текущего потребителя.
-        let plan = Rc::new(plan);
         let next = self.next.get();
-        self.slots[next].set(Some(plan.clone()));
+        self.slots[next].set(Some(plan));
         self.next.set((next + 1) % CAPACITY);
-        plan
     }
 }
 

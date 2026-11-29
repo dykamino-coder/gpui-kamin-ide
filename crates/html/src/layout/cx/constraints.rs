@@ -3,6 +3,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+mod reads;
+use reads::WidthReads;
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BoxConstraints {
     /// Containing-block width in px when the parent's style gives it. A
@@ -38,68 +41,6 @@ pub(crate) struct BoxConstraints {
 /// (`layout::reuse::FlowReuse`), which then needs no flag of its own.
 pub(crate) trait WidthSink {
     fn note(&self);
-}
-
-/// Read set of the widths of a subtree kept across frames (`layout::reuse`):
-/// the subtree's build output stays valid under another available width
-/// unless the build consumed a width that came from outside the subtree.
-/// A value is *outside* while it is inherited (the child's context is a copy
-/// of the parent's); a value the subtree sets itself (a definite own width,
-/// a measured column) is its own, and any outside width it was computed from
-/// was already read through an accessor. Like the revalidation selectors of
-/// Servo's style sharing: what the build consulted is recorded, not guessed.
-///
-/// The set is in cells, so a flow can record the reads of each of its
-/// children's builds in its own context, without a copy per child
-/// (`BoxConstraints::track_widths_in_place`).
-#[derive(Default)]
-struct WidthReads {
-    sink: Cell<Option<Rc<dyn WidthSink>>>,
-    /// Every read, outside or not, of one build step, by accessor (`BoxConstraints::track_reads`).
-    any: Cell<Option<Rc<Cell<u8>>>>,
-}
-
-impl WidthReads {
-    fn note(&self, outside: bool, which: u8) {
-        let any = self.any.take();
-        if let Some(any) = &any {
-            any.set(any.get() | which);
-        }
-        self.any.set(any);
-        if !outside {
-            return;
-        }
-        let sink = self.sink.take();
-        if let Some(sink) = &sink {
-            sink.note();
-        }
-        self.sink.set(sink);
-    }
-
-    fn sink(&self) -> Option<Rc<dyn WidthSink>> {
-        let sink = self.sink.take();
-        self.sink.set(sink.clone());
-        sink
-    }
-}
-
-impl Clone for WidthReads {
-    fn clone(&self) -> Self {
-        let any = self.any.take();
-        self.any.set(any.clone());
-        Self {
-            sink: Cell::new(self.sink()),
-            any: Cell::new(any),
-        }
-    }
-}
-
-impl std::fmt::Debug for WidthReads {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WidthReads")
-            .field("tracked", &self.sink().is_some())
-            .finish()
-    }
 }
 
 impl PartialEq for BoxConstraints {
@@ -142,10 +83,23 @@ impl BoxConstraints {
     /// does not need the outer width (`inner(None)` is definite), it is the
     /// child's own; otherwise it is derived from the outer width and stays
     /// outside, so only a later consumer records the read.
-    pub(crate) fn derive_avail_w(&mut self, inner: impl Fn(Option<f32>) -> Option<f32>) {
+    pub(crate) fn derive_avail_w(
+        &mut self,
+        containing_fallback: bool,
+        inner: impl Fn(Option<f32>) -> Option<f32>,
+    ) {
         match inner(None) {
             Some(own) => self.set_avail_w(Some(own)),
-            None => self.avail_w = inner(self.avail_w),
+            None => {
+                // A percentage may use a definite flex/grid containing width
+                // without turning an automatic item into stretch-fit. Copy
+                // provenance too: only a later consumer records the read.
+                if containing_fallback && self.avail_w.is_none() {
+                    self.avail_w = self.cb_width;
+                    self.avail_outside.set(self.cb_outside.get());
+                }
+                self.avail_w = inner(self.avail_w);
+            }
         }
     }
 

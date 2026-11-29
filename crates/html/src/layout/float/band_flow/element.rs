@@ -26,6 +26,8 @@ pub struct BandFlow {
     pub(super) clamp: Option<(u64, crate::text::clamp::ClampMeasure)>,
     pub(super) fragment: Option<super::fragment::FragmentFlow>,
     pub(super) positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,
+    /// The rects of the kids this frame skipped (`cull`), offered as ink.
+    pub(super) culled: Option<Bounds<Pixels>>,
 }
 
 impl BandFlow {
@@ -44,7 +46,18 @@ impl BandFlow {
             fragment: None,
             clamp: None,
             positioning: None,
+            culled: None,
         }
+    }
+
+    /// Take the plans of earlier frames and keep this frame's
+    /// (`reuse::band_plan`); a fragmented or clamped host measures every frame.
+    pub(crate) fn keep(mut self, keep: Option<crate::layout::reuse::band_plan::KeptBand>) -> Self {
+        if let Some(keep) = keep.filter(|_| self.fragment.is_none() && self.clamp.is_none()) {
+            self.intrinsic.set(keep.intrinsic());
+            self.plan = Rc::new(super::cache::Plans::kept(keep));
+        }
+        self
     }
 
     /// Host block direction and line-left edge (Writing Modes 4 §6.4).
@@ -136,6 +149,9 @@ impl Hooks for BandFlow {
                                 );
                                 let sizes = intrinsic_sizes(&kids, p);
                                 intrinsic.set(Some(sizes));
+                                if let Some(keep) = cache.keeper() {
+                                    keep.keep_intrinsic(sizes);
+                                }
                                 sizes
                             })
                         });
@@ -161,6 +177,7 @@ impl Hooks for BandFlow {
                     super::clamp::publish(&output, &p, vert, inline_up);
                     return p.measured(vert, inline_up);
                 }
+                let begun = cache.begin();
                 let mut engine = gpui::RetainedLayout::default();
                 let retained = engine.clone();
                 let p = window.with_retained_layout(&mut engine, |window| {
@@ -181,7 +198,7 @@ impl Hooks for BandFlow {
                 }
                 super::clamp::publish(&output, &p, vert, inline_up);
                 let measured = p.measured(vert, inline_up);
-                cache.insert(p);
+                cache.insert_made(p, begun);
                 measured
             })
         };
@@ -220,6 +237,9 @@ impl Hooks for BandFlow {
         crate::hooks::paint_reopen(window, |window| {
             for el in self.built.iter_mut() {
                 el.paint(window, cx);
+            }
+            if let Some(ink) = self.culled {
+                window.offer_ink(ink);
             }
         });
     }

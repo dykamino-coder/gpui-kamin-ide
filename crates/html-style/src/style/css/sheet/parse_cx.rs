@@ -10,7 +10,7 @@
 //! - [`SelectorCx`] — то, что разбору селектора нужно от таблицы; селектор вне таблицы берёт
 //!   значение по умолчанию (без проверки префикса и без пространства имён по умолчанию).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Cascade layers of a document: full name → index path.
@@ -67,7 +67,7 @@ impl LayerRegistry {
 pub struct SelectorCx {
     /// Prefixes of valid `@namespace` rules; `None` — not parsing a sheet,
     /// prefixes are not checked.
-    pub prefixes: Option<Rc<HashSet<String>>>,
+    pub prefixes: Option<Rc<HashMap<String, String>>>,
     /// Default namespace (`@namespace url(…)` without a prefix): `Some(true)`
     /// — XHTML, `Some(false)` — another namespace.
     pub default_ns: Option<bool>,
@@ -85,7 +85,7 @@ impl SelectorCx {
 
     /// Is the prefix declared? Empty (`|div`) and `*` always are.
     pub fn ns_declared(&self, ns: &str) -> bool {
-        ns.is_empty() || ns == "*" || self.prefixes.as_ref().is_none_or(|s| s.contains(ns))
+        ns.is_empty() || ns == "*" || self.prefixes.as_ref().is_none_or(|s| s.contains_key(ns))
     }
 }
 

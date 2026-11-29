@@ -173,6 +173,7 @@ mod tests {
             lead: None,
             lead_base: None,
             margin_offset: 0.,
+            cull: false,
             start_open: true,
             shape: None,
             rtl: false,

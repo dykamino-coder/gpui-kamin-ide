@@ -191,6 +191,10 @@ pub(super) fn pseudo_specificity(pseudo: &str, namespace: TypeNamespace) -> (u32
 /// годится). Нет `of` — не of-форма; битая или пустая часть S делает весь
 /// псевдокласс несопоставимым (вернётся пустой список — звать не с чем).
 pub fn nth_of_parts(arg: &str) -> Option<(String, Vec<Selector>)> {
+    nth_of_parts_in(arg, &SelectorCx::default())
+}
+
+pub(super) fn nth_of_parts_in(arg: &str, cx: &SelectorCx) -> Option<(String, Vec<Selector>)> {
     let bytes = arg.as_bytes();
     let mut depth = 0i32;
     let mut i = 0usize;
@@ -225,7 +229,7 @@ pub fn nth_of_parts(arg: &str) -> Option<(String, Vec<Selector>)> {
     let anb = arg[..at].trim().to_string();
     let mut list = vec![];
     for one in split_top_level(&arg[at + 2..], ',') {
-        let Some(sel) = Selector::parse(one) else {
+        let Some(sel) = Selector::parse_in(one, cx) else {
             return Some((anb, vec![]));
         };
         list.push(sel);

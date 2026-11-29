@@ -38,6 +38,7 @@ pub fn ancestor_of(child: &Handle, spot: Spot, tree: &TreeIndex) -> Option<Ances
             })
             .unwrap_or_default(),
         attrs: list,
+        qualified_attrs: qualified_attrs(&attrs),
         spot,
         href: find("href"),
         visited: link_visited(find("href").as_deref()),
@@ -56,6 +57,26 @@ pub fn ancestor_of(child: &Handle, spot: Spot, tree: &TreeIndex) -> Option<Ances
         empty: is_empty_node(child),
         foreign: &*name.ns != "http://www.w3.org/1999/xhtml",
         lang: None,
+    })
+}
+
+/// Preserve namespace URIs without an extra allocation for ordinary HTML.
+pub(crate) fn qualified_attrs(
+    attrs: &[html5ever::Attribute],
+) -> Option<Rc<Vec<(String, String, String)>>> {
+    attrs.iter().any(|a| !a.name.ns.is_empty()).then(|| {
+        Rc::new(
+            attrs
+                .iter()
+                .map(|a| {
+                    (
+                        a.name.ns.to_string(),
+                        a.name.local.to_string(),
+                        a.value.to_string(),
+                    )
+                })
+                .collect(),
+        )
     })
 }
 
