@@ -137,6 +137,10 @@ impl Builder {
             let Some(layer) = self.store.owner_layer(*id) else {
                 return None;
             };
+            let root = self
+                .store
+                .scene_layer()
+                .is_some_and(|root| root.same_layer(&layer));
             // The box at its path, without a walk of the tree.
             let Some(e) = crate::document::revision::at(&self.nodes, path, *id) else {
                 return None;
@@ -156,7 +160,7 @@ impl Builder {
                 };
                 let band = crate::text::inline::band_of(e, parent, self.opts.cx.vcx());
                 match window.rerecord_layer_band(&layer, owner, cx, band) {
-                    Some(shifted) => moved |= shifted,
+                    Some(shifted) => moved |= shifted && root,
                     None => {
                         crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
                         return None;
@@ -206,7 +210,7 @@ impl Builder {
                 style.paint_box(bounds, window, cx)
             });
             match painted {
-                Some(shifted) => moved |= shifted,
+                Some(shifted) => moved |= shifted && root,
                 None => {
                     crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
                     return None;

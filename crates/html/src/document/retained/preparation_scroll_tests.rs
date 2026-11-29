@@ -44,7 +44,12 @@ fn incoming_strips_and_long_jumps_do_not_build_the_document(cx: &mut TestAppCont
         vcx.update(|_, cx| view.update(cx, |v, _| v.doc.set_root_scroll_offset((0., at))));
         for _ in 0..8 {
             frame(vcx);
-            assert_eq!(frames(&view, vcx).0, builds, "root rebuilt at {at}");
+            assert_eq!(
+                frames(&view, vcx).0,
+                builds,
+                "root rebuilt at {at}: {:?}",
+                vcx.update(|_, cx| view.read(cx).doc.take_frame_misses())
+            );
         }
     }
 }

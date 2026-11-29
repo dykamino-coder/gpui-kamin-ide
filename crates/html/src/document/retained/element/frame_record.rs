@@ -39,10 +39,21 @@ impl Retained {
                     let store = &self.builder.store;
                     // Plan and recorded ranges must describe the updated scene.
                     let replay = match self.builder.repaint_boxes(window, cx) {
-                        Some(false) => {
-                            record.replay(&self.slot, self.key.as_ref(), &key, window, store)
+                        Some(moved) => {
+                            if let Some(layer) = store.scene_layer() {
+                                window.refresh_layer_children(&layer);
+                            }
+                            record.replay(
+                                &self.slot,
+                                self.key.as_ref(),
+                                &key,
+                                window,
+                                store,
+                                moved,
+                                &window.hover_view(cx),
+                            )
                         }
-                        Some(true) | None => Err(FrameMiss::Boxes.noted()),
+                        None => Err(FrameMiss::Boxes.noted()),
                     };
                     replay.inspect_err(|miss| self.slot.missed(*miss)).ok()
                 });
@@ -204,6 +215,7 @@ impl Retained {
                 };
             });
             record.layered = layered;
+            record.hovers = window.retained_hovers(&record.prepaint, cx);
             record.layer = self.builder.store.layer_version();
             if let Some(flow) = &self.flow {
                 flow.finish();

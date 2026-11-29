@@ -84,6 +84,7 @@ mod paint_record;
 /// KaminIDE patch: host-keyed retained subtrees (`window/retained.rs`).
 mod retained; mod group_replay;
 mod hover_view;
+mod hover_layers;
 pub use hover_view::HoverView;
 mod scroll_deferred;
 mod local_deferred;

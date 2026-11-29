@@ -57,12 +57,11 @@ impl Store {
     pub(crate) fn owner_layer(&self, owner: u64) -> Option<LayerHandle> {
         let root = self.scene_layer()?;
         let owner = u32::try_from(owner).ok()?;
-        let holds = |l: &LayerHandle| l.painter(owner).is_some() || l.holds_group_root(owner);
         let layers = self.layer.lifted.borrow();
         let mut found = std::iter::once(&root)
             .chain(layers.iter())
-            .filter(|l| holds(l));
-        let layer = found.next().cloned();
+            .filter_map(|l| l.paint_owner_layer(owner));
+        let layer = found.next();
         if found.next().is_some() {
             return None;
         }

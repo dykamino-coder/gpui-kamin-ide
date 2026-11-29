@@ -3,6 +3,31 @@
 use super::*;
 
 impl LayerHandle {
+    pub(crate) fn refresh_children(&self) {
+        if !self.0.prepared.get() {
+            return;
+        }
+        let previous = self.content();
+        if !previous.scene.book.layers.iter().any(|slot| {
+            slot.cell.upgrade().is_some_and(|cell| {
+                let content = cell.content.borrow();
+                slot.drawn != (content.id(), content.version())
+            })
+        }) {
+            return;
+        }
+        let mut next = SceneLayer::finish(
+            previous.scene.copy_record(crate::Point::default(), None),
+            previous.bindings.clone(),
+            previous.boxes.clone(),
+        );
+        next.id = previous.id;
+        next.version = previous.version + 1;
+        next.bounds = previous.bounds;
+        self.0.damage.set(next.bounds);
+        *self.0.content.borrow_mut() = Rc::new(next);
+    }
+
     /// Reserve the ordering and conservative ink of an unpainted subtree.
     pub(crate) fn pending_subtree(bounds: Bounds<ScaledPixels>) -> Self {
         let mut layer = SceneLayer::finish(Scene::default(), Vec::new(), Vec::new());

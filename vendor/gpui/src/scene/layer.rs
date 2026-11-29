@@ -21,6 +21,7 @@
 mod boxes;
 mod frame;
 mod handle;
+mod hover_copy;
 mod prepared;
 mod group_content;
 mod group_runs;

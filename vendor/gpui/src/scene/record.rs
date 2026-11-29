@@ -56,8 +56,10 @@ impl Scene {
             PaintOperation::Layer(op) if offset != Point::default() || clip.is_some() => {
                 if let Some(cell) = op.cell.upgrade() {
                     let content = cell.content.borrow().clone();
-                    let copied = content.scene.copy_record(offset, clip);
-                    let handle = LayerHandle::new(SceneLayer::finish(copied, Vec::new(), Vec::new()));
+                    let copied = content.copy_hover_paint(offset, clip).unwrap_or_else(|| {
+                        SceneLayer::finish(content.scene.copy_record(offset, clip), Vec::new(), Vec::new())
+                    });
+                    let handle = LayerHandle::new(copied);
                     handle.0.prepared.set(cell.prepared.get());
                     op.cell = std::rc::Rc::downgrade(&handle.0);
                     op.retained = Some(handle);

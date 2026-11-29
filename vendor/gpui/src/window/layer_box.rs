@@ -40,6 +40,43 @@ impl Window {
             scroll: self.next_frame.scene_node(self.scale_factor()),
         };
         let area = self.box_area(&env);
+        if hover.is_some()
+            && env.scroll.is_some()
+            && !self.next_frame.scene.in_group
+            && self.next_frame.scene.segment_capture.is_none()
+            && matches!(painter, RunPainter::Box(crate::scene::BoxContents::Own))
+        {
+            // A reservoir copies primitive commands immutably. Keep paint
+            // affected by hover behind its own mutable handle instead, so a
+            // later hit test can repaint it without rebuilding its ancestors.
+            let (result, mut scene) = self.with_isolated_scene_runs(true, |window| {
+                window.next_frame.scene.open_box(owner, area, env);
+                let result = window.with_paint_owner(owner, f);
+                let range = window.next_frame.scene.close_box();
+                if let Some(range) = range {
+                    window
+                        .next_frame
+                        .scene
+                        .book
+                        .group_runs
+                        .as_mut()
+                        .unwrap()
+                        .push(range);
+                }
+                result
+            });
+            let boxes = scene.book.group_runs.take().unwrap_or_default();
+            let layer =
+                LayerHandle::new(crate::scene::SceneLayer::finish(scene, Vec::new(), boxes));
+            layer.0.prepared.set(true);
+            let bounds = layer.content().bounds().unwrap_or(area);
+            let scale = self.scale_factor();
+            self.next_frame.with_scene_node(scale, |scene| {
+                scene.mark_layer(bounds);
+                scene.insert_layer(&layer, bounds);
+            });
+            return result;
+        }
         if !self.next_frame.scene.open_box(owner, area, env) {
             if let Some(why) = self.next_frame.scene.run_refusal() {
                 crate::scene::no_run::note(owner, why);
@@ -201,15 +238,17 @@ impl Window {
     /// as Blink restyles the element whose hover state changed
     /// (`Element::SetHovered`) and repaints only its display items.
     pub fn layer_hover_changes(&self, layer: &LayerHandle, cx: &App) -> Vec<u32> {
-        let content = layer.0.content.borrow();
         let mut owners: Vec<u32> = Vec::new();
-        for &at in content.hover_runs() {
-            let run = &content.boxes[at as usize];
-            if let Some((id, shown)) = run.env.hover
-                && self.hover_shown(id, cx) != shown
-                && owners.last() != Some(&run.owner)
-            {
-                owners.push(run.owner);
+        for layer in super::hover_layers::hover_layers(layer) {
+            let content = layer.0.content.borrow();
+            for &at in content.hover_runs() {
+                let run = &content.boxes[at as usize];
+                if let Some((id, shown)) = run.env.hover
+                    && self.hover_shown(id, cx) != shown
+                    && owners.last() != Some(&run.owner)
+                {
+                    owners.push(run.owner);
+                }
             }
         }
         owners

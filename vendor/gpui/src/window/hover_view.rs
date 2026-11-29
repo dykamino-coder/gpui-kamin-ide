@@ -40,6 +40,38 @@ impl HoverView {
 }
 
 impl Window {
+    /// Whether the layer can repaint every hover style in this retained range.
+    /// A copied scroll scene may keep the drawing without keeping its box runs.
+    pub fn layer_retains_hovers(
+        &self,
+        layer: &crate::LayerHandle,
+        prepaint: &RetainedPrepaint,
+    ) -> bool {
+        let range = prepaint.range();
+        let Some(hitboxes) = self
+            .rendered_frame
+            .hitboxes
+            .get(range.start.hitboxes_index..range.end.hitboxes_index)
+        else {
+            return false;
+        };
+        let retained: FxHashSet<_> = super::hover_layers::hover_layers(layer)
+            .iter()
+            .flat_map(|layer| {
+                let content = layer.content();
+                content
+                    .hover_runs()
+                    .iter()
+                    .filter_map(|&at| content.boxes[at as usize].env.hover.map(|(id, _)| id))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        hitboxes
+            .iter()
+            .filter(|hitbox| self.rendered_frame.hover_hitboxes.contains(&hitbox.id))
+            .all(|hitbox| retained.contains(&hitbox.id))
+    }
+
     /// The hover the window shows now (`HoverView`).
     pub fn hover_view(&self, cx: &App) -> HoverView {
         let hit = &self.mouse_hit_test;

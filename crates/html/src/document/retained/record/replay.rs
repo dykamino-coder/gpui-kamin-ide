@@ -18,6 +18,8 @@ impl Record {
         environment: &WindowKey,
         window: &Window,
         store: &Store,
+        moved: bool,
+        hover: &gpui::HoverView,
     ) -> Result<Replay, FrameMiss> {
         let published = slot.inputs(key)?;
         let own = self
@@ -35,7 +37,11 @@ impl Record {
         }
         // The pointer entered or left a box with a hover style: the scene layer paints
         // its new hover (`Builder::repaint_boxes`); a frame without one is built.
-        if store.scene_layer().is_none() && !own.same_hovers(environment) {
+        if (!hover.holds(&self.hovers) || !own.same_hovers(environment))
+            && !store
+                .scene_layer()
+                .is_some_and(|layer| window.layer_retains_hovers(&layer, &self.prepaint))
+        {
             return Err(FrameMiss::Environment.noted());
         }
         if !window.layout_scroll_replayable(&own.layout, &self.prepaint) {
@@ -59,6 +65,11 @@ impl Record {
             .is_some_and(|preparation| preparation.queue.pending() != 0);
         if !window.retained_scrolled(&self.prepaint) && !preparing {
             return Ok(Replay::Still);
+        }
+        // Still frames copy the updated layer whole; scroll plans also address
+        // its inner command ranges, which a changed run length invalidates.
+        if moved {
+            return Err(FrameMiss::Boxes.noted());
         }
         let layer = match &self.layered {
             Some(_) => Some(

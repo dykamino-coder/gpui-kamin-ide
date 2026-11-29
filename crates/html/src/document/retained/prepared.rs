@@ -102,7 +102,15 @@ impl Document {
                                     || environment.clone(),
                                     |inputs| inputs.step_environment(environment.clone()),
                                 );
-                                record.replay(slot, Some(&key), &candidate, window, &self.reuse)
+                                record.replay(
+                                    slot,
+                                    Some(&key),
+                                    &candidate,
+                                    window,
+                                    &self.reuse,
+                                    false,
+                                    &window.hover_view(cx),
+                                )
                             }
                             _ => Err(super::record::FrameMiss::Resources.noted()),
                         };

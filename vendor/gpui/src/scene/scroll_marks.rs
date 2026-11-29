@@ -427,7 +427,11 @@ impl Scene {
                 ReplaySource::Pack
             } else {
                 let tree = reservoir.run.tree.clone();
-                let graft = crate::bounds_tree::Graft::new(tree, reservoir.shift, Some(chain), reservoir.raised / ORDER_STEP);
+                // Order by each command's own mask, as mark_scrolled does.
+                // The chain clips drawing, not ordering: a surface may extend
+                // across a scrollbar outside that chain, and later paint must
+                // still see that overlap after a replay.
+                let graft = crate::bounds_tree::Graft::new(tree, reservoir.shift, None, reservoir.raised / ORDER_STEP);
                 ReplaySource::Graft(graft, true)
             };
             run[0] = PaintOperation::Reservoir(Box::new(reservoir));

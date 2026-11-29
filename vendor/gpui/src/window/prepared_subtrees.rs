@@ -118,6 +118,9 @@ impl PreparedSubtrees {
             let Some(mut job) = self.0.borrow_mut().ready.pop() else { break };
             let shift = job.context.shift(window);
             let (_, scene) = self.enter(|| window.with_isolated_scene(|window| {
+                // Independent subtree runs must not index the surrounding layer.
+                window.next_frame.scene.in_group = false;
+                window.next_frame.scene.book.record_runs = Some(Box::default());
                 job.context.enter(window, |window| job.element.paint(window, cx));
             }));
             job.slot.publish_subtree(scene.copy_record((Point::default() - shift).scale(window.scale_factor()), None));
