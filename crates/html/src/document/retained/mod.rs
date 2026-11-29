@@ -224,6 +224,8 @@ mod extent_settle_tests;
 mod moved_glyph_tests;
 #[cfg(test)]
 mod scroll_open_tests;
+#[cfg(test)]
+mod transformed_scroll_tests;
 
 #[cfg(test)]
 mod deferred_group_tests;

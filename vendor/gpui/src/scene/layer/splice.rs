@@ -65,6 +65,17 @@ fn splice<T>(
 }
 
 impl SceneLayer {
+    /// The transform pivot the marks of run `at` keep, in the scene that
+    /// holds the run (the layer's or its group's).
+    pub(crate) fn run_pivot(&self, at: usize) -> Option<std::rc::Rc<crate::TransformPivot>> {
+        let b = self.boxes.get(at)?;
+        let scene = match b.group {
+            Some(g) => &self.scene.groups.get(g as usize)?.scene,
+            None => &self.scene,
+        };
+        scene.run_pivot(&(b.ops.start as usize..b.ops.end as usize))
+    }
+
     /// The plan of `new` (box `at`'s run painted again) if it can replace
     /// the run; `None` to refuse.
     pub(crate) fn check_box(&self, at: usize, new: &Scene) -> Option<Plan> {
@@ -74,6 +85,11 @@ impl SceneLayer {
         }
         let plain = |op: &PaintOperation| matches!(op, PaintOperation::Primitive(p) if plain_kind(p).is_some());
         if !new.paint_operations.iter().all(plain) {
+            return None;
+        }
+        // The new commands take the old ones' scroll marks (`Scene::splice_run_marks`).
+        let run = b.ops.start as usize..b.ops.end as usize;
+        if !self.scene.run_marks_match(&run, new, b.env.scroll.map(|(node, _)| node)) {
             return None;
         }
         let plan = if b.env.layer.is_some() {
@@ -101,7 +117,7 @@ impl SceneLayer {
     pub(crate) fn replace_box(
         &mut self,
         at: usize,
-        new: Scene,
+        mut new: Scene,
         bindings: Vec<Binding>,
         plan: Plan,
     ) -> (Option<Bounds<ScaledPixels>>, bool) {
@@ -109,7 +125,8 @@ impl SceneLayer {
         let (op_start, op_end) = (b.ops.start, b.ops.end);
         let old: Vec<PaintOperation> =
             self.scene.paint_operations[op_start as usize..op_end as usize].to_vec();
-        let mut fresh = new.paint_operations;
+        let marks = std::mem::take(&mut new.scroll.marks);
+        let mut fresh = std::mem::take(&mut new.paint_operations);
         for (operation, &order) in fresh.iter_mut().zip(&plan.orders) {
             if let PaintOperation::Primitive(p) = operation {
                 *p.order_mut() = order;
@@ -141,6 +158,7 @@ impl SceneLayer {
         let op_new = fresh.len() as u32;
         s.paint_operations
             .splice(op_start as usize..op_end as usize, fresh);
+        s.splice_run_marks(op_start as usize..op_end as usize, marks, op_new as usize);
         let op_shift = op_new as i64 - (op_end - op_start) as i64;
         self.bindings = self.moved_bindings(b.ops.clone(), op_shift, &quads_removed, &quads_inserted);
         self.bindings.extend(bindings.into_iter().filter_map(|x| {
