@@ -1,4 +1,4 @@
-//! Копирование неизменяемых команд с явным переносом и выходным clip.
+//! РљРѕРїРёСЂРѕРІР°РЅРёРµ РЅРµРёР·РјРµРЅСЏРµРјС‹С… РєРѕРјР°РЅРґ СЃ СЏРІРЅС‹Рј РїРµСЂРµРЅРѕСЃРѕРј Рё РІС‹С…РѕРґРЅС‹Рј clip.
 
 use super::*;
 
@@ -95,7 +95,6 @@ mod tests {
         let slot = LayerHandle::pending_subtree(rect(6000.));
         let mut source = Scene::default();
         source.scroll.open = Some((crate::ScrollNodeId(1, 0), rect(6000.)));
-        source.mark_layer(rect(6000.));
         source.insert_layer(&slot, rect(6000.));
         source.scroll.open = None;
         source.finish();
@@ -151,6 +150,30 @@ mod tests {
                 Ok(())
             );
         }
+    }
+
+    #[test]
+    fn empty_prepared_layers_do_not_mark_the_next_command() {
+        let slot = LayerHandle::pending_subtree(rect(6000.));
+        let mut scene = Scene::default();
+        scene.scroll.open = Some((crate::ScrollNodeId(1, 0), rect(0.)));
+        let mut empty = rect(0.);
+        empty.size.height = ScaledPixels(0.);
+        for _ in 0..3 {
+            scene.insert_layer(&slot, empty);
+        }
+        assert!(scene.scroll.marks.is_empty());
+        assert!(scene.paint_operations.is_empty());
+        scene.insert_layer(&slot, rect(6000.));
+        scene.scroll.open = None;
+        scene.finish();
+        assert_eq!(scene.scroll.marks.len(), 1);
+        assert_eq!(scene.scroll_check(&(0..1), std::iter::once(0..1)), Ok(()));
+        let mut next = Scene::default();
+        next.replay(0..1, &scene);
+        next.finish();
+        assert_eq!(next.scroll.marks.len(), 1);
+        assert_eq!(next.scroll_check(&(0..1), std::iter::once(0..1)), Ok(()));
     }
 
 }

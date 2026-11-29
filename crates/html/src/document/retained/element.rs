@@ -4,6 +4,7 @@
 use super::{Builder, FrameKey, Slot};
 mod build_in;
 mod frame_record;
+mod frame_replay;
 use crate::layout::reuse::FlowReuse;
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,

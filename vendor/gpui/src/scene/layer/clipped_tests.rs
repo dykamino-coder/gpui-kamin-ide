@@ -11,6 +11,38 @@ fn blue() -> Hsla {
     hsla(0.6, 1., 0.5, 1.)
 }
 
+#[test]
+fn a_transparent_painter_keeps_its_run_when_placed_inside_the_clip() {
+    let mut source = Scene::default();
+    let area = rect(0., 40., 30., 20.);
+    assert!(source.open_box(42, area, env()));
+    let run = source.close_box().unwrap();
+    let runs = RecordRuns { boxes: vec![run], ..Default::default() };
+    let at = Placed { offset: point(ScaledPixels(0.), ScaledPixels(-40.)),
+        clip: Some(rect(0., 0., 100., 100.)) };
+    let dest = Scene::default();
+    let carried = runs.carry(&PlacedMap::new(Some(at), 0), &dest);
+    assert_eq!(carried.boxes.len(), 1);
+    assert_eq!(carried.boxes[0].area, rect(0., 0., 30., 20.));
+    let layer = LayerHandle::new(SceneLayer::finish(dest, carried.bindings, carried.boxes));
+    assert!(layer.holds_box(42), "a later edit can paint this initially transparent box");
+}
+
+#[test]
+fn a_hover_painter_can_expand_its_ink_to_its_reserved_border_box() {
+    let area = rect(0., 0., 100., 100.);
+    let mut scene = Scene::default();
+    assert!(scene.open_box(42, area, env()));
+    scene.insert_primitive(quad(rect(0., 0., 10., 10.), blue()));
+    let run = scene.close_box().unwrap();
+    let mut layer = SceneLayer::finish_hover(scene, Vec::new(), vec![run]);
+    let mut replacement = Scene::default();
+    replacement.insert_primitive(quad(area, blue()));
+    let plan = layer.check_box(0, &replacement).expect("hover fill fits the reserved box");
+    layer.replace_box(0, replacement, Vec::new(), plan);
+    assert_eq!(layer.scene.quads[0].bounds, area);
+}
+
 /// Two columns of a child 100 tall, 50 per column, 60 apart.
 fn columns() -> [Placed; 2] {
     let at = |x: f32, y: f32| point(ScaledPixels(x), ScaledPixels(y));

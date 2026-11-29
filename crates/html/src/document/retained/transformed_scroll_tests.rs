@@ -70,6 +70,7 @@ fn sequence(cx: &mut VisualTestContext) -> Vec<String> {
 /// Wheel `steps` over `html`, then compare each reached frame with a fresh
 /// document opened at the reached offset (drawing every subtree).
 fn compare(cx: &mut TestAppContext, html: &str, steps: &[(f32, f32)]) {
+    let (_guard, _reader) = crate::why::test_reader();
     for draw_all in [true, false] {
         let mut app = cx.clone();
         let (view, vcx) = opened(&mut app, html, draw_all);
@@ -78,6 +79,8 @@ fn compare(cx: &mut TestAppContext, html: &str, steps: &[(f32, f32)]) {
             wheel(vcx, dx, dy);
             let at = offset(&view, vcx);
             let replayed = sequence(vcx);
+            let misses = vcx.update(|_, cx| view.read(cx).doc.take_frame_misses());
+            let causes = crate::why::take().journal.causes;
             let mut fresh_app = cx.clone();
             let (fresh, fcx) = opened(&mut fresh_app, html, true);
             fcx.update(|_, cx| fresh.update(cx, |v, _| v.doc.set_root_scroll_offset(at)));
@@ -93,7 +96,7 @@ fn compare(cx: &mut TestAppContext, html: &str, steps: &[(f32, f32)]) {
             assert!(
                 replayed == built,
                 "step {step} to {at:?} (draw_all {draw_all}) differs from a fresh frame there: \
-                 {} vs {} commands, first difference {first:?}: {:?} vs {:?}",
+                 {} vs {} commands, first difference {first:?}: {:?} vs {:?}; replayed {replayed:?}; built {built:?}; misses {misses:?}; causes {causes:?}",
                 replayed.len(),
                 built.len(),
                 first.and_then(|at| replayed.get(at)),

@@ -149,7 +149,6 @@ impl Window {
         scoped_ink(scene.ink_scope, |sink| sink.taint_in(scene.ink_scope));
         let scale = self.scale_factor();
         self.next_frame.with_scene_node(scale, |scene| {
-            scene.mark_layer(bounds);
             scene.insert_layer(layer, bounds);
         });
     }

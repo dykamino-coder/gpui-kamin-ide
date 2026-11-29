@@ -38,9 +38,9 @@ impl Record {
         // The pointer entered or left a box with a hover style: the scene layer paints
         // its new hover (`Builder::repaint_boxes`); a frame without one is built.
         if (!hover.holds(&self.hovers) || !own.same_hovers(environment))
-            && !store
-                .scene_layer()
-                .is_some_and(|layer| window.layer_retains_hovers(&layer, &self.prepaint))
+            && !store.scene_layer().is_some_and(|layer| {
+                window.layer_hovers_hold(&layer, &self.prepaint, hover, &self.hovers)
+            })
         {
             return Err(FrameMiss::Environment.noted());
         }

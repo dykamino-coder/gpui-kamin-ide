@@ -81,15 +81,18 @@ impl SceneLayer {
     pub(crate) fn check_box(&self, at: usize, new: &Scene) -> Option<Plan> {
         let b = self.boxes.get(at)?;
         if !b.replaceable || !new.groups.is_empty() {
+            super::no_run::note(b.owner, "replacement has composition groups or a nonreplaceable run");
             return None;
         }
         let plain = |op: &PaintOperation| matches!(op, PaintOperation::Primitive(p) if plain_kind(p).is_some());
         if !new.paint_operations.iter().all(plain) {
+            super::no_run::note(b.owner, "replacement contains nonprimitive commands");
             return None;
         }
         // The new commands take the old ones' scroll marks (`Scene::splice_run_marks`).
         let run = b.ops.start as usize..b.ops.end as usize;
         if !self.scene.run_marks_match(&run, new, b.env.scroll.map(|(node, _)| node)) {
+            super::no_run::note(b.owner, "replacement scroll marks differ");
             return None;
         }
         let plan = if b.env.layer.is_some() {
@@ -99,6 +102,7 @@ impl SceneLayer {
         };
         let plan = plan.filter(|plan| plan.later.is_empty() || self.lists_follow_commands());
         let Some(plan) = plan else {
+            super::no_run::note(b.owner, "replacement changes paint order");
             layer_counters::RUNS_REORDERED.fetch_add(1, Relaxed);
             return None;
         };
@@ -106,6 +110,7 @@ impl SceneLayer {
         if let Some(rect) = plan.ink
             && !self.bounds.is_some_and(|l| l.intersect(&rect) == rect)
         {
+            super::no_run::note(b.owner, "replacement ink exceeds the reserved layer bounds");
             return None;
         }
         Some(plan)

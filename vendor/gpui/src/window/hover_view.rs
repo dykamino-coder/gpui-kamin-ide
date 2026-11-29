@@ -40,12 +40,14 @@ impl HoverView {
 }
 
 impl Window {
-    /// Whether the layer can repaint every hover style in this retained range.
-    /// A copied scroll scene may keep the drawing without keeping its box runs.
-    pub fn layer_retains_hovers(
+    /// Changed hover styles need their own painter. Ahead-of-view prepaint
+    /// can contain unpainted hitboxes; unchanged styles need no repaint.
+    pub fn layer_hovers_hold(
         &self,
         layer: &crate::LayerHandle,
         prepaint: &RetainedPrepaint,
+        hover: &HoverView,
+        painted: &[(HitboxId, bool)],
     ) -> bool {
         let range = prepaint.range();
         let Some(hitboxes) = self
@@ -69,7 +71,12 @@ impl Window {
         hitboxes
             .iter()
             .filter(|hitbox| self.rendered_frame.hover_hitboxes.contains(&hitbox.id))
-            .all(|hitbox| retained.contains(&hitbox.id))
+            .filter(|hitbox| !retained.contains(&hitbox.id))
+            .all(|hitbox| {
+                let shown = painted.iter().find(|(id, _)| *id == hitbox.id)
+                    .is_some_and(|(_, shown)| *shown);
+                hover.shown(hitbox.id) == shown
+            })
     }
 
     /// The hover the window shows now (`HoverView`).

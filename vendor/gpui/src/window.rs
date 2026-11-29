@@ -85,6 +85,7 @@ mod paint_record;
 mod retained; mod group_replay;
 mod hover_view;
 mod hover_layers;
+mod scroll_hover;
 pub use hover_view::HoverView;
 mod scroll_deferred;
 mod local_deferred;
@@ -1368,6 +1369,15 @@ impl Frame {
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
+        self.hit_test_with(|_, hitbox, scope| {
+            hit_transform::HitScope::hitbox_contains(scope, hitbox, position)
+        })
+    }
+
+    pub(crate) fn hit_test_with(
+        &self,
+        mut contains: impl FnMut(usize, &Hitbox, Option<&Rc<hit_transform::HitScope>>) -> bool,
+    ) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         for (index, hitbox) in self.hitboxes.iter().enumerate().rev() {
@@ -1375,7 +1385,7 @@ impl Frame {
                 Some(scope) => scope.as_ref(),
                 None => self.hitbox_scopes.get(&hitbox.id),
             };
-            if hit_transform::HitScope::hitbox_contains(scope, hitbox, position) {
+            if contains(index, hitbox, scope) {
                 hit_test.ids.push(hitbox.id);
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll

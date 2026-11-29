@@ -30,7 +30,7 @@ pub struct RetainedLayoutTree {
 
 impl Default for RetainedLayoutTree {
     fn default() -> Self {
-        let engine = Rc::new(RefCell::new(Some(TaffyLayoutEngine::new_for_subtree())));
+        let engine = Rc::new(RefCell::new(Some(TaffyLayoutEngine::new())));
         Self {
             root: RetainedLayout(engine.clone()),
             engines: Rc::new(RefCell::new(vec![Rc::downgrade(&engine)])),
@@ -39,6 +39,14 @@ impl Default for RetainedLayoutTree {
 }
 
 impl RetainedLayoutTree {
+    /// Start the next layout pass of this embedding. Captured subtrees keep
+    /// their identities and may be claimed by the new document generation.
+    pub fn begin_layout(&self, window: &mut Window) {
+        self.enter(window, |window| {
+            window.layout_engine.as_mut().expect("retained layout engine").clear();
+        });
+    }
+
     /// Construct, measure or prepare descendants under their original layout.
     /// Nested independent layouts and lazy elements inherit this tree's lifetime.
     pub fn enter<R>(&self, window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {

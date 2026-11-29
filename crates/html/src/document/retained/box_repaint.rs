@@ -19,52 +19,7 @@
 use super::Builder;
 use gpui::{App, Refineable, Styled, Window};
 
-/// Paint box `owner`, all its group holds, again with its decorations
-/// (`gpui::Window::rerecord_layer_group`): its own paint, then each
-/// decoration in the box layout gives it from the padding box, as the box's
-/// child elements paint them. `None`, the layer unchanged, when the group
-/// cannot take it, or layout would place a decoration otherwise: the box's
-/// recording knew no unrounded box equal to its snapped one, a decoration's
-/// box is off the device grid, or the box clips its children. The error
-/// names the reason for the DevTools `why` journal.
-fn group_paint(
-    window: &mut Window,
-    cx: &mut App,
-    layer: &gpui::LayerHandle,
-    owner: u32,
-    style: &gpui::Style,
-    mut painters: crate::paint::decorations::Painters,
-) -> Result<(), &'static str> {
-    let mut why =
-        "the layer refused the group's new paint (no group root, or it does not fit the group)";
-    let painted = window.rerecord_layer_group(layer, owner, cx, |window, cx, bounds, exact| {
-        if !painters.is_empty() {
-            if exact != Some(bounds) {
-                why = "the recording knew no unrounded box equal to the snapped one";
-                return None;
-            }
-            if style.overflow_mask_snapped(bounds, window).is_some() {
-                why = "the box clips its decorations";
-                return None;
-            }
-        }
-        style.paint_box(bounds, window, cx);
-        if painters.is_empty() {
-            return Some(());
-        }
-        let edges = style.border_widths.to_pixels(window.rem_size());
-        let padding = gpui::Bounds::from_corners(
-            gpui::point(bounds.left() + edges.left, bounds.top() + edges.top),
-            gpui::point(bounds.right() - edges.right, bounds.bottom() - edges.bottom),
-        );
-        let painted = painters.paint(padding, window.scale_factor(), window);
-        if painted.is_none() {
-            why = "a decoration's box is off the device grid";
-        }
-        painted
-    });
-    painted.ok_or(why)
-}
+mod group;
 
 /// The path of the element with `node_id` in `nodes`: a walk, made only for
 /// the few boxes the pointer entered or left.
@@ -135,6 +90,9 @@ impl Builder {
         let mut last = None;
         for (path, id) in &ids {
             let Some(layer) = self.store.owner_layer(*id) else {
+                crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                    format!("no unique painter for box {id}")
+                });
                 return None;
             };
             let root = self
@@ -193,7 +151,7 @@ impl Builder {
             if grouped || decorated || painters.as_ref().is_some_and(|p| !p.is_empty()) {
                 let painted = match painters {
                     Some(painters) if layer.holds_group_root(owner) => {
-                        group_paint(window, cx, &layer, owner, &style, painters)
+                        group::paint(window, cx, &layer, owner, &style, painters)
                     }
                     Some(_) => Err("a decorated box that is not all its group holds"),
                     None => Err("its decorations need layout (no group painters)"),
@@ -212,7 +170,13 @@ impl Builder {
             match painted {
                 Some(shifted) => moved |= shifted && root,
                 None => {
-                    crate::paint_path::add(&crate::paint_path::REFUSED_BY_LAYER, 1);
+                    crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                        format!(
+                            "box {owner}: {:?}; painters {:?}",
+                            layer.no_run(owner),
+                            layer.run_painters(owner)
+                        )
+                    });
                     return None;
                 }
             }

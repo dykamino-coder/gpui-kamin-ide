@@ -4,9 +4,8 @@ use super::*;
 
 impl LayerHandle {
     pub(crate) fn refresh_children(&self) {
-        if !self.0.prepared.get() {
-            return;
-        }
+        // Every parent keeps immutable child snapshots, including ordinary
+        // document layers whose editable hover leaves were repainted.
         let previous = self.content();
         if !previous.scene.book.layers.iter().any(|slot| {
             slot.cell.upgrade().is_some_and(|cell| {

@@ -41,7 +41,6 @@ impl Window {
         };
         let area = self.box_area(&env);
         if hover.is_some()
-            && env.scroll.is_some()
             && !self.next_frame.scene.in_group
             && self.next_frame.scene.segment_capture.is_none()
             && matches!(painter, RunPainter::Box(crate::scene::BoxContents::Own))
@@ -49,7 +48,12 @@ impl Window {
             // A reservoir copies primitive commands immutably. Keep paint
             // affected by hover behind its own mutable handle instead, so a
             // later hit test can repaint it without rebuilding its ancestors.
+            // The outer layer command owns the scroll placement and clip;
+            // its editable contents must not inherit that node a second time.
+            let mut env = env;
+            env.scroll = None;
             let (result, mut scene) = self.with_isolated_scene_runs(true, |window| {
+                window.next_frame.scene.scroll.record_base = Some(window.next_frame.scroll_paint.open.len());
                 window.next_frame.scene.open_box(owner, area, env);
                 let result = window.with_paint_owner(owner, f);
                 let range = window.next_frame.scene.close_box();
@@ -67,12 +71,11 @@ impl Window {
             });
             let boxes = scene.book.group_runs.take().unwrap_or_default();
             let layer =
-                LayerHandle::new(crate::scene::SceneLayer::finish(scene, Vec::new(), boxes));
+                LayerHandle::new(crate::scene::SceneLayer::finish_hover(scene, Vec::new(), boxes));
             layer.0.prepared.set(true);
             let bounds = layer.content().bounds().unwrap_or(area);
             let scale = self.scale_factor();
             self.next_frame.with_scene_node(scale, |scene| {
-                scene.mark_layer(bounds);
                 scene.insert_layer(&layer, bounds);
             });
             return result;
@@ -130,7 +133,13 @@ impl Window {
             content_mask: env.mask.scale(scale),
             ..Default::default()
         };
-        crate::scene::ink_of(&Primitive::Quad(quad))
+        if env.hover.is_some() {
+            // An inactive hover can paint nothing. Keep its full border box
+            // so a prepared, initially off-screen painter still has a slot.
+            crate::scene::placed_bounds(&Primitive::Quad(quad))
+        } else {
+            crate::scene::ink_of(&Primitive::Quad(quad))
+        }
     }
 
     /// Paint the own commands of box `owner` in `layer` again with `paint`
@@ -163,6 +172,7 @@ impl Window {
         mut paint: impl FnMut(&mut Self, &mut App, &BoxEnv),
     ) -> Option<bool> {
         if self.layer_recording.is_some() || !layer.accepts(owner, painter) {
+            crate::scene::no_run::note(owner, "run does not accept the requested painter");
             return None;
         }
         let runs: Vec<usize> = {
@@ -183,7 +193,10 @@ impl Window {
             let (scene, bindings) = self.paint_box_run(owner, area, (env, pivot), cx, &mut paint);
             // A run placed from a paint record: the new commands are placed the same way.
             let (scene, bindings) = match placed {
-                Some(placed) => crate::scene::place_run(scene, bindings, placed)?,
+                Some(placed) => crate::scene::place_run(scene, bindings, placed).or_else(|| {
+                    crate::scene::no_run::note(owner, "replacement run could not be placed");
+                    None
+                })?,
                 None => (scene, bindings),
             };
             let mut current = layer.0.content.borrow_mut();
@@ -283,6 +296,9 @@ impl Window {
         let transforms = mem::replace(&mut self.transformation_stack, restored);
         // Under the scroll node of its recording, through the flat transform
         // its marks kept: marked, clipped and pivoted as that paint was.
+        // An unmarked run is local to its enclosing layer or paint record;
+        // a node open at the replacement site does not own its commands.
+        self.next_frame.scene.scroll.record_base = Some(self.next_frame.scroll_paint.open.len());
         self.next_frame.scene.scroll.rerecord = env.scroll;
         let pivot = mem::replace(&mut self.transform_pivot, pivot.filter(|p| p.matrix() == env.transformation));
         self.box_fill = env.fill;

@@ -40,6 +40,7 @@ impl Builder {
     pub(in crate::document::retained) fn layout_checked(
         &self,
         bounds: Bounds<Pixels>,
+        layout: Rc<gpui::RetainedLayoutTree>,
         window: &mut Window,
         cx: &mut App,
         mut observe: impl FnMut(UpdatePhase),
@@ -49,7 +50,7 @@ impl Builder {
         gpui::RetainedLayoutInputs,
         Rc<super::super::preparation::Preparation>,
     ) {
-        let preparation = Rc::new(super::super::preparation::Preparation::default());
+        let preparation = Rc::new(super::super::preparation::Preparation::new(layout.clone()));
         let (tree, flow, inputs) = preparation.enter(window, |window| {
             let space = size(
                 AvailableSpace::Definite(bounds.size.width),
@@ -60,6 +61,7 @@ impl Builder {
             let mut allow =
                 bounds.origin == Default::default() && window.retained_root_environment();
             loop {
+                layout.begin_layout(window);
                 let retry = self.counters.get().is_some();
                 let (mut tree, flow) = self.build(allow, true, window.hover_view(cx));
                 observe(UpdatePhase::Built);

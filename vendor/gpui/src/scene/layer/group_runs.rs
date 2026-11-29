@@ -68,7 +68,10 @@ impl SceneLayer {
         }
         let members: Vec<usize> = (0..self.boxes.len()).filter(|&i| self.boxes[i].group == Some(g)).collect();
         let local = members.iter().position(|&i| i == at)?;
-        let group = self.scene.groups.get_mut(g as usize)?;
+        let group = self.scene.groups.get_mut(g as usize).or_else(|| {
+            super::no_run::note(self.boxes[at].owner, "run refers to an absent composition group");
+            None
+        })?;
         // The new run may reach where the group or the old run reached: a
         // transformed box inks outside the group's untransformed bounds, and
         // a fresh paint puts the same ink there. Beyond both it is refused.

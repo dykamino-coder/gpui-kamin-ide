@@ -124,14 +124,19 @@ impl Document {
                         builder.layout_keys = resources;
                         builder.phases = self.frame_attempt(opts, true);
                         let before = window.next_frame_callback_count();
-                        let (tree, flow, layout_inputs, preparation) =
-                            builder.layout_checked(bounds, window, cx, |phase| {
+                        let (tree, flow, layout_inputs, preparation) = builder.layout_checked(
+                            bounds,
+                            record.layout.clone(),
+                            window,
+                            cx,
+                            |phase| {
                                 if phase == UpdatePhase::Built {
                                     self.retained.builds.set(self.retained.builds.get() + 1);
                                     kamin_style::journal::window_document_build();
                                 }
                                 observe(phase);
-                            });
+                            },
+                        );
                         let checked = CheckedRoot::new(epoch, environment, window);
                         let scheduled = window.next_frame_callback_count().saturating_sub(before);
                         self.retained.preparation.replace(Some(preparation.clone()));

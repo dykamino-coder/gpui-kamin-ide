@@ -79,6 +79,8 @@ impl Inputs {
 
 #[derive(Default)]
 pub(super) struct Record {
+    /// Layout identities belong to this embedding across document edits.
+    pub(super) layout: Rc<gpui::RetainedLayoutTree>,
     /// One embedding snapshot per live element, preserved across DOM generations.
     pub(super) placement: Option<super::placement::Placement>,
     pub(super) inputs: Option<Rc<Inputs>>,

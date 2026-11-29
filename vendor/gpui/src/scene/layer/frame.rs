@@ -46,6 +46,8 @@ impl Scene {
         if bounds.is_empty() {
             return;
         }
+        // A skipped layer must not leave a mark at the next command's index.
+        if layer.0.prepared.get() { self.mark_layer(bounds); }
         crate::window::ink_add(&self.ink, self.ink_scope, bounds);
         crate::window::scoped_ink(self.ink_scope, |sink| sink.add_in(self.ink_scope, bounds));
         let order = match self.layer_stack.last().copied() {

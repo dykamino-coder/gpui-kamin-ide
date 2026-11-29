@@ -75,18 +75,20 @@ impl Retained {
     pub(super) fn build_in(
         &mut self,
         bounds: Bounds<Pixels>,
+        layout: std::rc::Rc<gpui::RetainedLayoutTree>,
         window: &mut Window,
         cx: &mut App,
     ) -> RetainedPrepaint {
         self.tree = None;
         let (mut tree, flow, inputs, preparation) =
-            self.builder.layout_checked(bounds, window, cx, |phase| {
-                if phase == UpdatePhase::Built {
-                    self.slot.builds.set(self.slot.builds.get() + 1);
-                    kamin_style::journal::window_document_build();
-                    self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
-                }
-            });
+            self.builder
+                .layout_checked(bounds, layout, window, cx, |phase| {
+                    if phase == UpdatePhase::Built {
+                        self.slot.builds.set(self.slot.builds.get() + 1);
+                        kamin_style::journal::window_document_build();
+                        self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
+                    }
+                });
         self.layout_inputs = inputs;
         let (_, prepaint) = window.record_retained_prepaint(|w| {
             preparation.enter(w, |w| tree.prepaint_at(bounds.origin, w, cx));

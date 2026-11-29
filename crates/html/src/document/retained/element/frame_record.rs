@@ -36,25 +36,7 @@ impl Retained {
                 let epoch = record.begin(&self.builder.store, window);
                 // A tree the document step built already counted its reason.
                 let replay = self.tree.is_none().then(|| {
-                    let store = &self.builder.store;
-                    // Plan and recorded ranges must describe the updated scene.
-                    let replay = match self.builder.repaint_boxes(window, cx) {
-                        Some(moved) => {
-                            if let Some(layer) = store.scene_layer() {
-                                window.refresh_layer_children(&layer);
-                            }
-                            record.replay(
-                                &self.slot,
-                                self.key.as_ref(),
-                                &key,
-                                window,
-                                store,
-                                moved,
-                                &window.hover_view(cx),
-                            )
-                        }
-                        None => Err(FrameMiss::Boxes.noted()),
-                    };
+                    let replay = self.plan_replay(&record, &key, window, cx);
                     replay.inspect_err(|miss| self.slot.missed(*miss)).ok()
                 });
                 if let Some(Some(replay)) = replay {
@@ -130,7 +112,7 @@ impl Retained {
                             .record_retained_prepaint(|window| tree.prepaint(window, cx))
                             .1
                     }
-                    None => self.build_in(bounds, window, cx),
+                    None => self.build_in(bounds, record.layout.clone(), window, cx),
                 };
                 record.inputs = self.key.clone().map(|frame| {
                     Inputs::new(frame, key, window, std::mem::take(&mut self.layout_inputs))
@@ -190,6 +172,7 @@ impl Retained {
                         record.replay_paint(window, &self.builder.store, self.same_prepaint)
                     }
                 }
+                record.hovers = window.retained_hovers(&record.prepaint, cx);
                 record.painted();
                 record.track_continuity(window);
                 if let Some(inputs) = &record.inputs {

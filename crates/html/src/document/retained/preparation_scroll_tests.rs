@@ -6,6 +6,7 @@ use gpui::TestAppContext;
 
 #[gpui::test]
 fn incoming_strips_and_long_jumps_do_not_build_the_document(cx: &mut TestAppContext) {
+    let (_guard, _reader) = crate::why::test_reader();
     let text = "alpha beta gamma delta ".repeat(12);
     let rows: String = (0..300)
         .map(|i| format!("<div class=r><div><p>{i} {text}</p></div></div>"))
@@ -47,8 +48,9 @@ fn incoming_strips_and_long_jumps_do_not_build_the_document(cx: &mut TestAppCont
             assert_eq!(
                 frames(&view, vcx).0,
                 builds,
-                "root rebuilt at {at}: {:?}",
-                vcx.update(|_, cx| view.read(cx).doc.take_frame_misses())
+                "root rebuilt at {at}: {:?}; causes {:?}",
+                vcx.update(|_, cx| view.read(cx).doc.take_frame_misses()),
+                crate::why::take().journal.causes,
             );
         }
     }
