@@ -80,6 +80,7 @@ mod layer_band;
 pub use scene_layer::{NoLayer, RecordedLayer};
 mod frame_capture;
 mod paint_scope;
+mod prepaint;
 mod paint_record;
 /// KaminIDE patch: host-keyed retained subtrees (`window/retained.rs`).
 mod retained; mod group_replay;
@@ -4821,6 +4822,15 @@ impl Window {
     ) -> R {
         let scope = self.render_contexts.enter(context);
         self.with_restore(scope, |_, _| {}, f).0
+    }
+
+    /// KaminIDE patch: enter a host context until the returned guard drops.
+    /// Guards must be dropped in reverse order, before this draw ends.
+    pub fn enter_render_context<T: 'static>(
+        &mut self,
+        context: Option<Rc<T>>,
+    ) -> impl Drop + use<T> {
+        Box::new(self.render_contexts.enter(context))
     }
 
     /// Push a text style onto the stack, and call a function with that style active.

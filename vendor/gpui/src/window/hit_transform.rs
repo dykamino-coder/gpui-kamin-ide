@@ -68,6 +68,19 @@ impl Window {
         matrix: TransformationMatrix,
         prepaint: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        let saved = self.enter_hitbox_transform(matrix);
+        self.with_restore(
+            saved,
+            |window, saved| window.exit_hitbox_transform(saved),
+            prepaint,
+        )
+        .0
+    }
+
+    pub(super) fn enter_hitbox_transform(
+        &mut self,
+        matrix: TransformationMatrix,
+    ) -> Box<(Option<Rc<HitScope>>, Vec<ContentMask<Pixels>>)> {
         self.invalidator.debug_assert_prepaint();
         let scope = Rc::new(HitScope {
             parent: self.hit_scope.clone(),
@@ -80,17 +93,20 @@ impl Window {
         ));
         let radius = f32::MAX / 64.0;
         self.content_mask_stack.push(ContentMask {
-            bounds: Bounds::new(point(px(-radius), px(-radius)), size(px(radius * 2.0), px(radius * 2.0))),
+            bounds: Bounds::new(
+                point(px(-radius), px(-radius)),
+                size(px(radius * 2.0), px(radius * 2.0)),
+            ),
         });
-        self.with_restore(
-            saved,
-            |window, saved| {
-                window.hit_scope = saved.0.take();
-                window.content_mask_stack = std::mem::take(&mut saved.1);
-            },
-            prepaint,
-        )
-        .0
+        saved
+    }
+
+    pub(super) fn exit_hitbox_transform(
+        &mut self,
+        saved: &mut Box<(Option<Rc<HitScope>>, Vec<ContentMask<Pixels>>)>,
+    ) {
+        self.hit_scope = saved.0.take();
+        self.content_mask_stack = std::mem::take(&mut saved.1);
     }
 }
 
@@ -126,8 +142,16 @@ impl Window {
         scopes: Rc<[(crate::PaintSegmentId, u32, PaintHitScope)]>,
         prepaint: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let _scopes = self.render_contexts.enter(Some(Rc::new(SegmentHitScopes(scopes))));
+        let _scopes = self.enter_prepaint_segment_hit_scopes(scopes);
         prepaint(self)
+    }
+
+    /// Select placement hit scopes across heap-backed descendant visits.
+    pub fn enter_prepaint_segment_hit_scopes(
+        &mut self,
+        scopes: Rc<[(crate::PaintSegmentId, u32, PaintHitScope)]>,
+    ) -> impl Drop + use<> {
+        self.enter_render_context(Some(Rc::new(SegmentHitScopes(scopes))))
     }
 
     /// Record the scope of the placement `route` about to be pushed.

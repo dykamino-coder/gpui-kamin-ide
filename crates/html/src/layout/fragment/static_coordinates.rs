@@ -24,22 +24,27 @@ pub(crate) struct Mapping {
     places: Places,
 }
 
-pub(crate) fn with<R>(
+pub(crate) fn enter(
     owner: &crate::layout::cx::deferred::Deferred,
     mapping: Option<(usize, Point<Pixels>, Places)>,
-    f: impl FnOnce() -> R,
-) -> R {
+) -> impl Drop + '_ {
+    struct Scope<'a>(Option<&'a crate::layout::cx::deferred::Deferred>);
+    impl Drop for Scope<'_> {
+        fn drop(&mut self) {
+            if let Some(owner) = self.0 {
+                owner.coordinates.borrow_mut().pop();
+            }
+        }
+    }
     let Some((kid, origin, places)) = mapping else {
-        return f();
+        return Scope(None);
     };
     owner.coordinates.borrow_mut().push(Mapping {
         kid,
         origin,
         places,
     });
-    let result = f();
-    owner.coordinates.borrow_mut().pop();
-    result
+    Scope(Some(owner))
 }
 
 pub(crate) fn map(
@@ -108,14 +113,15 @@ mod tests {
             },
         ]));
         let owner = crate::layout::cx::deferred::Deferred::default();
-        with(&owner, Some((0, point(px(10.0), px(20.0)), places)), || {
+        {
+            let _scope = enter(&owner, Some((0, point(px(10.0), px(20.0)), places)));
             let probe = |y: f32| Bounds {
                 origin: point(px(10.0), px(20.0 + y)),
                 size: size(px(25.0), px(0.0)),
             };
             assert_eq!(map(&owner, probe(150.0)).origin, point(px(35.0), px(70.0)));
             assert_eq!(map(&owner, probe(300.0)).origin, point(px(60.0), px(120.0)));
-        });
+        }
     }
     #[test]
     fn nested_fragmentation_maps_static_points_from_inner_to_outer() {
@@ -133,30 +139,30 @@ mod tests {
             ))
         };
         let owner = crate::layout::cx::deferred::Deferred::default();
-        with(
+        let _outer = enter(
             &owner,
             Some((
                 0,
                 point(px(0.0), px(0.0)),
                 entries([(0.0, 0.0), (100.0, -100.0)]),
             )),
-            || {
-                with(
-                    &owner,
-                    Some((
-                        0,
-                        point(px(0.0), px(100.0)),
-                        entries([(0.0, 100.0), (25.0, 0.0)]),
-                    )),
-                    || {
-                        let probe = Bounds {
-                            origin: point(px(0.0), px(250.0)),
-                            size: size(px(25.0), px(0.0)),
-                        };
-                        assert_eq!(map(&owner, probe).origin, point(px(125.0), px(50.0)));
-                    },
-                );
-            },
         );
+        {
+            let _inner = enter(
+                &owner,
+                Some((
+                    0,
+                    point(px(0.0), px(100.0)),
+                    entries([(0.0, 100.0), (25.0, 0.0)]),
+                )),
+            );
+            {
+                let probe = Bounds {
+                    origin: point(px(0.0), px(250.0)),
+                    size: size(px(25.0), px(0.0)),
+                };
+                assert_eq!(map(&owner, probe).origin, point(px(125.0), px(50.0)));
+            }
+        }
     }
 }

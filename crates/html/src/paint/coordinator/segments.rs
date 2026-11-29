@@ -13,6 +13,8 @@ use std::{
 
 use crate::layout::fragment::decoration::Decoration;
 use crate::layout::fragment::paint_source::{BareRecords, Nested, SourceSlices};
+mod prepaint;
+pub(crate) use prepaint::{prepaint_element, prepaint_node};
 mod boxes;
 mod capture;
 pub(crate) use boxes::{box_painter, decoration, decorations};
@@ -99,6 +101,13 @@ fn capture_key(window: &Window) -> u64 {
 
 /// Prepaint or record of another segment set inside a source (the recorded main copy of a split
 /// column child): its nodes and their clip chains belong to that set, not to the source.
+pub(crate) fn enter_outside_source(window: &mut Window) -> impl Sized + use<> {
+    (
+        window.enter_render_context::<Source>(None),
+        window.enter_render_context::<CurrentNode>(None),
+    )
+}
+
 pub(crate) fn outside_source<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
     window.with_render_context::<Source, R>(None, |window| {
         window.with_render_context::<CurrentNode, R>(None, f)
@@ -134,32 +143,6 @@ pub(crate) fn record(
         return Err(error);
     }
     Ok((records, source.bare.clone()))
-}
-
-pub(crate) fn prepaint(
-    extent: Bounds<Pixels>,
-    segments: Rc<[PaintSegment]>,
-    slices: SourceSlices,
-    window: &mut Window,
-    cx: &mut App,
-    prepaint: impl FnOnce(&mut Window, &mut App),
-) -> Result<(), PaintRecordError> {
-    let source = Source::new(slices, false);
-    window.with_prepaint_segments(extent, segments, cx, |window, cx| {
-        match window.paint_segment_clips() {
-            Ok(clips) => source.remember((0, 0), clips),
-            Err(error) => source.fail(error),
-        }
-        let traversal = Rc::new(gpui::PrepaintTraversal {
-            enter_children: Rc::new(remember_clips),
-        });
-        window.with_render_context(Some(source.clone()), |window| {
-            let _ = window.with_paint_segment_slices(Rc::from([]), |window| {
-                window.with_render_context(Some(traversal), |window| prepaint(window, cx))
-            });
-        });
-    })?;
-    source.failure.take().map_or(Ok(()), Err)
 }
 
 pub(crate) fn node(

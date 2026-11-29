@@ -42,8 +42,20 @@ impl Wrap for Publication {
         &mut self.child
     }
 
+    #[inline(always)]
     fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         self.publish(window, cx);
         self.child.prepaint(window, cx);
+    }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: Bounds<Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            context.with(|window, cx| self.publish(window, cx));
+            self.child.prepaint_async(stack, context).await;
+        })
     }
 }

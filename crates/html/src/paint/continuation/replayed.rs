@@ -24,6 +24,15 @@ pub(crate) fn with_pieces<R>(
     })
 }
 
+pub(crate) fn enter_pieces(pieces: Rc<ReplayPieces>, window: &mut Window) -> impl Sized + use<> {
+    (
+        crate::paint::coordinator::segments::enter_outside_source(window),
+        window.enter_render_context::<super::CopySegment>(None),
+        window.enter_render_context::<super::CopyArea>(None),
+        window.enter_render_context(Some(pieces)),
+    )
+}
+
 /// Фрагментаинеры кусков записи, кроме `own`, — для областей попадания слота `root`.
 pub(crate) fn columns(window: &Window, own: PaintSegmentId) -> Vec<PaintSegmentId> {
     let Some(all) = window.render_context::<ReplayPieces>() else {

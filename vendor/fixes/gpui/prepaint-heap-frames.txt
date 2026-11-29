@@ -1,0 +1,1 @@
+Prepaint depth: suspend descendant visits on one explicit reblessive stack, keep lifecycle continuations on the heap, and restore traversal, layout, transform and segment scopes across visits instead of retaining recursive window callbacks on the thread stack.

@@ -149,35 +149,37 @@ impl Hooks for SpannerFlow {
 
     fn prepaint(
         &mut self,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         state: &mut LayoutId,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let origin = window.layout_origin_unrounded(*state);
-        let bounds = window.layout_size_unrounded(*state);
-        let available = size(
-            AvailableSpace::Definite(bounds.width),
-            self.definite_height
-                .get()
-                .map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
-        );
-        let kept = self.kept.take().filter(|(space, ..)| *space == available);
-        let Some((_, mut child, mut engine)) = kept else {
-            self.engine = None;
-            let mut child = (self.build)(available, SpannerPass::Final, window, cx);
-            child.layout_as_root_at(origin, available, window, cx);
-            child.prepaint_at(point(px(0.), px(0.)), window, cx);
-            self.child = Some(child);
-            return;
-        };
-        crate::work::add!(SpannerMeasureAdoptions, 1);
-        window.with_retained_layout(&mut engine, |window| {
-            child.layout_as_root_at(origin, available, window, cx);
-            child.prepaint_at(point(px(0.), px(0.)), window, cx);
-        });
-        self.engine = Some(engine);
-        self.child = Some(child);
+        let context = gpui::PrepaintContext::new(window, cx);
+        reblessive::Stack::new()
+            .enter(|stack| self.prepaint_async(stack, bounds, state, context))
+            .finish()
+    }
+
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: Bounds<Pixels>,
+        state: &'a mut LayoutId,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            context.with(|window, cx| self.prepare_prepaint(state, window, cx));
+            let _layout = self
+                .engine
+                .as_ref()
+                .map(|engine| context.retained_layout(engine));
+            let _offset = context.absolute_offset(point(px(0.), px(0.)));
+            self.child
+                .as_mut()
+                .unwrap()
+                .prepaint_async(stack, context)
+                .await;
+        })
     }
 
     fn paint(
@@ -195,6 +197,33 @@ impl Hooks for SpannerFlow {
             Some(engine) => window.with_retained_layout(engine, |window| child.paint(window, cx)),
             None => child.paint(window, cx),
         }
+    }
+}
+
+impl SpannerFlow {
+    fn prepare_prepaint(&mut self, state: &mut LayoutId, window: &mut Window, cx: &mut App) {
+        let origin = window.layout_origin_unrounded(*state);
+        let bounds = window.layout_size_unrounded(*state);
+        let available = size(
+            AvailableSpace::Definite(bounds.width),
+            self.definite_height
+                .get()
+                .map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
+        );
+        let kept = self.kept.take().filter(|(space, ..)| *space == available);
+        let Some((_, mut child, mut engine)) = kept else {
+            self.engine = None;
+            let mut child = (self.build)(available, SpannerPass::Final, window, cx);
+            child.layout_as_root_at(origin, available, window, cx);
+            self.child = Some(child);
+            return;
+        };
+        crate::work::add!(SpannerMeasureAdoptions, 1);
+        window.with_retained_layout(&mut engine, |window| {
+            child.layout_as_root_at(origin, available, window, cx);
+        });
+        self.engine = Some(engine);
+        self.child = Some(child);
     }
 }
 

@@ -74,20 +74,38 @@ impl Window {
         routes: Rc<[PaintSegment]>,
         paint: impl FnOnce(&mut Self) -> R,
     ) -> Result<R, PaintRecordError> {
-        if !valid(&routes, self.scale_factor()) { return Err(PaintRecordError::InvalidGeometry); }
+        let _scope = self.enter_paint_segments(routes)?;
+        Ok(paint(self))
+    }
+
+    /// Select segment placements until the returned scope is dropped.
+    pub fn enter_paint_segments(
+        &mut self,
+        routes: Rc<[PaintSegment]>,
+    ) -> Result<impl Sized + use<>, PaintRecordError> {
+        if !valid(&routes, self.scale_factor()) {
+            return Err(PaintRecordError::InvalidGeometry);
+        }
         let Some(segments) = self.render_contexts.get::<SegmentSet>() else {
             return Err(PaintRecordError::InvalidSegment);
         };
         if routes.iter().any(|route| !segments.0.iter().any(|segment| segment.id == route.id)) {
             return Err(PaintRecordError::InvalidSegment);
         }
-        if routes.iter().any(|route| !validation::scaled_bounds_valid(
-            Bounds::new(segments.1.origin + route.destination - route.source, segments.1.size),
-            self.scale_factor(),
-        )) { return Err(PaintRecordError::InvalidGeometry); }
-        let _selection = self.render_contexts.enter(Some(Rc::new(Selection(routes))));
-        let _slices = self.render_contexts.enter::<admission::Slices>(None);
-        Ok(paint(self))
+        if routes.iter().any(|route| {
+            !validation::scaled_bounds_valid(
+                Bounds::new(
+                    segments.1.origin + route.destination - route.source,
+                    segments.1.size,
+                ),
+                self.scale_factor(),
+            )
+        }) {
+            return Err(PaintRecordError::InvalidGeometry);
+        }
+        let _selection = self.enter_render_context(Some(Rc::new(Selection(routes))));
+        let _slices = self.enter_render_context::<admission::Slices>(None);
+        Ok((_slices, _selection))
     }
 
     /// Единственный paint маршрутизирует журнал Scene до заморозки PaintRecord.

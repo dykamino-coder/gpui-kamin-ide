@@ -29,4 +29,14 @@ impl Wrap for Underlay {
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         window.paint_bottom_layer(|window| self.child.paint(window, cx));
     }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: gpui::Bounds<gpui::Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            self.child().prepaint_async(stack, context).await;
+        })
+    }
 }

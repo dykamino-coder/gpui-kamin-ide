@@ -106,6 +106,16 @@ impl Wrap for Piece {
         self.pieces.borrow_mut().push(id);
         id
     }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: gpui::Bounds<gpui::Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            self.child().prepaint_async(stack, context).await;
+        })
+    }
 }
 
 struct Row {
@@ -129,5 +139,15 @@ impl Wrap for Row {
         r.flow
             .record_row(id, &r.pieces.borrow(), r.axis, r.keep, window);
         id
+    }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: gpui::Bounds<gpui::Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            self.child().prepaint_async(stack, context).await;
+        })
     }
 }

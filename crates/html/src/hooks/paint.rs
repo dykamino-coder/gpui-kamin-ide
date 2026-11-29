@@ -110,15 +110,12 @@ pub(crate) fn with_copy_hits<R>(
     crate::paint::continuation::with_copy_hits(segment, scopes, window, prepaint)
 }
 
-pub(crate) fn prepaint_source_record(
-    extent: gpui::Bounds<gpui::Pixels>,
-    segments: std::rc::Rc<[gpui::PaintSegment]>,
-    slices: SourceSlices,
-    window: &mut Window,
-    cx: &mut gpui::App,
-    prepaint: impl FnOnce(&mut Window, &mut gpui::App),
-) -> Result<(), gpui::PaintRecordError> {
-    crate::paint::coordinator::segments::prepaint(extent, segments, slices, window, cx, prepaint)
+pub(crate) fn enter_copy_hits(
+    segment: gpui::PaintSegmentId,
+    scopes: &SlotScopes,
+    window: &mut gpui::Window,
+) -> impl Drop + use<> {
+    crate::paint::continuation::enter_copy_hits(segment, scopes, window)
 }
 
 pub(crate) fn paint_source_record(

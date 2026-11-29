@@ -58,6 +58,30 @@ pub(crate) fn paint_late(replayed: &HashMap<usize, Option<Option<Replayed>>>, wi
 }
 
 impl Routes {
+    pub(crate) fn enter_prepaint<'a, 'env: 'a>(
+        &'a self,
+        context: &gpui::PrepaintContext<'env>,
+    ) -> Result<gpui::PrepaintScope<'a>, PaintRecordError> {
+        let pieces = Rc::new(ReplayPieces {
+            records: None,
+            pieces: self.slots.clone(),
+        });
+        let scopes = context.with(|window, _| {
+            let pieces = crate::paint::continuation::replayed::enter_pieces(pieces, window);
+            let hits = window.enter_prepaint_segments(self.extent, self.routes.clone())?;
+            let slices = window.enter_paint_segment_slices(self.slices.clone())?;
+            Ok::<_, PaintRecordError>((slices, hits, pieces))
+        })?;
+        self.admit(true);
+        Ok(context.scope(
+            |_, _| scopes,
+            move |_, _, scopes| {
+                self.admit(false);
+                drop(scopes);
+            },
+        ))
+    }
+
     /// Prepaint главной копии: её hitboxes стоят в каждом куске под его срезом.
     pub(crate) fn prepaint(
         &self,

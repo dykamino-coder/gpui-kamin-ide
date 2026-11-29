@@ -28,6 +28,16 @@ impl Wrap for Host {
         });
         self.value.set(2);
     }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: gpui::Bounds<gpui::Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            self.child().prepaint_async(stack, context).await;
+        })
+    }
 }
 
 #[test]
@@ -93,6 +103,16 @@ impl Wrap for Payload {
             crate::hooks::paint_reopen(window, |window| self.child.paint(window, cx));
         });
     }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: gpui::Bounds<gpui::Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            self.child().prepaint_async(stack, context).await;
+        })
+    }
 }
 
 struct Abort {
@@ -111,6 +131,16 @@ impl Wrap for Abort {
             self.abandoned.borrow().upgrade().is_none(),
             "queued payload drops during unwind"
         );
+    }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: gpui::Bounds<gpui::Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            self.child().prepaint_async(stack, context).await;
+        })
     }
 }
 

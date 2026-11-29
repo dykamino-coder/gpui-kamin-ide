@@ -109,7 +109,49 @@ impl Hooks for ColumnFlow {
     fn prepaint(
         &mut self,
         bounds: Bounds<Pixels>,
-        state: &mut Self::Layout,
+        state: &mut LayoutId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let context = gpui::PrepaintContext::new(window, cx);
+        reblessive::Stack::new()
+            .enter(|stack| self.prepaint_async(stack, bounds, state, context))
+            .finish()
+    }
+
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        bounds: Bounds<Pixels>,
+        state: &'a mut LayoutId,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, AnyElement> {
+        Box::pin(async move {
+            let mut child =
+                context.with(|window, cx| self.prepare_prepaint(bounds, *state, window, cx));
+            let _offset = context.absolute_offset(point(px(0.), px(0.)));
+            child.prepaint_async(stack, context).await;
+            child
+        })
+    }
+
+    fn paint(
+        &mut self,
+        _bounds: Bounds<Pixels>,
+        _state: &mut Self::Layout,
+        child: &mut Self::Prepaint,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.paint(window, cx);
+    }
+}
+
+impl ColumnFlow {
+    fn prepare_prepaint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        state: LayoutId,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -145,7 +187,7 @@ impl Hooks for ColumnFlow {
         // fractional part of the host's position, so content after a
         // spanner with fractional margins sat up to half a pixel higher than
         // the same content in normal flow (`multicol-span-all-006`).
-        let origin = window.layout_origin_unrounded(*state);
+        let origin = window.layout_origin_unrounded(state);
         child.layout_as_root_at(
             origin,
             size(
@@ -155,18 +197,6 @@ impl Hooks for ColumnFlow {
             window,
             cx,
         );
-        child.prepaint_at(point(px(0.0), px(0.0)), window, cx);
         child
-    }
-
-    fn paint(
-        &mut self,
-        _bounds: Bounds<Pixels>,
-        _state: &mut Self::Layout,
-        child: &mut Self::Prepaint,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        child.paint(window, cx);
     }
 }

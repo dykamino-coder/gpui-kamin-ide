@@ -18,10 +18,60 @@ impl Hooks for Transformed {
     fn prepaint(
         &mut self,
         bounds: Bounds<Pixels>,
-        layout_id: &mut Self::Layout,
+        state: &mut LayoutId,
         window: &mut Window,
         cx: &mut App,
-    ) -> Self::Prepaint {
+    ) {
+        let context = gpui::PrepaintContext::new(window, cx);
+        reblessive::Stack::new()
+            .enter(|stack| self.prepaint_async(stack, bounds, state, context))
+            .finish()
+    }
+
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        bounds: Bounds<Pixels>,
+        state: &'a mut LayoutId,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            let (placed, hit, flat) =
+                context.with(|window, _| self.prepare_prepaint(bounds, state, window));
+            let anchors = &self.layout.anchors;
+            let _anchor = flat.then(|| {
+                context.scope(
+                    |_, _| (),
+                    move |_, _, ()| {
+                        crate::layout::positioned::anchor::tf_pop(anchors);
+                    },
+                )
+            });
+            let _hit = hit.map(|matrix| context.hitbox_transform(matrix));
+            let _offset = placed.then(|| context.absolute_offset(gpui::point(px(0.), px(0.))));
+            self.child.prepaint_async(stack, context).await;
+        })
+    }
+
+    fn paint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        layout_id: &mut Self::Layout,
+        _prepaint: &mut Self::Prepaint,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        paint_body(self, bounds, layout_id, _prepaint, window, cx)
+    }
+}
+
+impl Transformed {
+    fn prepare_prepaint(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        layout_id: &mut LayoutId,
+        window: &mut Window,
+    ) -> (bool, Option<gpui::TransformationMatrix>, bool) {
         // Плоская матрица — на стек якорей (`anchor::tf_push`): рамку якоря
         // проба снимает на подготовке, а трансформ применяется только в
         // `paint`, и без стека якорь виделся до трансформа (css-anchor-
@@ -48,9 +98,7 @@ impl Hooks for Transformed {
             .is_some_and(|node| crate::paint::coordinator::segments::presented_root(node, window))
         {
             self.placed = true;
-            self.child
-                .prepaint_at(gpui::point(px(0.0), px(0.0)), window, cx);
-            return;
+            return (true, None, false);
         }
         if let Some(r) = self.ref_box.as_ref() {
             let own = gpui::Bounds {
@@ -65,9 +113,7 @@ impl Hooks for Transformed {
                 let origin = window.layout_origin_unrounded(*layout_id);
                 window.set_layout_placed_origin(*layout_id, origin + gpui::point(px(sx), px(sy)));
                 self.placed = true;
-                self.child
-                    .prepaint_at(gpui::point(px(0.0), px(0.0)), window, cx);
-                return;
+                return (true, None, false);
             }
         }
         let mut hit = None;
@@ -95,27 +141,6 @@ impl Hooks for Transformed {
                 translation,
             });
         }
-        match hit {
-            Some(matrix) => window.with_hitbox_transform(matrix, |window| {
-                self.child.prepaint(window, cx);
-            }),
-            None => {
-                self.child.prepaint(window, cx);
-            }
-        }
-        if flat {
-            crate::layout::positioned::anchor::tf_pop(&self.layout.anchors);
-        }
-    }
-
-    fn paint(
-        &mut self,
-        bounds: Bounds<Pixels>,
-        layout_id: &mut Self::Layout,
-        _prepaint: &mut Self::Prepaint,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        paint_body(self, bounds, layout_id, _prepaint, window, cx)
+        (false, hit, flat)
     }
 }

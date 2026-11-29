@@ -9,6 +9,12 @@ use crate::layout::positioned::containing_block::metrics::fragmentation::paint::
 };
 use gpui::{PaintPlacement, PaintPlan, PaintRecordError, PaintSegmentId};
 
+type PreparedNative = (
+    std::rc::Rc<crate::layout::positioned::containing_block::metrics::layout::Native>,
+    crate::layout::positioned::containing_block::metrics::fragmentation::paint::Routing,
+    std::rc::Rc<[(gpui::PaintSegmentId, u32, gpui::PaintHitScope)]>,
+);
+
 impl ColumnStack {
     /// Legacy copies of a column carry the slots of its continued roots.
     pub(crate) fn copy_records(&self) -> Option<crate::hooks::BareRecords> {
@@ -18,20 +24,42 @@ impl ColumnStack {
             .map(|_| self.oof.records.borrow().1.clone())
     }
 
-    pub(crate) fn prepaint_native(
+    pub(crate) async fn prepaint_native_async(
+        &mut self,
+        stack: &mut gpui::PrepaintStack,
+        bounds: Bounds<Pixels>,
+        plan: &[Frag],
+        context: gpui::PrepaintContext<'_>,
+    ) -> Result<(), PaintRecordError> {
+        let prepared = context.with(|window, _| self.prepare_native(bounds, plan, window))?;
+        let Some((native, routing, scopes)) = prepared else {
+            return Ok(());
+        };
+        let _scopes = context.with(|window, _| window.enter_prepaint_segment_hit_scopes(scopes));
+        native
+            .prepaint_async(
+                stack,
+                routing.hits.0,
+                routing.hits.1,
+                routing.paint,
+                context,
+            )
+            .await
+    }
+
+    fn prepare_native(
         &mut self,
         bounds: Bounds<Pixels>,
         plan: &[Frag],
         window: &mut Window,
-        cx: &mut App,
-    ) -> Result<(), PaintRecordError> {
+    ) -> Result<Option<PreparedNative>, PaintRecordError> {
         let Some(native) = self
             .oof
             .geometry
             .native_along(self.axis.is_vertical())
             .cloned()
         else {
-            return Ok(());
+            return Ok(None);
         };
         let snapshot = self.oof.geometry.clone();
         let oof = self.oof.plan.borrow();
@@ -145,9 +173,7 @@ impl ColumnStack {
             window,
         );
         self.oof.slot_scopes.clear();
-        window.with_prepaint_segment_hit_scopes(scopes, |window| {
-            native.prepaint(routing.hits.0, routing.hits.1, routing.paint, window, cx)
-        })
+        Ok(Some((native, routing, scopes)))
     }
 
     /// Fragmentainer `col` with the copies' ink spill sideways and above:

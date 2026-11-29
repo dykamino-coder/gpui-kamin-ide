@@ -108,6 +108,16 @@ impl Wrap for Original {
         self.child = Some(build(self.opts.clone()));
         self.child().request_layout(window, cx)
     }
+    fn prepaint_async<'a, 'env: 'a>(
+        &'a mut self,
+        stack: &'a mut gpui::PrepaintStack,
+        _: gpui::Bounds<gpui::Pixels>,
+        context: gpui::PrepaintContext<'env>,
+    ) -> gpui::PrepaintFuture<'a, ()> {
+        Box::pin(async move {
+            self.child().prepaint_async(stack, context).await;
+        })
+    }
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use gpui::{Bounds, Pixels};
 
 pub mod avoid;
 mod axis;
+mod axis_prepaint;
 pub mod balance;
 pub mod element;
 mod gap_geometry;

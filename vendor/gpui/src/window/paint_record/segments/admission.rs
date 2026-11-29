@@ -30,18 +30,32 @@ impl Window {
         slices: Rc<[PaintSegmentSlice]>,
         paint: impl FnOnce(&mut Self) -> R,
     ) -> Result<R, PaintRecordError> {
-        if slices.iter().any(|slice| !validation::scaled_bounds_valid(slice.source_clip, self.scale_factor())
-            || !validation::scaled_bounds_valid(Bounds::new(
-                slice.source_clip.origin + slice.placement.destination - slice.placement.source,
-                slice.source_clip.size,
-            ), self.scale_factor())) {
+        let _scope = self.enter_paint_segment_slices(slices)?;
+        Ok(paint(self))
+    }
+
+    /// Select a node's own slices across heap-backed descendant visits.
+    pub fn enter_paint_segment_slices(
+        &mut self,
+        slices: Rc<[PaintSegmentSlice]>,
+    ) -> Result<impl Sized + use<>, PaintRecordError> {
+        if slices.iter().any(|slice| {
+            !validation::scaled_bounds_valid(slice.source_clip, self.scale_factor())
+                || !validation::scaled_bounds_valid(
+                    Bounds::new(
+                        slice.source_clip.origin + slice.placement.destination
+                            - slice.placement.source,
+                        slice.source_clip.size,
+                    ),
+                    self.scale_factor(),
+                )
+        }) {
             return Err(PaintRecordError::InvalidGeometry);
         }
         let routes = slices.iter().map(|slice| slice.placement).collect();
-        self.with_paint_segments(routes, |window| {
-            let _slices = window.render_contexts.enter(Some(Rc::new(Slices(slices))));
-            paint(window)
-        })
+        let selection = self.enter_paint_segments(routes)?;
+        let slices = self.enter_render_context(Some(Rc::new(Slices(slices))));
+        Ok((slices, selection))
     }
 
     /// Сохранение активной цепочки CSS clip на границе containing block.
@@ -62,6 +76,15 @@ impl Window {
         clips: &PaintSegmentClips,
         paint: impl FnOnce(&mut Self) -> R,
     ) -> Result<R, PaintRecordError> {
+        let _clips = self.enter_paint_segment_clips(clips)?;
+        Ok(paint(self))
+    }
+
+    /// Select the containing block's clip chain across descendant visits.
+    pub fn enter_paint_segment_clips(
+        &mut self,
+        clips: &PaintSegmentClips,
+    ) -> Result<impl Drop + use<>, PaintRecordError> {
         clips.identity.check_pass(self)?;
         if self.render_contexts.get::<Recording>().is_none() {
             return Err(PaintRecordError::InvalidSegment);
@@ -69,8 +92,7 @@ impl Window {
         if !self.render_contexts.get::<SegmentSet>().is_some_and(|segments| Rc::ptr_eq(&segments, &clips.segments)) {
             return Err(PaintRecordError::InvalidSegment);
         }
-        let _clips = self.render_contexts.enter(clips.clips.clone());
-        Ok(paint(self))
+        Ok(self.enter_render_context(clips.clips.clone()))
     }
 
     /// Повтор во вложенной записи тех clip, которые цепочка containing block
