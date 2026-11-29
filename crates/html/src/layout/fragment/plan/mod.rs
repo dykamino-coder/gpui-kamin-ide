@@ -114,7 +114,11 @@ pub(crate) fn skip_float(
 mod measured;
 pub(crate) use measured::{MeasureRequest, Measurement, fill_continued};
 mod consumers;
-pub(crate) use consumers::{fill_measured, fill_resumed};
+pub(crate) use consumers::fill_measured;
+#[cfg(test)]
+pub(crate) use consumers::fill_resumed;
+// A parallel group retains its start and its furthest child extent.
+type ParallelGroup = ((usize, f32, bool), (usize, f32));
 pub(super) type Continuation<'a> = dyn FnMut(
         usize,
         usize,

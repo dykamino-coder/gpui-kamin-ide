@@ -101,7 +101,14 @@ fn a_deferred_start_allocates_no_paint_copy() {
     let mut visits = 0;
     let fragments = fragment(4, 5, 100.0, &|_| space(100.0), |_, offset, input, store| {
         visits += 1;
-        if input.is_none() {
+        if let Some(id) = input {
+            assert!(store.get(id).unwrap().flags.break_before);
+            assert_eq!(offset, 0.0);
+            Ok(Output {
+                fragment: Some(piece("built once", 20.0)),
+                next: None,
+            })
+        } else {
             assert_eq!(offset, 100.0);
             let mut token = Token::new(FcState::Block(BlockState::default()));
             token.seq = 0;
@@ -109,13 +116,6 @@ fn a_deferred_start_allocates_no_paint_copy() {
             Ok(Output {
                 fragment: None,
                 next: Some(store.push(token)?),
-            })
-        } else {
-            assert!(store.get(input.unwrap()).unwrap().flags.break_before);
-            assert_eq!(offset, 0.0);
-            Ok(Output {
-                fragment: Some(piece("built once", 20.0)),
-                next: None,
             })
         }
     })

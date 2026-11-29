@@ -45,7 +45,7 @@ pub(crate) fn fill_continued(
     let mut force_next = false;
     // Группа параллельных строк (`Par`): место начала `(col, y, placed)` и
     // самый дальний конец строки `(col, y)`.
-    let mut group: Option<((usize, f32, bool), (usize, f32))> = None;
+    let mut group: Option<super::ParallelGroup> = None;
     // Перенесённый флоат (`Par::float`): его колонки `первая..=последняя`
     // и конец в последней — поток, дошедший туда, встаёт под ним.
     let mut float_hold: Option<(usize, usize, f32)> = None;

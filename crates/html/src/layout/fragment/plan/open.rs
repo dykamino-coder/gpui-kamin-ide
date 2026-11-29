@@ -4,8 +4,6 @@ use crate::layout::fragment::plan::skip_float;
 use crate::layout::fragment::types::Kid;
 
 #[allow(clippy::too_many_arguments)]
-// The open paragraph group pairs its starting column state with its furthest extent.
-#[allow(clippy::type_complexity)]
 pub(super) fn open_kid(
     col: &mut usize,
     y: &mut f32,
@@ -14,7 +12,7 @@ pub(super) fn open_kid(
     not_top: usize,
     placed: &mut bool,
     force_next: &mut bool,
-    group: &mut Option<((usize, f32, bool), (usize, f32))>,
+    group: &mut Option<super::ParallelGroup>,
     float_hold: &mut Option<(usize, usize, f32)>,
     k: &Kid,
 ) -> ((usize, f32, bool, f32, bool), f32) {
