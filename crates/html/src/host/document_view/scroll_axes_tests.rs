@@ -104,7 +104,7 @@ pub(super) fn scroller(mode: &str, dir: &str, display: &str, content: &str) -> S
     )
 }
 
-fn each_mode(
+pub(super) fn each_mode(
     cx: &mut TestAppContext,
     what: &str,
     page: impl Fn(&str, &str) -> Option<(String, Vec<usize>)>,
@@ -128,7 +128,8 @@ fn each_mode(
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-const SQUARE: &str = "<div style='width:500px;height:500px;flex:none;background:#0f0'></div>";
+pub(super) const SQUARE: &str =
+    "<div style='width:500px;height:500px;flex:none;background:#0f0'></div>";
 
 #[gpui::test]
 fn a_block_child_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppContext) {
@@ -162,16 +163,6 @@ fn a_flex_item_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppCon
 fn a_flex_item_scrolls_from_padding_to_padding_in_sideways_lr(cx: &mut TestAppContext) {
     each_mode(cx, "flex", |mode, dir| {
         (mode == "sideways-lr").then(|| (scroller(mode, dir, "flex", SQUARE), vec![0, 1]))
-    });
-}
-
-/// Review 1319 rev9: grid lanes measure their items from the scroll origin
-/// and add the end padding, as every other producer does.
-#[gpui::test]
-fn a_grid_lanes_item_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppContext) {
-    each_mode(cx, "grid-lanes", |mode, dir| {
-        let display = "grid-lanes;grid-template-columns:500px";
-        Some((scroller(mode, dir, display, SQUARE), vec![0, 1]))
     });
 }
 

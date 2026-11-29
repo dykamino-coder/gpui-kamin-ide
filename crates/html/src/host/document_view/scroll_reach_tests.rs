@@ -3,9 +3,10 @@
 //! clip edge (`overflow-clip-margin`, paint containment), not its content;
 //! layout containment adds only the child's box; overflow columns of a
 //! multicol container and a line longer than its box are reached to their
-//! end in either direction.
+//! end in either direction; grid lanes follow the rule of every other
+//! producer.
 
-use super::scroll_axes_tests::{BOX, PAD, green, scroller, wheel_to_far_end};
+use super::scroll_axes_tests::{BOX, PAD, SQUARE, each_mode, green, scroller, wheel_to_far_end};
 use super::tests::{frame, open};
 use gpui::TestAppContext;
 
@@ -19,6 +20,16 @@ fn reach(cx: &mut TestAppContext, html: &str, length: f32) -> Option<((f32, f32)
     wheel_to_far_end(vcx);
     let last = green(vcx, 0, length)?[0];
     Some((first, last))
+}
+
+/// Review 1319 rev9: grid lanes measure their items from the scroll origin
+/// and add the end padding, as every other producer does.
+#[gpui::test]
+fn a_grid_lanes_item_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppContext) {
+    each_mode(cx, "grid-lanes", |mode, dir| {
+        let display = "grid-lanes;grid-template-columns:500px";
+        Some((scroller(mode, dir, display, SQUARE), vec![0, 1]))
+    });
 }
 
 /// Review 1319 rev9: a child that clips its overflow contributes up to its
