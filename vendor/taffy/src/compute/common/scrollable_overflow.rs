@@ -1,14 +1,78 @@
 //! Generic CSS scrollable overflow code that is shared between all CSS algorithms.
+//!
+//! KaminIDE patch: every node's `scrollable_overflow_rect` is physical, relative to its padding
+//! box origin, whichever way its axes run. An algorithm measures its children from its scroll
+//! origin, the start edge of each axis (`contribution_from_origin`), so the unreachable side
+//! and the end padding are found as for a left-to-right, top-to-bottom box, and turns the
+//! result back into physical coordinates (`mirrored`) once. The axes that run from their
+//! end come from one place, `scroll_reversed`.
 use crate::geometry::{Point, Rect, Size};
 use crate::style::{Contain, Overflow};
 use crate::util::sys::{f32_max, f32_min};
+
+pub(crate) use super::scroll_reversed;
+
+/// KaminIDE patch: `rect`, relative to a box of `size`, mirrored along the `reversed` axes:
+/// physical coordinates become coordinates from the scroll origin, and back.
+#[cfg(feature = "content_size")]
+pub fn mirrored(rect: Rect<f32>, size: Size<f32>, reversed: Size<bool>) -> Rect<f32> {
+    let (left, right) =
+        if reversed.width { (size.width - rect.right, size.width - rect.left) } else { (rect.left, rect.right) };
+    let (top, bottom) =
+        if reversed.height { (size.height - rect.bottom, size.height - rect.top) } else { (rect.top, rect.bottom) };
+    Rect { left, right, top, bottom }
+}
+
+/// KaminIDE patch: a scroll container's scrollable overflow from its scroll origin with its end
+/// padding past the farthest content on each axis (CSS Overflow 3 §2.2): the padding on the
+/// side each axis runs to.
+#[cfg(feature = "content_size")]
+pub fn with_end_padding(rect: Rect<f32>, padding: Rect<f32>, reversed: Size<bool>) -> Rect<f32> {
+    Rect {
+        right: rect.right + if reversed.width { padding.left } else { padding.right },
+        bottom: rect.bottom + if reversed.height { padding.top } else { padding.bottom },
+        ..rect
+    }
+}
+
+/// KaminIDE patch: the contribution of a child to the scrollable overflow of a container whose
+/// padding box has size `padding_box` and whose `reversed` axes run from their end, measured
+/// from the container's scroll origin (`compute_scrollable_overflow_contribution`): `location`
+/// is the child's border box from the container's padding box origin and `child_rect` the
+/// child's own physical scrollable overflow, both physical.
+#[cfg(feature = "content_size")]
+#[allow(clippy::too_many_arguments)]
+pub fn contribution_from_origin(
+    location: Point<f32>,
+    size: Size<f32>,
+    child_rect: Rect<f32>,
+    padding_box: Size<f32>,
+    reversed: Size<bool>,
+    overflow: Point<Overflow>,
+    contain: Contain,
+    parent_is_scroll_container: bool,
+) -> Rect<f32> {
+    let location = Point {
+        x: if reversed.width { padding_box.width - location.x - size.width } else { location.x },
+        y: if reversed.height { padding_box.height - location.y - size.height } else { location.y },
+    };
+    compute_scrollable_overflow_contribution(
+        location,
+        size,
+        mirrored(child_rect, size, reversed),
+        overflow,
+        contain,
+        parent_is_scroll_container,
+    )
+}
 
 #[inline(always)]
 /// Determine the rectangle that a given node contributes to its parent's scrollable overflow
 /// rectangle.
 ///
 /// `location` is the position of the node's border box measured from the parent's scroll origin
-/// (logical start edge): callers pass coordinates that are mirrored for RTL. The node's own
+/// (the start edge of each axis), and `scrollable_overflow_rect` the node's own overflow in the
+/// same orientation: KaminIDE callers go through `contribution_from_origin`. The node's own
 /// `scrollable_overflow_rect` propagates to the parent only where the node's overflow allows it
 /// to escape: a scroll container (`Hidden`/`Scroll` in either axis) clips both axes and
 /// contributes only its border box, while for non-scroll-containers `Clip` clips just its own

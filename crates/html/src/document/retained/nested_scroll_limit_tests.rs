@@ -25,6 +25,30 @@ fn lines_in_view(cx: &mut VisualTestContext) -> usize {
     })
 }
 
+/// The farthest right and bottom edges (CSS px, moved by a replayed scroll)
+/// of the line backgrounds.
+fn far_edges(cx: &mut VisualTestContext) -> (f32, f32) {
+    cx.update(|window, _| {
+        let s = window.scale_factor();
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| {
+                let fill = format!("{:?}", q.background);
+                q.bounds.size.height.0 < 40. * s
+                    && fill.contains("h: 0.0,")
+                    && fill.contains("a: 1.0")
+            })
+            .fold((f32::MIN, f32::MIN), |(r, b), q| {
+                let t = q.transformation.translation;
+                (
+                    r.max((q.bounds.right().0 + t[0]) / s),
+                    b.max((q.bounds.bottom().0 + t[1]) / s),
+                )
+            })
+    })
+}
+
 fn wheel(cx: &mut VisualTestContext, dx: f32, dy: f32) {
     cx.simulate_event(ScrollWheelEvent {
         position: point(px(10.), px(10.)),
@@ -36,22 +60,25 @@ fn wheel(cx: &mut VisualTestContext, dx: f32, dy: f32) {
 
 #[gpui::test]
 fn a_nested_scroller_stops_at_the_end_of_its_overflow_on_both_axes(cx: &mut TestAppContext) {
-    let line = "x".repeat(60);
-    let rows: String = (0..40)
-        .map(|i| format!("<span style='background:#f00'>{i} {line}</span>\n"))
-        .collect();
+    // Rows of blocks: the limit is the scroller's, not a line breaker's
+    // (line boxes have their own tests in `line_overflow`).
+    let rows = "<div style='width:600px;height:20px;background:#f00'></div>".repeat(40);
     let page = format!(
-        "<body style='margin:0'><pre style='margin:0;width:200px;height:80px;\
-         overflow:auto;font:16px monospace'>{rows}</pre></body>"
+        "<body style='margin:0'><div style='width:200px;height:80px;\
+         overflow:auto;scrollbar-width:none'>{rows}</div></body>"
     );
     let (_, vcx) = open(cx, &page);
     frame(vcx);
     assert!(lines_in_view(vcx) > 0, "the scroller shows its first lines");
     for _ in 0..3 {
-        wheel(vcx, -100_000., -100_000.);
+        wheel(vcx, -100_000., 0.);
+        wheel(vcx, 0., -100_000.);
+        // The longest line and the last line end exactly at the scrollport's
+        // end edges: an overshoot shorter than the box would still show lines.
+        let (right, bottom) = far_edges(vcx);
         assert!(
-            lines_in_view(vcx) > 0,
-            "a wheel past the end scrolled beyond the scroller's overflow"
+            (right - 200.).abs() < 0.5 && (bottom - 80.).abs() < 0.5,
+            "a wheel past the end stopped at {right}, {bottom}, not at 200, 80"
         );
     }
     // Back to the start: the offset was clamped, not accumulated.

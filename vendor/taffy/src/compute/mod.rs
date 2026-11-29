@@ -209,26 +209,8 @@ fn compute_in_flow_root_layout(
         width: if style.overflow().y == Overflow::Scroll { style.scrollbar_width() } else { 0.0 },
         height: if style.overflow().x == Overflow::Scroll { style.scrollbar_width() } else { 0.0 },
     };
-    #[cfg(feature = "block_layout")]
-    let reversed = flow.map_or(
-        Size {
-            width: style.direction().is_rtl(),
-            height: false,
-        },
-        |flow| Size {
-            width: if flow.vertical {
-                flow.block_reverse
-            } else {
-                flow.inline_reverse
-            },
-            height: flow.vertical && flow.inline_reverse,
-        },
-    );
-    #[cfg(not(feature = "block_layout"))]
-    let reversed = Size {
-        width: style.direction().is_rtl(),
-        height: false,
-    };
+    // KaminIDE patch: the root sits at the end of a reversed axis (`scroll_reversed`).
+    let reversed = common::scroll_reversed(&style);
     let location = Point {
         x: if reversed.width {
             available_space

@@ -185,8 +185,10 @@ pub(crate) fn measured_layout(
         (step * lines.len() as f32 + px(extra), pads)
     };
     // The line boxes as layout placed them are scrollable overflow (CSS
-    // Overflow 3 §2.2), on both writing axes (`line_overflow`).
-    let along = limit.unwrap_or(width);
+    // Overflow 3 §2.2), on both writing axes (`line_overflow`). Alignment
+    // places each line in the box this measure returns, not in the limit
+    // the lines were broken at: a box sized by its content holds its
+    // centred or end-aligned lines.
     if vertical {
         let width = if vertical_inline {
             limit.unwrap_or(width)
@@ -196,10 +198,11 @@ pub(crate) fn measured_layout(
         let boxed = size(known.width.unwrap_or(across), known.height.unwrap_or(width));
         return gpui::MeasuredContent {
             line_fit: Some(gpui::LineFit::Many),
-            overflow: probe.line_boxes_overflow(along, step, &pads, boxed),
+            overflow: probe.line_boxes_overflow(boxed.height, step, &pads, boxed),
             ..probe.vertical_content_baselines(boxed)
         };
     }
+    let boxed = size(known.width.unwrap_or(width), known.height.unwrap_or(across));
 
     let baseline = probe.measured_first_baseline(line_height, first_above, window);
     let last_baseline = baseline.map(|b| b + last_shift);
@@ -217,21 +220,13 @@ pub(crate) fn measured_layout(
         // Layout decides the bars of the scrollport around from them
         // (`scroll_extent::classic`), and a subtree skipped far from the
         // window reaches as far (`layout::far_cull`).
-        overflow: probe.line_boxes_overflow(
-            along,
-            step,
-            &pads,
-            size(known.width.unwrap_or(width), known.height.unwrap_or(across)),
-        ),
+        overflow: probe.line_boxes_overflow(boxed.width, step, &pads, boxed),
         // How the lines fit, the only source a record of the block learns
         // them from (`reuse::lines::report_laid_out`).
         line_fit: Some(match lines.as_slice() {
             [one] => gpui::LineFit::One(one.width + one.indent),
             _ => gpui::LineFit::Many,
         }),
-        ..gpui::MeasuredContent::new(size(
-            known.width.unwrap_or(width),
-            known.height.unwrap_or(across),
-        ))
+        ..gpui::MeasuredContent::new(boxed)
     }
 }

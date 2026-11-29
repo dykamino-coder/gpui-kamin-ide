@@ -3,6 +3,8 @@
 // KaminIDE patch: share the measurement helper instead of compiling duplicate modules.
 use super::content_size_limits;
 
+#[cfg(feature = "content_size")]
+use super::common::scrollable_overflow::{mirrored, with_end_padding};
 use crate::geometry::{AbsoluteAxis, AbstractAxis, InBothAbsAxis};
 use crate::geometry::{Line, Point, Rect, Size};
 use crate::style::{
@@ -22,6 +24,21 @@ use crate::{
     LayoutGridContainer, RequestedAxis,
 };
 use alignment::{align_and_position_item, align_tracks};
+
+/// KaminIDE patch: a grid container's physical scrollable overflow from `from_origin`, its
+/// tracks and items measured from its scroll origin, with a scroll container's end padding
+/// (CSS Overflow 3 §2.2) on the side each of its `reversed` axes runs to.
+#[cfg(feature = "content_size")]
+fn grid_physical_overflow(
+    from_origin: Rect<f32>,
+    is_scroll_container: bool,
+    padding: Rect<f32>,
+    padding_box: Size<f32>,
+    reversed: Size<bool>,
+) -> Rect<f32> {
+    let rect = if is_scroll_container { with_end_padding(from_origin, padding, reversed) } else { from_origin };
+    mirrored(rect, padding_box, reversed)
+}
 use placement::ItemPlacement;
 // KaminIDE patch: the explicit grid, the size estimate and item placement run in `subgrid::place_items`
 // (shared with the parent grid that flattens a subgrid's items).
@@ -1026,7 +1043,15 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     // 9. Size, Align, and Position Grid Items
 
-    #[cfg_attr(not(feature = "content_size"), allow(unused_mut))]
+    // KaminIDE patch: the tracks and items measured from the scroll origin (`scrollable_overflow`).
+    #[cfg(feature = "content_size")]
+    let mut item_overflow_rect = mirrored(
+        lanes_geometry::grid_inflow_bounds(&columns, &rows, flow, border),
+        container_border_box - border.sum_axes(),
+        flow,
+    );
+    #[cfg(not(feature = "content_size"))]
+    #[allow(unused_mut)]
     let mut item_overflow_rect = lanes_geometry::grid_inflow_bounds(&columns, &rows, flow, border);
 
     // Out-of-flow candidates in document order: direct out-of-flow children of the grid
@@ -1074,7 +1099,8 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
                 item.margin_trim,
                 direction,
                 Direction::Ltr,
-            container_border_box.width,
+            container_border_box,
+            flow,
             border,
             #[cfg(feature = "content_size")]
             is_scroll_container,
@@ -1249,11 +1275,13 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     if items.is_empty() {
         #[cfg(feature = "content_size")]
         let mut output = {
-            let mut overflow_rect = item_overflow_rect;
-            if is_scroll_container {
-                overflow_rect.right += if direction.is_rtl() { padding.left } else { padding.right };
-                overflow_rect.bottom += padding.bottom;
-            }
+            let overflow_rect = grid_physical_overflow(
+                item_overflow_rect,
+                is_scroll_container,
+                padding,
+                container_border_box - border.sum_axes(),
+                flow,
+            );
             LayoutOutput::from_sizes(container_border_box, overflow_rect)
         };
         #[cfg(not(feature = "content_size"))]
@@ -1275,14 +1303,13 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     // overflow region, so it is included in the in-flow overflow rect. Boxes that are not
     // scroll containers do not extend their overflow region by their own padding.
     #[cfg(feature = "content_size")]
-    let scrollable_overflow_rect = {
-        let mut overflow_rect = item_overflow_rect;
-        if is_scroll_container {
-            overflow_rect.right += if direction.is_rtl() { padding.left } else { padding.right };
-            overflow_rect.bottom += padding.bottom;
-        }
-        overflow_rect
-    };
+    let scrollable_overflow_rect = grid_physical_overflow(
+        item_overflow_rect,
+        is_scroll_container,
+        padding,
+        container_border_box - border.sum_axes(),
+        flow,
+    );
     #[cfg(not(feature = "content_size"))]
     let scrollable_overflow_rect = item_overflow_rect;
 

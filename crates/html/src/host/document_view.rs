@@ -218,6 +218,8 @@ mod paint_compare;
 #[cfg(test)]
 mod resize_tests;
 #[cfg(test)]
+mod scroll_axes_tests;
+#[cfg(test)]
 mod scroll_record_tests;
 #[cfg(test)]
 mod scroll_replay_tests;

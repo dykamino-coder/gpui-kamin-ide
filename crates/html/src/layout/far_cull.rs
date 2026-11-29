@@ -33,7 +33,7 @@ pub(crate) fn may_skip(e: &Element) -> bool {
             Some(Position::Sticky | Position::Fixed)
         )
         && !off_layout_within(&e.children)
-        && (establishes_cb(&c) || !placed_above(&e.children))
+        && !lets_out(&c, &e.children)
 }
 
 fn off_layout_within(children: &Children) -> bool {
@@ -45,6 +45,21 @@ fn off_layout_within(children: &Children) -> bool {
     })
 }
 
+/// Whether a box of style `c` lets a positioned box of its subtree
+/// (`children`) out to a containing block above it: the one ladder every box
+/// of the subtree climbs, the root included. A block that contains fixed
+/// boxes holds every positioned box; one that contains only absolute boxes
+/// still lets fixed ones out; any other lets both out.
+fn lets_out(c: &Computed, children: &Children) -> bool {
+    if contains_fixed(c) {
+        false
+    } else if establishes_cb(c) {
+        fixed_above(children)
+    } else {
+        placed_above(children)
+    }
+}
+
 /// An absolutely positioned or fixed box in the subtrees of `children`
 /// whose containing block is not in them.
 fn placed_above(children: &Children) -> bool {
@@ -52,28 +67,27 @@ fn placed_above(children: &Children) -> bool {
         nodes.iter().any(|n| {
             let Node::Element(e) = n else { return false };
             let c = e.style.used();
-            match c.reset_positioned.position {
-                Some(Position::Absolute | Position::Fixed) => true,
-                // A block for absolute boxes may still let fixed ones out.
-                _ if contains_fixed(&c) => false,
-                _ if establishes_cb(&c) => fixed_within(&e.children),
-                _ => placed_above(&e.children),
-            }
+            matches!(
+                c.reset_positioned.position,
+                Some(Position::Absolute | Position::Fixed)
+            ) || lets_out(&c, &e.children)
         })
     })
 }
 
 /// A fixed box in the subtrees of `children` whose containing block is not
-/// in them (rare: walked without a stored answer).
-fn fixed_within(children: &Children) -> bool {
-    children.iter().any(|n| {
-        let Node::Element(e) = n else { return false };
-        let c = e.style.used();
-        c.reset_positioned.position == Some(Position::Fixed)
-            || (!contains_fixed(&c) && fixed_within(&e.children))
+/// in them; stored with the list like every other answer, so nested blocks
+/// for absolute boxes walk each subtree once per change.
+fn fixed_above(children: &Children) -> bool {
+    children.positioned_fact(PositionedQuery::FixedAbove, |nodes| {
+        nodes.iter().any(|n| {
+            let Node::Element(e) = n else { return false };
+            let c = e.style.used();
+            c.reset_positioned.position == Some(Position::Fixed)
+                || (!contains_fixed(&c) && fixed_above(&e.children))
+        })
     })
 }
-
 // Out of line: the style copy stays off the frames of the recursive walk.
 #[inline(never)]
 fn off_layout_own(e: &Element) -> bool {
@@ -232,5 +246,54 @@ mod tests {
             Computed::default(),
             vec![el(contained, vec![fixed()])]
         )));
+    }
+
+    /// Review 1319, finding 1: the root climbs the same ladder as any box of
+    /// its subtree. A relative or absolute root holds its absolute boxes but
+    /// lets a fixed one out (a far `<section style=position:relative>` with a
+    /// fixed banner draws the banner); a root that contains fixed boxes holds
+    /// both; a plain root holds neither.
+    #[test]
+    fn the_root_keeps_what_its_own_kind_of_block_holds() {
+        let fixed = || el(positioned(Position::Fixed), vec![]);
+        let absolute = || el(positioned(Position::Absolute), vec![]);
+        for root in [Position::Relative, Position::Absolute] {
+            assert!(!may_skip(&el(positioned(root), vec![fixed()])), "{root:?}");
+            let deep = el(Computed::default(), vec![fixed()]);
+            assert!(
+                !may_skip(&el(positioned(root), vec![deep])),
+                "{root:?} deep"
+            );
+            assert!(
+                may_skip(&el(positioned(root), vec![absolute()])),
+                "{root:?}"
+            );
+        }
+        let mut contained = Computed::default();
+        contained.reset_context.contain_paint = Some(true);
+        assert!(may_skip(&el(contained, vec![fixed(), absolute()])));
+        assert!(!may_skip(&el(Computed::default(), vec![absolute()])));
+        assert!(!may_skip(&el(Computed::default(), vec![fixed()])));
+    }
+
+    /// Review 1319, finding 8: nested blocks for absolute boxes (a page
+    /// wrapper and its relative rows) ask whether a fixed box gets out once
+    /// per list: the answer is kept with the children snapshot.
+    #[test]
+    fn a_fixed_box_getting_out_is_answered_once_per_list() {
+        let row = || {
+            el(
+                positioned(Position::Relative),
+                vec![el(Computed::default(), vec![])],
+            )
+        };
+        let page = el(positioned(Position::Relative), vec![row(), row()]);
+        assert!(may_skip(&page));
+        let kept = |c: &Children| !c.positioned_fact(PositionedQuery::FixedAbove, |_| true);
+        assert!(kept(&page.children), "the page's list keeps its answer");
+        for row in page.children.iter() {
+            let Node::Element(row) = row else { continue };
+            assert!(kept(&row.children), "each row's list keeps its answer");
+        }
     }
 }

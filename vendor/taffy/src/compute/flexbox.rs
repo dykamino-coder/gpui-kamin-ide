@@ -41,7 +41,7 @@ use crate::{BoxGenerationMode, BoxSizing, Dimension, Direction, RequestedAxis};
 
 use super::common::alignment::apply_alignment_fallback;
 #[cfg(feature = "content_size")]
-use super::common::scrollable_overflow::compute_scrollable_overflow_contribution;
+use super::common::scrollable_overflow::{contribution_from_origin, mirrored, scroll_reversed, with_end_padding};
 
 /// The intermediate results of a flexbox calculation for a single item
 struct FlexItem {
@@ -266,6 +266,9 @@ struct AlgoConstants {
     /// Whether the node being laid out is a scroll container
     #[cfg(feature = "content_size")]
     is_scroll_container: bool,
+    /// KaminIDE patch: the physical axes that run from their end (`scroll_reversed`).
+    #[cfg(feature = "content_size")]
+    scroll_reversed: Size<bool>,
     /// The gap of this section
     gap: Size<f32>,
     /// The align_items property of this node
@@ -1155,6 +1158,8 @@ fn compute_constants(
         scrollbar_gutter,
         #[cfg(feature = "content_size")]
         is_scroll_container,
+        #[cfg(feature = "content_size")]
+        scroll_reversed: scroll_reversed(&style),
         align_items,
         align_content,
         justify_content,
@@ -3730,15 +3735,12 @@ fn calculate_flex_item(
 
     #[cfg(feature = "content_size")]
     {
-        let contribution_location = if layout_direction.is_rtl() {
-            Point { x: container_size.width - (location.x + size.width) - border.right, y: location.y - border.top }
-        } else {
-            Point { x: location.x - border.left, y: location.y - border.top }
-        };
-        *total_overflow_rect = total_overflow_rect.union(compute_scrollable_overflow_contribution(
-            contribution_location,
+        *total_overflow_rect = total_overflow_rect.union(contribution_from_origin(
+            Point { x: location.x - border.left, y: location.y - border.top },
             size,
             scrollable_overflow_rect,
+            container_size - border.sum_axes(),
+            constants.scroll_reversed,
             item.overflow,
             item.contain,
             constants.is_scroll_container,
@@ -3899,15 +3901,26 @@ fn final_layout_pass(
     // A scroll container's own padding at the end of the content is part of its scrollable
     // overflow region, so it is included in the overflow rect. Boxes that are not scroll
     // containers do not extend their overflow region by their own padding.
+    // KaminIDE patch: measured from the scroll origin, then physical (`scrollable_overflow`).
     #[cfg(feature = "content_size")]
-    if constants.is_scroll_container {
-        overflow_rect.right += if constants.layout_direction.is_rtl() {
-            constants.content_box_inset.left - constants.border.left - constants.scrollbar_gutter.x
-        } else {
-            constants.content_box_inset.right - constants.border.right - constants.scrollbar_gutter.x
-        };
-        overflow_rect.bottom +=
-            constants.content_box_inset.bottom - constants.border.bottom - constants.scrollbar_gutter.y;
+    {
+        let reversed = constants.scroll_reversed;
+        if constants.is_scroll_container {
+            // The inset holds the gutter on the side `scrollbar_gutter` put it.
+            let rtl = constants.layout_direction.is_rtl();
+            let padding = Rect {
+                left: constants.content_box_inset.left
+                    - constants.border.left
+                    - if rtl { constants.scrollbar_gutter.x } else { 0.0 },
+                right: constants.content_box_inset.right
+                    - constants.border.right
+                    - if rtl { 0.0 } else { constants.scrollbar_gutter.x },
+                top: constants.content_box_inset.top - constants.border.top,
+                bottom: constants.content_box_inset.bottom - constants.border.bottom - constants.scrollbar_gutter.y,
+            };
+            overflow_rect = with_end_padding(overflow_rect, padding, reversed);
+        }
+        overflow_rect = mirrored(overflow_rect, constants.container_size - constants.border.sum_axes(), reversed);
     }
 
     (

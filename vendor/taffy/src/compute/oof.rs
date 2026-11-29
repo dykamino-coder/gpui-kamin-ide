@@ -20,7 +20,7 @@ use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 use crate::{AxisStaticEdge, BoxSizing, Direction};
 
 #[cfg(feature = "content_size")]
-use super::common::scrollable_overflow::compute_scrollable_overflow_contribution;
+use super::common::scrollable_overflow::{contribution_from_origin, mirrored, scroll_reversed};
 use super::common::sizing_keyword::resolve_absolute_sizing_keywords;
 
 /// Resolve the final static offset of an out-of-flow box from its static position, given the
@@ -888,19 +888,13 @@ pub(crate) fn perform_oof_layout(
         // the container's bars (`kamin_scrollbars`).
         #[cfg(feature = "content_size")]
         if !tree.kamin_oof_is_proxy(candidate.node) {
-            // Location is measured from the scroll origin (the inline-start edge: right side in RTL)
-            let relative_location = if direction.is_rtl() {
-                Point {
-                    x: area_size.width - (location.x - area_offset.x) - final_size.width,
-                    y: location.y - area_offset.y,
-                }
-            } else {
-                Point { x: location.x - area_offset.x, y: location.y - area_offset.y }
-            };
-            absolute_overflow_rect = absolute_overflow_rect.union(compute_scrollable_overflow_contribution(
-                relative_location,
+            // Measured from the scroll origin, the start edge of each axis of the container.
+            absolute_overflow_rect = absolute_overflow_rect.union(contribution_from_origin(
+                Point { x: location.x - area_offset.x, y: location.y - area_offset.y },
                 final_size,
                 layout.scrollable_overflow_rect,
+                area_size,
+                scroll_reversed(&tree.get_core_container_style(node_id)),
                 overflow,
                 contain,
                 is_scroll_container,
@@ -908,6 +902,12 @@ pub(crate) fn perform_oof_layout(
         }
     }
 
+    // KaminIDE patch: physical, as every node's overflow (`scrollable_overflow`).
+    #[cfg(feature = "content_size")]
+    {
+        absolute_overflow_rect =
+            mirrored(absolute_overflow_rect, area_size, scroll_reversed(&tree.get_core_container_style(node_id)));
+    }
     absolute_overflow_rect
 }
 

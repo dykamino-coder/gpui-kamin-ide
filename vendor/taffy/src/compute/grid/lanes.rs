@@ -1565,7 +1565,9 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
             } else {
                 Direction::Ltr
             },
-            container_border_box.width,
+            container_border_box,
+            // Grid lanes measure their items' overflow physically (`final_placement`).
+            Size { width: false, height: false },
             border,
             #[cfg(feature = "content_size")]
             is_scroll_container,

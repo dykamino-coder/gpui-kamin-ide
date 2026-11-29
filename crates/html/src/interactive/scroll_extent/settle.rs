@@ -1,7 +1,7 @@
 //! The physical CSS scroll range of a scrollport (CSS Overflow 3 §2.2) from its layout:
 //! the scrollable overflow rectangle Taffy computes for the scroll container (in-flow and
 //! out-of-flow descendants through their ancestors' clips, line boxes, grid tracks and the
-//! end padding) against the scrollport, the start side for a reversed axis. The result
+//! end padding, physical) against the scrollport, the start side for a reversed axis. The result
 //! becomes GPUI's content size, updates the bars and runs the initial scroll snap.
 
 use super::geometry::sides;
@@ -46,20 +46,18 @@ impl Frame {
                 f32::from(o.bottom()),
             ]
         });
-        // A reversed axis scrolls from its physical end toward the content
-        // on its physical start side. Layout gives the rectangle in physical
-        // coordinates (Taffy runs left to right; `direction` and sideways
-        // inline flows are placed by the engine), except along the block
-        // axis of a vertical flow, which the block flow measures from its
-        // block start and transposes (`BlockFlow::output`): there the far
-        // end is the rectangle's end, measured from the scrollport's end.
+        // Every producer of layout's rectangle (block, flex, grid and
+        // out-of-flow boxes, leaves, paragraph lines, floats) gives it in
+        // physical coordinates (Taffy `scrollable_overflow`), so the scroll
+        // origin follows from the axis directions alone, as Blink's
+        // `ScrollOrigin` does: an axis scrolls from its start edge to the
+        // overflow past its end, a reversed one from its physical end toward
+        // the overflow past its physical start.
         let reversed = crate::interactive::scrollbar_gutter::reversed(c);
-        let from_start = [c.wm().vertical() && reversed[0], false];
         self.range.set(std::array::from_fn(|axis| {
-            let range = match (reversed[axis], from_start[axis]) {
-                (false, _) => overflow[axis + 2] - insets[axis] - view[axis],
-                (true, true) => overflow[axis + 2] - insets[axis + 2] - view[axis],
-                (true, false) => insets[axis] - overflow[axis],
+            let range = match reversed[axis] {
+                false => overflow[axis + 2] - insets[axis] - view[axis],
+                true => insets[axis] - overflow[axis],
             }
             .max(0.0);
             if range <= 0.5 { 0.0 } else { range }

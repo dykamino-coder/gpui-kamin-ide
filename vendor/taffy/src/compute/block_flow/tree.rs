@@ -84,10 +84,10 @@ impl<T: LayoutBlockContainer> LayoutPartialTree for FlowTree<'_, T> {
         }
     }
     fn compute_child_layout(&mut self, node: NodeId, inputs: LayoutInput) -> LayoutOutput {
-        let output = self
-            .tree
-            .compute_child_layout(node, self.flow.input(inputs));
-        self.flow.logical_output(output)
+        let inputs = self.flow.input(inputs);
+        let output = self.tree.compute_child_layout(node, inputs);
+        let border = self.flow.mirror_border(&*self.tree, node, inputs);
+        self.flow.logical_output(output, border)
     }
 }
 
@@ -119,11 +119,9 @@ impl<T: LayoutBlockContainer> LayoutBlockContainer for FlowTree<'_, T> {
         context: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
         let parallel = self.parallel(node);
-        let output = self.tree.compute_block_child_layout(
-            node,
-            self.flow.input(inputs),
-            if parallel { context } else { None },
-        );
-        self.flow.logical_output(output)
+        let inputs = self.flow.input(inputs);
+        let output = self.tree.compute_block_child_layout(node, inputs, if parallel { context } else { None });
+        let border = self.flow.mirror_border(&*self.tree, node, inputs);
+        self.flow.logical_output(output, border)
     }
 }

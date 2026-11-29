@@ -321,8 +321,40 @@ impl BlockContext<'_> {
 
 use super::common::alignment::{apply_alignment_fallback, compute_alignment_offset};
 #[cfg(feature = "content_size")]
-use super::common::scrollable_overflow::compute_scrollable_overflow_contribution;
+use super::common::scrollable_overflow::{contribution_from_origin, mirrored, with_end_padding};
 use super::common::sizing_keyword::{resolve_sizing_keyword, SizingKeywordResolution};
+
+/// KaminIDE patch: the axes of a block container's frame that run from their end: its inline
+/// axis as `direction` says, its block axis down (a block flow's logical frame, whose writing
+/// mode turns it into physical axes, `BlockFlow::output`; `scroll_reversed` of its style).
+#[cfg(feature = "content_size")]
+fn block_reversed(direction: Direction) -> Size<bool> {
+    Size { width: direction.is_rtl(), height: false }
+}
+
+/// KaminIDE patch: the padding box of a block container of `outer_width` with `border`, along
+/// the axis that may run from its end.
+#[cfg(feature = "content_size")]
+fn block_padding_box(outer_width: f32, border: Rect<f32>) -> Size<f32> {
+    Size { width: outer_width - border.left - border.right, height: 0.0 }
+}
+
+/// KaminIDE patch: a block container's physical scrollable overflow from `from_origin`, its
+/// children's contributions measured from its scroll origin, with a scroll container's end
+/// padding (CSS Overflow 3 §2.2).
+#[cfg(feature = "content_size")]
+fn block_physical_overflow(
+    from_origin: Rect<f32>,
+    is_scroll_container: bool,
+    padding: Rect<f32>,
+    outer_width: f32,
+    border: Rect<f32>,
+    direction: Direction,
+) -> Rect<f32> {
+    let reversed = block_reversed(direction);
+    let rect = if is_scroll_container { with_end_padding(from_origin, padding, reversed) } else { from_origin };
+    mirrored(rect, block_padding_box(outer_width, border), reversed)
+}
 
 /// Per-child data that is accumulated and modified over the course of the layout algorithm
 struct BlockItem {
@@ -785,23 +817,15 @@ fn compute_inner(
                 inflow_overflow_rect = Rect::ZERO;
                 for item in items.iter() {
                     if let Some(layout) = item.final_layout.as_ref() {
-                        let contribution_location = if direction.is_rtl() {
-                            Point {
-                                x: container_outer_width
-                                    - (layout.location.x + layout.size.width)
-                                    - resolved_border.right,
-                                y: layout.location.y - resolved_border.top,
-                            }
-                        } else {
+                        inflow_overflow_rect = inflow_overflow_rect.union(contribution_from_origin(
                             Point {
                                 x: layout.location.x - resolved_border.left,
                                 y: layout.location.y - resolved_border.top,
-                            }
-                        };
-                        inflow_overflow_rect = inflow_overflow_rect.union(compute_scrollable_overflow_contribution(
-                            contribution_location,
+                            },
                             layout.size,
                             layout.scrollable_overflow_rect,
+                            block_padding_box(container_outer_width, resolved_border),
+                            block_reversed(direction),
                             item.overflow,
                             item.contain,
                             is_scroll_container,
@@ -870,12 +894,14 @@ fn compute_inner(
         // overflow, and a final layout lays its children out again.
         #[cfg(feature = "content_size")]
         {
-            if is_scroll_container {
-                inflow_overflow_rect.right +=
-                    if direction.is_rtl() { resolved_padding.left } else { resolved_padding.right };
-                inflow_overflow_rect.bottom += resolved_padding.bottom;
-            }
-            output.scrollable_overflow_rect = inflow_overflow_rect;
+            output.scrollable_overflow_rect = block_physical_overflow(
+                inflow_overflow_rect,
+                is_scroll_container,
+                resolved_padding,
+                container_outer_width,
+                resolved_border,
+                direction,
+            );
         }
         return output;
     }
@@ -936,15 +962,14 @@ fn compute_inner(
 
     #[cfg(feature = "content_size")]
     {
-        // A scroll container's own padding at the end of the content is part of its scrollable
-        // overflow region, so it is included in the in-flow overflow rect. Boxes that are not
-        // scroll containers do not extend their overflow region by their own padding.
-        if is_scroll_container {
-            inflow_overflow_rect.right +=
-                if direction.is_rtl() { resolved_padding.left } else { resolved_padding.right };
-            inflow_overflow_rect.bottom += resolved_padding.bottom;
-        }
-        output.scrollable_overflow_rect = inflow_overflow_rect;
+        output.scrollable_overflow_rect = block_physical_overflow(
+            inflow_overflow_rect,
+            is_scroll_container,
+            resolved_padding,
+            container_outer_width,
+            resolved_border,
+            direction,
+        );
     }
 
     // 5. Perform hidden layout on hidden children
@@ -1378,18 +1403,12 @@ fn perform_final_layout_on_in_flow_children(
                 {
                     // TODO: Should the overflow of floated boxes count as "inflow_overflow_rect"
                     // or should it be counted separately?
-                    let contribution_location = if direction.is_rtl() {
-                        Point {
-                            x: container_outer_width - (location.x + item_layout.size.width) - resolved_border.right,
-                            y: location.y - resolved_border.top,
-                        }
-                    } else {
-                        Point { x: location.x - resolved_border.left, y: location.y - resolved_border.top }
-                    };
-                    inflow_overflow_rect = inflow_overflow_rect.union(compute_scrollable_overflow_contribution(
-                        contribution_location,
+                    inflow_overflow_rect = inflow_overflow_rect.union(contribution_from_origin(
+                        Point { x: location.x - resolved_border.left, y: location.y - resolved_border.top },
                         item_layout.size,
                         item_layout.scrollable_overflow_rect,
+                        block_padding_box(container_outer_width, resolved_border),
+                        block_reversed(direction),
                         item.overflow,
                         item.contain,
                         is_scroll_container,
@@ -1911,18 +1930,12 @@ fn perform_final_layout_on_in_flow_children(
 
             #[cfg(feature = "content_size")]
             {
-                let contribution_location = if direction.is_rtl() {
-                    Point {
-                        x: container_outer_width - (location.x + final_size.width) - resolved_border.right,
-                        y: location.y - resolved_border.top,
-                    }
-                } else {
-                    Point { x: location.x - resolved_border.left, y: location.y - resolved_border.top }
-                };
-                inflow_overflow_rect = inflow_overflow_rect.union(compute_scrollable_overflow_contribution(
-                    contribution_location,
+                inflow_overflow_rect = inflow_overflow_rect.union(contribution_from_origin(
+                    Point { x: location.x - resolved_border.left, y: location.y - resolved_border.top },
                     final_size,
                     item_layout.scrollable_overflow_rect,
+                    block_padding_box(container_outer_width, resolved_border),
+                    block_reversed(direction),
                     item.overflow,
                     item.contain,
                     is_scroll_container,

@@ -39,7 +39,7 @@ impl NodeSource {
         match self {
             NodeSource::Handle(handle) => {
                 // DevTools `why` names a clamp that moves it (`scroll.clamped`).
-                handle.clamp_to_range();
+                handle.clamp_to_measured_range();
                 ScrollHandle::painted(handle.offset(), handle.max_offset(), scale)
             }
             NodeSource::Viewport { .. } | NodeSource::Visible(_) => Point::default(),

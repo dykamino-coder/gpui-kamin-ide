@@ -2,13 +2,12 @@
 //! (CSS Overflow 3 §2.2: line boxes are scrollable overflow, not glyph ink
 //! and not the length of the longest line). Each line stands where paint
 //! places it (`point_of`): alignment, first-line indent, float cut.
-//! The inline axis is physical, as layout's rectangles are (Taffy runs left
-//! to right): a right-to-left line too long for its box reaches past the
-//! left edge, the side its scroller scrolls to. The block axis counts from
-//! the block start, which the block flow transposes for vertical writing
-//! (`BlockFlow::output`). So one geometry serves horizontal and vertical
-//! writing: the physical axes swap, and a negative indent goes before the
-//! start edge, into the unreachable part.
+//! The rectangle is physical, as every rectangle of layout's scrollable
+//! overflow is (Taffy `scrollable_overflow`): a right-to-left line too long
+//! for its box reaches past the left edge, the side its scroller scrolls to,
+//! and a vertical paragraph's lines take the quarter turn paint gives them,
+//! so vertical-rl lines stack leftwards and sideways-lr lines run upwards.
+//! A negative indent goes before the start edge, into the unreachable part.
 
 use crate::text::paragraph::*;
 use gpui::{Bounds, Pixels, Size, point, px, size};
@@ -41,27 +40,42 @@ impl Paragraph {
         if self.lines.is_empty() {
             return None;
         }
-        let (inline, across) = if self.vertical {
-            (content.height, content.width)
+        let flat = Bounds::from_corners(point(first, px(0.)), point(last, block));
+        let boxed = Bounds::new(point(px(0.), px(0.)), content);
+        let lines = if self.vertical {
+            self.turned(flat, boxed)
         } else {
-            (content.width, content.height)
+            flat
         };
-        if first >= px(0.) && last <= inline && block <= across {
-            return None;
-        }
-        let (first, last) = (first.min(px(0.)), last.max(inline));
-        let block = block.max(across);
-        Some(if self.vertical {
-            Bounds::new(point(px(0.), first), size(block, last - first))
-        } else {
-            Bounds::new(point(first, px(0.)), size(last - first, block))
-        })
+        let reach = lines.union(&boxed);
+        (reach != boxed).then_some(reach)
+    }
+
+    /// The physical image of `flat`, a rectangle in a vertical paragraph's
+    /// flat frame (inline along x, lines stacking along y), in the box
+    /// `boxed`: the quarter turn paint gives the lines (`vertical_transform`
+    /// on `vertical_paint_bounds`), so clockwise lines stack from the right
+    /// edge and run down, counter-clockwise ones (sideways-lr) stack from the
+    /// left and run up, and clockwise vertical-lr ones start at the left.
+    fn turned(&self, flat: Bounds<Pixels>, boxed: Bounds<Pixels>) -> Bounds<Pixels> {
+        let painted = self.vertical_paint_bounds(boxed, boxed.origin, 1.0);
+        let m = self.vertical_transform(painted, 1.0);
+        let [a, b] = [flat.origin, flat.bottom_right()].map(|p| m.apply(p));
+        Bounds::from_corners(
+            point(a.x.min(b.x), a.y.min(b.y)),
+            point(a.x.max(b.x), a.y.max(b.y)),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The quarter turn maps through a matrix: equal to a hundredth of a pixel.
+    fn near(v: Pixels, want: f32) -> bool {
+        (f32::from(v) - want).abs() < 0.01
+    }
 
     fn line(text: &str, width: f32, indent: f32, align: Align, rtl: bool) -> Paragraph {
         let wrap = Wrap {
@@ -126,6 +140,28 @@ mod tests {
         let o = many
             .line_boxes_overflow(px(100.), px(20.), &[], size(px(40.), px(100.)))
             .unwrap();
-        assert_eq!(o.right(), px(60.), "three 20px lines across a 40px box");
+        // Review 1319, finding 2: clockwise lines stack from the right edge
+        // (vertical-rl): the third reaches past the left one, the side the
+        // scroller's reversed block axis scrolls to.
+        assert!(
+            near(o.left(), -20.) && near(o.right(), 40.),
+            "vertical-rl {o:?}"
+        );
+    }
+
+    /// Review 1319, finding 2: counter-clockwise lines (sideways-lr) stack
+    /// from the left edge and run up from the bottom: a 200px line in a
+    /// 100px tall box reaches 100px above the top, its inline end.
+    #[test]
+    fn sideways_lr_lines_run_up_and_stack_rightwards() {
+        let mut p = line("XXXXXXXXXXXXXXXXXXXX", 200., 0., Align::Left, false);
+        p.vertical = true;
+        p.vertical_ccw = true;
+        p.lines = vec![p.lines[0].clone(); 3];
+        let o = p
+            .line_boxes_overflow(px(100.), px(20.), &[], size(px(40.), px(100.)))
+            .expect("the line is longer than the box is tall");
+        assert!(near(o.top(), -100.) && near(o.bottom(), 100.), "{o:?}");
+        assert!(near(o.left(), 0.) && near(o.right(), 60.), "{o:?}");
     }
 }
