@@ -105,6 +105,10 @@ mod band_plan_tests;
 mod band_rerecord_tests;
 #[cfg(test)]
 mod band_value_tests;
+#[cfg(test)]
+mod far_edit_tests;
+#[cfg(test)]
+mod far_subtree_tests;
 mod record;
 mod resources;
 pub(crate) use record::frame_miss_code;

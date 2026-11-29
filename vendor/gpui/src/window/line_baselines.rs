@@ -44,7 +44,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
         self.layout_engine.as_mut().unwrap().request_measured_layout_with_measure(
-            style, rem_size, scale_factor, Scoped { scope, inner: measure },
+            style, rem_size, scale_factor, Scoped { scope, inner: measure, fit: None },
         )
     }
 
@@ -111,6 +111,8 @@ impl Window {
 struct Scoped<M> {
     scope: super::text_style_scope::MeasureScope,
     inner: M,
+    /// The line fit of the leaf's last performed layout (`Measure::line_fit`).
+    fit: Option<crate::LineFit>,
 }
 
 impl<M: crate::CompactMeasure> crate::Measure for Scoped<M> {
@@ -128,10 +130,18 @@ impl<M: crate::CompactMeasure> crate::Measure for Scoped<M> {
 
     fn compacted(&mut self) -> Option<Box<dyn crate::Measure>> {
         let inner = self.inner.compact()?;
-        Some(Box::new(Scoped { scope: self.scope.clone(), inner }))
+        Some(Box::new(Scoped { scope: self.scope.clone(), inner, fit: self.fit }))
     }
 
     fn prepare(&mut self) {
         self.inner.prepare();
+    }
+
+    fn performed(&mut self, measured: &crate::MeasuredContent) {
+        self.fit = measured.line_fit;
+    }
+
+    fn line_fit(&self) -> Option<crate::LineFit> {
+        self.fit
     }
 }

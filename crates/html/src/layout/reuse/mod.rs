@@ -24,6 +24,7 @@ pub(crate) mod child_plan;
 mod content;
 mod deferred;
 mod lifted;
+pub(crate) use layer::{FarSkipped, far_paint};
 pub(crate) use lifted::deferred_layer;
 mod far;
 mod flow;

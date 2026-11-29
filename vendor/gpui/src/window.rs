@@ -90,6 +90,9 @@ mod local_deferred;
 mod scroll_masks;
 mod scroll_nodes;
 mod scroll_replay; mod scroll_refusal; mod scroll_still;
+// KaminIDE patch: subtrees far from the window are not drawn.
+mod far_subtree;
+pub use far_subtree::take_far_env_refusals;
 pub use scroll_nodes::{ScrollMotion, ScrollNodeId, ScrollSegment};
 pub use scroll_replay::ScrollReplay; pub use scroll_refusal::ScrollRefusal;
 pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
