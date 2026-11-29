@@ -20,6 +20,8 @@ pub(crate) struct Capture {
     read: ReadRoutes,
     entry: Tag,
     primitives: Vec<Tag>,
+    /// KaminIDE patch: the routes of each hit entry painted here, in order.
+    hits: Vec<Tag>,
     hoisted: Vec<Tag>,
     unclipped_groups: Vec<usize>,
     atomic: bool,
@@ -27,12 +29,13 @@ pub(crate) struct Capture {
 
 impl Capture {
     pub(super) fn primitive(&mut self) { self.primitives.push((self.read)()); }
+    pub(super) fn hit(&mut self) { self.hits.push((self.read)()); }
 }
 
 impl Scene {
     pub(crate) fn begin_segments(&mut self, read: ReadRoutes) {
         self.segment_capture = Some(Box::new(Capture {
-            entry: read(), read, primitives: Vec::new(), hoisted: Vec::new(), unclipped_groups: Vec::new(), atomic: false,
+            entry: read(), read, primitives: Vec::new(), hits: Vec::new(), hoisted: Vec::new(), unclipped_groups: Vec::new(), atomic: false,
         }));
     }
 

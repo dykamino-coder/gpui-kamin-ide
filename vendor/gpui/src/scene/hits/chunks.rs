@@ -68,6 +68,17 @@ pub(crate) struct HitList {
     pub(crate) chunks: Vec<HitChunk>,
 }
 
+impl HitList {
+    /// The entries the scene painted itself, in the order it painted them:
+    /// their leaf and index.
+    pub(crate) fn painted(&self) -> impl Iterator<Item = (&Rc<HitLeaf>, u32)> {
+        self.chunks.iter().filter(|c| c.fresh).flat_map(|c| match &c.source {
+            ChunkSource::Leaf(leaf, range) => Some(range.clone().map(move |i| (leaf, i))),
+            ChunkSource::List(_) => None,
+        }).flatten()
+    }
+}
+
 /// The hit entries of one scene.
 #[derive(Default)]
 pub(crate) struct SceneHits {
@@ -158,6 +169,21 @@ impl SceneHits {
     fn push_chunk(&mut self, chunk: HitChunk) {
         hit_counters::add(&hit_counters::CHUNKS, 1);
         self.chunks.push(chunk);
+    }
+
+    /// Entry `i` of `leaf` landed at command `at` with `place` (one route of
+    /// a segment record: the box's fragment there).
+    pub(crate) fn append_entry(&mut self, leaf: &Rc<HitLeaf>, i: u32, at: usize, place: Place) {
+        self.seal_open();
+        self.push_chunk(HitChunk { source: ChunkSource::Leaf(leaf.clone(), i..i + 1), at: at as u32, fresh: false, place });
+    }
+
+    /// A copied chunk of another scene landed at command `at` through
+    /// `outer` (one route of a segment record).
+    pub(crate) fn append_copied(&mut self, chunk: &HitChunk, at: usize, outer: Place) {
+        let Some(place) = outer.then(chunk.place) else { return };
+        self.seal_open();
+        self.push_chunk(HitChunk { source: chunk.source.clone(), at: at as u32, fresh: false, place });
     }
 
     /// The whole of `list` landed at command `at` with `place`.

@@ -91,6 +91,7 @@ impl Window {
     /// when it clips its overflow on both axes with rounded corners: its
     /// overflow clip edge with the inner radii (css-backgrounds-3 §5.3,
     /// circular: the horizontal radius less the wider adjoining border).
+    #[inline(never)]
     pub(crate) fn rounded_overflow_hit_clip(&self, style: &Style, bounds: Bounds<Pixels>) -> Option<std::rc::Rc<HitClip>> {
         if self.hit_space == 0
             || !matches!(self.invalidator.phase(), DrawPhase::Paint)
@@ -155,9 +156,9 @@ impl Window {
         self.record_hit_with(key, bounds, Corners::default(), cursor, false, Some(inline));
     }
 
+    #[inline(never)]
     fn record_hit_with(&mut self, key: u64, bounds: Bounds<Pixels>, radii: Corners<Pixels>, cursor: Option<CursorStyle>, root: bool, inline: Option<std::rc::Rc<dyn InlineHit>>) {
-        self.invalidator.debug_assert_paint();
-        if self.hit_space == 0 || key == 0 {
+        self.invalidator.debug_assert_paint();        if self.hit_space == 0 || key == 0 {
             return;
         }
         let scale = self.scale_factor();

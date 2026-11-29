@@ -4864,13 +4864,17 @@ impl Window {
         let _clip_scope = self.push_content_mask(style.overflow_mask_snapped(bounds, self));
         // KaminIDE patch: a rounded overflow clip clips the hit entries of
         // the children by its curve (the content mask is its rectangle).
-        let hit_clip = self.rounded_overflow_hit_clip(style, bounds);
-        self.with_hit_clip(hit_clip, |window| {
-            window.with_restore(depth, |window, depth| {
-                window.text_style_stack = std::mem::take(&mut depth.0);
-                window.content_mask_stack.truncate(depth.1);
-            }, f).0
-        })
+        // Deep documents paint through this frame once per level: the clip
+        // is computed out of line and only a clipping box nests a scope.
+        let outer = self.rounded_overflow_hit_clip(style, bounds).map(|clip| self.hit_clip.replace(clip));
+        let result = self.with_restore(depth, |window, depth| {
+            window.text_style_stack = std::mem::take(&mut depth.0);
+            window.content_mask_stack.truncate(depth.1);
+        }, f).0;
+        if let Some(outer) = outer {
+            self.hit_clip = outer;
+        }
+        result
     }
 
     #[inline(never)]

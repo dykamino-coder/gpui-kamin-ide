@@ -24,7 +24,12 @@ impl Scene {
         let at_segment = |route: PaintSegment| ((route.destination - route.source).scale(scale), extent);
         let mut map = layer_route.and_then(|route| { let (offset, clip) = at_segment(route); self.segment_mapping(offset, clip) });
         let mut marks = self.scroll.marks.iter().peekable();
+        // KaminIDE patch: where each source command landed, for the hit entries.
+        let mut landed_at = Vec::with_capacity(self.paint_operations.len() + 1);
+        let mut tag_at = Vec::with_capacity(self.paint_operations.len() + 1);
         for (source, operation) in self.paint_operations.iter().enumerate() {
+            landed_at.push(output.paint_operations.len());
+            tag_at.push(primitive_index);
             let mark = marks.next_if(|mark| mark.op as usize == source);
             let (before, mut landings) = (output.paint_operations.len(), 0);
             match operation {
@@ -93,6 +98,33 @@ impl Scene {
             if let Some(map) = map.as_mut() {
                 let landed = output.paint_operations.len() > before;
                 map.push(landed.then_some(before), landings > 1);
+            }
+        }
+        landed_at.push(output.paint_operations.len());
+        tag_at.push(primitive_index);
+        // KaminIDE patch: each entry the record painted lands with its box's
+        // fragment in this segment, moved and cut as its box's commands are;
+        // entries copied in from nested records go where the commands they
+        // landed before go.
+        if let Some(list) = self.hits.sealed() {
+            let place = |tag: &Tag, route: PaintSegment| {
+                let clip = Tag::clip_chain(tag.clips.as_ref(), excluded, route, scale, extent);
+                let clip = tag.admission(route, scale, clip);
+                let offset = (route.destination - route.source).scale(scale);
+                crate::scene::hits::Place { offset, clip: Some(clip), ..Default::default() }
+            };
+            let landed = |at: u32| landed_at[(at as usize).min(landed_at.len() - 1)];
+            for ((leaf, i), tag) in list.painted().zip(&capture.hits) {
+                let at = landed(leaf.entries[i as usize].at);
+                for route in tag.routes.iter().filter(admits).copied() {
+                    output.hits.append_entry(leaf, i, at, place(tag, route));
+                }
+            }
+            for chunk in list.chunks.iter().filter(|c| !c.fresh) {
+                let Some(tag) = tag_at.get(chunk.at as usize).and_then(|&t| capture.primitives.get(t)) else { continue };
+                for route in tag.routes.iter().filter(admits).copied() {
+                    output.hits.append_copied(chunk, landed(chunk.at), place(tag, route));
+                }
             }
         }
         self.relay_segment(&mut output, map);

@@ -707,8 +707,7 @@ impl Scene {
         let source = ReplaySource::Graft(graft, false);
         // KaminIDE patch: under a scroll node, what the record marked under it.
         let restored = self.scroll.open.and_then(|(node, _)| scene.unscrolled_under(node));
-        let operations = restored.as_deref().unwrap_or(&scene.paint_operations);
-        if let Some(list) = scene.hits.sealed() {
+        let operations = restored.as_deref().unwrap_or(&scene.paint_operations);        if let Some(list) = scene.hits.sealed() {
             let (at, place) = (self.paint_operations.len(), self.hit_place());
             self.hits.append_list(list, at, place);
         }
@@ -800,8 +799,7 @@ impl Scene {
             // stay as drawn, unmarked, so a scrolled replay builds instead.
             PaintOperation::Reservoir(_) => false,
             _ => true,
-        }));
-        if placed && let Some(list) = scene.hits.sealed() {
+        }));        if placed && let Some(list) = scene.hits.sealed() {
             self.hits.append_list(list, landed, place);
         }
         placed
@@ -1229,6 +1227,10 @@ impl Scene {
     pub(crate) fn push_hit(&mut self, space: u64, scale: f32, mut entry: hits::HitEntry, root: bool, side: Option<hits::HitSide>, node: Option<hits::HitNode>) {
         entry.at = self.paint_operations.len() as u32;
         entry.aux |= self.hit_flags(root);
+        // In a segment capture the entry goes where its box's routes go.
+        if let Some(capture) = self.segment_capture.as_mut() {
+            capture.hit();
+        }
         self.hits.push(space, scale, entry, side, node);
     }
 
