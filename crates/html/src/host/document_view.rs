@@ -197,6 +197,8 @@ mod bar_wheel_tests;
 #[cfg(test)]
 mod embedding_tests;
 #[cfg(test)]
+mod far_cull_tests;
+#[cfg(test)]
 mod fixed_hoisted_tests;
 #[cfg(test)]
 mod fixed_tests;
@@ -207,6 +209,8 @@ mod host_frame_tests;
 #[cfg(test)]
 #[cfg(feature = "why-profiler")]
 mod journal_tests;
+#[cfg(test)]
+mod line_range_tests;
 #[cfg(test)]
 mod nested_scroll_tests;
 #[cfg(test)]

@@ -60,7 +60,8 @@ impl Plan {
                 extent
             }
         };
-        measured.overflow = Some(extent);
+        // Slots lie at or after the host's start edges: the extent is the far corner.
+        measured.overflow = Some(gpui::Bounds::new(gpui::Point::default(), extent));
         measured
     }
 

@@ -184,9 +184,11 @@ fn lines_longer_than_their_box_bring_the_horizontal_bar() {
                     AvailableSpace::Definite(width) => width.min(500.0),
                     _ => 500.0,
                 };
-                let line = Size {
-                    width: 500.0,
-                    height: 20.0,
+                let line = Rect {
+                    left: 0.0,
+                    right: 500.0,
+                    top: 0.0,
+                    bottom: 20.0,
                 };
                 crate::MeasureOutput {
                     overflow: Some(line),

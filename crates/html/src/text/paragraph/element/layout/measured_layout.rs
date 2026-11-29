@@ -160,18 +160,16 @@ pub(crate) fn measured_layout(
     // абзаца (для `inline-block` — его собственная, §10.8.1)
     // обязана уехать вместе с ним.
     let mut first_above = px(0.);
-    let across = {
+    let step = if vertical {
+        probe.line_height
+    } else {
+        line_height
+    };
+    let (across, pads) = {
         probe.lines = lines.clone();
         let pads = probe.line_padding();
         probe.publish_measured_clamp(limit, line_height, window);
-        probe.publish_fragment_lines(
-            &pads,
-            f32::from(if vertical {
-                probe.line_height
-            } else {
-                line_height
-            }),
-        );
+        probe.publish_fragment_lines(&pads, f32::from(step));
         if let Some(layers) = &probe.ruby_layers {
             layers.account_leading(&pads);
         }
@@ -184,25 +182,22 @@ pub(crate) fn measured_layout(
             last_shift = line_height * (pads.len() - 1) as f32 + px(before + own);
         }
         let extra: f32 = pads.iter().map(|(a, b)| a + b).sum();
-        (if vertical {
-            probe.line_height
-        } else {
-            line_height
-        }) * lines.len() as f32
-            + px(extra)
+        (step * lines.len() as f32 + px(extra), pads)
     };
+    // The line boxes as layout placed them are scrollable overflow (CSS
+    // Overflow 3 §2.2), on both writing axes (`line_overflow`).
+    let along = limit.unwrap_or(width);
     if vertical {
         let width = if vertical_inline {
             limit.unwrap_or(width)
         } else {
             width
         };
+        let boxed = size(known.width.unwrap_or(across), known.height.unwrap_or(width));
         return gpui::MeasuredContent {
             line_fit: Some(gpui::LineFit::Many),
-            ..probe.vertical_content_baselines(size(
-                known.width.unwrap_or(across),
-                known.height.unwrap_or(width),
-            ))
+            overflow: probe.line_boxes_overflow(along, step, &pads, boxed),
+            ..probe.vertical_content_baselines(boxed)
         };
     }
 
@@ -219,17 +214,17 @@ pub(crate) fn measured_layout(
         first_y: baseline,
         last_y: last_baseline,
         lines_y: Some(probe.content_line_baselines(baseline)),
-        // Lines longer than the box, or more of them than its height holds,
-        // overflow it (CSS Overflow 3 §2.2: line boxes are scrollable
-        // overflow): layout decides the bars of the scrollport around from
-        // them (`scroll_extent::classic`), and a subtree skipped far from
-        // the window reaches as far (`layout::far_cull`).
-        overflow: {
-            let (w, h) = (known.width.unwrap_or(width), known.height.unwrap_or(across));
-            (content > w || across > h).then(|| size(content.max(w), across.max(h)))
-        },
-        // The lines a record of the block learns when its prepaint is
-        // skipped (`reuse::lines::report_laid_out`), as the paint splits them.
+        // Layout decides the bars of the scrollport around from them
+        // (`scroll_extent::classic`), and a subtree skipped far from the
+        // window reaches as far (`layout::far_cull`).
+        overflow: probe.line_boxes_overflow(
+            along,
+            step,
+            &pads,
+            size(known.width.unwrap_or(width), known.height.unwrap_or(across)),
+        ),
+        // How the lines fit, the only source a record of the block learns
+        // them from (`reuse::lines::report_laid_out`).
         line_fit: Some(match lines.as_slice() {
             [one] => gpui::LineFit::One(one.width + one.indent),
             _ => gpui::LineFit::Many,

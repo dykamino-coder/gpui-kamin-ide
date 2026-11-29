@@ -118,24 +118,24 @@ fn plan_overflow_uses_physical_slot_placement_in_vertical_modes() {
         ..Default::default()
     };
     assert_eq!(
-        plan.measured(None, false).overflow,
+        plan.measured(None, false).overflow.map(|o| o.size),
         Some(size(px(100.), px(150.)))
     );
     assert_eq!(
-        plan.measured(Some(true), false).overflow,
+        plan.measured(Some(true), false).overflow.map(|o| o.size),
         Some(size(px(70.), px(140.)))
     );
     assert_eq!(
-        plan.measured(Some(false), true).overflow,
+        plan.measured(Some(false), true).overflow.map(|o| o.size),
         Some(size(px(65.), px(190.)))
     );
     // Switching the physical writing axis must not reuse the previous extent.
     assert_eq!(
-        plan.measured(Some(false), false).overflow,
+        plan.measured(Some(false), false).overflow.map(|o| o.size),
         Some(size(px(65.), px(140.)))
     );
     assert_eq!(
-        plan.measured(None, false).overflow,
+        plan.measured(None, false).overflow.map(|o| o.size),
         Some(size(px(100.), px(150.)))
     );
 }

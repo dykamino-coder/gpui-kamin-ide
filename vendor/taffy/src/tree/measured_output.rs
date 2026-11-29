@@ -1,6 +1,6 @@
 //! Measured content size and physical baseline coordinates before leaf insets.
 
-use crate::geometry::Size;
+use crate::geometry::{Rect, Size};
 
 /// KaminIDE patch: leaf callback adapter: measured content size and physical-axis
 /// baseline offsets. The leaf algorithm adds its content-box inset before
@@ -19,9 +19,11 @@ pub struct MeasureOutput {
     pub last_baseline_x: Option<f32>,
     /// X offsets are measured from the final content-box right when true.
     pub baseline_x_from_right: bool,
-    /// KaminIDE patch: the content's extent from the content-box start where it overflows
-    /// `size` (lines longer than the box); it only adds to the scrollable overflow.
-    pub overflow: Option<Size<f32>>,
+    /// KaminIDE patch: the scrollable overflow of the content (its line boxes, its floats)
+    /// where it leaves `size`, in content-box coordinates measured on each physical axis from
+    /// that axis's start edge, as scrollable overflow rectangles are (mirrored where the axis
+    /// runs reversed); it may begin before zero. It only adds to the scrollable overflow.
+    pub overflow: Option<Rect<f32>>,
 }
 
 impl From<Size<f32>> for MeasureOutput {

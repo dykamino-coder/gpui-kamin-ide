@@ -168,16 +168,23 @@ where
         let is_rtl = style.direction().is_rtl();
         let start_padding = if is_rtl { padding.right } else { padding.left };
         let end_padding = if is_rtl { padding.left } else { padding.right };
-        // KaminIDE patch: lines longer than the box overflow it (`MeasureOutput::overflow`).
-        let extent = measured.overflow.map_or(measured_size, |o| Size {
-            width: o.width.max(measured_size.width),
-            height: o.height.max(measured_size.height),
-        });
+        // KaminIDE patch: the content's own scrollable overflow (`MeasureOutput::overflow`,
+        // its line boxes wherever they lie) joins the content box, both measured from the
+        // start edge of each axis; the end padding follows the farthest content.
+        let content = measured.overflow.map_or(
+            Rect { left: 0.0, right: measured_size.width, top: 0.0, bottom: measured_size.height },
+            |o| Rect {
+                left: crate::util::sys::f32_min(o.left, 0.0),
+                right: crate::util::sys::f32_max(o.right, measured_size.width),
+                top: crate::util::sys::f32_min(o.top, 0.0),
+                bottom: crate::util::sys::f32_max(o.bottom, measured_size.height),
+            },
+        );
         Rect {
-            left: 0.0,
-            right: start_padding + extent.width + if is_scroll_container { end_padding } else { 0.0 },
-            top: 0.0,
-            bottom: padding.top + extent.height + if is_scroll_container { padding.bottom } else { 0.0 },
+            left: crate::util::sys::f32_min(0.0, start_padding + content.left),
+            right: start_padding + content.right + if is_scroll_container { end_padding } else { 0.0 },
+            top: crate::util::sys::f32_min(0.0, padding.top + content.top),
+            bottom: padding.top + content.bottom + if is_scroll_container { padding.bottom } else { 0.0 },
         }
     };
 

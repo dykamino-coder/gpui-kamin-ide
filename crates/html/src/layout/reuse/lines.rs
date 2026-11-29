@@ -91,27 +91,11 @@ pub(super) fn with_record<R>(
     result
 }
 
-/// Абзац ширины `width` уложен в строки шириной (с отступом) `lines`.
-pub(crate) fn report(
-    window: &Window,
-    width: f32,
-    vertical: bool,
-    mut lines: impl ExactSizeIterator<Item = f32>,
-) {
-    let Some(reuse) = window.render_context::<FlowReuse>() else {
-        return;
-    };
-    let Some(at) = reuse.open.get() else { return };
-    let one = (lines.len() == 1 && !vertical)
-        .then(|| lines.next())
-        .flatten();
-    if let Some(open) = reuse.pending.borrow().get(at) {
-        open.making.lines.note(width, one);
-    }
-}
-/// The subtree of layout node `id` in the open record was not prepainted
-/// (`layout::far_cull`): its paragraphs tell their lines from layout. The
-/// walk ends where the sink can learn nothing more (`LineSink::settled`).
+/// The paragraphs of layout node `id`'s subtree in the open record tell how
+/// their lines fit from layout (its final measure, `LineFit`): one source
+/// whether the subtree is prepainted (a paragraph reports itself) or skipped
+/// (`layout::far_cull` reports the subtree). The walk ends where the sink can
+/// learn nothing more (`LineSink::settled`).
 pub(crate) fn report_laid_out(window: &Window, id: gpui::LayoutId) {
     let Some(reuse) = window.render_context::<FlowReuse>() else {
         return;

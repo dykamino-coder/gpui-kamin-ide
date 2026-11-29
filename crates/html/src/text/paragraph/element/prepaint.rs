@@ -67,12 +67,9 @@ impl Paragraph {
             self.refit_atoms(avail, window, _cx);
         }
         self.lines = self.split(Some(limit), window);
-        crate::layout::reuse::lines::report(
-            window,
-            f32::from(bounds.size.width),
-            self.vertical,
-            self.lines.iter().map(|l| f32::from(l.width + l.indent)),
-        );
+        // How the lines fit is a fact of layout (its final measure), the
+        // same a record learns of a subtree whose prepaint is skipped.
+        crate::layout::reuse::lines::report_laid_out(window, *state);
         self.place_atoms(*state, window, _cx);
         // Куски вне потока встают на своё место в строке: раскладываются
         // по содержимому и подготавливаются от угла своего знака.

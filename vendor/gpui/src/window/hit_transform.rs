@@ -7,11 +7,14 @@ use super::*;
 /// Inverse mapping of one transformed subtree, recorded at prepaint.
 #[derive(Debug)]
 pub(crate) struct HitScope {
-    parent: Option<Rc<HitScope>>,
+    pub(crate) parent: Option<Rc<HitScope>>,
+    /// KaminIDE patch: local logical pixels to parent-space ones (the matrix the
+    /// subtree is painted under): the far cull maps a local rect out by it.
+    pub(crate) forward: TransformationMatrix,
     /// Parent-space logical pixels to local logical pixels; `None` is a singular matrix.
     inverse: Option<TransformationMatrix>,
     /// The parent's clip at scope entry, in parent space.
-    clip: Bounds<Pixels>,
+    pub(crate) clip: Bounds<Pixels>,
 }
 
 impl HitScope {
@@ -39,6 +42,18 @@ impl HitScope {
 }
 
 impl TransformationMatrix {
+    /// KaminIDE patch: the bounds of the image of `bounds` (same pixel unit as the
+    /// matrix): the four corners mapped, an affine image of a rect being their hull.
+    pub fn map_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
+        let corners = [bounds.origin, bounds.top_right(), bounds.bottom_left(), bounds.bottom_right()].map(|p| self.apply(p));
+        let (mut lo, mut hi) = (corners[0], corners[0]);
+        for c in &corners[1..] {
+            lo = point(lo.x.min(c.x), lo.y.min(c.y));
+            hi = point(hi.x.max(c.x), hi.y.max(c.y));
+        }
+        Bounds::from_corners(lo, hi)
+    }
+
     /// The inverse affine map, or `None` for a singular or non-finite matrix.
     pub fn inverse(&self) -> Option<Self> {
         let [[a, b], [c, d]] = self.rotation_scale;
@@ -71,6 +86,7 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
         let scope = Rc::new(HitScope {
             parent: self.hit_scope.clone(),
+            forward: matrix,
             inverse: matrix.inverse(),
             clip: self.content_mask().bounds,
         });
@@ -113,6 +129,7 @@ impl Window {
         let radius = f32::MAX / 64.0;
         PaintHitScope(Some(Rc::new(HitScope {
             parent: base.0.clone(),
+            forward: matrix,
             inverse: matrix.inverse(),
             clip: Bounds::new(point(px(-radius), px(-radius)), size(px(radius * 2.0), px(radius * 2.0))),
         })))

@@ -43,7 +43,13 @@ pub(crate) fn marker(frame: Option<&Frame>, id: u64) -> Option<AnyElement> {
 }
 
 /// The snap area probe of a box with `scroll-snap-align` inside a scrollport:
-/// the scroller snaps to its border box where prepaint places it.
+/// the scroller snaps to its border box where prepaint places it. The snap
+/// area is the box's border box as finally placed, axis-aligned in the
+/// scroll container's coordinates (CSS Scroll Snap 1 §5.1, `scroll-margin`),
+/// and this engine places sticky offsets and relocated fragments at prepaint,
+/// after layout: so the area is read there, not from the layout tree. A
+/// transform of the box is not applied to the area yet (the same gap as
+/// layout's overflow, review 1319-C).
 pub(crate) fn probe(frame: Option<&Frame>, id: u64, c: &Computed) -> Option<AnyElement> {
     let snap = c.reset_box_layout.snap;
     if snap.align == [0; 2] {

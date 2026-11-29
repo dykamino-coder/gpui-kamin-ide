@@ -17,7 +17,7 @@
 //!
 //! Those bounds are wider than the glyph ink the line would have offered, and
 //! the root flow keeps a block's record or skips it by its ink's distance from
-//! the screen (`layout::reuse`: farther than the larger viewport side). So only
+//! the screen by the window's one cull policy (`Window::cull_distance`). So only
 //! lines whose grown band lies beyond that distance from the mask are skipped:
 //! a block's ink then decides the same as if every line had been painted.
 
@@ -97,12 +97,11 @@ impl Cull {
             .iter()
             .map(|l| l.width + l.indent.abs())
             .fold(px(0.), Pixels::max);
-        let viewport = window.viewport_size();
         Some(Self {
             top: mask.origin.y,
             bottom: mask.origin.y + mask.size.height,
             bleed,
-            far: viewport.width.max(viewport.height) + px(1.),
+            far: window.cull_distance(),
             left: bounds.origin.x - widest - bleed,
             right: bounds.origin.x + bounds.size.width + widest + bleed,
         })
