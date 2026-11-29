@@ -30,6 +30,7 @@
 mod outside;
 mod spine;
 mod unit;
+mod why_isolated;
 mod wrappers;
 pub(super) use unit::same_generated;
 
