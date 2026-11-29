@@ -41,12 +41,13 @@ fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
 fn look(doc: &Document, id: &str) -> (f32, f32, Option<f32>) {
     let e = find(&doc.nodes, id).expect("box with the id");
     let style = e.style.computed();
-    let color = style.inh.ui.color.expect("a color");
+    // An element no color rule reaches inherits black here.
+    let (r, b) = style.inh.ui.color.map_or((0.0, 0.0), |c| (c.r, c.b));
     let width = match style.reset_box_layout.width {
         Some(Len::Px(px)) => Some(px),
         _ => None,
     };
-    (color.r, color.b, width)
+    (r, b, width)
 }
 
 #[test]
