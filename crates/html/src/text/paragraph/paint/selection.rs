@@ -40,7 +40,7 @@ impl Paragraph {
             fragment: None,
             kept: Default::default(),
             fragments: None,
-            pointer_targets: false,
+            pointer_targets: None,
             scroll_owner: None,
             plaintext: self.plaintext,
             lines_reversed: self.lines_reversed,

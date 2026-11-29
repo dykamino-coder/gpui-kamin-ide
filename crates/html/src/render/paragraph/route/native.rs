@@ -128,8 +128,13 @@ pub(crate) fn native_paragraph(
         .fragments_to(crate::layout::reuse::fragment_target(opts, flow))
         .pointer_targets({
             use crate::style::css::ElementState;
-            let read = opts.cx.doc().values.element_states.read();
+            let states = &opts.cx.doc().values.element_states;
+            let read = states.read();
             read.intersects(ElementState::HOVER.union(ElementState::ACTIVE))
+                .then(|| crate::text::paragraph::PointerTargets {
+                    space: states.space(),
+                    spans: inline::pointer_spans(&pieces, inherited.self_node),
+                })
         })
         .flow_shapes(
             inherited

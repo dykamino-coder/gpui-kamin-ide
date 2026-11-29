@@ -246,5 +246,5 @@ pub struct Paragraph {
     pub(super) fragment: Option<crate::text::paragraph::fragment::LineFlow>,
     pub(super) kept: super::kept::Kept,
     pub(super) fragments: Option<std::rc::Rc<crate::layout::retained::FragmentTarget>>,
-    pub(super) pointer_targets: bool, // Hit-test inline boxes (`element::pointer_targets`).
+    pub(super) pointer_targets: Option<std::rc::Rc<crate::text::paragraph::PointerTargets>>, // `element::pointer_targets`.
 }

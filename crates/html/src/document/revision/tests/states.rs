@@ -38,7 +38,7 @@ pub(super) fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
 }
 
 /// Red and blue of the color of the box `id`, and its width in pixels.
-fn look(doc: &Document, id: &str) -> (f32, f32, Option<f32>) {
+pub(super) fn look(doc: &Document, id: &str) -> (f32, f32, Option<f32>) {
     let e = find(&doc.nodes, id).expect("box with the id");
     let style = e.style.computed();
     // An element no color rule reaches inherits black here.

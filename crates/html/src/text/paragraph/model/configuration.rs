@@ -222,12 +222,6 @@ impl Paragraph {
         self
     }
 
-    /// Hit-test the line fragments of the inline boxes (pointer states read).
-    pub fn pointer_targets(mut self, on: bool) -> Self {
-        self.pointer_targets = on;
-        self
-    }
-
     /// Content extents of inline boxes with edge spacers.
     pub fn box_extents(mut self, extents: Vec<(u32, usize, usize)>) -> Self {
         self.invalidate_prepared();

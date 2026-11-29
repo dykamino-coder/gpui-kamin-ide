@@ -11,6 +11,7 @@ mod layer_band;
 mod layer_write;
 mod media;
 mod offscreen;
+mod pointer_state;
 pub(super) use layer_write::{at, parent_at};
 mod mentions;
 mod mutation;

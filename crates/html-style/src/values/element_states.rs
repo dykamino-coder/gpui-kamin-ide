@@ -30,8 +30,17 @@ pub struct ElementStates {
     read: Cell<ElementState>,
     /// The source element the pointer is over, as the host last took it.
     pub hovered: RefCell<Option<Weak<Node>>>,
-    /// Source elements by node key, for the box the pointer is over.
+    /// The node key of `hovered` (0: none): a frame compares the key under
+    /// the pointer with it, resolving no element (`Document::pointer_stale`).
+    pub hovered_key: Cell<u64>,
+    /// Source elements by node key, for the box the pointer is over, and the
+    /// revision they were collected at: a key missing there is no element
+    /// of that revision, and the next walk waits for another revision.
     keyed: Cell<HashMap<u64, Weak<Node>>>,
+    keyed_at: Cell<Option<u64>>,
+    /// The key space of the document's node keys among the documents of a
+    /// process (`space`); 0 until first asked.
+    space: Cell<u64>,
     /// Running CSS transitions by node key (css-transitions-1 §3).
     transitions: Cell<HashMap<u64, Rc<Transition>>>,
 }
@@ -103,12 +112,28 @@ impl ElementStates {
         self.read.get()
     }
 
-    /// The live source element of node key `key` under `document`; the map
-    /// is built on the first miss and kept while its entries hold.
-    pub fn keyed(&self, key: u64, document: &Handle) -> Option<Handle> {
+    /// The number that tells this document's node keys from those of other
+    /// documents (keys are numbered per document): the same across its
+    /// revisions (`continuing`), unique in the process.
+    pub fn space(&self) -> u64 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        if self.space.get() == 0 {
+            let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.space.set(next);
+        }
+        self.space.get()
+    }
+
+    /// The live source element of node key `key` under `document` at the
+    /// revision `revision`; the map is built on a miss, at most once per
+    /// revision, and kept while its entries hold.
+    pub fn keyed(&self, key: u64, document: &Handle, revision: u64) -> Option<Handle> {
         let hit = on(&self.keyed, |map| map.get(&key).and_then(Weak::upgrade));
         if let Some(node) = hit.filter(|n| n.key().packed() == key) {
             return Some(node);
+        }
+        if self.keyed_at.replace(Some(revision)) == Some(revision) {
+            return None;
         }
         let mut map = HashMap::new();
         let mut stack = vec![document.clone()];
@@ -149,6 +174,8 @@ impl ElementStates {
             .set(on(&previous.transitions, |map| map.clone()));
         self.read.set(previous.read.get());
         self.hovered.replace(previous.hovered.borrow().clone());
+        self.hovered_key.set(previous.hovered_key.get());
+        self.space.set(previous.space());
     }
 }
 

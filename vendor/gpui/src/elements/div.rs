@@ -1900,7 +1900,7 @@ impl Div {
     /// KaminIDE patch: give the box a hitbox that names `owner` (not 0), so a
     /// host learns which box the pointer is over without a listener on it
     /// (`Window::hovered_owner`); replayed with its record like the hitbox.
-    pub fn hit_owner(mut self, owner: u64) -> Self {
+    pub fn hit_owner(mut self, owner: crate::HitOwner) -> Self {
         self.interactivity.hit_owner = owner;
         self
     }
@@ -2392,8 +2392,8 @@ pub struct Interactivity {
     /// KaminIDE patch: the owner the box's own paint binds its values to
     /// (`Window::with_paint_owner`); 0 for none.
     pub(crate) paint_owner: u32,
-    /// KaminIDE patch: the owner its hitbox names (`Div::hit_owner`); 0 for none.
-    pub(crate) hit_owner: u64,
+    /// KaminIDE patch: the owner its hitbox names (`Div::hit_owner`); key 0 for none.
+    pub(crate) hit_owner: crate::HitOwner,
     pub(super) box_run: crate::scene::BoxContents,
     /// The element ID of the element. In id is required to support a stateful subset of the interactivity such as on_click.
     pub element_id: Option<ElementId>,
@@ -2445,7 +2445,7 @@ impl Default for Interactivity {
         Self {
             box_painter: None,
             paint_owner: 0,
-            hit_owner: 0,
+            hit_owner: crate::HitOwner::NONE,
             box_run: crate::scene::BoxContents::Own,
             element_id: None,
             active: None,
@@ -2829,7 +2829,7 @@ impl Interactivity {
                 // over this hitbox (`Window::retained_hovers`).
                 let hover = self.rare().is_some_and(|rare| rare.hover_style.is_some());
                 let hitbox = window.insert_hitbox_with(bounds, self.hitbox_behavior, hover);
-                if self.hit_owner != 0 {
+                if self.hit_owner.key != 0 {
                     window.next_frame.hit_owners.insert(hitbox.id, self.hit_owner);
                 }
                 Some(hitbox)
@@ -2843,7 +2843,7 @@ impl Interactivity {
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
         self.hitbox_behavior != HitboxBehavior::Normal
-            || self.hit_owner != 0
+            || self.hit_owner.key != 0
             || style.mouse_cursor.is_some()
             || self.group.is_some()
             || self.scroll_offset.is_some()

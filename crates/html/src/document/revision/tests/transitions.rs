@@ -1,7 +1,6 @@
 //! Transitions started by a restyle (css-transitions-1 §2.1, §3): only a
 //! change of a property `transition-property` lists starts one and is
-//! interpolated; any other value takes its after-change value at once. And
-//! the known limit of the restyle plan: a quirks document is built again.
+//! interpolated; any other value takes its after-change value at once.
 
 use super::states::{find, source};
 use crate::document::Document;
@@ -75,20 +74,13 @@ fn the_property_longhand_lists_the_transitioned_properties() {
     assert!(half, "the width is half way: {width:?}");
 }
 
-/// Known limit: the restyle plan refuses a quirks document (its probe does
-/// not model the quirks fix-ups), so a state change builds the document
-/// again — still with the hovered style.
+/// A state change in a quirks document gives the hovered style.
 #[test]
-fn a_quirks_document_is_built_again_for_a_state_change() {
+fn a_quirks_document_takes_a_state_change() {
     let page = "<html><style>#b{color:#000} #b:hover{color:#f00}</style><p id=b>x</p>";
     let mut doc = Document::builder(page, "").build().unwrap();
     assert!(doc.state.values.quirks(), "no doctype: quirks mode");
-    let values = doc.state.values.clone();
     let b = source(&doc.source_dom(), "b").unwrap();
     doc.set_hovered(Some(&b)).unwrap();
-    assert!(
-        !Rc::ptr_eq(&values, &doc.state.values),
-        "built again, not restyled in place"
-    );
     assert_eq!(at(&doc, 0.0).0, 1.0, "the hovered style holds");
 }

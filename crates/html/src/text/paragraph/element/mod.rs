@@ -4,6 +4,7 @@ mod inline_anchor;
 mod layout;
 mod painting;
 mod pointer_targets;
+pub use pointer_targets::PointerTargets;
 mod prepaint;
 
 use crate::text::paragraph::*;

@@ -13,6 +13,22 @@
 use super::*;
 use smallvec::SmallVec;
 
+/// What a hitbox names (`Div::hit_owner`): a host's node key in the key space
+/// of its document. Keys are numbered per document, so two documents in one
+/// window tell their boxes apart by `space`, a number unique per document.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct HitOwner {
+    /// The document the key belongs to.
+    pub space: u64,
+    /// The node key; 0 for none.
+    pub key: u64,
+}
+
+impl HitOwner {
+    /// No owner.
+    pub const NONE: Self = Self { space: 0, key: 0 };
+}
+
 /// The hover the window shows now, without the window: the hitboxes under
 /// the pointer and what suppresses their hover (`Window::hover_shown`).
 #[derive(Clone, Debug, Default)]
@@ -54,9 +70,9 @@ impl Window {
     /// Insert a hitbox that names `owner` (not 0), as `Div::hit_owner` does
     /// for a box: an element hit-tested by its own fragments (the line
     /// fragments of an inline box) gives the host the box under the pointer.
-    pub fn insert_owned_hitbox(&mut self, bounds: Bounds<Pixels>, owner: u64) -> Hitbox {
+    pub fn insert_owned_hitbox(&mut self, bounds: Bounds<Pixels>, owner: HitOwner) -> Hitbox {
         let hitbox = self.insert_hitbox(bounds, HitboxBehavior::Normal);
-        if owner != 0 {
+        if owner.key != 0 {
             self.next_frame.hit_owners.insert(hitbox.id, owner);
         }
         hitbox
@@ -66,7 +82,7 @@ impl Window {
     /// During paint it is that of the frame being drawn, whose hit test the
     /// window took after its prepaint (a scroll moved the content under a
     /// still pointer).
-    pub fn hovered_owner(&self) -> Option<u64> {
+    pub fn hovered_owner(&self) -> Option<HitOwner> {
         let frame = match self.invalidator.phase() {
             DrawPhase::Paint => &self.next_frame,
             _ => &self.rendered_frame,

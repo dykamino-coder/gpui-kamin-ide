@@ -44,6 +44,7 @@ fn state(doc: &Document) -> String {
 
 mod damage;
 mod differential;
+mod focus;
 mod invalidation;
 mod media;
 mod rebox;

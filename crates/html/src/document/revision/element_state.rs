@@ -67,52 +67,22 @@ impl Document {
     /// The element `target` of the source DOM is under the pointer (`None`:
     /// no element is).
     pub fn set_hovered(&mut self, target: Option<&Handle>) -> Result<BuildReport, ApplyError> {
-        self.mark(target, ElementState::NONE, ElementState::HOVER, true)
+        self.mark(
+            target,
+            (ElementState::NONE, ElementState::NONE),
+            ElementState::HOVER,
+            true,
+        )
     }
 
-    /// Hover the source element of the box the pointer is over: `key`, the
-    /// node key its hitbox names (`gpui::Window::hovered_owner`, set by
-    /// `paint::box_tree::styled`); `None`: no box. `true` when the hovered
-    /// element changed.
-    pub fn sync_pointer(&mut self, key: Option<u64>) -> Result<bool, ApplyError> {
-        let target = self.pointed(key);
-        if !self.pointer_stale(key) {
-            return Ok(false);
-        }
-        let store = &self.state.values.element_states;
-        store.hovered.replace(target.as_ref().map(Rc::downgrade));
-        self.set_hovered(target.as_ref())?;
-        Ok(true)
-    }
-
-    /// The pointer is over the box of node key `key` (as `sync_pointer`
-    /// takes it) while another element is hovered: a frame moved the content
-    /// under a still pointer, and the next `sync_pointer` changes the hover.
-    pub fn pointer_stale(&self, key: Option<u64>) -> bool {
-        let (held, target) = (self.hovered_now(), self.pointed(key));
-        held.as_ref().map(Rc::as_ptr) != target.as_ref().map(Rc::as_ptr)
-    }
-
-    /// The source element of node key `key`, and the one hovered now.
-    fn pointed(&self, key: Option<u64>) -> Option<Handle> {
-        let store = &self.state.values.element_states;
-        key.and_then(|id| store.keyed(id, &self.source_dom()))
-    }
-    fn hovered_now(&self) -> Option<Handle> {
-        let held = self.state.values.element_states.hovered.borrow().clone();
-        held.as_ref().and_then(std::rc::Weak::upgrade)
-    }
-
-    /// The pointer is pressed (`true`) or released over the hovered element:
-    /// it and its ancestors are active (selectors-4 §9.3).
-    pub fn press_pointer(&mut self, down: bool) -> Result<bool, ApplyError> {
-        let target = self.hovered_now().filter(|_| down);
-        let report = self.set_active(target.as_ref())?;
-        Ok(!matches!(report.status, RevisionStatus::Unchanged))
-    }
     /// The element `target` is being activated (the pointer is down on it).
     pub fn set_active(&mut self, target: Option<&Handle>) -> Result<BuildReport, ApplyError> {
-        self.mark(target, ElementState::NONE, ElementState::ACTIVE, true)
+        self.mark(
+            target,
+            (ElementState::NONE, ElementState::NONE),
+            ElementState::ACTIVE,
+            true,
+        )
     }
 
     /// The element `target` has the focus; `visible`: it shows a focus ring
@@ -127,22 +97,17 @@ impl Document {
         } else {
             ElementState::NONE
         };
-        self.mark(
-            target,
-            ElementState::FOCUS.union(ring),
-            ElementState::FOCUS_WITHIN,
-            false,
-        )
+        // The focus ring belongs to the focus: an element that loses the
+        // focus, or keeps it without a ring, loses `:focus-visible` too.
+        let own = ElementState::FOCUS.union(ring);
+        let owned = ElementState::FOCUS.union(ElementState::FOCUS_VISIBLE);
+        self.mark(target, (own, owned), ElementState::FOCUS_WITHIN, false)
     }
 
     /// The element `target` is the document's target (`:target`, the URL's fragment).
     pub fn set_target(&mut self, target: Option<&Handle>) -> Result<BuildReport, ApplyError> {
-        self.mark(
-            target,
-            ElementState::TARGET,
-            ElementState::TARGET_WITHIN,
-            false,
-        )
+        let own = (ElementState::TARGET, ElementState::TARGET);
+        self.mark(target, own, ElementState::TARGET_WITHIN, false)
     }
 
     /// The element states held now on the source element `root` or inside
@@ -157,10 +122,12 @@ impl Document {
     /// Give `target` the states `own`, it and its flat-tree ancestors the
     /// states `within` (`labels`: and the labeled control of each `<label>`
     /// among them); every other element loses both.
+    /// `owned`: the family of the target's own states (`own` a subset of
+    /// it), which every element loses first.
     fn mark(
         &mut self,
         target: Option<&Handle>,
-        own: ElementState,
+        (own, owned): (ElementState, ElementState),
         within: ElementState,
         labels: bool,
     ) -> Result<BuildReport, ApplyError> {
@@ -186,7 +153,7 @@ impl Document {
                 want(&control, within);
             }
         }
-        let bits = own.union(within);
+        let bits = owned.union(within);
         let others = store.with(bits);
         let others = others
             .iter()

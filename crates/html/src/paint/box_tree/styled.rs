@@ -171,16 +171,22 @@ fn built_div(
     }
     // The box under the pointer: its hitbox names its element, and the host
     // gives the frontmost named one the user action states
-    // (`Document::sync_pointer`). A box with `pointer-events: none` is no
-    // target (css-ui-4 §5.2); a document whose selectors read no pointer
-    // state needs no target at all.
+    // (`Document::sync_pointer`). A box with `pointer-events: none` or
+    // `visibility: hidden` is no target (css-ui-4 §5.2, CSS 2.1 §11.2): the
+    // pointer goes to the box behind it; a document whose selectors read no
+    // pointer state needs no target at all.
     let pointer =
         crate::style::css::ElementState::HOVER.union(crate::style::css::ElementState::ACTIVE);
     if e.node_id != 0
         && c.inh.ui.pointer_events_none != Some(true)
+        && c.inh.ui.hidden != Some(true)
         && cx.doc().values.element_states.read().intersects(pointer)
     {
-        d = d.hit_owner(e.node_id);
+        let space = cx.doc().values.element_states.space();
+        d = d.hit_owner(gpui::HitOwner {
+            space,
+            key: e.node_id,
+        });
     }
     let mut d = clamp::apply(d, e, c, cx);
     let empty = !e.children.iter().any(|n| !is_blank(n));

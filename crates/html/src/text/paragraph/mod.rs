@@ -194,6 +194,7 @@ mod tests {
         assert_eq!(f32::from(para.indent_of(true, true, None)), 0.);
     }
 }
+pub use crate::text::paragraph::element::PointerTargets;
 pub use crate::text::paragraph::line_types::Align;
 use crate::text::paragraph::line_types::ELLIPSIS;
 pub use crate::text::paragraph::line_types::Indent;

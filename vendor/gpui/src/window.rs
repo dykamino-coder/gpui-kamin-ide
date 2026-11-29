@@ -84,7 +84,7 @@ mod paint_record;
 /// KaminIDE patch: host-keyed retained subtrees (`window/retained.rs`).
 mod retained; mod group_replay;
 mod hover_view;
-pub use hover_view::HoverView;
+pub use hover_view::{HitOwner, HoverView};
 mod scroll_deferred;
 mod local_deferred;
 mod scroll_masks;
@@ -1112,7 +1112,7 @@ pub(crate) struct Frame {
     /// KaminIDE patch: hitboxes a box paints a hover style over (`Window::retained_hovers`).
     pub(crate) hover_hitboxes: FxHashSet<HitboxId>,
     /// KaminIDE patch: the owners of hitboxes that name one (`Div::hit_owner`).
-    pub(crate) hit_owners: FxHashMap<HitboxId, u64>,
+    pub(crate) hit_owners: FxHashMap<HitboxId, HitOwner>,
     /// KaminIDE patch: scopes of single segment placements (index in `hitboxes`),
     /// overriding the scope of their hitbox id.
     pub(crate) hitbox_entry_scopes: FxHashMap<usize, Option<Rc<hit_transform::HitScope>>>,
@@ -9865,7 +9865,7 @@ impl Frame {
         vec(sink, "gpui/hitboxes", &self.hitboxes);
         table::<(HitboxId, Rc<hit_transform::HitScope>)>(sink, path, self.hitbox_scopes.capacity());
         table::<HitboxId>(sink, path, self.hover_hitboxes.capacity());
-        table::<(HitboxId, u64)>(sink, path, self.hit_owners.capacity());
+        table::<(HitboxId, HitOwner)>(sink, path, self.hit_owners.capacity());
         table::<(usize, Option<Rc<hit_transform::HitScope>>)>(sink, path, self.hitbox_entry_scopes.capacity());
         vec(sink, path, &self.window_control_hitboxes);
         vec(sink, path, &self.deferred_draws);
