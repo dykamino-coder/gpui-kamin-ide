@@ -1,8 +1,9 @@
 //! Предраскладка фрагментов колонок и линеек промежутков.
 
+use super::copies::prepaint_frag;
 use crate::layout::fragment::types::Frag;
 use crate::layout::multicol::column_stack::ColumnStack;
-use gpui::{Bounds, Pixels, point, px};
+use gpui::{App, Bounds, Pixels, Window, point, px, size};
 
 impl ColumnStack {
     /// Коробка `clone`, которую план не разрезал, остаётся целой (`slice` того же
@@ -68,7 +69,7 @@ impl ColumnStack {
         &mut self,
         bounds: Bounds<Pixels>,
         col_w: f32,
-    ) -> Box<(crate::layout::fragment::plan::Plan, Vec<(usize, f32)>)> {
+    ) -> (crate::layout::fragment::plan::Plan, Vec<(usize, f32)>) {
         self.col_w.set(col_w);
         self.settle_clone_kids();
         let heights = self.kid_geoms();
@@ -79,12 +80,47 @@ impl ColumnStack {
         self.assign_flex_owners(&plan);
         self.assign_grid_items(&plan);
         self.apply_clone_frags(&plan);
-        Box::new((plan, spans))
+        (plan, spans)
+    }
+
+    /// Спаннеры во всю ширину коробки, первой копией (запасных у них нет:
+    /// между колонками они не режутся), и границы линеек промежутков.
+    #[inline(never)]
+    pub(super) fn prepaint_spanners(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        col_w: f32,
+        plan: crate::layout::fragment::plan::Plan,
+        spans: Vec<(usize, f32)>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for &(kid, sy) in &spans {
+            let kid = &mut self.children[kid];
+            let h = kid.h;
+            kid.el.layout_as_root_at(
+                point(bounds.origin.x, bounds.origin.y + px(sy)),
+                size(
+                    gpui::AvailableSpace::Definite(bounds.size.width),
+                    gpui::AvailableSpace::Definite(px(h)),
+                ),
+                window,
+                cx,
+            );
+            kid.el.prepaint_at(point(px(0.0), px(0.0)), window, cx);
+        }
+        // Границы для линеек промежутков (css-gaps-1 §gap-multicol): коробки
+        // ЗАНЯТЫХ колонок каждой линии (как Blink `AddCrossGap` на колонку
+        // ряда; в третьем ряду `column-height-009` линейка одна) и спаннеры
+        // во всю ширину — они обрывают линейки колонок.
+        self.collect_gap_geometry(bounds, col_w, &plan, &spans);
+        *self.plan.borrow_mut() = plan;
+        *self.spans_plan.borrow_mut() = spans;
     }
 
     /// Места статических координат кусков плана (`static_coordinates`).
     #[inline(never)]
-    pub(super) fn record_places(&self, bounds: Bounds<Pixels>, plan: &[Frag], step: f32) {
+    fn record_places(&self, bounds: Bounds<Pixels>, plan: &[Frag], step: f32) {
         use crate::layout::fragment::static_coordinates::Place;
         let Some(places) = &self.static_places else {
             return;
@@ -103,5 +139,56 @@ impl ColumnStack {
                 ),
             }
         }));
+    }
+
+    /// Копии кусков плана: каждая раскладывается и проходит prepaint на своём
+    /// месте. Копия может нести вложенный многоколоночник, и его prepaint идёт
+    /// внутри этого кадра — он держится малым.
+    #[inline(never)]
+    pub(super) fn prepaint_frags(
+        &mut self,
+        window: &mut Window,
+        cx: &mut App,
+        bounds: Bounds<Pixels>,
+        col_w: f32,
+        plan: &[Frag],
+        step: f32,
+    ) {
+        self.record_places(bounds, plan, step);
+        for f in plan {
+            // Borrow the prepared routes instead of moving them to another
+            // large stack slot that survives throughout child prepaint.
+            let prepared = self.prepare_prepaint_frag(f, plan, (bounds, col_w, step), window, cx);
+            let Some(prepared) = prepared.as_ref() else {
+                continue;
+            };
+            let kid = &mut self.children[f.kid];
+            let Some(el) =
+                crate::layout::fragment::types::frag_copy(&mut kid.el, &mut kid.frags, f.copy)
+            else {
+                continue;
+            };
+            let segment = gpui::PaintSegmentId(f.col as u64);
+            let (paint, scopes) = (&self.paint, &self.oof.slot_scopes);
+            let mut prepaint = |window: &mut Window, cx: &mut App| {
+                prepaint_frag(
+                    el,
+                    paint,
+                    scopes,
+                    prepared.mapping.clone(),
+                    segment,
+                    window,
+                    cx,
+                )
+            };
+            match prepared.replay.as_ref() {
+                Some(routes) => {
+                    let _ = routes.prepaint(window, cx, prepaint);
+                }
+                None => prepaint(window, cx),
+            }
+            // Сохраняем реальную ширину корня для украшений фрагмента.
+            kid.laid_w.set(kid.laid_w.get().max(prepared.width));
+        }
     }
 }

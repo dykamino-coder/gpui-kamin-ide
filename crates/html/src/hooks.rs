@@ -16,10 +16,11 @@ mod painter;
 pub(crate) use paint::BareRecords;
 pub(crate) use paint::{LineCapture, deferred_movable, paint_capturing, replay_deferred_moved};
 pub(crate) use paint::{
-    Replay, SlotScopes, enter_copy_hits, presented_hit_scopes, with_copy_area, with_copy_hits,
-    with_copy_segment,
+    Replay, SlotScopes, presented_hit_scopes, with_copy_area, with_copy_hits, with_copy_segment,
 };
-pub(crate) use paint::{SourceSlices, paint_source_node, paint_source_record};
+pub(crate) use paint::{
+    SourceSlices, paint_source_node, paint_source_record, prepaint_source_record,
+};
 pub(crate) use paint::{paint_atomic, paint_last, paint_reopen, paint_root};
 pub(crate) use paint::{with_clone_hidden, with_late_jobs, with_replay_pieces};
 pub(crate) use painter::{PaintOnly, Painter};
@@ -57,18 +58,6 @@ pub(crate) trait Hooks: 'static {
         cx: &mut App,
     ) -> Self::Prepaint;
 
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        _stack: &'a mut gpui::PrepaintStack,
-        bounds: Bounds<Pixels>,
-        layout: &'a mut Self::Layout,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, Self::Prepaint> {
-        Box::pin(
-            async move { context.with(|window, cx| self.prepaint(bounds, layout, window, cx)) },
-        )
-    }
-
     fn paint(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -102,15 +91,6 @@ pub(crate) trait Wrap: 'static {
         self.child().prepaint(window, cx);
     }
 
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        _stack: &'a mut gpui::PrepaintStack,
-        bounds: Bounds<Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move { context.with(|window, cx| self.prepaint(bounds, window, cx)) })
-    }
-
     fn paint(&mut self, _bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         self.child().paint(window, cx);
     }
@@ -138,16 +118,6 @@ impl<T: Wrap> Hooks for T {
     #[inline(always)]
     fn prepaint(&mut self, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
         Wrap::prepaint(self, bounds, window, cx);
-    }
-
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        bounds: Bounds<Pixels>,
-        _: &'a mut (),
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Wrap::prepaint_async(self, stack, bounds, context)
     }
 
     #[inline(always)]
@@ -189,7 +159,66 @@ impl<T: Hooks> IntoElement for Hooked<T> {
     }
 }
 
-mod element;
+impl<T: Hooks> Element for Hooked<T> {
+    fn paint_boundary(&self) -> bool {
+        self.0.paint_boundary()
+    }
+    fn paint_metadata(&self) -> Option<&dyn std::any::Any> {
+        self.0.paint_metadata()
+    }
+    fn dispatch_node(&self) -> bool {
+        self.0.dispatch_node()
+    }
+
+    type RequestLayoutState = T::Layout;
+    type PrepaintState = T::Prepaint;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, T::Layout) {
+        Hooks::request_layout(&mut self.0, window, cx)
+    }
+
+    // Forward without adding a frame at every recursive traversal level.
+    #[inline(always)]
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut T::Layout,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> T::Prepaint {
+        Hooks::prepaint(&mut self.0, bounds, layout, window, cx)
+    }
+
+    #[inline(always)]
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        layout: &mut T::Layout,
+        prepaint: &mut T::Prepaint,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        Hooks::paint(&mut self.0, bounds, layout, prepaint, window, cx);
+    }
+}
 
 /// Identity hooks for native elements whose frame state is keyed by `self.id`.
 macro_rules! keyed_element_identity {

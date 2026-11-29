@@ -167,16 +167,6 @@ impl Wrap for Group {
         );
         self.events.borrow_mut().push(("paint", "group-exit"));
     }
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        _: gpui::Bounds<gpui::Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            self.child().prepaint_async(stack, context).await;
-        })
-    }
 }
 
 #[test]

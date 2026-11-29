@@ -105,23 +105,6 @@ pub trait Element: 'static + IntoElement {
         cx: &mut App,
     ) -> Self::PrepaintState;
 
-    /// KaminIDE patch: yield descendant visits to the explicit prepaint stack.
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        _stack: &'a mut PrepaintStack,
-        id: Option<&'a GlobalElementId>,
-        inspector_id: Option<&'a InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        request_layout: &'a mut Self::RequestLayoutState,
-        context: PrepaintContext<'env>,
-    ) -> PrepaintFuture<'a, Self::PrepaintState> {
-        Box::pin(async move {
-            context.with(|window, app| {
-                self.prepaint(id, inspector_id, bounds, request_layout, window, app)
-            })
-        })
-    }
-
     /// Once layout has been completed, this method will be called to paint the element to the screen.
     /// The state argument is the same state that was returned from [`Element::request_layout()`].
     fn paint(
@@ -263,9 +246,7 @@ impl Display for GlobalElementId {
     }
 }
 
-mod prepaint;
 mod root_origin;
-pub use prepaint::{PrepaintContext, PrepaintFuture, PrepaintScope, PrepaintStack};
 impl GlobalElementId {
     pub(crate) fn accesskit_node_id(&self) -> accesskit::NodeId {
         use std::hash::{Hash, Hasher};
@@ -283,11 +264,7 @@ trait ElementObject {
 
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> LayoutId;
 
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut PrepaintStack,
-        context: PrepaintContext<'env>,
-    ) -> PrepaintFuture<'a, ()>;
+    fn prepaint(&mut self, window: &mut Window, cx: &mut App);
 
     fn paint(&mut self, window: &mut Window, cx: &mut App);
 
@@ -306,14 +283,6 @@ pub struct Drawable<E: Element> {
     /// The drawn element.
     pub element: E,
     phase: ElementDrawPhase<E::RequestLayoutState, E::PrepaintState>,
-}
-
-// KaminIDE patch: phase bookkeeping lives outside the recursive call frame.
-struct PrepaintFrame<P> {
-    bounds: Bounds<Pixels>,
-    node_id: DispatchNodeId,
-    pushed_a11y_node: bool,
-    prepaint: Option<P>,
 }
 
 #[derive(Default)]
@@ -491,23 +460,20 @@ impl<E: Element> Drawable<E> {
     }
 
     pub(crate) fn prepaint(&mut self, window: &mut Window, cx: &mut App) {
-        let context = PrepaintContext::new(window, cx);
-        reblessive::Stack::new()
-            .enter(|stack| ElementObject::prepaint_async(self, stack, context))
-            .finish();
-    }
-
-    #[inline(never)]
-    fn begin_prepaint(&mut self, window: &mut Window) -> PrepaintFrame<E::PrepaintState> {
+        // KaminIDE patch (#76): self-time профиль prepaint по типам элементов.
+        let _prof = cx.instrumentation().prepaint.enter(std::any::type_name::<E>());
         match &mut self.phase {
             ElementDrawPhase::RequestLayout {
                 layout_id,
                 global_id,
-                ..
+                inspector_id,
+                request_layout,
             }
             | ElementDrawPhase::LayoutComputed {
                 layout_id,
                 global_id,
+                inspector_id,
+                request_layout,
                 ..
             } => {
                 Self::push_element_id(&self.element, global_id.as_ref(), window);
@@ -524,39 +490,35 @@ impl<E: Element> Drawable<E> {
                     true => window.next_frame.dispatch_tree.push_node(),
                     false => DispatchNodeId::NONE,
                 };
-                PrepaintFrame {
+                let mut prepaint = self.element.prepaint(
+                    global_id.as_ref(),
+                    inspector_id.as_ref(),
                     bounds,
-                    node_id,
-                    pushed_a11y_node,
-                    prepaint: None,
+                    request_layout,
+                    window,
+                    cx,
+                );
+                if node_id != DispatchNodeId::NONE {
+                    window.next_frame.dispatch_tree.pop_node();
                 }
+
+                if pushed_a11y_node {
+                    Self::end_a11y_prepaint(
+                        &mut self.element,
+                        global_id.as_ref(),
+                        &mut prepaint,
+                        window,
+                    );
+                }
+
+                if global_id.is_some() {
+                    window.element_id_stack.pop();
+                }
+
+                self.finish_prepaint(node_id, bounds, prepaint);
             }
             _ => panic!("must call request_layout before prepaint"),
         }
-    }
-
-    #[inline(never)]
-    fn end_prepaint(&mut self, mut frame: PrepaintFrame<E::PrepaintState>, window: &mut Window) {
-        if frame.node_id != DispatchNodeId::NONE {
-            window.next_frame.dispatch_tree.pop_node();
-        }
-        let global_id = match &self.phase {
-            ElementDrawPhase::RequestLayout { global_id, .. }
-            | ElementDrawPhase::LayoutComputed { global_id, .. } => global_id.as_ref(),
-            _ => unreachable!("prepaint phase was checked before traversing children"),
-        };
-        if frame.pushed_a11y_node {
-            Self::end_a11y_prepaint(
-                &mut self.element,
-                global_id,
-                frame.prepaint.as_mut().unwrap(),
-                window,
-            );
-        }
-        if global_id.is_some() {
-            window.element_id_stack.pop();
-        }
-        self.finish_prepaint(frame.node_id, frame.bounds, frame.prepaint.take().unwrap());
     }
 
     // KaminIDE patch: move phase payloads only after recursive child prepaint returns.
@@ -724,48 +686,9 @@ where
         Drawable::request_layout(self, window, cx)
     }
 
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut PrepaintStack,
-        context: PrepaintContext<'env>,
-    ) -> PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            let _prof = context.with(|_, cx| {
-                cx.instrumentation()
-                    .prepaint
-                    .enter(std::any::type_name::<E>())
-            });
-            let mut frame = context.with(|window, _| self.begin_prepaint(window));
-            match &mut self.phase {
-                ElementDrawPhase::RequestLayout {
-                    global_id,
-                    inspector_id,
-                    request_layout,
-                    ..
-                }
-                | ElementDrawPhase::LayoutComputed {
-                    global_id,
-                    inspector_id,
-                    request_layout,
-                    ..
-                } => {
-                    frame.prepaint = Some(
-                        self.element
-                            .prepaint_async(
-                                stack,
-                                global_id.as_ref(),
-                                inspector_id.as_ref(),
-                                frame.bounds,
-                                request_layout,
-                                context.clone(),
-                            )
-                            .await,
-                    );
-                }
-                _ => unreachable!("begin_prepaint checked the phase"),
-            }
-            context.with(|window, _| self.end_prepaint(frame, window));
-        })
+    #[inline]
+    fn prepaint(&mut self, window: &mut Window, cx: &mut App) {
+        Drawable::prepaint(self, window, cx);
     }
 
     #[inline]
@@ -815,30 +738,15 @@ impl AnyElement {
     /// Prepares the element to be painted by storing its bounds, giving it a chance to draw hitboxes and
     /// request autoscroll before the final paint pass is confirmed.
     pub fn prepaint(&mut self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
-        let context = PrepaintContext::new(window, cx);
-        reblessive::Stack::new()
-            .enter(|stack| self.prepaint_async(stack, context))
-            .finish()
-    }
+        let focus_assigned = window.next_frame.focus.is_some();
 
-    /// Visit this element on an existing heap stack.
-    pub fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut PrepaintStack,
-        context: PrepaintContext<'env>,
-    ) -> PrepaintFuture<'a, Option<FocusHandle>> {
-        Box::pin(async move {
-            let focus_assigned = context.with(|window, _| window.next_frame.focus.is_some());
-            stack
-                .run(|stack| self.0.prepaint_async(stack, context.clone()))
-                .await;
-            context.with(|window, app| {
-                if !focus_assigned && let Some(focus) = window.next_frame.focus {
-                    return FocusHandle::for_id(focus, &app.focus_handles);
-                }
-                None
-            })
-        })
+        self.0.prepaint(window, cx);
+
+        if !focus_assigned && let Some(focus_id) = window.next_frame.focus {
+            return FocusHandle::for_id(focus_id, &cx.focus_handles);
+        }
+
+        None
     }
 
     /// Paints the element stored in this `AnyElement`.
@@ -921,20 +829,6 @@ impl Element for AnyElement {
         cx: &mut App,
     ) {
         self.prepaint(window, cx);
-    }
-
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut PrepaintStack,
-        _: Option<&'a GlobalElementId>,
-        _: Option<&'a InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &'a mut Self::RequestLayoutState,
-        context: PrepaintContext<'env>,
-    ) -> PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            AnyElement::prepaint_async(self, stack, context).await;
-        })
     }
 
     fn paint(

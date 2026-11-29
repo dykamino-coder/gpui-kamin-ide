@@ -67,7 +67,6 @@ impl Hooks for Deferred {
         )
     }
 
-    #[inline(always)]
     fn prepaint(&mut self, _: gpui::Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
         self.0
             .element
@@ -75,24 +74,6 @@ impl Hooks for Deferred {
             .as_mut()
             .unwrap()
             .prepaint(window, cx);
-    }
-
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        _: gpui::Bounds<Pixels>,
-        _: &'a mut (),
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            self.0
-                .element
-                .borrow_mut()
-                .as_mut()
-                .unwrap()
-                .prepaint_async(stack, context)
-                .await;
-        })
     }
 
     fn paint(

@@ -30,17 +30,6 @@ pub(crate) fn with_copy_hits<R>(
     window.with_render_context(Some(Rc::new(context)), prepaint)
 }
 
-pub(crate) fn enter_copy_hits(
-    segment: PaintSegmentId,
-    scopes: &SlotScopes,
-    window: &mut Window,
-) -> impl Drop + use<> {
-    window.enter_render_context(Some(Rc::new(CopyHits {
-        segment,
-        scopes: scopes.clone(),
-    })))
-}
-
 /// The segment painted by the legacy copy being painted and its own records.
 pub(crate) struct CopySegment {
     pub(crate) segment: PaintSegmentId,
@@ -108,37 +97,30 @@ impl Wrap for Slot {
         &mut self.child
     }
 
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        _: Bounds<Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            let native = context.with(|window, _| {
-                let Some(copy) = window
-                    .render_context::<CopyHits>()
-                    .filter(|copy| copy.scopes.natives().contains(self.id))
-                else {
-                    return false;
-                };
+    fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        // The native placement replayed here is hit through this copy's scope.
+        match window.render_context::<CopyHits>() {
+            Some(copy) if copy.scopes.natives().contains(self.id) => {
+                // The recorded main copy holds every fragmentainer of its pieces.
                 for segment in
                     std::iter::once(copy.segment).chain(replayed::columns(window, copy.segment))
                 {
                     copy.scopes.push(segment, self.id, window.paint_hit_scope());
                 }
-                true
-            });
-            // The native placements own this copy's hitboxes. A singular map
-            // keeps its layout while making its local hitboxes unreachable.
-            let _hidden = native.then(|| {
-                context.hitbox_transform(TransformationMatrix {
-                    rotation_scale: [[0., 0.], [0., 0.]],
-                    translation: [0., 0.],
-                })
-            });
-            self.child.prepaint_async(stack, context).await;
-        })
+            }
+            // A root no native source replays stays with its copy.
+            _ => {
+                self.child.prepaint(window, cx);
+                return;
+            }
+        }
+        // Layout stays with the copy; its hitboxes live at the native placements
+        // only (a singular matrix makes this copy's own ones unreachable).
+        let hidden = TransformationMatrix {
+            rotation_scale: [[0., 0.], [0., 0.]],
+            translation: [0., 0.],
+        };
+        window.with_hitbox_transform(hidden, |window| self.child.prepaint(window, cx));
     }
 
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {

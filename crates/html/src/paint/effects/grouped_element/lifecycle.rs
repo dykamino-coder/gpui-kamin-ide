@@ -19,42 +19,29 @@ impl Hooks for Grouped {
     fn prepaint(
         &mut self,
         bounds: Bounds<Pixels>,
-        state: &mut LayoutId,
+        _state: &mut Self::Layout,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::Prepaint {
-        let context = gpui::PrepaintContext::new(window, cx);
-        reblessive::Stack::new()
-            .enter(|stack| self.prepaint_async(stack, bounds, state, context))
-            .finish()
-    }
-
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        bounds: Bounds<Pixels>,
-        state: &'a mut LayoutId,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, Self::Prepaint> {
-        Box::pin(async move {
-            // The reference box precedes a pure translation placed by the child.
-            let clip_bounds = context
-                .with(|window, _| rectangular_clip::reference_box(self, bounds, *state, window));
-            self.child.prepaint_async(stack, context.clone()).await;
-            let mask_box = context.with(|window, cx| {
-                let mask_box = mask_geometry::positioning_box(
-                    self.mask.as_ref().and_then(|m| m.geometry()),
-                    bounds,
-                    *state,
-                    window,
-                );
-                if let Some(clip) = self.corner_clip.as_mut() {
-                    clip.prepaint(mask_box, window, cx);
-                }
-                mask_box
-            });
-            (clip_bounds, mask_box)
-        })
+        // The clip reference box is read BEFORE the child's prepaint: a pure
+        // translation of the element is placed into its layout origin there
+        // (`Transformed::prepaint`), while `clip_shift` already moves the clip
+        // with the transform (CSS Masking §5: clip lives in the element's
+        // pre-transform space). Read afterwards, the shift applied twice
+        // (clip-transform-order: the clip landed 110px right of the box).
+        let clip_bounds = rectangular_clip::reference_box(self, bounds, *_state, window);
+        self.child.prepaint(window, cx);
+        // Mask positioning box before device snapping (css-masking-1 §7.7).
+        let mask_box = mask_geometry::positioning_box(
+            self.mask.as_ref().and_then(|m| m.geometry()),
+            bounds,
+            *_state,
+            window,
+        );
+        if let Some(clip) = self.corner_clip.as_mut() {
+            clip.prepaint(mask_box, window, cx);
+        }
+        (clip_bounds, mask_box)
     }
 
     fn paint(

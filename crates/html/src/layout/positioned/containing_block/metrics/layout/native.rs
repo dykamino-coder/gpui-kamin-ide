@@ -4,6 +4,7 @@ use crate::hooks::{BareRecords, SourceSlices};
 use crate::layout::fragment::geometry::Node;
 use gpui::{
     AnyElement, App, Bounds, PaintRecordError, PaintSegment, PaintSegmentRecords, Pixels, Window,
+    point, px,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -37,36 +38,25 @@ impl Native {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<(), PaintRecordError> {
-        let context = gpui::PrepaintContext::new(window, cx);
-        reblessive::Stack::new()
-            .enter(|stack| self.prepaint_async(stack, segments, slices, paint, context))
-            .finish()
-    }
-
-    pub(crate) async fn prepaint_async(
-        &self,
-        stack: &mut gpui::PrepaintStack,
-        segments: Rc<[PaintSegment]>,
-        slices: SourceSlices,
-        paint: (Rc<[PaintSegment]>, SourceSlices),
-        context: gpui::PrepaintContext<'_>,
-    ) -> Result<(), PaintRecordError> {
-        context
-            .with(|window, _| self.layout.read(window))
+        self.layout
+            .read(window)
             .ok_or(PaintRecordError::InvalidGeometry)?;
         if self.phase.get() != 0 {
             return Err(PaintRecordError::InvalidGeometry);
         }
         self.phase.set(1);
-        crate::paint::coordinator::segments::prepaint_element(
-            stack,
+        crate::hooks::prepaint_source_record(
             self.extent,
             segments,
             slices,
-            &mut self.root.borrow_mut(),
-            context,
-        )
-        .await?;
+            window,
+            cx,
+            |window, cx| {
+                self.root
+                    .borrow_mut()
+                    .prepaint_at(point(px(0.), px(0.)), window, cx);
+            },
+        )?;
         self.routing.set(Some(paint));
         Ok(())
     }
@@ -96,7 +86,5 @@ impl Native {
     }
 }
 
-#[cfg(test)]
-use gpui::{point, px};
 #[cfg(test)]
 mod tests;

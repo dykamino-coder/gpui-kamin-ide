@@ -35,55 +35,6 @@ impl Wrap for Record {
     }
 
     fn prepaint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        self.note_settling(bounds, window);
-        let geometry = &self.geometry;
-        crate::hooks::paint_source_node(
-            geometry.id,
-            geometry.positioned.then_some(geometry.cb),
-            bounds.origin,
-            window,
-            cx,
-            |window, cx| {
-                self.child.prepaint(window, cx);
-            },
-        );
-    }
-
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        bounds: Bounds<Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            context.with(|window, _| self.note_settling(bounds, window));
-            crate::paint::coordinator::segments::prepaint_node(
-                stack,
-                self.geometry.id,
-                self.geometry.positioned.then_some(self.geometry.cb),
-                bounds.origin,
-                &mut self.child,
-                context,
-            )
-            .await;
-        })
-    }
-
-    fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let geometry = &self.geometry;
-        crate::hooks::paint_source_node(
-            geometry.id,
-            geometry.positioned.then_some(geometry.cb),
-            bounds.origin,
-            window,
-            cx,
-            |window, cx| self.child.paint(window, cx),
-        );
-    }
-}
-
-impl Record {
-    fn note_settling(&self, bounds: Bounds<Pixels>, window: &Window) {
         // A settling pass keeps the instance prepaint placed: of the candidate
         // boxes `position-try` lays out, only the chosen one is prepainted.
         if let Some(node) = self.node
@@ -98,6 +49,29 @@ impl Record {
                 bounds.origin,
             );
         }
+        let geometry = &self.geometry;
+        crate::hooks::paint_source_node(
+            geometry.id,
+            geometry.positioned.then_some(geometry.cb),
+            bounds.origin,
+            window,
+            cx,
+            |window, cx| {
+                self.child.prepaint(window, cx);
+            },
+        );
+    }
+
+    fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let geometry = &self.geometry;
+        crate::hooks::paint_source_node(
+            geometry.id,
+            geometry.positioned.then_some(geometry.cb),
+            bounds.origin,
+            window,
+            cx,
+            |window, cx| self.child.paint(window, cx),
+        );
     }
 }
 

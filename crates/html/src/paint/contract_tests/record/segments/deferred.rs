@@ -25,16 +25,6 @@ impl Wrap for Selected {
             },
         );
     }
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        _: gpui::Bounds<gpui::Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            self.child().prepaint_async(stack, context).await;
-        })
-    }
 }
 
 struct Ink(AnyElement);
@@ -45,16 +35,6 @@ impl Wrap for Ink {
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         quad(window, rect(4., 5., 12., 13.));
         self.0.paint(window, cx);
-    }
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        _: gpui::Bounds<gpui::Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            self.child().prepaint_async(stack, context).await;
-        })
     }
 }
 
@@ -86,16 +66,6 @@ impl Wrap for Capture {
         assert_eq!(second[1].transformation.translation[0], 120.);
         assert_eq!(second[1].content_mask.bounds.origin.x.0, 100.);
         assert_eq!(second[1].content_mask.bounds.right().0, 140.);
-    }
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        _: gpui::Bounds<gpui::Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            self.child().prepaint_async(stack, context).await;
-        })
     }
 }
 

@@ -142,27 +142,6 @@ impl Window {
         self.with_retained_layout(&mut RetainedLayout::default(), f)
     }
 
-    pub(super) fn enter_retained_prepaint(
-        &mut self,
-        retained: &RetainedLayout,
-    ) -> Option<RetainedLayout> {
-        if retained.same(&self.layout_owner) {
-            return None;
-        }
-        let outer = std::mem::replace(&mut self.layout_owner, retained.clone());
-        *outer.0.borrow_mut() = self.layout_engine.take();
-        self.layout_engine = retained.0.borrow_mut().take();
-        Some(outer)
-    }
-
-    pub(super) fn exit_retained_prepaint(&mut self, outer: Option<RetainedLayout>) {
-        if let Some(outer) = outer {
-            *self.layout_owner.0.borrow_mut() = self.layout_engine.take();
-            self.layout_engine = outer.0.borrow_mut().take();
-            self.layout_owner = outer;
-        }
-    }
-
     /// Activate a prepared subtree, restoring both engines even on unwind.
     /// Nested measurement may enter while the surrounding engine is absent.
     pub fn with_retained_layout<R>(

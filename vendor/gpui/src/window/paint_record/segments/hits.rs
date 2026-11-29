@@ -11,44 +11,25 @@ impl Window {
         &mut self, source_clip: Bounds<Pixels>, routes: Rc<[PaintSegment]>, cx: &mut App,
         prepaint: impl FnOnce(&mut Self, &mut App) -> R,
     ) -> Result<R, PaintRecordError> {
-        let _scope = self.enter_prepaint_segments(source_clip, routes)?;
-        let result = prepaint(self, cx);
-        paint_scope::Identity::capture(self).check_pass(self)?;
-        Ok(result)
-    }
-
-    /// Enter the source hit placements across heap-backed descendant visits.
-    pub fn enter_prepaint_segments(
-        &mut self,
-        source_clip: Bounds<Pixels>,
-        routes: Rc<[PaintSegment]>,
-    ) -> Result<impl Sized + use<>, PaintRecordError> {
         paint_scope::Identity::capture(self).check_pass(self)?;
         if self.invalidator.inner.borrow().draw_phase != DrawPhase::Prepaint {
             return Err(PaintRecordError::InvalidSegment);
         }
         if !valid(&routes, self.scale_factor())
             || !validation::scaled_bounds_valid(source_clip, self.scale_factor())
-            || routes.iter().any(|route| {
-                !validation::scaled_bounds_valid(
-                    Bounds::new(
-                        source_clip.origin + route.destination - route.source,
-                        source_clip.size,
-                    ),
-                    self.scale_factor(),
-                )
-            })
-        {
-            return Err(PaintRecordError::InvalidGeometry);
-        }
-        let _recording = self.enter_render_context(Some(Rc::new(Recording)));
-        let _hits = self.enter_render_context(Some(Rc::new(HitRecording)));
-        let _segments =
-            self.enter_render_context(Some(Rc::new(SegmentSet(routes.clone(), source_clip))));
-        let _selection = self.enter_render_context(Some(Rc::new(Selection(routes))));
-        let _clips = self.enter_render_context::<crate::scene::segments::Clip>(None);
-        let _slices = self.enter_render_context::<admission::Slices>(None);
-        Ok((_slices, _clips, _selection, _segments, _hits, _recording))
+            || routes.iter().any(|route| !validation::scaled_bounds_valid(
+                Bounds::new(source_clip.origin + route.destination - route.source, source_clip.size),
+                self.scale_factor(),
+            )) { return Err(PaintRecordError::InvalidGeometry); }
+        let _recording = self.render_contexts.enter(Some(Rc::new(Recording)));
+        let _hits = self.render_contexts.enter(Some(Rc::new(HitRecording)));
+        let _segments = self.render_contexts.enter(Some(Rc::new(SegmentSet(routes.clone(), source_clip))));
+        let _selection = self.render_contexts.enter(Some(Rc::new(Selection(routes))));
+        let _clips = self.render_contexts.enter::<crate::scene::segments::Clip>(None);
+        let _slices = self.render_contexts.enter::<admission::Slices>(None);
+        let result = prepaint(self, cx);
+        paint_scope::Identity::capture(self).check_pass(self)?;
+        Ok(result)
     }
 
     pub(in crate::window) fn insert_segment_hitbox(&mut self, hitbox: &Hitbox) -> bool {

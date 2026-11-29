@@ -9,7 +9,6 @@ mod interaction;
 #[cfg(feature = "work-counters")]
 mod lazy_background;
 mod order;
-mod prepaint_scope;
 mod raster;
 mod raster_background;
 mod raster_depth;

@@ -56,16 +56,6 @@ impl Wrap for Content {
         self.id.set(Some(id));
         id
     }
-    fn prepaint_async<'a, 'env: 'a>(
-        &'a mut self,
-        stack: &'a mut gpui::PrepaintStack,
-        _: gpui::Bounds<gpui::Pixels>,
-        context: gpui::PrepaintContext<'env>,
-    ) -> gpui::PrepaintFuture<'a, ()> {
-        Box::pin(async move {
-            self.child().prepaint_async(stack, context).await;
-        })
-    }
 }
 
 struct Marker {
