@@ -22,6 +22,7 @@ mod paths;
 mod rebox;
 pub(in crate::document) mod roots;
 mod shadow_scope;
+mod transition_start;
 mod why_value;
 
 use super::boxes::Boxes;
@@ -43,8 +44,6 @@ struct Restyle {
     tag: String,
     handle: markup5ever_rcdom::Handle,
     damage: (Damage, &'static str),
-    /// The new hover layer, when it changes (paint values only).
-    hover: Option<Box<Computed>>,
     old: Box<Computed>,
     new: Box<Computed>,
 }
@@ -206,17 +205,6 @@ impl Document {
                 return roots::fall_back_document("a box path");
             };
             e.style.set_cascaded_paint(&r.new);
-            let hovered = match (&r.hover, &mut e.hover) {
-                (None, _) => true,
-                (Some(hover), Some(layer)) => {
-                    layer.set_cascaded_paint(hover);
-                    true
-                }
-                (Some(_), None) => false,
-            };
-            if !hovered {
-                return roots::fall_back_document("the build adjusted a value of the box");
-            }
         }
         let mut restyled: Vec<u64> = restyles.keys().copied().collect();
         let damage = match units {

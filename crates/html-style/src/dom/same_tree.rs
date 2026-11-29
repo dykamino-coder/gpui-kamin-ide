@@ -99,8 +99,8 @@ fn same_styles(a: &Element, b: &Element) -> bool {
     a.marks == b.marks && BoxStyles::same_as(&a.style, layers(a), b)
 }
 
-pub(super) fn layers(e: &Element) -> [Option<&SharedStyle>; 3] {
-    [&e.hover, &e.first_letter, &e.first_line].map(Option::as_ref)
+pub(super) fn layers(e: &Element) -> [Option<&SharedStyle>; 2] {
+    [&e.first_letter, &e.first_line].map(Option::as_ref)
 }
 
 /// Whether two subtrees carry the same values throughout.

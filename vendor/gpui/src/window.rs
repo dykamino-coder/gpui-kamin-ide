@@ -1111,6 +1111,8 @@ pub(crate) struct Frame {
     pub(crate) hitbox_scopes: FxHashMap<HitboxId, Rc<hit_transform::HitScope>>,
     /// KaminIDE patch: hitboxes a box paints a hover style over (`Window::retained_hovers`).
     pub(crate) hover_hitboxes: FxHashSet<HitboxId>,
+    /// KaminIDE patch: the owners of hitboxes that name one (`Div::hit_owner`).
+    pub(crate) hit_owners: FxHashMap<HitboxId, u64>,
     /// KaminIDE patch: scopes of single segment placements (index in `hitboxes`),
     /// overriding the scope of their hitbox id.
     pub(crate) hitbox_entry_scopes: FxHashMap<usize, Option<Rc<hit_transform::HitScope>>>,
@@ -1276,6 +1278,7 @@ impl Frame {
             hitboxes: Vec::new(),
             hitbox_scopes: FxHashMap::default(),
             hover_hitboxes: FxHashSet::default(),
+            hit_owners: FxHashMap::default(),
             hitbox_entry_scopes: FxHashMap::default(),
             window_control_hitboxes: Vec::new(),
             scroll_nodes: Vec::new(),
@@ -1315,6 +1318,7 @@ impl Frame {
         self.hitboxes.clear();
         self.hitbox_scopes.clear();
         self.hover_hitboxes.clear();
+        self.hit_owners.clear();
         self.hitbox_entry_scopes.clear();
         self.window_control_hitboxes.clear();
         self.scroll_nodes.clear();
@@ -4651,6 +4655,9 @@ impl Window {
             }
             if self.rendered_frame.hover_hitboxes.contains(&hitbox.id) {
                 self.next_frame.hover_hitboxes.insert(hitbox.id);
+            }
+            if let Some(owner) = self.rendered_frame.hit_owners.get(&hitbox.id) {
+                self.next_frame.hit_owners.insert(hitbox.id, *owner);
             }
         }
         let shift = self.next_frame.hitboxes.len();
@@ -9858,6 +9865,7 @@ impl Frame {
         vec(sink, "gpui/hitboxes", &self.hitboxes);
         table::<(HitboxId, Rc<hit_transform::HitScope>)>(sink, path, self.hitbox_scopes.capacity());
         table::<HitboxId>(sink, path, self.hover_hitboxes.capacity());
+        table::<(HitboxId, u64)>(sink, path, self.hit_owners.capacity());
         table::<(usize, Option<Rc<hit_transform::HitScope>>)>(sink, path, self.hitbox_entry_scopes.capacity());
         vec(sink, path, &self.window_control_hitboxes);
         vec(sink, path, &self.deferred_draws);

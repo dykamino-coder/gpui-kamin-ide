@@ -220,7 +220,6 @@ pub(crate) fn initial_letter_float(
             anim: None,
             tag: tag.into(),
             style: style.into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: children.into(),

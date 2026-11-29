@@ -87,6 +87,17 @@ impl Selector {
         s
     }
 
+    /// The element states any compound or argument of the selector reads.
+    pub fn states(&self) -> ElementState {
+        let own = (self.pseudo.iter().chain(&self.also)).map(|p| self.pseudo_of(p).1.state());
+        let args = (self.arguments.iter()).flat_map(|p| p.list.iter().map(Selector::states));
+        let linked = [&self.ancestor, &self.prev]
+            .into_iter()
+            .flatten()
+            .map(|l| l.0.states());
+        (own.chain(args).chain(linked)).fold(ElementState::NONE, ElementState::union)
+    }
+
     /// Есть ли псевдоэлемент в предмете селектора: внутри `:is()` такой
     /// аргумент негоден и прощается (selectors-4 §4.2).
     pub fn has_pseudo_element(&self) -> bool {

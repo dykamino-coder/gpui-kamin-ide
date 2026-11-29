@@ -126,21 +126,21 @@ fn several_entries_with_one_key_are_told_apart_by_their_outcomes() {
 }
 
 #[test]
-fn hover_layers_of_positional_rules_are_rechecked() {
+fn pseudo_element_layers_of_positional_rules_are_rechecked() {
     let parsed = parse(
-        "<style>.r:hover{color:red}div:nth-child(2n) > .r:hover{color:blue}</style>\
+        "<style>.r::first-letter{color:red}div:nth-child(2n) > .r::first-letter{color:blue}</style>\
          <div><p class=r>a</p></div><div><p class=r>b</p></div><div><p class=r>c</p></div>",
         "",
     );
     let mut found = vec![];
     collect(&parsed.nodes, "p", &mut found);
-    let hover = |e: &Element| {
-        let layer = e.hover.as_ref().expect("слой наведения");
+    let layer = |e: &Element| {
+        let layer = e.first_letter.as_ref().expect("first-letter layer");
         format!("{:?}", layer.cascaded().inh.ui.color)
     };
     assert_eq!(found.len(), 3);
-    assert_ne!(hover(found[0]), hover(found[1]), "под чётным div — синий");
-    assert_eq!(hover(found[0]), hover(found[2]));
+    assert_ne!(layer(found[0]), layer(found[1]), "blue under an even div");
+    assert_eq!(layer(found[0]), layer(found[2]));
 }
 #[test]
 fn has_in_an_ancestor_compound_is_rechecked_for_cousins() {

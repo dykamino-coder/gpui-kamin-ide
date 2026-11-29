@@ -54,6 +54,11 @@ fn look(doc: &Document, id: &str) -> (f32, f32, Option<f32>) {
 fn hovering_an_ancestor_restyles_its_descendants_layout_included() {
     let mut doc = Document::builder(PAGE, "").build().unwrap();
     let values = doc.state.values.clone();
+    let hover = crate::style::css::ElementState::HOVER;
+    assert!(
+        values.element_states.read().intersects(hover),
+        "the sheet reads :hover"
+    );
     let card = source(&doc.source_dom(), "c").unwrap();
     assert_eq!(look(&doc, "i"), (0.0, 0.0, Some(10.0)));
     assert_eq!(look(&doc, "bc").1, 1.0);
@@ -174,5 +179,53 @@ fn a_removed_hovered_element_does_not_hold_the_state() {
     assert!(
         !held.iter().any(|n| Rc::ptr_eq(n, &card)),
         "the removed card lost its state"
+    );
+}
+
+#[test]
+fn a_state_restyle_starts_a_transition_from_the_before_change_value() {
+    let page = "<!doctype html><style>#b{color:#000;transition:1s linear}\
+        #b:hover{color:#f00}</style><p id=b>x</p>";
+    let mut doc = Document::builder(page, "").build().unwrap();
+    doc.state
+        .animation
+        .set_elapsed(Some(std::time::Duration::from_secs(2)));
+    let b = source(&doc.source_dom(), "b").unwrap();
+    doc.set_hovered(Some(&b)).unwrap();
+    let e = find(&doc.nodes, "b").expect("the box").clone();
+    let frames = e.anim.clone().expect("the transition plays as frames");
+    let spec = e
+        .style
+        .used()
+        .reset_context
+        .animation
+        .clone()
+        .expect("and a spec");
+    let vcx = doc.state.values();
+    let red_at = |t: f64| {
+        let frame = crate::animation::frames::sample_at(&frames, &spec, t, vcx).expect("a frame");
+        frame.inh.ui.color.map_or(0.0, |c| c.r)
+    };
+    assert_eq!(red_at(2.0), 0.0, "starts from the before-change colour");
+    assert!(
+        (red_at(2.5) - 0.5).abs() < 0.05,
+        "half way at half the duration"
+    );
+    assert_eq!(
+        red_at(3.5),
+        1.0,
+        "fills forwards with the after-change colour"
+    );
+    // Leaving mid-flight reverses from the colour shown now.
+    doc.state
+        .animation
+        .set_elapsed(Some(std::time::Duration::from_millis(2500)));
+    doc.set_hovered(None).unwrap();
+    let e = find(&doc.nodes, "b").expect("the box").clone();
+    let first = &e.anim.as_ref().expect("a reversed transition")[0].1;
+    let red = first.inh.ui.color.map_or(0.0, |c| c.r);
+    assert!(
+        (red - 0.5).abs() < 0.05,
+        "from the colour shown, not from red: {red}"
     );
 }

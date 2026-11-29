@@ -143,6 +143,7 @@ pub(super) fn sheet_rules(
         let parse = |one: &String| Selector::parse_in(one, &cx.selectors);
         let sels: Option<Vec<Selector>> = parts.iter().map(parse).collect();
         let Some(sels) = sels else { continue };
+        (sels.iter()).for_each(|s| cx.doc.element_states.note_read(s.states()));
         if frame.top {
             cx.prologue = cx.prologue.after(prologue::Kept::Other);
         }

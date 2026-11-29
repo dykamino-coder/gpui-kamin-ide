@@ -48,7 +48,7 @@ fn a_shared_shell_compares_like_its_box() {
         &a
     ));
     let layered = Element {
-        hover: Some(Computed::default().into()),
+        first_letter: Some(Computed::default().into()),
         ..a.clone()
     };
     assert!(!same_tree_as(

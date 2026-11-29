@@ -10,53 +10,71 @@
 //! invalidation like an attribute change, never through a paint layer.
 
 use crate::dom::shadow::flat::ShadowHosts;
+use crate::style::animation::transition::Transition;
 use crate::style::css::ElementState;
 use markup5ever_rcdom::{Handle, Node};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 /// Element states of one document; an element absent from the map has none.
-/// The map holds its elements weakly: a removed subtree is freed, and its
+/// The maps hold their elements weakly: a removed subtree is freed, and its
 /// entries go on the next look at the map (`with`).
 #[derive(Default)]
 pub struct ElementStates {
-    held: RefCell<HashMap<*const Node, (Weak<Node>, ElementState)>>,
+    held: Cell<HashMap<*const Node, (Weak<Node>, ElementState)>>,
     /// The hosts of the shadow trees, for the flat tree the states spread on.
     pub hosts: ShadowHosts,
+    /// The states some selector of the document's sheets reads: a host feeds
+    /// pointer states only to a document that reads them.
+    read: Cell<ElementState>,
+    /// The source element the pointer is over, as the host last took it.
+    pub hovered: RefCell<Option<Weak<Node>>>,
+    /// Source elements by node key, for the box the pointer is over.
+    keyed: Cell<HashMap<u64, Weak<Node>>>,
+    /// Running CSS transitions by node key (css-transitions-1 §3).
+    transitions: Cell<HashMap<u64, Rc<Transition>>>,
+}
+
+/// `f` over the map in `cell`; no other code reaches it meanwhile.
+fn on<K, V, R>(cell: &Cell<HashMap<K, V>>, f: impl FnOnce(&mut HashMap<K, V>) -> R) -> R {
+    let mut map = cell.take();
+    let out = f(&mut map);
+    cell.set(map);
+    out
 }
 
 impl ElementStates {
     /// The states of `node`.
     pub fn of(&self, node: &Handle) -> ElementState {
-        let map = self.held.borrow();
-        if map.is_empty() {
-            return ElementState::NONE;
-        }
-        map.get(&Rc::as_ptr(node))
-            .map(|(_, s)| *s)
-            .unwrap_or_default()
+        on(&self.held, |map| {
+            map.get(&Rc::as_ptr(node))
+                .map(|(_, s)| *s)
+                .unwrap_or_default()
+        })
     }
 
     /// Give `node` the states `state`; returns its previous states.
     pub fn set(&self, node: &Handle, state: ElementState) -> ElementState {
-        let mut map = self.held.borrow_mut();
         let key = Rc::as_ptr(node);
-        let old = if state.is_empty() {
-            map.remove(&key)
-        } else {
-            map.insert(key, (Rc::downgrade(node), state))
-        };
+        let old = on(&self.held, |map| {
+            if state.is_empty() {
+                map.remove(&key)
+            } else {
+                map.insert(key, (Rc::downgrade(node), state))
+            }
+        });
         old.map(|(_, s)| s).unwrap_or_default()
     }
 
     /// The live elements that carry any of `state`, in no particular order;
     /// entries of freed elements are dropped.
     pub fn with(&self, state: ElementState) -> Vec<Handle> {
-        let mut map = self.held.borrow_mut();
-        map.retain(|_, (node, _)| node.strong_count() > 0);
-        let held = map.values().filter(|(_, s)| s.intersects(state));
-        held.filter_map(|(node, _)| node.upgrade()).collect()
+        on(&self.held, |map| {
+            map.retain(|_, (node, _)| node.strong_count() > 0);
+            let held = map.values().filter(|(_, s)| s.intersects(state));
+            held.filter_map(|(node, _)| node.upgrade()).collect()
+        })
     }
 
     /// The states held on `root` or on an element of its flat-tree subtree
@@ -75,9 +93,62 @@ impl ElementStates {
         out
     }
 
+    /// A selector of the document's sheets reads `states`.
+    pub fn note_read(&self, states: ElementState) {
+        self.read.set(self.read.get().union(states));
+    }
+
+    /// The states some selector of the document reads.
+    pub fn read(&self) -> ElementState {
+        self.read.get()
+    }
+
+    /// The live source element of node key `key` under `document`; the map
+    /// is built on the first miss and kept while its entries hold.
+    pub fn keyed(&self, key: u64, document: &Handle) -> Option<Handle> {
+        let hit = on(&self.keyed, |map| map.get(&key).and_then(Weak::upgrade));
+        if let Some(node) = hit.filter(|n| n.key().packed() == key) {
+            return Some(node);
+        }
+        let mut map = HashMap::new();
+        let mut stack = vec![document.clone()];
+        while let Some(node) = stack.pop() {
+            map.insert(node.key().packed(), Rc::downgrade(&node));
+            stack.extend(node.children.borrow().iter().cloned());
+            if let markup5ever_rcdom::NodeData::Element {
+                template_contents, ..
+            } = &node.data
+                && let Some(contents) = &*template_contents.borrow()
+            {
+                stack.push(contents.clone());
+            }
+        }
+        let found = map.get(&key).and_then(Weak::upgrade);
+        self.keyed.set(map);
+        found
+    }
+
+    /// Start (or replace) the transition of the element of node key `key`;
+    /// transitions ended by `now` are dropped.
+    pub fn start_transition(&self, key: u64, transition: Transition, now: f64) {
+        on(&self.transitions, |map| {
+            map.retain(|_, t| t.start + f64::from(t.seconds) > now);
+            map.insert(key, Rc::new(transition));
+        });
+    }
+
+    /// The transition of the element of node key `key`, if one was started.
+    pub fn transition(&self, key: u64) -> Option<Rc<Transition>> {
+        on(&self.transitions, |map| map.get(&key).cloned())
+    }
+
     /// The states of the previous revision of the same source DOM.
     pub fn continuing(&self, previous: &Self) {
-        self.held.replace(previous.held.borrow().clone());
+        self.held.set(on(&previous.held, |map| map.clone()));
+        self.transitions
+            .set(on(&previous.transitions, |map| map.clone()));
+        self.read.set(previous.read.get());
+        self.hovered.replace(previous.hovered.borrow().clone());
     }
 }
 
@@ -99,7 +170,7 @@ mod tests {
         assert_eq!(states.of(&b), ElementState::NONE);
         assert_eq!(states.with(ElementState::HOVER).len(), 1);
         assert_eq!(states.set(&a, ElementState::NONE), ElementState::HOVER);
-        assert!(states.held.borrow().is_empty());
+        assert!(on(&states.held, |m| m.is_empty()));
         let next = ElementStates::default();
         states.set(&b, ElementState::FOCUS);
         next.continuing(&states);
@@ -109,6 +180,6 @@ mod tests {
             next.with(ElementState::FOCUS).is_empty(),
             "a freed element is not held"
         );
-        assert!(next.held.borrow().is_empty());
+        assert!(on(&next.held, |m| m.is_empty()));
     }
 }

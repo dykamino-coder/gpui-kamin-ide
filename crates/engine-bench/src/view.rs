@@ -90,7 +90,7 @@ impl View {
 }
 
 impl Render for View {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         kamin_html::work::phase!(_work, BuildElements);
         let started = Clock::now();
         let mut phases = self.phases.borrow_mut();
@@ -119,6 +119,7 @@ impl Render for View {
         Timed {
             root,
             phases: self.phases.clone(),
+            view: cx.entity().downgrade(),
         }
     }
 }
@@ -126,6 +127,8 @@ impl Render for View {
 struct Timed {
     root: AnyElement,
     phases: Rc<RefCell<Phases>>,
+    /// The view whose document the pointer input feeds.
+    view: gpui::WeakEntity<View>,
 }
 
 impl IntoElement for Timed {
@@ -201,6 +204,7 @@ impl Element for Timed {
     ) {
         let started = Clock::now();
         kamin_html::work::switch!(Paint);
+        kamin_html::host::pointer::listen_pointer(window, self.view.clone(), |view| &mut view.doc);
         self.root.paint(window, cx);
         kamin_html::work::switch!(RasterGpuReadback);
         self.phases.borrow_mut().paint += started.elapsed();

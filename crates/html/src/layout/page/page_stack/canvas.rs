@@ -61,7 +61,6 @@ pub(crate) fn builder(layers: Computed, root: BoxStyle, opts: RenderOpts) -> Can
             inline: false,
             node_id: 0,
             style: st.into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: (vec![]).into(),

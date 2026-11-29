@@ -169,7 +169,6 @@ fn spacer_box(id: u64, h: f32) -> Element {
             ..Default::default()
         }
         .into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: (Vec::new()).into(),

@@ -130,7 +130,6 @@ vocabulary!(Counter {
     ParagraphsRefusedTrim => "paragraphs_refused_trim",
     ParagraphsRefusedInlineMeasure => "paragraphs_refused_inline_measure",
     ParagraphsRefusedOutOfFlow => "paragraphs_refused_out_of_flow",
-    ParagraphsRefusedHover => "paragraphs_refused_hover",
     ParagraphsRefusedSubtree => "paragraphs_refused_subtree",
     ParagraphsRefusedAtomWidth => "paragraphs_refused_atom_width",
     ParagraphsRefusedAtomParent => "paragraphs_refused_atom_parent",

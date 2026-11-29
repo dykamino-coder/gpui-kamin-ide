@@ -128,6 +128,17 @@ impl Window {
         self.interaction_epoch
     }
 
+    /// KaminIDE patch: run `f`, which feeds an input to a retained subtree
+    /// that tracks what the input changes itself (a document restyling the
+    /// element under the pointer): the redraws it asks for are no input that
+    /// changed element state without the subtree's knowledge (`interaction_epoch`).
+    pub fn tracked_refresh<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.invalidator.update_count();
+        let out = f(self);
+        let made = self.invalidator.update_count().wrapping_sub(before);
+        self.host_refreshes = self.host_refreshes.wrapping_add(made);
+        out
+    }
     /// Counter of redraws hover styles asked for (`notify_hover`): a retained
     /// subtree that cannot repaint its hover boxes itself compares it.
     pub fn hover_epoch(&self) -> usize {

@@ -156,20 +156,11 @@ impl Document {
                 levels.deeper(target, why);
                 continue;
             }
-            // The hover layer of the box is a cascaded stage of its own
-            // (`walk::pseudo_styles`): a paint change of it is written in
-            // place with the box's, any other change rebuilds the box.
-            let hover = match (&old.rest.hover, &new.rest.hover) {
-                (a, b) if a == b => None,
-                (Some(a), Some(b)) if parent.is_none() && a.damage(b, false).0 <= Damage::Paint => {
-                    Some(b.clone())
-                }
-                _ => {
-                    levels.deeper(target, "hover");
-                    continue;
-                }
-            };
-            if *old.style == *new.style && hover.is_none() {
+            if *old.style == *new.style {
+                continue;
+            }
+            if let Some(why) = self.start_transition(target, &old.style, &new.style) {
+                levels.deeper(target, why);
                 continue;
             }
             // A restyled unwrapped wrapper: its values reach every top-level
@@ -191,7 +182,8 @@ impl Document {
             };
             let borders = painted_borders(&old) && painted_borders(&new);
             let damage = match old.damage(&new, borders) {
-                (Damage::None, _) => (Damage::Paint, "hover"),
+                // Values no stage reads: written in place, nothing redrawn.
+                (Damage::None, _) => (Damage::Paint, "value"),
                 (Damage::Rebox, why) => {
                     super::why_value::note(why, &old, &new);
                     levels.deeper(target, why);
@@ -207,7 +199,6 @@ impl Document {
                 tag: super::super::adopt::tag_of(target),
                 handle: target.clone(),
                 damage,
-                hover,
                 old,
                 new,
             };
@@ -225,7 +216,7 @@ impl Document {
     }
 }
 
-/// The first output of the walk's entry beside the style and the hover layer
+/// The first output of the walk's entry beside the style
 /// that differs: each is a box of the element (pseudo-elements, a list marker, a shadow tree)
 /// or reaches its descendants' cascades (custom properties).
 fn rest_change(a: &ProbedRest, b: &ProbedRest) -> Option<&'static str> {

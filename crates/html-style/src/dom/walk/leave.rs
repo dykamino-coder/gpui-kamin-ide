@@ -38,7 +38,6 @@ pub(super) fn leave(
             inline: false,
             tag: p.tag,
             style: p.style.into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: children.into(),
@@ -120,7 +119,14 @@ pub(super) fn leave(
     if p.tag == "details" {
         children = details_content::wrap(children, &p.attrs, rules, vars, me, path, sibs, vcx);
     }
-    let anim = animation_frames(&p.style, frames, vars, p.important.as_ref(), vcx);
+    let mut anim = animation_frames(&p.style, frames, vars, p.important.as_ref(), vcx);
+    // A running transition plays where no keyframe animation does
+    // (`style::animation::transition`).
+    if anim.is_none()
+        && let Some(running) = vcx.doc.element_states.transition(node_id)
+    {
+        anim = Some(running.play(&mut p.style));
+    }
     finish_element(
         p.style,
         children,
@@ -129,7 +135,6 @@ pub(super) fn leave(
         anim,
         p.list_item,
         node_id,
-        p.hover,
         p.first_letter,
         p.first_line,
         scroll_pseudos,

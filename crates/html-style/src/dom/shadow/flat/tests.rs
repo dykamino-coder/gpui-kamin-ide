@@ -1,3 +1,5 @@
+//! The flat tree of shadow hosts and slots: parents and chains of nodes.
+
 use super::*;
 use html5ever::tendril::TendrilSink;
 

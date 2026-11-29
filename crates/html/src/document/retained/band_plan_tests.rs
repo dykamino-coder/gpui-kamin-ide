@@ -83,7 +83,11 @@ fn a_seen_width_takes_the_kept_plan(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_hover_frame_probes_no_kid(cx: &mut TestAppContext) {
+    // A hover restyles its elements in place: their paint values change, and
+    // the plan reads none of them. (A quirks document restyles by a build:
+    // the restyle probe does not model the quirks fixups.)
     let page = page("main:hover{background:#ddd}p:hover{background:#ccc}", "end");
+    let page = format!("<!doctype html>{page}");
     let (view, cx) = open(cx, &page);
     frame(cx);
     for y in [10., 70., 10.] {

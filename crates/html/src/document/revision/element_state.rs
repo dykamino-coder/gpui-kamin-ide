@@ -70,6 +70,39 @@ impl Document {
         self.mark(target, ElementState::NONE, ElementState::HOVER, true)
     }
 
+    /// Hover the source element of the box the pointer is over: `key`, the
+    /// node key its hitbox names (`gpui::Window::hovered_owner`, set by
+    /// `paint::box_tree::styled`); `None`: no box. `true` when the hovered
+    /// element changed.
+    pub fn sync_pointer(&mut self, key: Option<u64>) -> Result<bool, ApplyError> {
+        let store = &self.state.values.element_states;
+        let target = key.and_then(|id| store.keyed(id, &self.source_dom()));
+        let held = store
+            .hovered
+            .borrow()
+            .as_ref()
+            .and_then(std::rc::Weak::upgrade);
+        if held.as_ref().map(Rc::as_ptr) == target.as_ref().map(Rc::as_ptr) {
+            return Ok(false);
+        }
+        store.hovered.replace(target.as_ref().map(Rc::downgrade));
+        self.set_hovered(target.as_ref())?;
+        Ok(true)
+    }
+
+    /// The pointer is pressed (`true`) or released over the hovered element:
+    /// it and its ancestors are active (selectors-4 §9.3).
+    pub fn press_pointer(&mut self, down: bool) -> Result<bool, ApplyError> {
+        let store = &self.state.values.element_states;
+        let held = store
+            .hovered
+            .borrow()
+            .as_ref()
+            .and_then(std::rc::Weak::upgrade);
+        let target = held.filter(|_| down);
+        let report = self.set_active(target.as_ref())?;
+        Ok(!matches!(report.status, RevisionStatus::Unchanged))
+    }
     /// The element `target` is being activated (the pointer is down on it).
     pub fn set_active(&mut self, target: Option<&Handle>) -> Result<BuildReport, ApplyError> {
         self.mark(target, ElementState::NONE, ElementState::ACTIVE, true)

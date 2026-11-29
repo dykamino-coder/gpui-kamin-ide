@@ -154,9 +154,6 @@ pub struct Element {
     pub anim: Option<std::rc::Rc<Vec<(f32, Computed)>>>,
     pub tag: String,
     pub style: SharedStyle,
-    /// Стиль наведения, собранный из правил с `:hover`. Пустой, если таких
-    /// правил не было.
-    pub hover: Option<SharedStyle>,
     /// Стиль первой буквы абзаца (`::first-letter`) — отдельным слоем поверх
     /// базового: это буквица, а не стиль всего блока.
     pub first_letter: Option<SharedStyle>,
@@ -182,7 +179,6 @@ impl Element {
             anim: None,
             tag: tag.into(),
             style: style.into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: children.into(),

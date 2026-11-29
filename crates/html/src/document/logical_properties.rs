@@ -44,17 +44,13 @@ pub(super) fn resolve_logical(mut nodes: Vec<Node>, vcx: ValueCx<'_>) -> Vec<Nod
                 // Соседи с одним каскадом получают общий результат, а не копии групп.
                 sharing.resolve(e.style.cascaded_mut(), wm, parent_vertical, is_cell, vcx);
             }
-            // Слои `:hover`, `::first-letter` и `::first-line` — копии стиля элемента,
+            // Слои `::first-letter` и `::first-line` — копии стиля элемента,
             // снятые до этого прохода, поэтому логические стороны ложатся на их
             // физические поля тем же письмом, что у элемента
             // (`::first-letter { margin-block-start }` доезжает до буквицы).
-            for layer in [
-                e.hover.as_mut(),
-                e.first_letter.as_mut(),
-                e.first_line.as_mut(),
-            ]
-            .into_iter()
-            .flatten()
+            for layer in [e.first_letter.as_mut(), e.first_line.as_mut()]
+                .into_iter()
+                .flatten()
             {
                 if layer.cascaded().reset_context.logical.is_some() {
                     layer
@@ -124,7 +120,6 @@ mod tests {
         let doc = crate::values::DocumentValues::detached(Default::default());
         let seed = doc.initial_style();
         let mut element = Element::synthetic("div", seed.clone(), Marks::default(), Vec::new());
-        element.hover = Some(seed.clone().into());
         element.first_letter = Some(seed.clone().into());
         element.first_line = Some(seed.clone().into());
         let nodes = vec![Node::Element(element)];
@@ -140,7 +135,6 @@ mod tests {
         assert!(published.ptr_eq(&element.style.published().unwrap()));
         for style in [
             Some(&element.style),
-            element.hover.as_ref(),
             element.first_letter.as_ref(),
             element.first_line.as_ref(),
         ]

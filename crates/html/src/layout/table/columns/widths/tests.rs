@@ -27,7 +27,6 @@ fn col(node_id: u64) -> Element {
             ..Default::default()
         }
         .into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: (Vec::new()).into(),

@@ -20,8 +20,6 @@ pub(crate) enum Refusal {
     InlineMeasure,
     /// Built under deferred out-of-flow boxes.
     OutOfFlow,
-    /// A top-level element's subtree paints a hover.
-    Hover,
     /// A top-level element's subtree is not inert.
     Subtree,
     /// An atom's box depends on the available width (a percentage or an
@@ -67,9 +65,6 @@ impl Refusal {
             }
             Refusal::OutOfFlow => {
                 crate::work::add!(ParagraphsRefusedOutOfFlow, 1);
-            }
-            Refusal::Hover => {
-                crate::work::add!(ParagraphsRefusedHover, 1);
             }
             Refusal::Subtree => {
                 crate::work::add!(ParagraphsRefusedSubtree, 1);

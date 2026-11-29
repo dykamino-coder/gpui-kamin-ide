@@ -25,8 +25,7 @@ fn own(e: &Element, descendants: BoxTreeSummary) -> BoxTreeSummary {
     let may_clear = clearable(&style)
         || e.first_letter
             .as_ref()
-            .is_some_and(|s| clearable(s.cascaded()))
-        || e.hover.as_ref().is_some_and(|s| clearable(s.cascaded()));
+            .is_some_and(|s| clearable(s.cascaded()));
     let inline = real_inline(e);
     // CSS2 §9.2.1.1: простой inline с текстом не требует переписывать поля,
     // но блок в его потомках требует разбиения даже при нулевых полях.

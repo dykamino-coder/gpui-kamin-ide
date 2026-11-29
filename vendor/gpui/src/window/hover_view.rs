@@ -51,6 +51,14 @@ impl Window {
         }
     }
 
+    /// The owner of the frontmost hitbox under the pointer that names one
+    /// (`Div::hit_owner`): a host maps it to the element the pointer is over.
+    pub fn hovered_owner(&self) -> Option<u64> {
+        let hit = &self.mouse_hit_test;
+        let ids = hit.ids.iter().take(hit.hover_hitbox_count);
+        ids.into_iter().find_map(|id| self.rendered_frame.hit_owners.get(id).copied())
+    }
+
     /// The hitboxes of hover styles (`Frame::hover_hitboxes`) that `prepaint`,
     /// a range of this frame, inserted, each with whether its box shows its
     /// hover in this frame. Empty, without allocating, for a range without one.

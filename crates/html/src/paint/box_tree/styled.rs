@@ -11,12 +11,11 @@ use crate::layout::block::margin_height;
 use crate::layout::block::sizing::BoxDimensions;
 use crate::layout::positioned::absolute_overflow;
 use crate::layout::writing_mode::native_intrinsic;
-use crate::paint::apply::apply_hover;
 use crate::paint::apply::conversion::converted_div;
 use crate::paint::decorations::decorations;
 use gpui::{ParentElement, Styled};
 
-/// Базовый стиль элемента плюс слой наведения и дорисовка того, чего в
+/// Базовый стиль элемента и дорисовка того, чего в
 /// `gpui::Style` нет: обводки, размытия подложки, разноцветных сторон рамки.
 /// `cx` — контекст раскладки места, где коробка строится (`LayoutCx`).
 pub(crate) fn styled_div(e: &Element, cx: &crate::layout::cx::LayoutCx) -> gpui::Div {
@@ -170,12 +169,18 @@ fn built_div(
     if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, cx.contracts.build) {
         d = d.child(probe);
     }
-    // `pointer-events: none` — элемент не реагирует на курсор, значит и слой
-    // наведения к нему не применяется.
-    if c.inh.ui.pointer_events_none != Some(true)
-        && let Some(h) = &e.hover
+    // The box under the pointer: its hitbox names its element, and the host
+    // gives the frontmost named one the user action states
+    // (`Document::sync_pointer`). A box with `pointer-events: none` is no
+    // target (css-ui-4 §5.2); a document whose selectors read no pointer
+    // state needs no target at all.
+    let pointer =
+        crate::style::css::ElementState::HOVER.union(crate::style::css::ElementState::ACTIVE);
+    if e.node_id != 0
+        && c.inh.ui.pointer_events_none != Some(true)
+        && cx.doc().values.element_states.read().intersects(pointer)
     {
-        d = apply_hover(d, h.cascaded(), c);
+        d = d.hit_owner(e.node_id);
     }
     let mut d = clamp::apply(d, e, c, cx);
     let empty = !e.children.iter().any(|n| !is_blank(n));

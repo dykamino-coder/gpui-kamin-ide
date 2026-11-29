@@ -60,7 +60,6 @@ pub(super) fn column_flow_children(cell: &Element) -> Option<Vec<Node>> {
         anim: None,
         tag: "div".to_string(),
         style: style.into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: cell.children.clone(),
