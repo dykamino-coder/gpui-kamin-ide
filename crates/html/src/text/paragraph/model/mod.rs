@@ -240,14 +240,11 @@ pub struct Paragraph {
     pub(super) box_spans: Vec<(std::ops::Range<usize>, f32)>,
     /// Шрифт и кегль струта (шрифт самого блока) — для `box_spans`.
     pub(super) strut_run: Option<(gpui::Font, Pixels)>,
-    /// Подъём и спуск струта в точках (меряются в `request_layout`).
-    pub(super) strut_box: (f32, f32),
+    pub(super) strut_box: (f32, f32), // Подъём и спуск струта (из `request_layout`).
     pub(super) first_strut: Option<super::first_line::Strut>,
     pub(super) lines: Vec<Line>, // Line byte ranges, measured and painted.
     pub(super) fragment: Option<crate::text::paragraph::fragment::LineFlow>,
     pub(super) kept: super::kept::Kept,
     pub(super) fragments: Option<std::rc::Rc<crate::layout::retained::FragmentTarget>>,
-    /// The document reads pointer states: the line fragments of the inline
-    /// boxes are hit-tested (`element::pointer_targets`).
-    pub(super) pointer_targets: bool,
+    pub(super) pointer_targets: bool, // Hit-test inline boxes (`element::pointer_targets`).
 }

@@ -75,16 +75,11 @@ impl Document {
     /// `paint::box_tree::styled`); `None`: no box. `true` when the hovered
     /// element changed.
     pub fn sync_pointer(&mut self, key: Option<u64>) -> Result<bool, ApplyError> {
-        let store = &self.state.values.element_states;
-        let target = key.and_then(|id| store.keyed(id, &self.source_dom()));
-        let held = store
-            .hovered
-            .borrow()
-            .as_ref()
-            .and_then(std::rc::Weak::upgrade);
-        if held.as_ref().map(Rc::as_ptr) == target.as_ref().map(Rc::as_ptr) {
+        let target = self.pointed(key);
+        if !self.pointer_stale(key) {
             return Ok(false);
         }
+        let store = &self.state.values.element_states;
         store.hovered.replace(target.as_ref().map(Rc::downgrade));
         self.set_hovered(target.as_ref())?;
         Ok(true)
@@ -94,25 +89,24 @@ impl Document {
     /// takes it) while another element is hovered: a frame moved the content
     /// under a still pointer, and the next `sync_pointer` changes the hover.
     pub fn pointer_stale(&self, key: Option<u64>) -> bool {
-        let store = &self.state.values.element_states;
-        let held = store
-            .hovered
-            .borrow()
-            .as_ref()
-            .and_then(std::rc::Weak::upgrade);
-        let target = key.and_then(|id| store.keyed(id, &self.source_dom()));
+        let (held, target) = (self.hovered_now(), self.pointed(key));
         held.as_ref().map(Rc::as_ptr) != target.as_ref().map(Rc::as_ptr)
     }
+
+    /// The source element of node key `key`, and the one hovered now.
+    fn pointed(&self, key: Option<u64>) -> Option<Handle> {
+        let store = &self.state.values.element_states;
+        key.and_then(|id| store.keyed(id, &self.source_dom()))
+    }
+    fn hovered_now(&self) -> Option<Handle> {
+        let held = self.state.values.element_states.hovered.borrow().clone();
+        held.as_ref().and_then(std::rc::Weak::upgrade)
+    }
+
     /// The pointer is pressed (`true`) or released over the hovered element:
     /// it and its ancestors are active (selectors-4 §9.3).
     pub fn press_pointer(&mut self, down: bool) -> Result<bool, ApplyError> {
-        let store = &self.state.values.element_states;
-        let held = store
-            .hovered
-            .borrow()
-            .as_ref()
-            .and_then(std::rc::Weak::upgrade);
-        let target = held.filter(|_| down);
+        let target = self.hovered_now().filter(|_| down);
         let report = self.set_active(target.as_ref())?;
         Ok(!matches!(report.status, RevisionStatus::Unchanged))
     }
