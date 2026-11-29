@@ -106,12 +106,15 @@ pub fn serialize_viewport(
         escape_attr(v, &mut out);
         out.push('"');
     }
+    // The root's `currentColor` comes from its HTML ancestors (`write_color`).
+    let color = super::write_color(e, None, &mut out);
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.
     let cx = SerializeCx {
         view_box: view_box_ratio(e).unwrap_or(viewport),
         in_clip: false,
+        color,
     };
     for child in &e.children {
         match child {

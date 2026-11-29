@@ -25,6 +25,8 @@ use crate::resources::svg_document::size::size_of;
 pub(super) struct SerializeCx {
     pub(super) view_box: (f32, f32),
     pub(super) in_clip: bool,
+    /// The CSS `color` the drawing already carries here (`write_color`).
+    pub(super) color: Option<crate::style::values::value::Color>,
 }
 
 impl Default for SerializeCx {
@@ -32,6 +34,7 @@ impl Default for SerializeCx {
         Self {
             view_box: DEFAULT_REPLACED_SIZE_PX,
             in_clip: false,
+            color: None,
         }
     }
 }
@@ -97,6 +100,7 @@ pub(super) fn write_with(
     // и `fill` доезжают до растеризатора презентационными атрибутами,
     // если разметка своих не задала.
     write_paint(e, out);
+    let color = write_color(e, cx.color, out);
     if e.children.is_empty() {
         out.push_str("/>");
         return;
@@ -105,6 +109,7 @@ pub(super) fn write_with(
     // Вложенный `<svg>` — свой вьюпорт для `view-box` детей; дети
     // `<clipPath>` — без синтеза своей обрезки.
     let mut child_cx = cx;
+    child_cx.color = color;
     if e.tag.eq_ignore_ascii_case("svg") {
         let vb = view_box_ratio(e).unwrap_or_else(|| size_of(e));
         child_cx.view_box = vb;
@@ -221,6 +226,33 @@ pub(super) fn write_paint(e: &Element, out: &mut String) {
             out.push_str(&format!(" y=\"{y}\""));
         }
     }
+}
+
+/// CSS Color 4 §4.4 and SVG 2 §13.2: `currentColor` in the drawing is the
+/// element's computed CSS `color`, which the cascade gives it (from its HTML
+/// ancestors for an inline `<svg>`). The rasterizer reads only markup, so the
+/// value goes out as the `color` presentation attribute wherever it differs
+/// from the one the element would inherit there. Returns the element's color.
+pub(super) fn write_color(
+    e: &Element,
+    inherited: Option<crate::style::values::value::Color>,
+    out: &mut String,
+) -> Option<crate::style::values::value::Color> {
+    let color = e.style.used().inh.ui.color;
+    if let Some(c) = color
+        && color != inherited
+        && !e.attrs.iter().any(|(k, _)| k == "color")
+    {
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        out.push_str(&format!(
+            " color=\"rgba({},{},{},{})\"",
+            byte(c.r),
+            byte(c.g),
+            byte(c.b),
+            c.a.clamp(0.0, 1.0)
+        ));
+    }
+    color.or(inherited)
 }
 
 pub(super) fn svg_box_style(c: &crate::style::computed::Computed) -> (Option<u8>, Option<bool>) {
