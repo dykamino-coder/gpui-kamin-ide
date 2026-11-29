@@ -86,8 +86,13 @@ pub(crate) fn route_pieces(
         // Selection controls handlers, while native text retains its layout and paint.
         let wrap_rules = crate::text::paragraph::rules(inherited);
         let native = wrap_rules.is_some()
-            && native_request
-                .is_some_and(|request| request.accepts(&pieces, !line_atoms.is_empty()));
+            && (native_request
+                .is_some_and(|request| request.accepts(&pieces, !line_atoms.is_empty()))
+                || opts
+                    .frag
+                    .watch
+                    .as_ref()
+                    .is_some_and(|watch| watch.flow.fragment_cursor().is_some()));
         let selectable = inherited.tree.no_select != Some(true)
             && inherited.inh.ui.pointer_events_none != Some(true);
         if !native && !selectable {

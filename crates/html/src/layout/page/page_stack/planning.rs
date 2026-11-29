@@ -42,7 +42,9 @@ impl PageStack {
         interned.dedup();
         let mut geoms = vec![g];
         let mut names = vec![first.clone()];
+        let mut fragments = super::prepared::Prepared::new(&self.kids);
         let result = settle(|| {
+            fragments = super::prepared::Prepared::new(&self.kids);
             let geom_for = self.geom_for.clone();
             let pages = super::spaces::Pages {
                 names: &names,
@@ -85,18 +87,17 @@ impl PageStack {
                     .block_size
                     .unwrap()
             };
-            let leaves: Vec<_> = self
-                .kids
-                .iter()
-                .map(|p| p.leaf.as_ref().map(|l| l.geometry.clone()))
-                .collect();
+            let mut context = (&mut *window, &mut *cx);
             let mut continuation_error = None;
-            let planned = plan::fill_resumed(
+            let planned = plan::fill_continued(
                 &kids,
                 &|col| spaces.at(col).expect("resolved page geometry"),
                 Space::pages(limit),
-                &|index, space| leaves[index].as_ref().map(|at| at(space)),
-                &mut |request| {
+                &mut context,
+                &mut |(window, cx), index, col, offset, space_at| {
+                    fragments.resume(index, col, offset, space_at, window, cx)
+                },
+                &mut |(window, cx), request| {
                     let plan::MeasureRequest {
                         kid,
                         copy,
@@ -183,35 +184,9 @@ impl PageStack {
         })
         .map_err(|Incomplete| Failure::Settlement)?
         .map_err(Failure::Continuation)?;
-        for (index, kid) in self.kids.iter_mut().enumerate() {
-            if let Some(leaf) = &kid.leaf {
-                let count = result
-                    .1
-                    .iter()
-                    .filter(|f| f.kid == index)
-                    .count()
-                    .checked_sub(1)
-                    .ok_or(Failure::Continuation(Error::InvalidToken))?;
-                kid.frags.clear();
-                kid.frags
-                    .try_reserve(count)
-                    .map_err(|_| Failure::Continuation(Error::ResourceExhausted))?;
-                let pages = super::spaces::Pages {
-                    names: &names,
-                    interned: &interned,
-                    geoms: &geoms,
-                    geom_for: &self.geom_for,
-                    principal: self.principal,
-                };
-                for f in result.1.iter().filter(|f| f.kid == index) {
-                    if f.copy == 0 {
-                        kid.el = (leaf.build)(pages.at(f.col), *f);
-                    } else {
-                        kid.frags.push((leaf.build)(pages.at(f.col), *f));
-                    }
-                }
-            }
-        }
+        fragments
+            .install(&mut self.kids)
+            .map_err(Failure::Continuation)?;
         for (pk, k) in self.kids.iter().zip(&kids) {
             pk.end.set(k.h);
         }

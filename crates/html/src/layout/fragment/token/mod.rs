@@ -4,8 +4,10 @@
 //! рядов и печатного драйвера. Геометрию даёт реальная раскладка, токен — только состояние
 //! продолжения; вложенные токены живут в `TokenStore` и адресуются `TokenId`.
 
+pub(crate) mod child_space;
 pub(crate) mod cursor;
 mod error;
+pub(crate) mod execution;
 pub(crate) mod fc;
 pub(crate) use error::Error;
 pub(crate) mod resume;

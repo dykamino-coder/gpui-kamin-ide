@@ -4,6 +4,7 @@
 
 use gpui::AnyElement;
 
+#[derive(Clone)]
 pub(crate) struct LeafPaint {
     pub(crate) geometry: std::rc::Rc<
         dyn Fn(
@@ -13,7 +14,7 @@ pub(crate) struct LeafPaint {
     pub(crate) build: std::rc::Rc<
         dyn Fn(
             crate::layout::fragment::token::Space,
-            crate::layout::fragment::types::Frag,
+            crate::layout::fragment::flow::blocks::leaf::Fragment,
         ) -> AnyElement,
     >,
 }
@@ -91,6 +92,8 @@ pub struct PageKid {
     pub(crate) percentages: Option<crate::layout::fragment::flow::PagePercentages>,
     /// Paint slices первого token consumer; создаются только по готовому плану.
     pub(crate) leaf: Option<LeafPaint>,
+    /// Native anonymous IFC output, built under the current page's constraints.
+    pub(crate) inline: Option<super::InlinePaint>,
     /// Исходные CB/static anchors и собственные break geometry внепоточных детей.
     pub(crate) oof:
         Option<crate::layout::positioned::containing_block::metrics::layout::PageSource>,

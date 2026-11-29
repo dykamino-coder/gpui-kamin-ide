@@ -66,7 +66,8 @@ impl Paragraph {
             let avail = f32::from(window.layout_size_unrounded(*state).width);
             self.refit_atoms(avail, window, _cx);
         }
-        self.lines = self.split(Some(limit), window);
+        let split = self.split(Some(limit), window);
+        self.lines = self.current_fragment_lines(split);
         crate::layout::reuse::lines::report(
             window,
             f32::from(bounds.size.width),

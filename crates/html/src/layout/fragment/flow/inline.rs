@@ -27,6 +27,7 @@ pub(crate) struct Geometry {
 /// Кандидат возвращает точный адрес следующей строки, а не оценку высоты текста.
 #[derive(Debug)]
 pub(crate) struct Candidate {
+    pub(crate) lines: std::ops::Range<usize>,
     pub(crate) end: f32,
     pub(crate) next: Option<TokenId>,
     pub(crate) appeal: BreakAppeal,
@@ -77,6 +78,7 @@ impl Inline {
         let lines = &self.lines[start..];
         let Some(first) = lines.first() else {
             return Ok(Candidate {
+                lines: start..start,
                 end: 0.0,
                 next: None,
                 appeal: BreakAppeal::Perfect,
@@ -97,6 +99,7 @@ impl Inline {
             .count();
         if fitting == lines.len() {
             return Ok(Candidate {
+                lines: start..self.lines.len(),
                 end: lines.last().unwrap().bottom,
                 next: None,
                 appeal: BreakAppeal::Perfect,
@@ -137,6 +140,7 @@ impl Inline {
         let shortage = (lines[fitting].bottom - origin - room).max(0.0);
         if count == lines.len() {
             return Ok(Candidate {
+                lines: start..start + count,
                 end,
                 next: None,
                 appeal: BreakAppeal::LastResort,
@@ -161,6 +165,7 @@ impl Inline {
         token.flags.break_before = count == 0;
         let next = Some(store.push(token)?);
         Ok(Candidate {
+            lines: start..start + count,
             end,
             next,
             appeal: if count == 0 {

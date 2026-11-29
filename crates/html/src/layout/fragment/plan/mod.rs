@@ -112,9 +112,25 @@ pub(crate) fn skip_float(
 }
 
 mod measured;
-pub(crate) use measured::{MeasureRequest, Measurement, fill_measured, fill_resumed};
+pub(crate) use measured::{MeasureRequest, Measurement, fill_continued};
+mod consumers;
+pub(crate) use consumers::fill_measured;
+#[cfg(test)]
+pub(crate) use consumers::fill_resumed;
+// A parallel group retains its start and its furthest child extent.
+type ParallelGroup = ((usize, f32, bool), (usize, f32));
+pub(super) type Continuation<'a, Context> = dyn FnMut(
+        &mut Context,
+        usize,
+        usize,
+        f32,
+        &dyn Fn(usize) -> token::Space,
+    ) -> Result<Option<Vec<crate::layout::fragment::types::Frag>>, token::Error>
+    + 'a;
 pub(super) type Remeasure<'a> = dyn FnMut(MeasureRequest) -> Option<(Kid, f32)> + 'a;
 pub(super) type ResumeMeasure<'a> = dyn FnMut(MeasureRequest) -> Measurement + 'a;
+pub(super) type ContextMeasure<'a, Context> =
+    dyn FnMut(&mut Context, MeasureRequest) -> Measurement + 'a;
 
 #[cfg(test)]
 mod repeat_tests;
@@ -122,3 +138,6 @@ mod repeat_tests;
 mod resumed_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod continued_tests;

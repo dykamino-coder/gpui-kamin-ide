@@ -10,6 +10,7 @@ use gpui::AnyElement;
 mod breaks;
 mod flex;
 mod frame;
+mod inline;
 mod laid;
 mod leaf;
 mod oof;
@@ -94,6 +95,10 @@ pub(super) fn page_kids_from_groups(
         let leaf = (vertical.is_none() && prepared.is_some() && !monolith)
             .then(|| leaf::paint_leaf(opts, root, group, (left, right, pad_top), ah, percentages))
             .flatten();
+        let inline = vertical
+            .is_none()
+            .then(|| inline::paint_inline(opts, root, group, (left, right, pad_top)))
+            .flatten();
         let paint = paint::Paint {
             opts,
             root,
@@ -105,8 +110,7 @@ pub(super) fn page_kids_from_groups(
             vertical,
             layer: &layer,
         };
-        let regrow = leaf
-            .is_none()
+        let regrow = (leaf.is_none() && inline.is_none())
             .then(|| {
                 flex::regrow(
                     opts,
@@ -123,6 +127,10 @@ pub(super) fn page_kids_from_groups(
             })
             .flatten();
         let (el, frags) = match (&leaf, &regrow) {
+            _ if inline.is_some() => (
+                paint.build(true, false, &mut icb_copies[0], &mut fixed_copies[0]),
+                Vec::new(),
+            ),
             (Some(_), _) => (
                 paint.build(true, false, &mut icb_copies[0], &mut fixed_copies[0]),
                 Vec::new(),
@@ -138,6 +146,8 @@ pub(super) fn page_kids_from_groups(
         // Монолит выше листа решается в `fill` (правило «сначала перенос,
         // потом разрыв внутри»): здесь мера считается и для него — точки
         // класса A нужны, когда он окажется с верха страницы.
+        let replay = inline.is_none()
+            && crate::layout::multicol::stack_child::replay::page_replayable(group);
         kids.push(crate::layout::page::page_stack::PageKid {
             // Повтор шапки и подвала — только у таблицы, чьи секции записала
             // раскладка копии: полосы решаются по ним (`page_stack::kid`).
@@ -156,6 +166,7 @@ pub(super) fn page_kids_from_groups(
             regrow,
             oof: paint.oof_source(),
             leaf,
+            inline,
             watched: Some(watched),
             float_id: match n {
                 Node::Element(e) if floated(n) => Some(e.node_id),
@@ -163,7 +174,7 @@ pub(super) fn page_kids_from_groups(
             },
             float_extent: prepared.as_ref().is_some_and(|p| p.float_extent)
                 || group.iter().any(&floated),
-            replay: crate::layout::multicol::stack_child::replay::page_replayable(group),
+            replay,
             // The measured flow of a regrown copy sets it (`measure`).
             reach: None,
             end: Default::default(),

@@ -6,7 +6,8 @@ use crate::layout::fragment::flow::blocks::table::TableSections;
 use crate::layout::fragment::types::{StackAxis, StackChild};
 use gpui::{Pixels, Size, Window, point, px};
 mod leaf;
-pub(crate) use leaf::fragment_leaf;
+pub(crate) use leaf::{fragment_leaf, fragment_leaf_with_space};
+pub(crate) mod continuations;
 
 impl StackChild {
     /// Точки разрыва ребёнка, чью высоту дала раскладка копии (`measure`):

@@ -21,40 +21,14 @@ pub(crate) struct Measurement {
     pub(crate) inline: crate::layout::fragment::flow::inline::Geometry,
 }
 
-// Filling returns column geometry and continuation metadata together.
-pub(crate) fn fill_measured(
-    kids: &[Kid],
-    target_at: &dyn Fn(usize) -> f32,
-    space: Space,
-    remeasure: &mut super::Remeasure<'_>,
-) -> (usize, f32, Plan) {
-    // Потребители копий сохраняют прежний контракт; token consumer ошибок не скрывает.
-    fill_resumed(
-        kids,
-        &|col| crate::layout::fragment::token::Space {
-            block_size: Some(target_at(col)),
-            ..space.space
-        },
-        space,
-        &|_, _| None,
-        &mut |request| Measurement {
-            copy: remeasure(request),
-            inline: Default::default(),
-        },
-    )
-    .expect("copy planner does not execute tokens")
-}
-
-#[allow(clippy::type_complexity)]
-pub(crate) fn fill_resumed(
+/// A consumer returns completed placement geometry and retains its FC output.
+pub(crate) fn fill_continued<Context>(
     kids: &[Kid],
     space_at: &dyn Fn(usize) -> crate::layout::fragment::token::Space,
     space: Space,
-    leaf_at: &dyn Fn(
-        usize,
-        crate::layout::fragment::token::Space,
-    ) -> Option<crate::layout::fragment::flow::blocks::leaf::Leaf>,
-    remeasure: &mut super::ResumeMeasure<'_>,
+    context: &mut Context,
+    continuation: &mut super::Continuation<'_, Context>,
+    remeasure: &mut super::ContextMeasure<'_, Context>,
 ) -> Result<(usize, f32, Plan), crate::layout::fragment::token::Error> {
     let target_at = &|col| space_at(col).block_size.expect("definite fragmentainer");
     let limit = space.limit;
@@ -72,7 +46,7 @@ pub(crate) fn fill_resumed(
     let mut force_next = false;
     // Группа параллельных строк (`Par`): место начала `(col, y, placed)` и
     // самый дальний конец строки `(col, y)`.
-    let mut group: Option<((usize, f32, bool), (usize, f32))> = None;
+    let mut group: Option<super::ParallelGroup> = None;
     // Перенесённый флоат (`Par::float`): его колонки `первая..=последняя`
     // и конец в последней — поток, дошедший туда, встаёт под ним.
     let mut float_hold: Option<(usize, usize, f32)> = None;
@@ -90,14 +64,7 @@ pub(crate) fn fill_resumed(
             k,
         );
         let cur = y + lead;
-        if leaf_at(kid, space_at(col)).is_some() {
-            let fragments = crate::layout::fragment::flow::fragment_leaf(
-                &|space| leaf_at(kid, space).expect("leaf consumer is stable"),
-                kid,
-                col,
-                cur,
-                space_at,
-            )?;
+        if let Some(fragments) = continuation(context, kid, col, cur, space_at)? {
             if let Some(end) = fragments.last() {
                 col = end.col;
                 y = end.y + end.h;
@@ -155,7 +122,7 @@ pub(crate) fn fill_resumed(
             rg,
             &mut |mut request| {
                 request.page = space_at(request.col).page;
-                remeasure(request)
+                remeasure(context, request)
             },
         )?;
         // Флоат ушёл целиком в следующую колонку, а в текущей осталось
