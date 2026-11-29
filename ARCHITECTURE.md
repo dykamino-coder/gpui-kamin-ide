@@ -154,8 +154,10 @@ try_parse_media, try_parse_xml}` с прежним полным состояни
 раскладка (`paint/{coordinator,continuation,raster}`,
 `paint/decorations/clone_hidden.rs`). Файлы лежат по прежним путям внутри
 `src/`; `kamin-html` реэкспортирует корни (`pub(crate) use kamin_layout::layout`
-и т.д.), поэтому внутренние пути `crate::layout::…` и публичный API фасада
-прежние. `kamin-layout` не зависит от `kamin-html`, render, paint и svg фасада.
+и т.д.), поэтому внутренние пути `crate::layout::…` прежние. Публичный API
+фасада прежний, кроме `kamin_html::{fonts, metrics, paint_path}`: они
+реэкспортируют модули `kamin-layout` целиком и открывают то, что фасад
+зовёт в них (временный долг, снимается явными списками в фасаде). `kamin-layout` не зависит от `kamin-html`, render, paint и svg фасада.
 Видимость `pub` в `kamin-layout` — только у того, что называет код фасада
 (продуктовый или тесты-зеркала), и у типов, которых требует `private_interfaces`;
 списки `pub use` разбиты по тому же правилу (остальные имена — `pub(crate) use`),
