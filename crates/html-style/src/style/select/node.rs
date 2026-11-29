@@ -54,7 +54,7 @@ pub fn ancestor_of(child: &Handle, spot: Spot, tree: &TreeIndex) -> Option<Ances
         peers: None,
         target_group: None,
         target_current: false,
-        state: crate::style::css::ElementState::NONE,
+        state: tree.doc.element_states.of(child),
         empty: is_empty_node(child),
         foreign: &*name.ns != "http://www.w3.org/1999/xhtml",
         lang: None,

@@ -1,0 +1,103 @@
+//! Element states as revisions (`Document::set_states`, `set_hovered`): a
+//! state read in any compound restyles its subjects in place, layout values
+//! included, and a state no rule reads leaves the frame as it was.
+
+use crate::document::Document;
+use crate::dom::{Element, Node};
+use crate::style::values::value::Len;
+use markup5ever_rcdom::{Handle, NodeData};
+use std::rc::Rc;
+
+const PAGE: &str = "<!doctype html><html><head><style>\
+    .icon{display:block;color:#000;width:10px}\
+    .card:hover .icon{color:#f00;width:50px}\
+    .card:not(:hover) b{color:#00f}</style></head><body>\
+    <div class=card id=c><span class=icon id=i>x</span><b id=bc>1</b></div>\
+    <div class=card id=d><span class=icon id=j>y</span><b id=bd>2</b></div>\
+    <p id=p>z</p></body></html>";
+
+fn source(node: &Handle, id: &str) -> Option<Handle> {
+    if let NodeData::Element { attrs, .. } = &node.data
+        && attrs
+            .borrow()
+            .iter()
+            .any(|a| &*a.name.local == "id" && &*a.value == id)
+    {
+        return Some(node.clone());
+    }
+    let children = node.children.borrow();
+    children.iter().find_map(|c| source(c, id))
+}
+
+fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Element> {
+    nodes.iter().find_map(|n| match n {
+        Node::Element(e) if e.attrs.iter().any(|(k, v)| k == "id" && v == id) => Some(e),
+        Node::Element(e) => find(&e.children, id),
+        _ => None,
+    })
+}
+
+/// Red and blue of the color of the box `id`, and its width in pixels.
+fn look(doc: &Document, id: &str) -> (f32, f32, Option<f32>) {
+    let e = find(&doc.nodes, id).expect("box with the id");
+    let style = e.style.computed();
+    let color = style.inh.ui.color.expect("a color");
+    let width = match style.reset_box_layout.width {
+        Some(Len::Px(px)) => Some(px),
+        _ => None,
+    };
+    (color.r, color.b, width)
+}
+
+#[test]
+fn hovering_an_ancestor_restyles_its_descendants_layout_included() {
+    let mut doc = Document::builder(PAGE, "").build().unwrap();
+    let values = doc.state.values.clone();
+    let card = source(&doc.source_dom(), "c").unwrap();
+    assert_eq!(look(&doc, "i"), (0.0, 0.0, Some(10.0)));
+    assert_eq!(look(&doc, "bc").1, 1.0);
+    doc.set_hovered(Some(&card)).unwrap();
+    assert_eq!(look(&doc, "i"), (1.0, 0.0, Some(50.0)));
+    assert_eq!(look(&doc, "bc").1, 0.0, ":not(:hover) stops holding");
+    assert_eq!(look(&doc, "j"), (0.0, 0.0, Some(10.0)), "the other card");
+    assert_eq!(look(&doc, "bd").1, 1.0);
+    // Moving to the other card hands the state over; leaving clears it.
+    let other = source(&doc.source_dom(), "j").unwrap();
+    doc.set_hovered(Some(&other)).unwrap();
+    assert_eq!(look(&doc, "i"), (0.0, 0.0, Some(10.0)));
+    assert_eq!(look(&doc, "j"), (1.0, 0.0, Some(50.0)));
+    doc.set_hovered(None).unwrap();
+    assert_eq!(look(&doc, "j"), (0.0, 0.0, Some(10.0)));
+    assert_eq!(look(&doc, "bd").1, 1.0);
+    assert!(
+        Rc::ptr_eq(&values, &doc.state.values),
+        "restyled in place, not built again"
+    );
+}
+
+#[test]
+fn a_state_no_rule_reads_keeps_the_frame() {
+    let mut doc = Document::builder(PAGE, "").build().unwrap();
+    let p = source(&doc.source_dom(), "p").unwrap();
+    let nodes = doc.nodes.clone();
+    let focus = crate::style::css::ElementState::FOCUS;
+    let report = doc.set_states(&[(p.clone(), focus)]).unwrap();
+    assert!(Rc::ptr_eq(&nodes, &doc.nodes), "{report:?}");
+    assert_eq!(doc.state.values.element_states.of(&p), focus);
+}
+
+#[test]
+fn a_state_survives_a_rebuild_of_the_same_source() {
+    let mut doc = Document::builder(PAGE, "").build().unwrap();
+    let card = source(&doc.source_dom(), "c").unwrap();
+    doc.set_hovered(Some(&card)).unwrap();
+    // A changed `id` is read by the build: the document is built again.
+    let p = source(&doc.source_dom(), "p").unwrap();
+    let record = crate::document::revision::Mutation::Attribute {
+        element: p,
+        name: html5ever::QualName::new(None, html5ever::ns!(), "id".into()),
+        value: Some("q".into()),
+    };
+    doc.apply(&[record], "").unwrap();
+    assert_eq!(look(&doc, "i"), (1.0, 0.0, Some(50.0)));
+}

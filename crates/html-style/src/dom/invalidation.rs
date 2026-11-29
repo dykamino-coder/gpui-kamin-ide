@@ -26,6 +26,8 @@ pub struct Changed {
     pub classes: Vec<String>,
     /// Names of the changed attributes, ASCII lowercase.
     pub attrs: Vec<String>,
+    /// Dynamic states that changed on the mutated elements (`:hover`, …).
+    pub states: crate::style::css::ElementState,
 }
 
 /// Which simple selector of a rule subject an element the rule matches has
@@ -165,6 +167,14 @@ fn reads(sel: &Selector, changed: &Changed) -> bool {
     sel.classes.iter().any(|c| among(&changed.classes, c))
         || sel.attrs.iter().any(|a| among(&changed.attrs, &a.name))
         || sel.pseudo.iter().chain(&sel.also).any(state)
+        || sel
+            .pseudo
+            .iter()
+            .chain(&sel.also)
+            .any(|raw| match sel.pseudo_of(raw).1 {
+                crate::style::css::PseudoKind::State(s) => changed.states.intersects(s),
+                _ => false,
+            })
         || sel.pseudo.iter().chain(&sel.also).any(text)
         || sel
             .arguments

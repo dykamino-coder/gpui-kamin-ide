@@ -5,6 +5,7 @@ mod apply;
 mod boxes;
 mod build;
 mod commit;
+mod element_state;
 mod kept;
 mod layer_band;
 mod layer_write;

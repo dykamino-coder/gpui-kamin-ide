@@ -74,6 +74,16 @@ impl Document {
                 }
             }
         }
+        // A state change restyles like a class change of its element: the
+        // rules that read the state find their subjects from it.
+        for change in &batch.states.changes {
+            if !open(&change.element, &root) {
+                return None;
+            }
+            let id = index.id(&change.element);
+            changed.elements.push(id.unwrap_or(UNADDRESSED));
+        }
+        changed.states = batch.states.changed();
         Some(changed)
     }
 }

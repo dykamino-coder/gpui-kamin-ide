@@ -143,8 +143,9 @@ impl RestyleCache {
         self.remark = (0..probe.has_args.len())
             .filter(|&i| reads(&probe.has_args[i]))
             .collect();
-        let same =
-            |(c, _): &&(Changed, _)| c.classes == changed.classes && c.attrs == changed.attrs;
+        let same = |(c, _): &&(Changed, _)| {
+            c.classes == changed.classes && c.attrs == changed.attrs && c.states == changed.states
+        };
         let features = match self.sets.iter().find(same) {
             Some((_, features)) => features.clone(),
             None => {

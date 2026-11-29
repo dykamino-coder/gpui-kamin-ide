@@ -59,6 +59,7 @@ mod repaint_shadow;
 mod repaint_values;
 mod revision_budget;
 mod stable_keys;
+mod states;
 mod text_edits;
 
 const PAGE: &str = "<!doctype html><html><head><style>p{color:#123}td{padding:1px}\
