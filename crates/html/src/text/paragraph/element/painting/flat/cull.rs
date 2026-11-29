@@ -84,6 +84,7 @@ impl Cull {
             .render_context::<crate::layout::fragment::line_admission::Lines>()
             .is_some();
         if admission
+            || gpui::preparing_subtrees()
             || !window.retained_root_environment()
             || p.fragment.is_some()
             || p.ruby_layers.is_some()
@@ -97,12 +98,11 @@ impl Cull {
             .iter()
             .map(|l| l.width + l.indent.abs())
             .fold(px(0.), Pixels::max);
-        let viewport = window.viewport_size();
         Some(Self {
             top: mask.origin.y,
             bottom: mask.origin.y + mask.size.height,
             bleed,
-            far: viewport.width.max(viewport.height) + px(1.),
+            far: gpui::ScrollCull::ink_reach(window.viewport_size()),
             left: bounds.origin.x - widest - bleed,
             right: bounds.origin.x + bounds.size.width + widest + bleed,
         })

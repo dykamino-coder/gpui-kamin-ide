@@ -1,0 +1,1 @@
+Keep laid-out offscreen children in owned preparation slots. Publish incoming child scenes without repeating document layout, preserve submitted scene snapshots, and select exposed strips by child ink coverage. Consolidate scroll culling policy.

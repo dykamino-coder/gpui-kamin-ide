@@ -53,6 +53,17 @@ impl Scene {
         let mut scene = self.copy_grafted(offset, clip, |command| match command {
             PaintOperation::Primitive(primitive) => geometry::primitive(primitive, offset, clip),
             PaintOperation::StartLayer(b, _) => *b = geometry::bounds(*b, offset),
+            PaintOperation::Layer(op) if offset != Point::default() || clip.is_some() => {
+                if let Some(cell) = op.cell.upgrade() {
+                    let content = cell.content.borrow().clone();
+                    let copied = content.scene.copy_record(offset, clip);
+                    let handle = LayerHandle::new(SceneLayer::finish(copied, Vec::new(), Vec::new()));
+                    op.cell = std::rc::Rc::downgrade(&handle.0);
+                    op.retained = Some(handle);
+                    op.bounds = geometry::bounds(op.bounds, offset);
+                    if let Some(clip) = clip { op.bounds = op.bounds.intersect(&clip); }
+                }
+            }
             _ => {},
         });
         scene.hoisted_backdrops = self.hoisted_backdrops.iter().map(|surface| {
@@ -63,5 +74,41 @@ impl Scene {
         }).collect();
         scene.finish();
         scene
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ContentMask, Quad, point, size};
+
+    fn rect(y: f32) -> Bounds<ScaledPixels> {
+        Bounds::new(point(ScaledPixels(0.), ScaledPixels(y)),
+            size(ScaledPixels(100.), ScaledPixels(20.)))
+    }
+
+    #[test]
+    fn a_copied_slot_keeps_its_publication_and_a_shift_copies_its_child_geometry() {
+        let slot = LayerHandle::pending_subtree(rect(6000.));
+        let mut source = Scene::default();
+        source.insert_layer(&slot, rect(6000.));
+        source.finish();
+        let copy = source.copy_record(Point::default(), None);
+        let PaintOperation::Layer(op) = &copy.paint_operations[0] else { panic!("slot expected") };
+        assert!(std::rc::Rc::ptr_eq(&op.cell.upgrade().unwrap(), &slot.0),
+            "an unmoved copy must retain the live publication slot");
+        let mut child = Scene::default();
+        child.insert_primitive(Quad { bounds: rect(6000.),
+            content_mask: ContentMask { bounds: rect(6000.) },
+            background: crate::red().into(), ..Default::default() });
+        child.finish();
+        slot.publish_subtree(child);
+        assert!(source.layer(0).unwrap().scene().paint_operations.is_empty(),
+            "the already submitted frame keeps its original content");
+        let shifted = copy.copy_record(point(ScaledPixels(0.), ScaledPixels(-6000.)), Some(rect(0.)));
+        let scene = shifted.layer(0).unwrap().scene();
+        assert_eq!(scene.quads.len(), 1);
+        assert_eq!(crate::scene::placed_bounds(&scene.quads[0].clone().into()), rect(0.));
+        assert_eq!(crate::scene::placed_bounds(&slot.content().scene().quads[0].clone().into()), rect(6000.));
     }
 }

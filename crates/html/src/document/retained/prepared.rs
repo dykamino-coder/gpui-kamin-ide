@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 /// Дерево кадра, собранное и разложенное шагом документа.
 pub(super) struct Prepared {
+    pub(super) preparation: Rc<super::preparation::Preparation>,
     pub(super) key: FrameKey,
     pub(super) phases: crate::why::root::Attempt,
     /// Счётчики до сборки шага: повторная сборка в кадре начинает с них, как
@@ -95,16 +96,13 @@ impl Document {
                         let epoch = record.begin(&self.reuse, window);
                         let resources = self.retained.resources_unchanged(&self.state, window);
                         let replay = match resources {
-                            true if !self.state.scrolling.preparing() => {
+                            true => {
                                 let slot = &self.retained;
                                 let candidate = record.inputs.as_ref().map_or_else(
                                     || environment.clone(),
                                     |inputs| inputs.step_environment(environment.clone()),
                                 );
                                 record.replay(slot, Some(&key), &candidate, window, &self.reuse)
-                            }
-                            _ if self.state.scrolling.preparing() => {
-                                Err(super::record::FrameMiss::ScrollPrepare.noted())
                             }
                             _ => Err(super::record::FrameMiss::Resources.noted()),
                         };
@@ -118,7 +116,7 @@ impl Document {
                         builder.layout_keys = resources;
                         builder.phases = self.frame_attempt(opts, true);
                         let before = window.next_frame_callback_count();
-                        let (tree, flow, layout_inputs) =
+                        let (tree, flow, layout_inputs, preparation) =
                             builder.layout_checked(bounds, window, cx, |phase| {
                                 if phase == UpdatePhase::Built {
                                     self.retained.builds.set(self.retained.builds.get() + 1);
@@ -128,7 +126,9 @@ impl Document {
                             });
                         let checked = CheckedRoot::new(epoch, environment, window);
                         let scheduled = window.next_frame_callback_count().saturating_sub(before);
+                        self.retained.preparation.replace(Some(preparation.clone()));
                         self.retained.prepared.replace(Some(Prepared {
+                            preparation,
                             key: key.clone(),
                             phases: builder.phases.clone(),
                             counters: builder.counters.get(),

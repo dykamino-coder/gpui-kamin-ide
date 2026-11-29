@@ -36,18 +36,6 @@ pub(super) struct Motion {
 }
 
 impl Motion {
-    pub fn delay(&mut self, duration: Duration) {
-        self.since += duration;
-    }
-
-    /// A cubic stays in its control hull, including velocity on reversal.
-    pub fn extent(&self) -> ([f64; 2], [f64; 2]) {
-        (
-            std::array::from_fn(|a| self.start[a].min(self.control[a]).min(self.target[a])),
-            std::array::from_fn(|a| self.start[a].max(self.control[a]).max(self.target[a])),
-        )
-    }
-
     pub fn new(
         start: [f64; 2],
         velocity: [f64; 2],

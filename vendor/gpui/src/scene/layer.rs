@@ -21,6 +21,7 @@
 mod boxes;
 mod frame;
 mod handle;
+mod prepared;
 mod group_content;
 mod group_runs;
 pub(crate) mod no_run;
@@ -137,6 +138,8 @@ pub mod layer_counters {
 pub struct LayerHandle(pub(crate) Rc<LayerCell>);
 
 pub(crate) struct LayerCell {
+    /// A laid-out subtree whose commands may be published after its parent.
+    pub(crate) prepared: Cell<bool>,
     pub(crate) content: RefCell<Rc<SceneLayer>>,
     /// Union of the rectangles written since a frame last took the layer
     /// (`Scene::push_layer_slot`): that frame's damage from this layer.

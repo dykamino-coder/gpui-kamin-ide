@@ -75,6 +75,9 @@ pub(crate) struct ScrollNodeRecord {
     /// window's interest margin (`set_scroll_interest_margin`). A replay
     /// may show the children only inside it.
     pub(crate) interest: Bounds<Pixels>,
+    /// Every omitted child has an owned preparation slot on retained layout.
+    /// Such a node extends coverage by preparing children, never by rebuilding.
+    pub(crate) prepared_children: bool,
     /// An anchor (`with_scroll_anchor_prepaint`): its mask is fixed to the
     /// viewport, not to the enclosing node's content.
     pub(crate) anchored: bool,
@@ -358,6 +361,7 @@ impl Window {
             clip: if visible { clip } else { Bounds::default() },
             chain,
             interest,
+            prepared_children: prepared_subtrees::active().is_some() && parent.is_none(),
             anchored,
             source,
             visible,

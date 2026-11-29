@@ -16,7 +16,7 @@
 //! Under a scroll node the mask is its interest rect: a scroll that would
 //! show a skipped kid leaves that rect and builds the host again.
 
-use gpui::{Bounds, Pixels, Point, Window, point, px, size};
+use gpui::{Bounds, Pixels, Point, ScrollCull, Window};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -42,19 +42,11 @@ impl Cull {
             .render_context::<crate::layout::fragment::line_admission::Lines>()
             .is_some();
         let all = work.is_some_and(|w| w.build_all.get());
-        if admission || !window.retained_root_environment() || all {
+        if admission || !window.retained_root_environment() || all || gpui::preparing_subtrees() {
             return None;
         }
-        let mask = window.content_mask().bounds;
-        let viewport = window.viewport_size();
-        let far = viewport.width.max(viewport.height) + px(1.);
-        let keep = Bounds {
-            origin: point(
-                mask.origin.x - far - origin.x,
-                mask.origin.y - far - origin.y,
-            ),
-            size: size(mask.size.width + far * 2., mask.size.height + far * 2.),
-        };
+        let mut keep = ScrollCull::bounds(window.content_mask().bounds, window.viewport_size());
+        keep.origin -= origin;
         Some(Self {
             keep,
             origin,

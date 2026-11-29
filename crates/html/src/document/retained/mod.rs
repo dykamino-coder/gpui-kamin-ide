@@ -79,6 +79,7 @@ mod paint_damage_tests;
 #[cfg(all(test, windows))]
 mod paint_pixels_tests;
 mod placement;
+mod preparation;
 mod prepared;
 #[cfg(test)]
 mod rebuild_key_tests;
@@ -148,6 +149,7 @@ use std::cell::Cell;
 /// Записи сохраняемого кадра одного дерева документа.
 #[derive(Default)]
 pub(super) struct Slot {
+    preparation: std::cell::RefCell<Option<std::rc::Rc<preparation::Preparation>>>,
     /// Опции хоста последнего записанного устоявшегося кадра.
     recorded: std::cell::RefCell<std::rc::Weak<record::Inputs>>,
     /// Сборки и повторы кадра — наблюдение для тестов и стенда.

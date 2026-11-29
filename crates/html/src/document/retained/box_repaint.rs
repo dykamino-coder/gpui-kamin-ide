@@ -240,9 +240,10 @@ impl Builder {
         window: &mut Window,
         inner: &gpui::RetainedPaint,
         plan: &gpui::ScrollReplay,
+        prepare: impl FnOnce(&mut Window),
     ) -> (gpui::RetainedPaint, Option<gpui::RetainedPaint>) {
         self.store.record_layered(window, false, |window| {
-            window.replay_retained_paint_scrolled(inner, plan);
+            window.replay_retained_paint_scrolled_preparing(inner, plan, prepare);
         })
     }
 }

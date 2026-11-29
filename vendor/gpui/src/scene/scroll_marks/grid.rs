@@ -38,7 +38,12 @@ impl Run {
         let retainable = !live
             && !items
                 .iter()
-                .any(|i| matches!(&i.piece, Piece::Primitive(p) if !transferable(p)));
+                .any(|i| match &i.piece {
+                    Piece::Primitive(p) => !transferable(p),
+                    Piece::Prepared { content, .. } => content.copied()
+                        || !content.scene.paint_operations.iter().all(retained_operation),
+                    _ => false,
+                });
         let mut textures: Vec<_> = items
             .iter()
             .filter_map(|i| match &i.piece {
@@ -46,6 +51,11 @@ impl Run {
                 _ => None,
             })
             .collect();
+        for item in &items {
+            if let Piece::Prepared { content, .. } = &item.piece {
+                textures.extend(content.scene.polychrome_sprites.iter().map(|s| s.tile.texture_id.index));
+            }
+        }
         textures.sort_unstable();
         textures.dedup();
         // The grid and the tree hold the top commands: a layer stands for
@@ -59,10 +69,26 @@ impl Run {
                 _ => at + 1,
             };
         }
+        let mut coverage: Vec<_> = items.iter()
+            .map(|item| item.placed.intersect(&item.own))
+            .collect();
+        for &index in &top {
+            let item = &items[index as usize];
+            if matches!(item.piece, Piece::Layer(_)) {
+                // push_layer groups draw order; it never clips overflow. A
+                // strip can show a child while missing the layer's own box.
+                coverage[index as usize] = items[index as usize..item.end as usize]
+                    .iter()
+                    .filter(|inner| matches!(inner.piece, Piece::Primitive(_) | Piece::Prepared { .. }))
+                    .map(|inner| inner.placed.intersect(&inner.own))
+                    .filter(|bounds| !bounds.is_empty())
+                    .reduce(|a, b| a.union(&b))
+                    .unwrap_or_default();
+            }
+        }
         let area = top
             .iter()
-            .map(|&at| &items[at as usize])
-            .map(|item| item.placed.intersect(&item.own))
+            .map(|&at| coverage[at as usize])
             .reduce(|a, b| a.union(&b));
         let area = area.unwrap_or_default();
         // Damage uses raster ink, including gaussian tails and antialiased
@@ -100,9 +126,7 @@ impl Run {
         let reach: Vec<_> = top
             .iter()
             .map(|&index| {
-                let shown = items[index as usize]
-                    .placed
-                    .intersect(&items[index as usize].own);
+                let shown = coverage[index as usize];
                 let (left, right, top, bottom) = span(&shown);
                 let wide =
                     live || shown.is_empty() || (right - left + 1) * (bottom - top + 1) > SPREAD;
@@ -152,8 +176,13 @@ impl Run {
             retainable,
             paths: items
                 .iter()
-                .any(|i| matches!(i.piece, Piece::Primitive(Primitive::Path(_)))),
+                .any(|i| match &i.piece {
+                    Piece::Primitive(Primitive::Path(_)) => true,
+                    Piece::Prepared { content, .. } => !content.scene.paths.is_empty(),
+                    _ => false,
+                }),
             items,
+            coverage,
             origin: area.origin,
             columns,
             rows,

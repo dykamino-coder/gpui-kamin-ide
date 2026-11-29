@@ -185,3 +185,29 @@ fn a_partial_run_inside_a_paint_layer_preserves_primitive_ties() {
     assert_eq!(replay.quads[0].background, crate::red().into());
     assert_eq!(replay.quads[1].background, crate::blue().into());
 }
+
+#[test]
+fn an_exposed_strip_selects_a_layers_overflow_outside_its_ordering_box() {
+    let mut source = Scene::default();
+    source.scroll.open = Some((ScrollNodeId(1, 0), rect(0., 1000.)));
+    source.push_layer(rect(0., 10.));
+    for y in [100., 130.] {
+        source.insert_primitive(Quad {
+            bounds: rect(y, 20.),
+            content_mask: ContentMask { bounds: rect(0., 1000.) },
+            background: crate::red().into(),
+            ..Default::default()
+        });
+    }
+    source.pop_layer();
+    source.scroll.open = None;
+    source.finish();
+    let frame = moved(&source, -100.);
+    let layer = frame.layer(0).expect("the complete paint layer is retained");
+    let strip = layer.scene_within(&[[0., 0., 100., 50.]]);
+    assert_eq!(strip.quads.len(), 2, "overflow enters without the ordering box");
+    for (quad, y) in strip.quads.iter().zip([0., 30.]) {
+        let primitive = crate::scene::Primitive::Quad(quad.clone());
+        assert_eq!(crate::scene::placed_bounds(&primitive), rect(y, 20.));
+    }
+}

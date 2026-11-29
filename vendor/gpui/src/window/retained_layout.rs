@@ -2,6 +2,8 @@
 
 use super::{TaffyLayoutEngine, Window};
 use std::{cell::RefCell, rc::Rc};
+mod persistent;
+pub use persistent::RetainedLayoutTree;
 
 /// Цепочка идентификаторов независимо измеренного поддерева в текущем кадре.
 /// Геометрией, клипами, стилем текста и rendered view владеет вызывающий код.
@@ -34,7 +36,9 @@ thread_local! {
 impl Default for RetainedLayout {
     fn default() -> Self {
         let engine = Rc::new(RefCell::new(Some(TaffyLayoutEngine::new_for_subtree())));
-        FRAME_LAYOUTS.with(|layouts| layouts.borrow_mut().push(Rc::downgrade(&engine)));
+        if !persistent::register(&engine) {
+            FRAME_LAYOUTS.with(|layouts| layouts.borrow_mut().push(Rc::downgrade(&engine)));
+        }
         Self(engine)
     }
 }

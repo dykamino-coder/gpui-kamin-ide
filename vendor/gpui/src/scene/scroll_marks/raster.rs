@@ -78,7 +78,7 @@ impl Run {
             if !self.live
                 && !seen
                     .iter()
-                    .any(|r| !item.placed.intersect(&item.own.intersect(r)).is_empty())
+                    .any(|r| !self.coverage[index as usize].intersect(r).is_empty())
             {
                 continue;
             }

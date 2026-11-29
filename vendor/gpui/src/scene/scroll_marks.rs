@@ -18,6 +18,7 @@ pub(crate) mod diagnostics;
 mod depth;
 mod grid;
 mod raster;
+mod prepared;
 #[cfg(feature = "test-support")]
 mod test_support;
 #[cfg(test)]
@@ -202,7 +203,7 @@ impl Scene {
 
     /// Mark the layer `push_layer` opens now under the open node: its bounds
     /// (clipped by the own mask) move with the node, as its primitives do.
-    pub(super) fn mark_layer(&mut self, bounds: Bounds<ScaledPixels>) {
+    pub(crate) fn mark_layer(&mut self, bounds: Bounds<ScaledPixels>) {
         if let Some((node, _)) = self.scroll.open {
             let op = self.paint_operations.len() as u32;
             let mark = ScrollMark { op, node, own: bounds, placed: bounds, moved: Point::default(), raised: 0, pivot: None };
@@ -334,7 +335,9 @@ impl Scene {
             let found = match source {
                 PaintOperation::Reservoir(reservoir) => {
                     at += 1 + reservoir.drawn as usize;
-                    Some(((**reservoir).clone(), node(reservoir.run.node)))
+                    let mut next = (**reservoir).clone();
+                    next.run = Run::refresh(&next.run);
+                    Some((next, node(reservoir.run.node)))
                 }
                 _ => match marks.peek() {
                     Some(mark) if mark.op as usize == at => {
@@ -386,6 +389,7 @@ impl Scene {
                 let layer =
                     super::SceneLayer::scrolling(reservoir.run.clone(), reservoir.shift, chain);
                 let op = super::layer::LayerOp {
+                    retained: None,
                     cell: std::rc::Rc::downgrade(&layer.0),
                     bounds: layer.content().scroll_source().expect("retained scroll placement").bounds(),
                     order: 0,
@@ -454,6 +458,8 @@ const SPREAD: usize = 16;
 #[derive(Clone)]
 pub(crate) enum Piece {
     Primitive(Primitive),
+    /// An ordered subtree slot and the immutable content this run sees.
+    Prepared { handle: LayerHandle, content: std::rc::Rc<SceneLayer>, order: DrawOrder },
     /// A layer (a text line) and its order; its commands follow up to `end`.
     Layer(DrawOrder),
     End,
@@ -474,6 +480,13 @@ pub(crate) struct Item {
 impl Item {
     /// A marked primitive with the shift and raise it has not taken yet.
     fn of(operation: &PaintOperation, mark: &ScrollMark) -> Self {
+        if let PaintOperation::Layer(op) = operation {
+            let handle = LayerHandle(op.cell.upgrade().expect("a live preparation slot"));
+            return Item {
+                piece: Piece::Prepared { content: handle.content(), handle, order: op.order + mark.raised },
+                own: mark.own, placed: mark.placed, end: 0, pivot: None,
+            };
+        }
         let mut primitive = match operation {
             PaintOperation::Primitive(primitive) => primitive.clone(),
             PaintOperation::Dormant(primitive) => Primitive::clone(primitive),
@@ -535,6 +548,9 @@ impl Item {
     /// Conservative command ink in the source coordinates, computed once.
     pub(crate) ink: Bounds<ScaledPixels>,
     pub(crate) items: Vec<Item>,
+    /// Selection bounds include the overflow of a paint layer's descendants.
+    /// Its declared bounds determine order, not a clip on their ink.
+    coverage: Vec<Bounds<ScaledPixels>>,
     pub(crate) images: image_resources::ImageResources,
     pub(crate) textures: Vec<u32>,
     retainable: bool,
@@ -578,6 +594,7 @@ impl Run {
                     primitive.content_mask_mut().bounds = record::geometry::bounds(item.own, shift);
                     out.push(PaintOperation::Primitive(primitive));
                 }
+                Piece::Prepared { .. } => item.draw(shift, raised, item.own, out),
                 _ => item.draw(shift, raised, Bounds::default(), out),
             }
         }
@@ -588,6 +605,7 @@ impl Item {
     fn order(&self) -> DrawOrder {
         match &self.piece {
             Piece::Primitive(primitive) => primitive.order(),
+            Piece::Prepared { order, .. } => *order,
             Piece::Layer(order) => *order,
             Piece::End => 0,
         }
@@ -598,6 +616,9 @@ impl Item {
     /// it, with (own ∩ seen) + shift as its mask; a layer's ends always.
     fn draw(&self, shift: Point<ScaledPixels>, raised: DrawOrder, seen: Bounds<ScaledPixels>, out: &mut Vec<PaintOperation>) {
         match &self.piece {
+            Piece::Prepared { content, order, .. } => {
+                prepared::draw(content, *order + raised, shift, self.own.intersect(&seen), out);
+            }
             Piece::Primitive(primitive) => {
                 let mask = self.own.intersect(&seen);
                 if mask.is_empty() {

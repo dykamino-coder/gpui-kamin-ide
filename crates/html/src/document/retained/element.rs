@@ -12,6 +12,7 @@ use gpui::{
 use std::rc::Rc;
 
 pub(super) struct Retained {
+    preparation: Option<Rc<super::preparation::Preparation>>,
     slot: Rc<Slot>,
     key: Option<FrameKey>,
     builder: Builder,
@@ -50,6 +51,7 @@ impl Retained {
     ) -> Self {
         if let Some(prepared) = prepared {
             return Self {
+                preparation: Some(prepared.preparation),
                 slot,
                 key,
                 builder: {
@@ -70,7 +72,9 @@ impl Retained {
                 deferred: None,
             };
         }
+        let preparation = slot.preparation.borrow().clone();
         Self {
+            preparation,
             slot,
             key,
             builder,

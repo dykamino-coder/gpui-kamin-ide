@@ -96,6 +96,8 @@ impl Scene {
             match (&self.paint_operations[at], mark) {
                 (PaintOperation::Reservoir(reservoir), None) if layers.is_empty() => at += reservoir.drawn as usize,
                 (PaintOperation::Primitive(_) | PaintOperation::Dormant(_), Some(_)) => {}
+                (PaintOperation::Layer(op), Some(_))
+                    if op.cell.upgrade().is_some_and(|cell| cell.prepared.get()) => {}
                 (PaintOperation::StartLayer(..), Some(mark)) => layers.push(mark.node),
                 (PaintOperation::EndLayer, None) if layers.pop().is_some() => {}
                 (PaintOperation::Primitive(_) | PaintOperation::Dormant(_), None) => {

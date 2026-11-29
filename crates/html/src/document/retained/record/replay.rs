@@ -52,7 +52,12 @@ impl Record {
             slot.recorded.take();
             return Err(FrameMiss::Paint.noted());
         }
-        if !window.retained_scrolled(&self.prepaint) {
+        let preparing = slot
+            .preparation
+            .borrow()
+            .as_ref()
+            .is_some_and(|preparation| preparation.queue.pending() != 0);
+        if !window.retained_scrolled(&self.prepaint) && !preparing {
             return Ok(Replay::Still);
         }
         let layer = match &self.layered {

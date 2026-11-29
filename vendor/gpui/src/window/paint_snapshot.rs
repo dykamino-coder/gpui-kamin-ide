@@ -3,6 +3,8 @@
 use super::*;
 
 mod raster_env;
+mod preparation;
+pub(crate) use preparation::PreparationCtx;
 pub use raster_env::{RasterCaptures, RasterPaintCtx};
 
 /// General element environment; raster placement is inherited from the caller.

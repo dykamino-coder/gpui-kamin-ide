@@ -22,6 +22,7 @@ impl Clone for SceneLayer {
 impl LayerHandle {
     pub(crate) fn new(layer: SceneLayer) -> Self {
         Self(Rc::new(LayerCell {
+            prepared: Cell::new(false),
             content: RefCell::new(Rc::new(layer)),
             damage: Cell::new(None),
         }))

@@ -73,6 +73,10 @@ impl DispatchNodeId {
     /// A sentinel rather than an `Option`, so the draw phase of every element keeps its size;
     /// no tree holds `usize::MAX` nodes.
     pub(crate) const NONE: Self = Self(usize::MAX);
+
+    pub(crate) fn remap(self, old: std::ops::Range<usize>, start: usize) -> Self {
+        if old.contains(&self.0) { Self(start + self.0 - old.start) } else { self }
+    }
 }
 
 pub(crate) struct DispatchTree {

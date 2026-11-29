@@ -32,6 +32,8 @@ fn drawn(content: &SceneLayer) -> (u64, u64) {
 /// the frame (clipped by the content mask) and its order there.
 #[derive(Clone)]
 pub(crate) struct LayerOp {
+    /// A generated placement owns its cell until the receiving scene takes it.
+    pub(crate) retained: Option<LayerHandle>,
     pub(crate) cell: Weak<LayerCell>,
     pub(crate) bounds: Bounds<ScaledPixels>,
     pub(crate) order: DrawOrder,
@@ -58,7 +60,7 @@ impl Scene {
         layer.0.damage.take();
         self.book.fresh += 1;
         let cell = Rc::downgrade(&layer.0);
-        self.paint_operations.push(PaintOperation::Layer(LayerOp { cell: cell.clone(), bounds, order }));
+        self.paint_operations.push(PaintOperation::Layer(LayerOp { cell: cell.clone(), bounds, order, retained: None }));
         let held = layer.content();
         self.book.layers.push(LayerSlot { order, cell, drawn: drawn(&held), held: Some(held) });
     }

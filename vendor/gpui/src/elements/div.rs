@@ -2112,6 +2112,22 @@ impl Element for Div {
         )
     }
 
+    fn defer_prepaint(
+        &mut self, bounds: Bounds<Pixels>, request: &mut Self::RequestLayoutState,
+        window: &mut Window,
+    ) -> Option<(Bounds<Pixels>, FarPaint)> {
+        let id = request.layout_id?;
+        // Large containers are traversal nodes, not indivisible preparation jobs.
+        // Descending them leaves their small children as independently scheduled work.
+        if bounds.size.height > window.viewport_size().height * 2.0 {
+            self.far_cull = None;
+            return None;
+        }
+        let cull = self.far_cull.take()?;
+        let far = window.far_subtree(id, bounds)?;
+        cull(far, id, window).map(|paint| (far, paint))
+    }
+
     #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
     fn prepaint(
         &mut self,
@@ -2131,6 +2147,7 @@ impl Element for Div {
         // KaminIDE patch: a subtree far from the window is not drawn.
         request_layout.far = None;
         if let Some(cull) = self.far_cull.take()
+            && !crate::preparing_subtrees()
             && let Some(id) = request_layout.layout_id
             && let Some(far) = window.far_subtree(id, bounds)
             && let Some(paint) = cull(far, id, window)

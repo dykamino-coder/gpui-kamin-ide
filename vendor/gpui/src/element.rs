@@ -72,6 +72,13 @@ pub trait Element: 'static + IntoElement {
     /// Host-owned metadata. GPUI only forwards it through transparent holders.
     fn paint_metadata(&self) -> Option<&dyn Any> { None }
 
+    /// KaminIDE patch: reserve a far subtree without consuming its laid-out state.
+    /// Returning a paint callback transfers this element to the active preparation queue.
+    fn defer_prepaint(
+        &mut self, _bounds: Bounds<Pixels>, _request: &mut Self::RequestLayoutState,
+        _window: &mut Window,
+    ) -> Option<(Bounds<Pixels>, crate::FarPaint)> { None }
+
     /// If this element has a unique identifier, return it here. This is used to track elements across frames, and
     /// will cause a GlobalElementId to be passed to the request_layout, prepaint, and paint methods.
     ///
@@ -247,6 +254,9 @@ impl Display for GlobalElementId {
 }
 
 mod root_origin;
+mod storage;
+mod preparation;
+pub use storage::with_owned_elements;
 impl GlobalElementId {
     pub(crate) fn accesskit_node_id(&self) -> accesskit::NodeId {
         use std::hash::{Hash, Hasher};
@@ -265,6 +275,8 @@ trait ElementObject {
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> LayoutId;
 
     fn prepaint(&mut self, window: &mut Window, cx: &mut App);
+
+    fn defer_prepaint(&mut self, window: &mut Window) -> Option<(Bounds<Pixels>, crate::FarPaint)>;
 
     fn paint(&mut self, window: &mut Window, cx: &mut App);
 
@@ -666,6 +678,15 @@ where
     E: Element,
     E::RequestLayoutState: 'static,
 {
+    fn defer_prepaint(&mut self, window: &mut Window) -> Option<(Bounds<Pixels>, crate::FarPaint)> {
+        match &mut self.phase {
+            ElementDrawPhase::RequestLayout { layout_id, request_layout, .. }
+            | ElementDrawPhase::LayoutComputed { layout_id, request_layout, .. } => {
+                self.element.defer_prepaint(window.layout_bounds(*layout_id), request_layout, window)
+            }
+            _ => None,
+        }
+    }
     fn root_layout_id(&self) -> Option<LayoutId> {
         match &self.phase {
             ElementDrawPhase::RequestLayout { layout_id, .. }
@@ -708,7 +729,7 @@ where
 }
 
 /// A dynamically typed element that can be used to store any element type.
-pub struct AnyElement(ArenaBox<dyn ElementObject>);
+pub struct AnyElement(storage::Storage);
 
 impl AnyElement {
     /// Host metadata forwarded by the erased element.
@@ -719,9 +740,7 @@ impl AnyElement {
         E: 'static + Element,
         E::RequestLayoutState: Any,
     {
-        let element = with_element_arena(|arena| arena.alloc(|| Drawable::new(element)))
-            .map(|element| element as &mut dyn ElementObject);
-        AnyElement(element)
+        AnyElement(storage::Storage::new(element))
     }
 
     /// Attempt to downcast a reference to the boxed element to a specific type.
@@ -740,7 +759,9 @@ impl AnyElement {
     pub fn prepaint(&mut self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
         let focus_assigned = window.next_frame.focus.is_some();
 
-        self.0.prepaint(window, cx);
+        if !preparation::defer(self, window) {
+            self.0.prepaint(window, cx);
+        }
 
         if !focus_assigned && let Some(focus_id) = window.next_frame.focus {
             return FocusHandle::for_id(focus_id, &cx.focus_handles);

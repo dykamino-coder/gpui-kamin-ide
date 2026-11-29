@@ -47,39 +47,47 @@ impl Builder {
         AnyElement,
         Option<Rc<FlowReuse>>,
         gpui::RetainedLayoutInputs,
+        Rc<super::super::preparation::Preparation>,
     ) {
-        let space = size(
-            AvailableSpace::Definite(bounds.size.width),
-            AvailableSpace::Definite(bounds.size.height),
-        );
-        let mut allow = bounds.origin == Default::default() && window.retained_root_environment();
-        loop {
-            let retry = self.counters.get().is_some();
-            let (mut tree, flow) = self.build(allow, true, window.hover_view(cx));
-            observe(UpdatePhase::Built);
-            let (_, inputs) = window.record_layout_inputs(|window| {
-                window.with_layout_keys(self.layout_keys && !retry, |window| {
-                    {
-                        let _phase = self.phases.enter(crate::why::root::Phase::RequestLayout);
-                        tree.request_layout(window, cx);
-                    }
-                    observe(UpdatePhase::Requested);
-                    let _phase = self.phases.enter(crate::why::root::Phase::Layout);
-                    tree.layout_as_root(space, window, cx);
-                })
-            });
-            let refused = flow.as_ref().filter(|flow| !flow.validate(window));
-            observe(UpdatePhase::LaidOut);
-            if let Some(flow) = refused
-                && allow
-            {
-                flow.note_rebuild();
-                // First rebuild the refused blocks. If that layout also fails,
-                // build the full tree. Other blocks keep their reuse on the first retry.
-                allow = !retry;
-                continue;
+        let preparation = Rc::new(super::super::preparation::Preparation::default());
+        let (tree, flow, inputs) = preparation.enter(window, |window| {
+            let space = size(
+                AvailableSpace::Definite(bounds.size.width),
+                AvailableSpace::Definite(bounds.size.height),
+            );
+            // A prepared slot taints its enclosing block records: only complete
+            // blocks can replace children in this generation's retained tree.
+            let mut allow =
+                bounds.origin == Default::default() && window.retained_root_environment();
+            loop {
+                let retry = self.counters.get().is_some();
+                let (mut tree, flow) = self.build(allow, true, window.hover_view(cx));
+                observe(UpdatePhase::Built);
+                let (_, inputs) = window.record_layout_inputs(|window| {
+                    window.with_layout_keys(self.layout_keys && !retry, |window| {
+                        {
+                            let _phase = self.phases.enter(crate::why::root::Phase::RequestLayout);
+                            tree.request_layout(window, cx);
+                        }
+                        observe(UpdatePhase::Requested);
+                        let _phase = self.phases.enter(crate::why::root::Phase::Layout);
+                        tree.layout_as_root(space, window, cx);
+                    })
+                });
+                let refused = flow.as_ref().filter(|flow| !flow.validate(window));
+                observe(UpdatePhase::LaidOut);
+                if let Some(flow) = refused
+                    && allow
+                {
+                    flow.note_rebuild();
+                    // First rebuild the refused blocks. If that layout also fails,
+                    // build the full tree. Other blocks keep their reuse on the first retry.
+                    allow = !retry;
+                    continue;
+                }
+                break (tree, flow, inputs);
             }
-            return (tree, flow, inputs);
-        }
+        });
+        (tree, flow, inputs, preparation)
     }
 }
