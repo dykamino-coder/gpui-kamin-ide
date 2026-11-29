@@ -4,7 +4,7 @@ use super::RepeatGeom;
 
 /// Мера ребёнка для укладки колонок.
 #[derive(Clone, Debug, Default)]
-#[test_pub(fields)]
+#[test_pub(fields(keep, line_keep, table_rows))]
 pub struct Kid {
     pub h: f32,
     pub mt: f32,
@@ -31,14 +31,11 @@ pub struct Kid {
     /// фрагментаинера внутри диапазона сам разрыв не двигает.
     pub avoid: Vec<(f32, f32)>,
     /// Пожелания break-inside: avoid: перенос до начала, с пустого фрагмента допускается разрыв.
-    #[test_pub]
     pub(crate) keep: Vec<(f32, f32)>,
     /// Orphans/widows line groups among `keep`: the balancer keeps them whole.
-    #[test_pub]
     pub(crate) line_keep: Vec<(f32, f32)>,
     /// Ряды таблиц, которые при выполненном условии фрагментаинера не рвутся
     /// (`RowKeep`, css-tables-3 §breaking-rules).
-    #[test_pub]
     pub(crate) table_rows: Vec<super::RowKeep>,
     pub span: bool,
     /// Низ параллельного потока от верха коробки (`StackChild::over`); `h`,
@@ -110,25 +107,17 @@ pub struct Par {
 /// стоит, на сколько отступает от её верха, какая часть содержимого видна
 /// (`from` — от собственного верха ребёнка) и какой она высоты.
 #[derive(Clone, Copy)]
-#[test_pub]
+#[test_pub(item, fields(kid, copy, col, y, from, h, head, foot))]
 pub(crate) struct Frag {
-    #[test_pub]
     pub(crate) kid: usize,
-    #[test_pub]
     pub(crate) copy: usize,
-    #[test_pub]
     pub(crate) col: usize,
-    #[test_pub]
     pub(crate) y: f32,
-    #[test_pub]
     pub(crate) from: f32,
-    #[test_pub]
     pub(crate) h: f32,
     /// Полосы повтора таблицы (`Repeat`): шапка над `y` и подвал под `y + h`;
     /// `y`/`h` — по-прежнему само содержимое среза.
-    #[test_pub]
     pub(crate) head: f32,
-    #[test_pub]
     pub(crate) foot: f32,
 }
 

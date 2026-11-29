@@ -23,13 +23,12 @@ pub(crate) struct CloneDeco {
 }
 
 /// Ребёнок колонок: элемент, геометрия и схлопывающиеся поля.
-#[test_pub(fields)]
+#[test_pub(fields(source, watched, regrow))]
 pub struct StackChild {
     pub el: AnyElement,
     /// Рецепты ещё не востребованных копий; очищаются при замене дерева.
     pub(crate) fragment_builders: Vec<super::FragmentHandle>,
     /// Исходный normal-владелец OOF, независимо от вида рекордера.
-    #[test_pub]
     pub(crate) source: Option<u64>,
     /// Щуп статической позиции прямого OOF с этим id (`static_probes`): место его
     /// заместителя во фрагментированном потоке; второе — блочное начальное поле
@@ -41,7 +40,6 @@ pub struct StackChild {
     #[cfg(feature = "wpt-harness")]
     pub(crate) probe: crate::layout::fragment::probe::diagnostics::FragmentProbes,
     /// Recorder of the main copy (`Watched::for_blocks`): measured breaks.
-    #[test_pub]
     pub(crate) watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
     /// Высоту и параллельный поток даёт РАСКЛАДКА копии шириной в колонку
     /// (`Some(ширина колонки)`): флоаты, внепоточные потомки и строки ребёнка
@@ -55,7 +53,6 @@ pub struct StackChild {
     /// заменяются измеренными (`flow::blocks`, `Paragraph`).
     pub(crate) breaks_w: Option<BreaksAt>,
     /// Распорки роста ставит раскладка копии (`push::Regrow`), а не оценка.
-    #[test_pub]
     pub(crate) regrow: Option<crate::layout::fragment::push::Regrow>,
     /// Запасные копии ТОГО ЖЕ ребёнка. Разрез между колонками рисует по
     /// копии на фрагмент: элемент GPUI рисуется ровно один раз, и показать

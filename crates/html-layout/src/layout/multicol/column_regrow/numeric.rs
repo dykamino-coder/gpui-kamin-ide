@@ -5,19 +5,14 @@ use crate::layout::fragment::{flow::blocks::Laid, plan, token::Error, types::Kid
 use crate::layout::multicol::column_stack::balance::search::{Trial, min_shortage, search};
 use gpui::{App, Window};
 mod lines;
-test_pub_mod! {
-    mod model;
-}
+test_pub_mod! { mod model; }
 mod serial;
 use model::Model;
 
-#[test_pub]
+#[test_pub(item, fields(geometry, laid, lines))]
 struct Input {
-    #[test_pub]
     geometry: Kid,
-    #[test_pub]
     laid: Option<Laid>,
-    #[test_pub]
     lines: Option<Model>,
 }
 

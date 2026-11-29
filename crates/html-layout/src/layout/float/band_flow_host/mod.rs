@@ -26,12 +26,8 @@ mod kids;
 pub(super) use kids::band_kids;
 mod build_kid;
 mod continuation;
-test_pub_mod! {
-    mod float_box;
-}
-test_pub_mod! {
-    mod single;
-}
+test_pub_mod! { mod float_box; }
+test_pub_mod! { mod single; }
 #[cfg(test)]
 mod tests;
 use build_kid::build_band_kid;

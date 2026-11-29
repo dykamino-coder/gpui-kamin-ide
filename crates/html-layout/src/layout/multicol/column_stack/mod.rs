@@ -16,17 +16,24 @@ pub(crate) mod oof;
 mod paginate;
 mod placement;
 
-#[test_pub(fields)]
+#[test_pub(fields(
+    children,
+    axis,
+    fixed_height,
+    forced_h,
+    balance_failure,
+    oof,
+    col_w,
+    lines_plan
+))]
 pub struct ColumnStack {
     pub(crate) paint: std::rc::Rc<crate::layout::cx::deferred::Deferred>,
-    #[test_pub]
     pub(crate) children: Vec<StackChild>,
     pub(crate) deferred: Option<std::rc::Rc<super::deferred::Recipe>>,
     pub(crate) count: usize,
     pub(crate) gap: f32,
     /// Ось прогрессии колонок (`StackAxis`); при вертикальном письме —
     /// вертикальная. Ставится `with_axis`.
-    #[test_pub]
     pub(crate) axis: StackAxis,
     /// Смещение начала рядов: вложенный многоколоночник начат на `row_phase`
     /// ниже верха внешней колонки, и его ПЕРВЫЙ ряд — остаток `h − row_phase`
@@ -40,13 +47,10 @@ pub struct ColumnStack {
     pub(crate) row_limit: Option<f32>,
     pub(crate) row_extent: super::measure::RowExtent,
     /// `column-fill: auto` + заданная высота: заполнение без баланса.
-    #[test_pub]
     pub(crate) fixed_height: Option<f32>,
     /// Высота выбранной пробы: regrow и paginate раскладывают ребёнка
     /// относительно этой сетки; `None` запускает поиск баланса.
-    #[test_pub]
     pub(crate) forced_h: Option<f32>,
-    #[test_pub]
     pub(crate) balance_failure: Option<crate::layout::fragment::token::Error>,
     /// `fixed_height` пришёл из `max-height` при авто-высоте: колонки
     /// заполняются до него, а коробка — по самой высокой занятой колонке
@@ -67,16 +71,13 @@ pub struct ColumnStack {
     /// всю ширину. Заполняется в `prepaint`, художник забирает в `paint`.
     pub(crate) gap_items: Option<crate::layout::multicol::gap_rules::GapItems>,
     pub(crate) plan: std::cell::RefCell<Plan>,
-    #[test_pub]
     pub(super) oof: oof::State,
     /// Reuse placement storage while mapping viewport static-position probes.
     pub(crate) static_places: Option<crate::layout::fragment::static_coordinates::Places>,
-    #[test_pub]
     pub(crate) col_w: std::cell::Cell<f32>,
     /// Линии колонок после укладки: `(y, высота)` каждой — линейкам и
     /// смещениям. Колонка `col` стоит в линии `col / count`. Без спаннеров
     /// линия = ряд; спаннер режет ряд на линии (Blink `LayoutLine`).
-    #[test_pub]
     pub(crate) lines_plan: std::cell::RefCell<Vec<(f32, f32)>>,
     /// Спаннеры после укладки: `(ребёнок, y)`.
     pub(crate) spans_plan: std::cell::RefCell<Vec<(usize, f32)>>,

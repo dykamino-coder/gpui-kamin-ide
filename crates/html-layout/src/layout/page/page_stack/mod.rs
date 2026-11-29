@@ -15,9 +15,7 @@ mod element;
 mod kids;
 mod measure;
 mod native;
-test_pub_mod! {
-    mod oof;
-}
+test_pub_mod! { mod oof; }
 mod pages;
 mod planning;
 mod regrow;
@@ -100,7 +98,7 @@ pub type MarginFn = std::rc::Rc<dyn Fn(usize, &str, usize, &PageGeom) -> Vec<Mar
 /// раскладываются сеткой и МАСШТАБИРУЮТСЯ до вмещения в свою коробку: стенд
 /// сравнивает кадр целиком, а печатный эталон WPT тоже многостраничен, и
 /// сравнивать надо все страницы обеих сторон.
-#[test_pub(fields)]
+#[test_pub(fields(oof))]
 pub struct PageStack {
     complete: std::cell::Cell<bool>,
     pub(crate) kids: Vec<PageKid>,
@@ -127,7 +125,6 @@ pub struct PageStack {
     /// `IsMonolithic`: fixed при печати повторяется на каждой странице).
     pub(crate) fixed: Vec<Vec<AnyElement>>,
     pub(crate) plan: std::cell::RefCell<Plan>,
-    #[test_pub]
     oof: oof::State,
     pub(crate) pages: std::cell::Cell<usize>,
     pub(crate) grid: std::cell::Cell<(usize, f32)>,

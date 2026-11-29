@@ -34,22 +34,14 @@ mod flow_kid;
 use float_kid::{place_float, place_nest};
 use flow_kid::place_flow;
 mod element;
-test_pub_mod! {
-    mod fragment;
-}
-test_pub_mod! {
-    mod holders;
-}
+test_pub_mod! { mod fragment; }
+test_pub_mod! { mod holders; }
 pub use element::BandFlow;
 mod tap;
 use tap::Tap;
 mod cache;
-test_pub_mod! {
-    mod prepared;
-}
-test_pub_mod! {
-    mod probe;
-}
+test_pub_mod! { mod prepared; }
+test_pub_mod! { mod probe; }
 mod temporary;
 use probe::{intrinsic, intrinsic_of, probe, probe_of};
 
@@ -77,39 +69,26 @@ pub use edge::Edge;
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
 #[derive(Clone, Debug, Default)]
-#[test_pub]
+#[test_pub(item, fields(prepared, clamp, geometry, overflow, x, y, avail, shapes, float_margins, h, kids, b, i))]
 struct Slot {
-    #[test_pub]
     prepared: prepared::Prepared,
-    #[test_pub]
     clamp: crate::text::clamp::MeasuredClamp,
-    #[test_pub]
     geometry: crate::layout::fragment::flow::FlowGeometry,
-    #[test_pub]
     overflow: gpui::Bounds<gpui::Pixels>,
-    #[test_pub]
     x: f32,
-    #[test_pub]
     y: f32,
-    #[test_pub]
     avail: f32,
-    #[test_pub]
     shapes: Option<Shapes>,
     /// Resolved block margins of a float, preserved by fragmentation.
-    #[test_pub]
     float_margins: [f32; 2],
     /// Высота содержимого `Kind::Nest`.
-    #[test_pub]
     h: Option<f32>,
     /// Места детей `Kind::Nest`.
-    #[test_pub]
     kids: Vec<Slot>,
     /// Блочный размер border-box: в вертикальном письме по нему ставится
     /// физический левый край (`vertical-rl` идёт от ПРАВОГО края).
-    #[test_pub]
     b: f32,
     /// Measured border-box inline extent, for a bottom-to-top line axis.
-    #[test_pub]
     i: f32,
 }
 
@@ -133,9 +112,7 @@ pub(super) struct Probe<'a> {
     last_overflow: gpui::Bounds<gpui::Pixels>,
 }
 
-test_pub_mod! {
-    mod overflow;
-}
+test_pub_mod! { mod overflow; }
 use overflow::Plan;
 
 pub(super) use crate::tolerance::COORD_EPS;

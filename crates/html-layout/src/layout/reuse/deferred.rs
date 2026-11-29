@@ -210,12 +210,8 @@ impl Store {
         due
     }
 
-    /// The number of edits waiting for a frame.
-    #[cfg_attr(
-        all(test, not(feature = "engine-test-support")),
-        expect(dead_code, reason = "only the facade tests use it")
-    )]
-    #[cfg(any(test, feature = "engine-test-support"))]
+    /// The number of edits waiting for a frame (only the facade tests read it).
+    #[cfg(feature = "engine-test-support")]
     #[test_pub]
     pub(crate) fn deferred_frames(&self) -> usize {
         let frames = self.layer.deferred().frames.take();
@@ -224,12 +220,8 @@ impl Store {
         n
     }
 
-    /// The number of boxes whose records wait.
-    #[cfg_attr(
-        all(test, not(feature = "engine-test-support")),
-        expect(dead_code, reason = "only the facade tests use it")
-    )]
-    #[cfg(any(test, feature = "engine-test-support"))]
+    /// The number of boxes whose records wait (only the facade tests read it).
+    #[cfg(feature = "engine-test-support")]
     #[test_pub]
     pub(crate) fn deferred_repaints(&self) -> usize {
         let paths = self.layer.deferred().paths.take();

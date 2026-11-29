@@ -14,11 +14,9 @@ impl super::BandFlow {
 /// Scopes every trial layout of a probe enters: the host's line-clamp
 /// measure and the positioning context whose registrations a trial isolates.
 #[derive(Clone)]
-#[test_pub]
+#[test_pub(item, fields(clamp, positioning))]
 pub(super) struct ProbeScopes {
-    #[test_pub]
     pub(super) clamp: Option<(u64, crate::text::clamp::ClampMeasure)>,
-    #[test_pub]
     pub(super) positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,
 }
 

@@ -13,12 +13,10 @@ mod balance;
 mod source;
 
 #[derive(Default)]
-#[test_pub]
+#[test_pub(item, fields(geometry, plan))]
 pub(crate) struct State {
-    #[test_pub]
     pub(crate) geometry: Rc<Snapshot>,
     pub(crate) wm: WritingMode,
-    #[test_pub]
     pub(crate) plan: RefCell<Plan>,
     pub(crate) sources: RefCell<Vec<u64>>,
     pub(crate) pending: RefCell<Option<Streams>>,

@@ -14,7 +14,7 @@ mod measure_reuse_tests;
 mod measured;
 
 /// Исходное дерево, без LayoutId и изменяемых рекордеров от пробной раскладки.
-#[test_pub(fields)]
+#[test_pub(fields(intrinsic_builds))]
 pub struct Recipe {
     pub(crate) host: Element,
     pub(crate) merged: BoxStyle,
@@ -31,7 +31,6 @@ pub struct Recipe {
     )>,
     /// Builds of the children measured for the stack's intrinsic size.
     #[cfg(any(test, feature = "engine-test-support"))]
-    #[test_pub]
     pub(crate) intrinsic_builds: std::cell::Cell<usize>,
     /// The row extents of the spanner flow this stack is a row of.
     row: Option<std::rc::Rc<crate::layout::multicol::spanner::RowSlot>>,

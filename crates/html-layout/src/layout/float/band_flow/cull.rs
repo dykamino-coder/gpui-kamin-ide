@@ -93,16 +93,13 @@ impl Cull {
 /// The kid work of one document's band hosts (`reuse::band_plan::BandPlans`):
 /// the switch of a test's reference document and counters (not speed).
 #[derive(Default)]
-#[test_pub]
+#[test_pub(item, fields(build_all, probes, culled))]
 pub(crate) struct BandWork {
     /// Every kid of a kept host is built.
-    #[test_pub]
     pub(crate) build_all: Cell<bool>,
     /// Plans and min/max-content pairs made for kept hosts.
     #[cfg(any(test, feature = "engine-test-support"))]
-    #[test_pub]
     pub(crate) probes: Cell<u64>,
     #[cfg(any(test, feature = "engine-test-support"))]
-    #[test_pub]
     pub(crate) culled: Cell<u64>,
 }

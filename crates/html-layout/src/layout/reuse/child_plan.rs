@@ -31,13 +31,10 @@ pub(crate) struct ChildPlans {
 
 /// Prepared lists built, kept and reused (the work counters name them for the journal).
 #[derive(Clone, Copy, Debug, Default)]
-#[test_pub]
+#[test_pub(item, fields(built, kept, reused))]
 pub(crate) struct PlanStats {
-    #[test_pub]
     pub(crate) built: u32,
-    #[test_pub]
     pub(crate) kept: u32,
-    #[test_pub]
     pub(crate) reused: u32,
     /// Containers without a box of their own (anonymous ones): prepared every time.
     pub(crate) no_box: u32,

@@ -135,14 +135,15 @@ class TestPubMarks(unittest.TestCase):
 
     def test_counts_attributes_field_marks_and_modules_per_file(self):
         lower = ('#[test_pub]\npub(crate) fn only_tests() {}\n'
-                 '#[test_pub(fields)]\npub struct S { #[test_pub] pub(crate) field: u8, new: u8 }\n'
+                 '#[test_pub(fields(field, new))]\npub struct S { pub(crate) field: u8, new: u8 }\n'
                  'test_pub_mod! { pub(crate) mod inner; }\n'
                  '// #[test_pub] in a comment\nconst NAME: &str = "#[test_pub]";\n'
                  '#[cfg(any(test, feature = "engine-test-support"))]\n#[test_pub]\nfn helper() {}\n')
         # The facade spelling a name does not matter: the compiler proves the marks.
         upper = 'fn f() { only_tests(); new(); }\n'
         found = test_pub_marks(self.sources(lower, upper))
-        self.assertEqual(found, {'crates/html/src/layout/x.rs': 5})
+        # fn, struct attribute + its two fields, module, test helper.
+        self.assertEqual(found, {'crates/html/src/layout/x.rs': 6})
 
     def test_ratchet_rejects_growth_and_asks_to_record_a_reduction(self):
         with tempfile.TemporaryDirectory() as directory:

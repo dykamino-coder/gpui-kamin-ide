@@ -12,14 +12,11 @@ pub(crate) enum Completion {
 
 /// Неполнота монотонна: добавление фрагментов не восстанавливает потерянный хвост.
 #[derive(Clone, Default)]
-#[test_pub]
+#[test_pub(item, fields(fragments, completion, failure))]
 pub(crate) struct Plan {
-    #[test_pub]
     pub(crate) fragments: Vec<Frag>,
-    #[test_pub]
     pub(crate) completion: Completion,
     /// Причина отказа исполняющего consumer; incomplete не выдаётся за готовый план.
-    #[test_pub]
     pub(crate) failure: Option<crate::layout::fragment::token::Error>,
 }
 

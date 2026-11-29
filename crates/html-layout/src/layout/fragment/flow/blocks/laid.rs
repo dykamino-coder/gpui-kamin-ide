@@ -18,9 +18,8 @@ pub(crate) struct TableFrame {
 /// Разложенная копия: коробки по номеру узла, таблицы по ключу (`table_key`)
 /// и дорожки рядов сеток по номеру контейнера.
 #[derive(Clone, Debug, Default)]
-#[test_pub]
+#[test_pub(item, fields(boxes, flexes, content))]
 pub(crate) struct Laid {
-    #[test_pub]
     pub(crate) boxes: HashMap<u64, (f32, f32)>,
     pub(crate) tables: HashMap<u64, TableFrame>,
     pub(crate) grids: HashMap<u64, Vec<(f32, f32)>>,
@@ -30,9 +29,7 @@ pub(crate) struct Laid {
     /// Место, которое фрагментация вставила после дорожек сеток (`Watched::grow_grid_row`):
     /// перенос ряда, а не промежуток `row-gap` между дорожками.
     pub(crate) row_growth: HashMap<u64, Vec<f32>>,
-    #[test_pub]
     pub(crate) flexes: HashMap<u64, super::FlexFrame>,
-    #[test_pub]
     pub(crate) content: HashMap<u64, Vec<super::super::ContentLine>>,
     pub(crate) descendants: HashMap<u64, Vec<u64>>,
     pub(crate) lines: HashMap<u64, Vec<super::super::LinePush>>,

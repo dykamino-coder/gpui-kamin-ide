@@ -6,9 +6,7 @@
 mod adapter;
 mod arena;
 mod by_node;
-test_pub_mod! {
-    mod epochs;
-}
+test_pub_mod! { mod epochs; }
 pub(crate) use epochs::Epochs;
 mod finish;
 mod flows;
@@ -22,9 +20,7 @@ mod level;
 mod links;
 mod publish;
 mod reuse;
-test_pub_mod! {
-    mod source;
-}
+test_pub_mod! { mod source; }
 #[cfg(test)]
 mod source_tests;
 mod sources;
@@ -34,22 +30,16 @@ use crate::dom::{BoxId, Node};
 use arena::Arena;
 use source::Source;
 
-#[test_pub(fields)]
+#[test_pub(fields(parent, first, next, source, origin, epochs))]
 pub struct BoxRecord {
-    #[test_pub]
     pub(crate) parent: BoxId,
-    #[test_pub]
     pub(crate) first: BoxId,
-    #[test_pub]
     pub(crate) next: BoxId,
-    #[test_pub]
     source: u64,
-    #[test_pub]
     origin: Source,
     pub inline: Option<inline::InlineContent>,
     prepared: Option<Box<finish::Prepared>>,
     /// Publication numbers at which the layout inputs changed.
-    #[test_pub]
     pub(crate) epochs: Epochs,
     /// The contribution to the ancestor's intrinsic sizes does not depend on the content.
     external: bool,
@@ -61,20 +51,16 @@ pub struct BoxRecord {
 }
 
 #[derive(Default)]
-#[test_pub(fields)]
+#[test_pub(fields(arena, first, epoch, clock))]
 pub struct BoxTree {
-    #[test_pub]
     arena: Arena,
     flows: flows::Flows,
     /// The first box of each keyed source element (`Element::node_id`):
     /// layout finds its box in O(1); fragment copies share it.
     by_node: by_node::ByNode,
-    #[test_pub]
     first: BoxId,
-    #[test_pub]
     epoch: u64,
     /// Publication number for the layout epochs (`Epochs`).
-    #[test_pub]
     clock: u32,
     finished: Option<(u64, crate::text::inline::normalization::Inputs)>,
     /// The flows the last publication walked, until a frame prepares them.

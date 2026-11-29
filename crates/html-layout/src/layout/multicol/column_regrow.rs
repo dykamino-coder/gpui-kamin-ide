@@ -7,16 +7,12 @@ use crate::layout::fragment::types::BreaksAt;
 use crate::layout::multicol::column_stack::ColumnStack;
 use gpui::{App, AvailableSpace, Window, px, size};
 
-test_pub_mod! {
-    mod copies;
-}
+test_pub_mod! { mod copies; }
 mod extent;
 mod growth;
 mod items;
 mod nest;
-test_pub_mod! {
-    mod numeric;
-}
+test_pub_mod! { mod numeric; }
 pub(crate) use nest::{first_row_overflow, fragmentainer_extent};
 mod owners;
 mod progress;

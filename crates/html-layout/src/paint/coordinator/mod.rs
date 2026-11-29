@@ -1,9 +1,7 @@
 //! Один CSS paint pass: Appendix E, atomic export и непрозрачные границы.
 //! GPUI хранит только окружение и вызывает обход внутри прежних scopes.
 
-test_pub_mod! {
-    mod capture;
-}
+test_pub_mod! { mod capture; }
 mod children;
 mod collector;
 mod deferred;

@@ -33,9 +33,10 @@ use table::TableBox;
 mod grid;
 mod grid_breaks;
 mod grid_items;
+// `grid` is private: these re-exports are the only paths to its types.
 #[test_pub]
-pub(crate) use grid::Pushed;
-pub(crate) use grid::{GridBox, RowPush, grid_container};
+pub(crate) use grid::{Pushed, RowPush};
+pub(crate) use grid::{GridBox, grid_container};
 pub(crate) use grid_items::{ItemFrame, ItemResume, ItemWindow, resume_items};
 mod grid_tree;
 pub(crate) use grid_tree::{grid_items_resume, grid_tree};

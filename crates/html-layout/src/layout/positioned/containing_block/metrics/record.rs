@@ -19,9 +19,8 @@ mod margin;
 use margin::margin_offset;
 
 #[derive(Default)]
-#[test_pub(fields)]
+#[test_pub(fields(nodes))]
 pub struct Recorder {
-    #[test_pub]
     nodes: RefCell<HashMap<u64, Entry>>,
     spots: RefCell<HashMap<u64, StaticPosition>>,
     pub(super) flows: super::fragmentation::Recording,
@@ -36,17 +35,12 @@ pub struct Recorder {
     pub host: u64,
 }
 
-#[test_pub]
+#[test_pub(item, fields(node, cb, border, clone_edges, positioned))]
 struct Entry {
-    #[test_pub]
     node: Node,
-    #[test_pub]
     cb: u64,
-    #[test_pub]
     border: [f32; 4],
-    #[test_pub]
     clone_edges: Option<(crate::layout::fragment::types::StackAxis, f32, f32)>,
-    #[test_pub]
     positioned: bool,
 }
 

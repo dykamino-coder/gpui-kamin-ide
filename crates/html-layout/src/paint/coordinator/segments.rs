@@ -17,8 +17,8 @@ mod boxes;
 mod capture;
 pub use boxes::{box_painter, decoration, decorations};
 mod shift;
-use capture::own_capture;
 pub(super) use capture::remember_clips;
+use capture::{capture_key, own_capture};
 
 struct Source {
     slices: SourceSlices,
@@ -81,8 +81,6 @@ impl Source {
 }
 
 struct CurrentNode(u64);
-/// Family root whose own capture is active.
-struct Capture(u64);
 
 /// A root presented per fragment under its own transform (`SourceSlices::
 /// presented`): its transformed element paints untransformed in the source.
@@ -91,10 +89,6 @@ pub fn presented_root(node: u64, window: &Window) -> bool {
         return false;
     };
     source.slices.presented.contains(&node) && (!source.painting || capture_key(window) == node)
-}
-
-fn capture_key(window: &Window) -> u64 {
-    window.render_context::<Capture>().map_or(0, |c| c.0)
 }
 
 /// Prepaint or record of another segment set inside a source (the recorded main copy of a split

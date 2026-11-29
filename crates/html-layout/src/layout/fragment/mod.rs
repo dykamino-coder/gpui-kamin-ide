@@ -10,9 +10,7 @@ pub mod grid_bands;
 pub(crate) mod line_admission;
 pub mod line_shape;
 pub mod paginate;
-test_pub_mod! {
-    pub(crate) mod plan;
-}
+test_pub_mod! { pub(crate) mod plan; }
 pub mod probe;
 pub mod push;
 pub(crate) mod replay;
@@ -22,9 +20,7 @@ pub mod table_bands;
 // Модель токенов вводится раньше потребителей: укладка читает из неё
 // `Space`, остальное подключают шаги перехода на токены.
 pub mod decoration;
-test_pub_mod! {
-    pub(crate) mod paint_source;
-}
+test_pub_mod! { pub(crate) mod paint_source; }
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "break-token model lands before its consumers")

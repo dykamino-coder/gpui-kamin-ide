@@ -3,8 +3,7 @@
 //! линия (css-multicol-1); с рядами — курсор по сетке `column-height + row-gap`, пробеги
 //! линий между спаннерами и переполняющие колонки вбок при `nowrap`. Поверх `fill`.
 
-use crate::layout::fragment::plan::Plan;
-use crate::layout::fragment::plan::{self, Space};
+use crate::layout::fragment::plan::{self, Plan, Space};
 use crate::layout::fragment::types::{Frag, Kid, Rows};
 use crate::layout::multicol::column_stack::ColumnStack;
 use crate::tolerance::COORD_EPS;

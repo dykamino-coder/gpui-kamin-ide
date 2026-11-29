@@ -122,7 +122,7 @@ pub(in crate::paint::coordinator) fn remember_clips(window: &Window) {
     ) else {
         return;
     };
-    let key = (super::capture_key(window), node.0);
+    let key = (capture_key(window), node.0);
     if source.clips.borrow().contains_key(&key) {
         return;
     }
@@ -130,4 +130,12 @@ pub(in crate::paint::coordinator) fn remember_clips(window: &Window) {
         Ok(clips) => source.remember(key, clips),
         Err(error) => source.fail(error),
     }
+}
+
+/// Family root whose own capture is active.
+struct Capture(u64);
+
+/// The family root of the active own capture, or 0 outside one.
+pub(super) fn capture_key(window: &Window) -> u64 {
+    window.render_context::<Capture>().map_or(0, |c| c.0)
 }

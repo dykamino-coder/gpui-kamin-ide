@@ -10,14 +10,11 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 /// Admission of a native source paint: nodes and their fragment decorations,
 /// node families, and the own capture of every continued absolute/fixed root.
 #[derive(Clone, Default)]
-#[test_pub]
+#[test_pub(item, fields(nodes, boxes, nested))]
 pub(crate) struct SourceSlices {
-    #[test_pub]
     pub(crate) nodes: HashMap<u64, Rc<[PaintSegmentSlice]>>,
-    #[test_pub]
     pub(crate) boxes: HashMap<u64, Rc<[Decoration]>>,
     pub(crate) families: Rc<HashMap<u64, u64>>,
-    #[test_pub]
     pub(crate) nested: HashMap<u64, Rc<Nested>>,
     /// Placed regions re-admitted unmoved: the source record must reach them.
     pub(crate) placed: Option<Bounds<Pixels>>,
@@ -39,21 +36,15 @@ pub(crate) struct SourceSlices {
 /// its ancestors' effect scopes). Every placement is translated to its
 /// destination. `bare` segments are replayed by a legacy copy of the ancestors;
 /// the others re-enter the source record unmoved, one effect scope per segment.
-#[test_pub]
+#[test_pub(item, fields(extent, routes, families, boxes, bare, presentations))]
 pub(crate) struct Nested {
-    #[test_pub]
     pub(crate) extent: Bounds<Pixels>,
-    #[test_pub]
     pub(crate) routes: Rc<[PaintSegment]>,
     /// Admission of every continued family inside the root's own capture.
-    #[test_pub]
     pub(crate) families: HashMap<u64, Rc<[PaintSegmentSlice]>>,
-    #[test_pub]
     pub(crate) boxes: HashMap<u64, Rc<[Decoration]>>,
-    #[test_pub]
     pub(crate) bare: Rc<[PaintSegmentId]>,
     /// Per-segment presentation of the root's own transform (destination).
-    #[test_pub]
     pub(crate) presentations: HashMap<PaintSegmentId, gpui::TransformationMatrix>,
 }
 

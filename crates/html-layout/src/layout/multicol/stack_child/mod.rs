@@ -6,9 +6,7 @@ use crate::layout::fragment::clone::clone_dec;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::relative::hoist_relative;
 use crate::style::computed::BoxStyle;
-test_pub_mod! {
-    mod factory;
-}
+test_pub_mod! { mod factory; }
 mod finish;
 use finish::finish_stack_child;
 pub(in crate::layout::multicol) use finish::nest_candidate;

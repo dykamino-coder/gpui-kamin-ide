@@ -5,98 +5,143 @@
 //! nothing, so the facade's plain build checks that product code does not
 //! name the declaration.
 //!
-//! On a `struct`/`union` the attribute also opens the fields marked by an
-//! inner `#[test_pub]` (an attribute macro cannot stand on a field); the outer
-//! attribute removes those marks in both builds. `#[test_pub(fields)]` opens
-//! only the marked fields and keeps the struct's own visibility.
+//! An attribute macro cannot stand on a field, so the fields are named on
+//! their struct: `#[test_pub(fields(a, b))]` opens those named fields and keeps
+//! the struct's own visibility, `#[test_pub(item, fields(a, b))]` opens both.
+//! A listed field that the struct does not have is a compile error.
 
 use proc_macro::{Delimiter, Group, Ident, Punct, Spacing, Span, TokenStream, TokenTree};
 
-const MARK: &str = "test_pub";
 const OPEN: bool = cfg!(feature = "enabled");
+const USAGE: &str =
+    "expected `#[test_pub]`, `#[test_pub(fields(a, b))]` or `#[test_pub(item, fields(a, b))]`";
 
 #[proc_macro_attribute]
 pub fn test_pub(args: TokenStream, item: TokenStream) -> TokenStream {
-    let fields_only = match args.into_iter().collect::<Vec<_>>().as_slice() {
-        [] => false,
-        [TokenTree::Ident(word)] if word.to_string() == "fields" => true,
-        _ => return error("expected `#[test_pub]` or `#[test_pub(fields)]`"),
+    let Some((open_item, names)) = parse_args(args) else {
+        return error(USAGE);
     };
     let tokens: Vec<TokenTree> = item.into_iter().collect();
+    if names.is_empty() {
+        return open_at(&tokens, OPEN && open_item).into_iter().collect();
+    }
     let keyword = after_visibility(&tokens, skip_attributes(&tokens, 0));
-    let has_fields = matches!(
+    let body = tokens.iter().rposition(
+        |tree| matches!(tree, TokenTree::Group(group) if group.delimiter() == Delimiter::Brace),
+    );
+    let named = matches!(
         tokens.get(keyword),
         Some(TokenTree::Ident(word)) if matches!(word.to_string().as_str(), "struct" | "union")
     );
-    if fields_only && !has_fields {
-        return error("`#[test_pub(fields)]` stands on a struct or a union");
-    }
-    let mut out = open_at(&tokens, 0, OPEN && !fields_only);
-    if has_fields {
-        out = out
-            .into_iter()
-            .map(|tree| match tree {
-                TokenTree::Group(group)
-                    if matches!(group.delimiter(), Delimiter::Brace | Delimiter::Parenthesis) =>
-                {
-                    TokenTree::Group(fields(&group))
-                }
-                other => other,
-            })
-            .collect();
-    }
+    let (true, Some(body)) = (named, body) else {
+        return error("`fields(..)` stands on a struct or a union with named fields");
+    };
+    let TokenTree::Group(group) = &tokens[body] else {
+        unreachable!("the position of a brace group")
+    };
+    let fields = match open_fields(group, &names) {
+        Ok(fields) => fields,
+        Err(message) => return error(&message),
+    };
+    let mut out = open_at(&tokens, OPEN && open_item);
+    let at = out.len() - (tokens.len() - body);
+    out[at] = TokenTree::Group(fields);
     out.into_iter().collect()
 }
 
-/// The fields of `group` with every inner mark removed and the visibility of
-/// each marked field opened when the feature is on.
-fn fields(group: &Group) -> Group {
-    let tokens: Vec<TokenTree> = group.stream().into_iter().collect();
-    let mut out = Vec::with_capacity(tokens.len());
-    let mut at = 0;
-    while at < tokens.len() {
-        if is_mark(&tokens, at) {
-            // The mark, then the field's other attributes and its visibility.
-            let start = at + 2;
-            let attrs = skip_attributes(&tokens, start);
-            let field = open_at(&tokens[..after_visibility(&tokens, attrs)], start, OPEN);
-            at = after_visibility(&tokens, attrs);
-            out.extend(field);
-        } else {
-            out.push(tokens[at].clone());
-            at += 1;
+/// `(item, field names)` of the attribute arguments, or `None` when malformed.
+fn parse_args(args: TokenStream) -> Option<(bool, Vec<String>)> {
+    let args: Vec<TokenTree> = args.into_iter().collect();
+    let (mut item, mut names, mut at) = (args.is_empty(), Vec::new(), 0);
+    while at < args.len() {
+        match (&args[at], args.get(at + 1)) {
+            (TokenTree::Ident(word), _) if word.to_string() == "item" => {
+                item = true;
+                at += 1;
+            }
+            (TokenTree::Ident(word), Some(TokenTree::Group(list)))
+                if word.to_string() == "fields" && list.delimiter() == Delimiter::Parenthesis =>
+            {
+                for tree in list.stream() {
+                    match tree {
+                        TokenTree::Ident(name) => names.push(name.to_string()),
+                        TokenTree::Punct(comma) if comma.as_char() == ',' => {}
+                        _ => return None,
+                    }
+                }
+                at += 2;
+            }
+            _ => return None,
+        }
+        match args.get(at) {
+            Some(TokenTree::Punct(comma)) if comma.as_char() == ',' => at += 1,
+            None => {}
+            _ => return None,
         }
     }
-    let mut opened = Group::new(group.delimiter(), out.into_iter().collect());
-    opened.set_span(group.span());
-    opened
+    (item || !names.is_empty()).then_some((item, names))
 }
 
-/// `tokens[start..]` with the visibility after its attributes replaced by
-/// `pub` when `open`.
-fn open_at(tokens: &[TokenTree], start: usize, open: bool) -> Vec<TokenTree> {
-    let attrs = skip_attributes(tokens, start);
-    if !open {
-        return tokens[start..].to_vec();
+/// The named fields of `group` with the visibility of each of `names` opened
+/// when the feature is on; every name must be a field of the group.
+fn open_fields(group: &Group, names: &[String]) -> Result<Group, String> {
+    let tokens: Vec<TokenTree> = group.stream().into_iter().collect();
+    let mut found = vec![false; names.len()];
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut start = 0;
+    for (at, tree) in tokens.iter().enumerate() {
+        let TokenTree::Ident(word) = tree else {
+            continue;
+        };
+        let colon = matches!(
+            tokens.get(at + 1),
+            Some(TokenTree::Punct(p)) if p.as_char() == ':' && p.spacing() == Spacing::Alone
+        );
+        let Some(index) = names.iter().position(|name| *name == word.to_string()) else {
+            continue;
+        };
+        // A field name starts its field: after the attributes and visibility
+        // that follow the previous comma (or the group's start).
+        let field = tokens[..at]
+            .iter()
+            .rposition(|t| matches!(t, TokenTree::Punct(p) if p.as_char() == ','))
+            .map_or(0, |comma| comma + 1);
+        let attrs = skip_attributes(&tokens, field);
+        if !colon || after_visibility(&tokens, attrs) != at {
+            continue;
+        }
+        found[index] = true;
+        out.extend_from_slice(&tokens[start..attrs]);
+        if OPEN {
+            out.push(TokenTree::Ident(Ident::new("pub", word.span())));
+        } else {
+            out.extend_from_slice(&tokens[attrs..at]);
+        }
+        start = at;
     }
+    if let Some(missing) = found.iter().position(|seen| !seen) {
+        return Err(format!("`#[test_pub]`: no field `{}`", names[missing]));
+    }
+    out.extend_from_slice(&tokens[start..]);
+    let mut opened = Group::new(group.delimiter(), out.into_iter().collect());
+    opened.set_span(group.span());
+    Ok(opened)
+}
+
+/// `tokens` with the visibility after the outer attributes replaced by `pub`
+/// when `open`.
+fn open_at(tokens: &[TokenTree], open: bool) -> Vec<TokenTree> {
+    if !open {
+        return tokens.to_vec();
+    }
+    let attrs = skip_attributes(tokens, 0);
     let span = tokens
         .get(attrs)
         .map_or_else(Span::call_site, TokenTree::span);
-    let mut out = tokens[start..attrs].to_vec();
+    let mut out = tokens[..attrs].to_vec();
     out.push(TokenTree::Ident(Ident::new("pub", span)));
     out.extend_from_slice(&tokens[after_visibility(tokens, attrs)..]);
     out
-}
-
-/// Whether `tokens[at..]` starts with the inner mark `#[test_pub]`.
-fn is_mark(tokens: &[TokenTree], at: usize) -> bool {
-    matches!(
-        (tokens.get(at), tokens.get(at + 1)),
-        (Some(TokenTree::Punct(hash)), Some(TokenTree::Group(body)))
-            if hash.as_char() == '#'
-                && body.delimiter() == Delimiter::Bracket
-                && body.stream().to_string() == MARK
-    )
 }
 
 /// The index after the outer attributes (`#[...]`, doc comments) at `at`.

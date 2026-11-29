@@ -6,24 +6,20 @@ use gpui::{Pixels, Point, Size, Window};
 use std::rc::Rc;
 
 #[derive(Clone, Debug, Default)]
-#[test_pub]
+#[test_pub(
+    item,
+    fields(paragraph, byte, state, top, bottom, prefix, consumed_before)
+)]
 pub(crate) struct ContentLine {
-    #[test_pub]
     pub(crate) paragraph: usize,
-    #[test_pub]
     pub(crate) byte: usize,
-    #[test_pub]
     pub(crate) state: InlineState,
-    #[test_pub]
     pub(crate) top: f32,
-    #[test_pub]
     pub(crate) bottom: f32,
     /// Проекция уже потреблённого префикса относительно начала самого IFC.
     /// Не переносится вместе с координатами владельца и не содержит clearance строки.
-    #[test_pub]
     pub(crate) prefix: f32,
     /// Остаток предыдущего фрагментаинера перед этой строкой (css-break-3 §5.3).
-    #[test_pub]
     pub(crate) consumed_before: f32,
 }
 

@@ -7,16 +7,13 @@ use crate::layout::fragment::token::resume::oof::batch::{Batch, resume_all};
 use crate::layout::fragment::token::{Error, Space, TokenStore};
 use crate::layout::fragment::types::{Frag, Kid};
 
-#[test_pub]
+#[test_pub(item, fields(first, block_start, inline_start))]
 pub(crate) struct Input {
     pub(crate) kid: Kid,
     pub(crate) inline: Geometry,
     /// Fragmentainer исходного CB/static anchor; не меняется при продолжении.
-    #[test_pub]
     pub(crate) first: usize,
-    #[test_pub]
     pub(crate) block_start: f32,
-    #[test_pub]
     pub(crate) inline_start: f32,
     pub(crate) repeat_fixed: bool,
     pub(crate) fixed_content: bool,

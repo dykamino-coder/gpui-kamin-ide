@@ -42,16 +42,12 @@ pub(crate) use refusal::Refusal;
 
 /// Kept paragraphs of a document: recorded, resumed and refused by reason.
 #[derive(Clone, Copy, Debug, Default)]
-#[test_pub]
+#[test_pub(item, fields(recorded, resumed, refused, missed))]
 pub(crate) struct KeepStats {
-    #[test_pub]
     pub(crate) recorded: u64,
-    #[test_pub]
     pub(crate) resumed: u64,
-    #[test_pub]
     pub(crate) refused: [u64; refusal::REFUSALS],
     /// Records that did not hold, by reason (`resume::Miss`).
-    #[test_pub]
     pub(crate) missed: [u64; resume::MISSES],
 }
 

@@ -33,12 +33,11 @@ type KeptPlan = (Scalars, f32, Rc<dyn Any>, Reads);
 
 /// The kept plans of one document, by host node.
 #[derive(Default)]
-#[test_pub]
+#[test_pub(item, fields(work))]
 pub(crate) struct BandPlans {
     map: Cell<HashMap<u64, Rc<Entry>>>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
-    #[test_pub]
     pub(crate) work: Rc<BandWork>,
 }
 

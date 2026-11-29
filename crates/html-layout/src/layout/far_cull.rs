@@ -57,11 +57,9 @@ fn off_layout(c: &Computed) -> bool {
 /// counter, not a speed): a reference that draws every subtree (a test, a
 /// comparison in DevTools) turns the skip off.
 #[derive(Default)]
-#[test_pub]
+#[test_pub(item, fields(draw_all, skipped))]
 pub(crate) struct FarSkips {
-    #[test_pub]
     pub(crate) draw_all: std::cell::Cell<bool>,
-    #[test_pub]
     pub(crate) skipped: std::cell::Cell<u64>,
 }
 

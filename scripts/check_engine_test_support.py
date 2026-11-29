@@ -115,7 +115,7 @@ def check(root, features=()):
 
 
 MARKS = 'scripts/layout_test_pub.json'
-# `#[test_pub]`, `#[test_pub(fields)]`, an inner field mark, `test_pub_mod! { .. }`.
+# `#[test_pub]`, `#[test_pub(fields(..))]` (plus one per listed field), `test_pub_mod! { .. }`.
 MARK_WORDS = {'test_pub', 'test_pub_mod'}
 
 
@@ -140,6 +140,12 @@ def test_pub_marks(sources):
             if (word in MARK_WORDS
                     and not (index > 1 and words[index - 1] == '!' and words[index - 2] == 'macro_rules')):
                 found[item.logical] += 1
+                # Each field a `fields(a, b)` list opens is one more opening.
+                if word == 'test_pub' and words[index + 1:index + 2] == ['(']:
+                    end = words.index(')', index)
+                    if 'fields' in words[index:end]:
+                        at = words.index('fields', index) + 2
+                        found[item.logical] += sum(w not in (',', ')') for w in words[at:words.index(')', at)])
     return dict(sorted(found.items()))
 
 

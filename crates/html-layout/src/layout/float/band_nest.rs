@@ -224,9 +224,7 @@ pub(super) fn band_seq(
     Some(out)
 }
 
-test_pub_mod! {
-    mod group;
-}
+test_pub_mod! { mod group; }
 mod trim;
 use crate::style::cascade::materialize::box_style;
 pub(crate) use group::{group_shell, paint_group};

@@ -13,13 +13,10 @@ use std::rc::Rc;
 mod source;
 
 #[derive(Default)]
-#[test_pub]
+#[test_pub(item, fields(plan, sources, fixed))]
 pub(super) struct State {
-    #[test_pub]
     pub(super) plan: RefCell<Plan>,
-    #[test_pub]
     pub(super) sources: RefCell<Vec<(usize, Source)>>,
-    #[test_pub]
     fixed: RefCell<Vec<(usize, usize, Source)>>,
     /// Native source of each OOF owner, laid out in the first sheet's page area.
     pub(super) snapshots: RefCell<Vec<(usize, Rc<Snapshot>)>>,
@@ -31,15 +28,11 @@ pub(super) struct State {
     pub(super) slot_scopes: crate::hooks::SlotScopes,
 }
 
-#[test_pub]
+#[test_pub(item, fields(plan, geoms, names, count))]
 pub(super) struct Normal<'a> {
-    #[test_pub]
     pub(super) plan: &'a Plan,
-    #[test_pub]
     pub(super) geoms: &'a [PageGeom],
-    #[test_pub]
     pub(super) names: &'a [String],
-    #[test_pub]
     pub(super) count: usize,
 }
 

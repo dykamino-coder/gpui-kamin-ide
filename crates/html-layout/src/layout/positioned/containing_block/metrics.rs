@@ -11,30 +11,33 @@ pub mod record;
 pub(crate) mod static_rect;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[test_pub]
+#[test_pub(item, fields(static_position))]
 pub(crate) struct Dependencies {
     pub(crate) containing_block: LayoutSpace,
     pub(crate) positioned: LayoutSpace,
-    #[test_pub]
     pub(crate) static_position: Option<LayoutSpace>,
 }
 
 #[derive(Clone, Copy, Debug)]
-#[test_pub]
+#[test_pub(
+    item,
+    fields(
+        cb_id,
+        original_cb_rect,
+        static_rect,
+        normal_offset,
+        normal_size,
+        dependencies
+    )
+)]
 pub(crate) struct PositionedMetrics {
-    #[test_pub]
     pub(crate) cb_id: u64,
     pub(crate) cb_fragment_id: Node,
-    #[test_pub]
     pub(crate) original_cb_rect: Bounds<Pixels>,
-    #[test_pub]
     pub(crate) static_rect: Option<Bounds<Pixels>>,
     pub(crate) resolved_constraints: LayoutSpace,
-    #[test_pub]
     pub(crate) normal_offset: Point<Pixels>,
-    #[test_pub]
     pub(crate) normal_size: gpui::Size<Pixels>,
-    #[test_pub]
     pub(crate) dependencies: Dependencies,
 }
 
@@ -54,16 +57,12 @@ impl PositionedMetrics {
 }
 
 #[derive(Clone, Default)]
-#[test_pub(fields)]
+#[test_pub(fields(positioned, containing_blocks, flows, normal, elsewhere, native))]
 pub struct Snapshot {
-    #[test_pub]
     pub(crate) positioned: HashMap<u64, PositionedMetrics>,
-    #[test_pub]
     pub(crate) containing_blocks: HashMap<u64, (Node, LayoutSpace)>,
-    #[test_pub]
     pub(crate) flows: Vec<fragmentation::Source>,
     pub(crate) families: HashMap<u64, u64>,
-    #[test_pub]
     pub(crate) normal: HashMap<u64, Bounds<Pixels>>,
     /// Accumulated used relative displacement of each painted box (zero omitted):
     /// the source paints there, the normal geometry above excludes it.
@@ -73,10 +72,8 @@ pub struct Snapshot {
     /// geometry above is the settled placement.
     pub(crate) settled: HashMap<u64, Point<Pixels>>,
     /// Flows laid out by a containing block outside the source.
-    #[test_pub]
     pub(crate) elsewhere: std::collections::HashSet<u64>,
     pub(crate) cloned_boxes: HashMap<u64, (crate::layout::fragment::types::StackAxis, f32, f32)>,
-    #[test_pub]
     pub(crate) native: Option<std::rc::Rc<layout::Native>>,
     /// Fragmentation host whose children the source lays out (0: a page area).
     pub(crate) host: u64,

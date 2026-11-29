@@ -1,8 +1,6 @@
 //! Элемент BandFlow: раскладка детей по полосам при request_layout/prepaint.
 
-use super::flow_kid::intrinsic_sizes;
-use super::kid::Kid;
-use super::{Probe, plan};
+use super::{Probe, flow_kid::intrinsic_sizes, kid::Kid, plan};
 use crate::hooks::Hooks;
 use crate::layout::build_contracts::ChildBuild;
 use crate::layout::cx::LayoutCx;
@@ -11,15 +9,13 @@ use gpui::{AnyElement, App, AvailableSpace, Bounds, LayoutId, Pixels, Window, px
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[test_pub(fields)]
+#[test_pub(fields(plan, fill_inline))]
 pub struct BandFlow {
     pub(super) paint: Rc<Deferred>,
     pub(super) build: ChildBuild,
     pub(super) kids: Rc<Vec<Kid>>,
-    #[test_pub]
     pub(super) plan: Rc<super::cache::Plans>,
     intrinsic: Rc<std::cell::Cell<Option<(f32, f32)>>>,
-    #[test_pub]
     pub(super) fill_inline: bool,
     pub(super) built: Vec<AnyElement>,
     /// Письмо хоста: `Some(true)` — `vertical-rl`, `Some(false)` — `vertical-lr`.
