@@ -68,12 +68,12 @@ fn note_skipped(far: &FarSkips) {
     far.skipped.set(far.skipped.get() + 1);
 }
 
-/// The owner that lets the box `e` of style `c` skip its subtree far from
+/// The owner that lets the box `e` skip its subtree far from
 /// the window (`gpui::Div::cull_far`), or `None` when it draws it whole.
-/// A skipped subtree keeps its layout overflow in the scrollport
-/// (`scroll_extent::FarRecord`); a scrollport's own box and a paragraph
+/// The scrollport's range comes from layout, so a skipped subtree leaves
+/// it as it is; a scrollport's own box and a paragraph
 /// admitting lines into fragments are drawn.
-pub(crate) fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Option<gpui::FarCull> {
+pub(crate) fn owner(e: &Element, cx: &super::cx::LayoutCx) -> Option<gpui::FarCull> {
     let far = cx.values.doc.get().far.clone();
     if far.draw_all.get() {
         return None;
@@ -89,16 +89,11 @@ pub(crate) fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Opti
     if cx.position.geometry_record.is_some() || !may_skip(e) {
         return refusal(cx.position.geometry_record.is_some());
     }
-    let record = crate::interactive::scroll_extent::FarRecord::new(
-        cx.scroll.frame.as_ref(),
-        e.node_id,
-        c,
-        cx.scroll.sticky.as_ref(),
-    );
+    let scrollport = crate::interactive::scroll_extent::owns(cx.scroll.frame.as_ref(), e.node_id);
     let id = e.node_id;
-    Some(Box::new(move |rect, layout, window| {
+    Some(Box::new(move |_, layout, window| {
         use super::fragment::line_admission::Lines;
-        if record.scrollport() {
+        if scrollport {
             crate::work::add!(FarRefusedScrollport, 1);
             return None;
         }
@@ -106,7 +101,6 @@ pub(crate) fn owner(e: &Element, c: &Computed, cx: &super::cx::LayoutCx) -> Opti
             crate::work::add!(FarRefusedLines, 1);
             return None;
         }
-        record.keep(rect);
         // A block record in the making learns the subtree's lines from layout.
         super::reuse::lines::report_laid_out(window, layout);
         note_skipped(&far);

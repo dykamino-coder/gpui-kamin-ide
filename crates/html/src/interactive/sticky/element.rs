@@ -31,18 +31,11 @@ pub struct Sticky {
     pub left: Option<f32>,
     pub right: Option<f32>,
     pub frame: StickyCell,
-    /// The shift this box applies to its subtree (`ShiftLink`).
-    pub(crate) link: crate::interactive::scroll_extent::StickyShift,
 }
 
 impl Sticky {
-    pub(crate) fn new(
-        child: AnyElement,
-        frame: StickyCell,
-        link: crate::interactive::scroll_extent::StickyShift,
-    ) -> Self {
+    pub(crate) fn new(child: AnyElement, frame: StickyCell) -> Self {
         Sticky {
-            link,
             child,
             top: None,
             bottom: None,
@@ -139,10 +132,8 @@ impl Wrap for Sticky {
         };
         let id = gpui::ScrollNodeId::of_token(&self.frame);
         let child = &mut self.child;
-        self.link.applied(shift, || {
-            window.with_scroll_follower_prepaint(id, None, std::rc::Rc::new(moved), |window| {
-                window.with_exact_element_offset(shift, |window| child.prepaint(window, cx))
-            });
+        window.with_scroll_follower_prepaint(id, None, std::rc::Rc::new(moved), |window| {
+            window.with_exact_element_offset(shift, |window| child.prepaint(window, cx))
         });
     }
 

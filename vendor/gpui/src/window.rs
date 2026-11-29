@@ -6949,6 +6949,17 @@ impl Window {
             .layout_content_size_unrounded(layout_id, scale_factor)
     }
 
+    /// KaminIDE patch: the scrollable overflow rectangle of a node from its
+    /// last layout, unrounded, relative to its padding box origin (see
+    /// `TaffyLayoutEngine::scrollable_overflow`): a scroll container's range
+    /// comes from layout, not from probes of its descendants.
+    pub fn layout_scrollable_overflow(&self, layout_id: LayoutId) -> Option<Bounds<Pixels>> {
+        let scale_factor = self.scale_factor();
+        self.layout_engine
+            .as_ref()
+            .map(|engine| engine.scrollable_overflow(layout_id, scale_factor))
+    }
+
     /// KaminIDE patch: начало узла в окне без округления к физической точке
     /// (см. `TaffyLayoutEngine::layout_origin_unrounded`); как `layout_bounds`,
     /// со смещением текущего элемента.

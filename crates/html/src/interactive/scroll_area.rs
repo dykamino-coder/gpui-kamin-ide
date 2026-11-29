@@ -36,10 +36,6 @@ pub struct ScrollArea {
     pub(crate) vertical: bool,
     pub(crate) style: BoxStyle,
     tree: Option<Rc<crate::dom::Element>>,
-    parent_extent: Option<super::scroll_extent::Frame>,
-    /// Shift chain the area is built in (`ShiftLink`): its border box and
-    /// scrollport are recorded without those paint-time shifts.
-    sticky: Option<crate::interactive::scroll_extent::StickyShift>,
     pub(crate) build: ScrollBuilder,
     /// Values of the document the area's style lengths come from.
     values: crate::values::ValueDoc,
@@ -67,8 +63,6 @@ impl ScrollArea {
             build,
             style: Default::default(),
             tree: None,
-            parent_extent: None,
-            sticky: None,
         }
     }
     pub(crate) fn with_style(mut self, style: BoxStyle, freeze: bool) -> Self {
@@ -82,21 +76,8 @@ impl ScrollArea {
         self
     }
 
-    pub(crate) fn with_tree(
-        mut self,
-        e: &crate::dom::Element,
-        frame: Option<&super::scroll_extent::Frame>,
-    ) -> Self {
-        self.parent_extent = super::scroll_extent::Frame::parent_for(frame, e.node_id);
+    pub(crate) fn with_tree(mut self, e: &crate::dom::Element) -> Self {
         self.tree = Some(Rc::new(e.clone()));
-        self
-    }
-
-    pub(crate) fn with_sticky(
-        mut self,
-        sticky: Option<crate::interactive::scroll_extent::StickyShift>,
-    ) -> Self {
-        self.sticky = sticky;
         self
     }
 

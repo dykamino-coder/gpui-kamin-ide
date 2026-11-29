@@ -5,7 +5,6 @@
 use super::Frame;
 use crate::dom::Element;
 use crate::style::computed::{Computed, Overflow};
-use gpui::{Bounds, Pixels};
 
 /// The frame's bars belong to the box that owns its scrollport: the tree root,
 /// and only while it is a scroll container (CSS Overflow 3 §3). A node id alone
@@ -150,14 +149,6 @@ pub(super) fn update(frame: &Frame, c: &Computed, view: [f32; 2]) -> bool {
     }
     frame.settling.settled.set(true);
     frame.bars.replace(bars) != bars
-}
-
-pub(super) fn decoration(child: Bounds<Pixels>, owner: Bounds<Pixels>, gutter: [f32; 2]) -> bool {
-    let near = |a: Pixels, b: Pixels| (a - b).abs() <= gpui::px(0.81);
-    near(child.left(), owner.left())
-        && near(child.top(), owner.top())
-        && near(child.right(), owner.right() - gpui::px(gutter[0]))
-        && near(child.bottom(), owner.bottom() - gpui::px(gutter[1]))
 }
 
 #[cfg(test)]

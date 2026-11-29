@@ -1,9 +1,9 @@
-//! Щупы текущего HTML-scrollport: прозрачные элементы и записи, через которые раскладка
-//! сообщает `Frame` измеренные коробки потомков, строки текста, области scroll-snap и маркер
-//! прокси переполнения, а покраска получает обрезку декораций вьюпорта и корня прокрутки.
-//! В переполнение входят line box'ы, но не чернила `text-decoration`.
+//! What the current HTML scrollport reads from its descendants at prepaint: the areas of
+//! scroll-snap boxes (CSS Scroll Snap 1 §5.1) and the overflow proxy's marker, and what
+//! paint gives back: the decoration clip of the viewport and of the scroll root. The range
+//! itself comes from layout (`Frame::settle`), so no other box carries a probe.
 
-use super::{Clip, Frame, snap};
+use super::{Frame, snap};
 use crate::style::computed::Computed;
 use gpui::{AnyElement, Bounds, Pixels};
 use std::{cell::Cell, rc::Rc};
@@ -42,118 +42,43 @@ pub(crate) fn marker(frame: Option<&Frame>, id: u64) -> Option<AnyElement> {
     Some(frame.marker.record_styled(style, |_, _| ()))
 }
 
-pub(crate) fn probe(
-    frame: Option<&Frame>,
-    id: u64,
-    c: &Computed,
-    sticky: Option<&super::exact_probe::StickyShift>,
-) -> Option<AnyElement> {
+/// Whether the box `id` owns the scrollport of `frame`.
+pub(crate) fn owns(frame: Option<&Frame>, id: u64) -> bool {
+    frame.is_some_and(|f| f.root.get() == Some(id))
+}
+
+/// The snap area probe of a box with `scroll-snap-align` inside a scrollport:
+/// the scroller snaps to its border box where prepaint places it.
+pub(crate) fn probe(frame: Option<&Frame>, id: u64, c: &Computed) -> Option<AnyElement> {
+    let snap = c.reset_box_layout.snap;
+    if snap.align == [0; 2] {
+        return None;
+    }
     let frame = frame?.clone();
     if frame.root.get() == Some(id) {
-        return super::grid::probe(frame, c, sticky.cloned());
+        return None;
     }
-    let clip = Clip::new(c);
-    let snap = c.reset_box_layout.snap;
     let vertical = c.wm().vertical();
     let reverse = super::super::scrollbar_gutter::reversed(c);
-    let link = sticky.cloned();
-    Some(frame.boxes.record_with(move |g, window| {
+    // The probe fills the padding box; the snap area is the border box.
+    let border = super::geometry::sides(c.borders(), 0.0);
+    Some(frame.snaps.record_with(move |g, window| {
         let half = gpui::px(0.5 / window.scale_factor().max(0.01) + 1e-4);
-        let unshifted = g.aligned(half);
-        let mut normal = unshifted;
-        normal.origin -= super::exact_probe::sticky_shift(link.as_ref());
-        let border = clip.border();
-        let rect = |b: Bounds<Pixels>| {
-            [
-                f32::from(b.left()) - border[0],
-                f32::from(b.top()) - border[1],
-                f32::from(b.right()) + border[2],
-                f32::from(b.bottom()) + border[3],
-            ]
-        };
-        super::BoxRecord {
+        let b: Bounds<Pixels> = g.aligned(half);
+        let rect = [
+            f32::from(b.left()) - border[0],
+            f32::from(b.top()) - border[1],
+            f32::from(b.right()) + border[2],
+            f32::from(b.bottom()) + border[3],
+        ];
+        (
             id,
-            rect: rect(normal),
-            clip,
-            snap: (snap.align != [0; 2]).then(|| snap::Area {
-                rect: rect(unshifted),
+            snap::Area {
+                rect,
                 snap,
                 vertical,
                 reverse,
-            }),
-        }
+            },
+        )
     }))
-}
-
-/// Line boxes contribute to scrollable overflow, never text-decoration ink.
-pub(crate) fn record_text(
-    frame: &Frame,
-    id: u64,
-    mut b: Bounds<Pixels>,
-    sticky: Option<&super::exact_probe::StickyShift>,
-) {
-    b.origin -= super::exact_probe::sticky_shift(sticky);
-    let rect = [
-        f32::from(b.left()),
-        f32::from(b.top()),
-        f32::from(b.right()),
-        f32::from(b.bottom()),
-    ];
-    frame
-        .text_boxes
-        .borrow_mut()
-        .entry(id)
-        .and_modify(|r| *r = super::geometry::union(*r, rect))
-        .or_insert(rect);
-}
-
-/// What a box whose subtree is skipped far from the window keeps in its
-/// scrollport (`layout::far_cull`): the subtree's scrollable overflow, from
-/// layout, joins the range as the box's own area, in place of the boxes and
-/// lines its descendants would have recorded.
-pub(crate) struct FarRecord {
-    frame: Option<Frame>,
-    id: u64,
-    clip: Clip,
-    sticky: Option<super::exact_probe::StickyShift>,
-}
-
-impl FarRecord {
-    pub(crate) fn new(
-        frame: Option<&Frame>,
-        id: u64,
-        c: &Computed,
-        sticky: Option<&super::exact_probe::StickyShift>,
-    ) -> Self {
-        Self {
-            frame: frame.cloned(),
-            id,
-            clip: Clip::new(c),
-            sticky: sticky.cloned(),
-        }
-    }
-
-    /// The box owns its scrollport: its prepaint measures the range.
-    pub(crate) fn scrollport(&self) -> bool {
-        self.frame
-            .as_ref()
-            .is_some_and(|f| f.root.get() == Some(self.id))
-    }
-
-    /// Keep `b`, the subtree's window rect from layout.
-    pub(crate) fn keep(self, mut b: Bounds<Pixels>) {
-        let Some(frame) = self.frame else { return };
-        b.origin -= super::exact_probe::sticky_shift(self.sticky.as_ref());
-        frame.boxes.push(super::BoxRecord {
-            id: self.id,
-            rect: [
-                f32::from(b.left()),
-                f32::from(b.top()),
-                f32::from(b.right()),
-                f32::from(b.bottom()),
-            ],
-            clip: self.clip,
-            snap: None,
-        });
-    }
 }

@@ -1,0 +1,1 @@
+Layout scroll range: TaffyLayoutEngine::scrollable_overflow and Window::layout_scrollable_overflow give a node's scrollable overflow rectangle from its last layout, unrounded and relative to its padding box origin, so an HTML scrollport takes its scroll range from layout instead of probes of its descendants at prepaint.

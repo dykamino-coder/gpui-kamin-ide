@@ -17,7 +17,6 @@ pub(crate) fn full_box() -> gpui::Style {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Geometry {
-    pub(crate) id: LayoutId,
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) unrounded: Bounds<Pixels>,
 }
@@ -84,14 +83,7 @@ impl<T: 'static> Hooks for Record<T> {
                 origin: window.layout_origin_unrounded(*id),
                 size: window.layout_size_unrounded(*id),
             };
-            self.sink.push(read(
-                Geometry {
-                    id: *id,
-                    bounds,
-                    unrounded,
-                },
-                window,
-            ));
+            self.sink.push(read(Geometry { bounds, unrounded }, window));
         }
     }
     fn paint(
@@ -110,14 +102,12 @@ mod tests {
     use super::*;
     #[test]
     fn relocated_fragments_keep_prepaint_coordinates_and_fractional_extents() {
-        let id = LayoutId::from(taffy::NodeId::from(1_u64));
         let raw = Bounds::new(
             gpui::point(px(10.2), px(20.3)),
             gpui::size(px(30.4), px(40.1)),
         );
         let snapped = Bounds::new(gpui::point(px(10.), px(20.)), gpui::size(px(31.), px(40.)));
         let mut g = Geometry {
-            id,
             bounds: snapped,
             unrounded: raw,
         };

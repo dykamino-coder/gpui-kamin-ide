@@ -66,15 +66,6 @@ pub(super) async fn build(
     } else {
         None
     };
-    // Липкая коробка сдвигает своё поддерево на подготовке: щупы внутри
-    // вычитают сдвиг (`ShiftLink`), поэтому звено заводится ДО сборки.
-    let sticky_link = (e.style.used().reset_positioned.position
-        == Some(crate::style::computed::Position::Sticky))
-    .then(|| crate::interactive::scroll_extent::ShiftLink::inside(opts.cx.scroll.sticky.as_ref()));
-    let sticky_opts = sticky_link
-        .as_ref()
-        .map(|link| opts.inner(|cx| cx.scroll.sticky = Some(link.clone())));
-    let opts = sticky_opts.as_deref().unwrap_or(opts);
     let built = if let Some(block_axis) = holder_axis {
         inset_holder_box(e, block_axis, inherited, opts, &kw_len)
     } else {
@@ -103,7 +94,7 @@ pub(super) async fn build(
         _ => built,
     };
     let built = vertical_hug(built, e, inherited);
-    let built = sticky_wrap(built, &e.style.used(), frame, layer_ok, sticky_link);
+    let built = sticky_wrap(built, &e.style.used(), frame, layer_ok);
     // Таблица сжимается по содержимому (§17.5.2.2), и выражено это у
     // нас гибким рядом. В контейнере с БЛОЧНОЙ раскладкой гибкого
     // ряда нет, `align_self` мёртв, и таблица растягивалась на всю

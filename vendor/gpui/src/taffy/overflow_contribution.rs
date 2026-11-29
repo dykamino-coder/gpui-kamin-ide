@@ -49,6 +49,20 @@ impl TaffyLayoutEngine {
         }
     }
 
+    /// KaminIDE patch: the scrollable overflow rectangle of node `id` from its
+    /// last layout (CSS Overflow 3 §2.2), unrounded, relative to its padding
+    /// box origin: what a scroll container scrolls, end padding included.
+    pub fn scrollable_overflow(&self, id: LayoutId, scale: f32) -> Bounds<Pixels> {
+        let r = self.taffy.unrounded_layout(id.into()).scrollable_overflow_rect;
+        Bounds {
+            origin: point(Pixels(r.left / scale), Pixels(r.top / scale)),
+            size: size(
+                Pixels((r.right - r.left) / scale),
+                Pixels((r.bottom - r.top) / scale),
+            ),
+        }
+    }
+
     /// KaminIDE patch: the line fit of each paragraph in the subtree of `id`
     /// with its box width, from the last layout, in tree order, while `f`
     /// asks for more: a subtree not prepainted still tells its lines.

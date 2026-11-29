@@ -90,14 +90,6 @@ impl Element for ScrollArea {
         }
         let paint_bounds = self.paint_bounds(bounds, child.3, window);
         child.5.recorded(window.scroll_interest_margin());
-        if let (Some(parent), Some(tree)) = (&self.parent_extent, self.tree.as_deref()) {
-            parent.record_border_box(
-                tree.node_id,
-                &self.style,
-                paint_bounds,
-                self.sticky.as_ref(),
-            );
-        }
         let hitbox = window.insert_hitbox(paint_bounds, gpui::HitboxBehavior::Normal);
         child.2.set_decoration_clip(window.content_mask());
         child.2.begin(self.tree.as_deref());
@@ -140,7 +132,7 @@ impl Element for ScrollArea {
                 &self.style,
                 &child.1,
                 paint_bounds,
-                self.sticky.as_ref(),
+                window.layout_scrollable_overflow(child.3),
                 self.values.vcx(),
             )
         {

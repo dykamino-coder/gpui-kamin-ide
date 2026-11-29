@@ -138,17 +138,16 @@ fn built_div(
         let d = clamp::apply(d, e, c, cx);
         return d.paint_owner(u32::try_from(e.node_id).unwrap_or(0));
     }
-    if let Some(probe) = crate::interactive::scroll_extent::probe(
-        cx.scroll.frame.as_ref(),
-        e.node_id,
-        c,
-        cx.scroll.sticky.as_ref(),
-    ) {
+    // Only a scroll-snap area reads its box at prepaint: the scrollport's
+    // range comes from layout (scroll_extent::Frame::settle).
+    if let Some(probe) =
+        crate::interactive::scroll_extent::probe(cx.scroll.frame.as_ref(), e.node_id, c)
+    {
         d = d.child(probe);
     }
     // A subtree far from the window is neither prepainted nor painted; its
     // layout overflow stands for it in the scrollport (`layout::far_cull`).
-    if let Some(owner) = crate::layout::far_cull::owner(e, c, cx) {
+    if let Some(owner) = crate::layout::far_cull::owner(e, cx) {
         d = d.cull_far(owner);
     }
     // Проба якоря (css-anchor-position-1 §anchor-name) и содержащего блока

@@ -1,10 +1,10 @@
-//! Прокрутка: владелец overflow, нативная цель и цепь sticky-проекций.
+//! Scrolling of a box's build: the overflow owner, the native target and node.
 
 use std::rc::Rc;
 
 #[derive(Clone, Default)]
 pub(crate) struct ScrollContext {
-    /// Scrollable overflow owner captured by probes and deferred text elements.
+    /// The scrollport the box is built in (`scroll_extent::Frame`).
     pub(crate) frame: Option<crate::interactive::scroll_extent::Frame>,
     /// Native scroll handle offered to this CSS box by its scroll-area builder.
     pub(crate) target: Option<Rc<crate::interactive::scroll_target::Target>>,
@@ -14,10 +14,6 @@ pub(crate) struct ScrollContext {
     /// a box laid out in the layer takes the layer's coordinates
     /// (`Positioning::layer_node`).
     pub(crate) node: Option<gpui::ScrollHandle>,
-    /// Chain of the sticky boxes and reversed scroll projections the box is
-    /// built inside (`ShiftLink`): its scroll-extent probes subtract their
-    /// paint-time shifts.
-    pub(crate) sticky: Option<crate::interactive::scroll_extent::StickyShift>,
 }
 
 impl ScrollContext {
