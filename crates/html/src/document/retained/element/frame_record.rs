@@ -77,7 +77,12 @@ impl Retained {
                     self.same_prepaint =
                         plan.is_none() && prepaint.preserves_window_slots(&record.prepaint);
                     record.prepaint = prepaint;
-                    self.deferred = Some(window.prepaint_local_deferred(&record.prepaint, cx));
+                    self.deferred = Some(match &self.preparation {
+                        Some(preparation) => preparation.enter(window, |window| {
+                            window.prepaint_local_deferred(&record.prepaint, cx)
+                        }),
+                        None => window.prepaint_local_deferred(&record.prepaint, cx),
+                    });
                     self.scroll_plan = plan;
                     return ((), record);
                 }
@@ -121,7 +126,12 @@ impl Retained {
                     Inputs::new(frame, key, window, std::mem::take(&mut self.layout_inputs))
                 });
                 record.prepaint = prepaint;
-                self.deferred = Some(window.prepaint_local_deferred(&record.prepaint, cx));
+                self.deferred = Some(match &self.preparation {
+                    Some(preparation) => preparation.enter(window, |window| {
+                        window.prepaint_local_deferred(&record.prepaint, cx)
+                    }),
+                    None => window.prepaint_local_deferred(&record.prepaint, cx),
+                });
                 self.scheduled += window.next_frame_callback_count().saturating_sub(before);
                 record.paint = RetainedPaint::default();
                 record.layered = None;
@@ -183,10 +193,16 @@ impl Retained {
             let before = window.next_frame_callback_count();
             let deferred = self.deferred.take();
             let (paint, layered) = self.builder.record_paint(window, |w| {
-                tree.paint(w, cx);
-                if let Some(range) = deferred {
-                    w.paint_local_deferred(range, cx);
-                }
+                let mut paint = |w: &mut Window| {
+                    tree.paint(w, cx);
+                    if let Some(range) = deferred {
+                        w.paint_local_deferred(range, cx);
+                    }
+                };
+                match &self.preparation {
+                    Some(preparation) => preparation.enter(w, paint),
+                    None => paint(w),
+                };
             });
             record.layered = layered;
             record.layer = self.builder.store.layer_version();

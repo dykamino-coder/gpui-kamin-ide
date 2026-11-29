@@ -58,6 +58,7 @@ impl Scene {
                     let content = cell.content.borrow().clone();
                     let copied = content.scene.copy_record(offset, clip);
                     let handle = LayerHandle::new(SceneLayer::finish(copied, Vec::new(), Vec::new()));
+                    handle.0.prepared.set(cell.prepared.get());
                     op.cell = std::rc::Rc::downgrade(&handle.0);
                     op.retained = Some(handle);
                     op.bounds = geometry::bounds(op.bounds, offset);
@@ -91,7 +92,10 @@ mod tests {
     fn a_copied_slot_keeps_its_publication_and_a_shift_copies_its_child_geometry() {
         let slot = LayerHandle::pending_subtree(rect(6000.));
         let mut source = Scene::default();
+        source.scroll.open = Some((crate::ScrollNodeId(1, 0), rect(6000.)));
+        source.mark_layer(rect(6000.));
         source.insert_layer(&slot, rect(6000.));
+        source.scroll.open = None;
         source.finish();
         let copy = source.copy_record(Point::default(), None);
         let PaintOperation::Layer(op) = &copy.paint_operations[0] else { panic!("slot expected") };
@@ -106,9 +110,16 @@ mod tests {
         assert!(source.layer(0).unwrap().scene().paint_operations.is_empty(),
             "the already submitted frame keeps its original content");
         let shifted = copy.copy_record(point(ScaledPixels(0.), ScaledPixels(-6000.)), Some(rect(0.)));
+        assert_eq!(shifted.scroll_check(&(0..1), std::iter::once(0..1)), Ok(()),
+            "a placed preparation subtree must allow the next scroll replay");
         let scene = shifted.layer(0).unwrap().scene();
         assert_eq!(scene.quads.len(), 1);
         assert_eq!(crate::scene::placed_bounds(&scene.quads[0].clone().into()), rect(0.));
         assert_eq!(crate::scene::placed_bounds(&slot.content().scene().quads[0].clone().into()), rect(6000.));
+        drop(source);
+        drop(shifted);
+        drop(slot);
+        assert_eq!(copy.scroll_check(&(0..1), std::iter::once(0..1)), Ok(()),
+            "the scene owns a published subtree after the preparation job and tree are gone");
     }
 }

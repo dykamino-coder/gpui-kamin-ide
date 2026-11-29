@@ -60,7 +60,8 @@ impl Scene {
         layer.0.damage.take();
         self.book.fresh += 1;
         let cell = Rc::downgrade(&layer.0);
-        self.paint_operations.push(PaintOperation::Layer(LayerOp { cell: cell.clone(), bounds, order, retained: None }));
+        let retained = layer.0.prepared.get().then(|| layer.clone());
+        self.paint_operations.push(PaintOperation::Layer(LayerOp { cell: cell.clone(), bounds, order, retained }));
         let held = layer.content();
         self.book.layers.push(LayerSlot { order, cell, drawn: drawn(&held), held: Some(held) });
     }
