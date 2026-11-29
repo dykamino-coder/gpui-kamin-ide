@@ -17,7 +17,7 @@ fn document_and_render_advance_measurements_once_per_frame() {
     for _ in 0..3 {
         let next = doc.frame_opts(&opts);
         crate::interactive::frame::frame_sanitize(&next.cx);
-        // Повторный render в одном кадре документа не меняет поколение.
+        // A second render in the same document frame keeps the generation.
         crate::interactive::frame::frame_sanitize(&next.cx);
         assert_eq!(cache.fitted.borrow_mut().get(&1), Some(&16.));
     }
