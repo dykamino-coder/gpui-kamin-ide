@@ -11,6 +11,7 @@ use crate::layout::cx::FrameCx;
 use crate::layout::fragment::ShapeCx;
 
 mod collect;
+pub(crate) mod content;
 pub(crate) mod leaf;
 mod registry;
 use collect::{collect, frame};

@@ -2,6 +2,7 @@
 
 use super::fc::{BlockState, ChildToken};
 use super::{Error, TokenId};
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
@@ -11,7 +12,8 @@ pub(crate) struct Child {
 
 pub(crate) struct ChildCursor<'a> {
     main: Option<ChildToken>,
-    parallel: std::slice::Iter<'a, ChildToken>,
+    parallel: Cow<'a, [ChildToken]>,
+    parallel_idx: usize,
     next: u32,
     count: u32,
 }
@@ -40,7 +42,27 @@ impl<'a> ChildCursor<'a> {
                 idx: state.child_idx,
                 token,
             }),
-            parallel: state.parallel.iter(),
+            parallel: Cow::Borrowed(&state.parallel),
+            parallel_idx: 0,
+            next,
+            count,
+        })
+    }
+
+    /// A session on an explicit stack owns pending children without self-borrows.
+    pub(crate) fn owned(
+        count: u32,
+        state: &mut BlockState,
+        seen_all: bool,
+    ) -> Result<ChildCursor<'static>, Error> {
+        let (main, next, count) = {
+            let borrowed = ChildCursor::new(count, state, seen_all)?;
+            (borrowed.main, borrowed.next, borrowed.count)
+        };
+        Ok(ChildCursor {
+            main,
+            parallel: Cow::Owned(std::mem::take(&mut state.parallel)),
+            parallel_idx: 0,
             next,
             count,
         })
@@ -50,9 +72,12 @@ impl<'a> ChildCursor<'a> {
 impl Iterator for ChildCursor<'_> {
     type Item = Child;
     fn next(&mut self) -> Option<Self::Item> {
-        let pending = match (self.main, self.parallel.as_slice().first()) {
+        let pending = match (self.main, self.parallel.get(self.parallel_idx)) {
             (Some(main), other) if other.is_none_or(|p| main.idx < p.idx) => self.main.take(),
-            (_, Some(_)) => self.parallel.next().copied(),
+            (_, Some(child)) => {
+                self.parallel_idx += 1;
+                Some(*child)
+            }
             _ => None,
         };
         if let Some(child) = pending {
