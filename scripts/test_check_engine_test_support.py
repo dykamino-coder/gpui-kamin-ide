@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
-from check_engine_test_support import check, graph_errors, manifest_errors, test_only_pub
+from check_engine_test_support import (check, graph_errors, manifest_errors, marks_errors,
+                                       test_pub_marks)
 from html_source_inventory import inventory
 
 
@@ -45,6 +46,19 @@ class ManifestContract(unittest.TestCase):
                 invalid = {'upper': document(owner, **{kind: {
                     'kamin-layout': {'optional': True, 'features': ['engine-test-support']}}})}
                 self.assertTrue(manifest_errors(invalid))
+
+    def test_only_lower_support_feature_opens_test_pub(self):
+        self.assertEqual(manifest_errors({'lower': document('kamin-layout', features={
+            'engine-test-support': ['kamin-test-pub/enabled']})}), [])
+        for owner, name in [('kamin-layout', 'default'), ('kamin-html', 'engine-test-support'),
+                            ('engine-bench', 'engine-bench')]:
+            with self.subTest(owner=owner, name=name):
+                self.assertTrue(manifest_errors({'crate': document(owner, features={
+                    name: ['kamin-test-pub/enabled']})}))
+        self.assertTrue(manifest_errors({'crate': document('kamin-layout', dependencies={
+            'kamin-test-pub': {'path': '../test-pub', 'features': ['enabled']}})}))
+        self.assertTrue(graph_errors('kamin-test-pub v1.0.0 (C:\\x)|enabled\n'))
+        self.assertEqual(graph_errors('kamin-test-pub v1.0.0 (C:\\x)|\n'), [])
 
     def test_default_aliases_and_feature_forwarding_are_rejected(self):
         for expression in ('engine-test-support', 'kamin-layout/engine-test-support',
@@ -111,24 +125,38 @@ kamin-layout = { path = "../lower", features = ["engine-test-support"] }
                 'path = "../lower", features = ["engine-test-support"] }'), encoding='utf-8')
             self.assertTrue(any('normal Cargo graph' in error for error in check(root)))
 
-class TestOnlyVisibility(unittest.TestCase):
-    def sources(self, lower, upper):
-        return inventory({'crates/html-layout/src/layout/x.rs': lower,
-                          'crates/html/src/render.rs': upper})
+class TestPubMarks(unittest.TestCase):
+    LOWER = 'crates/html-layout/src/layout/x.rs'
 
-    def test_lists_pub_names_product_code_does_not_spell(self):
-        lower = ('pub fn used() {}\npub fn only_tests() {}\npub(crate) fn inner() {}\n'
-                 'pub struct S { pub field: u8, pub(crate) hidden: u8 }\npub const fn make() {}\n'
-                 'pub const LIMIT: u8 = 1;\npub use a::b;\n')
-        upper = 'fn f() { used(); }\n#[cfg(test)]\nmod tests { fn t() { only_tests(); field; } }\n'
-        self.assertEqual(test_only_pub(self.sources(lower, upper)), [
-            'crates/html/src/layout/x.rs::LIMIT', 'crates/html/src/layout/x.rs::S',
-            'crates/html/src/layout/x.rs::field', 'crates/html/src/layout/x.rs::make',
-            'crates/html/src/layout/x.rs::only_tests'])
+    def sources(self, lower, upper=''):
+        return inventory({self.LOWER: lower, 'crates/html/src/render.rs': upper,
+                          'crates/html-layout/src/lib.rs':
+                              'macro_rules! test_pub_mod { () => {} }\n'})
 
-    def test_examples_count_as_product_and_lower_tests_are_not_declarations(self):
-        lower = 'pub fn shown() {}\n#[cfg(test)]\nmod tests { pub fn helper() {} }\n'
-        self.assertEqual(test_only_pub(self.sources(lower, ''), ['fn main() { shown(); }']), [])
+    def test_counts_attributes_field_marks_and_modules_per_file(self):
+        lower = ('#[test_pub]\npub(crate) fn only_tests() {}\n'
+                 '#[test_pub(fields)]\npub struct S { #[test_pub] pub(crate) field: u8, new: u8 }\n'
+                 'test_pub_mod! { pub(crate) mod inner; }\n'
+                 '// #[test_pub] in a comment\nconst NAME: &str = "#[test_pub]";\n'
+                 '#[cfg(any(test, feature = "engine-test-support"))]\n#[test_pub]\nfn helper() {}\n')
+        # The facade spelling a name does not matter: the compiler proves the marks.
+        upper = 'fn f() { only_tests(); new(); }\n'
+        found = test_pub_marks(self.sources(lower, upper))
+        self.assertEqual(found, {'crates/html/src/layout/x.rs': 5})
+
+    def test_ratchet_rejects_growth_and_asks_to_record_a_reduction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/layout_test_pub.json').write_text(
+                '{"test_pub": {"crates/html/src/layout/x.rs": 2, "crates/html/src/layout/y.rs": 1}}',
+                encoding='utf-8')
+            errors = marks_errors(root, {'crates/html/src/layout/x.rs': 3})
+            self.assertEqual(len(errors), 2)
+            self.assertIn('a new test-only opening', errors[0])
+            self.assertIn('record the reduction', errors[1])
+            self.assertEqual(marks_errors(root, {'crates/html/src/layout/x.rs': 2,
+                                                 'crates/html/src/layout/y.rs': 1}), [])
 
 
 if __name__ == '__main__':

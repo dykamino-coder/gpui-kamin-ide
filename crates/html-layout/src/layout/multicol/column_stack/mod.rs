@@ -16,15 +16,18 @@ pub(crate) mod oof;
 mod paginate;
 mod placement;
 
+#[test_pub(fields)]
 pub struct ColumnStack {
     pub(crate) paint: std::rc::Rc<crate::layout::cx::deferred::Deferred>,
-    pub children: Vec<StackChild>,
+    #[test_pub]
+    pub(crate) children: Vec<StackChild>,
     pub(crate) deferred: Option<std::rc::Rc<super::deferred::Recipe>>,
     pub(crate) count: usize,
     pub(crate) gap: f32,
     /// Ось прогрессии колонок (`StackAxis`); при вертикальном письме —
     /// вертикальная. Ставится `with_axis`.
-    pub axis: StackAxis,
+    #[test_pub]
+    pub(crate) axis: StackAxis,
     /// Смещение начала рядов: вложенный многоколоночник начат на `row_phase`
     /// ниже верха внешней колонки, и его ПЕРВЫЙ ряд — остаток `h − row_phase`
     /// (Blink `column_layout_algorithm.cc:818-828` `available_outer_space =
@@ -37,11 +40,14 @@ pub struct ColumnStack {
     pub(crate) row_limit: Option<f32>,
     pub(crate) row_extent: super::measure::RowExtent,
     /// `column-fill: auto` + заданная высота: заполнение без баланса.
-    pub fixed_height: Option<f32>,
+    #[test_pub]
+    pub(crate) fixed_height: Option<f32>,
     /// Высота выбранной пробы: regrow и paginate раскладывают ребёнка
     /// относительно этой сетки; `None` запускает поиск баланса.
-    pub forced_h: Option<f32>,
-    pub balance_failure: Option<crate::layout::fragment::token::Error>,
+    #[test_pub]
+    pub(crate) forced_h: Option<f32>,
+    #[test_pub]
+    pub(crate) balance_failure: Option<crate::layout::fragment::token::Error>,
     /// `fixed_height` пришёл из `max-height` при авто-высоте: колонки
     /// заполняются до него, а коробка — по самой высокой занятой колонке
     /// (Blink `ConstrainColumnBlockSize`; `columnfill-auto-max-height-003`).
@@ -61,14 +67,17 @@ pub struct ColumnStack {
     /// всю ширину. Заполняется в `prepaint`, художник забирает в `paint`.
     pub(crate) gap_items: Option<crate::layout::multicol::gap_rules::GapItems>,
     pub(crate) plan: std::cell::RefCell<Plan>,
-    pub oof: oof::State,
+    #[test_pub]
+    pub(super) oof: oof::State,
     /// Reuse placement storage while mapping viewport static-position probes.
     pub(crate) static_places: Option<crate::layout::fragment::static_coordinates::Places>,
-    pub col_w: std::cell::Cell<f32>,
+    #[test_pub]
+    pub(crate) col_w: std::cell::Cell<f32>,
     /// Линии колонок после укладки: `(y, высота)` каждой — линейкам и
     /// смещениям. Колонка `col` стоит в линии `col / count`. Без спаннеров
     /// линия = ряд; спаннер режет ряд на линии (Blink `LayoutLine`).
-    pub lines_plan: std::cell::RefCell<Vec<(f32, f32)>>,
+    #[test_pub]
+    pub(crate) lines_plan: std::cell::RefCell<Vec<(f32, f32)>>,
     /// Спаннеры после укладки: `(ребёнок, y)`.
     pub(crate) spans_plan: std::cell::RefCell<Vec<(usize, f32)>>,
     /// Отчёт рядов внешней стопке, когда эта стопка — вложенный ряд (`Nested`).
@@ -216,7 +225,8 @@ impl ColumnStack {
 
     /// Геометрия детей для укладки (то же, что строят `request_layout` и
     /// `prepaint` горизонтальной стопки).
-    pub fn kid_geoms(&self) -> Vec<Kid> {
+    #[test_pub]
+    pub(crate) fn kid_geoms(&self) -> Vec<Kid> {
         self.children.iter().map(StackChild::kid).collect()
     }
 

@@ -10,5 +10,6 @@ mod float_flow;
 mod measured;
 pub(crate) mod monolith_flow;
 mod vertical;
-pub use measured::Growth;
+#[test_pub]
+pub(crate) use measured::Growth;
 pub(crate) use measured::{Regrow, measured_push, measured_tree, recorded_tree};

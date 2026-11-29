@@ -6,17 +6,25 @@ use gpui::{Pixels, Point, Size, Window};
 use std::rc::Rc;
 
 #[derive(Clone, Debug, Default)]
-pub struct ContentLine {
-    pub paragraph: usize,
-    pub byte: usize,
-    pub state: InlineState,
-    pub top: f32,
-    pub bottom: f32,
+#[test_pub]
+pub(crate) struct ContentLine {
+    #[test_pub]
+    pub(crate) paragraph: usize,
+    #[test_pub]
+    pub(crate) byte: usize,
+    #[test_pub]
+    pub(crate) state: InlineState,
+    #[test_pub]
+    pub(crate) top: f32,
+    #[test_pub]
+    pub(crate) bottom: f32,
     /// Проекция уже потреблённого префикса относительно начала самого IFC.
     /// Не переносится вместе с координатами владельца и не содержит clearance строки.
-    pub prefix: f32,
+    #[test_pub]
+    pub(crate) prefix: f32,
     /// Остаток предыдущего фрагментаинера перед этой строкой (css-break-3 §5.3).
-    pub consumed_before: f32,
+    #[test_pub]
+    pub(crate) consumed_before: f32,
 }
 
 impl FlowMeasure {

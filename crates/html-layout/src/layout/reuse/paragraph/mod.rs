@@ -37,21 +37,28 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 mod refusal;
-pub use refusal::Refusal;
+#[test_pub]
+pub(crate) use refusal::Refusal;
 
 /// Kept paragraphs of a document: recorded, resumed and refused by reason.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct KeepStats {
-    pub recorded: u64,
-    pub resumed: u64,
-    pub refused: [u64; refusal::REFUSALS],
+#[test_pub]
+pub(crate) struct KeepStats {
+    #[test_pub]
+    pub(crate) recorded: u64,
+    #[test_pub]
+    pub(crate) resumed: u64,
+    #[test_pub]
+    pub(crate) refused: [u64; refusal::REFUSALS],
     /// Records that did not hold, by reason (`resume::Miss`).
-    pub missed: [u64; resume::MISSES],
+    #[test_pub]
+    pub(crate) missed: [u64; resume::MISSES],
 }
 
 /// The records of a document's kept paragraphs, by `key::id`.
 #[derive(Default)]
-pub struct Records {
+#[test_pub]
+pub(crate) struct Records {
     map: Cell<HashMap<u64, Rc<ParaRecord>>>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
@@ -59,8 +66,13 @@ pub struct Records {
 }
 
 impl Records {
+    #[cfg_attr(
+        all(test, not(feature = "engine-test-support")),
+        expect(dead_code, reason = "only the facade tests use it")
+    )]
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn stats(&self) -> KeepStats {
+    #[test_pub]
+    pub(crate) fn stats(&self) -> KeepStats {
         self.stats.get()
     }
 

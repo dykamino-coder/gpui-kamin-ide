@@ -35,7 +35,8 @@ impl KeptSlot {
     }
 
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn is_filled(&self) -> bool {
+    #[test_pub]
+    pub(crate) fn is_filled(&self) -> bool {
         let kept = self.0.take();
         let filled = kept.is_some();
         self.0.set(kept);
@@ -116,7 +117,8 @@ impl Paragraph {
     /// Record this paragraph, built with all its atoms, into `slot` after its
     /// paint; `atoms` names them by node keys. `false` if it holds anything
     /// that a later frame could not lay out without building it.
-    pub fn keep_into(&mut self, slot: Rc<KeptSlot>, atoms: KeptAtoms) -> bool {
+    #[test_pub]
+    pub(crate) fn keep_into(&mut self, slot: Rc<KeptSlot>, atoms: KeptAtoms) -> bool {
         if atoms.keys.len() != self.atoms.len() || !self.keepable() {
             return false;
         }
@@ -196,7 +198,8 @@ impl Paragraph {
     /// the slot, without the frame's elements and frame state, so the build that
     /// replaces it in the same frame takes it too. A paragraph with an atom off
     /// its kept size is not kept.
-    pub fn keep_painted(&mut self) {
+    #[test_pub]
+    pub(crate) fn keep_painted(&mut self) {
         let Some(s) = self.kept.0.as_deref_mut() else {
             return;
         };

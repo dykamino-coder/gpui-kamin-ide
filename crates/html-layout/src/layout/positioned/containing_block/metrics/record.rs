@@ -19,8 +19,10 @@ mod margin;
 use margin::margin_offset;
 
 #[derive(Default)]
+#[test_pub(fields)]
 pub struct Recorder {
-    pub nodes: RefCell<HashMap<u64, Entry>>,
+    #[test_pub]
+    nodes: RefCell<HashMap<u64, Entry>>,
     spots: RefCell<HashMap<u64, StaticPosition>>,
     pub(super) flows: super::fragmentation::Recording,
     /// Anchored offsets found by the settling pass (`record::settle`).
@@ -34,12 +36,18 @@ pub struct Recorder {
     pub host: u64,
 }
 
-pub struct Entry {
-    pub node: Node,
-    pub cb: u64,
-    pub border: [f32; 4],
-    pub clone_edges: Option<(crate::layout::fragment::types::StackAxis, f32, f32)>,
-    pub positioned: bool,
+#[test_pub]
+struct Entry {
+    #[test_pub]
+    node: Node,
+    #[test_pub]
+    cb: u64,
+    #[test_pub]
+    border: [f32; 4],
+    #[test_pub]
+    clone_edges: Option<(crate::layout::fragment::types::StackAxis, f32, f32)>,
+    #[test_pub]
+    positioned: bool,
 }
 
 impl Entry {
@@ -90,7 +98,8 @@ impl Recorder {
             .insert(id, StaticPosition::Inline { line, rtl, margin });
     }
 
-    pub fn snapshot(&self, window: &Window) -> Snapshot {
+    #[test_pub]
+    pub(crate) fn snapshot(&self, window: &Window) -> Snapshot {
         let nodes = self.nodes.borrow();
         let spots = self.spots.borrow();
         let mut snapshot = Snapshot::default();

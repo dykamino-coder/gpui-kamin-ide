@@ -62,8 +62,10 @@ fn own(e: &Element, descendants: BoxTreeSummary) -> BoxTreeSummary {
 }
 
 mod preparation;
-#[cfg(any(test, feature = "engine-test-support"))]
-pub use preparation::Preparation;
+// Named only by the facade tests.
+#[cfg(feature = "engine-test-support")]
+#[test_pub]
+pub(crate) use preparation::Preparation;
 pub(crate) use preparation::PreparationCache;
 
 impl SubtreeFacts {

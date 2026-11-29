@@ -7,7 +7,8 @@ use std::rc::Rc;
 pub(super) type Builder = Rc<dyn Fn(bool, usize, bool) -> gpui::AnyElement>;
 
 #[allow(clippy::too_many_arguments)]
-pub fn new(
+#[test_pub]
+pub(super) fn new(
     opts: &RenderOpts,
     col_vert: bool,
     col_rl: bool,
@@ -110,7 +111,8 @@ pub(super) fn copy(
 }
 
 /// Построители разделяют DOM по COW, но у каждой копии собственные элементы и layout-id.
-pub fn fragments(
+#[test_pub]
+pub(super) fn fragments(
     build: Builder,
     copy: &Element,
     vertical: bool,

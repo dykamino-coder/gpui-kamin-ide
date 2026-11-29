@@ -155,7 +155,12 @@ impl FlowReuse {
 #[cfg(any(test, feature = "engine-test-support"))]
 impl crate::layout::reuse::Store {
     /// Far records the document keeps for its next build, for tests.
-    pub fn far_records(&self) -> usize {
+    #[cfg_attr(
+        all(test, not(feature = "engine-test-support")),
+        expect(dead_code, reason = "only the facade tests use it")
+    )]
+    #[test_pub]
+    pub(crate) fn far_records(&self) -> usize {
         let far = self.far.take();
         let records = far.as_ref().map_or(0, |far| far.records.len());
         self.far.set(far);

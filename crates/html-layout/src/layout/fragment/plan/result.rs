@@ -3,7 +3,8 @@
 use crate::layout::fragment::types::Frag;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Completion {
+#[test_pub]
+pub(crate) enum Completion {
     #[default]
     Complete,
     Incomplete,
@@ -11,11 +12,15 @@ pub enum Completion {
 
 /// Неполнота монотонна: добавление фрагментов не восстанавливает потерянный хвост.
 #[derive(Clone, Default)]
-pub struct Plan {
-    pub fragments: Vec<Frag>,
-    pub completion: Completion,
+#[test_pub]
+pub(crate) struct Plan {
+    #[test_pub]
+    pub(crate) fragments: Vec<Frag>,
+    #[test_pub]
+    pub(crate) completion: Completion,
     /// Причина отказа исполняющего consumer; incomplete не выдаётся за готовый план.
-    pub failure: Option<crate::layout::fragment::token::Error>,
+    #[test_pub]
+    pub(crate) failure: Option<crate::layout::fragment::token::Error>,
 }
 
 impl Plan {

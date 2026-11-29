@@ -9,8 +9,11 @@ use crate::style::computed::{Computed, Display};
 use crate::style::values::value::{Len, px_strict};
 
 pub(super) mod band_clearance;
-pub mod band_flow;
-pub use band_flow::cull::BandWork;
+test_pub_mod! {
+    mod band_flow;
+}
+#[test_pub]
+pub(crate) use band_flow::cull::BandWork;
 pub mod band_flow_host;
 pub mod band_host;
 pub mod band_measured;

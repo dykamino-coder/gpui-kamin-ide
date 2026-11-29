@@ -38,12 +38,14 @@ pub(super) fn any_box(e: &Element, hit: impl Fn(&Element) -> bool) -> bool {
     false
 }
 
-pub type PageSource = Rc<dyn Fn((f32, f32), &mut Window, &mut App) -> Rc<super::Snapshot>>;
+#[test_pub]
+pub(crate) type PageSource = Rc<dyn Fn((f32, f32), &mut Window, &mut App) -> Rc<super::Snapshot>>;
 
 type Build = Box<dyn FnOnce(RenderOpts) -> AnyElement>;
 
 /// Построение, которому нужен Window, переносится в request_layout, без prepaint.
-pub fn defer(
+#[test_pub]
+pub(crate) fn defer(
     kids: Vec<Node>,
     parent: BoxStyle,
     width: Option<f32>,

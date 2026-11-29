@@ -10,17 +10,25 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// What every holder of one host shares.
-pub struct Placing<'a> {
-    pub paint: &'a Rc<Deferred>,
-    pub build: &'a ChildBuild,
+#[test_pub]
+pub(super) struct Placing<'a> {
+    #[test_pub]
+    pub(super) paint: &'a Rc<Deferred>,
+    #[test_pub]
+    pub(super) build: &'a ChildBuild,
     /// Inline size of the host's containing block.
-    pub cb: f32,
+    #[test_pub]
+    pub(super) cb: f32,
     /// Block size of the plan.
-    pub height: f32,
-    pub vert: Option<bool>,
-    pub inline_up: bool,
+    #[test_pub]
+    pub(super) height: f32,
+    #[test_pub]
+    pub(super) vert: Option<bool>,
+    #[test_pub]
+    pub(super) inline_up: bool,
     /// Kids far from the content mask are skipped (`cull`).
-    pub cull: Option<&'a super::cull::Cull>,
+    #[test_pub]
+    pub(super) cull: Option<&'a super::cull::Cull>,
 }
 
 /// Holders for `kids` in paint order: block-level boxes (step 4), floats

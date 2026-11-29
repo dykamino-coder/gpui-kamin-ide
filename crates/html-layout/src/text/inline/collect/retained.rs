@@ -12,7 +12,8 @@ use crate::document::boxes::MixedText;
 use crate::document::boxes::inline::ItemKind;
 use crate::style::computed::BoxStyle;
 
-pub struct Runs {
+#[test_pub]
+pub(crate) struct Runs {
     mixed: MixedText,
     /// Index of the next source item to match.
     at: usize,
@@ -20,7 +21,8 @@ pub struct Runs {
 }
 
 impl Runs {
-    pub fn new(mixed: MixedText) -> Self {
+    #[test_pub]
+    pub(crate) fn new(mixed: MixedText) -> Self {
         Self {
             mixed,
             at: 0,
@@ -29,7 +31,8 @@ impl Runs {
     }
 
     /// The prepared run of the next non-empty text node `raw` lowered with `style`.
-    pub fn next(&mut self, raw: &str, style: &BoxStyle) -> Option<&str> {
+    #[test_pub]
+    pub(crate) fn next(&mut self, raw: &str, style: &BoxStyle) -> Option<&str> {
         if self.diverged {
             return None;
         }
@@ -69,7 +72,8 @@ impl Runs {
     }
 
     /// Every text node took its run and no run is left over.
-    pub fn complete(&self) -> bool {
+    #[test_pub]
+    pub(crate) fn complete(&self) -> bool {
         !self.diverged
             && !self.mixed.source.items()[self.at..]
                 .iter()

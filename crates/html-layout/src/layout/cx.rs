@@ -37,8 +37,10 @@ pub use frame::{FrameCx, FrameDoc};
 pub(crate) use inline::InlineContext;
 pub(crate) use position::PositioningContext;
 pub(crate) use ruby::RubyContext;
-pub use scroll::ScrollContext;
-pub use values::ValueContext;
+#[test_pub]
+pub(crate) use scroll::ScrollContext;
+#[test_pub]
+pub(crate) use values::ValueContext;
 
 use crate::layout::options::RenderOpts;
 use crate::values::ValueCx;
@@ -130,7 +132,8 @@ impl LayoutCx {
     }
 
     /// Text-phase measurements of the document being built.
-    pub fn paragraph(&self) -> &crate::text::paragraph_state::ParagraphState {
+    #[test_pub]
+    pub(crate) fn paragraph(&self) -> &crate::text::paragraph_state::ParagraphState {
         &self.values.doc.get().paragraph
     }
 

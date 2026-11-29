@@ -11,7 +11,8 @@ use std::rc::Rc;
 pub(super) type Engine = RetainedLayout;
 
 #[derive(Clone, Default)]
-pub struct Prepared(Rc<Cell<Option<Child>>>);
+#[test_pub]
+pub(super) struct Prepared(Rc<Cell<Option<Child>>>);
 
 struct Child {
     element: AnyElement,
@@ -32,7 +33,8 @@ impl std::fmt::Debug for Prepared {
 }
 
 impl Prepared {
-    pub fn new(
+    #[test_pub]
+    pub(super) fn new(
         element: AnyElement,
         engine: Engine,
         identity: ElementIdContext,

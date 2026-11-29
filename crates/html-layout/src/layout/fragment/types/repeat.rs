@@ -14,6 +14,7 @@ use gpui::AnyElement;
 /// непоследнего фрагмента снизу оставлено место под подвал (`Frag::foot`) —
 /// это Blink `reserved_space = repeated_header_block_size +
 /// repeated_footer_block_size` (`:1323-1327`).
+#[test_pub(fields)]
 pub struct Repeat {
     /// Полоса шапки в координатах коробки: `(верх, высота)`; высота — шапка
     /// плюс `border-spacing` под ней (Blink `repeated_header_block_size`,
@@ -26,7 +27,8 @@ pub struct Repeat {
     pub geom: RepeatGeom,
     /// Концы рядов разложенной сетки в координатах коробки: фрагмент,
     /// кончившийся на одном из них, разорван между рядами (`foot_top`).
-    pub row_ends: Vec<f32>,
+    #[test_pub]
+    pub(crate) row_ends: Vec<f32>,
     /// Копии для полос: шапка — фрагменту `c ≥ 1` (`head_els[c - 1]`),
     /// подвал — НЕпоследнему фрагменту `c` (`foot_els[c]`).
     pub head_els: Vec<AnyElement>,

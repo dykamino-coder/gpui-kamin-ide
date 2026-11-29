@@ -64,7 +64,8 @@ pub use normal_px::normal_px;
 
 /// Поставить щуп вертикальных метрик. Зовётся оттуда же, откуда `install_probe`.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn install_vprobe(
+#[test_pub]
+pub(crate) fn install_vprobe(
     probe: impl Fn(&str, f32) -> (f32, f32, f32) + 'static,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -134,7 +135,8 @@ pub fn mono_family_for(lang: Option<&str>, vcx: ValueCx<'_>) -> &'static str {
 
 /// Override this document's measurements and invalidate its horizontal cache.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn install_probe(
+#[test_pub]
+pub(crate) fn install_probe(
     probe: impl Fn(&str, f32) -> (f32, f32, f32, f32) + 'static,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -161,7 +163,8 @@ pub fn ch_ex_px(
 /// Своя метрика, а не синоним `em`: у текстового шрифта иероглиф либо шире
 /// кегля, либо его нет вовсе, и подмена кеглем врала на четверть
 /// (`ic-unit-*`).
-pub fn ic_px(
+#[test_pub]
+pub(crate) fn ic_px(
     family: &str,
     size_px: f32,
     fonts: &crate::text::text_fonts::TextFonts,

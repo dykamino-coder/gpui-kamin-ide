@@ -138,7 +138,8 @@ fn inherits_rows(grid: &Element, k: &Element) -> bool {
 /// (индекс экспортированных дорожек `Laid::rows`), размеры дорожек и элементов прежних рядов
 /// не меняются, охватывающие элементы растут со своей областью.
 #[derive(Clone, Debug, PartialEq)]
-pub struct RowPush {
+#[test_pub]
+pub(crate) struct RowPush {
     pub(crate) grid: u64,
     pub(crate) track: usize,
 }
@@ -156,7 +157,8 @@ enum Edge {
 
 /// Куда встаёт распорка роста в разложенной стопке.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Pushed {
+#[test_pub]
+pub(crate) enum Pushed {
     /// Независимое смещение float, не меняющее нормальную высоту родителя.
     Float(u64),
     /// Строка абзаца в независимом потоке flex-item.

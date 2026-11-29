@@ -5,9 +5,10 @@ support feature, and only of a crate below its owner (`ORDER`).
 Cargo's resolved normal/feature edges complement manifest checks, including
 workspace inheritance and target-specific dependencies. This never builds code.
 
-It also ratchets the `pub` declarations of kamin-layout that no kamin-html
-product code spells (the ones its mirrored tests need): the recorded list in
-`scripts/layout_test_visibility.json` must match exactly, so it can only shrink.
+The support feature of a lower crate also opens its `#[test_pub]` declarations
+(`kamin-test-pub/enabled`, selected only there). Their count per file is
+ratcheted in `scripts/layout_test_pub.json`: it must match exactly, so it can
+only shrink; the compiler proves product code names none of them.
 """
 
 import argparse
@@ -20,10 +21,11 @@ import tomllib
 
 from computed_test_scopes import scopes
 from html_source_inventory import read as read_sources
-from rust_layer_paths import tokens
 
 
 FEATURE = 'engine-test-support'
+# The visibility switch of `#[test_pub]`; only a lower crate's FEATURE selects it.
+OPEN = 'kamin-test-pub/enabled'
 LOWER = {'kamin-font-facts', 'kamin-style', 'kamin-layout', 'kamin-paint'}
 # Phase order: a crate's tests may use the support of the crates below it.
 ORDER = ['kamin-font-facts', 'kamin-style', 'kamin-layout', 'kamin-paint', 'kamin-html']
@@ -45,12 +47,18 @@ def manifest_errors(documents):
         for name, enables in features.items():
             if any(selects_support(value) for value in enables):
                 errors.append(f'{path}: feature {name} must not activate {FEATURE}')
+            if OPEN in enables and not (owner in LOWER and name == FEATURE):
+                errors.append(f'{path}: only {FEATURE} of a lower HTML crate may select {OPEN}')
         tables = [('package', data), ('workspace', data.get('workspace', {}))]
         tables.extend((f'target.{target}', table)
                       for target, table in data.get('target', {}).items())
         for context, table in tables:
             for kind in ('dependencies', 'build-dependencies', 'dev-dependencies'):
                 for alias, spec in table.get(kind, {}).items():
+                    if (isinstance(spec, dict) and spec.get('package', alias) == 'kamin-test-pub'
+                            and spec.get('features')):
+                        errors.append(f'{path}: {context}.{kind}.{alias} may not select features '
+                                      f'of kamin-test-pub (only {FEATURE} selects {OPEN})')
                     if not isinstance(spec, dict) or FEATURE not in spec.get('features', []):
                         continue
                     target = spec.get('package', alias)
@@ -83,7 +91,10 @@ def graph_errors(output):
         # explicit feature edges identify the path that selected a dependency.
         package, separator, features = line.partition('|')
         if (separator and FEATURE in features.strip().split(',')) or re.search(
-                r'\bfeature "' + re.escape(FEATURE) + r'"', package):
+                r'\bfeature "' + re.escape(FEATURE) + r'"', package) or (
+                package.startswith('kamin-test-pub ') and (
+                    'enabled' in features.strip().split(',')
+                    or re.search(r'\bfeature "enabled"', package))):
             errors.append('normal Cargo graph activates test support: ' + line.strip())
     return sorted(set(errors))
 
@@ -103,67 +114,50 @@ def check(root, features=()):
     return errors
 
 
-VISIBILITY = 'scripts/layout_test_visibility.json'
-ITEMS = {'fn', 'struct', 'enum', 'union', 'trait', 'type', 'const', 'static', 'mod'}
+MARKS = 'scripts/layout_test_pub.json'
+# `#[test_pub]`, `#[test_pub(fields)]`, an inner field mark, `test_pub_mod! { .. }`.
+MARK_WORDS = {'test_pub', 'test_pub_mod'}
 
 
-def test_only_pub(sources, extra_product=()):
-    """`kamin-layout` `pub` declarations whose name no product code of kamin-html spells.
+def test_pub_marks(sources):
+    """Per kamin-layout logical file, the declarations opened only for the facade tests.
 
-    The facade's mirrored lower tests need these open (Rust cannot re-export a
-    `pub(crate)` item, nor a field or a method). Product code is kamin-html outside
-    its test scopes, plus `extra_product` sources (the examples). A name, not a
-    resolved path: an item whose name product code spells elsewhere is not counted.
-    Returns sorted `logical path::name` entries, one per declaration.
+    The compiler proves the marks: without `engine-test-support` they keep their own
+    visibility, so the facade's plain build fails if product code names one. Counted
+    outside comments and test files, also on test helpers (`cfg(any(test, feature =
+    "engine-test-support"))`): a mark opens them too. The macro's definition
+    (`macro_rules!`) is not a mark.
     """
     streams = scopes({item.logical: item.text for item in sources.values()})
-
-    def outside(logical):
-        words, whole, ranges = streams[logical]
-        if whole:
-            return []
-        return [(index, word) for index, word in enumerate(words)
-                if not any(start <= index < end for start, end in ranges)]
-
-    product = {word for item in sources.values() if item.package == 'kamin-html'
-               for _, word in outside(item.logical)}
-    for text in extra_product:
-        product.update(word for word, _ in tokens(text))
-    found = []
+    found = Counter()
     for item in sources.values():
         if item.package != 'kamin-layout':
             continue
-        words = streams[item.logical][0]
-        for index, word in outside(item.logical):
-            if word != 'pub' or index + 3 >= len(words) or words[index + 1] == '(':
-                continue
-            at = index + 1
-            while words[at] in ('unsafe', 'async') or (
-                    words[at] == 'const' and words[at + 1] in ('fn', 'unsafe', 'async')):
-                at += 1
-            if words[at] in ITEMS:
-                name = words[at + 1]
-            elif words[at + 1] == ':' and words[at + 2] != ':':
-                name = words[at]
-            else:
-                continue
-            if name not in product:
-                found.append(f'{item.logical}::{name}')
-    return sorted(found)
+        words, whole, _ = streams[item.logical]
+        if whole:
+            continue
+        for index, word in enumerate(words):
+            if (word in MARK_WORDS
+                    and not (index > 1 and words[index - 1] == '!' and words[index - 2] == 'macro_rules')):
+                found[item.logical] += 1
+    return dict(sorted(found.items()))
 
 
-def visibility_errors(root):
-    """Ratchet: the recorded test-only `pub` list may only shrink, and stays exact."""
+def marks_errors(root, found=None):
+    """Ratchet: the recorded mark count of each file may only shrink, and stays exact."""
     root = Path(root)
-    examples = [path.read_text(encoding='utf-8')
-                for path in sorted((root / 'crates/html/examples').rglob('*.rs'))]
-    found = Counter(test_only_pub(read_sources(root), examples))
-    recorded = Counter(json.loads((root / VISIBILITY).read_text(encoding='utf-8'))['test_only_pub'])
-    errors = [f'{VISIBILITY}: new test-only pub in kamin-layout: {entry} '
-              '(keep it pub(crate), or name it from product code)'
-              for entry in sorted((found - recorded).elements())]
-    errors += [f'{VISIBILITY}: stale entry, remove it: {entry}'
-               for entry in sorted((recorded - found).elements())]
+    if found is None:
+        found = test_pub_marks(read_sources(root))
+    recorded = json.loads((root / MARKS).read_text(encoding='utf-8'))['test_pub']
+    errors = []
+    for path in sorted(set(found) | set(recorded)):
+        have, allowed = found.get(path, 0), recorded.get(path, 0)
+        if have > allowed:
+            errors.append(f'{MARKS}: {path}: {have} #[test_pub] marks, recorded {allowed} '
+                          '(a new test-only opening: name it from a test of its own crate instead)')
+        elif have < allowed:
+            errors.append(f'{MARKS}: {path}: {have} #[test_pub] marks, recorded {allowed}: '
+                          'record the reduction (--write-marks)')
     return errors
 
 
@@ -171,21 +165,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--features', action='append', default=[])
-    parser.add_argument('--write-visibility', action='store_true',
-                        help='rewrite the test-only pub list (only to record a reduction)')
+    parser.add_argument('--write-marks', action='store_true',
+                        help='record a reduction of the #[test_pub] marks; growth is refused')
     args = parser.parse_args()
-    if args.write_visibility:
-        examples = [path.read_text(encoding='utf-8')
-                    for path in sorted((args.root / 'crates/html/examples').rglob('*.rs'))]
-        entries = test_only_pub(read_sources(args.root), examples)
-        (args.root / VISIBILITY).write_text(json.dumps(
-            {'reason': 'kamin-layout pub declarations only the mirrored kamin-html tests need; '
-                       'they return to pub(crate) when the unit tests move back into kamin-layout '
-                       'with a test ChildBuild (ARCHITECTURE.md)',
-             'test_only_pub': entries}, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
-        print(f'{VISIBILITY}: {len(entries)} entries')
+    if args.write_marks:
+        found = test_pub_marks(read_sources(args.root))
+        growth = [error for error in marks_errors(args.root, found) if 'a new test-only' in error]
+        if growth:
+            for error in growth:
+                print(error)
+            return 1
+        (args.root / MARKS).write_text(json.dumps(
+            {'reason': 'kamin-layout declarations open (pub) only for the facade tests that need '
+                       'the full document or the bound render (#[test_pub], ARCHITECTURE.md); '
+                       'the count of each file may only shrink',
+             'test_pub': found}, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
+        print(f'{MARKS}: {sum(found.values())} marks in {len(found)} files')
         return 0
-    errors = check(args.root, args.features) + visibility_errors(args.root)
+    errors = check(args.root, args.features) + marks_errors(args.root)
     for error in errors:
         print(error)
     if not errors:

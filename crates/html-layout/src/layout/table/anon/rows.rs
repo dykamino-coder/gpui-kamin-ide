@@ -7,14 +7,16 @@ use crate::style::computed::Display;
 /// Сдвиг, фон и САМА ГРУППА рядов: от неё нужны и наследуемый стиль, и
 /// `node_id` с рамками — кромки группы строит ряд.
 #[derive(Clone, Copy, Default)]
-pub struct RowCarry<'a> {
+#[test_pub]
+pub(in crate::layout::table) struct RowCarry<'a> {
     pub dx: f32,
     pub dy: f32,
     pub background: Option<crate::style::values::value::Color>,
     pub group: Option<&'a Element>,
 }
 
-pub struct TableRow<'a> {
+#[test_pub]
+pub(in crate::layout::table) struct TableRow<'a> {
     pub element: &'a Element,
     pub carry: RowCarry<'a>,
 }

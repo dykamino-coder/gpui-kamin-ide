@@ -205,7 +205,9 @@ pub use crate::text::paragraph::model::Paragraph;
 pub mod tabs;
 pub mod text_id;
 
-pub mod atom_fit;
+test_pub_mod! {
+    mod atom_fit;
+}
 mod atom_placement;
 mod content_baselines;
 mod controlled_shape;

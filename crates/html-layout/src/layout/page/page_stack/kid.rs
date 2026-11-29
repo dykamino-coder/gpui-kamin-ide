@@ -4,7 +4,8 @@
 
 use gpui::AnyElement;
 
-pub struct LeafPaint {
+#[test_pub]
+pub(crate) struct LeafPaint {
     pub(crate) geometry: std::rc::Rc<
         dyn Fn(
             crate::layout::fragment::token::Space,
@@ -83,25 +84,33 @@ impl PageKid {
 /// стопку попадает и голый текст, которого укладка колонок не видит.
 // A page shape stores height, cuts, forced breaks and monolithic intervals together.
 #[allow(clippy::type_complexity)]
+#[test_pub(fields)]
 pub struct PageKid {
     pub el: AnyElement,
     /// Повторная раскладка flex после роста независимого потока.
-    pub regrow: Option<crate::layout::fragment::push::Regrow>,
+    #[test_pub]
+    pub(crate) regrow: Option<crate::layout::fragment::push::Regrow>,
     /// Исходные CB продолжаемой коробки до снятия корневых обёрток.
-    pub percentages: Option<crate::layout::fragment::flow::PagePercentages>,
+    #[test_pub]
+    pub(crate) percentages: Option<crate::layout::fragment::flow::PagePercentages>,
     /// Paint slices первого token consumer; создаются только по готовому плану.
-    pub leaf: Option<LeafPaint>,
+    #[test_pub]
+    pub(crate) leaf: Option<LeafPaint>,
     /// Исходные CB/static anchors и собственные break geometry внепоточных детей.
     pub oof: Option<crate::layout::positioned::containing_block::metrics::layout::PageSource>,
     /// Recorder of the main copy: measured lines and, for a group of one block
     /// box, its block stack (`paged::kids::breaks`).
-    pub watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
+    #[test_pub]
+    pub(crate) watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
     /// A root float contributes its measured border box even outside normal flow.
-    pub float_id: Option<u64>,
+    #[test_pub]
+    pub(crate) float_id: Option<u64>,
     /// Корневые floats задают измеренную протяжённость за пределами normal flow.
-    pub float_extent: bool,
+    #[test_pub]
+    pub(crate) float_extent: bool,
     /// Куски рисует запись главной копии (`stack_child::replay::page_replayable`).
-    pub replay: bool,
+    #[test_pub]
+    pub(crate) replay: bool,
     /// Repeated table sections reserved by the common fragmentation planner.
     pub repeat: Option<crate::layout::fragment::types::Repeat>,
     /// Копии на случай разреза между страницами (см. `StackChild::frags`).
@@ -112,7 +121,8 @@ pub struct PageKid {
     /// смену имени страницы (css-page-3 §"Using named pages", п. 4).
     pub force_before: bool,
     /// Смена имени страницы создаёт собственный разрыв перед группой.
-    pub renamed: bool,
+    #[test_pub]
+    pub(crate) renamed: bool,
     pub force_after: bool,
     /// Имя страницы, с которого коробка начинается (css-page-3 §using-named-pages:
     /// start value), `""` — без имени. Лист, на котором коробка — первая, берёт

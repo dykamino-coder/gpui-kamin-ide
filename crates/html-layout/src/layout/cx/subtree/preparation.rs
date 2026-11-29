@@ -66,8 +66,13 @@ impl PreparationCache {
     }
 
     /// The preparation of the last document tree, and whether it was a full walk.
+    #[cfg_attr(
+        all(test, not(feature = "engine-test-support")),
+        expect(dead_code, reason = "only the facade tests use it")
+    )]
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn last(&self) -> Option<(Rc<Preparation>, bool)> {
+    #[test_pub]
+    pub(crate) fn last(&self) -> Option<(Rc<Preparation>, bool)> {
         let snapshot = self.snapshot.take();
         let last = snapshot.as_ref().map(|(_, p)| (p.clone(), p.full));
         self.snapshot.set(snapshot);
@@ -78,7 +83,12 @@ impl PreparationCache {
 #[cfg(any(test, feature = "engine-test-support"))]
 impl Preparation {
     /// A full preparation of `nodes`, as a new tree gets it.
-    pub fn fresh(nodes: &[Node]) -> Self {
+    #[cfg_attr(
+        all(test, not(feature = "engine-test-support")),
+        expect(dead_code, reason = "only the facade tests use it")
+    )]
+    #[test_pub]
+    pub(crate) fn fresh(nodes: &[Node]) -> Self {
         Self::new(nodes)
     }
 }

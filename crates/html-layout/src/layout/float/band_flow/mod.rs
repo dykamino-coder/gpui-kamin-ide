@@ -34,14 +34,22 @@ mod flow_kid;
 use float_kid::{place_float, place_nest};
 use flow_kid::place_flow;
 mod element;
-pub mod fragment;
-pub mod holders;
+test_pub_mod! {
+    mod fragment;
+}
+test_pub_mod! {
+    mod holders;
+}
 pub use element::BandFlow;
 mod tap;
 use tap::Tap;
 mod cache;
-pub mod prepared;
-pub mod probe;
+test_pub_mod! {
+    mod prepared;
+}
+test_pub_mod! {
+    mod probe;
+}
 mod temporary;
 use probe::{intrinsic, intrinsic_of, probe, probe_of};
 
@@ -69,32 +77,47 @@ pub use edge::Edge;
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
 #[derive(Clone, Debug, Default)]
-pub struct Slot {
-    pub prepared: prepared::Prepared,
-    pub clamp: crate::text::clamp::MeasuredClamp,
-    pub geometry: crate::layout::fragment::flow::FlowGeometry,
-    pub overflow: gpui::Bounds<gpui::Pixels>,
-    pub x: f32,
-    pub y: f32,
-    pub avail: f32,
-    pub shapes: Option<Shapes>,
+#[test_pub]
+struct Slot {
+    #[test_pub]
+    prepared: prepared::Prepared,
+    #[test_pub]
+    clamp: crate::text::clamp::MeasuredClamp,
+    #[test_pub]
+    geometry: crate::layout::fragment::flow::FlowGeometry,
+    #[test_pub]
+    overflow: gpui::Bounds<gpui::Pixels>,
+    #[test_pub]
+    x: f32,
+    #[test_pub]
+    y: f32,
+    #[test_pub]
+    avail: f32,
+    #[test_pub]
+    shapes: Option<Shapes>,
     /// Resolved block margins of a float, preserved by fragmentation.
-    pub float_margins: [f32; 2],
+    #[test_pub]
+    float_margins: [f32; 2],
     /// Высота содержимого `Kind::Nest`.
-    pub h: Option<f32>,
+    #[test_pub]
+    h: Option<f32>,
     /// Места детей `Kind::Nest`.
-    pub kids: Vec<Slot>,
+    #[test_pub]
+    kids: Vec<Slot>,
     /// Блочный размер border-box: в вертикальном письме по нему ставится
     /// физический левый край (`vertical-rl` идёт от ПРАВОГО края).
-    pub b: f32,
+    #[test_pub]
+    b: f32,
     /// Measured border-box inline extent, for a bottom-to-top line axis.
-    pub i: f32,
+    #[test_pub]
+    i: f32,
 }
 
 /// Пробы одного плана в логических осях (Blink `BfcOffset`): `vert` меняет
 /// физическую ширину и высоту местами. Каркасы проб и держатели физические;
 /// преобразование координат происходит в `holders`.
-pub struct Probe<'a> {
+#[test_pub]
+pub(super) struct Probe<'a> {
     engine: Option<prepared::Engine>,
     last_prepared: prepared::Prepared,
     paint: Rc<crate::layout::cx::deferred::Deferred>,
@@ -110,7 +133,9 @@ pub struct Probe<'a> {
     last_overflow: gpui::Bounds<gpui::Pixels>,
 }
 
-pub mod overflow;
+test_pub_mod! {
+    mod overflow;
+}
 use overflow::Plan;
 
 pub(super) use crate::tolerance::COORD_EPS;

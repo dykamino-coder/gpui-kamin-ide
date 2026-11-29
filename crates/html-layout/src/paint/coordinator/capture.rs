@@ -51,7 +51,8 @@ impl LineCapture {
     }
 
     /// Вся отложенная краска блока нарисована в этом кадре и повторяема.
-    pub fn complete(&self) -> bool {
+    #[test_pub]
+    pub(crate) fn complete(&self) -> bool {
         !self.lost.get()
             && !self.open.get()
             && self.pending.get() == 0
@@ -77,13 +78,17 @@ impl LineCapture {
         }
     }
 
+    #[cfg_attr(all(test, not(feature = "engine-test-support")), expect(dead_code, reason = "only the facade tests use it"))]
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn line_count(&self) -> usize {
+    #[test_pub]
+    pub(crate) fn line_count(&self) -> usize {
         self.lines.borrow().len()
     }
 
+    #[cfg_attr(all(test, not(feature = "engine-test-support")), expect(dead_code, reason = "only the facade tests use it"))]
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn job_count(&self) -> usize {
+    #[test_pub]
+    pub(crate) fn job_count(&self) -> usize {
         self.jobs.borrow().len()
     }
 
@@ -177,6 +182,7 @@ pub(crate) fn replay_moved(
 }
 
 /// The deferred paint of `record` moves with its block (`replay_moved`).
-pub fn movable(record: &LineCapture) -> bool {
+#[test_pub]
+pub(crate) fn movable(record: &LineCapture) -> bool {
     record.jobs.borrow().is_empty()
 }

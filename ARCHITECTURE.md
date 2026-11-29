@@ -155,13 +155,15 @@ try_parse_media, try_parse_xml}` с прежним полным состояни
 `paint/decorations/clone_hidden.rs`). Файлы лежат по прежним путям внутри
 `src/`; `kamin-html` реэкспортирует корни (`pub(crate) use kamin_layout::layout`
 и т.д.), поэтому внутренние пути `crate::layout::…` прежние. Публичный API
-фасада прежний, кроме `kamin_html::{fonts, metrics, paint_path}`: они
-реэкспортируют модули `kamin-layout` целиком и открывают то, что фасад
-зовёт в них (временный долг, снимается явными списками в фасаде). `kamin-layout` не зависит от `kamin-html`, render, paint и svg фасада.
-Видимость `pub` в `kamin-layout` — только у того, что называет код фасада
-(продуктовый или тесты-зеркала), и у типов, которых требует `private_interfaces`;
-списки `pub use` разбиты по тому же правилу (остальные имена — `pub(crate) use`),
-остальное сохраняет видимость монолита.
+фасада прежний: `kamin_html::metrics` и `kamin_html::paint_path` — явные
+списки того, что называют потребители (`FontContext`; `census`, `read`, `NAMES`),
+счётчики и точки записи `paint_path` фасад видит внутри как `crate::paint_path`.
+`kamin-layout` не зависит от `kamin-html`, render, paint и svg фасада.
+Видимость `pub` в `kamin-layout` — только у того, что называет продуктовый код
+фасада, и у типов, которых требует `private_interfaces`; списки `pub use`
+разбиты по тому же правилу (остальные имена — `pub(crate) use`). Объявления,
+которые называют только тесты фасада, сохраняют собственную видимость и
+помечены `#[test_pub]` (см. ниже); остальное сохраняет видимость монолита.
 
 Граф внутренних крейтов: `kamin-html → kamin-layout → kamin-style →
 kamin-font-facts`; `kamin-html → kamin-style`, `kamin-html → kamin-font-facts`
@@ -188,18 +190,26 @@ assertion-помощники. Модульные тесты `kamin-layout`, ко
 `crates/html/src/lower_tests.rs` или `crates/html/src/document/lower_tests.rs`
 через `#[path]`, а встроенный модуль-зеркало (`use crate::<модуль>::*` и
 собственные `use` нижнего модуля) заменяет прежний `super::*`. Остальные
-тесты `kamin-layout` остаются в своём крейте. Для зеркал `kamin-layout`
-открывает `pub` то, что они называют; помощники только для тестов —
-под `#[cfg(any(test, feature = "engine-test-support"))]`. Это временный долг:
-446 объявлений `kamin-layout` открыто только для зеркал (модуль реэкспортов
-их не заменит — Rust не реэкспортирует `pub(crate)`, E0364/E0365, а поля и
-методы реэкспортом не открываются). Следующее изменение переносит модульные
-тесты обратно в `kamin-layout` с тестовой реализацией `ChildBuild`, тесты
-уровня `Document` остаются чёрным ящиком фасада, и эти объявления
-возвращаются к `pub(crate)`. Пока долг не погашен, `scripts/check_engine_test_support.py`
-держит храповик: список `pub`-объявлений `kamin-layout`, которые продуктовый код
-фасада не называет, записан в `scripts/layout_test_visibility.json` и может
-только сокращаться.
+тесты `kamin-layout` остаются в своём крейте. Зеркала — это тесты, которым
+нужен настоящий render (раскладка детей через `CHILD_BUILD` и проверка
+геометрии) или фасадный `Document`; тестовая `ChildBuild` их не заменит (она
+была бы вторым render). Тест без них живёт в `kamin-layout`.
+То, что называют только зеркала, `kamin-layout` помечает `#[test_pub]`
+(крейт `kamin-test-pub`, без зависимостей): в обычной сборке объявление
+сохраняет свою видимость (`pub(crate)`, `pub(super)` или закрытую), а с фичей
+`engine-test-support` (она включает `kamin-test-pub/enabled`) становится `pub`.
+Поля помечаются внутренним `#[test_pub]` под атрибутом структуры
+(`#[test_pub]` или `#[test_pub(fields)]`, если сама структура продуктовая):
+атрибут-макрос на поле Rust не допускает. Модули в отдельном файле —
+`test_pub_mod! { … }` из корня `kamin-layout` (proc-macro не принимает их,
+E0658). Обычная сборка фасада и его потребителей фичу не получает (resolver 2
+не объединяет фичи dev-dependencies с обычной сборкой), поэтому компилятор
+доказывает, что продуктовый код помеченное не называет. Помощники только для
+тестов — под `#[cfg(any(test, feature = "engine-test-support"))]`.
+`scripts/check_engine_test_support.py` держит храповик: число пометок по
+каждому файлу записано в `scripts/layout_test_pub.json`, должно совпадать и
+может только убывать (`--write-marks` записывает только сокращение); при
+введении — 476 пометок в 146 файлах.
 
 Фича `engine-test-support` отсутствует в обычном графе. Её выбирает только
 dev-dependency на крейт ниже владельца: фасад — у `kamin-style` и
@@ -207,7 +217,9 @@ dev-dependency на крейт ниже владельца: фасад — у `k
 (`scripts/check_engine_test_support.py`, порядок
 `kamin-font-facts → kamin-style → kamin-layout → kamin-html`). Cargo включает
 фичи dev-dependencies и для examples, поэтому `wptrun` и `kamin-browser`
-собираются с ней; продуктовые `kaminide-gpui` и `engine_bench` — без неё.
+собираются с ней (и видят `#[test_pub]` открытыми — компилятор их не проверяет);
+продуктовые `kaminide-gpui` и `engine_bench` — без неё. `kamin-test-pub/enabled`
+выбирает только `engine-test-support` нижнего крейта.
 Поэтапный генератор проверяет канонический нижний glob обёртки и запрещает
 зависимости снизу вверх.
 

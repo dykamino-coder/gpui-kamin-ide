@@ -23,11 +23,16 @@ pub(crate) type BuildCopy = dyn Fn(&Element, usize, bool, &RenderOpts) -> AnyEle
 
 /// Получатель роста сохраняет идентичность даже у совпадающих границ строк.
 #[derive(Clone, Debug)]
-pub struct Growth {
-    pub target: Pushed,
-    pub at: f32,
-    pub amount: f32,
-    pub forced: bool,
+#[test_pub]
+pub(crate) struct Growth {
+    #[test_pub]
+    pub(crate) target: Pushed,
+    #[test_pub]
+    pub(crate) at: f32,
+    #[test_pub]
+    pub(crate) amount: f32,
+    #[test_pub]
+    pub(crate) forced: bool,
 }
 
 impl Growth {
@@ -49,15 +54,20 @@ impl Growth {
 
 /// Ребёнок стопки, чьи распорки роста ставит раскладка его копии.
 #[derive(Clone)]
-pub struct Regrow {
+#[test_pub]
+pub(crate) struct Regrow {
     pub(crate) axis: crate::layout::fragment::types::StackAxis,
     pub(crate) source: Element,
     /// Дерево, из которого строятся копии; распорки правят его.
-    pub dom: Element,
-    pub build: std::rc::Rc<BuildCopy>,
-    pub opts: RenderOpts,
+    #[test_pub]
+    pub(crate) dom: Element,
+    #[test_pub]
+    pub(crate) build: std::rc::Rc<BuildCopy>,
+    #[test_pub]
+    pub(crate) opts: RenderOpts,
     /// Разложенная геометрия стопки по последней раскладке главной копии.
-    pub laid: Laid,
+    #[test_pub]
+    pub(crate) laid: Laid,
     pub(crate) floats: Vec<crate::layout::fragment::flow::FloatGeometry>,
     pub(crate) float_leads: Vec<(u64, crate::layout::fragment::flow::LinePush)>,
     /// Проход, породивший числовой снимок; не LayoutId из освобождённого дерева.

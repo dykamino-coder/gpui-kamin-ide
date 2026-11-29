@@ -16,7 +16,9 @@
 mod element;
 mod frame;
 mod pending;
-pub mod slot;
+test_pub_mod! {
+    mod slot;
+}
 
 pub(super) use element::{Replay, ReplayRecorder};
 pub(super) use frame::note_flow_refused;

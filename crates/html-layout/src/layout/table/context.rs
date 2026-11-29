@@ -33,19 +33,22 @@ pub(super) struct TableGeom<'a> {
     pub have_rows: bool,
 }
 
-pub struct ColumnLayer<'a> {
+#[test_pub]
+pub(super) struct ColumnLayer<'a> {
     pub element: Option<&'a Element>,
     pub rects: Option<RowRects>,
 }
 
 #[derive(Clone, Copy)]
-pub struct GroupEdge<'a> {
+#[test_pub]
+pub(super) struct GroupEdge<'a> {
     pub element: &'a Element,
     pub first: bool,
     pub last: bool,
 }
 
-pub struct TableLayers<'a> {
+#[test_pub]
+pub(super) struct TableLayers<'a> {
     pub columns: Vec<ColumnLayer<'a>>,
     pub groups: Vec<ColumnLayer<'a>>,
     pub group_of: HashMap<u64, GroupEdge<'a>>,

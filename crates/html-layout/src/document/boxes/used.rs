@@ -88,7 +88,8 @@ impl UsedStyles {
         table.insert((Base(base.clone()), role), used);
     }
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn len(&self) -> usize {
+    #[test_pub]
+    pub(crate) fn len(&self) -> usize {
         self.0.borrow().len()
     }
 

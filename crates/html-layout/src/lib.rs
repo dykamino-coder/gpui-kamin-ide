@@ -14,6 +14,24 @@
 
 #![forbid(unsafe_code)]
 
+// `#[test_pub]`: declarations open (`pub`) only for the facade tests
+// (`engine-test-support`); the ordinary build keeps their own visibility.
+#[macro_use]
+extern crate kamin_test_pub;
+
+/// `#[test_pub]` for a module in its own file, which a proc-macro attribute
+/// cannot take (E0658): `pub` with `engine-test-support`, else its own visibility.
+macro_rules! test_pub_mod {
+    ($(#[$meta:meta])* $vis:vis mod $name:ident;) => {
+        #[cfg(feature = "engine-test-support")]
+        $(#[$meta])*
+        pub mod $name;
+        #[cfg(not(feature = "engine-test-support"))]
+        $(#[$meta])*
+        $vis mod $name;
+    };
+}
+
 pub mod hooks;
 pub mod layout;
 pub mod paint_path;

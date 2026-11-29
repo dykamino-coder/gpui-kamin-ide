@@ -18,17 +18,26 @@ pub(crate) use roots::continuation_roots;
 mod snapshot;
 
 #[derive(Clone)]
-pub struct Source {
-    pub id: u64,
-    pub owner: u64,
-    pub owner_rect: Bounds<Pixels>,
-    pub metrics: PositionedMetrics,
-    pub kid: Kid,
+#[test_pub]
+pub(crate) struct Source {
+    #[test_pub]
+    pub(crate) id: u64,
+    #[test_pub]
+    pub(crate) owner: u64,
+    #[test_pub]
+    pub(crate) owner_rect: Bounds<Pixels>,
+    #[test_pub]
+    pub(crate) metrics: PositionedMetrics,
+    #[test_pub]
+    pub(crate) kid: Kid,
     pub(crate) inline: Geometry,
     /// Повтор предка переносится на всё его содержимое; исходный CB хранится в metrics.
-    pub policy: FixedPolicy,
-    pub fixed: bool,
-    pub inside_fixed: bool,
+    #[test_pub]
+    pub(crate) policy: FixedPolicy,
+    #[test_pub]
+    pub(crate) fixed: bool,
+    #[test_pub]
+    pub(crate) inside_fixed: bool,
     pub(crate) static_block: bool,
     /// Both inline insets are `auto`: the inline position is static.
     pub(crate) static_inline: bool,
@@ -37,7 +46,8 @@ pub struct Source {
     pub(crate) root: u64,
     /// The native source paints it; otherwise its legacy copies do (a box laid
     /// out outside the source, or held, and every flow of its family).
-    pub native: bool,
+    #[test_pub]
+    pub(crate) native: bool,
     /// Its own flat transform, resolved against each of its fragments.
     pub(crate) transform: Option<crate::style::computed::FlatTransform>,
 }

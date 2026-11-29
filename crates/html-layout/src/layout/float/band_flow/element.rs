@@ -11,13 +11,16 @@ use gpui::{AnyElement, App, AvailableSpace, Bounds, LayoutId, Pixels, Window, px
 use std::cell::RefCell;
 use std::rc::Rc;
 
+#[test_pub(fields)]
 pub struct BandFlow {
     pub(super) paint: Rc<Deferred>,
     pub(super) build: ChildBuild,
     pub(super) kids: Rc<Vec<Kid>>,
-    pub plan: Rc<super::cache::Plans>,
+    #[test_pub]
+    pub(super) plan: Rc<super::cache::Plans>,
     intrinsic: Rc<std::cell::Cell<Option<(f32, f32)>>>,
-    pub fill_inline: bool,
+    #[test_pub]
+    pub(super) fill_inline: bool,
     pub(super) built: Vec<AnyElement>,
     /// Письмо хоста: `Some(true)` — `vertical-rl`, `Some(false)` — `vertical-lr`.
     pub(super) vert: Option<bool>,
@@ -31,7 +34,8 @@ pub struct BandFlow {
 }
 
 impl BandFlow {
-    pub fn new(kids: Vec<Kid>, contain_floats: bool, cx: &LayoutCx) -> Self {
+    #[test_pub]
+    pub(crate) fn new(kids: Vec<Kid>, contain_floats: bool, cx: &LayoutCx) -> Self {
         BandFlow {
             paint: cx.deferred.paint.clone(),
             build: *cx.contracts.build,
