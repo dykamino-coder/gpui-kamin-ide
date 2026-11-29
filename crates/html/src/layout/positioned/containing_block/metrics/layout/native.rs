@@ -11,7 +11,7 @@ use std::{
 };
 
 pub(crate) struct Native {
-    root: RefCell<Option<AnyElement>>,
+    root: RefCell<AnyElement>,
     layout: Node,
     extent: Bounds<Pixels>,
     phase: Cell<u8>,
@@ -21,7 +21,7 @@ pub(crate) struct Native {
 impl Native {
     pub(super) fn new(root: AnyElement, layout: Node, extent: Bounds<Pixels>) -> Self {
         Self {
-            root: RefCell::new(Some(root)),
+            root: RefCell::new(root),
             layout,
             extent,
             phase: Cell::new(0),
@@ -58,13 +58,12 @@ impl Native {
             return Err(PaintRecordError::InvalidGeometry);
         }
         self.phase.set(1);
-        let mut root = crate::hooks::SharedElement::take(&self.root);
         crate::paint::coordinator::segments::prepaint_element(
             stack,
             self.extent,
             segments,
             slices,
-            root.element(),
+            &mut self.root.borrow_mut(),
             context,
         )
         .await?;
@@ -92,7 +91,7 @@ impl Native {
             .placed
             .map_or(self.extent, |placed| self.extent.union(&placed));
         crate::hooks::paint_source_record(extent, segments, slices, window, cx, |window, cx| {
-            self.root.borrow_mut().as_mut().unwrap().paint(window, cx);
+            self.root.borrow_mut().paint(window, cx);
         })
     }
 }

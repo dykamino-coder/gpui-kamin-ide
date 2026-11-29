@@ -28,11 +28,11 @@ pub(crate) fn enter(
     owner: &crate::layout::cx::deferred::Deferred,
     mapping: Option<(usize, Point<Pixels>, Places)>,
 ) -> impl Drop + '_ {
-    struct Scope<'a>(Option<&'a RefCell<Vec<Mapping>>>);
+    struct Scope<'a>(Option<&'a crate::layout::cx::deferred::Deferred>);
     impl Drop for Scope<'_> {
         fn drop(&mut self) {
-            if let Some(coordinates) = self.0 {
-                coordinates.borrow_mut().pop();
+            if let Some(owner) = self.0 {
+                owner.coordinates.borrow_mut().pop();
             }
         }
     }
@@ -44,7 +44,7 @@ pub(crate) fn enter(
         origin,
         places,
     });
-    Scope(Some(&owner.coordinates))
+    Scope(Some(owner))
 }
 
 pub(crate) fn map(

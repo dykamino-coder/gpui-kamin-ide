@@ -13,7 +13,6 @@ mod paint;
 #[cfg(test)]
 pub(crate) use paint::{paint_collect, paint_inline};
 mod painter;
-mod shared;
 pub(crate) use paint::BareRecords;
 pub(crate) use paint::{LineCapture, deferred_movable, paint_capturing, replay_deferred_moved};
 pub(crate) use paint::{
@@ -21,12 +20,9 @@ pub(crate) use paint::{
     with_copy_segment,
 };
 pub(crate) use paint::{SourceSlices, paint_source_node, paint_source_record};
-pub(crate) use paint::{
-    enter_replay_pieces, with_clone_hidden, with_late_jobs, with_replay_pieces,
-};
 pub(crate) use paint::{paint_atomic, paint_last, paint_reopen, paint_root};
+pub(crate) use paint::{with_clone_hidden, with_late_jobs, with_replay_pieces};
 pub(crate) use painter::{PaintOnly, Painter};
-pub(crate) use shared::SharedElement;
 
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
