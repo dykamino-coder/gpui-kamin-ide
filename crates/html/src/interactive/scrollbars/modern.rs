@@ -182,11 +182,10 @@ pub(super) fn paint(
         color.a *= c.reset_effects.opacity.unwrap_or(1.0);
         color.to_hsla()
     };
-    // The track and the corner are transparent: the default (overlay-style
-    // Fluent) theme of the platform paints only the thumb over the box's own
-    // background, as Chrome's Windows 11 scrollbars do; an author
-    // `scrollbar-color` selects the classic theme with a painted track.
+    // The track and the corner are opaque #FCFCFC, as Chrome's Fluent theme
+    // paints them on Windows (Blink `scrollbar_theme_fluent.cc`).
     for bar in bars {
+        window.paint_quad(fill(bar.lane, color(252, 1.0)));
         if bar.maximum > 0.0 {
             let thickness = if bar.axis == 0 {
                 bar.thumb.size.height
@@ -207,5 +206,16 @@ pub(super) fn paint(
                 }
             });
         }
+    }
+    if bars.len() == 2 {
+        let vertical = &bars[1];
+        let horizontal = &bars[0];
+        window.paint_quad(fill(
+            Bounds::new(
+                point(vertical.lane.left(), horizontal.lane.top()),
+                size(vertical.lane.size.width, horizontal.lane.size.height),
+            ),
+            color(252, 1.0),
+        ));
     }
 }
