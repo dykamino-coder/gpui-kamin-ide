@@ -48,7 +48,7 @@ use crate::{
 };
 
 #[cfg(feature = "content_size")]
-use crate::compute::common::scrollable_overflow::compute_scrollable_overflow_contribution;
+use crate::compute::common::scrollable_overflow::{contribution_from_origin, mirrored};
 
 /// Элемент лунок до размещения.
 struct LaneChild {
@@ -1325,6 +1325,8 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
     if run_mode == RunMode::ComputeSize {
         return LayoutOutput::from_outer_size(container_border_box);
     }
+    #[cfg(feature = "content_size")]
+    let padding_box = container_border_box - border.sum_axes();
     let stack_content = f32_max(0.0, stack_border_box - stack_inset);
     let effective_stack = stack_avail.unwrap_or(stack_content);
 
@@ -1456,6 +1458,8 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         (&grid_tracks, n, stacking_size),
         #[cfg(feature = "content_size")]
         is_scroll_container,
+        #[cfg(feature = "content_size")]
+        padding_box,
     );
     // The stacking axis exports the highest first and lowest last baseline
     // across tracks (css-grid-3 §6.5), using actual content baseline sets.
@@ -1566,8 +1570,7 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
                 Direction::Ltr
             },
             container_border_box,
-            // Grid lanes measure their items' overflow physically (`final_placement`).
-            Size { width: false, height: false },
+            flow,
             border,
             #[cfg(feature = "content_size")]
             is_scroll_container,
@@ -1613,6 +1616,11 @@ pub(super) fn compute_grid_lanes_layout<Tree: LayoutGridContainer>(
         );
     }
 
+    // A scroll container's end padding on the side each axis runs to, then the physical
+    // rectangle (CSS Overflow 3 §2.2), as every grid container gives it.
+    #[cfg(feature = "content_size")]
+    let item_content_size_contribution =
+        super::grid_physical_overflow(item_content_size_contribution, is_scroll_container, padding, padding_box, flow);
     LayoutOutput::from_sizes_and_all_baselines(
         container_border_box,
         item_content_size_contribution,

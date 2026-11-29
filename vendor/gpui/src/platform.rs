@@ -1571,6 +1571,12 @@ pub trait PlatformTextSystem: Send + Sync {
     }
 }
 
+/// KaminIDE patch: a default-ignorable code point the test shaper lays out
+/// with no advance (`NoopTextSystem::layout_line`).
+fn default_ignorable(c: char) -> bool {
+    matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+}
+
 #[expect(missing_docs)]
 pub struct NoopTextSystem;
 
@@ -1663,10 +1669,13 @@ impl PlatformTextSystem for NoopTextSystem {
                     index: ix,
                     is_emoji: glyph.0 == 2,
                 });
-                if glyph.0 == 2 {
-                    position += em_width * 2.0;
-                } else {
-                    position += em_width;
+                // KaminIDE patch: a default-ignorable code point (Unicode §5.21:
+                // zero width joiners and spaces, the word joiner U+2060, the
+                // zero width no-break space U+FEFF, bidi controls, the soft
+                // hyphen) is invisible and has no advance, as platform shapers
+                // (DirectWrite, Core Text, HarfBuzz) lay it out.
+                if !default_ignorable(c) {
+                    position += if glyph.0 == 2 { em_width * 2.0 } else { em_width };
                 }
             } else {
                 position += em_width

@@ -22,4 +22,30 @@ impl ColumnStack {
             (col, 0.0)
         }
     }
+
+    /// How far the columns of `plan` reach along the inline axis from the
+    /// stack's start, the overflow columns included: the stack's scrollable
+    /// overflow on that axis (css-multicol-1 §8.2, «columns that overflow
+    /// the multi-column container in the inline direction»).
+    pub(crate) fn inline_reach(&self, plan: &crate::layout::fragment::plan::Plan) -> f32 {
+        let n = plan
+            .into_iter()
+            .map(|f| self.place(f.col).0 + 1)
+            .max()
+            .unwrap_or(0);
+        if n == 0 {
+            return 0.0;
+        }
+        n as f32 * self.col_w.get() + (n - 1) as f32 * self.gap
+    }
+
+    /// The balanced height of `kids` and the inline reach of its columns,
+    /// without baselines (`Recipe::measure` for a stack measured whole).
+    pub(crate) fn balanced_extent(
+        &self,
+        kids: &[crate::layout::fragment::types::Kid],
+    ) -> crate::layout::multicol::spanner::RowExtent {
+        let (height, _, plan, _) = self.balance(kids);
+        (height, None, None, self.inline_reach(&plan))
+    }
 }

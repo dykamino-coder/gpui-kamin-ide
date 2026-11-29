@@ -75,8 +75,8 @@ pub fn contribution_from_origin(
 /// same orientation: KaminIDE callers go through `contribution_from_origin`. The node's own
 /// `scrollable_overflow_rect` propagates to the parent only where the node's overflow allows it
 /// to escape: a scroll container (`Hidden`/`Scroll` in either axis) clips both axes and
-/// contributes only its border box, while for non-scroll-containers `Clip` clips just its own
-/// axis and `Visible` propagates.
+/// contributes only its border box, while any other box propagates its overflow as it reports
+/// it, a box that clips (`Clip`) having clipped it at its overflow clip edge.
 ///
 /// Boxes positioned wholly in the unreachable scrollable overflow region (entirely before the
 /// scroll origin in either axis) must be clipped by a scroll container and are excluded from its
@@ -96,10 +96,10 @@ pub fn compute_scrollable_overflow_contribution(
 ) -> Rect<f32> {
     let is_scroll_container = overflow.x.is_scroll_container() || overflow.y.is_scroll_container();
     let overflow_is_contained = contain.contains_scrollable_overflow();
-    let propagates = Point {
-        x: !is_scroll_container && !overflow_is_contained && overflow.x == Overflow::Visible,
-        y: !is_scroll_container && !overflow_is_contained && overflow.y == Overflow::Visible,
-    };
+    // KaminIDE patch: a box that clips (`Clip`) reports its overflow already clipped at its
+    // overflow clip edge (`kamin_output::clip_overflow`), so it propagates as reported.
+    let propagates = !is_scroll_container && !overflow_is_contained;
+    let propagates = Point { x: propagates, y: propagates };
     let end_extent = Size {
         width: if propagates.x { f32_max(size.width, scrollable_overflow_rect.right) } else { size.width },
         height: if propagates.y { f32_max(size.height, scrollable_overflow_rect.bottom) } else { size.height },

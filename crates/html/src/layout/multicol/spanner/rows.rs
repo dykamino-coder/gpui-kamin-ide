@@ -5,8 +5,9 @@ use gpui::Pixels;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Высота ряда и его первая/последняя базовые линии (`Recipe::measure`).
-pub(crate) type RowExtent = (f32, Option<Pixels>, Option<Pixels>);
+/// The height of a row, its first and last baselines and the inline reach of
+/// its columns, the overflow columns included (`Recipe::measure`).
+pub(crate) type RowExtent = (f32, Option<Pixels>, Option<Pixels>, f32);
 
 /// Resolved space of one `SpannerFlow` build: width and definite height bits.
 pub(crate) type BuildSpace = (u32, Option<u32>);

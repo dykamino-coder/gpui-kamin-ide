@@ -22,14 +22,18 @@ const MODES: [(&str, &str, [bool; 2]); 8] = [
 ];
 
 /// The scroller's border box (200px content, 20px padding, no bars).
-const BOX: f32 = 240.;
-const PAD: f32 = 20.;
+pub(super) const BOX: f32 = 240.;
+pub(super) const PAD: f32 = 20.;
 /// The content's length along an axis it overflows.
 const LONG: f32 = 500.;
 
 /// The painted opaque green box of `length` along `axis`, as (start,
 /// end) on each physical axis in CSS px.
-fn green(cx: &mut VisualTestContext, axis: usize, length: f32) -> Option<[(f32, f32); 2]> {
+pub(super) fn green(
+    cx: &mut VisualTestContext,
+    axis: usize,
+    length: f32,
+) -> Option<[(f32, f32); 2]> {
     cx.update(|window, _| {
         let s = window.scale_factor();
         window.painted_quads().into_iter().find_map(|q| {
@@ -45,7 +49,7 @@ fn green(cx: &mut VisualTestContext, axis: usize, length: f32) -> Option<[(f32, 
     })
 }
 
-fn wheel_to_far_end(cx: &mut VisualTestContext) {
+pub(super) fn wheel_to_far_end(cx: &mut VisualTestContext) {
     // A negative delta scrolls toward the far end of an axis, whichever
     // physical side that is (a reversed axis projects the offset, as the
     // scroll origin sits at its end); one axis per wheel, a wheel moves along
@@ -92,7 +96,7 @@ fn check(
     }
 }
 
-fn scroller(mode: &str, dir: &str, display: &str, content: &str) -> String {
+pub(super) fn scroller(mode: &str, dir: &str, display: &str, content: &str) -> String {
     format!(
         "<body style='margin:0'><div style='width:200px;height:200px;padding:{PAD}px;\
          overflow:auto;scrollbar-width:none;writing-mode:{mode};direction:{dir};\
@@ -142,11 +146,32 @@ fn a_grid_item_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_flex_item_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppContext) {
-    // Known limitation: a sideways-lr flex container places an item that
-    // overflows its upward main axis from the top, not from its main-start
-    // (the bottom) edge; that is flex placement, not the scroll range.
+    // sideways-lr has its own test below, which records a known defect.
     each_mode(cx, "flex", |mode, dir| {
         (mode != "sideways-lr").then(|| (scroller(mode, dir, "flex", SQUARE), vec![0, 1]))
+    });
+}
+
+/// Known defect (flex placement, not the scroll range): a sideways-lr flex
+/// container places an item that overflows its upward main axis from the
+/// top instead of from its main-start (bottom) edge, so the part past the
+/// top cannot be scrolled to. The test fails until flex placement is fixed;
+/// then drop `should_panic` and the exclusion above.
+#[gpui::test]
+#[should_panic(expected = "flex sideways-lr ltr y")]
+fn a_flex_item_scrolls_from_padding_to_padding_in_sideways_lr(cx: &mut TestAppContext) {
+    each_mode(cx, "flex", |mode, dir| {
+        (mode == "sideways-lr").then(|| (scroller(mode, dir, "flex", SQUARE), vec![0, 1]))
+    });
+}
+
+/// Review 1319 rev9: grid lanes measure their items from the scroll origin
+/// and add the end padding, as every other producer does.
+#[gpui::test]
+fn a_grid_lanes_item_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppContext) {
+    each_mode(cx, "grid-lanes", |mode, dir| {
+        let display = "grid-lanes;grid-template-columns:500px";
+        Some((scroller(mode, dir, display, SQUARE), vec![0, 1]))
     });
 }
 
@@ -169,14 +194,7 @@ fn a_float_scrolls_from_padding_to_padding_in_either_direction(cx: &mut TestAppC
 /// from the bottom up).
 #[gpui::test]
 fn a_long_line_scrolls_from_padding_to_padding_in_every_mode(cx: &mut TestAppContext) {
-    // Known limitation: in a left-to-right horizontal line the test text
-    // system gives the atom's carrier (U+FEFF) a glyph advance, and the line
-    // box counts it past the atom (measured: a 500px atom makes a 509.6px
-    // line); the line box rule itself is pinned by `line_overflow`'s tests.
     each_mode(cx, "line", |mode, dir| {
-        if (mode, dir) == ("horizontal-tb", "ltr") {
-            return None;
-        }
         let vertical = mode != "horizontal-tb";
         let (w, h) = if vertical { (20, 500) } else { (500, 20) };
         let atom = format!(

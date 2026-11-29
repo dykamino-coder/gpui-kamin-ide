@@ -1237,6 +1237,18 @@ impl ToTaffy<taffy::style::Style> for Style {
                 width: self.contained_intrinsic_size[0].map(|size| size * scale_factor),
                 height: self.contained_intrinsic_size[1].map(|size| size * scale_factor),
             },
+            // KaminIDE patch: the overflow clip edge past the padding box of a box that clips
+            // both axes (`overflow_clip_offset`: top, right, bottom, left), where layout clips
+            // the scrollable overflow it shows (`kamin_output::clip_overflow`).
+            overflow_clip_margin: match (self.overflow.x, self.overflow.y, self.overflow_clip_offset) {
+                (crate::Overflow::Clip, crate::Overflow::Clip, Some([top, right, bottom, left])) => taffy::Rect {
+                    left: left * scale_factor,
+                    right: right * scale_factor,
+                    top: top * scale_factor,
+                    bottom: bottom * scale_factor,
+                },
+                _ => taffy::Rect::ZERO,
+            },
             // KaminIDE patch: `contain: layout` — базовых линий нет.
             contain: if self.hides_baseline {
                 taffy::Contain::LAYOUT

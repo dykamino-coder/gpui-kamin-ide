@@ -754,9 +754,10 @@ crate::util::parse::impl_parse_for_keyword_enum!(Overflow,
 ///
 ///   - [`Contain::LAYOUT`]: the box establishes an independent formatting context, and is treated
 ///     as having no baseline for baseline-alignment purposes (layout containment).
-///   - [`Contain::PAINT`]: the box establishes an independent formatting context. Paint
-///     containment's other effects (clipping, containing absolutely-positioned descendants,
-///     stacking context) are outside of Taffy's scope.
+///   - [`Contain::PAINT`]: the box establishes an independent formatting context. KaminIDE
+///     patch: its scrollable overflow is clipped at its overflow clip edge, as for
+///     `overflow: clip`. Paint containment's other effects (painting, containing
+///     absolutely-positioned descendants, stacking context) are outside of Taffy's scope.
 ///
 /// The `style` containment type has no effect on layout and is therefore not represented
 /// (it is accepted and ignored when parsing). Size and inline-size containment are not
@@ -818,10 +819,13 @@ impl Contain {
 
     /// Whether this containment prevents the box's overflowing content from contributing to an
     /// ancestor's scrollable overflow region (layout containment treats such overflow as ink
-    /// overflow; paint containment clips it)
+    /// overflow). KaminIDE patch: paint containment does not; it clips the overflow at the
+    /// overflow clip edge, as `overflow: clip` does (`kamin_output::clip_overflow`), and the
+    /// clipped overflow contributes (CSS Containment 2 §3.3; Blink
+    /// `ScrollableOverflowCalculator::ScrollableOverflowForPropagation`).
     #[inline(always)]
     pub const fn contains_scrollable_overflow(self) -> bool {
-        self.intersects(Contain::LAYOUT.union(Contain::PAINT))
+        self.contains(Contain::LAYOUT)
     }
 }
 
@@ -972,6 +976,11 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub scrollbar_width: f32,
     /// KaminIDE patch: the bars layout decides from the content (`overflow: auto`).
     pub kamin_scrollbars: ScrollbarLayout,
+    /// KaminIDE patch: how far the overflow clip edge of a box that clips both axes
+    /// (`overflow: clip`, paint containment) lies past its padding box on each side
+    /// (`overflow-clip-margin` from its reference box, CSS Overflow 3 §3.2); its scrollable
+    /// overflow is clipped there (`kamin_output::clip_overflow`).
+    pub overflow_clip_margin: Rect<f32>,
     /// The layout-affecting parts of the CSS `contain` property
     pub contain: Contain,
     /// Empty content-box intrinsic sizes for size-contained physical axes.
@@ -1234,6 +1243,7 @@ impl<S: CheapCloneStr> Style<S> {
         },
         scrollbar_width: 0.0,
         kamin_scrollbars: ScrollbarLayout::NONE,
+        overflow_clip_margin: Rect::ZERO,
         contain: Contain::NONE,
         contained_intrinsic_size: Size::NONE,
         #[cfg(feature = "float_layout")]
@@ -2284,6 +2294,7 @@ mod tests {
             overflow: Default::default(),
             scrollbar_width: 0.0,
             kamin_scrollbars: Default::default(),
+            overflow_clip_margin: Rect::ZERO,
             contain: Default::default(),
             contained_intrinsic_size: Size::NONE,
             position: Default::default(),
@@ -2454,12 +2465,13 @@ mod tests {
         assert_type_size::<Option<GridLanes>>(20);
         assert_type_size::<Option<(f32, bool)>>(8);
         assert_type_size::<Size<Option<f32>>>(16);
-        assert_type_size::<Style<String>>(1016);
+        // KaminIDE patch: + `overflow_clip_margin` (a `Rect<f32>`, 16 bytes).
+        assert_type_size::<Style<String>>(1032);
 
         // String-type dependent (Arc<str>)
         assert_type_size::<GridTemplateComponent<Arc<str>>>(56);
         assert_type_size::<GridPlacement<Arc<str>>>(24);
         assert_type_size::<Line<GridPlacement<Arc<str>>>>(48);
-        assert_type_size::<Style<Arc<str>>>(984);
+        assert_type_size::<Style<Arc<str>>>(1000);
     }
 }
