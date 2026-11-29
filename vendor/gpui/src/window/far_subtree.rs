@@ -19,14 +19,15 @@ use super::*;
 
 thread_local! {
     /// Subtrees given a cull owner outside the root paint environment.
-    static ENV_REFUSALS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static ENV_REFUSALS: std::cell::Cell<[u64; 4]> = const { std::cell::Cell::new([0; 4]) };
 }
 
 /// KaminIDE patch: the subtrees given a cull owner that were drawn because
-/// they lay outside the root paint environment since the last call (DevTools
-/// work counters tell why far subtrees are drawn).
-pub fn take_far_env_refusals() -> u64 {
-    ENV_REFUSALS.with(|n| n.replace(0))
+/// they lay outside the root paint environment since the last call, by
+/// cause: a transform or mask, an opacity or group, an exact element offset,
+/// a segment capture (DevTools work counters tell why far subtrees are drawn).
+pub fn take_far_env_refusals() -> [u64; 4] {
+    ENV_REFUSALS.with(|n| n.replace([0; 4]))
 }
 
 impl Window {
@@ -35,7 +36,20 @@ impl Window {
     /// (see the module); `None` when the subtree must be drawn.
     pub fn far_subtree(&mut self, id: LayoutId, bounds: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
         if !self.retained_root_environment() {
-            ENV_REFUSALS.with(|n| n.set(n.get() + 1));
+            let why = if !self.transformation_stack.is_empty() || self.mask_map.is_some() || self.mask_scale.is_some() || !self.plane_contexts.is_empty() {
+                0
+            } else if self.element_opacity != 1.0 || self.next_frame.scene.in_group {
+                1
+            } else if self.exact_element_offset_depth != 0 {
+                2
+            } else {
+                3
+            };
+            ENV_REFUSALS.with(|n| {
+                let mut all = n.get();
+                all[why] += 1;
+                n.set(all)
+            });
             return None;
         }
         let scale = self.scale_factor();
