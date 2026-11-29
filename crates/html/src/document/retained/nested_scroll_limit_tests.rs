@@ -79,6 +79,10 @@ fn a_scroller_whose_content_fits_does_not_move(cx: &mut TestAppContext) {
     assert!(before > 0, "the scroller shows its lines");
     for _ in 0..3 {
         wheel(vcx, -100_000., -100_000.);
-        assert_eq!(lines_in_view(vcx), before, "a scroller with no overflow scrolled");
+        assert_eq!(
+            lines_in_view(vcx),
+            before,
+            "a scroller with no overflow scrolled"
+        );
     }
 }
