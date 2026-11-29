@@ -5,10 +5,10 @@
 //! stay replayable.
 
 use crate::Document;
+use crate::hooks::{IntoHooked, Wrap};
 use gpui::{
-    AnyElement, App, Bounds, Context, DispatchPhase, Element, ElementId, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, WeakEntity, Window,
+    AnyElement, App, Bounds, Context, DispatchPhase, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, WeakEntity, Window,
 };
 
 /// What the pointer did.
@@ -41,7 +41,7 @@ pub fn with_pointer<V: 'static>(
         root: root.into_any_element(),
         listen: Box::new(move |window| listen_pointer(window, view.clone(), doc)),
     }
-    .into_any_element()
+    .hooked()
 }
 
 /// The element of `with_pointer`.
@@ -50,57 +50,12 @@ struct Pointered {
     listen: Box<dyn Fn(&mut Window)>,
 }
 
-impl IntoElement for Pointered {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for Pointered {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
+impl Wrap for Pointered {
+    fn child(&mut self) -> &mut AnyElement {
+        &mut self.root
     }
 
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        (self.root.request_layout(window, cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.root.prepaint(window, cx);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         (self.listen)(window);
         self.root.paint(window, cx);
     }

@@ -44,10 +44,10 @@ pub(super) fn resolve_logical(mut nodes: Vec<Node>, vcx: ValueCx<'_>) -> Vec<Nod
                 // Соседи с одним каскадом получают общий результат, а не копии групп.
                 sharing.resolve(e.style.cascaded_mut(), wm, parent_vertical, is_cell, vcx);
             }
-            // Слои `::first-letter` и `::first-line` — копии стиля элемента,
-            // снятые до этого прохода, поэтому логические стороны ложатся на их
-            // физические поля тем же письмом, что у элемента
-            // (`::first-letter { margin-block-start }` доезжает до буквицы).
+            // The `::first-letter` and `::first-line` layers are copies of the
+            // element's style taken before this pass: logical sides map to their
+            // physical fields in the element's writing mode (`::first-letter {
+            // margin-block-start }` reaches the initial letter).
             for layer in [e.first_letter.as_mut(), e.first_line.as_mut()]
                 .into_iter()
                 .flatten()

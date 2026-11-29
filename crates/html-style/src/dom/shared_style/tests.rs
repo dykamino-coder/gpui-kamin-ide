@@ -74,7 +74,7 @@ fn element_copies_share_pseudo_layers_and_keyframes() {
             .is_none()
     );
     assert!(
-        copy.first_letter
+        copy.first_line
             .as_ref()
             .unwrap()
             .cascaded()

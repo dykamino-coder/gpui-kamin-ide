@@ -2,11 +2,11 @@
 //! `::first-line`, `::marker`. Dynamic states (`:hover`, …) are no layer:
 //! they are matched in the base cascade from the document's element states
 //! and change through a restyle (`values::element_states`).
-//! Слои первой буквы/строки собираются копией базового стиля
-//! с наложенными правилами; «свои» варианты без базы — в
-//! `first_letter_own`/`first_line_own`. `::marker` — только собственные
-//! объявления поверх умолчаний маркера (css-lists-3 §3.1.1), без копии стиля
-//! `<li>`; его `content` сворачивает `walk` уже после снятия номера пункта.
+//! The first-letter and first-line layers are a copy of the base style with
+//! their rules applied; the variants without a base are
+//! `first_letter_own`/`first_line_own`. `::marker` takes only its own
+//! declarations over the marker defaults (css-lists-3 §3.1.1), no copy of the
+//! `<li>` style; `walk` folds its `content` after the item number is taken.
 
 use super::initial_pseudos;
 use crate::style::cascade::vars::CascadeCx;

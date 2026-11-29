@@ -15,9 +15,9 @@ use crate::paint::apply::conversion::converted_div;
 use crate::paint::decorations::decorations;
 use gpui::{ParentElement, Styled};
 
-/// Базовый стиль элемента и дорисовка того, чего в
-/// `gpui::Style` нет: обводки, размытия подложки, разноцветных сторон рамки.
-/// `cx` — контекст раскладки места, где коробка строится (`LayoutCx`).
+/// The element's base style plus what `gpui::Style` lacks: outlines, backdrop
+/// blurs, borders with sides of different colours. `cx`: the layout context of
+/// the place the box is built in (`LayoutCx`).
 pub(crate) fn styled_div(e: &Element, cx: &crate::layout::cx::LayoutCx) -> gpui::Div {
     styled_div_with(e, &BoxStyle::shared(e.style.used()), cx)
 }
