@@ -112,7 +112,9 @@ impl FlowReuse {
                 super::Root::Body { body, .. } => boxes.box_of(body),
                 super::Root::TopLevel => Some(crate::dom::BoxId::NONE),
             };
-            if flow == Some(parent) || boxes.get(parent).is_none() {
+            // So is a block of a nested flow (`flow::claim`), whose host is built.
+            let nested = self.seats.hosts.borrow().contains(&parent);
+            if flow == Some(parent) || nested || boxes.get(parent).is_none() {
                 return None;
             }
             (owner, boxes.clock(), boxes.distributed(owner))

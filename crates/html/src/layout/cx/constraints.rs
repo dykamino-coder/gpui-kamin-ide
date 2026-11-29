@@ -124,9 +124,19 @@ impl BoxConstraints {
     }
 
     /// Start recording outside width reads of a subtree into `sink`: both
-    /// widths of this context come from outside it.
+    /// widths of this context come from outside it. In a context already
+    /// tracked (a nested flow inside a recorded subtree), the reads that
+    /// reach outside the outer subtree go to the outer sink too.
     pub(crate) fn track_widths(&mut self, sink: Rc<dyn WidthSink>) {
-        self.track_widths_in_place(sink);
+        match self.tracking() {
+            true => self.track_widths_below(sink),
+            false => self.track_widths_in_place(sink),
+        }
+    }
+
+    /// A subtree around this context records its outside width reads.
+    pub(crate) fn tracking(&self) -> bool {
+        self.widths.sink().is_some() || self.cb_outside.get() || self.avail_outside.get()
     }
 
     /// `track_widths` in this shared context, until `untrack_widths`: the

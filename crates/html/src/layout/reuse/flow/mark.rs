@@ -22,6 +22,8 @@ pub(crate) struct Mark {
     pub(super) replay: bool,
     /// The child may be recorded as a far block (`FlowCx::far_candidate`).
     pub(super) far: bool,
+    /// The child hosted a nested flow in its build (`FlowCx::seat`).
+    pub(super) hosted: bool,
     /// The child's outside width reads go to the flow's record state
     /// (`FlowReuse::far_widths`): it is built with the flow's own options
     /// recording into it (`FlowCx::child_opts`); `widths` stays empty.
@@ -69,6 +71,7 @@ pub(super) fn mark_of(opts: &RenderOpts, out: usize) -> Mark {
         widths: None,
         replay: false,
         far: false,
+        hosted: false,
         shared_widths: false,
         skip_origin: None,
         paint_last: None,
@@ -96,6 +99,10 @@ impl super::FlowCx {
                 .paint
                 .held_paint_last
                 .set(crate::layout::cx::deferred::HeldPaintLast::Asked(e.node_id));
+        } else if mark.far && opts.cx.constraints.tracking() {
+            // A nested flow inside a recorded subtree: the child's reads go
+            // to its own flag and on to the outer record (`track_widths`).
+            mark.widths = Some(Rc::default());
         } else if mark.far {
             // Width reads happen during the child's build only, and
             // `record_far` reads the flag right after it.

@@ -49,9 +49,9 @@ pub(super) struct Excess {
 }
 
 /// A far block's layout subtree with the build inputs it was requested for,
-/// kept in the far state of the document (`FrameFar::records`). Its flow key
-/// is the store's: records of another key outside the widths are dropped
-/// with the key (`Store::reset_replays`).
+/// kept in the far state of the document (`FrameFar::records`). It holds for
+/// its flow's key outside the widths: a change drops it with the key
+/// (`Store::reset_replays`) or, in a nested flow, marks it stale.
 pub(crate) struct FarRecord {
     source: Source,
     start: Counters,
@@ -65,12 +65,16 @@ pub(crate) struct FarRecord {
     scope: u32,
     /// Claimed by the build being finished (`FlowReuse::finish_far`).
     claimed: Cell<bool>,
+    /// The owner of the record's flow (`FlowKey::owner`).
+    pub(super) flow: u64,
+    /// Its nested flow's key changed outside the widths (`reset_flow_replays`).
+    pub(super) stale: Cell<bool>,
 }
 
 impl FarRecord {
     /// The record fits a flow at counters `start` with subtree `e`.
     pub(super) fn fits(&self, start: Counters, e: &Element) -> bool {
-        self.start == start && self.source.same(e)
+        !self.stale.get() && self.start == start && self.source.same(e)
     }
 
     /// Mark the record claimed by this build; it stays for the next one.
@@ -89,6 +93,7 @@ type Placed = (Bounds<ScaledPixels>, Option<Bounds<ScaledPixels>>);
 /// A far record in the making, kept in its recorder (`FarRecorder`), which
 /// lives in the frame's element arena like the block's own elements.
 pub(super) struct PendingFar {
+    flow: u64,
     start: Counters,
     end: Counters,
     layout: Option<RetainedSubtree>,
@@ -98,8 +103,9 @@ pub(super) struct PendingFar {
 }
 
 impl PendingFar {
-    pub(super) fn new(start: Counters, end: Counters) -> Self {
+    pub(super) fn new(flow: u64, start: Counters, end: Counters) -> Self {
         Self {
+            flow,
             start,
             end,
             layout: None,
@@ -118,6 +124,8 @@ impl PendingFar {
             excess,
             scope,
             claimed: Cell::new(false),
+            flow: self.flow,
+            stale: Cell::new(false),
         })
     }
 }

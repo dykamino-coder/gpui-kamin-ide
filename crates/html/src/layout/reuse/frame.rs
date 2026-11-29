@@ -147,8 +147,7 @@ impl FlowReuse {
         let pending = self.pending.take();
         let tracked = pending.len() as u64;
         let mut unrecorded = self.store.unrecorded.take();
-        // Each record is sealed in place and kept as it is: nothing is
-        // allocated per block here, and the map grows once.
+        // Each record is sealed in place: nothing is allocated per block, the map grows once.
         next.reserve(pending.len());
         for pending in pending {
             let node = pending.record.source.id();
@@ -170,6 +169,7 @@ impl FlowReuse {
         self.finish_replays(screen);
         self.finish_contents();
         self.finish_far();
+        self.store.keep_nested(self.seats.claimed.take());
         // The frame's ink measures are read: the sinks go with the frame.
         self.ink.release();
         // Кадр без записей и пропусков под тем же ключом оставляет прежние:
