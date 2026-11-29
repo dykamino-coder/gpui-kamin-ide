@@ -1399,7 +1399,7 @@ impl Frame {
                     .all(|key| !prev_frame.element_states.contains_key(key))
             })
         {
-        // A retained tree transfers its table without hashing every key again.
+            // A retained tree transfers its table without hashing every key again.
             mem::swap(&mut self.element_states, &mut prev_frame.element_states);
             for (key, state) in prev_frame.element_states.drain() {
                 self.element_states.entry(key).or_insert(state);

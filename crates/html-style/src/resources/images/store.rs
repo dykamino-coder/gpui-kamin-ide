@@ -18,6 +18,7 @@ mod keep;
 mod keep_tests;
 mod rasters;
 mod resolve;
+mod revalidate;
 mod subscriptions;
 #[cfg(test)]
 mod tests;
@@ -189,34 +190,6 @@ impl ImageStore {
         }
         self.revision += 1;
         id
-    }
-
-    /// Перепроверить ревизии прочитанного: изменившийся, появившийся или исчезнувший файл
-    /// ставится заново, прежнее состояние держится до нового итога. Число поставленных.
-    pub fn revalidate(&mut self) -> usize {
-        let mut queued = Vec::new();
-        for (slot, cell) in self.slots.iter_mut().enumerate() {
-            let Some(entry) = cell.entry.as_mut() else {
-                continue;
-            };
-            let Some(seen) = &entry.content else { continue };
-            if *seen == Revision::Immutable
-                || self.services.loader.revision(&entry.request.url) == *seen
-            {
-                continue;
-            }
-            self.attempts += 1;
-            entry.attempt = self.attempts;
-            entry.content = None;
-            queued.push(ImageId {
-                slot: slot as u32,
-                generation: cell.generation,
-            });
-        }
-        for &id in &queued {
-            self.enqueue(id);
-        }
-        queued.len()
     }
 
     /// Обновление документа: все запросы и подписки отбрасываются, итоги прежнего

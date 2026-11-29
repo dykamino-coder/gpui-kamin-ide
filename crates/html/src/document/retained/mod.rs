@@ -106,6 +106,7 @@ mod band_rerecord_tests;
 #[cfg(test)]
 mod band_value_tests;
 mod record;
+mod resources;
 pub(crate) use record::frame_miss_code;
 mod builder;
 #[cfg(test)]
@@ -156,6 +157,8 @@ pub(super) struct Slot {
     misses: Cell<[u64; record::MISSES]>,
     /// Why the last painted record was not published for replay.
     unsettled: Cell<Option<record::FrameMiss>>,
+    /// Resource revisions sampled once for this document in a window frame.
+    resources: resources::FrameResources,
 }
 
 /// Опции хоста, от которых зависит кадр. Остальные поля `RenderOpts` хосту
@@ -186,10 +189,9 @@ impl Document {
         self.root_phases
             .called(crate::why::root::Work::RenderViewport);
         let key = FrameKey::of(opts);
-        let candidate =
-            self.retained.inputs(key.as_ref()).is_ok() && self.state.values.resources_unchanged();
+        let candidate = self.retained.inputs(key.as_ref()).is_ok();
         let prepared = self.retained.take_prepared(&key);
-        let mut builder = self.frame_builder(opts, &key);
+        let mut builder = self.frame_builder(opts);
         builder.phases = prepared.as_ref().map_or_else(
             || self.frame_attempt(opts, false),
             |prepared| prepared.phases.clone(),

@@ -93,7 +93,8 @@ impl Document {
                         let environment =
                             super::window_key::WindowKey::capture(bounds, window, cx, &self.state);
                         let epoch = record.begin(&self.reuse, window);
-                        let replay = match self.state.values.resources_unchanged() {
+                        let resources = self.retained.resources_unchanged(&self.state, window);
+                        let replay = match resources {
                             true if !self.state.scrolling.preparing() => {
                                 let slot = &self.retained;
                                 let candidate = record.inputs.as_ref().map_or_else(
@@ -113,7 +114,8 @@ impl Document {
                         if replay {
                             return;
                         }
-                        let mut builder = self.frame_builder(opts, &Some(key.clone()));
+                        let mut builder = self.frame_builder(opts);
+                        builder.layout_keys = resources;
                         builder.phases = self.frame_attempt(opts, true);
                         let before = window.next_frame_callback_count();
                         let (tree, flow, layout_inputs) =
@@ -172,11 +174,7 @@ impl Document {
         self.root_phases.take()
     }
 
-    pub(super) fn frame_builder(
-        &self,
-        opts: &crate::RenderOpts,
-        key: &Option<FrameKey>,
-    ) -> Builder {
+    pub(super) fn frame_builder(&self, opts: &crate::RenderOpts) -> Builder {
         Builder {
             state: self.state.clone(),
             nodes: self.nodes.clone(),
@@ -185,7 +183,7 @@ impl Document {
             opts: opts.with_doc(self.state.clone()),
             store: self.reuse.clone(),
             counters: Cell::new(None),
-            layout_keys: key.is_some() && self.state.values.resources_unchanged(),
+            layout_keys: false,
             phases: Default::default(),
             work: self.root_phases.clone(),
         }

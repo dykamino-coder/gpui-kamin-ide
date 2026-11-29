@@ -10,6 +10,9 @@ impl Retained {
         window: &mut Window,
         cx: &mut App,
     ) -> LayoutId {
+        let resources = self.slot.resources_unchanged(&self.builder.state, window);
+        self.builder.layout_keys = self.key.is_some() && resources;
+        self.unbuilt |= !resources && self.tree.is_none();
         if std::mem::take(&mut self.unbuilt) {
             self.slot.builds.set(self.slot.builds.get() + 1);
             kamin_style::journal::window_document_build();
