@@ -131,6 +131,19 @@ class AggregateTests(unittest.TestCase):
         self.assertFalse(growth(only_tests, Counter(), 'test'))
         self.assertTrue(growth(scan('#[cfg(not(test))] fn f() { s.used_mut(); }'), Counter(), 'test'))
 
+    def test_directory_mirror_owns_lower_tests_at_their_paths(self):
+        mirror = 'crates/html/src/lower_tests.rs'
+        sources = {DEFINITIONS: FIELDS, 'crates/html/src/lib.rs': '#[cfg(test)] mod lower_tests;',
+                   mirror: '#[path = "layout"] mod layout { mod block { #[cfg(test)] mod tests; } }',
+                   'crates/html/src/layout/block/tests.rs': 's.used_mut(); mod nested;',
+                   'crates/html/src/layout/block/tests/nested.rs': 's.width = 1;'}
+        counts = aggregate(sources)
+        self.assertEqual(counts['@used_mut', 'layout:test', 'escape'], 1)
+        self.assertEqual(counts['Computed.width', 'layout:test', 'write'], 1)
+        # Without the explicit test declaration the mirrored file stays production.
+        sources[mirror] = '#[path = "layout"] mod layout { mod block { mod tests; } }'
+        self.assertTrue(growth(aggregate(sources), Counter(), 'test'))
+
     def test_custom_path_cannot_exempt_an_unrelated_default_module(self):
         for attributes in ('#[cfg(test)] #[path="elsewhere.rs"]',
                            '#[path="elsewhere.rs"] #[cfg(test)]'):

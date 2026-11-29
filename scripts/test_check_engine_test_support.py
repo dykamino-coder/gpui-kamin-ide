@@ -31,9 +31,15 @@ class ManifestContract(unittest.TestCase):
             'upper': document('kamin-html', **{'dev-dependencies': {
                 'layout': {'package': 'kamin-layout', 'features': ['engine-test-support']}}})}
         self.assertEqual(manifest_errors(documents), [])
+        # A lower crate's tests may use the support of a crate below it.
+        below = {'paint': document('kamin-paint', **{'dev-dependencies': {
+            'kamin-layout': {'features': ['engine-test-support']}}})}
+        self.assertEqual(manifest_errors(below), [])
         for owner, kind in [('kamin-html', 'dependencies'),
                             ('kamin-html', 'build-dependencies'),
-                            ('kamin-paint', 'dev-dependencies')]:
+                            ('kamin-style', 'dev-dependencies'),
+                            ('kamin-layout', 'dev-dependencies'),
+                            ('engine-bench', 'dev-dependencies')]:
             with self.subTest(owner=owner, kind=kind):
                 invalid = {'upper': document(owner, **{kind: {
                     'kamin-layout': {'optional': True, 'features': ['engine-test-support']}}})}

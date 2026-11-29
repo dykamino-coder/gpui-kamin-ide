@@ -1,6 +1,7 @@
 """Keep lower HTML test helpers out of the ordinary Cargo feature graph.
 
-Only kamin-html dev-dependencies may select the reviewed support feature.
+Only a dev-dependency of kamin-html or of a lower crate may select the reviewed
+support feature, and only of a crate below its owner (`ORDER`).
 Cargo's resolved normal/feature edges complement manifest checks, including
 workspace inheritance and target-specific dependencies. This never builds code.
 """
@@ -14,6 +15,8 @@ import tomllib
 
 FEATURE = 'engine-test-support'
 LOWER = {'kamin-font-facts', 'kamin-style', 'kamin-layout', 'kamin-paint'}
+# Phase order: a crate's tests may use the support of the crates below it.
+ORDER = ['kamin-font-facts', 'kamin-style', 'kamin-layout', 'kamin-paint', 'kamin-html']
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -42,7 +45,8 @@ def manifest_errors(documents):
                         continue
                     target = spec.get('package', alias)
                     if not (context != 'workspace' and kind == 'dev-dependencies'
-                            and owner == 'kamin-html' and target in LOWER):
+                            and target in LOWER and owner in ORDER
+                            and ORDER.index(target) < ORDER.index(owner)):
                         errors.append(f'{path}: {context}.{kind}.{alias} may not activate {FEATURE}')
     return errors
 
