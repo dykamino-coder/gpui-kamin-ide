@@ -8,7 +8,7 @@ use crate::layout::block::sizing::BoxDimensions;
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::Len;
 
-pub(crate) fn inner(st: &Computed, outer: Option<f32>) -> Option<f32> {
+pub fn inner(st: &Computed, outer: Option<f32>) -> Option<f32> {
     inner_with_dimensions(st, &BoxDimensions::from_computed(st), outer)
 }
 

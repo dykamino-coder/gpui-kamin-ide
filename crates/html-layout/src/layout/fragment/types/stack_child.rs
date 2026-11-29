@@ -28,7 +28,7 @@ pub struct StackChild {
     /// Рецепты ещё не востребованных копий; очищаются при замене дерева.
     pub(crate) fragment_builders: Vec<super::FragmentHandle>,
     /// Исходный normal-владелец OOF, независимо от вида рекордера.
-    pub(crate) source: Option<u64>,
+    pub source: Option<u64>,
     /// Щуп статической позиции прямого OOF с этим id (`static_probes`): место его
     /// заместителя во фрагментированном потоке; второе — блочное начальное поле
     /// OOF (от края поля до border box).
@@ -39,7 +39,7 @@ pub struct StackChild {
     #[cfg(feature = "wpt-harness")]
     pub(crate) probe: crate::layout::fragment::probe::diagnostics::FragmentProbes,
     /// Recorder of the main copy (`Watched::for_blocks`): measured breaks.
-    pub(crate) watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
+    pub watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
     /// Высоту и параллельный поток даёт РАСКЛАДКА копии шириной в колонку
     /// (`Some(ширина колонки)`): флоаты, внепоточные потомки и строки ребёнка
     /// выражает только она. Ставится в
@@ -52,7 +52,7 @@ pub struct StackChild {
     /// заменяются измеренными (`flow::blocks`, `Paragraph`).
     pub(crate) breaks_w: Option<BreaksAt>,
     /// Распорки роста ставит раскладка копии (`push::Regrow`), а не оценка.
-    pub(crate) regrow: Option<crate::layout::fragment::push::Regrow>,
+    pub regrow: Option<crate::layout::fragment::push::Regrow>,
     /// Запасные копии ТОГО ЖЕ ребёнка. Разрез между колонками рисует по
     /// копии на фрагмент: элемент GPUI рисуется ровно один раз, и показать
     /// одну коробку в двух колонках иначе нечем. Копий столько же, сколько
@@ -201,7 +201,7 @@ pub(crate) type CloneGeom =
 
 impl StackChild {
     /// Геометрия ребёнка для укладки (`Kid`).
-    pub(crate) fn kid(&self) -> super::rows::Kid {
+    pub fn kid(&self) -> super::rows::Kid {
         super::rows::Kid {
             h: self.h,
             mt: self.mt,

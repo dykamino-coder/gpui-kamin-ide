@@ -2,10 +2,10 @@
 //! строчный размер колонки, высота хвостового ряда после спаннера, подготовка и
 //! замер детей стопки колонок. Сборку элементов из этих мер ведёт `render`.
 
-mod children;
+pub mod children;
 mod floats;
-mod independent_kid;
-pub(crate) mod laid;
+pub mod independent_kid;
+pub mod laid;
 pub(crate) mod native_float;
 mod prepared;
 mod rows;

@@ -14,7 +14,7 @@ mod axes;
 pub mod columns;
 pub mod probes;
 
-mod context;
+pub mod context;
 mod finish;
 mod table_border_widths;
 mod table_clipped_content;
@@ -24,7 +24,7 @@ use crate::layout::table::finish::*;
 mod cell_borders;
 pub(super) mod rows;
 use crate::layout::table::cell_borders::*;
-mod build_rows;
+pub mod build_rows;
 use build_rows::table_rows_with_bands;
 mod zero_cols;
 use zero_cols::zero_width_cols;

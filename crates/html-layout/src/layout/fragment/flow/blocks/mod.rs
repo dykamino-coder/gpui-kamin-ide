@@ -23,7 +23,7 @@ mod pushed;
 mod stack;
 pub(crate) use geometry::{BlockBreaks, MeasuredBreaks};
 mod laid;
-pub(crate) use laid::{Laid, TableFrame};
+pub use laid::{Laid, TableFrame};
 mod trees;
 pub(crate) use trees::{plain_tree, stacked_tree, table_tree};
 pub(crate) mod table;
@@ -31,7 +31,7 @@ use table::TableBox;
 mod grid;
 mod grid_breaks;
 mod grid_items;
-pub(crate) use grid::{GridBox, Pushed, RowPush, grid_container};
+pub use grid::{GridBox, Pushed, RowPush, grid_container};
 pub(crate) use grid_items::{ItemFrame, ItemResume, ItemWindow, resume_items};
 mod grid_tree;
 pub(crate) use grid_tree::{grid_items_resume, grid_tree};
@@ -140,7 +140,7 @@ pub(crate) struct BlockKid {
 impl BlockBox {
     /// Стопка копии `e` в условиях меры `cx`: у страниц (`paged`) — имена
     /// страниц, `viewport` решает единицы окна рамок (как у меры формы).
-    pub(crate) fn collect(e: &Element, cx: ShapeCx, vcx: FrameCx<'_>) -> Self {
+    pub fn collect(e: &Element, cx: ShapeCx, vcx: FrameCx<'_>) -> Self {
         collect(e, false, cx, vcx)
     }
 

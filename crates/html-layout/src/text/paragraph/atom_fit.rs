@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 #[cfg(any(test, feature = "engine-test-support"))]
-mod check;
+pub mod check;
 mod memo;
 mod refit;
 use memo::AtomMemo;
@@ -41,7 +41,7 @@ pub(super) struct FitAtom {
 
 /// Resolved atom geometry for one available width: (index, width, height,
 /// baseline, downward shift in the wrapper row — AtomBox::drop).
-pub(super) type Fitted = Vec<(usize, f32, f32, f32, f32)>;
+pub type Fitted = Vec<(usize, f32, f32, f32, f32)>;
 
 #[derive(Default)]
 pub(super) struct AtomFit {

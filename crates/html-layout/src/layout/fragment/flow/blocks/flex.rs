@@ -19,26 +19,26 @@ pub(crate) struct FlexBox {
 
 /// Линии финальной раскладки; координаты вдоль блочной оси копии, до relative-сдвигов.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FlexFrame {
-    pub(crate) column: bool,
+pub struct FlexFrame {
+    pub column: bool,
     /// Ряды упорядочены вдоль блочной оси фрагментации, после wrap-reverse;
     /// `index` сохраняет идентификатор native-линии независимо от этого порядка.
-    pub(crate) lines: Vec<FlexLine>,
+    pub lines: Vec<FlexLine>,
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FlexLine {
+pub struct FlexLine {
     pub(crate) index: usize,
-    pub(crate) start: f32,
-    pub(crate) end: f32,
-    pub(crate) items: Vec<u64>,
+    pub start: f32,
+    pub end: f32,
+    pub items: Vec<u64>,
     /// Порядок после CSS order, до reverse; None — анонимный элемент.
-    pub(crate) order: Vec<(u32, Option<u64>)>,
+    pub order: Vec<(u32, Option<u64>)>,
 }
 
 /// Рост перед линией: её предшественник сохраняет занятый фрагмент.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct FlexPush {
+pub struct FlexPush {
     pub(crate) container: u64,
     pub(crate) line: usize,
 }

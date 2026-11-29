@@ -13,7 +13,7 @@ use crate::tolerance::COORD_EPS;
 /// Родители и группы детей стопки: каждый ребёнок — своя копия в колонке.
 // Child records keep their layout and paint callbacks with measured geometry.
 #[allow(clippy::type_complexity)]
-pub(in crate::layout::multicol) fn column_kids(
+pub fn column_kids(
     kids: Vec<(Element, crate::layout::fragment::FlowMargins)>,
     clearance_possible: bool,
 ) -> (
@@ -97,7 +97,7 @@ impl Shared {
 #[allow(clippy::too_many_arguments)]
 // The stack is assembled from the same measured child/callback records.
 #[allow(clippy::type_complexity)]
-pub(in crate::layout::multicol) fn stack_children(
+pub fn stack_children(
     merged: &BoxStyle,
     opts: &RenderOpts,
     cols: u16,

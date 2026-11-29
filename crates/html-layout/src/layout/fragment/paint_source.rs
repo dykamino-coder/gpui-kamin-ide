@@ -10,11 +10,11 @@ use std::{cell::RefCell, collections::HashMap, rc::Rc};
 /// Admission of a native source paint: nodes and their fragment decorations,
 /// node families, and the own capture of every continued absolute/fixed root.
 #[derive(Clone, Default)]
-pub(crate) struct SourceSlices {
-    pub(crate) nodes: HashMap<u64, Rc<[PaintSegmentSlice]>>,
-    pub(crate) boxes: HashMap<u64, Rc<[Decoration]>>,
+pub struct SourceSlices {
+    pub nodes: HashMap<u64, Rc<[PaintSegmentSlice]>>,
+    pub boxes: HashMap<u64, Rc<[Decoration]>>,
     pub(crate) families: Rc<HashMap<u64, u64>>,
-    pub(crate) nested: HashMap<u64, Rc<Nested>>,
+    pub nested: HashMap<u64, Rc<Nested>>,
     /// Placed regions re-admitted unmoved: the source record must reach them.
     pub(crate) placed: Option<Bounds<Pixels>>,
     /// Layout origin of every continued root the admission was built from;
@@ -35,15 +35,15 @@ pub(crate) struct SourceSlices {
 /// its ancestors' effect scopes). Every placement is translated to its
 /// destination. `bare` segments are replayed by a legacy copy of the ancestors;
 /// the others re-enter the source record unmoved, one effect scope per segment.
-pub(crate) struct Nested {
-    pub(crate) extent: Bounds<Pixels>,
-    pub(crate) routes: Rc<[PaintSegment]>,
+pub struct Nested {
+    pub extent: Bounds<Pixels>,
+    pub routes: Rc<[PaintSegment]>,
     /// Admission of every continued family inside the root's own capture.
-    pub(crate) families: HashMap<u64, Rc<[PaintSegmentSlice]>>,
-    pub(crate) boxes: HashMap<u64, Rc<[Decoration]>>,
-    pub(crate) bare: Rc<[PaintSegmentId]>,
+    pub families: HashMap<u64, Rc<[PaintSegmentSlice]>>,
+    pub boxes: HashMap<u64, Rc<[Decoration]>>,
+    pub bare: Rc<[PaintSegmentId]>,
     /// Per-segment presentation of the root's own transform (destination).
-    pub(crate) presentations: HashMap<PaintSegmentId, gpui::TransformationMatrix>,
+    pub presentations: HashMap<PaintSegmentId, gpui::TransformationMatrix>,
 }
 
 /// A root's record and the presentation of its own per-fragment transform.
@@ -55,7 +55,7 @@ type Table = RefCell<HashMap<(PaintSegmentId, u64), Vec<Replay>>>;
 /// native source that paints part of a root (a page-repeated layer of it, say)
 /// adds its record; the slot replays them in source order.
 #[derive(Clone, Default)]
-pub(crate) struct BareRecords(Rc<Table>, Natives);
+pub struct BareRecords(Rc<Table>, Natives);
 
 /// Roots whose native sources replay them; a slot of any other root paints
 /// its copy as before (a family the source cannot settle stays with it).
@@ -88,7 +88,7 @@ impl BareRecords {
             .push(record);
     }
 
-    pub(crate) fn get(&self, segment: PaintSegmentId, root: u64) -> Vec<Replay> {
+    pub fn get(&self, segment: PaintSegmentId, root: u64) -> Vec<Replay> {
         self.table()
             .borrow()
             .get(&(segment, root))

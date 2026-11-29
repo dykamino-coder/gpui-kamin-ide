@@ -5,19 +5,19 @@ use crate::layout::fragment::{flow::blocks::Laid, plan, token::Error, types::Kid
 use crate::layout::multicol::column_stack::balance::search::{Trial, min_shortage, search};
 use gpui::{App, Window};
 mod lines;
-mod model;
+pub mod model;
 mod serial;
 use model::Model;
 
-struct Input {
-    geometry: Kid,
-    laid: Option<Laid>,
-    lines: Option<Model>,
+pub struct Input {
+    pub geometry: Kid,
+    pub laid: Option<Laid>,
+    pub lines: Option<Model>,
 }
 
 impl ColumnStack {
     /// Неподдерживаемая зависимость отвергает всю числовую транзакцию.
-    pub(super) fn numeric_balance(
+    pub fn numeric_balance(
         &mut self,
         start: f32,
         ceiling: f32,
@@ -102,7 +102,7 @@ impl ColumnStack {
         true
     }
 
-    fn reset_numeric(&mut self, input: &mut [Input]) {
+    pub fn reset_numeric(&mut self, input: &mut [Input]) {
         for (child, entry) in self.children.iter_mut().zip(input) {
             restore_geometry(child, &entry.geometry);
             if let (Some(r), Some(laid)) = (&mut child.regrow, &entry.laid) {
@@ -114,7 +114,7 @@ impl ColumnStack {
         }
     }
 
-    fn settle_numeric(&mut self, input: &mut [Input]) -> Option<Result<(), Error>> {
+    pub fn settle_numeric(&mut self, input: &mut [Input]) -> Option<Result<(), Error>> {
         let mut seen = std::collections::HashSet::new();
         loop {
             if self

@@ -82,7 +82,7 @@ impl Clock {
     }
 
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) fn retained_key(&self) -> (Option<Duration>, u64) {
+    pub fn retained_key(&self) -> (Option<Duration>, u64) {
         let state = self.state.borrow();
         (state.elapsed, state.generation)
     }
@@ -181,7 +181,7 @@ impl Clock {
 mod tests;
 
 #[cfg(any(test, feature = "engine-test-support"))]
-pub(super) fn test_frame(ms: u64, source: AnimationTimeSource) -> AnimationFrame {
+pub fn test_frame(ms: u64, source: AnimationTimeSource) -> AnimationFrame {
     AnimationFrame {
         window_id: 1,
         frame_serial: ms,

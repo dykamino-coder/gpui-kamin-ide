@@ -15,9 +15,9 @@ pub struct BandFlow {
     pub(super) paint: Rc<Deferred>,
     pub(super) build: ChildBuild,
     pub(super) kids: Rc<Vec<Kid>>,
-    pub(super) plan: Rc<super::cache::Plans>,
+    pub plan: Rc<super::cache::Plans>,
     intrinsic: Rc<std::cell::Cell<Option<(f32, f32)>>>,
-    pub(super) fill_inline: bool,
+    pub fill_inline: bool,
     pub(super) built: Vec<AnyElement>,
     /// Письмо хоста: `Some(true)` — `vertical-rl`, `Some(false)` — `vertical-lr`.
     pub(super) vert: Option<bool>,
@@ -31,7 +31,7 @@ pub struct BandFlow {
 }
 
 impl BandFlow {
-    pub(crate) fn new(kids: Vec<Kid>, contain_floats: bool, cx: &LayoutCx) -> Self {
+    pub fn new(kids: Vec<Kid>, contain_floats: bool, cx: &LayoutCx) -> Self {
         BandFlow {
             paint: cx.deferred.paint.clone(),
             build: *cx.contracts.build,

@@ -36,7 +36,7 @@ pub(super) fn cont_indent(e: &mut Element, inherited: &Computed) {
 /// гейт, что у блока потока (`band_flow_block`), кроме чистоты содержимого,
 /// плюс то, что коробка рисуется отдельно от детей — значит ни сдвига, ни
 /// эффектов группы, ни ограничителей высоты; рамка и отступ разрешимы.
-pub(super) fn band_nest_block(c: &Element, em: f32, wm: WritingMode) -> bool {
+pub fn band_nest_block(c: &Element, em: f32, wm: WritingMode) -> bool {
     let sizes = BoxDimensions::for_element(c, &c.style.used());
     // Рамка, поля и высота коробки `Kind::Nest` — физические.
     !wm.vertical()
@@ -94,7 +94,7 @@ fn band_inset(c: &Element, em: f32) -> Option<[crate::layout::float::band_flow::
 
 /// Содержимое `Kind::Nest`: дети блока, разложенные тем же разбором, что
 /// хвост хоста (`band_seq`), со своим наследованием и кеглем.
-pub(super) fn band_nest(
+pub fn band_nest(
     c: &Element,
     inherited: &BoxStyle,
     opts: &RenderOpts,
@@ -164,7 +164,7 @@ pub(super) fn band_nest(
 /// между блоками на своём месте (правило 5/6 §9.5.1 — потолок от низа
 /// предыдущего блока). Внутри абзаца тот же LeadProbe, что у хоста,
 /// передаёт правилу 6 верх текущей строки, не разрывая сам абзац.
-pub(super) fn band_seq(
+pub fn band_seq(
     nodes: Vec<Node>,
     em: f32,
     wm: WritingMode,
@@ -221,7 +221,7 @@ pub(super) fn band_seq(
     Some(out)
 }
 
-mod group;
+pub mod group;
 mod trim;
 use crate::style::cascade::materialize::box_style;
 pub(crate) use group::{group_shell, paint_group};

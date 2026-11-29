@@ -8,7 +8,7 @@ use crate::style::computed::{BoxStyle, Display};
 use crate::text::clamp::{close_clamp_span, open_clamp_span};
 use gpui::{AnyElement, IntoElement, ParentElement};
 
-pub(super) fn float_box(
+pub fn float_box(
     copy: &Element,
     source: &Element,
     cb: f32,

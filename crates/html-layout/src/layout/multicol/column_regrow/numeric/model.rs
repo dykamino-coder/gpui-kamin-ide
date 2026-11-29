@@ -8,13 +8,13 @@ use crate::layout::fragment::{
 };
 use gpui::Window;
 
-pub(super) enum Model {
+pub enum Model {
     Lines(Box<Lines>),
     Serial(Serial),
 }
 
 impl Model {
-    pub(super) fn measure(c: &StackChild, axis: StackAxis, window: &mut Window) -> Option<Self> {
+    pub fn measure(c: &StackChild, axis: StackAxis, window: &mut Window) -> Option<Self> {
         Lines::measure(c, axis, window)
             .map(Box::new)
             .map(Self::Lines)
@@ -28,14 +28,14 @@ impl Model {
         }
     }
 
-    pub(super) fn state(&self) -> Vec<u32> {
+    pub fn state(&self) -> Vec<u32> {
         match self {
             Self::Lines(l) => l.extra.iter().map(|v| v.to_bits()).collect(),
             Self::Serial(s) => s.state(),
         }
     }
 
-    pub(super) fn accepts(&self, grows: &[Growth]) -> bool {
+    pub fn accepts(&self, grows: &[Growth]) -> bool {
         match self {
             Self::Lines(l) => l.accepts(grows),
             Self::Serial(s) => s.accepts(grows),
@@ -57,7 +57,7 @@ impl Model {
     }
 
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(super) fn uncommitted(&self) -> bool {
+    pub fn uncommitted(&self) -> bool {
         match self {
             Self::Lines(l) => l.pushes.iter().all(|p| p.growth.borrow().is_empty()),
             Self::Serial(s) => s.uncommitted(),

@@ -12,7 +12,7 @@ pub(crate) mod marker;
 mod outside;
 mod outside_flow;
 mod placement;
-mod styled;
+pub mod styled;
 pub use styled::render_with_style;
 
 fn shrink0(d: gpui::Div, li: &Element, parent: &Computed) -> gpui::Div {

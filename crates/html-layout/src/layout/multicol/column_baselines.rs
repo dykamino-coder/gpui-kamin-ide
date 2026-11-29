@@ -21,7 +21,7 @@ pub(super) struct Measurements {
 }
 
 impl Measurements {
-    pub(super) fn new(children: &mut [StackChild], window: &mut Window, cx: &mut App) -> Self {
+    pub fn new(children: &mut [StackChild], window: &mut Window, cx: &mut App) -> Self {
         let relative_y = children.iter().map(|child| child.rel.1).collect();
         let replayed = children
             .iter()

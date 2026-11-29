@@ -3,7 +3,7 @@
 //! Layout fills it; the box tree only keeps the slot and frees it
 //! with the box.
 
-mod fragments;
+pub mod fragments;
 mod ink;
 
 pub use fragments::{FragmentTarget, InlineFragments};

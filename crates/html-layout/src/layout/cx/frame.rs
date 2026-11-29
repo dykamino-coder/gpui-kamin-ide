@@ -29,7 +29,7 @@ impl<'a> FrameCx<'a> {
     /// The values and layout state of `doc` only: no fragmented ancestor, no memoized facts
     /// and no deferred paint owner.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) fn new(doc: &'a crate::document::state::DocState) -> Self {
+    pub fn new(doc: &'a crate::document::state::DocState) -> Self {
         Self {
             values: doc.values(),
             lines: None,

@@ -13,10 +13,10 @@ use std::rc::Rc;
 mod source;
 
 #[derive(Default)]
-pub(super) struct State {
-    pub(super) plan: RefCell<Plan>,
-    pub(super) sources: RefCell<Vec<(usize, Source)>>,
-    fixed: RefCell<Vec<(usize, usize, Source)>>,
+pub struct State {
+    pub plan: RefCell<Plan>,
+    pub sources: RefCell<Vec<(usize, Source)>>,
+    pub fixed: RefCell<Vec<(usize, usize, Source)>>,
     /// Native source of each OOF owner, laid out in the first sheet's page area.
     pub(super) snapshots: RefCell<Vec<(usize, Rc<Snapshot>)>>,
     /// Fixed repeats: the owner's source laid out in sheet `page`'s area.
@@ -27,11 +27,11 @@ pub(super) struct State {
     pub(super) slot_scopes: crate::hooks::SlotScopes,
 }
 
-pub(super) struct Normal<'a> {
-    pub(super) plan: &'a Plan,
-    pub(super) geoms: &'a [PageGeom],
-    pub(super) names: &'a [String],
-    pub(super) count: usize,
+pub struct Normal<'a> {
+    pub plan: &'a Plan,
+    pub geoms: &'a [PageGeom],
+    pub names: &'a [String],
+    pub count: usize,
 }
 
 struct Context<'a> {
@@ -41,7 +41,7 @@ struct Context<'a> {
 }
 
 impl PageStack {
-    pub(super) fn plan_oof(&self, normal: Normal<'_>, window: &mut Window, cx: &mut App) {
+    pub fn plan_oof(&self, normal: Normal<'_>, window: &mut Window, cx: &mut App) {
         let mut plan = Plan::default();
         self.oof.fixed.borrow_mut().clear();
         self.oof.sources.borrow_mut().clear();

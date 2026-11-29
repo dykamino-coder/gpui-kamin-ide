@@ -13,10 +13,10 @@ mod balance;
 mod source;
 
 #[derive(Default)]
-pub(crate) struct State {
-    pub(crate) geometry: Rc<Snapshot>,
+pub struct State {
+    pub geometry: Rc<Snapshot>,
     pub(crate) wm: WritingMode,
-    pub(crate) plan: RefCell<Plan>,
+    pub plan: RefCell<Plan>,
     pub(crate) sources: RefCell<Vec<u64>>,
     pub(crate) pending: RefCell<Option<Streams>>,
     /// Source records without a copy of the ancestors, and own root records.
@@ -58,7 +58,7 @@ impl ColumnStack {
         state
     }
 
-    pub(crate) fn with_oof(mut self, geometry: Option<Rc<Snapshot>>, wm: WritingMode) -> Self {
+    pub fn with_oof(mut self, geometry: Option<Rc<Snapshot>>, wm: WritingMode) -> Self {
         self.oof = State {
             geometry: geometry.unwrap_or_default(),
             wm,
@@ -107,7 +107,7 @@ impl ColumnStack {
         col as f32 * (self.col_w.get() + self.gap)
     }
 
-    pub(crate) fn plan_oof(&self, normal: &Plan, bounds: Bounds<Pixels>) {
+    pub fn plan_oof(&self, normal: &Plan, bounds: Bounds<Pixels>) {
         // The copies' slots replay the roots this stack's source continues.
         let geometry = &self.oof.geometry;
         self.oof.slot_scopes.natives().set(

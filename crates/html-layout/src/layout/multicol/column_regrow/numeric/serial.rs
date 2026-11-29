@@ -13,7 +13,7 @@ use crate::layout::fragment::{
 mod measure;
 mod project;
 
-pub(super) struct Serial {
+pub struct Serial {
     nodes: Vec<Node>,
     leaves: Vec<Lines>,
 }

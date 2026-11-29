@@ -15,7 +15,7 @@ mod element;
 mod kids;
 mod measure;
 mod native;
-mod oof;
+pub mod oof;
 mod pages;
 mod planning;
 mod regrow;
@@ -124,7 +124,7 @@ pub struct PageStack {
     /// `IsMonolithic`: fixed при печати повторяется на каждой странице).
     pub(crate) fixed: Vec<Vec<AnyElement>>,
     pub(crate) plan: std::cell::RefCell<Plan>,
-    oof: oof::State,
+    pub oof: oof::State,
     pub(crate) pages: std::cell::Cell<usize>,
     pub(crate) grid: std::cell::Cell<(usize, f32)>,
     /// Показываемые листы (с нуля, по возрастанию), `None` — все. Печатный

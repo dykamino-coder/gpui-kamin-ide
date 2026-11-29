@@ -5,7 +5,7 @@
 //! монолитный бокс (CSS Break 3, разделы 4.1 и 4.3). Деревья layout остаются
 //! временными.
 
-pub(crate) mod blocks;
+pub mod blocks;
 pub(crate) mod box_children;
 mod contexts;
 mod continuation;
@@ -48,13 +48,13 @@ pub fn flow_lines_in(e: &crate::dom::Element, owner: Option<u64>) -> bool {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FlowGeometry {
+pub struct FlowGeometry {
     pub(crate) line_pushes: Vec<LinePush>,
     /// Строка у начала float переносит сам float, а не добавляет место внутри.
     pub(crate) float_leads: Vec<(u64, LinePush)>,
     pub(crate) boxes: std::collections::HashMap<u64, (f32, f32)>,
     pub(crate) float_contexts: Vec<float_resume::Snapshot>,
-    pub(crate) inline: Vec<inline::Inline>,
+    pub inline: Vec<inline::Inline>,
     pub(crate) cuts: Vec<(f32, f32)>,
     pub(crate) solid: Vec<(f32, f32)>,
     /// Line boxes without a content address (rows of atomic inlines): like

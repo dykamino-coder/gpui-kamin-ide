@@ -6,14 +6,14 @@
 mod column_baselines;
 pub mod column_flow;
 mod column_measure;
-mod column_regrow;
+pub mod column_regrow;
 pub mod column_stack;
 pub mod container;
-mod deferred;
+pub mod deferred;
 pub mod dimensions;
 pub mod gap_rules;
 pub mod measure;
 pub mod spanner;
-pub(crate) mod stack_child;
+pub mod stack_child;
 #[cfg(all(test, feature = "work-counters"))]
 pub(crate) mod work_frame;

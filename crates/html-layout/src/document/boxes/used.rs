@@ -35,7 +35,7 @@ pub enum UsedRole {
 /// computed style and its place in the grid, so cells of one style in like
 /// places share one used style.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct CellUsed {
+pub struct CellUsed {
     /// A spanning cell clipped to its row group shows no scroll overflow.
     pub(crate) clear_overflow: bool,
     /// Every column of the cell is collapsed.
@@ -88,7 +88,7 @@ impl UsedStyles {
         table.insert((Base(base.clone()), role), used);
     }
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.0.borrow().len()
     }
 

@@ -18,7 +18,7 @@ pub struct ClampMeasure {
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MeasuredClamp {
+pub struct MeasuredClamp {
     pub(crate) entries: Vec<ClampEntry>,
     pub(crate) rows: HashMap<u32, Vec<(f32, f32)>>,
 }

@@ -23,11 +23,11 @@ pub(crate) type BuildCopy = dyn Fn(&Element, usize, bool, &RenderOpts) -> AnyEle
 
 /// Получатель роста сохраняет идентичность даже у совпадающих границ строк.
 #[derive(Clone, Debug)]
-pub(crate) struct Growth {
-    pub(crate) target: Pushed,
-    pub(crate) at: f32,
-    pub(crate) amount: f32,
-    pub(crate) forced: bool,
+pub struct Growth {
+    pub target: Pushed,
+    pub at: f32,
+    pub amount: f32,
+    pub forced: bool,
 }
 
 impl Growth {
@@ -49,15 +49,15 @@ impl Growth {
 
 /// Ребёнок стопки, чьи распорки роста ставит раскладка его копии.
 #[derive(Clone)]
-pub(crate) struct Regrow {
+pub struct Regrow {
     pub(crate) axis: crate::layout::fragment::types::StackAxis,
     pub(crate) source: Element,
     /// Дерево, из которого строятся копии; распорки правят его.
-    pub(crate) dom: Element,
-    pub(crate) build: std::rc::Rc<BuildCopy>,
-    pub(crate) opts: RenderOpts,
+    pub dom: Element,
+    pub build: std::rc::Rc<BuildCopy>,
+    pub opts: RenderOpts,
     /// Разложенная геометрия стопки по последней раскладке главной копии.
-    pub(crate) laid: Laid,
+    pub laid: Laid,
     pub(crate) floats: Vec<crate::layout::fragment::flow::FloatGeometry>,
     pub(crate) float_leads: Vec<(u64, crate::layout::fragment::flow::LinePush)>,
     /// Проход, породивший числовой снимок; не LayoutId из освобождённого дерева.
@@ -173,7 +173,7 @@ impl Regrow {
 /// рекордер блочной стопки (`stacked_tree`, таблица — рядами и ячейками,
 /// `table_tree`): ряд растёт вместе с ячейкой, чья коробка ушла распоркой; у
 /// поддерева с сеткой (`grid_tree`) — и ряды разложенной сетки.
-pub(crate) fn measured_push(c: &Element, line_col_w: Option<f32>, col_vert: bool) -> bool {
+pub fn measured_push(c: &Element, line_col_w: Option<f32>, col_vert: bool) -> bool {
     line_col_w.is_some()
         && if col_vert {
             crate::layout::fragment::flow::vertical_copy(c, false)
@@ -186,12 +186,12 @@ pub(crate) fn measured_push(c: &Element, line_col_w: Option<f32>, col_vert: bool
 /// Поддерево, чью геометрию полностью записывает раскладка копии: границы
 /// блоков — рекордер блочной стопки, строки (и строки из атомарных коробок —
 /// их line boxes, `flow::row_lines`) — поток строк.
-pub(crate) fn measured_tree(c: &Element) -> bool {
+pub fn measured_tree(c: &Element) -> bool {
     recorded_tree(c)
 }
 
 /// Геометрия границ блоков доступна и при атомарном содержимом их строк.
-pub(crate) fn recorded_tree(c: &Element) -> bool {
+pub fn recorded_tree(c: &Element) -> bool {
     !c.marks.paginate
         && c.style.used().reset_fragmentation.column_span != Some(true)
         && clone_dec(c).is_none()

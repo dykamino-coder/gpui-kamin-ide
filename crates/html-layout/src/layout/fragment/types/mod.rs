@@ -7,7 +7,7 @@ pub use scope::FragCx;
 pub use scope::StackAxis;
 pub use scope::axis_box;
 mod rows;
-pub(crate) use rows::Frag;
+pub use rows::Frag;
 pub use rows::Intrinsic;
 pub use rows::Kid;
 pub use rows::Par;

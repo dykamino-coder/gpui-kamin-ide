@@ -18,7 +18,7 @@ use std::{
 };
 
 /// Отложенная краска одного блока в одном кадре.
-pub(crate) struct LineCapture {
+pub struct LineCapture {
     /// Внешняя запись: задание, ушедшее и за её вывод, снимает и она.
     parent: Option<Rc<LineCapture>>,
     /// Кадров прохода при начале краски блока: задание кадра ниже уходит.
@@ -51,7 +51,7 @@ impl LineCapture {
     }
 
     /// Вся отложенная краска блока нарисована в этом кадре и повторяема.
-    pub(crate) fn complete(&self) -> bool {
+    pub fn complete(&self) -> bool {
         !self.lost.get()
             && !self.open.get()
             && self.pending.get() == 0
@@ -78,12 +78,12 @@ impl LineCapture {
     }
 
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) fn line_count(&self) -> usize {
+    pub fn line_count(&self) -> usize {
         self.lines.borrow().len()
     }
 
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) fn job_count(&self) -> usize {
+    pub fn job_count(&self) -> usize {
         self.jobs.borrow().len()
     }
 
@@ -162,7 +162,7 @@ fn capture_in<R>(
 /// painted in place. The answer is the same paint of this frame. A block that lies
 /// `offset` from where it painted moves its lines with it. A record with positioned jobs does not move (they keep the
 /// window positions of their stacking context).
-pub(crate) fn replay_moved(
+pub fn replay_moved(
     window: &mut Window,
     record: &LineCapture,
     offset: gpui::Point<gpui::Pixels>,
@@ -177,6 +177,6 @@ pub(crate) fn replay_moved(
 }
 
 /// The deferred paint of `record` moves with its block (`replay_moved`).
-pub(crate) fn movable(record: &LineCapture) -> bool {
+pub fn movable(record: &LineCapture) -> bool {
     record.jobs.borrow().is_empty()
 }

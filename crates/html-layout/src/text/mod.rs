@@ -9,7 +9,7 @@ pub mod line_trim;
 pub mod metrics;
 pub mod paragraph;
 pub(crate) mod paragraph_state;
-pub(crate) mod raster;
+pub mod raster;
 pub mod ruby;
 pub mod shadow_text;
 pub mod text_box;

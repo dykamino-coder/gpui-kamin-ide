@@ -11,7 +11,7 @@
 
 mod paint;
 #[cfg(any(test, feature = "engine-test-support"))]
-pub(crate) use paint::{paint_collect, paint_inline};
+pub use paint::{paint_collect, paint_inline};
 mod painter;
 pub(crate) use paint::BareRecords;
 pub(crate) use paint::{LineCapture, deferred_movable, paint_capturing, replay_deferred_moved};

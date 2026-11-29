@@ -35,7 +35,7 @@ impl Prepared {
 /// A prepared flow with inline boxes: one normalized run per source text item
 /// (empty runs kept), so the paragraph adapter can take each text node's run in
 /// document order. `inputs` are those of the descendant boxes the runs read.
-pub(crate) struct MixedText {
+pub struct MixedText {
     pub(crate) owner: BoxId,
     pub(crate) source: InlineContent,
     pub(crate) text: InlineContent,
@@ -108,7 +108,7 @@ impl BoxTree {
     }
 
     /// A synthetic or changed layout parent must use its own normalization inputs.
-    pub(crate) fn normalized(&self, nodes: &[Node], style: &Computed) -> Option<InlineContent> {
+    pub fn normalized(&self, nodes: &[Node], style: &Computed) -> Option<InlineContent> {
         let text = self.normalized_inline(self.flow_of(nodes)?, style)?;
         text.items()
             .iter()
@@ -117,7 +117,7 @@ impl BoxTree {
     }
 
     /// The prepared runs of a flow with inline boxes (`normalized` covers flat text).
-    pub(crate) fn mixed_text(&self, nodes: &[Node], style: &Computed) -> Option<MixedText> {
+    pub fn mixed_text(&self, nodes: &[Node], style: &Computed) -> Option<MixedText> {
         let owner = self.flow_of(nodes)?;
         let record = self.get(owner)?;
         let (prepared, source) = (record.prepared.as_ref()?, record.inline.as_ref()?);
@@ -134,7 +134,7 @@ impl BoxTree {
     }
 
     /// Stable T3 input: offsets address this UTF-8 buffer; BoxIds identify enclosing boxes.
-    pub(crate) fn normalized_inline(&self, id: BoxId, style: &Computed) -> Option<InlineContent> {
+    pub fn normalized_inline(&self, id: BoxId, style: &Computed) -> Option<InlineContent> {
         let record = self.get(id)?;
         let prepared = record.prepared.as_ref()?;
         if !(prepared.ready

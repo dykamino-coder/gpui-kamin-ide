@@ -14,7 +14,7 @@ impl MulticolDimensions {
 
     /// Доступный размер native-фазы уже относится к содержимому хоста.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) fn measured(style: &Computed, width: f32, height: Option<f32>) -> Self {
+    pub fn measured(style: &Computed, width: f32, height: Option<f32>) -> Self {
         Self::css(style).with_measured_size(width, height)
     }
 

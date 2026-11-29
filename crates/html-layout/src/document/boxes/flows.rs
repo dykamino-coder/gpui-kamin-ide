@@ -142,7 +142,7 @@ impl BoxTree {
 
     /// The box of the flow published by slice `nodes`.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) fn flow(&self, nodes: &[Node]) -> Option<BoxId> {
+    pub fn flow(&self, nodes: &[Node]) -> Option<BoxId> {
         self.flow_of(nodes)
     }
 }

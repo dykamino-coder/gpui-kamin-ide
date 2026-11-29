@@ -56,7 +56,7 @@ pub(crate) struct BlockState {
 
 /// Строки (Blink `InlineBreakToken`, Gecko `nsLineBox` + `PushLines`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct InlineState {
+pub struct InlineState {
     /// Номер первой строки продолжения среди строк абзаца.
     pub(crate) line_idx: usize,
     /// Байтовое смещение начала строки в тексте абзаца (Blink `StartTextOffset`).

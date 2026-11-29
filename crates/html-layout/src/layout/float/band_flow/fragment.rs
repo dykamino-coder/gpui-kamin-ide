@@ -14,9 +14,9 @@ impl super::BandFlow {
 /// Scopes every trial layout of a probe enters: the host's line-clamp
 /// measure and the positioning context whose registrations a trial isolates.
 #[derive(Clone)]
-pub(super) struct ProbeScopes {
-    pub(super) clamp: Option<(u64, crate::text::clamp::ClampMeasure)>,
-    pub(super) positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,
+pub struct ProbeScopes {
+    pub clamp: Option<(u64, crate::text::clamp::ClampMeasure)>,
+    pub positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,
 }
 
 impl super::BandFlow {
@@ -29,7 +29,7 @@ impl super::BandFlow {
 }
 
 impl<'a> super::Probe<'a> {
-    pub(super) fn new(
+    pub fn new(
         window: &'a mut gpui::Window,
         cx: &'a mut gpui::App,
         vert: bool,
@@ -58,7 +58,7 @@ impl<'a> super::Probe<'a> {
 }
 
 #[derive(Clone)]
-pub(super) struct FragmentFlow {
+pub struct FragmentFlow {
     pub(super) node: FlowNode,
     pub(super) probes: Rc<FlowMeasure>,
 }

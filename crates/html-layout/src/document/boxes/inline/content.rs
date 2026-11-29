@@ -74,7 +74,7 @@ impl InlineContent {
         }
     }
 
-    pub(crate) fn text(&self) -> &str {
+    pub fn text(&self) -> &str {
         &self.text
     }
 
@@ -88,7 +88,7 @@ impl InlineContent {
     }
 
     /// The same stored flow, not only an equal one.
-    pub(crate) fn same(&self, other: &Self) -> bool {
+    pub fn same(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.chunk, &other.chunk)
             && self.items == other.items
             && self.text == other.text

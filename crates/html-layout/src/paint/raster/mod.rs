@@ -1,14 +1,14 @@
 //! CSS-выбор raster frame для заливки бокса и подложки его текста.
 
 mod fill;
-pub(crate) use fill::bounds as fill_bounds;
+pub use fill::bounds as fill_bounds;
 
 use crate::text::raster::{Background, ReplicatedBackground};
 use gpui::{ChildPaintContext, Fill, TransformationMatrix, Window, px};
 use std::rc::Rc;
 
 #[cfg(any(test, feature = "engine-test-support"))]
-pub(super) fn with_background<R>(
+pub fn with_background<R>(
     context: &ChildPaintContext<'_>,
     window: &mut Window,
     paint: impl FnOnce(&mut Window) -> R,

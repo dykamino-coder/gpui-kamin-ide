@@ -10,7 +10,7 @@ pub mod grid_bands;
 pub(crate) mod line_admission;
 pub mod line_shape;
 pub mod paginate;
-pub(crate) mod plan;
+pub mod plan;
 pub mod probe;
 pub mod push;
 pub(crate) mod replay;
@@ -20,7 +20,7 @@ pub mod table_bands;
 // Модель токенов вводится раньше потребителей: укладка читает из неё
 // `Space`, остальное подключают шаги перехода на токены.
 pub mod decoration;
-pub(crate) mod paint_source;
+pub mod paint_source;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "break-token model lands before its consumers")
@@ -41,13 +41,13 @@ pub(crate) use flow_margins::FlowMargins;
 /// для `vh`/`vw`: у страниц это page area, у колонок единицы окна остаются
 /// неразрешёнными.
 #[derive(Clone, Copy)]
-pub(crate) struct ShapeCx {
+pub struct ShapeCx {
     pub(crate) paged: bool,
     pub(crate) viewport: Option<(f32, f32)>,
 }
 
 impl ShapeCx {
-    pub(crate) const COLUMNS: Self = Self {
+    pub const COLUMNS: Self = Self {
         paged: false,
         viewport: None,
     };
