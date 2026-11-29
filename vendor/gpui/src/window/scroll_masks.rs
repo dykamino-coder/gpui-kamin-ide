@@ -26,24 +26,30 @@ impl Frame {
     /// `mark_copied`): its id and real clip chain in scene pixels. A
     /// primitive the scene could not keep taints the node.
     pub(crate) fn with_scene_node<R>(&mut self, scale: f32, f: impl FnOnce(&mut Scene) -> R) -> R {
-        let open = self.recorded_node();
-        self.scene.scroll.open = open.map(|index| {
-            let node = &self.scroll_nodes[index as usize];
-            (node.id, node.clip.scale(scale))
-        });
+        // A box run painted again is marked under the node its recording
+        // was (`ScrollBook::rerecord`): its scratch scene keeps what it lost.
+        let open = self.recorded_node().filter(|_| self.scene.scroll.rerecord.is_none());
+        self.scene.scroll.open = self.scene.scroll.rerecord.or_else(|| self.scene_node(scale));
         let result = f(&mut self.scene);
         self.scene.scroll.open = None;
-        if std::mem::take(&mut self.scene.scroll.lost) {
-            if let Some(index) = open {
+        if let Some(index) = open {
+            if std::mem::take(&mut self.scene.scroll.lost) {
                 self.scroll_nodes[index as usize].tear();
             }
-        }
-        if std::mem::take(&mut self.scene.scroll.unpivoted) {
-            if let Some(index) = open {
+            if std::mem::take(&mut self.scene.scroll.unpivoted) {
                 self.scroll_nodes[index as usize].unpivoted = true;
             }
         }
         result
+    }
+
+    /// The node a command painted now is marked under (`recorded_node`):
+    /// its id and real clip chain in scene pixels.
+    pub(crate) fn scene_node(&self, scale: f32) -> Option<(ScrollNodeId, Bounds<ScaledPixels>)> {
+        self.recorded_node().map(|index| {
+            let node = &self.scroll_nodes[index as usize];
+            (node.id, node.clip.scale(scale))
+        })
     }
 
     /// The innermost open paint node a command painted now is marked under:
@@ -135,11 +141,7 @@ impl Window {
         let scale = self.scale_factor();
         let frame = &mut self.next_frame;
         let open = frame.recorded_node();
-        let node = open.map(|index| {
-            let node = &frame.scroll_nodes[index as usize];
-            (node.id, node.clip.scale(scale))
-        });
-        frame.scene.scroll.open = node;
+        frame.scene.scroll.open = frame.scene_node(scale);
         let result = f(self);
         let frame = &mut self.next_frame;
         frame.scene.scroll.open = None;

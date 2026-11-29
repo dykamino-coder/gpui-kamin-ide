@@ -199,6 +199,7 @@ fn env() -> super::BoxEnv {
         layer: None,
         painter: crate::scene::RunPainter::Box(crate::scene::BoxContents::Own),
         hover: None,
+        scroll: None,
     }
 }
 

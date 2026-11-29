@@ -18,6 +18,7 @@ mod depth;
 #[cfg(test)]
 mod live_tests;
 pub(crate) mod pivots;
+mod runs;
 use super::*;
 use crate::ScrollNodeId;
 
@@ -51,6 +52,10 @@ pub(crate) struct ScrollBook {
     /// The node a primitive inserted now paints under, with that node's real
     /// clip chain (set by `Window::insert_scene_primitive` around one insert).
     pub(crate) open: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
+    /// Of a box run painted again (`Window::paint_box_run`): the node its
+    /// recording painted it under, with that node's clip chain then, so the
+    /// new commands are marked and clipped as the old ones (`runs`).
+    pub(crate) rerecord: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
     /// The order raise of the last `replay_shifted` copy (0 for any other).
     pub(crate) raise: DrawOrder,
     /// A primitive under `open` that a later offset may show could not be

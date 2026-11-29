@@ -37,6 +37,7 @@ impl Window {
             layer: None,
             painter,
             hover,
+            scroll: self.next_frame.scene_node(self.scale_factor()),
         };
         let area = self.box_area(&env);
         if !self.next_frame.scene.open_box(owner, area, env) {
@@ -133,16 +134,16 @@ impl Window {
         };
         let mut moved = false;
         for at in runs {
-            let (area, mut env, placed) = {
+            let (area, mut env, placed, pivot) = {
                 let content = layer.0.content.borrow();
                 let b = &content.boxes[at];
-                (b.area, b.env, b.placed)
+                (b.area, b.env, b.placed, content.run_pivot(at))
             };
             // The run now records the hover the box shows now.
             env.hover = env.hover.map(|(id, _)| (id, self.hover_shown(id, cx)));
             // A run in a stacking layer keeps the layer's order
             // (`SceneLayer::plan_layer_run`): only band pieces are there.
-            let (scene, bindings) = self.paint_box_run(owner, area, env, cx, &mut paint);
+            let (scene, bindings) = self.paint_box_run(owner, area, (env, pivot), cx, &mut paint);
             // A run placed from a paint record: the new commands are placed the same way.
             let (scene, bindings) = match placed {
                 Some(placed) => crate::scene::place_run(scene, bindings, placed)?,
@@ -214,12 +215,13 @@ impl Window {
         owners
     }
 
-    /// Paint one run of box `owner` into a scratch scene, in `env`.
+    /// Paint one run of box `owner` into a scratch scene, in `env`, through
+    /// `pivot` (the transform pivot its marks kept, `Scene::run_pivot`).
     pub(super) fn paint_box_run(
         &mut self,
         owner: u32,
         area: Bounds<ScaledPixels>,
-        env: BoxEnv,
+        (env, pivot): (BoxEnv, Option<Rc<crate::TransformPivot>>),
         cx: &mut App,
         paint: &mut impl FnMut(&mut Self, &mut App, &BoxEnv),
     ) -> (Scene, Vec<crate::scene::Binding>) {
@@ -240,6 +242,10 @@ impl Window {
         let unit = env.transformation == TransformationMatrix::unit();
         let restored = if unit { Vec::new() } else { vec![env.transformation] };
         let transforms = mem::replace(&mut self.transformation_stack, restored);
+        // Under the scroll node of its recording, through the flat transform
+        // its marks kept: marked, clipped and pivoted as that paint was.
+        self.next_frame.scene.scroll.rerecord = env.scroll;
+        let pivot = mem::replace(&mut self.transform_pivot, pivot.filter(|p| p.matrix() == env.transformation));
         self.box_fill = env.fill;
         // The unrounded box its border snapping read when it was recorded.
         let exact = mem::replace(&mut self.raster_frame.exact_bounds, env.exact.map(|exact| (env.bounds, exact)));
@@ -250,6 +256,8 @@ impl Window {
         self.next_frame.scene.close_box();
         self.raster_frame.exact_bounds = exact;
         self.box_fill = None;
+        self.transform_pivot = pivot;
+        self.next_frame.scene.scroll.rerecord = None;
         self.transformation_stack = transforms;
         self.element_opacity = opacity;
         self.content_mask_stack.pop();
