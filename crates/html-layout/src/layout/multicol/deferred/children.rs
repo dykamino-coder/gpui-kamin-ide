@@ -8,18 +8,13 @@ use gpui::{App, Window};
 
 impl Recipe {
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(in crate::layout::multicol) fn children(
-        &self,
-        width: f32,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Vec<StackChild> {
+    pub fn children(&self, width: f32, window: &mut Window, cx: &mut App) -> Vec<StackChild> {
         self.recorded_children(width, None, window, cx).0
     }
 
     // Сборка детей — свой кадр: раскладка их копий в `prepare` вложена глубже.
     #[inline(never)]
-    pub(super) fn recorded_children(
+    pub fn recorded_children(
         &self,
         width: f32,
         host_box: Option<(f32, Option<f32>)>,

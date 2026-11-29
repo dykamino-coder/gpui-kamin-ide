@@ -87,7 +87,7 @@ pub(crate) fn vertical_fragment_box(
 }
 
 /// Поля отдельной копии: нерешённая длина требует содержащего блока.
-pub(crate) fn fragment_margins(c: &crate::dom::Element) -> Option<(f32, f32)> {
+pub fn fragment_margins(c: &crate::dom::Element) -> Option<(f32, f32)> {
     let m = |l: &Option<Len>| match l {
         Some(Len::Px(v)) => Some(*v),
         None | Some(Len::Auto) => Some(0.0),

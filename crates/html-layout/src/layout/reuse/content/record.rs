@@ -11,12 +11,7 @@ use std::rc::Rc;
 
 impl FlowReuse {
     /// Wrap the built content in a record (see the module).
-    pub fn record_content(
-        &self,
-        content: Content,
-        opts: &RenderOpts,
-        out: &mut Vec<AnyElement>,
-    ) {
+    pub fn record_content(&self, content: Content, opts: &RenderOpts, out: &mut Vec<AnyElement>) {
         // Its width changes with the window's: the next build of another
         // width would not replay it (Blink `ShouldCreateSubsequence` caches
         // only where a replay is likely).

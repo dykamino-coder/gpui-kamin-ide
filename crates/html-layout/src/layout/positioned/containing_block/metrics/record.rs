@@ -10,17 +10,17 @@ use crate::style::values::value::px_lossy_zero;
 use crate::values::ValueCx;
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window, point, px, size};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
-mod static_position;
+pub mod static_position;
 use static_position::StaticPosition;
 mod element;
-mod settle;
+pub mod settle;
 pub(crate) use settle::{Settling, settled_offset};
-mod margin;
+pub mod margin;
 use margin::margin_offset;
 
 #[derive(Default)]
 pub struct Recorder {
-    nodes: RefCell<HashMap<u64, Entry>>,
+    pub nodes: RefCell<HashMap<u64, Entry>>,
     spots: RefCell<HashMap<u64, StaticPosition>>,
     pub(super) flows: super::fragmentation::Recording,
     /// Anchored offsets found by the settling pass (`record::settle`).
@@ -34,12 +34,12 @@ pub struct Recorder {
     pub host: u64,
 }
 
-struct Entry {
-    node: Node,
-    cb: u64,
-    border: [f32; 4],
-    clone_edges: Option<(crate::layout::fragment::types::StackAxis, f32, f32)>,
-    positioned: bool,
+pub struct Entry {
+    pub node: Node,
+    pub cb: u64,
+    pub border: [f32; 4],
+    pub clone_edges: Option<(crate::layout::fragment::types::StackAxis, f32, f32)>,
+    pub positioned: bool,
 }
 
 impl Entry {
@@ -90,7 +90,7 @@ impl Recorder {
             .insert(id, StaticPosition::Inline { line, rtl, margin });
     }
 
-    pub(crate) fn snapshot(&self, window: &Window) -> Snapshot {
+    pub fn snapshot(&self, window: &Window) -> Snapshot {
         let nodes = self.nodes.borrow();
         let spots = self.spots.borrow();
         let mut snapshot = Snapshot::default();
@@ -228,9 +228,6 @@ pub struct Recording {
     clone_edges: Option<(crate::layout::fragment::types::StackAxis, f32, f32)>,
     recorder: Rc<Recorder>,
 }
-
-#[cfg(test)]
-mod tests;
 
 #[cfg(test)]
 mod static_tests;

@@ -61,11 +61,7 @@ pub struct Plan {
     margin: [Option<Len>; 2],
 }
 impl Plan {
-    pub fn new(
-        own: &BoxStyle,
-        parent: &BoxStyle,
-        positioning: &Rc<Positioning>,
-    ) -> Option<Self> {
+    pub fn new(own: &BoxStyle, parent: &BoxStyle, positioning: &Rc<Positioning>) -> Option<Self> {
         if own.reset_positioned.position != Some(Position::Absolute)
             || !matches!(
                 parent.reset_box_layout.display,

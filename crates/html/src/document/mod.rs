@@ -34,9 +34,9 @@ mod resource_diagnostics_tests;
 mod timing;
 #[cfg(test)]
 mod work_budget_tests;
+pub use kamin_layout::document::parsed;
 #[cfg(feature = "engine-bench")]
 pub use timing::BuildTimings;
-pub use kamin_layout::document::parsed;
 mod revision;
 pub use crate::dom::outcome::{
     BuildReport, DocumentFailure, FailureReason, FailureScope, RevisionStatus, TraversalKind,
@@ -57,8 +57,8 @@ mod scope;
 mod scroll;
 pub use scroll::ScrollBehavior;
 mod source;
-use prepare::parse_document;
 pub use kamin_layout::document::state;
+use prepare::parse_document;
 #[cfg(test)]
 mod test_tree;
 #[cfg(test)]
@@ -81,6 +81,16 @@ use crate::document::writing_mode::propagate_writing_mode;
 
 mod box_style;
 pub(crate) use kamin_layout::document::boxes;
+/// The render build contract the document binds at its entry points; paint
+/// probes it runs on its own (`paint::box_tree::styled::requested_painter`)
+/// receive it from here, since paint does not name render.
+pub(crate) fn bound_contract() -> crate::layout::build_contracts::BuildContract {
+    crate::render::child_builder::BUILD
+}
+
+// Tests of `kamin-layout` document parts that need the full `Document`.
+#[cfg(test)]
+mod lower_tests;
 
 use crate::dom::Node;
 use state::DocState;

@@ -18,15 +18,10 @@ use crate::layout::box_kind;
 use crate::style::computed::{Display, RubyRole};
 use std::string::String;
 
-mod content;
+pub mod content;
 pub(super) use content::len as offset;
 use content::{Closed, append, len};
 pub use content::{InlineContent, Item, ItemKind};
-
-#[cfg(test)]
-mod leaves;
-#[cfg(test)]
-mod tests;
 
 /// Text and items being collected for one open flow.
 #[derive(Default)]

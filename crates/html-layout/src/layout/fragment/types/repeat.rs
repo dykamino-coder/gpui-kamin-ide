@@ -26,7 +26,7 @@ pub struct Repeat {
     pub geom: RepeatGeom,
     /// Концы рядов разложенной сетки в координатах коробки: фрагмент,
     /// кончившийся на одном из них, разорван между рядами (`foot_top`).
-    pub(crate) row_ends: Vec<f32>,
+    pub row_ends: Vec<f32>,
     /// Копии для полос: шапка — фрагменту `c ≥ 1` (`head_els[c - 1]`),
     /// подвал — НЕпоследнему фрагменту `c` (`foot_els[c]`).
     pub head_els: Vec<AnyElement>,

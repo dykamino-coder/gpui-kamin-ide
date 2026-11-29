@@ -20,12 +20,7 @@ impl Store {
     /// restyles keeps the far blocks and stops recording the near ones, as a
     /// run of rebuilds does. After a patch since the last frame they hold only
     /// by the next build's comparison (`patch`).
-    pub fn restyle(
-        &self,
-        old: &[crate::dom::Node],
-        new: &[crate::dom::Node],
-        restyled: &[u64],
-    ) {
+    pub fn restyle(&self, old: &[crate::dom::Node], new: &[crate::dom::Node], restyled: &[u64]) {
         if self.patched.get() {
             self.patch();
             return;

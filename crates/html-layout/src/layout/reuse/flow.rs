@@ -50,11 +50,7 @@ impl FlowReuse {
     /// документа (`body` или начальный содержащий блок снятых обёрток) в
     /// обычной сборке: без фрагментации, обрезки строк, руби и отложенных
     /// внепоточных сборок. Ключ, отличный от прошлой сборки, сбрасывает записи.
-    pub fn claim(
-        self: &Rc<Self>,
-        inherited: &BoxStyle,
-        opts: &RenderOpts,
-    ) -> Option<FlowCx> {
+    pub fn claim(self: &Rc<Self>, inherited: &BoxStyle, opts: &RenderOpts) -> Option<FlowCx> {
         let cx = &opts.cx;
         let plain = cx.contracts.document_root == Some(self.doc)
             && cx.fragmentation.lines.is_none()

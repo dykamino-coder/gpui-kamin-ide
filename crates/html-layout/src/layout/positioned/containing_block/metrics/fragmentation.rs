@@ -12,23 +12,23 @@ use crate::style::computed::{BoxStyle, Position};
 use gpui::{Bounds, Pixels, Window};
 use std::{cell::Cell, rc::Rc};
 pub(crate) mod paint;
-mod roots;
+pub mod roots;
 use roots::anchored;
 pub(crate) use roots::continuation_roots;
 mod snapshot;
 
 #[derive(Clone)]
-pub(crate) struct Source {
-    pub(crate) id: u64,
-    pub(crate) owner: u64,
-    pub(crate) owner_rect: Bounds<Pixels>,
-    pub(crate) metrics: PositionedMetrics,
-    pub(crate) kid: Kid,
+pub struct Source {
+    pub id: u64,
+    pub owner: u64,
+    pub owner_rect: Bounds<Pixels>,
+    pub metrics: PositionedMetrics,
+    pub kid: Kid,
     pub(crate) inline: Geometry,
     /// Повтор предка переносится на всё его содержимое; исходный CB хранится в metrics.
-    pub(crate) policy: FixedPolicy,
-    pub(crate) fixed: bool,
-    pub(crate) inside_fixed: bool,
+    pub policy: FixedPolicy,
+    pub fixed: bool,
+    pub inside_fixed: bool,
     pub(crate) static_block: bool,
     /// Both inline insets are `auto`: the inline position is static.
     pub(crate) static_inline: bool,
@@ -37,7 +37,7 @@ pub(crate) struct Source {
     pub(crate) root: u64,
     /// The native source paints it; otherwise its legacy copies do (a box laid
     /// out outside the source, or held, and every flow of its family).
-    pub(crate) native: bool,
+    pub native: bool,
     /// Its own flat transform, resolved against each of its fragments.
     pub(crate) transform: Option<crate::style::computed::FlatTransform>,
 }
@@ -210,6 +210,3 @@ pub fn options(e: &Element, opts: &RenderOpts) -> Option<Box<RenderOpts>> {
     own.frag.watch = Some(flow.watch.clone());
     Some(own)
 }
-
-#[cfg(test)]
-mod tests;

@@ -7,7 +7,7 @@ use crate::layout::float::bands::FloatBands;
 use std::ops::ControlFlow;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_float(
+pub fn place_float(
     x0: f32,
     x1: f32,
     bands: &mut FloatBands,
@@ -138,7 +138,7 @@ pub(super) fn place_float(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_nest(
+pub fn place_nest(
     x0: f32,
     x1: f32,
     y0: f32,

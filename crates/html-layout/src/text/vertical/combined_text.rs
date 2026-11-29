@@ -13,11 +13,7 @@ use crate::style::values::value::Len;
 use crate::text::inline;
 use unicode_segmentation::UnicodeSegmentation;
 
-pub fn piece(
-    element: &Element,
-    inherited: &BoxStyle,
-    opts: &RenderOpts,
-) -> Option<inline::Piece> {
+pub fn piece(element: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<inline::Piece> {
     let vcx = opts.cx.vcx();
     if !inherited.turned_line()
         || inherited.wm().sideways()

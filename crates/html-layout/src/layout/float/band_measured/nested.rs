@@ -126,7 +126,7 @@ pub(crate) fn band_nest_ok(
 }
 
 /// Есть ли в поддереве руби (`<ruby>`, `<rt>`).
-pub(crate) fn has_ruby(n: &Node) -> bool {
+pub fn has_ruby(n: &Node) -> bool {
     match n {
         Node::Text(_) => false,
         Node::Element(e) => {

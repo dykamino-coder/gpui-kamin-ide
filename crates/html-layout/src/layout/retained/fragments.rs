@@ -54,7 +54,7 @@ impl InlineFragments {
     /// Start the fragments of a paragraph painted in frame `stamp`: a new
     /// frame replaces the last one's, another paragraph of the same frame
     /// adds to them (its lines widen the extent).
-    pub(crate) fn begin(&mut self, stamp: u64, (left, right): (f32, f32), bleed: f32, scale: f32) {
+    pub fn begin(&mut self, stamp: u64, (left, right): (f32, f32), bleed: f32, scale: f32) {
         if self.stamp != stamp || (self.items.is_empty() && self.lines.is_none()) {
             self.items.clear();
             *self = Self {
@@ -76,7 +76,7 @@ impl InlineFragments {
 
     /// Owner `owner` (0: the text of no band owner) has a run on the line of
     /// band `top..bottom`.
-    pub(crate) fn push(&mut self, owner: u32, top: f32, bottom: f32) {
+    pub fn push(&mut self, owner: u32, top: f32, bottom: f32) {
         self.lines = Some(
             self.lines
                 .map_or((top, bottom), |(t, b)| (t.min(top), b.max(bottom))),
@@ -142,9 +142,9 @@ impl InlineFragments {
 /// These are observers: Store owns kept paragraphs, so a paragraph must not
 /// keep Store (or its document's box tree) alive through this back-link.
 pub struct FragmentTarget {
-    pub(crate) boxes: Weak<RefCell<BoxTree>>,
-    pub(crate) owner: BoxId,
-    pub(crate) store: Weak<Store>,
+    pub boxes: Weak<RefCell<BoxTree>>,
+    pub owner: BoxId,
+    pub store: Weak<Store>,
 }
 
 impl FragmentTarget {
@@ -152,7 +152,7 @@ impl FragmentTarget {
     /// the extent and bleed of its lines. A box tree borrowed elsewhere
     /// takes none: the slot keeps an older stamp, which holds for no layer
     /// of this frame.
-    pub(crate) fn write(
+    pub fn write(
         &self,
         extent: (f32, f32),
         bleed: f32,
@@ -173,6 +173,3 @@ impl FragmentTarget {
         fill(fragments);
     }
 }
-
-#[cfg(test)]
-mod tests;

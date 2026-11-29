@@ -139,11 +139,7 @@ impl FlowReuse {
     }
 
     /// Replay the content if its record is valid (see the module).
-    pub fn replay_content(
-        &self,
-        content: &Content,
-        opts: &RenderOpts,
-    ) -> Option<Vec<AnyElement>> {
+    pub fn replay_content(&self, content: &Content, opts: &RenderOpts) -> Option<Vec<AnyElement>> {
         if !self.allow || self.again || self.store.banned(key(content.owner)) {
             return None;
         }

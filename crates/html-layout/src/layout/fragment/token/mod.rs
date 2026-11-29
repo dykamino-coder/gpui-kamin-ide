@@ -7,13 +7,13 @@
 pub(crate) mod cursor;
 mod error;
 pub(crate) mod fc;
-pub(crate) use error::Error;
+pub use error::Error;
 pub mod resume;
 pub mod space;
 
 use fc::FcState;
 use resume::OofResume;
-pub(crate) use space::Space;
+pub use space::Space;
 
 /// Ссылка на токен в `TokenStore`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

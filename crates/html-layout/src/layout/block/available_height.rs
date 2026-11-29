@@ -12,12 +12,7 @@ use crate::style::values::value::Len;
 /// Definite content height of a block container with style `st` for its
 /// children (`BoxConstraints::avail_h`); `outer` — its own container's, `width` —
 /// its own container's available width (percentage padding/borders).
-pub fn inner(
-    st: &Computed,
-    outer: Option<f32>,
-    width: Option<f32>,
-    viewport: f32,
-) -> Option<f32> {
+pub fn inner(st: &Computed, outer: Option<f32>, width: Option<f32>, viewport: f32) -> Option<f32> {
     inner_with_dimensions(
         st,
         &BoxDimensions::from_computed(st),

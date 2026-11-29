@@ -19,11 +19,7 @@ use gpui::{AnyElement, IntoElement, ParentElement, Styled, px};
 ///
 /// `auto` и `scroll` в CSS означают именно ленту; обрезка без прокрутки —
 /// это `hidden`, и подменять одно другим значило терять содержимое.
-pub fn scrollable(
-    e: &Element,
-    inherited: &BoxStyle,
-    opts: &RenderOpts,
-) -> Option<AnyElement> {
+pub fn scrollable(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<AnyElement> {
     let vcx = opts.cx.vcx();
     if e.style.used().reset_context.scroller
         || e.tag == "frameset"
@@ -215,11 +211,7 @@ pub fn scrollable(
 }
 
 /// Обернуть элемент ручкой изменения размера, если `resize` разрешает.
-pub fn resizable(
-    e: &Element,
-    inherited: &BoxStyle,
-    opts: &RenderOpts,
-) -> Option<AnyElement> {
+pub fn resizable(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<AnyElement> {
     // `pointer-events` наследуется: читать вычисленное значение, не каскад.
     if e.style.used().inh.ui.pointer_events_none == Some(true) {
         return None;

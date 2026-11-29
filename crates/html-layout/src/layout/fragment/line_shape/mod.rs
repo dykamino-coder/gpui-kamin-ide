@@ -17,14 +17,14 @@ mod continuation;
 pub(crate) use continuation::line_state;
 mod nested;
 mod nested_kid;
-mod resolved_lengths;
+pub mod resolved_lengths;
 pub(crate) use nested::nested_box_w;
-pub(crate) use nested::nested_rows_box;
+pub use nested::nested_rows_box;
 pub use nested_kid::layout_unit;
 pub(crate) use resolved_lengths::{LengthFacts, resolved_lengths};
 mod inline_runs;
 pub(crate) use inline_runs::group_inline_runs;
-pub(crate) use inline_runs::side_margin_wrap;
+pub use inline_runs::side_margin_wrap;
 
 /// Ширина содержимого блока в потоке родителя шириной `pw` (CSS 2.1 §10.3.3:
 /// `margin-left + border + padding + width + … = containing block width`).
@@ -152,7 +152,7 @@ pub(super) fn items_kind(c: &Element) -> u8 {
 
 /// Сплошной строчный набор (без блочных детей) — монолит в стопке, ПОКА его
 /// строки не измерены раскладкой копии (точки разреза).
-pub(crate) fn inline_content(k: &Element) -> bool {
+pub fn inline_content(k: &Element) -> bool {
     let block_kid = |n: &Node| {
         matches!(n, Node::Element(x)
             if !x.inline || x.style.used().reset_box_layout.display == Some(Display::Block))

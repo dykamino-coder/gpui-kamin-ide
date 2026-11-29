@@ -16,7 +16,7 @@
 mod element;
 mod frame;
 mod pending;
-mod slot;
+pub mod slot;
 
 pub(super) use element::{Replay, ReplayRecorder};
 pub(super) use frame::note_flow_refused;
@@ -60,7 +60,7 @@ pub(super) struct Ranges {
 }
 
 /// Запись повтора: вход сборки блока и диапазоны его последнего кадра.
-pub(crate) struct ReplayRecord {
+pub struct ReplayRecord {
     /// С чем сравнивается следующая сборка блока (`source`).
     pub(super) source: Source,
     /// The root flow key; a content record (`content`) has none:
@@ -120,6 +120,6 @@ impl ReplayRecord {
 }
 
 /// Окружение, в котором краска переносима как есть: корень окна без сдвига.
-fn plain_environment(window: &Window) -> bool {
+pub fn plain_environment(window: &Window) -> bool {
     window.retained_root_environment() && window.element_offset() == point(px(0.0), px(0.0))
 }

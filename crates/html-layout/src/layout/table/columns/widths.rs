@@ -11,7 +11,7 @@ use gpui::AnyElement;
 ///
 /// Одно тело на слой групп и слой колонок: различаются они только набором
 /// элементов и порядком вызова (§17.5.1 — группы ПОД колонками).
-pub(in crate::layout::table) fn push_col_bands(
+pub fn push_col_bands(
     layers: &mut [crate::layout::table::context::ColumnLayer<'_>],
     cols: usize,
     have_rows: bool,
@@ -185,6 +185,3 @@ pub(crate) fn col_element_widths(
     }
     (widths, collapsed, pcts)
 }
-
-#[cfg(test)]
-mod tests;

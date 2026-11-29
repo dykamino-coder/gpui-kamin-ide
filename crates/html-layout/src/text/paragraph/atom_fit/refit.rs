@@ -18,8 +18,10 @@ impl Paragraph {
         if self.atom_fit.borrow().is_empty() {
             return;
         }
+        // Only a test that installed the record measures the copies again.
         #[cfg(any(test, feature = "engine-test-support"))]
-        let copied = self.atom_fit.borrow_mut().fit(avail, window, cx);
+        let copied =
+            super::check::observed(cx).then(|| self.atom_fit.borrow_mut().fit(avail, window, cx));
         let widths = {
             let mut fit = self.atom_fit.borrow_mut();
             fit.release();
@@ -49,7 +51,7 @@ impl Paragraph {
         }
         self.apply_atom_fit(&fitted);
         #[cfg(any(test, feature = "engine-test-support"))]
-        {
+        if let Some(copied) = copied {
             let left = {
                 let fit = self.atom_fit.borrow();
                 fit.atoms.iter().filter(|a| a.snap.is_some()).count()

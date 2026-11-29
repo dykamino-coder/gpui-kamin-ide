@@ -68,7 +68,7 @@ impl Snapshot {
 }
 
 impl ColumnStack {
-    pub(crate) fn regrow_children(&mut self, window: &mut Window, cx: &mut App) {
+    pub fn regrow_children(&mut self, window: &mut Window, cx: &mut App) {
         crate::work::time!(_balance, MulticolBalanceNs);
         self.reserve_row_copies();
         if !self.children.iter().any(|c| c.regrow.is_some()) {
@@ -197,11 +197,8 @@ impl ColumnStack {
     }
 }
 
-#[cfg(test)]
-mod tests;
-
 /// Восстановить числовой вход, сохранив элементы и рекордеры.
-pub(super) fn restore_geometry(child: &mut StackChild, k: &Kid) {
+pub fn restore_geometry(child: &mut StackChild, k: &Kid) {
     child.h = k.h;
     child.over = k.over;
     child.mt = k.mt;

@@ -14,9 +14,9 @@ pub struct EmbeddingScheme {
     pub owner_dark: bool,
 }
 
-/// Разобранный вложенный документ: дерево и СВОЁ
-/// состояние (правила, метрики корня, quirks). Сборка его дерева идёт в
-/// области `state` (`state.enter()`), элементы — под `Scoped`.
+/// A parsed nested document: the tree and its OWN state (rules, root
+/// metrics, quirks). Its tree is built inside the `state` scope
+/// (`state.enter()`), its elements under `Scoped`.
 pub struct Embedded {
     pub nodes: Vec<Node>,
     pub state: Rc<DocState>,
@@ -39,3 +39,11 @@ pub struct EmbedRequest<'a> {
 
 /// The orchestrator's parse of a nested document.
 pub type ParseEmbedded = fn(EmbedRequest<'_>) -> Result<Embedded, DocumentFailure>;
+
+impl super::ChildBuild {
+    /// The nested document (`<iframe>`, an SVG document image) of `request`,
+    /// parsed in its own document state by the document orchestrator.
+    pub(crate) fn embedded(&self, request: EmbedRequest<'_>) -> Result<Embedded, DocumentFailure> {
+        (self.embed)(request)
+    }
+}

@@ -13,12 +13,7 @@ impl FlowCx {
     /// экрана) подходит.
     /// `edge` — первый или последний элемент потока: его базовые линии может
     /// читать контейнер, такой ребёнок всегда собирается.
-    pub fn placeholder(
-        &self,
-        e: &Element,
-        edge: bool,
-        opts: &RenderOpts,
-    ) -> Option<AnyElement> {
+    pub fn placeholder(&self, e: &Element, edge: bool, opts: &RenderOpts) -> Option<AnyElement> {
         if !self.reuse.allow || edge && !self.edges || e.node_id == 0 || self.floats.get() {
             return None;
         }

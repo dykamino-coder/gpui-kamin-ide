@@ -6,7 +6,7 @@
 
 use crate::layout::fragment::plan::Plan;
 use gpui::{AnyElement, Bounds, Pixels, point, px, size};
-mod canvas;
+pub mod canvas;
 pub(crate) use canvas::{CanvasLayerFn, builder as canvas_builder, image_layers};
 mod axis;
 mod contents;
@@ -15,7 +15,7 @@ mod element;
 mod kids;
 mod measure;
 mod native;
-mod oof;
+pub mod oof;
 mod pages;
 mod planning;
 mod regrow;
@@ -23,7 +23,7 @@ mod replay;
 mod resume;
 mod sheet;
 mod sheets;
-mod spaces;
+pub mod spaces;
 
 /// Лист страницы (css-page-3 §page-model): полный размер, поля, рамка и
 /// отступы (верх/право/низ/лево), фон листа, канвас документа и page area —
@@ -67,7 +67,7 @@ impl PageGeom {
     }
 }
 
-mod kid;
+pub mod kid;
 pub(crate) use kid::LeafPaint;
 pub use kid::PageKid;
 
@@ -124,7 +124,7 @@ pub struct PageStack {
     /// `IsMonolithic`: fixed при печати повторяется на каждой странице).
     pub(crate) fixed: Vec<Vec<AnyElement>>,
     pub(crate) plan: std::cell::RefCell<Plan>,
-    oof: oof::State,
+    pub oof: oof::State,
     pub(crate) pages: std::cell::Cell<usize>,
     pub(crate) grid: std::cell::Cell<(usize, f32)>,
     /// Показываемые листы (с нуля, по возрастанию), `None` — все. Печатный

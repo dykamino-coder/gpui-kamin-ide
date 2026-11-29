@@ -131,10 +131,7 @@ pub(super) fn claim(window: &Window, pass: &CssPaintPass) -> Box<[Rc<LineCapture
 
 /// Краска блока `f` и её отложенная часть. Задание, ушедшее за вывод `f`
 /// мимо очередей кадра, делает запись неполной.
-pub fn capture<R>(
-    window: &mut Window,
-    f: impl FnOnce(&mut Window) -> R,
-) -> (R, Rc<LineCapture>) {
+pub fn capture<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> (R, Rc<LineCapture>) {
     let parent = window.render_context::<LineCapture>();
     capture_in(window, parent, 0, f)
 }

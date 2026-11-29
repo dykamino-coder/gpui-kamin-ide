@@ -58,9 +58,12 @@ pub(crate) static CHILD_BUILD: ChildBuild = ChildBuild::new(
     embed,
 );
 
+/// The render contract, bound to these operations.
+pub(crate) const BUILD: BuildContract = BuildContract::bound(&CHILD_BUILD);
+
 /// Binds the render contract into `cx` (a context made by `Default`).
 pub(crate) fn bind(cx: &mut LayoutCx) {
-    cx.contracts.build = BuildContract::bound(&CHILD_BUILD);
+    cx.contracts.build = BUILD;
 }
 
 fn styled_div(styling: Styling<'_>, cx: &LayoutCx) -> gpui::Div {

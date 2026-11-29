@@ -131,7 +131,7 @@ impl LayoutCx {
     }
 
     /// Text-phase measurements of the document being built.
-    pub(crate) fn paragraph(&self) -> &crate::text::paragraph_state::ParagraphState {
+    pub fn paragraph(&self) -> &crate::text::paragraph_state::ParagraphState {
         &self.values.doc.get().paragraph
     }
 

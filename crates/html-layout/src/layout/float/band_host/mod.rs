@@ -9,9 +9,9 @@ use crate::layout::box_kind::{inline_level, is_blank, own_context};
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::{Len, px_missing_zero};
 mod edges;
-pub(super) use edges::band_edge;
-pub(super) use edges::band_em;
-pub(super) use edges::band_margins;
+pub use edges::band_edge;
+pub use edges::band_em;
+pub use edges::band_margins;
 
 /// Роль соседа плавающих блоков в бандовом хосте.
 #[derive(Clone, Copy, Debug, PartialEq)]

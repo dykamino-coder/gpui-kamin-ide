@@ -28,10 +28,7 @@ pub(crate) fn active(owner: &Deferred) -> bool {
     owner.effect.borrow().is_some()
 }
 
-pub fn reference_box(
-    owner: Option<&Deferred>,
-    bounds: Bounds<Pixels>,
-) -> Option<Bounds<Pixels>> {
+pub fn reference_box(owner: Option<&Deferred>, bounds: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
     let scope = *owner?.effect.borrow();
     let scope = scope?;
     let start = bounds.origin.y.max(scope.fragment.origin.y);

@@ -10,8 +10,8 @@
 //! `gpui::Element` directly.
 
 mod paint;
-#[cfg(test)]
-pub(crate) use paint::{paint_collect, paint_inline};
+#[cfg(any(test, feature = "engine-test-support"))]
+pub use paint::{paint_collect, paint_inline};
 mod painter;
 pub(crate) use paint::BareRecords;
 pub(crate) use paint::{LineCapture, deferred_movable, paint_capturing, replay_deferred_moved};

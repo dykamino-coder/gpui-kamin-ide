@@ -21,7 +21,7 @@ mod edges;
 /// вложенный клон, эффект лёг бы дважды), позиционированная коробка и
 /// внепоточный потомок (`clone-005.tentative`: содержащим блоком стало бы
 /// поднятое тело без отбивки).
-pub(crate) fn clone_dec(c: &Element) -> Option<(f32, f32)> {
+pub fn clone_dec(c: &Element) -> Option<(f32, f32)> {
     use crate::style::computed::Position;
     if !c.style.used().reset_fragmentation.bdb_clone {
         return None;

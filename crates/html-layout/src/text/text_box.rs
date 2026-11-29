@@ -152,7 +152,7 @@ pub fn text_box_trim_px(line_style: &Computed, start: bool, opts: &RenderOpts) -
 /// спуска (§synthesize-baselines: подъём и спуск в той же пропорции, сумма
 /// 1em). Blink `InlineBoxState::AdjustEdges` поддерживает только первые
 /// четыре; идеографический край по спеке.
-pub(crate) fn edge_inset(
+pub fn edge_inset(
     s: &Computed,
     family: &str,
     size: f32,

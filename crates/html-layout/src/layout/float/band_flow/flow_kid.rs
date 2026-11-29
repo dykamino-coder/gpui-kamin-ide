@@ -5,7 +5,7 @@ use super::{COORD_EPS, Probe, Slot, clearance, intrinsic, probe};
 use crate::layout::float::bands::FloatBands;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_flow(
+pub fn place_flow(
     x0: f32,
     x1: f32,
     y0: f32,

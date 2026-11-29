@@ -38,8 +38,8 @@ pub(crate) use build::PagedBuild;
 /// (§painting, слой 2), боковые поля/рамки/отступы — сдвиг содержимого на
 /// КАЖДОЙ странице, верхнее — только на первой: коробка тела режется по
 /// страницам вместе с содержимым, а её `page` — умолчание имени для детей.
-/// Показывает только листы `select` (номера с нуля), если они заданы.
-/// Публичный вход — `render::render_paged*`: он ставит контракт сборки render.
+/// Shows only the sheets in `select` (zero-based), when given.
+/// The public entry is `render::render_paged*`: it binds the render build contract.
 pub fn render_paged_select(
     nodes: &[Node],
     opts: &RenderOpts,

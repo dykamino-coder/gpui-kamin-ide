@@ -5,23 +5,16 @@ use super::epochs::{Change, Epochs};
 use crate::dom::BoxId;
 use crate::layout::retained::LayoutSlot;
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the per-box layout cache lands before its consumers"
-    )
-)]
 impl BoxTree {
     /// Epochs of the layout inputs of a box.
-    pub(crate) fn epochs(&self, id: BoxId) -> Option<Epochs> {
+    pub fn epochs(&self, id: BoxId) -> Option<Epochs> {
         self.get(id).map(|r| r.epochs)
     }
 
     /// The number of the last publication; box epochs are not above it. A number below
     /// the one a consumer kept means the count started over (`tick`):
     /// everything changed.
-    pub(crate) fn clock(&self) -> u32 {
+    pub fn clock(&self) -> u32 {
         self.clock
     }
 
@@ -36,7 +29,7 @@ impl BoxTree {
     }
 
     /// Children of the box in document order.
-    pub(crate) fn children(&self, id: BoxId) -> impl Iterator<Item = BoxId> + '_ {
+    pub fn children(&self, id: BoxId) -> impl Iterator<Item = BoxId> + '_ {
         let first = self.get(id).map_or(BoxId::NONE, |r| r.first);
         std::iter::successors(Some(first).filter(|c| self.get(*c).is_some()), |&c| {
             self.get(c)
@@ -73,7 +66,7 @@ impl BoxTree {
 
     /// The layout result slot (created on first access). It lives as long
     /// as the box; an epoch change does not reset it: layout decides its validity.
-    pub(crate) fn slot_mut(&mut self, id: BoxId) -> Option<&mut LayoutSlot> {
+    pub fn slot_mut(&mut self, id: BoxId) -> Option<&mut LayoutSlot> {
         let record = self.arena.record_mut(id)?;
         Some(record.layout_slot.get_or_insert_with(Default::default))
     }
@@ -107,7 +100,7 @@ impl BoxTree {
 
     /// The next publication number. On overflow every box gets
     /// epochs 1 and the number 1: a consumer with an older number sees them changed.
-    pub(super) fn tick(&mut self) -> u32 {
+    pub fn tick(&mut self) -> u32 {
         if self.clock == u32::MAX {
             let ids: Vec<_> = self.iter().map(|(id, _)| id).collect();
             for id in ids {

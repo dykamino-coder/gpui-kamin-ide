@@ -18,17 +18,11 @@ pub struct RootScroll {
     /// before its tree prepaints.
     pub hosted: Cell<bool>,
     /// The bars of the last built frame.
-    pub bars:
-        std::cell::RefCell<Option<std::rc::Rc<crate::interactive::scroll_area::RootBars>>>,
+    pub bars: std::cell::RefCell<Option<std::rc::Rc<crate::interactive::scroll_area::RootBars>>>,
 }
 
 impl RootScroll {
-    pub fn key(
-        &self,
-        event: &KeyDownEvent,
-        window: &mut gpui::Window,
-        cx: &gpui::App,
-    ) -> bool {
+    pub fn key(&self, event: &KeyDownEvent, window: &mut gpui::Window, cx: &gpui::App) -> bool {
         let modifiers = event.keystroke.modifiers;
         if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
             return false;

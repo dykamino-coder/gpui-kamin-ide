@@ -3,7 +3,7 @@ use super::*;
 use crate::layout::fragment::flow::FlowMeasure;
 
 impl Watched {
-    pub(crate) fn new(ids: &[u64]) -> Rc<Self> {
+    pub fn new(ids: &[u64]) -> Rc<Self> {
         Rc::new(Watched {
             ids: Rc::new(ids.iter().copied().collect()),
             seen: Rc::default(),

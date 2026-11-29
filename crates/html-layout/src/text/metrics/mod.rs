@@ -62,8 +62,8 @@ mod normal_px;
 pub use normal_px::{content_px, normal_px};
 
 /// Поставить щуп вертикальных метрик. Зовётся оттуда же, откуда `install_probe`.
-#[cfg(test)]
-pub(crate) fn install_vprobe(
+#[cfg(any(test, feature = "engine-test-support"))]
+pub fn install_vprobe(
     probe: impl Fn(&str, f32) -> (f32, f32, f32) + 'static,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -160,7 +160,7 @@ pub fn ch_ex_px(
 /// Своя метрика, а не синоним `em`: у текстового шрифта иероглиф либо шире
 /// кегля, либо его нет вовсе, и подмена кеглем врала на четверть
 /// (`ic-unit-*`).
-pub(crate) fn ic_px(
+pub fn ic_px(
     family: &str,
     size_px: f32,
     fonts: &crate::text::text_fonts::TextFonts,

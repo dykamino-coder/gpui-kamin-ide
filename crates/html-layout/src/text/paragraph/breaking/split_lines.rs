@@ -213,6 +213,6 @@ impl Paragraph {
     }
 }
 
-#[cfg(any(test, feature = "engine-test-support"))]
+#[cfg(test)]
 #[path = "split_lines_tests.rs"]
 mod tests;

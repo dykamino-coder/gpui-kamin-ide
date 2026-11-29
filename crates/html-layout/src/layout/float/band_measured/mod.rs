@@ -16,13 +16,13 @@ use crate::layout::float::band_host::{BandPiece, band_margins, band_piece};
 use crate::style::computed::Display;
 use crate::style::computed::writing_mode::WritingMode;
 mod lead;
-pub(super) use lead::probes as lead_probes;
+pub use lead::probes as lead_probes;
 mod tail;
 use tail::band_host_m_tail;
 mod nested;
 pub(super) use nested::band_host_nested;
 pub(super) use nested::band_nest_ok;
-pub(super) use nested::has_ruby;
+pub use nested::has_ruby;
 
 /// Кусок хвоста измеряемого хоста: `Some(true)` — коробка, флоаты не
 /// перекрывающая (§9.5, последний абзац), `Some(false)` — распорка, `None` —
@@ -202,7 +202,7 @@ fn measured_host(flow: crate::dom::ShapeFlow, children: Vec<Node>) -> Element {
 }
 
 /// Годится ли флоат в измеряемый хост: `None` — хост отменяется.
-pub(super) fn band_float_m(next: &Element, em: f32) -> Option<()> {
+pub fn band_float_m(next: &Element, em: f32) -> Option<()> {
     band_margins(&next.style.used(), em)?;
     Some(())
 }

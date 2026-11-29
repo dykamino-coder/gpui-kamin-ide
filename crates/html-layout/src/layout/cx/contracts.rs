@@ -19,8 +19,7 @@ pub struct BuildContext {
     pub paragraph_frame_started: bool,
     /// Семантические коробки на пути сборки; не число служебных обёрток GPUI.
     pub reflow_depth: usize,
-    pub lengths:
-        std::rc::Rc<std::cell::RefCell<crate::layout::fragment::line_shape::LengthFacts>>,
+    pub lengths: std::rc::Rc<std::cell::RefCell<crate::layout::fragment::line_shape::LengthFacts>>,
     /// Повтор устоявшихся блоков корневого потока этой сборки (layout::reuse).
     pub reuse: Option<std::rc::Rc<crate::layout::reuse::FlowReuse>>,
 }

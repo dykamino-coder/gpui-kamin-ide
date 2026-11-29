@@ -4,15 +4,11 @@
 //! a publication changes the existing records, and a removal bumps the slot generation.
 
 mod adapter;
-mod arena;
-#[cfg(test)]
-mod box_of_tests;
+pub mod arena;
 mod by_node;
-mod epochs;
+pub mod epochs;
 pub(crate) use epochs::Epochs;
-#[cfg(test)]
-mod epochs_tests;
-mod finish;
+pub mod finish;
 mod flows;
 pub(crate) use finish::MixedText;
 #[cfg(feature = "heap-report")]
@@ -24,12 +20,10 @@ mod level;
 mod links;
 mod publish;
 mod reuse;
-mod source;
+pub mod source;
 #[cfg(test)]
 mod source_tests;
 mod sources;
-#[cfg(test)]
-mod tests;
 pub mod used;
 
 use crate::dom::{BoxId, Node};
@@ -37,15 +31,15 @@ use arena::Arena;
 use source::Source;
 
 pub struct BoxRecord {
-    pub(crate) parent: BoxId,
-    pub(crate) first: BoxId,
-    pub(crate) next: BoxId,
-    source: u64,
-    origin: Source,
+    pub parent: BoxId,
+    pub first: BoxId,
+    pub next: BoxId,
+    pub source: u64,
+    pub origin: Source,
     pub inline: Option<inline::InlineContent>,
     prepared: Option<Box<finish::Prepared>>,
     /// Publication numbers at which the layout inputs changed.
-    pub(crate) epochs: Epochs,
+    pub epochs: Epochs,
     /// The contribution to the ancestor's intrinsic sizes does not depend on the content.
     external: bool,
     /// The box sizes its children from all their intrinsic contributions
@@ -57,15 +51,15 @@ pub struct BoxRecord {
 
 #[derive(Default)]
 pub struct BoxTree {
-    arena: Arena,
+    pub arena: Arena,
     flows: flows::Flows,
     /// The first box of each keyed source element (`Element::node_id`):
     /// layout finds its box in O(1); fragment copies share it.
     by_node: by_node::ByNode,
-    first: BoxId,
-    epoch: u64,
+    pub first: BoxId,
+    pub epoch: u64,
     /// Publication number for the layout epochs (`Epochs`).
-    clock: u32,
+    pub clock: u32,
     finished: Option<(u64, crate::text::inline::normalization::Inputs)>,
     /// The flows the last publication walked, until a frame prepares them.
     visited: finish::Visited,
@@ -95,14 +89,14 @@ impl BoxTree {
 
     /// Live boxes without walking the adapter tree Element/Children.
     /// The slot order is not the document order: first/next give it.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (BoxId, &BoxRecord)> {
+    pub fn iter(&self) -> impl Iterator<Item = (BoxId, &BoxRecord)> {
         self.arena.iter()
     }
 
     /// Publish an accepted input of the same shape.
     /// The source is given by the DOM NodeKey, the synthetic role apart from it.
-    #[cfg(test)]
-    fn publish(&mut self, nodes: &[Node]) {
+    #[cfg(any(test, feature = "engine-test-support"))]
+    pub fn publish(&mut self, nodes: &[Node]) {
         self.publish_sources(nodes, &[]);
     }
 
@@ -123,7 +117,7 @@ impl BoxTree {
         self.publish_keyed(nodes, previous, &keys);
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "engine-test-support"))]
     fn publish_sources(&mut self, nodes: &[Node], text_keys: &[crate::dom::NodeKey]) {
         let element = |id| Some(crate::dom::NodeKey::from_packed(id));
         let keys = publish::Keys {

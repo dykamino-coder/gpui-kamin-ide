@@ -12,7 +12,7 @@ use crate::style::values::value::Len;
 /// context. A descendant block has its own lines: ordinary blocks must use
 /// the shared `FloatBands` through `Kind::Nest`, while independent contexts
 /// are placed as pieces. Neither may hide inside a measured flow root.
-pub(in crate::layout::float) fn flow_interior_plain(c: &Element) -> bool {
+pub fn flow_interior_plain(c: &Element) -> bool {
     c.children.iter().all(|n| match n {
         Node::Text(_) => true,
         Node::Element(k) => {
@@ -75,7 +75,7 @@ pub(super) fn abs_pinned(c: &Computed) -> bool {
 /// Свой содержащий блок они находят снаружи хоста: внутри его отдельного
 /// дерева абсолют встал бы от держателя (`floats-placement-001`: зелёная
 /// заплатка `left: 50px` у `position: relative` контейнера).
-pub(crate) fn band_flow_rest_lift(
+pub fn band_flow_rest_lift(
     rest: Vec<Node>,
     em: f32,
     mut lift: Option<&mut Vec<Node>>,

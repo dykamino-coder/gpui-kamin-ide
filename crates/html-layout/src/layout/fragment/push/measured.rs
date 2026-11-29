@@ -24,10 +24,10 @@ pub(crate) type BuildCopy = dyn Fn(&Element, usize, bool, &RenderOpts) -> AnyEle
 /// Получатель роста сохраняет идентичность даже у совпадающих границ строк.
 #[derive(Clone, Debug)]
 pub struct Growth {
-    pub(crate) target: Pushed,
-    pub(crate) at: f32,
-    pub(crate) amount: f32,
-    pub(crate) forced: bool,
+    pub target: Pushed,
+    pub at: f32,
+    pub amount: f32,
+    pub forced: bool,
 }
 
 impl Growth {
@@ -53,11 +53,11 @@ pub struct Regrow {
     pub(crate) axis: crate::layout::fragment::types::StackAxis,
     pub(crate) source: Element,
     /// Дерево, из которого строятся копии; распорки правят его.
-    pub(crate) dom: Element,
-    pub(crate) build: std::rc::Rc<BuildCopy>,
-    pub(crate) opts: RenderOpts,
+    pub dom: Element,
+    pub build: std::rc::Rc<BuildCopy>,
+    pub opts: RenderOpts,
     /// Разложенная геометрия стопки по последней раскладке главной копии.
-    pub(crate) laid: Laid,
+    pub laid: Laid,
     pub(crate) floats: Vec<crate::layout::fragment::flow::FloatGeometry>,
     pub(crate) float_leads: Vec<(u64, crate::layout::fragment::flow::LinePush)>,
     /// Проход, породивший числовой снимок; не LayoutId из освобождённого дерева.

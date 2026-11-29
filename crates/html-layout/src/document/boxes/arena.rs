@@ -9,7 +9,7 @@ struct Slot {
 }
 
 #[derive(Default)]
-pub(super) struct Arena {
+pub struct Arena {
     slots: Vec<Slot>,
     free: Vec<u32>,
 }
@@ -26,7 +26,7 @@ impl Arena {
                 .sum::<usize>()
     }
 
-    pub(super) fn iter(&self) -> impl Iterator<Item = (BoxId, &BoxRecord)> {
+    pub fn iter(&self) -> impl Iterator<Item = (BoxId, &BoxRecord)> {
         self.slots.iter().enumerate().filter_map(|(slot, entry)| {
             entry.value.as_ref().map(|value| {
                 (

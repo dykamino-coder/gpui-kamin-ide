@@ -10,7 +10,7 @@ pub mod grid_bands;
 pub(crate) mod line_admission;
 pub mod line_shape;
 pub mod paginate;
-pub(crate) mod plan;
+pub mod plan;
 pub mod probe;
 pub mod push;
 pub(crate) mod replay;
@@ -34,7 +34,7 @@ pub mod gap_fragment;
 mod row_element;
 
 mod flow_margins;
-pub(crate) use flow_margins::FlowMargins;
+pub use flow_margins::FlowMargins;
 
 /// Условия записи разрывов: `paged` — стопка страниц (монолитом считается и
 /// `contain: size`, см. `solid_box`); `viewport` — размер области просмотра

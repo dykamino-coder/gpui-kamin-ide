@@ -17,7 +17,7 @@ pub struct Inline {
 
 /// Строки и структурные запреты одного измеренного снимка.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Geometry {
+pub struct Geometry {
     pub(crate) floats: Vec<super::float_resume::Snapshot>,
     pub(crate) paragraphs: Vec<Inline>,
     pub(crate) barriers: Vec<(f32, f32)>,

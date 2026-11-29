@@ -5,7 +5,7 @@ use crate::dom::Element;
 use crate::layout::options::RenderOpts;
 
 #[derive(Clone)]
-pub(in crate::layout::multicol) struct Prepared {
+pub struct Prepared {
     pub(super) copy: Element,
     pub(super) empty_floats: bool,
     pub(super) float_zero: bool,
@@ -13,12 +13,7 @@ pub(in crate::layout::multicol) struct Prepared {
 
 /// Копия ребёнка стопки без собственных блочных полей (их кладёт стопка). Высоту,
 /// переполнение и разрывы даёт раскладка копии (`lay_out_main`) до плана.
-pub(in crate::layout::multicol) fn prepare(
-    c: &Element,
-    opts: &RenderOpts,
-    col_vert: bool,
-    col_rl: bool,
-) -> Prepared {
+pub fn prepare(c: &Element, opts: &RenderOpts, col_vert: bool, col_rl: bool) -> Prepared {
     let mut copy = c.clone();
     // Поля кладёт укладка колонок, не коробка. В
     // вертикальном письме блочные поля — левое и

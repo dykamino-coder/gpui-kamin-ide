@@ -90,10 +90,7 @@ pub fn normalize(element: &Element, containing_width: Option<f32>) -> Option<Ele
 
 /// CSS 2 sections 10.2 and 10.3.2 resolve an inline replaced width against
 /// its containing block, before the synthetic line flex row is constructed.
-pub fn inline_percentage_width(
-    style: &mut crate::style::computed::Computed,
-    basis: Option<f32>,
-) {
+pub fn inline_percentage_width(style: &mut crate::style::computed::Computed, basis: Option<f32>) {
     let Some(Len::Pct(fraction)) = style.reset_box_layout.width else {
         return;
     };

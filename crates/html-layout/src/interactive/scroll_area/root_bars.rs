@@ -24,7 +24,7 @@ impl RootBars {
     /// scrolls the box whose scrollbar the wheel is over. Without a lane
     /// (overlay or no bar), the visible content beside where it would be.
     #[cfg(feature = "engine-bench")]
-    pub(crate) fn wheel_position(&self, window: &Window) -> Option<gpui::Point<Pixels>> {
+    pub fn wheel_position(&self, window: &Window) -> Option<gpui::Point<Pixels>> {
         let edges = self.style.borders();
         let edge = |v| match v {
             Some(crate::style::values::value::Len::Px(v)) => v,

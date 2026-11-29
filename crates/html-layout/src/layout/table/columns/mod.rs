@@ -5,10 +5,10 @@
 
 use crate::dom::{Element, Node};
 use gpui::px;
-mod widths;
+pub mod widths;
 pub(super) use widths::col_element_widths;
 pub(super) use widths::definite_col_px;
-pub(super) use widths::push_col_bands;
+pub use widths::push_col_bands;
 
 /// Дорожки таблицы: все по содержимому, последняя забирает остаток строки.
 ///
@@ -139,18 +139,18 @@ fn track_list(
         .collect()
 }
 
-pub(super) use crate::dom::table_boxes::col_role;
+pub use crate::dom::table_boxes::col_role;
 
 /// Пролёт колонки: атрибут `span` — только HTML-ный, у элемента с колоночным
 /// `display` его нет, и пролёт всегда единичный.
-fn col_span(el: &Element) -> usize {
+pub fn col_span(el: &Element) -> usize {
     el.attr("span")
         .and_then(|v| v.parse::<usize>().ok())
         .unwrap_or(1)
         .max(1)
 }
 
-pub(super) fn col_elements(children: &[Node]) -> Vec<Option<&Element>> {
+pub fn col_elements(children: &[Node]) -> Vec<Option<&Element>> {
     let mut out: Vec<Option<&Element>> = vec![];
     for child in children {
         let Node::Element(el) = child else { continue };
@@ -182,7 +182,7 @@ pub(super) fn col_elements(children: &[Node]) -> Vec<Option<&Element>> {
 /// второй раз её сюда не берём: буфер проб выдаётся по `node_id`, и обе
 /// полосы делили бы один набор прямоугольников. Первая забрала бы его себе,
 /// вторая осталась бы пустой.
-pub(super) fn colgroup_elements(children: &[Node]) -> Vec<Option<&Element>> {
+pub fn colgroup_elements(children: &[Node]) -> Vec<Option<&Element>> {
     let mut out: Vec<Option<&Element>> = vec![];
     for child in children {
         let Node::Element(el) = child else { continue };

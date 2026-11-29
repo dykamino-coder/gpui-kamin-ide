@@ -11,7 +11,7 @@ use std::{
     rc::Rc,
 };
 
-pub(crate) struct Native {
+pub struct Native {
     root: RefCell<AnyElement>,
     layout: Node,
     extent: Bounds<Pixels>,

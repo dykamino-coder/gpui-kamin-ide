@@ -79,7 +79,7 @@ pub(super) async fn table_rows_with_bands(
 }
 
 // Одна запись связывает элемент дорожки и его буфер проб.
-pub(super) fn column_bands<'a>(
+pub fn column_bands<'a>(
     e: &'a Element,
     cols: u16,
     under: &mut Vec<AnyElement>,
@@ -107,7 +107,7 @@ pub(super) fn column_bands<'a>(
     }
 }
 
-pub(super) fn collect_group_edges<'a>(
+pub fn collect_group_edges<'a>(
     rows: &[crate::layout::table::anon::TableRow<'a>],
     group_of: &mut std::collections::HashMap<u64, GroupEdge<'a>>,
 ) {
@@ -134,6 +134,3 @@ pub(super) fn collect_group_edges<'a>(
         i = j;
     }
 }
-
-#[cfg(test)]
-mod tests;

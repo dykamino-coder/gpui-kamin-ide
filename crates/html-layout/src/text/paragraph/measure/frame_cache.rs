@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-pub(in crate::text::paragraph) struct FrameCache<V> {
+pub struct FrameCache<V> {
     current: HashMap<u64, V>,
     previous: HashMap<u64, V>,
 }
@@ -42,14 +42,14 @@ impl<V> FrameCache<V> {
         self.previous = std::mem::take(&mut self.current);
     }
 
-    pub(in crate::text::paragraph) fn get(&mut self, key: &u64) -> Option<&V> {
+    pub fn get(&mut self, key: &u64) -> Option<&V> {
         if let Some(value) = self.previous.remove(key) {
             self.current.insert(*key, value);
         }
         self.current.get(key)
     }
 
-    pub(in crate::text::paragraph) fn insert(&mut self, key: u64, value: V) {
+    pub fn insert(&mut self, key: u64, value: V) {
         self.previous.remove(&key);
         self.current.insert(key, value);
     }

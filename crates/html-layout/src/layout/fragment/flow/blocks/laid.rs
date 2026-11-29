@@ -9,7 +9,7 @@ use std::collections::HashMap;
 /// Разложенная таблица: коробка таблицы (без подписей), коробка сетки рядов
 /// (содержимое коробки таблицы) и дорожки рядов в порядке `grid_rows`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct TableFrame {
+pub struct TableFrame {
     pub(crate) table: (f32, f32),
     pub(crate) grid: (f32, f32),
     pub(crate) rows: Vec<(f32, f32)>,
@@ -19,7 +19,7 @@ pub(crate) struct TableFrame {
 /// и дорожки рядов сеток по номеру контейнера.
 #[derive(Clone, Debug, Default)]
 pub struct Laid {
-    pub(crate) boxes: HashMap<u64, (f32, f32)>,
+    pub boxes: HashMap<u64, (f32, f32)>,
     pub(crate) tables: HashMap<u64, TableFrame>,
     pub(crate) grids: HashMap<u64, Vec<(f32, f32)>>,
     /// Ряды элементов сеток из финального размещения решателя: `(первый, последний)` по индексам
@@ -28,8 +28,8 @@ pub struct Laid {
     /// Место, которое фрагментация вставила после дорожек сеток (`Watched::grow_grid_row`):
     /// перенос ряда, а не промежуток `row-gap` между дорожками.
     pub(crate) row_growth: HashMap<u64, Vec<f32>>,
-    pub(crate) flexes: HashMap<u64, super::FlexFrame>,
-    pub(crate) content: HashMap<u64, Vec<super::super::ContentLine>>,
+    pub flexes: HashMap<u64, super::FlexFrame>,
+    pub content: HashMap<u64, Vec<super::super::ContentLine>>,
     pub(crate) descendants: HashMap<u64, Vec<u64>>,
     pub(crate) lines: HashMap<u64, Vec<super::super::LinePush>>,
     pub(crate) flows: HashMap<u64, super::super::FlowGeometry>,

@@ -81,12 +81,7 @@ pub(super) fn flow_constraint(
         .flatten()
 }
 
-pub fn resolve(
-    style: &mut BoxStyle,
-    parent: &BoxStyle,
-    viewport: (f32, f32),
-    principal: bool,
-) {
+pub fn resolve(style: &mut BoxStyle, parent: &BoxStyle, viewport: (f32, f32), principal: bool) {
     let scrollport = if [
         style.reset_box_layout.overflow_x,
         style.reset_box_layout.overflow_y,

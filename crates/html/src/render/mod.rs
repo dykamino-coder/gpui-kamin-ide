@@ -102,8 +102,8 @@ pub fn render(nodes: &[Node], opts: &RenderOpts) -> Vec<AnyElement> {
     crate::paint::coordinator::roots(out)
 }
 
-/// Постраничная отрисовка (css-page-3, `layout::page::paged`) с контрактом
-/// сборки render.
+/// Paged rendering (css-page-3, `layout::page::paged`) with the render build
+/// contract bound.
 pub fn render_paged(
     nodes: &[Node],
     opts: &RenderOpts,
@@ -113,7 +113,7 @@ pub fn render_paged(
     render_paged_select(nodes, opts, geom_for, margin_decls, None)
 }
 
-/// `render_paged`, показывающий только листы `select` (номера с нуля).
+/// `render_paged` showing only the sheets in `select` (zero-based).
 pub fn render_paged_select(
     nodes: &[Node],
     opts: &RenderOpts,

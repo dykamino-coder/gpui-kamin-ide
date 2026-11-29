@@ -8,8 +8,8 @@ use crate::style::computed::writing_mode::WritingMode;
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::{Len, px_strict};
 
-pub(super) mod band_clearance;
-mod band_flow;
+pub mod band_clearance;
+pub mod band_flow;
 pub use band_flow::cull::BandWork;
 pub mod band_flow_host;
 pub mod band_host;
@@ -23,7 +23,7 @@ pub mod initial_letter;
 pub(super) mod inline_floats;
 pub(crate) mod rounded_box;
 mod shape_exclusion;
-pub(crate) mod shapes;
+pub mod shapes;
 pub mod split_flow;
 pub mod wrap;
 
@@ -57,7 +57,7 @@ impl FloatCb {
     }
 }
 
-pub(crate) fn block_like_float(c: &Computed) -> bool {
+pub fn block_like_float(c: &Computed) -> bool {
     c.reset_box_layout.float.unwrap_or(0) != 0
         && matches!(c.reset_box_layout.width, Some(Len::Pct(p)) if p >= 0.9999)
 }

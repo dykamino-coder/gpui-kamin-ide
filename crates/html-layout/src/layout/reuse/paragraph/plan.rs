@@ -78,12 +78,7 @@ impl Plan {
     }
 
     /// The plan with the paths of its atoms below `nodes`; `None` if refused.
-    pub fn seal(
-        mut self,
-        nodes: &[Node],
-        flow_text: bool,
-        opts: &RenderOpts,
-    ) -> Option<Sealed> {
+    pub fn seal(mut self, nodes: &[Node], flow_text: bool, opts: &RenderOpts) -> Option<Sealed> {
         self.untrack(opts);
         let records = &self.flow.store.paragraphs;
         if let Some(why) = self.refusal.get() {

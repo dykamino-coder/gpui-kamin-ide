@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::string::String;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Source {
+pub enum Source {
     Root,
     Viewport,
     Node(NodeKey),
@@ -17,7 +17,7 @@ pub(super) enum Source {
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
-pub(super) struct Synthetic {
+pub struct Synthetic {
     owner: BoxId,
     tag: String,
     role: u16,

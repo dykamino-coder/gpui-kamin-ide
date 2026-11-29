@@ -18,7 +18,7 @@ fn before(value: f32) -> f32 {
     ((((f64::from(value) * 64.).ceil() - 1.) / 64.) as f32).min(value.next_down())
 }
 
-pub(crate) fn ceil_unit(value: f32) -> f32 {
+pub fn ceil_unit(value: f32) -> f32 {
     let exact = (f64::from(value) * 64.).ceil() / 64.;
     let rounded = exact as f32;
     if f64::from(rounded) < exact {
@@ -28,13 +28,13 @@ pub(crate) fn ceil_unit(value: f32) -> f32 {
     }
 }
 
-pub(crate) struct Trial<T> {
+pub struct Trial<T> {
     pub(crate) fits: bool,
     pub(crate) shortage: Option<f32>,
     pub(crate) value: T,
 }
 
-pub(crate) fn min_shortage(values: impl IntoIterator<Item = Option<f32>>) -> Option<f32> {
+pub fn min_shortage(values: impl IntoIterator<Item = Option<f32>>) -> Option<f32> {
     values
         .into_iter()
         .flatten()
@@ -44,7 +44,7 @@ pub(crate) fn min_shortage(values: impl IntoIterator<Item = Option<f32>>) -> Opt
 
 /// Все вызовы `trial` обязаны начинаться с одного входного курсора и снимка.
 /// `ceiling` — CSS-потолок либо высота, вмещающая целый исходный поток.
-pub(crate) fn search<T>(
+pub fn search<T>(
     start: f32,
     ceiling: f32,
     constrained: bool,

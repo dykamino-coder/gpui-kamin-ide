@@ -8,11 +8,7 @@ use crate::layout::box_kind::in_flow;
 use crate::style::computed::{Align, BoxStyle, Display};
 use crate::style::values::value::{Len, px_lossy_zero, px_strict};
 
-pub fn orthogonal_children(
-    children: Vec<Node>,
-    container: &BoxStyle,
-    icb_w: f32,
-) -> Vec<Node> {
+pub fn orthogonal_children(children: Vec<Node>, container: &BoxStyle, icb_w: f32) -> Vec<Node> {
     let mut out = children;
     let inline_size = px_strict(container.reset_box_layout.height);
     for node in out.iter_mut() {

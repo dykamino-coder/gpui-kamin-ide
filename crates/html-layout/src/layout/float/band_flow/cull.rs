@@ -21,7 +21,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// The part of a host's plane its kids must be built in, host-local.
-pub(super) struct Cull {
+pub struct Cull {
     keep: Bounds<Pixels>,
     origin: Point<Pixels>,
     /// Union of the skipped kids' rects, window coordinates.

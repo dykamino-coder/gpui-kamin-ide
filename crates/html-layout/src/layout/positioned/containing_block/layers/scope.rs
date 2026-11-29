@@ -44,11 +44,7 @@ impl<'a> LayerScope<'a> {
 
     /// `node`: the scroll node whose content the layer's owner lays its
     /// boxes out in (`ScrollContext::node`); the same for every constructor.
-    pub fn cb(
-        positioning: &'a Positioning,
-        fixed: bool,
-        node: Option<gpui::ScrollHandle>,
-    ) -> Self {
+    pub fn cb(positioning: &'a Positioning, fixed: bool, node: Option<gpui::ScrollHandle>) -> Self {
         positioning.cb_open_with(fixed, node);
         Self::new(positioning, Layer::Containing)
     }
@@ -63,10 +59,7 @@ impl<'a> LayerScope<'a> {
         Self::new(positioning, Layer::Containing)
     }
 
-    pub(crate) fn fixed_only(
-        positioning: &'a Positioning,
-        node: Option<gpui::ScrollHandle>,
-    ) -> Self {
+    pub fn fixed_only(positioning: &'a Positioning, node: Option<gpui::ScrollHandle>) -> Self {
         positioning.cb_open_fixed_only(node);
         Self::new(positioning, Layer::Containing)
     }
@@ -77,10 +70,7 @@ impl<'a> LayerScope<'a> {
     }
 
     /// The ICB layer of the root scrollport scrolled by `anchor`.
-    pub fn viewport(
-        positioning: &'a Positioning,
-        anchor: Option<gpui::ScrollHandle>,
-    ) -> Self {
+    pub fn viewport(positioning: &'a Positioning, anchor: Option<gpui::ScrollHandle>) -> Self {
         positioning.icb_open_anchored(anchor);
         Self::new(positioning, Layer::Initial)
     }

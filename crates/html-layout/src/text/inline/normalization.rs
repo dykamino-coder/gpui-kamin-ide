@@ -6,7 +6,7 @@ use std::string::String;
 
 /// Inputs read by node-local normalization; paint, fonts and available size are absent.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Inputs {
+pub struct Inputs {
     preserve_newlines: Option<bool>,
     keep_spaces: Option<bool>,
     text_transform: Option<TextTransform>,
@@ -64,7 +64,7 @@ impl Inputs {
 }
 
 #[derive(Default)]
-pub(crate) struct Normalizer {
+pub struct Normalizer {
     case: text_case::Context,
     previous_zwsp: bool,
 }

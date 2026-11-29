@@ -116,7 +116,7 @@ pub fn zero_len(l: Option<Len>) -> bool {
 
 /// Открыт ли ВЕРХНИЙ край коробки для примыкания к полю первого ребёнка: нет
 /// ни рамки, ни поля сверху, и коробка не заводит своего контекста (§8.3.1).
-pub(crate) fn top_edge_open(e: &Element) -> bool {
+pub fn top_edge_open(e: &Element) -> bool {
     top_edge_open_at(e, None)
 }
 

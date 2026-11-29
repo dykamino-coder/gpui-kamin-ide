@@ -1,10 +1,10 @@
-//! Контракт построения потомков для алгоритмов layout, text и paint.
+//! The child-build contract of the layout, text and paint algorithms.
 //!
-//! В Servo обходом владеет построитель боксов, в Blink — дерево layout-объектов.
-//! Здесь обходом владеет render: алгоритмы запрашивают потомков (содержимое
-//! list item, ячейку таблицы, копию колонки) через [`BuildContext::build`],
-//! не импортируя render. Контракт принадлежит потребителям; реализацию несёт
-//! каждый `LayoutCx` (`impl Default for ChildBuild` в `render/child_builder.rs`).
+//! Servo's box builder owns the traversal, Blink's layout object tree does;
+//! here render owns it: algorithms ask for children (a list item's content, a
+//! table cell, a column copy) through [`BuildContext::build`] without importing
+//! render. The contract belongs to its consumers; kamin-html binds its
+//! implementation into each `LayoutCx` at its entry points (`BuildContract`).
 //!
 //! [`BuildContext::build`]: crate::layout::cx::BuildContext::build
 
@@ -23,6 +23,7 @@ mod embed;
 pub use embed::{EmbedRequest, Embedded, EmbeddingScheme, ParseEmbedded};
 mod bound;
 pub use bound::BuildContract;
+mod signatures;
 
 use crate::dom::{Element, Node};
 use crate::layout::cx::LayoutCx;
@@ -32,17 +33,7 @@ use crate::text::clamp::ClampSpan;
 use crate::values::ValueCx;
 use gpui::AnyElement;
 
-type BuildElement = fn(&Element, &BoxStyle, &RenderOpts) -> AnyElement;
-type BuildStackElement =
-    for<'a> fn(
-        &'a mut reblessive::Stk,
-        &'a Element,
-        &'a BoxStyle,
-        &'a RenderOpts,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AnyElement> + 'a>>;
-
-type BuildReplaced = fn(&Element, Option<f32>, &LayoutCx) -> AnyElement;
-type BuildLayer = fn(Layer<'_>) -> AnyElement;
+use signatures::{BuildElement, BuildLayer, BuildReplaced, BuildStackElement};
 
 /// The build requests the algorithms need: the normal-flow requests
 /// ([`FlowBuild`]: a block-level node list, one inline formatting context,
@@ -95,15 +86,6 @@ impl ChildBuild {
         }
     }
 
-    /// The nested document (`<iframe>`, an SVG document image) of `request`,
-    /// parsed in its own document state by the document orchestrator.
-    pub(crate) fn embedded(
-        &self,
-        request: EmbedRequest<'_>,
-    ) -> Result<Embedded, crate::dom::outcome::DocumentFailure> {
-        (self.embed)(request)
-    }
-
     /// Boxes of a node list in normal flow.
     pub fn blocks(
         &self,
@@ -126,12 +108,7 @@ impl ChildBuild {
     }
 
     /// The box of one element.
-    pub fn element(
-        &self,
-        e: &Element,
-        inherited: &BoxStyle,
-        opts: &RenderOpts,
-    ) -> AnyElement {
+    pub fn element(&self, e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> AnyElement {
         (self.element)(e, inherited, opts)
     }
 
@@ -148,12 +125,7 @@ impl ChildBuild {
     }
 
     /// One inline formatting context over `nodes`.
-    pub fn paragraph(
-        &self,
-        nodes: &[Node],
-        inherited: &BoxStyle,
-        opts: &RenderOpts,
-    ) -> AnyElement {
+    pub fn paragraph(&self, nodes: &[Node], inherited: &BoxStyle, opts: &RenderOpts) -> AnyElement {
         self.flow.paragraph(nodes, inherited, opts)
     }
 

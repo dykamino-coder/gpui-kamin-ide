@@ -30,12 +30,12 @@ pub struct Kid {
     /// фрагментаинера внутри диапазона сам разрыв не двигает.
     pub avoid: Vec<(f32, f32)>,
     /// Пожелания break-inside: avoid: перенос до начала, с пустого фрагмента допускается разрыв.
-    pub(crate) keep: Vec<(f32, f32)>,
+    pub keep: Vec<(f32, f32)>,
     /// Orphans/widows line groups among `keep`: the balancer keeps them whole.
-    pub(crate) line_keep: Vec<(f32, f32)>,
+    pub line_keep: Vec<(f32, f32)>,
     /// Ряды таблиц, которые при выполненном условии фрагментаинера не рвутся
     /// (`RowKeep`, css-tables-3 §breaking-rules).
-    pub(crate) table_rows: Vec<super::RowKeep>,
+    pub table_rows: Vec<super::RowKeep>,
     pub span: bool,
     /// Низ параллельного потока от верха коробки (`StackChild::over`); `h`,
     /// когда потока нет.
@@ -106,17 +106,17 @@ pub struct Par {
 /// стоит, на сколько отступает от её верха, какая часть содержимого видна
 /// (`from` — от собственного верха ребёнка) и какой она высоты.
 #[derive(Clone, Copy)]
-pub(crate) struct Frag {
-    pub(crate) kid: usize,
-    pub(crate) copy: usize,
-    pub(crate) col: usize,
-    pub(crate) y: f32,
-    pub(crate) from: f32,
-    pub(crate) h: f32,
+pub struct Frag {
+    pub kid: usize,
+    pub copy: usize,
+    pub col: usize,
+    pub y: f32,
+    pub from: f32,
+    pub h: f32,
     /// Полосы повтора таблицы (`Repeat`): шапка над `y` и подвал под `y + h`;
     /// `y`/`h` — по-прежнему само содержимое среза.
-    pub(crate) head: f32,
-    pub(crate) foot: f32,
+    pub head: f32,
+    pub foot: f32,
 }
 
 /// Колонки многоколоночного потока для БЛОЧНЫХ детей с известными

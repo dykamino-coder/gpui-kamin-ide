@@ -21,7 +21,7 @@ use std::{cell::RefCell, rc::Rc};
 #[derive(Default)]
 pub struct MeasureCache {
     pub(in crate::text::paragraph) splits: RefCell<FrameCache<Rc<Vec<Line>>>>,
-    pub(in crate::text::paragraph) fitted: RefCell<FrameCache<f32>>,
+    pub fitted: RefCell<FrameCache<f32>>,
     pub(in crate::text::paragraph) measured: RefCell<FrameCache<Vec<Seg>>>,
     /// Line splits computed because the cache had no entry (observation for tests).
     #[cfg(any(test, feature = "engine-test-support"))]
@@ -106,45 +106,4 @@ impl crate::text::paragraph::Paragraph {
 /// Ключ списка частей замера `key`: не совпадает с ключами самих частей.
 fn list_key(key: u64) -> u64 {
     key.rotate_left(29) ^ 0x9E37_79B9_7F4A_7C15
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn document_and_render_advance_measurements_once_per_frame() {
-        let doc = crate::Document::builder("<p>text</p>", "").build().unwrap();
-        let opts = crate::RenderOpts {
-            text: Default::default(),
-            viewport: (800., 600.),
-            normal_line_height: 1.31,
-            cx: Default::default(),
-            frag: Default::default(),
-        };
-        let first = doc.frame_opts(&opts);
-        let cache = first.cx.paragraph().paragraphs.clone();
-        crate::interactive::frame::frame_sanitize(&first.cx);
-        cache.fitted.borrow_mut().insert(1, 16.);
-        for _ in 0..3 {
-            let next = doc.frame_opts(&opts);
-            crate::interactive::frame::frame_sanitize(&next.cx);
-            // Повторный render в одном кадре документа не меняет поколение.
-            crate::interactive::frame::frame_sanitize(&next.cx);
-            assert_eq!(cache.fitted.borrow_mut().get(&1), Some(&16.));
-        }
-        doc.frame_opts(&opts);
-        doc.frame_opts(&opts);
-        assert!(cache.fitted.borrow_mut().get(&1).is_none());
-    }
-
-    #[test]
-    fn low_level_render_without_document_still_ages_its_measurements() {
-        let cx = crate::layout::cx::LayoutCx::default();
-        let cache = &cx.paragraph().paragraphs;
-        cache.fitted.borrow_mut().insert(1, 16.);
-        crate::interactive::frame::frame_sanitize(&cx);
-        assert_eq!(cache.fitted.borrow_mut().get(&1), Some(&16.));
-        crate::interactive::frame::frame_sanitize(&cx);
-        crate::interactive::frame::frame_sanitize(&cx);
-        assert!(cache.fitted.borrow_mut().get(&1).is_none());
-    }
 }

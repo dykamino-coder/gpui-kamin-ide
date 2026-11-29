@@ -3,14 +3,14 @@
 use crate::layout::fragment::token;
 use crate::layout::fragment::types::Kid;
 mod result;
-pub(crate) use result::{Completion, Plan};
+pub use result::{Completion, Plan};
 mod piece;
 mod pieces;
 use piece::fill_pieces;
 mod open;
 use open::open_kid;
 mod cuts;
-pub(crate) mod oof;
+pub mod oof;
 use cuts::{cut_at, forced_or_fits, place_cut};
 mod clone_dec;
 use clone_dec::fill_clone_dec;
@@ -21,7 +21,7 @@ use clone_dec::fill_clone_dec;
 /// только укладка по копиям. Высота каждого фрагментаинера — отдельный
 /// аргумент `target_at`: её подбирает балансировка.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Space {
+pub struct Space {
     pub(crate) limit: usize,
     pub(crate) space: token::Space,
 }

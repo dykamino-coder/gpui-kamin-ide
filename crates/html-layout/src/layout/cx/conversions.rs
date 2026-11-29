@@ -137,12 +137,7 @@ impl StyleConversions {
     }
 
     /// Look a box up unless reuse is paused, keeping the balance that pauses it.
-    pub fn lookup(
-        &self,
-        input: &BoxStyle,
-        dimensions: &BoxDimensions,
-        vcx: ValueCx<'_>,
-    ) -> Lookup {
+    pub fn lookup(&self, input: &BoxStyle, dimensions: &BoxDimensions, vcx: ValueCx<'_>) -> Lookup {
         self.forget_dropped();
         if self.balance.get() <= PAUSE_AT {
             self.passed.set(self.passed.get().wrapping_add(1));

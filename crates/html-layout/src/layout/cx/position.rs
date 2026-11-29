@@ -23,8 +23,7 @@ pub struct PositioningContext {
     /// a new document (`render`, a nested document) starts its own.
     pub state: Rc<Positioning>,
     /// Идентичности отложенного поддерева сохраняют порядок исходного дерева.
-    pub oof_identities:
-        Option<Rc<crate::layout::positioned::anchor::identities::Identities>>,
+    pub oof_identities: Option<Rc<crate::layout::positioned::anchor::identities::Identities>>,
     /// Входы размера корня OOF из геометрии текущего кадра.
     pub oof_sizes: Option<(u64, crate::layout::positioned::anchor::resolve::SizeInputs)>,
     /// Computed-вариант только корня текущей пробы; не межкадровое состояние.

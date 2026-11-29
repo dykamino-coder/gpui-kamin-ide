@@ -8,7 +8,7 @@ use crate::style::values::value::Len;
 /// `em` по кеглю `em`; `auto` — ноль (у флоата так велит §10.3.5, у куска
 /// хвоста — как `px_margin` статического хоста). Прочее (`calc`, `vw`…) —
 /// `None`, хост отменяется.
-pub(crate) fn band_edge(l: &Option<Len>, em: f32) -> Option<crate::layout::float::band_flow::Edge> {
+pub fn band_edge(l: &Option<Len>, em: f32) -> Option<crate::layout::float::band_flow::Edge> {
     use crate::layout::float::band_flow::Edge;
     match l {
         None | Some(Len::Auto) => Some(Edge::Px(0.0)),
@@ -21,7 +21,7 @@ pub(crate) fn band_edge(l: &Option<Len>, em: f32) -> Option<crate::layout::float
 
 /// Кегль коробки для `em` её полей; относительный `font-size` берёт
 /// кегль родителя, в том числе проценты (CSS 2.1 §15.7).
-pub(crate) fn band_em(c: &Computed, em: f32) -> Option<f32> {
+pub fn band_em(c: &Computed, em: f32) -> Option<f32> {
     match c.inh.font.font_size {
         None => Some(em),
         Some(Len::Px(v)) => Some(v),
@@ -31,10 +31,7 @@ pub(crate) fn band_em(c: &Computed, em: f32) -> Option<f32> {
 }
 
 /// Все четыре поля коробки разрешимы для измеряемого хоста.
-pub(crate) fn band_margins(
-    c: &Computed,
-    em: f32,
-) -> Option<[crate::layout::float::band_flow::Edge; 4]> {
+pub fn band_margins(c: &Computed, em: f32) -> Option<[crate::layout::float::band_flow::Edge; 4]> {
     // The box's font size matters only to an `em` margin.
     let em = band_em(c, em);
     let edge = |l: &Option<Len>| match l {

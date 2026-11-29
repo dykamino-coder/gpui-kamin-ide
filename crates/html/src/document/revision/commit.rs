@@ -154,7 +154,12 @@ impl Document {
             return false;
         };
         let own = |e: &crate::dom::Element, boxed: bool| {
-            crate::paint::box_tree::styled::requested_painter(&self.state, e, boxed)
+            crate::paint::box_tree::styled::requested_painter(
+                &self.state,
+                e,
+                boxed,
+                super::super::bound_contract(),
+            )
         };
         // A box under a block the frame skipped: any block on its path.
         let unseen = |path: &super::patch::Path| {
@@ -186,7 +191,13 @@ impl Document {
             paths,
             |id| self.reuse.owner_layer(id),
             own,
-            |e| crate::paint::box_tree::styled::requested_group_paint(&self.state, e),
+            |e| {
+                crate::paint::box_tree::styled::requested_group_paint(
+                    &self.state,
+                    e,
+                    super::super::bound_contract(),
+                )
+            },
             unseen,
             off,
             waits,

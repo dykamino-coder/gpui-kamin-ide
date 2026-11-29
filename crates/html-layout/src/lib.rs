@@ -1,16 +1,16 @@
-//! Раскладка и текст движка HTML/CSS (нижняя фаза под `kamin-html`).
+//! Layout and text of the HTML/CSS engine (the phase below `kamin-html`).
 //!
-//! Блок, флоаты, таблицы, многоколоночник, фрагментация, страницы,
-//! позиционирование (`layout`), абзац, шрифты и вертикальное письмо (`text`),
-//! а также то, из чего раскладка собирает элементы GPUI: адаптер `hooks`,
-//! порядок краски (`paint::coordinator`, `paint::continuation`), примитивы
-//! прокрутки и выделения (`interactive`), и состояние документа, которое она
-//! читает (`document::state`, `document::boxes`, `document::viewport`).
+//! Block, floats, tables, multicol, fragmentation, pages and positioning
+//! (`layout`), paragraphs, fonts and vertical writing (`text`), and what layout
+//! builds its GPUI elements from: the `hooks` adapter, the paint order
+//! (`paint::coordinator`, `paint::continuation`), scroll and selection
+//! primitives (`interactive`), and the document state it reads
+//! (`document::state`, `document::boxes`, `document::viewport`).
 //!
-//! Потомков раскладка просит у оркестратора render через контракт
-//! `layout::build_contracts` (`BuildContract`); его ставит `kamin-html` в своих
-//! точках входа. Пути модулей совпадают с прежними путями внутри `kamin-html`:
-//! фасад реэкспортирует эти корни под теми же именами.
+//! Layout asks the render orchestrator for children through the
+//! `layout::build_contracts` contract (`BuildContract`); `kamin-html` binds it
+//! at its entry points. Module paths are the former paths inside `kamin-html`:
+//! the facade reexports these roots under the same names.
 
 #![forbid(unsafe_code)]
 
@@ -19,8 +19,8 @@ pub mod layout;
 pub mod paint_path;
 pub mod text;
 
-/// Нижние части документа: состояние фаз, дерево боксов, область просмотра и
-/// разбор без `Document`.
+/// The lower parts of the document: phase state, box tree, viewport and
+/// parsing without `Document`.
 pub mod document {
     pub mod boxes;
     pub mod parsed;
@@ -33,12 +33,12 @@ pub mod document {
     }
 }
 
-/// Часы анимаций документа (поле `DocState`).
+/// The animation clock of a document (a `DocState` field).
 pub mod animation {
     pub mod clock;
 }
 
-/// Примитивы прокрутки, выделения и рамок, которые строит раскладка.
+/// The scroll, selection and frame primitives layout builds.
 pub mod interactive {
     pub mod drag;
     pub mod frame;
@@ -54,7 +54,7 @@ pub mod interactive {
     pub mod selection;
 }
 
-/// Порядок краски, в который раскладка оборачивает свои элементы.
+/// The paint order layout wraps its elements in.
 pub mod paint {
     pub mod continuation;
     pub mod coordinator;
@@ -64,13 +64,16 @@ pub mod paint {
     }
 }
 
-// Корни нижней фазы под теми же именами, что в `kamin-html`.
+// The roots of the lower phase under the same names as in `kamin-html`.
 pub(crate) use kamin_font_facts::font_facts;
 pub(crate) use kamin_style::{
-    box_facts, budget, css_syntax, defaults, dom, resources, style, tolerance, values, work,
+    box_facts, budget, defaults, dom, resources, style, tolerance, values, work,
 };
+// The font-face admission of the test-only loader (`text::fonts::load_faces`).
+#[cfg(any(test, feature = "engine-test-support"))]
+pub(crate) use kamin_style::css_syntax;
 
-/// Точки записи журнала DevTools `why` (сам протокол — `kamin_html::why`).
+/// The write points of the DevTools `why` journal (the protocol is `kamin_html::why`).
 pub(crate) mod why {
-    pub(crate) use kamin_style::journal::{enabled, note, note_at};
+    pub(crate) use kamin_style::journal::{enabled, note};
 }

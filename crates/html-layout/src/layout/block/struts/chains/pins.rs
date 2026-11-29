@@ -131,10 +131,6 @@ pub fn margin_px_in(
 
 /// The same margin outside any collapse descent (absolutely positioned and other boxes
 /// whose margins do not take part in collapsing): the default level inputs.
-pub fn margin_px(
-    l: Option<Len>,
-    style: &Computed,
-    vcx: crate::values::ValueCx<'_>,
-) -> Option<f32> {
+pub fn margin_px(l: Option<Len>, style: &Computed, vcx: crate::values::ValueCx<'_>) -> Option<f32> {
     margin_px_in(l, style, crate::layout::block::margins::MarginCx::new(vcx))
 }

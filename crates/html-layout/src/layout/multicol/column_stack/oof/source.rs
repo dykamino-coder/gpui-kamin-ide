@@ -4,7 +4,7 @@ use super::*;
 use crate::layout::fragment::flow::coordinates::block_offset;
 
 impl ColumnStack {
-    pub(super) fn oof_inputs(&self, normal: &Plan) -> Result<(Vec<u64>, Vec<Input>), Error> {
+    pub fn oof_inputs(&self, normal: &Plan) -> Result<(Vec<u64>, Vec<Input>), Error> {
         let mut ids = Vec::new();
         let mut inputs = Vec::new();
         for source in &self.oof.geometry.flows {
@@ -105,6 +105,3 @@ impl ColumnStack {
         Ok((ids, inputs))
     }
 }
-
-#[cfg(test)]
-mod tests;

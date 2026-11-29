@@ -47,8 +47,8 @@ kamin-font-facts = { path = "../font-facts" }
 # Нижняя фаза: DOM, CSS, каскад, ресурсы и нижние данные документа; реэкспорт
 # корней (`kamin_html::dom`, `css`, `value`…) сохраняет внешние пути.
 kamin-style = { path = "../html-style" }
-# Раскладка и текст (нижняя фаза над kamin-style); реэкспорт корней `layout`,
-# `text`, `hooks` сохраняет внутренние пути `crate::layout::…`.
+# Layout and text (the phase above kamin-style); reexporting the roots `layout`,
+# `text` and `hooks` keeps the internal paths `crate::layout::…`.
 kamin-layout = { path = "../html-layout" }
 kamin-heap = { path = "../heap", optional = true }
 # Продолжения обхода боксов в куче, без роста нативного стека.
@@ -128,7 +128,7 @@ gpui-platform.workspace = true
 # расхождения приходится угадывать по одному числу.
 png = "0.18.1"
 
-# Тестовые помощники раскладки для тестов этого крейта (`engine-test-support`).
+# Layout test helpers for the tests of this crate (`engine-test-support`).
 [dev-dependencies.kamin-layout]
 path = "../html-layout"
 features = ["engine-test-support"]

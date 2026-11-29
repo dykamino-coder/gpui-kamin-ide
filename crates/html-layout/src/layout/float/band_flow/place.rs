@@ -10,7 +10,7 @@ use std::ops::ControlFlow;
 /// потока. Полосы — общие на весь контекст (Servo `SequentialLayoutState`,
 /// `flow/float.rs:963`), стенки содержащего блока ставит вызывающий.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn place_seq(
+pub fn place_seq(
     kids: &[Kid],
     x0: f32,
     x1: f32,

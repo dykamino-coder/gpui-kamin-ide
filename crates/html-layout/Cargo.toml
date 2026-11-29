@@ -3,24 +3,24 @@ name = "kamin-layout"
 version.workspace = true
 edition.workspace = true
 
-# Раскладка и текст движка HTML/CSS: блок, флоаты, таблицы, многоколоночник,
-# фрагментация, страницы, позиционирование, абзац и шрифты, плюс то, из чего
-# раскладка собирает элементы GPUI (адаптер `hooks`, порядок краски
-# `paint::coordinator`, примитивы прокрутки и выделения) и состояние документа,
-# которое она читает (`document::state`, `document::boxes`). Отрисовку,
-# сборку кадра (render) и документ держит `kamin-html`: потомков раскладка
-# просит через контракт `layout::build_contracts`, который ставит render.
+# Layout and text of the HTML/CSS engine: block, floats, tables, multicol,
+# fragmentation, pages, positioning, paragraphs and fonts, plus what layout
+# builds its GPUI elements from (the `hooks` adapter, the paint order of
+# `paint::coordinator`, scroll and selection primitives) and the document state
+# it reads (`document::state`, `document::boxes`). Painting, frame assembly
+# (render) and the document stay in `kamin-html`: layout asks for children
+# through the `layout::build_contracts` contract that render binds.
 
 [features]
-# Тестовые помощники нижних модулей для тестов `kamin-html`; включает только
-# его dev-dependency, обычный граф зависимостей его не выбирает.
+# Lower test helpers for the tests of `kamin-html`; only its dev-dependency
+# selects it, the ordinary dependency graph does not.
 engine-test-support = []
-# Наблюдательные пробы фрагментации WPT-стенда (`kamin-html/wpt-harness`).
+# Observational fragmentation probes of the WPT runner (`kamin-html/wpt-harness`).
 wpt-harness = []
-# Наблюдательные таймеры фазового бенча (`kamin-html/engine-bench`).
+# Observational timers of the phase benchmark (`kamin-html/engine-bench`).
 engine-bench = []
 work-counters = ["kamin-style/work-counters"]
-# Отчёт памяти по владельцам для стенда (docs/memprof.md); обход только по запросу.
+# Memory report by owner for the bench (docs/memprof.md); walked only on request.
 heap-report = ["dep:kamin-heap", "kamin-style/heap-report"]
 
 [dependencies]

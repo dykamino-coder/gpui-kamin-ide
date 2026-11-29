@@ -15,7 +15,7 @@ mod growth;
 mod line;
 mod outer;
 mod run;
-pub(crate) mod search;
+pub mod search;
 
 fn failed(error: crate::layout::fragment::token::Error) -> Plan {
     let mut plan = Plan::default();
@@ -40,7 +40,7 @@ impl ColumnStack {
     /// Вернуть можно только с разделением «переполнение» и «балансировка»
     /// в самой `balance`.
     #[allow(clippy::type_complexity)]
-    pub(crate) fn balance(&self, kids: &[Kid]) -> (f32, Vec<(f32, f32)>, Plan, Vec<(usize, f32)>) {
+    pub fn balance(&self, kids: &[Kid]) -> (f32, Vec<(f32, f32)>, Plan, Vec<(usize, f32)>) {
         if let Some(error) = self.balance_failure {
             return (0., Vec::new(), failed(error), Vec::new());
         }

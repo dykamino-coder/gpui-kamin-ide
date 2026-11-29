@@ -14,11 +14,6 @@ impl BuildContract {
     pub const fn bound(build: &'static ChildBuild) -> Self {
         Self(Some(build))
     }
-
-    /// Whether the operations are installed.
-    pub(crate) fn is_bound(&self) -> bool {
-        self.0.is_some()
-    }
 }
 
 impl std::ops::Deref for BuildContract {

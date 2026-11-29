@@ -14,11 +14,7 @@ use crate::style::values::value::Len;
 /// `max(рамка, легенда) + отбивка` (там же, `intrinsic_block_size_`). Отбивка и
 /// рамка остаются декорацией самой коробки и повторяются на её фрагментах
 /// (`box-decoration-break: clone`), легенда — только в первом.
-pub fn with_rendered_legend(
-    e: &Element,
-    merged: &BoxStyle,
-    children: Vec<Node>,
-) -> Vec<Node> {
+pub fn with_rendered_legend(e: &Element, merged: &BoxStyle, children: Vec<Node>) -> Vec<Node> {
     if e.tag != "fieldset"
         || merged.wm().vertical()
         || crate::layout::multicol::spanner::multicol_container(merged)

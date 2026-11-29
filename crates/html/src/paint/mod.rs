@@ -15,6 +15,7 @@ pub mod decorations;
 pub mod effects;
 pub mod gap_rules;
 pub(crate) mod positioned;
+#[cfg(test)]
 use kamin_layout::paint::raster;
 pub(crate) mod replaced;
 pub mod stacking;

@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 /// Прозрачная обёртка, запоминающая `LayoutId` ребёнка: после пробной
 /// раскладки каркаса по нему читается размер самого ребёнка, а не каркаса.
-pub(super) struct Tap {
+pub struct Tap {
     pub(super) inner: AnyElement,
     pub(super) id: Rc<Cell<Option<LayoutId>>>,
 }

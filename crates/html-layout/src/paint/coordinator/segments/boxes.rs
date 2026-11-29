@@ -10,11 +10,7 @@ pub fn decorations(id: u64, window: &Window) -> Rc<[Decoration]> {
         .unwrap_or_else(|| Rc::from([]))
 }
 
-pub fn decoration(
-    geometry: Decoration,
-    window: &mut Window,
-    paint: impl FnOnce(&mut Window),
-) {
+pub fn decoration(geometry: Decoration, window: &mut Window, paint: impl FnOnce(&mut Window)) {
     let result = window.with_paint_segment_slices(Rc::from([geometry.slice]), paint);
     if let Err(error) = result
         && let Some(source) = window.render_context::<Source>()

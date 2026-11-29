@@ -141,13 +141,13 @@ pub(crate) fn paint_source_node(
     crate::paint::coordinator::segments::node(id, cb, placed, window, cx, paint);
 }
 
-#[cfg(test)]
-pub(crate) fn paint_inline(child: AnyElement) -> AnyElement {
+#[cfg(any(test, feature = "engine-test-support"))]
+pub fn paint_inline(child: AnyElement) -> AnyElement {
     crate::paint::coordinator::PaintInline::new(child).into_any_element()
 }
 
-#[cfg(test)]
-pub(crate) fn paint_collect() -> (AnyElement, AnyElement) {
+#[cfg(any(test, feature = "engine-test-support"))]
+pub fn paint_collect() -> (AnyElement, AnyElement) {
     let (open, close) = crate::paint::coordinator::PaintCollect::pair();
     (open.into_any_element(), close.into_any_element())
 }

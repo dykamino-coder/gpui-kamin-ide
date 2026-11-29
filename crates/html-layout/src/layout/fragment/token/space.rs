@@ -98,7 +98,7 @@ impl PageIdentity {
 /// Фрагментаинер, в который продолжается коробка (Blink `ConstraintSpace`
 /// fragmentation fields; Gecko — доступный блочный размер `ReflowInput`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Space {
+pub struct Space {
     /// Режим письма контекста: оси логические, физика — при сборке.
     pub(crate) wm: WritingMode,
     /// Строчный размер фрагментаинера; `None` — его ещё задаёт вызывающий.

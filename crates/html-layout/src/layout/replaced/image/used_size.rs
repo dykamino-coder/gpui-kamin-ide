@@ -50,11 +50,7 @@ pub struct PictureSizing<'a> {
 }
 
 impl<'a> PictureSizing<'a> {
-    pub fn new(
-        style: &'a Computed,
-        natural: Option<Intrinsic>,
-        cb_width: Option<f32>,
-    ) -> Self {
+    pub fn new(style: &'a Computed, natural: Option<Intrinsic>, cb_width: Option<f32>) -> Self {
         let side = px_lossy_zero;
         let sub = if style.reset_border.border_box == Some(true) {
             let b = style.borders();

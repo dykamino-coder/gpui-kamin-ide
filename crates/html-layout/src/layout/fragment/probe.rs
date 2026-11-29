@@ -39,4 +39,4 @@ pub(crate) fn forced_opaque(k: &Element) -> bool {
 }
 
 #[cfg(feature = "wpt-harness")]
-pub(crate) mod diagnostics;
+pub mod diagnostics;

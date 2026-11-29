@@ -7,24 +7,14 @@ use crate::layout::multicol::measure::laid;
 use crate::layout::options::RenderOpts;
 use crate::style::computed::BoxStyle;
 use gpui::{AnyElement, App, Pixels, Window};
-#[cfg(test)]
-mod balance_tests;
 mod children;
-#[cfg(test)]
-mod clip_tests;
 mod geometry;
 #[cfg(all(test, feature = "work-counters"))]
 mod measure_reuse_tests;
 mod measured;
-#[cfg(test)]
-mod oof_tests;
-#[cfg(test)]
-mod static_oof_tests;
-#[cfg(test)]
-mod table_row_tests;
 
 /// Исходное дерево, без LayoutId и изменяемых рекордеров от пробной раскладки.
-pub(crate) struct Recipe {
+pub struct Recipe {
     pub(crate) host: Element,
     pub(crate) merged: BoxStyle,
     pub(crate) opts: RenderOpts,
@@ -40,7 +30,7 @@ pub(crate) struct Recipe {
     )>,
     /// Builds of the children measured for the stack's intrinsic size.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub(crate) intrinsic_builds: std::cell::Cell<usize>,
+    pub intrinsic_builds: std::cell::Cell<usize>,
     /// The row extents of the spanner flow this stack is a row of.
     row: Option<std::rc::Rc<crate::layout::multicol::spanner::RowSlot>>,
     /// The columns the last final measure prepared, kept for prepaint.
@@ -50,7 +40,7 @@ pub(crate) struct Recipe {
 impl Recipe {
     // Все независимые ограничения колонки сохраняются до известной ширины.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
+    pub fn new(
         host: &Element,
         merged: &BoxStyle,
         opts: &RenderOpts,
@@ -103,7 +93,7 @@ impl Recipe {
     }
 
     /// После определения ширины используется тот же CB, что в stack_plan.
-    fn resolved_host(&self, width: f32) -> Element {
+    pub fn resolved_host(&self, width: f32) -> Element {
         super::measure::prepared(
             &self.host,
             &self.merged,
@@ -114,13 +104,7 @@ impl Recipe {
     }
 
     /// Один и тот же проход до баланса в измерительном callback и prepaint.
-    pub(crate) fn prepare(
-        &self,
-        stack: &mut ColumnStack,
-        width: f32,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
+    pub fn prepare(&self, stack: &mut ColumnStack, width: f32, window: &mut Window, cx: &mut App) {
         stack.forced_h = None;
         stack.balance_failure = None;
         stack.col_w.set(width);
@@ -154,7 +138,7 @@ impl Recipe {
     /// (`take_measured`), built in that context so that their elements are
     /// the ones prepaint would build; a measure at another width replaces
     /// them.
-    pub(crate) fn measure(
+    pub fn measure(
         &self,
         stack: &mut ColumnStack,
         width: f32,
@@ -212,6 +196,3 @@ impl Recipe {
         (height, first, last)
     }
 }
-
-#[cfg(test)]
-mod tests;

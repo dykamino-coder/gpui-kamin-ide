@@ -17,7 +17,7 @@ pub(super) use parts::band_kid_kind;
 /// Дети одного содержащего блока измеряемого хоста. `count` первых
 /// элементов — флоаты пробега; дальше флоатом считается всякий элемент с
 /// `float` (дети `Kind::Nest`, шаг F7).
-pub(crate) fn band_kids(
+pub fn band_kids(
     nodes: &[Node],
     count: usize,
     inherited: &BoxStyle,

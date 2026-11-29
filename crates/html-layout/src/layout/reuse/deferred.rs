@@ -148,7 +148,7 @@ impl Store {
     }
 
     /// The number of the frame being drawn (`draw`).
-    pub(crate) fn frame_epoch(&self) -> u64 {
+    pub fn frame_epoch(&self) -> u64 {
         self.epoch.get()
     }
 
