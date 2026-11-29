@@ -38,9 +38,15 @@ impl Document {
     /// The pointer is over a box (`key`, as `sync_pointer` takes it) of
     /// another element than the hovered one: a frame moved the content under
     /// a still pointer, and the next `sync_pointer` changes the hover. Keys
-    /// are compared; no element is looked up.
+    /// are compared; no element is looked up. A document whose selectors
+    /// read no pointer state holds no hover: nothing it paints depends on it.
     pub fn pointer_stale(&self, key: Option<u64>) -> bool {
         let store = &self.state.values.element_states;
+        let pointer =
+            crate::style::css::ElementState::HOVER.union(crate::style::css::ElementState::ACTIVE);
+        if !store.read().intersects(pointer) {
+            return false;
+        }
         let gone = (store.hovered.borrow().as_ref()).is_some_and(|w| w.strong_count() == 0);
         gone || self.pointer_key(key).unwrap_or(0) != store.hovered_key.get()
     }

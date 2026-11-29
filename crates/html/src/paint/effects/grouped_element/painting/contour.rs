@@ -9,9 +9,10 @@ use crate::svg::path_commands::Geometry;
 use crate::svg::path_scene::{FillRule, Scene, coverage};
 use gpui::{Bounds, Pixels, Point, point, px};
 
-/// Многоугольник обрезки, замена маски, признак «своя маска группы
-/// остаётся» и, когда контур режет растром, его ломаная для попаданий
-/// указателя (`Window::with_hit_polygon`). Явный `clip-path: polygon()` не трогается.
+/// The clip polygon, the mask replacing the group's own, whether the
+/// group's own mask stays and, when a raster cuts the contour, its polyline
+/// for pointer hits (`Window::with_hit_polygon`). An explicit
+/// `clip-path: polygon()` is kept as it is.
 pub(super) fn outer(
     group: &Grouped,
     shape_box: Bounds<Pixels>,
@@ -51,8 +52,7 @@ pub(super) fn outer(
         }
         _ => {
             let o = shape_box.origin;
-            let hits = path
-                .flattened(8)
+            let hits = flattened(&path, 8)
                 .into_iter()
                 .map(|(x, y)| point(o.x + px(x), o.y + px(y)))
                 .collect();
@@ -72,4 +72,28 @@ pub(super) fn outer(
             (Vec::new(), scene, false, hits)
         }
     }
+}
+
+/// `path` as a polygon, each curve cut into `steps` chords: the region
+/// pointer hits test (a chord lies within a pixel of its curve for corners
+/// of a page's size).
+fn flattened(path: &crate::paint::background::contour::Path, steps: usize) -> Vec<(f32, f32)> {
+    use crate::paint::background::contour::Seg;
+    let mut out = vec![path.start];
+    for s in &path.segs {
+        let at = *out.last().unwrap_or(&path.start);
+        match *s {
+            Seg::Line(p) => out.push(p),
+            Seg::Cubic(a, b, c) => out.extend((1..=steps).map(|i| {
+                let t = i as f32 / steps as f32;
+                let u = 1.0 - t;
+                let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+                (
+                    w[0] * at.0 + w[1] * a.0 + w[2] * b.0 + w[3] * c.0,
+                    w[0] * at.1 + w[1] * a.1 + w[2] * b.1 + w[3] * c.1,
+                )
+            })),
+        }
+    }
+    out
 }
