@@ -61,12 +61,22 @@ pub(super) fn flow_kind(e: &Element) -> bool {
 
 /// `flow_kind` but for replaced elements and controls.
 fn own_state_free(e: &Element) -> bool {
+    e.list_item.is_none() && marker_free_state(e)
+}
+
+/// `own_state_free` but for a list item's marker: its number is in the
+/// element (`dom::Element::list_item`), which a far record's source compares
+/// (`dom::same_tree_as`), and a far block paints nothing.
+pub(super) fn far_node(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
+    !embedded(e) && marker_free_state(e) && unlayered(e) && layout_reads_outside_nothing(e, vcx)
+}
+
+fn marker_free_state(e: &Element) -> bool {
     !math_layout(e)
         && crate::text::ruby::ruby_role(e).is_none()
         && e.anim.is_none()
         && e.first_letter.is_none()
         && e.first_line.is_none()
-        && e.list_item.is_none()
 }
 
 /// No `:hover` style of `e`'s own (selectors-4 §10.2). A replay record notes
@@ -168,23 +178,6 @@ fn embedded(e: &Element) -> bool {
 fn math_layout(e: &Element) -> bool {
     let math = &e.style.used().reset_svg_math;
     math.mathml && math.math_layout.is_some()
-}
-
-/// A table box or a box of a table's internal display, laid out by the
-/// table (`far::replayable` admits none).
-pub(super) fn table(e: &Element) -> bool {
-    use crate::style::computed::Display;
-    e.tag == "table"
-        || matches!(
-            e.style.used().reset_box_layout.display,
-            Some(
-                Display::Table
-                    | Display::InlineTable
-                    | Display::TableRowGroup
-                    | Display::TableRow
-                    | Display::TableCell
-            )
-        )
 }
 
 /// Блок `e` заполняет доступную ширину (CSS 2.1 §10.3.3): `width: auto` без

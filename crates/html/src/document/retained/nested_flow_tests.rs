@@ -68,3 +68,30 @@ fn nested_blocks_of_a_wrapper_paint_as_a_fresh_document(cx: &mut TestAppContext)
         assert_eq!(quads(cx), fresh(cx, &page, width), "width {width}");
     }
 }
+
+/// `count` far children `item` (with `{i}` and `{text}`) of `main` after a
+/// width change: how many were laid out without a build at the last width;
+/// every frame equals a fresh document's.
+fn far_after_resize(cx: &mut TestAppContext, item: &str, count: usize) -> u64 {
+    let text = "alpha beta gamma delta ".repeat(12);
+    let rows: String = (0..count)
+        .map(|i| item.replace("{i}", &i.to_string()).replace("{text}", &text))
+        .collect();
+    let page = format!("<body style='margin:0'><main>{rows}</main></body>");
+    let (view, cx) = open(cx, &page);
+    frame(cx);
+    let mut far_now = 0;
+    for width in [401., 400., 399., 400.] {
+        let before = far(&view, cx);
+        resize(&view, cx, width);
+        far_now = far(&view, cx) - before;
+        assert_eq!(quads(cx), fresh(cx, &page, width), "width {width}");
+    }
+    far_now
+}
+
+#[gpui::test]
+fn far_list_items_are_laid_out_without_a_build(cx: &mut TestAppContext) {
+    let far = far_after_resize(cx, "<ul><li>{i} {text}</li><li>{text}</li></ul>", 150);
+    assert!(far > 100, "far lists were built ({far})");
+}

@@ -11,10 +11,12 @@ use crate::layout::reuse::plain;
 const DEPTH: usize = 32;
 
 /// The subtree of `e` can be laid out again at another width from its kept
-/// layout nodes (`far`): replayable, and only block and inline boxes, which
-/// Taffy's block layout and the paragraph's measure function lay out. Tables
-/// and inline-level boxes with their own layout (inline-block) are not
-/// admitted until their layout at a new width is shown to need no build.
+/// layout nodes (`far`): replayable, and only block, list-item and inline
+/// boxes, which Taffy's block layout and the paragraph's measure function lay
+/// out (a list item's marker with them). Tables, whose columns the build
+/// shares out, and inline-level boxes with their own layout (inline-block)
+/// are not admitted until their layout at a new width is shown to need no
+/// build.
 pub(in crate::layout::reuse) fn far_replayable(
     e: &Element,
     vcx: crate::values::ValueCx<'_>,
@@ -25,11 +27,10 @@ pub(in crate::layout::reuse) fn far_replayable(
     // prepaint (`FlowReuse::validate_far`), so the pointer is never over it;
     // one that nears the screen is built, with the hover it then shows.
     within(e, |e| {
-        plain::replayable_node(e, vcx)
-            && !plain::table(e)
+        plain::far_node(e, vcx)
             && matches!(
                 e.style.used().reset_box_layout.display,
-                None | Some(Display::Block)
+                None | Some(Display::Block | Display::ListItem)
             )
     })
 }
