@@ -18,6 +18,7 @@ pub use crate::text::clamp::line_state::BoxEnds;
 pub use crate::text::clamp::line_state::ClampEntry;
 pub use crate::text::clamp::line_state::clamp_context;
 pub use crate::text::clamp::line_state::clamp_next_seq;
-pub use crate::text::clamp::line_state::{ClampSpan, close_clamp_span, open_clamp_span};
+pub(crate) use crate::text::clamp::line_state::close_clamp_span;
+pub use crate::text::clamp::line_state::{ClampSpan, open_clamp_span};
 pub use crate::text::clamp::probes::clamp_empty_probe;
 pub use crate::text::clamp::probes::clamp_probe;

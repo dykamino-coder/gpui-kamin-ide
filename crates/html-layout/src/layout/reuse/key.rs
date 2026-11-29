@@ -47,7 +47,7 @@ pub(super) fn box_only(e: &Element) -> Element {
 }
 
 /// Окружение корневого потока, от которого зависит раскладка его детей.
-pub struct FlowKey {
+pub(crate) struct FlowKey {
     /// Стиль начального содержащего блока: в него сложены снятые обёртки.
     pub(super) root: BoxStyle,
     /// Коробки `html` и `body`, если они не сняты.

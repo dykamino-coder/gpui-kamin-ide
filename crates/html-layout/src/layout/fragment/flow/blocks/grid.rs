@@ -20,7 +20,7 @@ use crate::tolerance::COORD_EPS;
 
 /// Поточные элементы сетки в порядке документа.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct GridBox {
+pub(crate) struct GridBox {
     pub(crate) items: Vec<GridItem>,
     /// Сетка — подсетка родителя по блочной оси с тем же направлением потока: её ряды —
     /// дорожки родителя в том же порядке.
@@ -82,7 +82,7 @@ impl BlockBox {
 }
 
 /// Контейнер сетки, чьи ряды дают точки разрыва его элементам.
-pub fn grid_container(e: &Element) -> bool {
+pub(crate) fn grid_container(e: &Element) -> bool {
     let display = e.style.used().reset_box_layout.display;
     matches!(display, Some(Display::Grid) | Some(Display::InlineGrid))
 }

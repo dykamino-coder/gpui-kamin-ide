@@ -13,7 +13,7 @@ pub struct SizeInputs {
     pub(crate) refs_default: bool,
 }
 
-pub fn needs_deferred(c: &Computed) -> bool {
+pub(crate) fn needs_deferred(c: &Computed) -> bool {
     matches!(
         c.reset_positioned.position,
         Some(Position::Absolute | Position::Fixed)

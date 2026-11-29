@@ -23,7 +23,7 @@ pub fn static_self_align(e: &Element, inherited: &BoxStyle) -> Option<(f32, f32)
     static_self_align_style(&e.style.used(), inherited)
 }
 
-pub fn static_self_align_style(own: &Computed, inherited: &BoxStyle) -> Option<(f32, f32)> {
+pub(crate) fn static_self_align_style(own: &Computed, inherited: &BoxStyle) -> Option<(f32, f32)> {
     if own.reset_context.inline_display == Some(true) {
         return None;
     }
@@ -93,7 +93,7 @@ pub fn static_self_align_style(own: &Computed, inherited: &BoxStyle) -> Option<(
 /// `FragmentBuilder::AddOutOfFlowInlineChildCandidate`, which ignores
 /// `justify-items`/`align-items`). Horizontal ltr only — other modes keep the
 /// previous placement (`None`), as does `normal`/`auto` in both axes.
-pub fn inline_static_self_align(e: &Element, inherited: &BoxStyle) -> Option<(f32, f32)> {
+pub(crate) fn inline_static_self_align(e: &Element, inherited: &BoxStyle) -> Option<(f32, f32)> {
     if inherited.wm().vertical()
         || inherited.turned_line()
         || inherited.wm().rtl()

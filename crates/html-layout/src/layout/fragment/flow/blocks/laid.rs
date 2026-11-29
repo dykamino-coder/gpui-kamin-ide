@@ -9,7 +9,7 @@ use std::collections::HashMap;
 /// Разложенная таблица: коробка таблицы (без подписей), коробка сетки рядов
 /// (содержимое коробки таблицы) и дорожки рядов в порядке `grid_rows`.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct TableFrame {
+pub(crate) struct TableFrame {
     pub(crate) table: (f32, f32),
     pub(crate) grid: (f32, f32),
     pub(crate) rows: Vec<(f32, f32)>,

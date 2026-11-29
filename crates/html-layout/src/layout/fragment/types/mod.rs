@@ -5,12 +5,12 @@ use gpui::AnyElement;
 mod scope;
 pub use scope::FragCx;
 pub use scope::StackAxis;
-pub use scope::axis_box;
+pub(crate) use scope::axis_box;
 mod rows;
 pub use rows::Frag;
 pub use rows::Intrinsic;
 pub use rows::Kid;
-pub use rows::Par;
+pub(crate) use rows::Par;
 pub use rows::Rows;
 mod repeat_bands;
 pub(crate) use repeat_bands::frag_copy;
@@ -20,10 +20,11 @@ use crate::tolerance::COORD_EPS;
 pub(crate) use lazy::{FragmentHandle, FragmentMeasurement};
 pub(crate) use stack_child::{BreaksAt, CloneDeco, CloneGeom, ResumeChild};
 mod repeat;
-pub use repeat::{Repeat, RepeatGeom};
+pub use repeat::Repeat;
+pub(crate) use repeat::RepeatGeom;
 mod row_keep;
 pub(crate) use row_keep::RowKeep;
-pub use stack_child::StackChild;
+pub(crate) use stack_child::StackChild;
 
 /// Ребёнок потока: элемент и его известный размер.
 pub struct FlowChild {

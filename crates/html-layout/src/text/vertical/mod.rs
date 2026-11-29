@@ -23,4 +23,4 @@ pub(crate) use measurements::VerticalMeasures;
 pub(crate) use paint_context::{TurnFrame, VerticalPaint};
 
 mod inline_measure;
-pub use inline_measure::InlineMeasure;
+pub(crate) use inline_measure::InlineMeasure;

@@ -87,7 +87,7 @@ pub(crate) fn pin_inherited_margins(
 /// отступах, и блоки уезжали вниз на целый отступ. Кегль берётся свой, если
 /// элемент его задал, иначе базовый — унаследованного здесь ещё нет.
 /// Доли, в том числе в calc(), требуют известной ширины содержащего блока.
-pub fn margin_px_in(
+pub(crate) fn margin_px_in(
     l: Option<Len>,
     style: &Computed,
     vcx: crate::layout::block::margins::MarginCx<'_>,

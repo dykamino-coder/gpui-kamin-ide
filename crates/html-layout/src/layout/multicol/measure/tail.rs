@@ -33,7 +33,7 @@ pub fn tail_rest_height(block_size: f32, phase: &SpannerRow) -> f32 {
 /// `column-height` резервирует всю последнюю строку сетки. Внешний
 /// фрагментаинер ограничивает колонки, но auto-высота коробки — по содержимому.
 #[derive(Clone, Copy, Default)]
-pub enum RowExtent {
+pub(crate) enum RowExtent {
     #[default]
     ColumnHeight,
     Content,

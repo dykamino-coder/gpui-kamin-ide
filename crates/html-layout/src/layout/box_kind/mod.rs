@@ -8,10 +8,12 @@ pub(crate) use line_boxes::phantom_inline;
 pub use line_boxes::replaced_tag;
 
 mod flex;
-pub use flex::{flex_row, flex_row_nowrap};
+pub use flex::flex_row;
+pub(crate) use flex::flex_row_nowrap;
 
 mod contexts;
-pub use contexts::{bfc_root, clamp_host, own_context};
+pub use contexts::clamp_host;
+pub(crate) use contexts::{bfc_root, own_context};
 
 use crate::dom::{Element, Node};
 use crate::style::computed::{Computed, Display};

@@ -39,7 +39,7 @@ pub struct BoxConstraints {
 /// (`BoxConstraints::track_widths`): a flag of one subtree, or the record
 /// state of a flow that tracks its children one by one in its own context
 /// (`layout::reuse::FlowReuse`), which then needs no flag of its own.
-pub trait WidthSink {
+pub(crate) trait WidthSink {
     fn note(&self);
 }
 
@@ -185,7 +185,7 @@ impl WidthBasis<'_> {
 /// Входы повторной меры. Размер страницы не заменяет процентную базу родителя:
 /// оба участвуют в зависимости снимка (CSS Sizing 3 §percentage-sizing).
 #[derive(Clone, Debug, PartialEq)]
-pub struct FragmentConstraints {
+pub(crate) struct FragmentConstraints {
     pub(crate) area: (f32, f32),
     pub(crate) parent: BoxConstraints,
 }

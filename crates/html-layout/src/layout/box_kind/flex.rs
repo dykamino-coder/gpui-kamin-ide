@@ -14,6 +14,6 @@ pub fn flex_row(style: &Computed) -> bool {
 }
 
 /// Однострочный ряд; начальный flex-wrap — nowrap (css-flexbox-1 §5.2).
-pub fn flex_row_nowrap(style: &Computed) -> bool {
+pub(crate) fn flex_row_nowrap(style: &Computed) -> bool {
     flex_row(style) && style.reset_flex.flex_wrap != Some(true)
 }

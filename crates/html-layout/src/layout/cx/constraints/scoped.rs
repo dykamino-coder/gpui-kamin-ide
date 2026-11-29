@@ -54,7 +54,7 @@ impl BoxConstraints {
 }
 
 /// What a scoped tracking replaced in the context (`BoxConstraints::untrack_scoped`).
-pub struct ScopedWidths {
+pub(crate) struct ScopedWidths {
     sink: Option<Rc<dyn WidthSink>>,
     outside: (bool, bool),
 }

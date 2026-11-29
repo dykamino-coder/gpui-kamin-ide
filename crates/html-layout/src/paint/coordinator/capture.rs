@@ -162,7 +162,7 @@ fn capture_in<R>(
 /// painted in place. The answer is the same paint of this frame. A block that lies
 /// `offset` from where it painted moves its lines with it. A record with positioned jobs does not move (they keep the
 /// window positions of their stacking context).
-pub fn replay_moved(
+pub(crate) fn replay_moved(
     window: &mut Window,
     record: &LineCapture,
     offset: gpui::Point<gpui::Pixels>,

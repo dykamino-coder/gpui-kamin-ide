@@ -20,7 +20,8 @@ pub(crate) mod soft_keep;
 pub(crate) use continuation::ContentLine;
 pub(crate) use line_growth::LinePush;
 mod stack;
-pub use measurements::{FlowMeasure, FlowNode, Record};
+pub(crate) use measurements::FlowNode;
+pub use measurements::{FlowMeasure, Record};
 pub(crate) use stack::fragment_leaf;
 
 /// Строки блочного контейнера дают разрывы класса B (css-break-3 §4.3).
@@ -194,10 +195,11 @@ mod tests;
 
 mod independent;
 mod logical;
-pub use independent::{
-    PagePercentages, Parallel, column_percentages, column_percentages_in, flow_end,
-    independent_copy, logical_copy, page_copy, page_percentages, regrow_copy, vertical_copy,
+pub(crate) use independent::{
+    PagePercentages, Parallel, flow_end, independent_copy, logical_copy, page_copy,
+    page_percentages, regrow_copy, vertical_copy,
 };
+pub use independent::{column_percentages, column_percentages_in};
 mod copy_clearance;
 pub(crate) use copy_clearance::copy_flow;
 pub(crate) use copy_clearance::reaches as exports_floats;

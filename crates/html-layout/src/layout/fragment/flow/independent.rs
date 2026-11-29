@@ -4,20 +4,21 @@ use crate::dom::{Element, Node};
 use crate::layout::fragment::push::measured_tree;
 use crate::style::computed::{Display, Position};
 mod parallel;
-pub use parallel::{Parallel, flow_end};
+pub(crate) use parallel::{Parallel, flow_end};
 mod percentages;
-pub use percentages::PagePercentages;
-pub use percentages::{column_percentages, column_percentages_in, page_percentages};
+pub(crate) use percentages::PagePercentages;
+pub(crate) use percentages::page_percentages;
+pub use percentages::{column_percentages, column_percentages_in};
 
 /// Normal и overflow потоки копии доступны общему рекордеру.
 /// TRANSITIONAL(F2-7): Допуск independent_copy отделяет clone/OOF/nested от native дерева; удалить общий gate в P22 после child token dispatch P04–P21.
-pub fn independent_copy(c: &Element) -> bool {
+pub(crate) fn independent_copy(c: &Element) -> bool {
     regrow_copy(c) && measured_tree(c)
 }
 
 /// Корневой page float сохраняет native float layout, но его собственный
 /// поток допускается как blockified-копия. Вложенные float проверяются отдельно.
-pub fn page_copy(c: &Element, growth: bool) -> bool {
+pub(crate) fn page_copy(c: &Element, growth: bool) -> bool {
     let mut root = c.clone();
     root.style.used_mut().reset_box_layout.float = None;
     if growth {
@@ -29,13 +30,13 @@ pub fn page_copy(c: &Element, growth: bool) -> bool {
 
 /// Рост по записанным границам не требует продолжения внутри атомарной строки.
 /// Ограничения отдельных потоков и собственных декораций остаются общими.
-pub fn regrow_copy(c: &Element) -> bool {
+pub(crate) fn regrow_copy(c: &Element) -> bool {
     !c.inline && crate::layout::fragment::push::recorded_tree(c) && !separate(c, false)
 }
 
 /// Блоки, сетки и таблицы одного вертикального потока.
 /// TRANSITIONAL(F2-3): Vertical copy допускает только один поток без ортогонального resume; удалить ограничение в P10 после отдельных logical Space и child tokens.
-pub fn vertical_copy(c: &Element, rl: bool) -> bool {
+pub(crate) fn vertical_copy(c: &Element, rl: bool) -> bool {
     let Some(logical) = logical_copy(c, rl) else {
         return false;
     };
@@ -53,7 +54,7 @@ pub fn vertical_copy(c: &Element, rl: bool) -> bool {
 }
 
 /// Только метаданные рекордера: физическое дерево рисуется без поворота.
-pub fn logical_copy(c: &Element, rl: bool) -> Option<Element> {
+pub(crate) fn logical_copy(c: &Element, rl: bool) -> Option<Element> {
     fn horizontal(e: &mut Element) {
         use crate::style::computed::writing_mode::WritingModeKw::HorizontalTb;
         e.style.used_mut().inh.writing.writing_mode = Some(HorizontalTb);

@@ -151,7 +151,8 @@ impl Frame {
 mod probes;
 pub mod projection;
 mod settle;
-pub use probes::{FarRecord, decoration_clip, marker, probe, record_text, viewport_decoration};
+pub(crate) use probes::{FarRecord, decoration_clip, record_text, viewport_decoration};
+pub use probes::{marker, probe};
 pub use projection::{project, projection};
 
 #[cfg(test)]

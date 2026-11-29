@@ -7,13 +7,13 @@
 use crate::layout::probe::Sink;
 use gpui::{Bounds, Pixels};
 mod probe;
-pub use probe::cell_rect_probe;
+pub(crate) use probe::cell_rect_probe;
 mod cell_bg;
 pub use cell_bg::CellBgs;
 pub use cell_bg::GRID_BOX;
 pub use cell_bg::cell_bg_probe;
-pub use cell_bg::edge_probe;
-pub use cell_bg::grid_probe;
+pub(crate) use cell_bg::edge_probe;
+pub(crate) use cell_bg::grid_probe;
 
 /// Буфер прямоугольников ячеек одной полосы фона (ряда, группы рядов,
 /// колонки, группы колонок).

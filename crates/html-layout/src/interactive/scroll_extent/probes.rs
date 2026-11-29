@@ -10,7 +10,7 @@ use std::{cell::Cell, rc::Rc};
 
 // The viewport probe pairs its four insets with the shared decoration clip.
 #[allow(clippy::type_complexity)]
-pub fn viewport_decoration(
+pub(crate) fn viewport_decoration(
     frame: Option<&Frame>,
 ) -> Option<([f32; 4], Rc<Cell<Option<gpui::ContentMask<Pixels>>>>)> {
     let frame = frame?.clone();
@@ -20,7 +20,7 @@ pub fn viewport_decoration(
         .then(|| (frame.insets.get(), frame.decoration_clip.clone()))
 }
 
-pub fn decoration_clip(
+pub(crate) fn decoration_clip(
     frame: Option<&Frame>,
     id: u64,
 ) -> Option<Rc<Cell<Option<gpui::ContentMask<Pixels>>>>> {
@@ -86,7 +86,7 @@ pub fn probe(
 }
 
 /// Line boxes contribute to scrollable overflow, never text-decoration ink.
-pub fn record_text(
+pub(crate) fn record_text(
     frame: &Frame,
     id: u64,
     mut b: Bounds<Pixels>,
@@ -111,7 +111,7 @@ pub fn record_text(
 /// scrollport (`layout::far_cull`): the subtree's scrollable overflow, from
 /// layout, joins the range as the box's own area, in place of the boxes and
 /// lines its descendants would have recorded.
-pub struct FarRecord {
+pub(crate) struct FarRecord {
     frame: Option<Frame>,
     id: u64,
     clip: Clip,

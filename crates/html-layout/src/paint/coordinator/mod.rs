@@ -11,10 +11,12 @@ mod root;
 pub mod segments;
 mod state;
 
-pub use capture::{LineCapture, capture, movable, replay_moved};
+pub(crate) use capture::replay_moved;
+pub use capture::{LineCapture, capture, movable};
 pub use children::{atomic, box_policy};
 pub use collector::PaintCollect;
-pub use deferred::{PaintInline, PaintLast, REPLAY};
+pub(crate) use deferred::REPLAY;
+pub use deferred::{PaintInline, PaintLast};
 pub(crate) use recording::with_late_jobs;
 pub use root::roots;
 

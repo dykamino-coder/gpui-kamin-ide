@@ -22,11 +22,12 @@ mod oof;
 pub use deferred_paint::DeferredPaint;
 pub(crate) use layers::Escaped;
 pub use layers::LayerScope;
-pub use layers::Positioning;
+pub(crate) use layers::Positioning;
 pub use oof::OofKid;
 
 mod line_box;
-pub use line_box::{LineBoxSlot, with_line_box};
+pub use line_box::LineBoxSlot;
+pub(crate) use line_box::with_line_box;
 
 pub type SpotCell = std::rc::Rc<std::cell::Cell<Spot>>;
 

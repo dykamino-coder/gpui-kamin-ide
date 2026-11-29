@@ -17,10 +17,11 @@ pub(crate) use through::through_strut;
 pub(super) use through::through_strut_no_clear;
 mod chains;
 pub(super) use chains::leading_chain;
+pub use chains::margin_px;
+pub(crate) use chains::margin_px_in;
 pub(super) use chains::pin_inherited_margins;
 pub(super) use chains::trailing_chain;
 pub(super) use chains::{ZeroPaths, zero_paths};
-pub use chains::{margin_px, margin_px_in};
 
 /// Первый (по направлению итератора) IN-FLOW блочный ребёнок: плавающие,
 /// абсолютные и пустые строчные пропускаются, непробельный текст и строчный

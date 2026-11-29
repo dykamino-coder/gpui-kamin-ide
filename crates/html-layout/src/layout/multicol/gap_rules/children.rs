@@ -10,7 +10,7 @@ use crate::layout::options::RenderOpts;
 use crate::style::computed::Computed;
 use gpui::AnyElement;
 
-pub fn decorated_children(
+pub(crate) fn decorated_children(
     e: &Element,
     merged: &Computed,
     opts: &RenderOpts,

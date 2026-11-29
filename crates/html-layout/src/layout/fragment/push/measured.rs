@@ -173,7 +173,7 @@ impl Regrow {
 /// рекордер блочной стопки (`stacked_tree`, таблица — рядами и ячейками,
 /// `table_tree`): ряд растёт вместе с ячейкой, чья коробка ушла распоркой; у
 /// поддерева с сеткой (`grid_tree`) — и ряды разложенной сетки.
-pub fn measured_push(c: &Element, line_col_w: Option<f32>, col_vert: bool) -> bool {
+pub(crate) fn measured_push(c: &Element, line_col_w: Option<f32>, col_vert: bool) -> bool {
     line_col_w.is_some()
         && if col_vert {
             crate::layout::fragment::flow::vertical_copy(c, false)
@@ -186,12 +186,12 @@ pub fn measured_push(c: &Element, line_col_w: Option<f32>, col_vert: bool) -> bo
 /// Поддерево, чью геометрию полностью записывает раскладка копии: границы
 /// блоков — рекордер блочной стопки, строки (и строки из атомарных коробок —
 /// их line boxes, `flow::row_lines`) — поток строк.
-pub fn measured_tree(c: &Element) -> bool {
+pub(crate) fn measured_tree(c: &Element) -> bool {
     recorded_tree(c)
 }
 
 /// Геометрия границ блоков доступна и при атомарном содержимом их строк.
-pub fn recorded_tree(c: &Element) -> bool {
+pub(crate) fn recorded_tree(c: &Element) -> bool {
     !c.marks.paginate
         && c.style.used().reset_fragmentation.column_span != Some(true)
         && clone_dec(c).is_none()

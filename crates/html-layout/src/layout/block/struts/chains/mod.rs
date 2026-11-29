@@ -14,8 +14,9 @@ use crate::layout::float::clear::bfc_no_fit;
 use crate::layout::float::initial_letter::px_margin_w;
 use crate::style::values::value::Len;
 mod pins;
+pub use pins::margin_px;
+pub(crate) use pins::margin_px_in;
 pub(crate) use pins::pin_inherited_margins;
-pub use pins::{margin_px, margin_px_in};
 mod zero;
 pub(crate) use zero::{ZeroPaths, zero_paths};
 

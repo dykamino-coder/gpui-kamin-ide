@@ -6,7 +6,7 @@ pub(crate) use crate::style::computed::formatting_context::own_context_style;
 
 /// Заводит ли коробка СВОЙ блочный контекст форматирования: через её край
 /// поля не схлопываются ни с детьми, ни насквозь (CSS 2.1 §8.3.1).
-pub fn own_context(e: &Element) -> bool {
+pub(crate) fn own_context(e: &Element) -> bool {
     // A table caption is a block container that is not a block box: it
     // establishes a new block formatting context (CSS 2.2 section 9.4.1), so
     // its children's margins stay inside it
@@ -105,7 +105,7 @@ mod tests {
 /// Блочный контейнер — корень своего блочного контекста: поля детей через
 /// его край не схлопываются (CSS 2.1 §8.3.1; `fieldset` — HTML §15.3.13
 /// «establishes a new block formatting context»).
-pub fn bfc_root(c: &Element) -> bool {
+pub(crate) fn bfc_root(c: &Element) -> bool {
     use crate::style::computed::Display;
     matches!(
         c.style.used().reset_box_layout.display,

@@ -10,7 +10,7 @@ use std::rc::Rc;
 type ParagraphGrowth = Rc<RefCell<Vec<f32>>>;
 
 #[derive(Clone, Debug)]
-pub struct FlowNode {
+pub(crate) struct FlowNode {
     pub(crate) measurements: Rc<FlowMeasure>,
     pub(crate) geometry: Rc<RefCell<FlowGeometry>>,
     pub(crate) axis: StackAxis,

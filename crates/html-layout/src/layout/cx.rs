@@ -28,11 +28,10 @@ pub mod subtree;
 mod values;
 
 pub(crate) use clamp::ClampContext;
-pub use constraints::{
-    BoxConstraints, FragmentConstraints, WidthBasis, WidthSink, scoped::ScopedWidths,
-};
+pub use constraints::{BoxConstraints, WidthBasis};
+pub(crate) use constraints::{FragmentConstraints, WidthSink, scoped::ScopedWidths};
 pub(crate) use contracts::BuildContext;
-pub use deferred::DeferredPaintContext;
+pub(crate) use deferred::DeferredPaintContext;
 pub(crate) use fragmentation::FragmentationContext;
 pub use frame::{FrameCx, FrameDoc};
 pub(crate) use inline::InlineContext;

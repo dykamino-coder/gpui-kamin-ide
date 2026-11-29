@@ -7,5 +7,5 @@ mod rounded_float;
 mod shape;
 pub(crate) use shape::float_shape_of;
 
-pub use crate::style::values::float_shape::FloatShape;
+pub(crate) use crate::style::values::float_shape::FloatShape;
 pub(super) use crate::style::values::float_shape::ellipse_cut;

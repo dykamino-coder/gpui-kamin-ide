@@ -5,8 +5,8 @@ mod ruby_extents;
 pub(super) use crate::text::paragraph::probes::layout_tap::LayoutTap;
 pub(crate) use crate::text::paragraph::probes::ruby_extents::RubyBaseOffer;
 pub use crate::text::paragraph::probes::ruby_extents::RubyExtents;
-pub use crate::text::paragraph::probes::ruby_extents::RubyOverhangInfo;
-pub use crate::text::paragraph::probes::ruby_extents::ruby_base_with_overhang;
+pub(crate) use crate::text::paragraph::probes::ruby_extents::RubyOverhangInfo;
+pub(crate) use crate::text::paragraph::probes::ruby_extents::ruby_base_with_overhang;
 pub(crate) use ruby_extents::ruby_layer;
 
 use gpui::{AnyElement, LayoutId};

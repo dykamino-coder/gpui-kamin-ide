@@ -9,8 +9,8 @@
 //! Чистые функции: мерить содержимое и раскладывать элементы — дело
 //! `flow::PageStack`, здесь только арифметика.
 mod edges;
-pub use edges::edge_margins;
-pub use edges::edge_sizes;
+pub(crate) use edges::edge_margins;
+pub(crate) use edges::edge_sizes;
 
 /// Место коробки на листе.
 #[derive(Clone, Copy, Debug, PartialEq)]

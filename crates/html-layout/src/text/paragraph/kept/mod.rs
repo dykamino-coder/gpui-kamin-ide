@@ -16,7 +16,8 @@ mod prepaint;
 #[cfg(test)]
 mod tests;
 
-pub use lazy::{AtomFn, AtomSource, LazyBuild};
+pub use lazy::AtomFn;
+pub(crate) use lazy::{AtomSource, LazyBuild};
 
 use super::*;
 use gpui::{Bounds, Pixels};

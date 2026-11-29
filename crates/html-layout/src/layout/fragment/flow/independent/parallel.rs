@@ -13,7 +13,7 @@ mod record;
 use children::children;
 
 /// Протяжённость видимого потока не меняет normal border box контейнера.
-pub fn flow_end(b: &BlockBox, laid: &Laid) -> Option<f32> {
+pub(crate) fn flow_end(b: &BlockBox, laid: &Laid) -> Option<f32> {
     let (_, mut end) = laid.at(b.id)?;
     let mut stack = vec![b];
     while let Some(b) = stack.pop() {
@@ -45,7 +45,7 @@ pub fn flow_end(b: &BlockBox, laid: &Laid) -> Option<f32> {
 }
 
 #[derive(Debug)]
-pub struct Parallel {
+pub(crate) struct Parallel {
     store: TokenStore,
     ids: HashMap<u64, TokenId>,
     root: Option<TokenId>,

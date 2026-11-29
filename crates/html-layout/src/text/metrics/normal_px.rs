@@ -38,7 +38,7 @@ pub fn normal_px(fraction: f32, size: f32, fonts: &TextFonts) -> f32 {
 /// normal line fraction is `fraction`, at `size`: ascent + descent as the
 /// glyphs are laid out, or, for a font with a line gap metric, the whole-pixel
 /// normal line (the band GPUI paints, `paint_line_background`).
-pub fn content_px(fraction: f32, size: f32, fonts: &TextFonts) -> Option<f32> {
+pub(crate) fn content_px(fraction: f32, size: f32, fonts: &TextFonts) -> Option<f32> {
     fonts
         .metrics
         .parts

@@ -8,7 +8,7 @@ use gpui::AnyElement;
 /// frame: an atom itself, or an element whose subtree holds atoms (its
 /// children are a shared snapshot, so the clone is shallow). One clone per
 /// top-level element with atoms, none per text or per nested atom.
-pub struct AtomSource {
+pub(crate) struct AtomSource {
     tops: Vec<(u32, Element)>,
 }
 
@@ -49,7 +49,7 @@ pub type AtomFn = Box<dyn Fn(&Element) -> Option<AnyElement>>;
 
 /// Builds the element of an atom of a resumed paragraph as the paragraph's
 /// build did (`render::paragraph::atom_piece` under this frame's options).
-pub struct LazyBuild {
+pub(crate) struct LazyBuild {
     source: AtomSource,
     build: AtomFn,
 }

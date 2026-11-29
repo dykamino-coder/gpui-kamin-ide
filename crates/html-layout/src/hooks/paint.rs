@@ -14,7 +14,7 @@ pub fn paint_last(child: AnyElement, key: u64) -> AnyElement {
         .into_any_element()
 }
 
-pub fn paint_atomic(div: Div) -> Div {
+pub(crate) fn paint_atomic(div: Div) -> Div {
     crate::paint::coordinator::atomic(div)
 }
 

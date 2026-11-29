@@ -7,9 +7,9 @@ use crate::layout::options::RenderOpts;
 use crate::style::computed::{BoxStyle, Computed, Display, Position};
 use crate::style::values::value::Len;
 mod pages;
-pub use pages::PagePercentages;
+pub(crate) use pages::PagePercentages;
 
-pub fn page_percentages(
+pub(crate) fn page_percentages(
     nodes: &[Node],
     parent: &BoxStyle,
     opts: &RenderOpts,

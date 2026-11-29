@@ -39,7 +39,8 @@ pub fn static_line_align(e: &Element, inherited: &Computed) -> Option<f32> {
 }
 
 mod alignment;
-pub use alignment::{inline_static_self_align, static_self_align, static_self_align_style};
+pub use alignment::static_self_align;
+pub(crate) use alignment::{inline_static_self_align, static_self_align_style};
 
 /// Расходятся ли у ЗАМЕЩАЕМОГО абсолюта два отсчёта края — от внутреннего края
 /// рамки родителя и от его содержимого.
