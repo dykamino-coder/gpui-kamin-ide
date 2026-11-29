@@ -45,14 +45,20 @@ impl FlowCx {
     ) {
         // A build that read an outside width gives no far record. Widths are
         // read during the build only, so the flag is final here.
-        let far = mark.far && mark.shared_widths && !self.reuse.far_widths.get();
+        let read = match (mark.shared_widths, &mark.widths) {
+            (true, _) => self.reuse.far_widths.get(),
+            // Its own flag in a tracked context (`Mark::widths`, no replay).
+            (false, Some(own)) if !mark.replay => own.get(),
+            _ => true,
+        };
+        let far = mark.far && !read;
         if !far && skip.is_none() {
             return;
         }
         let Some(child) = out.pop() else { return };
         let wrap = match (far, skip) {
             (true, _) => {
-                let pending = PendingFar::new(mark.start, end);
+                let pending = PendingFar::new(self.key.owner, mark.start, end);
                 let source = self.reuse.shells.source(e);
                 self.reuse.add_far_recorder();
                 FarRecorder::new(child, self.reuse.clone(), (pending, source), skip).hooked()

@@ -74,6 +74,7 @@ impl Store {
         self.prev.take();
         self.settled.set(false);
         self.warm.set(false);
+        self.nested.take();
     }
 
     /// The last frame wrapped blocks and none gave a record.

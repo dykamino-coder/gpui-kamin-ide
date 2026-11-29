@@ -28,6 +28,7 @@ pub(crate) use layer::{FarSkipped, far_paint};
 pub(crate) use lifted::deferred_layer;
 mod far;
 mod flow;
+mod flows;
 mod frame;
 mod key;
 mod layer;
@@ -116,17 +117,17 @@ pub(crate) struct FlowReuse {
     /// Far state of this build (`far`): the document's, or made with the
     /// build's first far record or claim.
     far: Cell<Option<Box<far::FrameFar>>>,
-    /// Outside width reads of the far candidate being built
-    /// (`Mark::shared_widths`): the flow records them here, no flag per build.
+    /// Outside width reads of the far candidate being built (`Mark::shared_widths`).
     far_widths: Cell<bool>,
-    /// Far recorders of this build, at most that many records
-    /// (`FlowReuse::add_far`); `FAR_DONE` once the build is finished.
+    /// Far recorders of this build (`FlowReuse::add_far`); `FAR_DONE` once it is finished.
     far_recorders: Cell<u16>,
     screen: Cell<Option<Bounds<ScaledPixels>>>,
     /// Маска содержимого корня кадра: повтор краски годен только под ней.
     mask: Cell<Option<Bounds<Pixels>>>,
     /// The hover the window shows in this build (`ReplayRecord::hovers_hold`).
     hover: gpui::HoverView,
+    /// The seat of a nested flow open in this build (`FlowCx::seat`).
+    seats: flow::Seats,
 }
 
 fn find<'a>(nodes: impl Iterator<Item = &'a Node>, tag: &str) -> Option<&'a Element> {
@@ -208,6 +209,7 @@ impl FlowReuse {
             screen: Cell::new(None),
             mask: Cell::new(None),
             hover,
+            seats: Default::default(),
         }))
     }
 

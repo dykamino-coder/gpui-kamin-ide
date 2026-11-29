@@ -21,6 +21,8 @@ impl Store {
     /// The key before the last serves only a second build of one frame.
     pub(super) fn carry_keys(&self, roots: Roots) {
         self.prev.take();
+        // Nested keys hold the previous tree's boxes: those flows start over.
+        self.nested.take();
         let mut last = self.last.take();
         match roots {
             Roots::Unknown => {}

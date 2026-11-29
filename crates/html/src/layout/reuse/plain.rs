@@ -32,7 +32,7 @@ fn inert(e: &Element) -> bool {
 }
 
 /// No position, float, transform, opacity or blending: no layer of its own.
-fn unlayered(e: &Element) -> bool {
+pub(super) fn unlayered(e: &Element) -> bool {
     let style = e.style.used();
     matches!(
         style.reset_positioned.position,
