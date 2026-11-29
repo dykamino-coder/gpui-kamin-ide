@@ -58,6 +58,8 @@ pub(super) struct Args {
     pub(super) fresh_check_dir: Option<PathBuf>,
     /// DevTools `why` journal of each sampled frame into this directory (`why`).
     pub(super) why: Option<PathBuf>,
+    /// One platform pointer move to this CSS point before the cold frame (`--pointer X,Y`).
+    pub(super) pointer: Option<(f32, f32)>,
     pub(super) surface: Surface,
     /// Every phase of this plan file in one process (`plan.rs`).
     pub(super) plan: Option<PathBuf>,
@@ -102,6 +104,7 @@ impl Args {
             frame_diff_dir: None,
             fresh_check_dir: None,
             why: None,
+            pointer: None,
             surface: Surface::Offscreen,
             plan: None,
             steady_each_phase: true,
@@ -192,6 +195,10 @@ impl Args {
                 "--frame-diff-dir" => out.frame_diff_dir = Some(value.into()),
                 "--fresh-check-dir" => out.fresh_check_dir = Some(value.into()),
                 "--why" => out.why = Some(value.into()),
+                "--pointer" => {
+                    let (x, y) = value.split_once(',').ok_or("pointer must be X,Y")?;
+                    out.pointer = Some((x.parse()?, y.parse()?));
+                }
                 "--surface" => {
                     out.surface = match value.as_str() {
                         "offscreen" => Surface::Offscreen,
