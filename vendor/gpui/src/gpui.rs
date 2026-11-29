@@ -315,6 +315,9 @@ pub use svg_renderer::*;
 pub use text_system::FontStretch;
 pub(crate) use tab_stop::*;
 use taffy::TaffyLayoutEngine;
+// KaminIDE patch: the one depth point of recursive phases and of drops of deep
+// owned chains, for hosts whose own tree walks recurse (`::taffy::descend`).
+pub use ::taffy::{Deep, descend};
 pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline, LineFit};
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;

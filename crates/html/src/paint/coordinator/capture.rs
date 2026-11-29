@@ -35,6 +35,20 @@ pub(crate) struct LineCapture {
     level: u8,
 }
 
+/// The records of nested blocks form a chain as deep as the document: the
+/// last owner of a record unlinks its outer records one by one instead of
+/// dropping them inside each other.
+impl Drop for LineCapture {
+    fn drop(&mut self) {
+        let mut outer = self.parent.take();
+        while let Some(record) = outer {
+            outer = Rc::try_unwrap(record)
+                .ok()
+                .and_then(|mut record| record.parent.take());
+        }
+    }
+}
+
 impl LineCapture {
     fn new(parent: Option<Rc<LineCapture>>, base: usize, level: u8) -> Self {
         Self {

@@ -123,7 +123,7 @@ pub(super) fn sole_blend(e: &Element) -> Option<u8> {
     if child.tag.eq_ignore_ascii_case("foreignObject") {
         child.style.used().reset_effects.blend.filter(|v| *v != 0)
     } else if matches!(child.tag.as_str(), "g" | "svg") {
-        sole_blend(child)
+        gpui::descend(|| sole_blend(child))
     } else {
         None
     }

@@ -24,8 +24,6 @@ impl LayoutMeasurement {
     }
 }
 
-// KaminIDE patch: keep the optional stacker feature optional.
-#[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
 fn collect(
     tree: &TaffyTree<NodeContext>,
     node: NodeId,
@@ -67,13 +65,16 @@ fn collect(
             {
                 continue;
             }
-            collect(
-                tree,
-                child,
-                y + tree.unrounded_layout(child).location.y / scale,
-                scale,
-                result,
-            );
+            // KaminIDE patch: tree depth continues on new stack segments.
+            taffy::descend(|| {
+                collect(
+                    tree,
+                    child,
+                    y + tree.unrounded_layout(child).location.y / scale,
+                    scale,
+                    result,
+                )
+            });
         }
     }
 }

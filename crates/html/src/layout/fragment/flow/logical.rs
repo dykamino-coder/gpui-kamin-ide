@@ -90,7 +90,7 @@ pub(super) fn recorded_tree(c: &Element, rl: bool) -> Option<Element> {
         .children
         .iter()
         .map(|n| match n {
-            Node::Element(k) => recorded_tree(k, rl).map(Node::Element),
+            Node::Element(k) => gpui::descend(|| recorded_tree(k, rl)).map(Node::Element),
             other => Some(other.clone()),
         })
         .collect::<Option<Vec<Node>>>()?

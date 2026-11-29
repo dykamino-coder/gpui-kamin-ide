@@ -2776,12 +2776,36 @@ impl Interactivity {
 
     fn prepaint_with_state<R>(
         &mut self,
-        mut element_state: Option<&mut InteractiveElementState>,
+        element_state: Option<&mut InteractiveElementState>,
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
         f: impl FnOnce(&Style, Point<Pixels>, Option<Hitbox>, &mut Window, &mut App) -> R,
     ) -> R {
+        let style = self.prepare_prepaint_state(element_state, window, cx);
+
+        window.with_child_style(&style, bounds, |window| {
+            let hitbox = if self.should_insert_hitbox(&style, window, cx) {
+                // KaminIDE patch: a retained record notes the hover it paints
+                // over this hitbox (`Window::retained_hovers`).
+                let hover = self.rare().is_some_and(|rare| rare.hover_style.is_some());
+                Some(window.insert_hitbox_with(bounds, self.hitbox_behavior, hover))
+            } else {
+                None
+            };
+            let scroll_offset = self.clamp_scroll_position(bounds, &style, window, cx);
+            f(&style, scroll_offset, hitbox, window, cx)
+        })
+    }
+
+    // KaminIDE patch: finish style/state temporaries before recursive child prepaint.
+    #[inline(never)]
+    fn prepare_prepaint_state(
+        &mut self,
+        mut element_state: Option<&mut InteractiveElementState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> ComputedStyle {
         let style = self.compute_style_boxed(None, element_state.as_deref_mut(), window, cx);
 
         if let Some(element_state) = element_state.as_deref_mut() {
@@ -2812,18 +2836,7 @@ impl Interactivity {
             }
         }
 
-        window.with_child_style(&style, bounds, |window| {
-            let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                // KaminIDE patch: a retained record notes the hover it paints
-                // over this hitbox (`Window::retained_hovers`).
-                let hover = self.rare().is_some_and(|rare| rare.hover_style.is_some());
-                Some(window.insert_hitbox_with(bounds, self.hitbox_behavior, hover))
-            } else {
-                None
-            };
-            let scroll_offset = self.clamp_scroll_position(bounds, &style, window, cx);
-            f(&style, scroll_offset, hitbox, window, cx)
-        })
+        style
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {

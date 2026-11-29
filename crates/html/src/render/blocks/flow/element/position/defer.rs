@@ -97,9 +97,7 @@ pub(super) fn defer(
     let base_inherited = inherited.clone();
     let mut build = move |style: Option<&BoxStyle>,
                           positioning,
-                          probe: Option<
-        std::rc::Rc<crate::layout::positioned::anchor::trials::Probe>,
-    >,
+                          probe: Option<std::rc::Rc<trials::Probe>>,
                           bounds,
                           window: &mut gpui::Window| {
         build_opts.cx.position.state = positioning;
@@ -130,19 +128,21 @@ pub(super) fn defer(
         build_opts.cx.position.oof_computed = style
             .and_then(|s| s.element_style.clone())
             .map(|e| (own.anchor_key, e));
-        let child = reblessive::Stack::new()
-            .enter(|stk| {
-                super::build::build(
-                    stk,
-                    source,
-                    &inherited,
-                    &build_opts,
-                    &frame,
-                    layer_ok,
-                    root_box.clone(),
-                )
-            })
-            .finish();
+        let child = crate::layout::cx::heap_build::on_heap(|stack| {
+            stack
+                .enter(|stk| {
+                    super::build::build(
+                        stk,
+                        source,
+                        &inherited,
+                        &build_opts,
+                        &frame,
+                        layer_ok,
+                        root_box.clone(),
+                    )
+                })
+                .finish()
+        });
         let child = anchored(child, anchor.as_ref());
         let z_index = source.style.used().reset_positioned.z_index;
         let child = if z_index.is_some_and(|z| z > 0) {

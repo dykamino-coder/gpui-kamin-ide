@@ -37,7 +37,7 @@ fn length(v: &str, base: f32, user: bool, font: f32) -> Option<f32> {
             match tok {
                 "+" => sign = 1.0,
                 "-" => sign = -1.0,
-                t => sum += sign * length(t, base, user, font)?,
+                t => sum += sign * gpui::descend(|| length(t, base, user, font))?,
             }
         }
         return Some(sum);

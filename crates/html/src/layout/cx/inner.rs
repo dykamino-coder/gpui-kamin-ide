@@ -60,12 +60,12 @@ mod tests {
     #[test]
     fn a_changed_context_is_a_copy_and_leaves_the_parent_as_it_was() {
         let parent = opts();
-        let inner = parent.inner_if(true, |cx| cx.contracts.reflow_depth = 3);
+        let inner = parent.inner_if(true, |cx| cx.contracts.frame_depth = 3);
         assert!(!std::ptr::eq(&*inner, &parent));
         assert_eq!(
             (
-                inner.cx.contracts.reflow_depth,
-                parent.cx.contracts.reflow_depth
+                inner.cx.contracts.frame_depth,
+                parent.cx.contracts.frame_depth
             ),
             (3, 0)
         );

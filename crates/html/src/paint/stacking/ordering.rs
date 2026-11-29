@@ -113,7 +113,10 @@ pub(crate) fn by_layer(nodes: Vec<Node>, flex_ctx: bool) -> Vec<Node> {
         match n {
             Node::Element(e) => {
                 e.style.used().reset_positioned.position.is_some()
-                    || (depth < 8 && e.children.iter().any(|c| positioned_inside(c, depth + 1)))
+                    || (depth < 8
+                        && e.children
+                            .iter()
+                            .any(|c| gpui::descend(|| positioned_inside(c, depth + 1))))
             }
             Node::Text(_) => false,
         }

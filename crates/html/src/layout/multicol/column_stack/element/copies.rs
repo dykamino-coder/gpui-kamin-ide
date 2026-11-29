@@ -57,7 +57,7 @@ pub(super) fn layout_frag(
 
 /// Prepaint копии на её месте — в цепочке вложенных многоколоночников, поэтому
 /// без собственных крупных локальных.
-#[inline(never)]
+#[inline(always)]
 pub(super) fn prepaint_frag(
     el: &mut gpui::AnyElement,
     paint: &crate::layout::cx::deferred::Deferred,

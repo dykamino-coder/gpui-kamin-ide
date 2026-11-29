@@ -10,6 +10,7 @@ use gpui::{App, Bounds, LayoutId, Pixels, Window, point, px};
 mod copies;
 mod native;
 mod paint;
+mod paint_decorations;
 mod piece;
 mod prepaint;
 mod prepaint_piece;
@@ -24,22 +25,38 @@ impl ColumnStack {
     fn prepaint_columns(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let w = f32::from(bounds.size.width);
         let col_w = ((w - self.gap * (self.count as f32 - 1.0)) / self.count as f32).max(1.0);
-        // The columns the measure prepared at this width: one column layout
-        // per frame, laid out in the measure's engine (`Recipe::measure`).
+        match self.prepare_columns(col_w, window, cx) {
+            Some(mut engine) => window.with_retained_layout(&mut engine, |window| {
+                self.column_breaks(col_w, window, cx);
+                self.place_columns(bounds, col_w, window, cx);
+            }),
+            None => self.place_columns(bounds, col_w, window, cx),
+        }
+    }
+
+    /// Install the prepared measure before recursive prepaint, so its payload
+    /// and construction temporaries do not occupy every ancestor frame.
+    #[inline(never)]
+    fn prepare_columns(
+        &mut self,
+        col_w: f32,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<gpui::RetainedLayout> {
         let measured = self.deferred.as_ref().and_then(|r| r.take_measured(col_w));
-        let Some(measured) = measured else {
-            self.measured_layout = None;
-            self.measure_columns(col_w, window, cx);
-            self.place_columns(bounds, col_w, window, cx);
-            return;
-        };
-        crate::work::add!(MulticolMeasureReuses, 1);
-        let mut engine = measured.install(self);
-        self.measured_layout = Some(engine.clone());
-        window.with_retained_layout(&mut engine, |window| {
-            self.column_breaks(col_w, window, cx);
-            self.place_columns(bounds, col_w, window, cx);
-        });
+        match measured {
+            Some(measured) => {
+                crate::work::add!(MulticolMeasureReuses, 1);
+                let engine = measured.install(self);
+                self.measured_layout = Some(engine.clone());
+                Some(engine)
+            }
+            None => {
+                self.measured_layout = None;
+                self.measure_columns(col_w, window, cx);
+                None
+            }
+        }
     }
 
     /// План колонок и prepaint кусков, спаннеров и линеек по мерам детей.
@@ -142,27 +159,9 @@ impl ColumnStack {
         if self.oof.plan.borrow().failure.is_some() || self.record_native(window, cx).is_err() {
             return;
         }
-        let plan = self.plan.borrow().clone();
+        let (parts, plan_all, plan) = self.prepare_paint_plan();
         let col_w = self.col_w.get();
         let step = col_w + self.gap;
-        // Маска нужна ТОЛЬКО разрезанному ребёнку. У целого она обрезала бы
-        // его собственное переполнение, которого коробка не прячет: отсюда
-        // уходили в красное `overflow-clip-004`, `overflow-unsplittable-*`,
-        // `overflowing-block-003` и родня.
-        let mut parts = vec![0usize; self.children.len()];
-        for f in &plan {
-            parts[f.kid] += 1;
-        }
-        let plan_all = plan.fragments.clone();
-        // CSS 2.1 Appendix E: блочные потомки потока (шаг 4) раньше
-        // позиционированных (шаг 8) — фрагменты позиционированных детей
-        // красятся вторым проходом, в порядке разметки.
-        let plan: Vec<Frag> = plan
-            .iter()
-            .filter(|f| !self.children[f.kid].positioned)
-            .chain(plan.iter().filter(|f| self.children[f.kid].positioned))
-            .copied()
-            .collect();
         // Each column copy paints the flow's boxes of its piece: a box skipped
         // far from one copy may be drawn by another, so copies name no
         // skipped subtree (`reuse::far_paint`).
@@ -176,5 +175,23 @@ impl ColumnStack {
         }
         // Positioned continuations without a column copy of their ancestors.
         let _ = self.paint_orphans(window);
+    }
+
+    /// Finish plan cloning and CSS 2.1 Appendix E ordering before recursive paint.
+    #[inline(never)]
+    fn prepare_paint_plan(&self) -> (Vec<usize>, Vec<Frag>, Vec<Frag>) {
+        let plan = self.plan.borrow().clone();
+        let mut parts = vec![0usize; self.children.len()];
+        for f in &plan {
+            parts[f.kid] += 1;
+        }
+        let plan_all = plan.fragments.clone();
+        let plan: Vec<Frag> = plan
+            .iter()
+            .filter(|f| !self.children[f.kid].positioned)
+            .chain(plan.iter().filter(|f| self.children[f.kid].positioned))
+            .copied()
+            .collect();
+        (parts, plan_all, plan)
     }
 }

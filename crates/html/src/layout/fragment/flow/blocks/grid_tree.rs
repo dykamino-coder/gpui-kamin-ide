@@ -31,7 +31,7 @@ pub(crate) fn grid_items_resume(e: &Element) -> bool {
             && !crate::layout::fragment::table_bands::table_box(e)
             && children(&e.children).all(|n| match n {
                 Node::Element(k) if out_of_flow(&k.style.used()) => true,
-                Node::Element(k) => serial(k),
+                Node::Element(k) => gpui::descend(|| serial(k)),
                 _ => true,
             })
     }
@@ -42,7 +42,7 @@ fn holds_grid(e: &Element) -> bool {
     grid_container(e)
         || children(&e.children).any(|n| {
             matches!(n, Node::Element(k)
-                    if !k.inline && !out_of_flow(&k.style.used()) && holds_grid(k))
+                    if !k.inline && !out_of_flow(&k.style.used()) && gpui::descend(|| holds_grid(k)))
         })
 }
 
@@ -67,7 +67,9 @@ fn measured_tree(e: &Element, item: bool) -> bool {
                 true
             }
             Node::Element(k) => {
-                monolith_blockified(k) || measured_tree(k, true) || super::flex_tree(k)
+                monolith_blockified(k)
+                    || gpui::descend(|| measured_tree(k, true))
+                    || super::flex_tree(k)
             }
             n => is_blank(n),
         });
@@ -86,11 +88,11 @@ fn measured_tree(e: &Element, item: bool) -> bool {
             // (CSS 2.1 §9.2.1.1), остальное — строки.
             Node::Element(k) if k.inline => {
                 !children(&k.children).any(|x| matches!(x, Node::Element(b) if !b.inline))
-                    || measured_tree(k, false)
+                    || gpui::descend(|| measured_tree(k, false))
             }
             Node::Element(k) => {
                 crate::layout::fragment::clone::monolith_box(k)
-                    || measured_tree(k, false)
+                    || gpui::descend(|| measured_tree(k, false))
                     || super::flex_tree(k)
             }
             _ => true,

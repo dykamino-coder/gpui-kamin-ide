@@ -27,7 +27,7 @@ pub(super) fn lift_nested(c: &mut Element, em: f32, wm: WritingMode, lift: &mut 
                     lift.push(node);
                     return None;
                 }
-                lift_nested(child, inner_em, wm, lift);
+                gpui::descend(|| lift_nested(child, inner_em, wm, lift));
             }
             Some(node)
         })

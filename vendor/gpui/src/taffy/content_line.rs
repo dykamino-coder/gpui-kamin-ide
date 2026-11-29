@@ -13,7 +13,6 @@ impl TaffyLayoutEngine {
     }
 }
 
-#[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
 fn first(
     tree: &TaffyTree<NodeContext>,
     node: NodeId,
@@ -41,7 +40,8 @@ fn first(
             crate::Axis::Vertical => offset.y,
             crate::Axis::Horizontal => offset.x,
         } / scale;
-        first(tree, child, axis, scale).map(|baseline| offset + baseline)
+        // KaminIDE patch: tree depth continues on new stack segments.
+        taffy::descend(|| first(tree, child, axis, scale)).map(|baseline| offset + baseline)
     })
 }
 

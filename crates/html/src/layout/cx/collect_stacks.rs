@@ -55,7 +55,9 @@ impl CollectStacks {
             .then(|| self.spare.iter().rev().find_map(Cell::take))
             .flatten();
         let mut stack = spare.unwrap_or_default();
-        let out = f(&mut stack);
+        // A paragraph inside an inline-block of a paragraph enters here again:
+        // the entry descends like the other synchronous build entries (`heap_build`).
+        let out = gpui::descend(|| f(&mut stack));
         if building {
             let mut stack = Some(stack);
             for slot in &self.spare {

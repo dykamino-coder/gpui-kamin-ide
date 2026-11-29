@@ -41,7 +41,7 @@ pub(crate) fn fixup_row_children(row: &Element) -> Vec<Node> {
                             other => other,
                         })
                         .collect();
-                    walk(&merged, cells, run);
+                    gpui::descend(|| walk(&merged, cells, run));
                 }
                 // §17.2.1 шаг 2: ребёнок ряда, который не ячейка, уходит в
                 // АНОНИМНУЮ ЯЧЕЙКУ этого же ряда — ряд внутри ряда тоже.
@@ -149,7 +149,7 @@ fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
                     // содержимое встречаются и там.
                     flush(&mut stray, &mut out);
                     let mut copy = el.clone();
-                    copy.children = fixup_children(&el.children, true).into();
+                    copy.children = gpui::descend(|| fixup_children(&el.children, true)).into();
                     out.push(Node::Element(copy));
                 } else if is_cap && !in_group {
                     flush(&mut stray, &mut out);
@@ -216,7 +216,7 @@ fn flatten_contents(children: &[Node]) -> Vec<Node> {
         // The children inherit from the dissolved element through the element
         // tree (css-display-3 §2.5): their computed style already carries its
         // inherited values; the table part around becomes their box parent.
-        for g in flatten_contents(&el.children) {
+        for g in gpui::descend(|| flatten_contents(&el.children)) {
             match g {
                 Node::Text(t) if !crate::dom::whitespace::blank_text(&t) => {
                     let mut span = anon_element("span", vec![Node::Text(t)]);

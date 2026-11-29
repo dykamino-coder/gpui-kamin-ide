@@ -32,7 +32,7 @@ impl Plan {
                     shapes: s.shapes.clone(),
                     float_margins: s.float_margins,
                     h: s.h,
-                    kids: slots(&s.kids),
+                    kids: gpui::descend(|| slots(&s.kids)),
                     b: s.b,
                     i: s.i,
                 })

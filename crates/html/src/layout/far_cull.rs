@@ -23,7 +23,7 @@ fn off_layout_within(children: &Children) -> bool {
     children.positioned_fact(PositionedQuery::PaintsOutside, |nodes| {
         nodes.iter().any(|n| {
             let Node::Element(e) = n else { return false };
-            off_layout_own(e) || off_layout_within(&e.children)
+            off_layout_own(e) || gpui::descend(|| off_layout_within(&e.children))
         })
     })
 }

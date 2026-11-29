@@ -1,4 +1,4 @@
-//! Полный DOM при ограниченном представлении и транзакционная смена revision.
+//! The whole DOM at any depth and transactional revision changes.
 
 use super::*;
 use std::path::Path;
@@ -31,9 +31,9 @@ fn view_text(nodes: &[Node]) -> String {
 }
 
 #[test]
-fn build_and_direct_entries_report_all_three_boundaries_without_dom_loss() {
+fn build_and_direct_entries_keep_every_level_without_dom_loss() {
     for xml in [false, true] {
-        for depth in [2051, 2052, 2053] {
+        for depth in [2053, 16384] {
             let source = source(depth, xml);
             let mut builder = Document::builder(&source, "");
             if xml {
@@ -51,23 +51,11 @@ fn build_and_direct_entries_report_all_three_boundaries_without_dom_loss() {
                 source_text(&parsed.doc.values.source_dom().unwrap()),
                 "text"
             );
-            assert_eq!(doc.traversal_limit(), parsed.doc.values.traversal_limit());
-            if depth == 2053 {
-                let limit = doc.report().degradation.unwrap();
-                assert_eq!((limit.limit, limit.attempted), (2052, 2053));
-                assert_eq!(limit.traversal, TraversalKind::BoxBuild);
-                assert_eq!(doc.report().status, RevisionStatus::Degraded);
-                assert_eq!(view_text(doc.nodes()), "");
-                assert!(
-                    doc.status_message()
-                        .unwrap()
-                        .contains("DOM сохранён полностью")
-                );
-            } else {
-                assert_eq!(doc.report().status, RevisionStatus::Complete);
-                assert_eq!(view_text(doc.nodes()), "text");
-                assert!(doc.status_message().is_none());
-            }
+            assert!(doc.traversal_limit().is_none());
+            assert!(parsed.doc.values.traversal_limit().is_none());
+            assert_eq!(doc.report().status, RevisionStatus::Complete);
+            assert_eq!(view_text(doc.nodes()), "text");
+            assert!(doc.status_message().is_none());
         }
     }
 }
@@ -76,21 +64,20 @@ fn build_and_direct_entries_report_all_three_boundaries_without_dom_loss() {
 fn deep_update_commits_whole_dom_and_preserves_following_siblings() {
     let mut doc = Document::builder("<p>old</p>", "").build().unwrap();
     let old = doc.salt();
-    let source = format!("{}<p>tail</p>", source(2053, false));
+    let source = format!("{}<p>tail</p>", source(16384, false));
     let report = doc.update(&source, "").unwrap();
     assert!(report.changed());
-    assert_eq!(report.status, RevisionStatus::Degraded);
+    assert_eq!(report.status, RevisionStatus::Complete);
     assert_ne!(doc.salt(), old);
     assert_eq!(source_text(&doc.source_dom()), "texttail");
-    assert_eq!(view_text(doc.nodes()), "tail");
-    let limit = report.degradation;
+    assert_eq!(view_text(doc.nodes()), "texttail");
     assert_eq!(
         doc.update(&source, "").unwrap().status,
         RevisionStatus::Unchanged
     );
-    assert_eq!(doc.report().degradation, limit);
+    assert!(doc.report().degradation.is_none());
     doc.update("<p>new</p>", "").unwrap();
-    assert!(doc.traversal_limit().is_none());
+    assert_eq!(view_text(doc.nodes()), "new");
 }
 
 #[test]
@@ -128,9 +115,9 @@ fn rejected_xml_update_preserves_state_nodes_dom_identity_and_options() {
 }
 
 #[test]
-fn embedded_degradation_is_typed_scoped_and_retains_the_whole_dom() {
+fn embedded_deep_documents_keep_every_level() {
     let embedded = parse_embedded_sized(
-        &source(2053, false),
+        &source(16384, false),
         "",
         (100., 100.),
         false,
@@ -141,14 +128,12 @@ fn embedded_degradation_is_typed_scoped_and_retains_the_whole_dom() {
         None,
     )
     .unwrap();
-    let limit = embedded.state.values.traversal_limit().unwrap();
-    assert_eq!(limit.scope, FailureScope::EmbeddedDocument);
-    assert_eq!(limit.code(), "KAMINIDE_LIMIT_TRAVERSAL_DEPTH");
+    assert!(embedded.state.values.traversal_limit().is_none());
     assert_eq!(
         source_text(&embedded.state.values.source_dom().unwrap()),
         "text"
     );
-    assert_eq!(view_text(&embedded.nodes), "");
+    assert_eq!(view_text(&embedded.nodes), "text");
 }
 
 #[test]
@@ -175,10 +160,10 @@ fn shadow_fallback_walks_preserve_deep_content() {
     );
     let html = format!("{nested}<p>tail</p>");
     let doc = Document::builder(&html, "").build().unwrap();
-    assert!(doc.traversal_limit().is_some());
+    assert!(doc.traversal_limit().is_none());
     assert_eq!(source_text(&doc.source_dom()), "deeptail");
-    assert_eq!(view_text(doc.nodes()), "tail");
-    let inert = format!("<template>{}</template><p>tail</p>", source(2053, false));
+    assert_eq!(view_text(doc.nodes()), "deeptail");
+    let inert = format!("<template>{}</template><p>tail</p>", source(16384, false));
     let doc = Document::builder(&inert, "").build().unwrap();
     assert!(doc.traversal_limit().is_none());
     assert_eq!(source_text(&doc.source_dom()), "texttail");
@@ -205,21 +190,18 @@ fn repeated_shadow_agent_copies_refuse_explicitly_and_release_partial_state() {
 }
 
 #[test]
-fn assigned_slots_and_reversed_counter_prepasses_preserve_source_at_box_limit() {
-    let deep = source(2053, false);
+fn assigned_slots_and_reversed_counter_prepasses_keep_every_level() {
+    let deep = source(16384, false);
     let html = format!(
         "<div><template shadowrootmode=open><slot></slot></template>{deep}</div><p>tail</p>"
     );
     let doc = Document::builder(&html, "").build().unwrap();
-    assert!(doc.traversal_limit().is_some());
+    assert!(doc.traversal_limit().is_none());
     assert_eq!(source_text(&doc.source_dom()), "texttail");
-    assert_eq!(view_text(doc.nodes()), "tail");
+    assert_eq!(view_text(doc.nodes()), "texttail");
     let html = format!("<div style='counter-reset:reversed(n)'>{deep}</div><p>tail</p>");
     let doc = Document::builder(&html, "").build().unwrap();
-    assert_eq!(
-        doc.traversal_limit().unwrap().traversal,
-        TraversalKind::BoxBuild
-    );
+    assert!(doc.traversal_limit().is_none());
     assert_eq!(source_text(&doc.source_dom()), "texttail");
-    assert_eq!(view_text(doc.nodes()), "tail");
+    assert_eq!(view_text(doc.nodes()), "texttail");
 }

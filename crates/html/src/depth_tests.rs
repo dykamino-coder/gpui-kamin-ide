@@ -1,4 +1,4 @@
-//! Изолированные пробы глубины: запускать по одной, переполнение завершает процесс.
+//! Deep documents: the depth matrix of every layout mode (`modes`) and isolated probes.
 #![allow(clippy::print_stderr)]
 
 use crate::dom::{Element, Node};
@@ -6,9 +6,7 @@ use crate::style::computed::{BoxStyle, Computed};
 use crate::{Document, RenderOpts};
 use gpui::{IntoElement, ParentElement};
 
-mod limit;
-mod regression;
-mod special;
+mod modes;
 
 // Только изолированная тестовая проба; production engine не читает окружение.
 #[allow(clippy::disallowed_methods)]

@@ -132,10 +132,12 @@ fn paths<'s>(sel: &'s Selector, changed: &Changed) -> Vec<Reach<'s>> {
     for (link, near, far) in links {
         if let Some(link) = link {
             let step = if link.1 { near } else { far };
-            out.extend(paths(&link.0, changed).into_iter().map(|(mut p, test)| {
-                p.push(step);
-                (p, test)
-            }));
+            out.extend(gpui::descend(|| paths(&link.0, changed)).into_iter().map(
+                |(mut p, test)| {
+                    p.push(step);
+                    (p, test)
+                },
+            ));
         }
     }
     out

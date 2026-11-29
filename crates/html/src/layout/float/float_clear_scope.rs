@@ -46,10 +46,12 @@ fn inherit_before_reset(children: &mut [Node], parent_clear: Option<i8>) {
                 child.style.used_mut().reset_box_layout.clear = parent_clear;
                 child.style.used_mut().reset_context.clear_inherit = false;
             }
-            inherit_before_reset(
-                &mut child.children,
-                child.style.used().reset_box_layout.clear,
-            );
+            gpui::descend(|| {
+                inherit_before_reset(
+                    &mut child.children,
+                    child.style.used().reset_box_layout.clear,
+                )
+            });
         }
     }
 }

@@ -119,7 +119,7 @@ pub(super) fn cell_paints_over(nodes: &[Node], depth: u8) -> bool {
                             | Some(crate::style::computed::Position::Sticky)
                     )
                     || stacking_context(&k.style.used())
-                    || cell_paints_over(&k.children, depth - 1)
+                    || gpui::descend(|| cell_paints_over(&k.children, depth - 1))
             }
             Node::Text(_) => false,
         })

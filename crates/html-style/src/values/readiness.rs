@@ -107,7 +107,7 @@ pub mod inventory_cases {
         grandchild.traversal.set_embedded();
         grandchild
             .traversal
-            .limit(crate::dom::outcome::TraversalKind::BoxBuild, 64, 65);
+            .limit(crate::dom::outcome::TraversalKind::Selectors, 64, 65);
         let expected = grandchild.traversal_limit();
         child.observe_child(grandchild);
         root.observe_child(child);

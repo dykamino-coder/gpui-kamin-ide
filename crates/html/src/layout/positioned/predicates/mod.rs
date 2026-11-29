@@ -43,7 +43,7 @@ fn positioned_within(children: &Children) -> bool {
     children.positioned_fact(PositionedQuery::Positioned, |nodes| {
         nodes.iter().any(|n| {
             let Node::Element(e) = n else { return false };
-            positioned_own(e) || positioned_within(&e.children)
+            positioned_own(e) || gpui::descend(|| positioned_within(&e.children))
         })
     })
 }
@@ -90,7 +90,7 @@ fn stays_node(e: &Element, under_cb: bool) -> bool {
     e.children.positioned_fact(query, |nodes| {
         nodes
             .iter()
-            .any(|n| matches!(n, Node::Element(c) if stays_node(c, under_cb)))
+            .any(|n| matches!(n, Node::Element(c) if gpui::descend(|| stays_node(c, under_cb))))
     })
 }
 

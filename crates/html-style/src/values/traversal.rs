@@ -10,10 +10,6 @@ use std::cell::{Cell, RefCell};
 #[cfg(feature = "heap-report")]
 mod heap;
 
-/// Предел построения коробок: 2 × 1026, как nsCSSFrameConstructor Gecko.
-/// Исходный DOM этим пределом не ограничен.
-pub const MAX_DEPTH: usize = crate::budget::DocumentLimits::BOX_DEPTH;
-
 #[derive(Default)]
 pub struct TraversalState {
     source: RefCell<Option<Admitted>>,
@@ -215,10 +211,10 @@ pub mod inventory_cases {
 
     pub fn first_limit_is_retained() {
         let state = TraversalState::default();
-        state.limit(TraversalKind::BoxBuild, MAX_DEPTH, MAX_DEPTH + 1);
+        state.limit(TraversalKind::Selectors, 64, 65);
         let first = state.first_limit.get().unwrap();
-        state.limit(TraversalKind::BoxBuild, MAX_DEPTH, MAX_DEPTH + 2);
+        state.limit(TraversalKind::Selectors, 64, 66);
         assert_eq!(state.first_limit.get(), Some(first));
-        assert_eq!((first.limit, first.attempted), (MAX_DEPTH, MAX_DEPTH + 1));
+        assert_eq!((first.limit, first.attempted), (64, 65));
     }
 }

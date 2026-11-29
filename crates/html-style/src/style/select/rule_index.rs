@@ -204,11 +204,11 @@ fn mentions_link_state(sel: &Selector) -> bool {
     }) || sel
         .prev
         .as_deref()
-        .is_some_and(|(s, _)| mentions_link_state(s))
+        .is_some_and(|(s, _)| gpui::descend(|| mentions_link_state(s)))
         || sel
             .ancestor
             .as_deref()
-            .is_some_and(|(s, _)| mentions_link_state(s))
+            .is_some_and(|(s, _)| gpui::descend(|| mentions_link_state(s)))
 }
 
 #[cfg(test)]

@@ -14,6 +14,16 @@ pub(crate) struct HitScope {
     clip: Bounds<Pixels>,
 }
 
+// KaminIDE patch: nested transformed subtrees chain as deep as the document; the
+// last owner unlinks the outer scopes one by one instead of dropping them recursively.
+impl Drop for HitScope {
+    fn drop(&mut self) {
+        let mut parent = self.parent.take();
+        while let Some(scope) = parent {
+            parent = Rc::try_unwrap(scope).ok().and_then(|mut scope| scope.parent.take());
+        }
+    }
+}
 impl HitScope {
     /// The pointer in the scope's local coordinates, or `None` when an enclosing
     /// clip excludes it or a matrix in the chain is singular.

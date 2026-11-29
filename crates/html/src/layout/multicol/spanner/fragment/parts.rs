@@ -45,7 +45,9 @@ pub(crate) fn spanner_parts(
                 let merged = box_style(parent, &c.style, opts.cx.vcx());
                 let metrics = measure(c, parent, width);
                 let child_width = metrics.content_width;
-                let inner = spanner_parts(&c.children, &merged, opts, child_width, measure);
+                let inner = gpui::descend(|| {
+                    spanner_parts(&c.children, &merged, opts, child_width, measure)
+                });
                 let bodies: Vec<&Vec<Node>> = inner
                     .iter()
                     .filter_map(|p| match p {

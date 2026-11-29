@@ -731,8 +731,13 @@ impl AnyElement {
 
     /// Request the layout ID of the element stored in this `AnyElement`.
     /// Used for laying out child elements in a parent element.
+    // KaminIDE patch: every element type reaches its children through these
+    // erased phase entries, so they are the one place where element depth may
+    // continue on a new stack segment (`taffy::descend`). The `Element` contract
+    // lets each type call its children from inside its own phase methods, which
+    // is why the depth cannot be unrolled into a loop here.
     pub fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> LayoutId {
-        self.0.request_layout(window, cx)
+        taffy::descend(|| self.0.request_layout(window, cx))
     }
 
     /// Prepares the element to be painted by storing its bounds, giving it a chance to draw hitboxes and
@@ -740,7 +745,7 @@ impl AnyElement {
     pub fn prepaint(&mut self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
         let focus_assigned = window.next_frame.focus.is_some();
 
-        self.0.prepaint(window, cx);
+        taffy::descend(|| self.0.prepaint(window, cx));
 
         if !focus_assigned && let Some(focus_id) = window.next_frame.focus {
             return FocusHandle::for_id(focus_id, &cx.focus_handles);
@@ -755,7 +760,7 @@ impl AnyElement {
         let _boundary = if self.0.paint_boundary() {
             traversal.map(|traversal| (traversal.enter_boundary)(window))
         } else { None };
-        self.0.paint(window, cx);
+        taffy::descend(|| self.0.paint(window, cx));
     }
 
     /// Performs layout for this element within the given available space and returns its size.
@@ -765,7 +770,7 @@ impl AnyElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Size<Pixels> {
-        self.0.layout_as_root(available_space, window, cx)
+        taffy::descend(|| self.0.layout_as_root(available_space, window, cx))
     }
 
     /// Prepaints this element at the given absolute origin.

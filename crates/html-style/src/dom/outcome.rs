@@ -27,8 +27,6 @@ pub enum FailureScope {
 /// Проход, который сохранил DOM, но не смог обработать более глубоких детей.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TraversalKind {
-    BoxBuild,
-    Layout,
     Selectors,
     ShadowTree,
     Counters,

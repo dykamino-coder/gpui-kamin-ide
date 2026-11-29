@@ -95,7 +95,8 @@ fn integral(rx: f64, ry: f64, start: f64, end: f64, depth: u8) -> f64 {
     if depth == 0 || (fine - coarse).abs() <= 1e-10 * rx.max(ry) * (end - start) {
         fine + (fine - coarse) / 15.0
     } else {
-        integral(rx, ry, start, mid, depth - 1) + integral(rx, ry, mid, end, depth - 1)
+        gpui::descend(|| integral(rx, ry, start, mid, depth - 1))
+            + gpui::descend(|| integral(rx, ry, mid, end, depth - 1))
     }
 }
 

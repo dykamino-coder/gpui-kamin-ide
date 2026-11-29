@@ -71,70 +71,7 @@ impl ColumnStack {
                 &plan_all,
                 nested_cols || table_like,
             );
-            let kid = &mut self.children[f.kid];
-            // Полосы повтора таблицы — каждая своей маской по своей полосе.
-            if let Some(r) = kid.repeat.as_mut() {
-                let mask_scale = window.scale_factor();
-                let band_mask = |top: f32, h: f32| {
-                    fragment_mask::snap(
-                        Bounds {
-                            origin: point(x - spill, y + px(top)),
-                            size: size(px(col_w) + spill + spill, px(h)),
-                        },
-                        mask_scale,
-                    )
-                };
-                r.paint_bands(&f, |el, top, h| {
-                    window
-                        .with_content_mask(Some(band_mask(top, h)), |window| el.paint(window, cx));
-                });
-            }
-            // Хвост непоследнего фрагмента таблицы — фоном таблицы (`slack`).
-            if let Some(bg) = kid.slack
-                && plan_all
-                    .iter()
-                    .any(|g| g.kid == f.kid && g.copy == f.copy + 1)
-            {
-                let line = if wraps { f.col / self.count } else { 0 };
-                let line_h = self.lines_plan.borrow().get(line).map_or(0.0, |l| l.1);
-                let band = kid
-                    .repeat
-                    .as_ref()
-                    .and_then(|r| r.foot)
-                    .map_or(0.0, |b| b.1);
-                // Хвост — остаток фрагментаинера без полосы подвала: под
-                // подвалом, если тот стоит сразу под последним рядом
-                // (`Repeat::foot_top`), иначе над ним.
-                let foot_top = kid.repeat.as_ref().and_then(|r| r.foot_top(&f));
-                let (tail_top, tail) = match foot_top {
-                    Some(top) if top <= f.h + COORD_EPS => (f.h + band, f.foot - band),
-                    Some(_) => (f.h, f.foot - band),
-                    None => (f.h, line_h - f.y - f.h),
-                };
-                // Не шире колонки: разложенная ширина копии несёт дробный
-                // остаток раскладки, и хвост залезал на край соседней колонки
-                // (`multi-line-row-flex-fragmentation-090`: пиксель красного у
-                // левого края третьей колонки).
-                let w = kid.laid_w.get().min(col_w);
-                if tail > COORD_EPS && w > COORD_EPS {
-                    // По пикселям устройства, как маска фрагмента: дробная
-                    // ширина копии (`33.333px`) иначе оставляла полупрозрачный
-                    // край рядом с соседом (`multi-line-row-flex-
-                    // fragmentation-090`).
-                    let sf = window.scale_factor();
-                    window.paint_quad(gpui::fill(
-                        fragment_mask::snap(
-                            Bounds {
-                                origin: point(x, y + px(tail_top)),
-                                size: size(px(w), px(tail)),
-                            },
-                            sf,
-                        )
-                        .bounds,
-                        bg,
-                    ));
-                }
-            }
+            self.paint_fragment_decorations(&f, &plan_all, (point(x, y), col_w, spill), window, cx);
             let geometry = (bounds, col_w, step);
             if self.replays(f.kid, &plan_all)
                 && self.paint_piece_replayed(&f, &plan_all, geometry, &mut replayed, window, cx)

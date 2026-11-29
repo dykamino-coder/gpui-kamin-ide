@@ -96,7 +96,9 @@ fn floats_in(
         .children
         .iter()
         .map(|n| match n {
-            Node::Element(c) if plain_wrapper(c, positioned) => floats_in(c, positioned, col_w),
+            Node::Element(c) if plain_wrapper(c, positioned) => {
+                gpui::descend(|| floats_in(c, positioned, col_w))
+            }
             _ => None,
         })
         .collect();

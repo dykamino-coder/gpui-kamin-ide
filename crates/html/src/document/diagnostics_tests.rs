@@ -2,7 +2,7 @@
 //! вне очереди, вложенные документы и штатно игнорируемый CSS.
 
 use super::*;
-use crate::diagnostics::{Diagnostic, DisplayStatus, Measure, Phase, Severity};
+use crate::diagnostics::{Diagnostic, DisplayStatus, Severity};
 
 fn deep(depth: usize) -> String {
     format!(
@@ -26,34 +26,13 @@ fn ignored_css_and_unsupported_features_are_not_diagnostics() {
 }
 
 #[test]
-fn box_limit_is_one_aggregated_warning_delivered_once() {
-    let doc = Document::builder(&deep(2053), "").build().unwrap();
+fn deep_documents_are_complete_without_diagnostics() {
+    let doc = Document::builder(&deep(16384), "").build().unwrap();
     let batch = doc.take_diagnostics();
-    assert_eq!(batch.revision, Some(doc.salt()));
     assert_eq!((batch.suppressed, batch.terminal), (0, None));
-    let [record] = batch.records.as_slice() else {
-        panic!("{:?}", batch.records)
-    };
-    assert_eq!(record.severity, Severity::Warning);
-    assert_eq!(record.phase, Phase::Traversal(TraversalKind::BoxBuild));
-    assert_eq!(
-        record.measure,
-        Some(Measure::Depth {
-            limit: 2052,
-            attempted: 2053
-        })
-    );
-    assert!(doc.take_diagnostics().records.is_empty());
-    assert_eq!(doc.diagnostics().records, batch.records);
-    assert_eq!(doc.report().status, RevisionStatus::Degraded);
-    assert!(matches!(
-        doc.display_status(),
-        DisplayStatus::Degraded {
-            problems: 1,
-            suppressed: 0,
-            ..
-        }
-    ));
+    assert!(batch.records.is_empty(), "{:?}", batch.records);
+    assert_eq!(doc.report().status, RevisionStatus::Complete);
+    assert_eq!(doc.display_status(), DisplayStatus::Complete);
 }
 
 #[test]

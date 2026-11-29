@@ -140,7 +140,7 @@ pub(super) fn prepare(
     };
     for child in &mut e.children {
         if let Node::Element(child) = child {
-            prepare(child, &merged, opts, viewport, scale, window, cx, layers);
+            gpui::descend(|| prepare(child, &merged, opts, viewport, scale, window, cx, layers));
         }
     }
 }
@@ -198,7 +198,7 @@ pub(super) fn set_image(e: &mut Element, id: u64, uri: String) {
     }
     for child in &mut e.children {
         if let Node::Element(child) = child {
-            set_image(child, id, uri.clone());
+            gpui::descend(|| set_image(child, id, uri.clone()));
         }
     }
 }

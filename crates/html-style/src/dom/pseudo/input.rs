@@ -41,7 +41,7 @@ pub fn content_image_src(image: &crate::style::computed::ImageSource) -> Option<
     use crate::style::computed::ImageSource;
     let src = match image {
         ImageSource::Url(src) => src,
-        ImageSource::Filter { image, .. } => return content_image_src(image),
+        ImageSource::Filter { image, .. } => return gpui::descend(|| content_image_src(image)),
         _ => return None,
     };
     if src.starts_with("data:") {

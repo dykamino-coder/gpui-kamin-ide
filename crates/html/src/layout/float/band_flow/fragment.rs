@@ -112,7 +112,7 @@ fn append(geometry: &mut FlowGeometry, kids: &[Kid], slots: &[Slot]) {
             }
         } else if let Some(nest) = &kid.nest {
             // Nested slots already use the host's coordinates.
-            append(&mut child, &nest.kids, &slot.kids);
+            gpui::descend(|| append(&mut child, &nest.kids, &slot.kids));
         } else {
             child.append(&slot.geometry, slot.y);
         }

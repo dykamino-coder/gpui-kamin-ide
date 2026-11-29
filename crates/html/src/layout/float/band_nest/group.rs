@@ -30,7 +30,7 @@ pub(super) fn positioned_inside(nodes: &[Node]) -> bool {
                 e.style.used().reset_positioned.position,
                 Some(crate::style::computed::Position::Absolute)
                     | Some(crate::style::computed::Position::Fixed)
-            ) || positioned_inside(&e.children)
+            ) || gpui::descend(|| positioned_inside(&e.children))
         }
         Node::Text(_) => false,
     })

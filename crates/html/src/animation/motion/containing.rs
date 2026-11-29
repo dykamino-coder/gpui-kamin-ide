@@ -42,7 +42,9 @@ pub(super) fn apply_offset_transforms(
             let origin = svg_origin(e);
             apply_offset_transform(e.style.used_mut(), cb.as_ref(), origin, Some(shapes), vcx);
         }
-        apply_offset_transforms(&mut e.children, mine, icb_open && !est, shapes, vcx);
+        gpui::descend(|| {
+            apply_offset_transforms(&mut e.children, mine, icb_open && !est, shapes, vcx)
+        });
     }
 }
 

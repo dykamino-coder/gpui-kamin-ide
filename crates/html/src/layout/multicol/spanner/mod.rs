@@ -30,7 +30,7 @@ pub(crate) use hoist::multicol_container;
 pub(crate) fn parallel_items_inside(c: &Element, depth: u8) -> bool {
     if let Some(parallel) =
         crate::layout::fragment::table_bands::serial_table_parallel(c, depth, |c, d| {
-            parallel_items_inside(c, d)
+            gpui::descend(|| parallel_items_inside(c, d))
         })
     {
         return parallel;
@@ -79,7 +79,7 @@ pub(crate) fn parallel_items_inside(c: &Element, depth: u8) -> bool {
     own || (depth > 0
         && c.children
             .iter()
-            .any(|n| matches!(n, Node::Element(k) if parallel_items_inside(k, depth - 1))))
+            .any(|n| matches!(n, Node::Element(k) if gpui::descend(|| parallel_items_inside(k, depth - 1)))))
 }
 
 /// Есть ли в поддереве (вместе с самой коробкой) многоколоночник. Свою
@@ -90,7 +90,7 @@ pub(super) fn multicol_inside(c: &Element, depth: u8) -> bool {
         || (depth > 0
             && c.children
                 .iter()
-                .any(|n| matches!(n, Node::Element(k) if multicol_inside(k, depth - 1))))
+                .any(|n| matches!(n, Node::Element(k) if gpui::descend(|| multicol_inside(k, depth - 1)))))
 }
 
 /// Кусок содержимого предка спаннера: обычный поток или сам спаннер.
@@ -212,7 +212,9 @@ fn passes_spanner(c: &Element) -> bool {
 pub(crate) fn has_deep_spanner(c: &Element) -> bool {
     c.children.iter().any(|n| match n {
         Node::Element(k) if spanner_box(k) => true,
-        Node::Element(k) if passes_spanner(k) || splits_for_spanner(k) => has_deep_spanner(k),
+        Node::Element(k) if passes_spanner(k) || splits_for_spanner(k) => {
+            gpui::descend(|| has_deep_spanner(k))
+        }
         _ => false,
     })
 }

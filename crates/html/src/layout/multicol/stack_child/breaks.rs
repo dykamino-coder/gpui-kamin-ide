@@ -63,7 +63,7 @@ fn positioned_in(copy: &Element) -> Vec<u64> {
             }
             let contains =
                 contained || crate::style::computed::box_predicates::establishes_cb(&style);
-            walk(k, contains, out);
+            gpui::descend(|| walk(k, contains, out));
         }
     }
     let mut out = Vec::new();
@@ -183,7 +183,7 @@ pub(super) fn trims_at_breaks(copy: &Element, merged: &crate::style::computed::C
             || e.marks.host_trim_end
             || (depth > 0
                 && e.children.iter().any(|n| match n {
-                    crate::dom::Node::Element(k) => trims(k, depth - 1),
+                    crate::dom::Node::Element(k) => gpui::descend(|| trims(k, depth - 1)),
                     _ => false,
                 }))
     }

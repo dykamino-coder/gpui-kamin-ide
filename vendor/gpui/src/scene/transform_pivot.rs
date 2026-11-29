@@ -75,6 +75,16 @@ pub struct QuarterSnap {
     pub raw_origin: Point<Pixels>,
 }
 
+// KaminIDE patch: nested transforms chain as deep as the document; the last
+// owner unlinks the outer pivots one by one instead of dropping them recursively.
+impl Drop for TransformPivot {
+    fn drop(&mut self) {
+        let mut outer = self.outer.take();
+        while let Some(pivot) = outer {
+            outer = Rc::try_unwrap(pivot).ok().and_then(|mut pivot| pivot.outer.take());
+        }
+    }
+}
 impl TransformPivot {
     /// The pivot of `linear` and `translation` around `base + offset`,
     /// painted under `outer`; a quarter turn also snaps its edges from `snap`.

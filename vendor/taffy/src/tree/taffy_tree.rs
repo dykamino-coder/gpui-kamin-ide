@@ -648,16 +648,21 @@ where
         inputs: LayoutInput,
         #[cfg(feature = "block_layout")] block_ctx: Option<&mut BlockContext<'_>>,
     ) -> LayoutOutput {
-        if inputs.run_mode == RunMode::PerformHiddenLayout {
-            return compute_hidden_layout(self, node_id);
-        }
-        let resolved = self.resolve_calc_size(node_id, inputs);
-        self.compute_child_layout_inner(
-            node_id,
-            resolved,
-            #[cfg(feature = "block_layout")]
-            block_ctx,
-        )
+        // KaminIDE patch: every child layout of every algorithm, block-context
+        // and hidden ones included, passes here; this is the single point where
+        // layout depth may continue on a new stack segment.
+        crate::util::descend(|| {
+            if inputs.run_mode == RunMode::PerformHiddenLayout {
+                return compute_hidden_layout(self, node_id);
+            }
+            let resolved = self.resolve_calc_size(node_id, inputs);
+            self.compute_child_layout_inner(
+                node_id,
+                resolved,
+                #[cfg(feature = "block_layout")]
+                block_ctx,
+            )
+        })
     }
 
     #[inline(always)]
@@ -701,8 +706,8 @@ where
 
     // KaminIDE patch: this closure's frame waits for the recursive layout of
     // every block descendant, so only the block dispatch stays inline; the
-    // inlined entries of the other algorithms must not widen it (a 2052-level
-    // box tree on the 8 MiB stack).
+    // inlined entries of the other algorithms must not widen it: each level of
+    // depth costs this frame (`util::descend`).
     /// Lays out a node that is not a block container with children.
     #[inline(never)]
     fn compute_other_layout(
@@ -732,7 +737,7 @@ where
 
     // KaminIDE patch: the inlined measure function must not widen the frame of
     // `compute_other_layout`, which waits for the recursive layout of flex and
-    // grid descendants (a 2052-level box tree on the 8 MiB stack).
+    // grid descendants: each level of depth costs this frame (`util::descend`).
     /// Measures a leaf node with its measure function.
     #[inline(never)]
     fn measure_leaf(&mut self, node_id: NodeId, inputs: LayoutInput) -> LayoutOutput {

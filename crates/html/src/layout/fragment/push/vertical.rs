@@ -64,7 +64,7 @@ pub(super) fn push(
         return true;
     }
     parent.children.iter_mut().any(|n| match n {
-        Node::Element(k) => push(k, id, grow, forced, axis, vcx),
+        Node::Element(k) => gpui::descend(|| push(k, id, grow, forced, axis, vcx)),
         _ => false,
     })
 }

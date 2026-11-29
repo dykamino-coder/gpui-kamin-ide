@@ -9,7 +9,9 @@ pub(in crate::render) fn generic_box(
     opts: &RenderOpts,
     outer_space: Option<Rc<Nested>>,
 ) -> AnyElement {
-    reblessive::Stack::new()
-        .enter(|stk| generic_box_stack(stk, e, merged, inherited, opts, outer_space))
-        .finish()
+    crate::layout::cx::heap_build::on_heap(|stack| {
+        stack
+            .enter(|stk| generic_box_stack(stk, e, merged, inherited, opts, outer_space))
+            .finish()
+    })
 }

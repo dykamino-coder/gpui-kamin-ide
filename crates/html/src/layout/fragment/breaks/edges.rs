@@ -64,9 +64,9 @@ pub(crate) fn edge_avoid(e: &Element, last: bool, vcx: FrameCx<'_>) -> bool {
             .children
             .iter()
             .filter(|n| !is_blank(n))
-            .any(|n| matches!(n, Node::Element(k) if class_a_box(k) && edge_avoid(k, last, vcx)));
+            .any(|n| matches!(n, Node::Element(k) if class_a_box(k) && gpui::descend(|| edge_avoid(k, last, vcx))));
     }
-    matches!(edge, Some(Node::Element(k)) if class_a_box(k) && edge_avoid(k, last, vcx))
+    matches!(edge, Some(Node::Element(k)) if class_a_box(k) && gpui::descend(|| edge_avoid(k, last, vcx)))
 }
 
 /// Принудительный разрыв на краю коробки: свой `break-before`/`break-after`
@@ -194,8 +194,8 @@ pub(crate) fn edge_break(e: &Element, last: bool, vcx: FrameCx<'_>) -> bool {
             });
     if row_nowrap || cells_abreast || grid_one_row {
         return live
-            .any(|n| matches!(n, Node::Element(k) if class_a_box(k) && edge_break(k, last, vcx)));
+            .any(|n| matches!(n, Node::Element(k) if class_a_box(k) && gpui::descend(|| edge_break(k, last, vcx))));
     }
     let edge = if last { live.next_back() } else { live.next() };
-    matches!(edge, Some(Node::Element(k)) if class_a_box(k) && edge_break(k, last, vcx))
+    matches!(edge, Some(Node::Element(k)) if class_a_box(k) && gpui::descend(|| edge_break(k, last, vcx)))
 }

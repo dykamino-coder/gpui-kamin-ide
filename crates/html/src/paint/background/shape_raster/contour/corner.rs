@@ -130,7 +130,7 @@ fn half_corner_bezier(curvature: f32) -> [P; 3] {
 /// сама кривая до его конца.
 pub(crate) fn add_curved_corner(path: &mut Vec<Seg>, corner: &Corner) {
     if corner.curvature < 1.0 {
-        add_curved_corner(path, &corner.inverse());
+        gpui::descend(|| add_curved_corner(path, &corner.inverse()));
         return;
     }
     path.push(Seg::Line(corner.start()));

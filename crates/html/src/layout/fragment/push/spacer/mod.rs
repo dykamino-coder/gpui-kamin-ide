@@ -107,7 +107,7 @@ pub(super) fn spacer_before_laid(c: &mut Element, id: u64, grow: f32) -> bool {
     }
     for n in c.children.iter_mut() {
         if let Node::Element(k) = n
-            && spacer_before_laid(k, id, grow)
+            && gpui::descend(|| spacer_before_laid(k, id, grow))
         {
             return true;
         }

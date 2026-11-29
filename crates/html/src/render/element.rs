@@ -31,8 +31,6 @@ pub(crate) async fn element_stack(
 ) -> AnyElement {
     crate::work::add!(RebuiltNodes, 1);
     crate::work::time_self!(_own, BuildSelfElementNs);
-    let entered = opts.inner(|cx| cx.contracts.reflow_depth += 1);
-    let opts = &*entered;
     let own = crate::layout::positioned::containing_block::metrics::fragmentation::options(e, opts);
     let opts = own.as_deref().unwrap_or(opts);
     // Строки внутри коробки другого контекста фрагментации рекордеру потока
@@ -47,12 +45,11 @@ pub(crate) async fn element_stack(
         inner.frag.watch = Some(watch);
         Some(inner)
     });
-    let built = crate::layout::fragment::paginate::watch::wrap(
+    crate::layout::fragment::paginate::watch::wrap(
         e.node_id,
         element_inner(stk, e, inherited, nested.as_deref().unwrap_or(opts)).await,
         opts,
-    );
-    crate::layout::depth::wrap(built, opts)
+    )
 }
 
 #[cfg(test)]
@@ -142,7 +139,9 @@ pub(crate) fn element(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> A
     let opts = &*opts.inner(|cx| {
         cx.contracts.lengths = Default::default();
     });
-    reblessive::Stack::new()
-        .enter(|stk| element_stack(stk, e, inherited, opts))
-        .finish()
+    crate::layout::cx::heap_build::on_heap(|stack| {
+        stack
+            .enter(|stk| element_stack(stk, e, inherited, opts))
+            .finish()
+    })
 }

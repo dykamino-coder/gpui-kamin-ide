@@ -91,6 +91,7 @@ serde = [
 std = [
     "serde?/std",
     "slotmap?/std",
+    "dep:stacker",
 ]
 strict_provenance = []
 taffy_tree = ["dep:slotmap"]
@@ -151,6 +152,10 @@ default-features = false
 version = "1.0.6"
 optional = true
 default-features = false
+
+[dependencies.stacker]
+version = "0.1.25"
+optional = true
 
 [dependencies.smallvec]
 version = "1.13"

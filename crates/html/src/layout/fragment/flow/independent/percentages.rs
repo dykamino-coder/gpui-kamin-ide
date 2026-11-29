@@ -128,7 +128,7 @@ fn resolve(
             .iter()
             .map(|n| match n {
                 Node::Element(k) if percentage_child(k) => {
-                    Node::Element(resolve(k, &used, height, width, opts))
+                    Node::Element(gpui::descend(|| resolve(k, &used, height, width, opts)))
                 }
                 other => other.clone(),
             })
@@ -154,9 +154,9 @@ fn resolve(
             .children
             .iter()
             .map(|n| match n {
-                Node::Element(k) if percentage_child(k) => {
-                    Node::Element(resolve(k, &used, next_height, next_width, opts))
-                }
+                Node::Element(k) if percentage_child(k) => Node::Element(gpui::descend(|| {
+                    resolve(k, &used, next_height, next_width, opts)
+                })),
                 other => other.clone(),
             })
             .collect();

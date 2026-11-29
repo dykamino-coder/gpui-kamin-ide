@@ -81,6 +81,8 @@ pub struct TreeIndex {
     pub xhtml: bool,
     /// Checkedness of form controls (`:checked`).
     pub form: crate::dom::form_state::FormState,
+    /// MathML routing decisions by element (`mathml_routing`).
+    pub(crate) math: crate::dom::mathml_routing::MathRouting,
 }
 
 impl TreeIndex {
@@ -105,6 +107,7 @@ impl TreeIndex {
             doc,
             xhtml,
             form: Default::default(),
+            math: Default::default(),
         }
     }
 

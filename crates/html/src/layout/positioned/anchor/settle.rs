@@ -21,7 +21,7 @@ pub fn settle_static(nodes: &mut [Node], vcx: ValueCx<'_>) {
             if let Some(list) = &e.style.used().reset_positioned.anchor_name {
                 out.extend(list.iter().cloned());
             }
-            names(&e.children, out);
+            gpui::descend(|| names(&e.children, out));
         }
     }
     fn settle(nodes: &mut [Node], known: &HashSet<String>, parent: &Parent, vcx: ValueCx<'_>) {
@@ -72,7 +72,7 @@ pub fn settle_static(nodes: &mut [Node], vcx: ValueCx<'_>) {
                     e.style.used().reset_positioned.implicit_anchor,
                 )
             });
-            settle(&mut e.children, known, &me, vcx);
+            gpui::descend(|| settle(&mut e.children, known, &me, vcx));
         }
     }
     let mut known = HashSet::new();

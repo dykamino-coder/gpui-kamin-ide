@@ -27,7 +27,7 @@ pub(super) fn gather(nodes: &[Node], preserve_newlines: bool, out: &mut String) 
                     .text_flow
                     .preserve_newlines
                     .unwrap_or(preserve_newlines);
-                if gather(&element.children, preserve, out) {
+                if gpui::descend(|| gather(&element.children, preserve, out)) {
                     return true;
                 }
             }
@@ -43,16 +43,18 @@ pub(super) fn lines(nodes: &[Node], preserve: bool, out: &mut String) {
             Node::Text(text) if preserve => out.push_str(text),
             Node::Text(text) => out.push_str(&text.replace(['\n', '\r'], " ")),
             Node::Element(e) if e.tag == "br" => out.push('\n'),
-            Node::Element(e) => lines(
-                &e.children,
-                e.style
-                    .cascaded()
-                    .inh
-                    .text_flow
-                    .preserve_newlines
-                    .unwrap_or(preserve),
-                out,
-            ),
+            Node::Element(e) => gpui::descend(|| {
+                lines(
+                    &e.children,
+                    e.style
+                        .cascaded()
+                        .inh
+                        .text_flow
+                        .preserve_newlines
+                        .unwrap_or(preserve),
+                    out,
+                )
+            }),
         }
     }
 }

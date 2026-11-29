@@ -29,7 +29,7 @@ fn walk(nodes: &[Node], edges: &mut (Option<char>, Option<char>)) {
                 if !crate::layout::box_kind::replaced_tag(k)
                     && (k.inline || ruby_role(k).is_some()) =>
             {
-                walk(&k.children, edges);
+                gpui::descend(|| walk(&k.children, edges));
             }
             Node::Element(_) => seen(edges, '\u{fffc}'),
         }

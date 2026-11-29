@@ -41,7 +41,7 @@ pub(in crate::layout::float) fn flow_interior_plain(c: &Element) -> bool {
             } else {
                 // Строчный: атом в строке (инлайн-блок) режется вырезом как
                 // целое; флоат внутри строчного всплывает к блоку (§10.1).
-                inline_level(k) || flow_interior_plain(k)
+                inline_level(k) || gpui::descend(|| flow_interior_plain(k))
             }
         }
     })

@@ -38,7 +38,7 @@ pub(super) fn intrinsic_main(c: &Element, main: f32, depth: u8) -> Option<(f32, 
         }
         let (mx, mn) = match row_item_width(&k.style.used(), main) {
             Some(w) => (w, w),
-            None => intrinsic_main(k, main, depth - 1)?,
+            None => gpui::descend(|| intrinsic_main(k, main, depth - 1))?,
         };
         let b = k.style.used().borders();
         let decoration = px_auto_zero(k.style.used().reset_box_layout.padding.left)?

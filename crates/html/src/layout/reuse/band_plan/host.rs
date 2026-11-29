@@ -29,7 +29,7 @@ pub(super) fn identity(e: &Element) -> Option<u64> {
             crate::dom::Node::Element(c) if c.node_id != 0 => {
                 Some(1 << 62 | depth << 54 | c.node_id)
             }
-            crate::dom::Node::Element(c) if depth < 32 => first(c, depth + 1),
+            crate::dom::Node::Element(c) if depth < 32 => gpui::descend(|| first(c, depth + 1)),
             // A source text node is in one place of the box tree too.
             crate::dom::Node::Text(t) => t
                 .first_source()

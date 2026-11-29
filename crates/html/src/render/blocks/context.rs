@@ -32,9 +32,11 @@ pub(crate) async fn blocks_stack_with_dimensions(
 /// размеры детей.
 pub(crate) fn blocks(nodes: &[Node], inherited: &BoxStyle, opts: &RenderOpts) -> Vec<AnyElement> {
     let sizes = BoxDimensions::from_computed(inherited);
-    reblessive::Stack::new()
-        .enter(|stk| super::stack(stk, nodes, inherited, sizes, opts, true))
-        .finish()
+    crate::layout::cx::heap_build::on_heap(|stack| {
+        stack
+            .enter(|stk| super::stack(stk, nodes, inherited, sizes, opts, true))
+            .finish()
+    })
 }
 
 pub(super) fn child_options(

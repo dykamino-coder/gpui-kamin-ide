@@ -102,6 +102,6 @@ pub(super) fn open_row_items(
         .chain(flex_items)
         .filter_map(|k| k.inner.as_ref())
     {
-        open_row_items(inner, laid, from, edge, out);
+        gpui::descend(|| open_row_items(inner, laid, from, edge, out));
     }
 }

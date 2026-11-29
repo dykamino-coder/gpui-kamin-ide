@@ -79,7 +79,7 @@ pub(super) fn collect_groups(
                 }
             }
             Node::Element(e) if !atomic(e, vcx) => {
-                collect_groups(&e.children, &current.child(e), out, vcx)
+                gpui::descend(|| collect_groups(&e.children, &current.child(e), out, vcx))
             }
             Node::Element(_) => {}
         }

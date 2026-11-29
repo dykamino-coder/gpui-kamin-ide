@@ -89,6 +89,7 @@ pub(crate) fn with_late_jobs<R>(
 }
 
 /// Paint a legacy copy for `segment`: its slots replay their continuation records.
+#[inline(always)]
 pub(crate) fn with_copy_segment(
     segment: gpui::PaintSegmentId,
     records: Option<&BareRecords>,
@@ -99,6 +100,7 @@ pub(crate) fn with_copy_segment(
 }
 
 /// Prepaint a legacy copy for `segment`: its slots report their hit scope.
+#[inline(always)]
 pub(crate) fn with_copy_hits<R>(
     segment: gpui::PaintSegmentId,
     scopes: &SlotScopes,

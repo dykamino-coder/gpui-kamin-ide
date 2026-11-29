@@ -7,7 +7,9 @@ pub(in crate::layout) fn is_cell(e: &Element) -> bool {
 }
 
 pub(crate) fn table(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> AnyElement {
-    reblessive::Stack::new()
-        .enter(|stk| table_stack(stk, e, inherited, opts))
-        .finish()
+    crate::layout::cx::heap_build::on_heap(|stack| {
+        stack
+            .enter(|stk| table_stack(stk, e, inherited, opts))
+            .finish()
+    })
 }

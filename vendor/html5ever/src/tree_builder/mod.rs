@@ -19,6 +19,8 @@ use crate::admission::storage::Storage;
 use crate::admission::{Admission, Operation, Unbounded};
 mod admission_buffers;
 mod admission_sink;
+// KaminIDE patch: scope queries skip names that are not open.
+mod open_names;
 
 use crate::tendril::StrTendril;
 use crate::{ExpandedName, LocalName, Namespace, QualName};
@@ -115,6 +117,9 @@ pub struct TreeBuilder<Handle, Sink: TreeSink<Handle = Handle>, A: Admission<Sin
     /// Stack of open elements, most recently added at end.
     open_elems: RefCell<Storage<Handle>>,
 
+    /// KaminIDE patch: local names of the open HTML elements (`open_names`).
+    open_names: open_names::OpenNames,
+
     /// List of active formatting elements.
     active_formatting: RefCell<Storage<FormatEntry<Handle>>>,
 
@@ -191,6 +196,7 @@ where
             quirks_mode: Cell::new(opts.quirks_mode),
             doc_handle,
             open_elems: Default::default(),
+            open_names: Default::default(),
             active_formatting: Default::default(),
             head_elem: Default::default(),
             form_elem: RefCell::new(form_elem),
@@ -234,6 +240,7 @@ impl<Handle: Clone, Sink: TreeSink<Handle = Handle>, A: Admission<Sink>>
             quirks_mode: Cell::new(opts.quirks_mode),
             doc_handle,
             open_elems: Default::default(),
+            open_names: Default::default(),
             active_formatting: Default::default(),
             head_elem: Default::default(),
             form_elem: Default::default(),
@@ -812,7 +819,7 @@ where
 
             let Some((furthest_block_index, furthest_block)) = maybe_furthest_block else {
                 // 10.
-                self.open_elems.borrow_mut().truncate(fmt_elem_stack_index);
+                self.truncate_open(fmt_elem_stack_index);
                 self.remove_from(&self.active_formatting, fmt_elem_index)?;
                 return Ok(());
             };
@@ -849,13 +856,15 @@ where
                     if let Some(position) = self.position_in_active_formatting(&node)? {
                         self.remove_from(&self.active_formatting, position)?;
                     }
-                    self.remove_from(&self.open_elems, node_index)?;
+                    let removed = self.remove_from(&self.open_elems, node_index)?;
+                    self.note_closed(&removed);
                     continue;
                 }
 
                 let Some(node_formatting_index) = self.position_in_active_formatting(&node)? else {
                     // 13.6.
-                    self.remove_from(&self.open_elems, node_index)?;
+                    let removed = self.remove_from(&self.open_elems, node_index)?;
+                    self.note_closed(&removed);
                     continue;
                 };
 
@@ -874,7 +883,12 @@ where
                     self.clone_attrs(&tag.attrs)?,
                     tag.had_duplicate_attributes,
                 )?;
-                self.open_elems.borrow_mut()[node_index] = new_element.clone();
+                let replaced = std::mem::replace(
+                    &mut self.open_elems.borrow_mut()[node_index],
+                    new_element.clone(),
+                );
+                self.note_closed(&replaced);
+                self.note_opened(&new_element);
                 self.active_formatting.borrow_mut()[node_formatting_index] =
                     FormatEntry::Element(new_element.clone(), tag);
                 node = new_element;
@@ -944,6 +958,7 @@ where
                     self.sink.same_node(n, &furthest_block)
                 })?
                 .expect("furthest block missing from open element stack");
+            self.note_opened(&new_element);
             self.insert_into(&self.open_elems, new_furthest_block_index + 1, new_element)?;
 
             // 20.
@@ -952,7 +967,9 @@ where
     }
 
     fn push(&self, elem: &Handle) -> Result<(), A::Error> {
-        self.push_into(&self.open_elems, elem.clone())
+        self.push_into(&self.open_elems, elem.clone())?;
+        self.note_opened(elem);
+        Ok(())
     }
 
     fn pop(&self) -> Result<Handle, A::Error> {
@@ -961,6 +978,7 @@ where
             .borrow_mut()
             .pop()
             .expect("no current element");
+        self.note_closed(&elem);
 
         self.checked_pop(&elem)?;
         Ok(elem)
@@ -974,7 +992,8 @@ where
             )?
             .map(|(i, _)| i);
         if let Some(position) = position {
-            self.remove_from(&self.open_elems, position)?;
+            let removed = self.remove_from(&self.open_elems, position)?;
+            self.note_closed(&removed);
             self.checked_pop(elem)?;
         }
         Ok(())
@@ -1167,6 +1186,10 @@ where
     where
         TagSet: Fn(ExpandedName) -> bool,
     {
+        // KaminIDE patch: no open element of that name, nothing to scan for.
+        if !self.html_name_open(&name) {
+            return Ok(false);
+        }
         self.in_scope(scope, |elem| self.html_elem_named(&elem, name.clone()))
     }
 
@@ -1210,7 +1233,10 @@ where
     {
         while !self.current_node_in(&tag_set) {
             self.admission.check(Operation::TreeStep)?;
-            self.open_elems.borrow_mut().pop();
+            let popped = self.open_elems.borrow_mut().pop();
+            if let Some(elem) = popped {
+                self.note_closed(&elem);
+            }
         }
         Ok(())
     }
@@ -1226,9 +1252,11 @@ where
             self.work(1)?;
             self.admission.check(Operation::TreeStep)?;
             n += 1;
-            match self.open_elems.borrow_mut().pop() {
+            let popped = self.open_elems.borrow_mut().pop();
+            match popped {
                 None => break,
                 Some(elem) => {
+                    self.note_closed(&elem);
                     if pred(self.sink.elem_name(&elem).expanded()) {
                         break;
                     }
@@ -1675,7 +1703,7 @@ where
             // mis-nested tags
             self.unexpected(&tag)?;
         }
-        self.open_elems.borrow_mut().truncate(match_idx);
+        self.truncate_open(match_idx);
         Ok(())
     }
 
@@ -2072,6 +2100,7 @@ impl<Handle: Clone, Sink: TreeSink<Handle = Handle>, A: Admission<Sink>>
         self.process_to_completion(token)
     }
     fn end_admitted(&self) -> Result<(), A::Error> {
+        self.forget_open_names();
         for elem in self.open_elems.borrow_mut().drain(..).rev() {
             self.checked_pop(&elem)?;
         }

@@ -22,7 +22,7 @@ fn tracks(t: &mut TrackSize, k: f32) {
         }
         TrackSize::AutoRepeat { tracks: ts, .. } => {
             for t in ts {
-                tracks(t, k);
+                gpui::descend(|| tracks(t, k));
             }
         }
     }

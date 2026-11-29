@@ -32,7 +32,7 @@ fn hash_group(g: &PathGroup, h: &mut impl Hasher) {
         match c {
             PathElement::Group(c) => {
                 0u8.hash(h);
-                hash_group(c, h);
+                gpui::descend(|| hash_group(c, h));
             }
             PathElement::Shape(p) => {
                 hash_shape(p, h);
@@ -45,7 +45,7 @@ fn hash_group(g: &PathGroup, h: &mut impl Hasher) {
     }
     g.mask.is_some().hash(h);
     if let Some(mask) = &g.mask {
-        hash_group(mask, h);
+        gpui::descend(|| hash_group(mask, h));
     }
 }
 

@@ -39,7 +39,7 @@ fn visit(parent: &Handle, path: &[Ancestor], tree: &TreeIndex, rules: &[Rule], i
         );
         let mut next = path.to_vec();
         next.push(me);
-        visit(child, &next, tree, rules, index);
+        gpui::descend(|| visit(child, &next, tree, rules, index));
     }
 }
 

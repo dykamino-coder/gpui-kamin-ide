@@ -69,7 +69,7 @@ pub(crate) fn projected(
                         }
                     })
                     .collect();
-                out.extend(projected(&promoted, parent, vcx));
+                out.extend(gpui::descend(|| projected(&promoted, parent, vcx)));
             }
             other => out.push(other.clone()),
         }

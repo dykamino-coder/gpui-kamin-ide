@@ -78,7 +78,7 @@ pub(crate) fn needed(e: &crate::dom::Element) -> bool {
         &crate::style::computed::BoxStyle::shared(e.style.used()),
     ) && (e.style.used().reset_positioned.position == Some(crate::style::computed::Position::Fixed)
         || e.children.iter().any(|node| match node {
-            crate::dom::Node::Element(child) => needed(child),
+            crate::dom::Node::Element(child) => gpui::descend(|| needed(child)),
             _ => false,
         }))
 }

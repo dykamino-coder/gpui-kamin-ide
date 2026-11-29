@@ -45,7 +45,7 @@ impl PagePercentages {
                     if !super::transparent(e) {
                         parents.push(boxed.style_rc().clone());
                     }
-                    walk(&e.children, &boxed, opts, parents, map);
+                    gpui::descend(|| walk(&e.children, &boxed, opts, parents, map));
                     if !super::transparent(e) {
                         parents.pop();
                     }

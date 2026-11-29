@@ -12,7 +12,7 @@ pub(super) fn contains(e: &Element) -> bool {
     e.tag.eq_ignore_ascii_case("foreignObject")
         || e.children
             .iter()
-            .any(|node| matches!(node, Node::Element(child) if contains(child)))
+            .any(|node| matches!(node, Node::Element(child) if gpui::descend(|| contains(child))))
 }
 
 pub(super) fn element(input: super::SvgContent<'_>, opts: &RenderOpts) -> Option<AnyElement> {

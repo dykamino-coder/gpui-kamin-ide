@@ -55,10 +55,12 @@ pub(super) fn viewport_overflow(mut nodes: Vec<Node>) -> Vec<Node> {
                     e.style.cascaded_mut().reset_box_layout.overflow_x = None;
                     e.style.cascaded_mut().reset_box_layout.overflow_y = None;
                 }
-                strip(
-                    &mut e.children,
-                    root_contained || (e.tag == "html" && (own || root_own_overflow)),
-                );
+                gpui::descend(|| {
+                    strip(
+                        &mut e.children,
+                        root_contained || (e.tag == "html" && (own || root_own_overflow)),
+                    )
+                });
             }
         }
     }

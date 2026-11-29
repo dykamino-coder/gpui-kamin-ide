@@ -42,14 +42,16 @@ pub(crate) fn flex_tree(e: &Element) -> bool {
             {
                 true
             }
-            Node::Element(k) if !k.inline || flex => monolith_blockified(k) || eligible(k, flex),
+            Node::Element(k) if !k.inline || flex => {
+                monolith_blockified(k) || gpui::descend(|| eligible(k, flex))
+            }
             n => is_blank(n),
         })
     }
     fn contains(e: &Element) -> bool {
         flex_container(e)
             || children(&e.children).any(
-                |n| matches!(n, Node::Element(k) if !out_of_flow(&k.style.used()) && contains(k)),
+                |n| matches!(n, Node::Element(k) if !out_of_flow(&k.style.used()) && gpui::descend(|| contains(k))),
             )
     }
     contains(e) && eligible(e, false)

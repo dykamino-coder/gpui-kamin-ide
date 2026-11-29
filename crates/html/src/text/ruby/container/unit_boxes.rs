@@ -49,7 +49,7 @@ pub(super) fn only_space(nodes: &[Node]) -> bool {
                 || (k.style.used().reset_box_layout.display.is_none()
                     && k.style.used().reset_context.inline_display != Some(false)
                     && !replaced_tag(k));
-            plain && only_space(&k.children)
+            plain && gpui::descend(|| only_space(&k.children))
         }
     })
 }
@@ -57,7 +57,7 @@ pub(super) fn only_space(nodes: &[Node]) -> bool {
 pub(super) fn has_space(nodes: &[Node]) -> bool {
     nodes.iter().any(|n| match n {
         Node::Text(t) => !t.is_empty(),
-        Node::Element(k) => has_space(&k.children),
+        Node::Element(k) => gpui::descend(|| has_space(&k.children)),
     })
 }
 
@@ -72,7 +72,7 @@ pub(super) fn spaced(nodes: &[Node], done: &mut bool) -> Vec<Node> {
             Node::Text(_) => Node::Text(Default::default()),
             Node::Element(k) => {
                 let mut k = k.clone();
-                k.children = spaced(&k.children, done).into();
+                k.children = gpui::descend(|| spaced(&k.children, done)).into();
                 Node::Element(k)
             }
         })
@@ -147,7 +147,7 @@ fn has_inflow(nodes: &[Node]) -> bool {
             !matches!(
                 e.style.used().reset_positioned.position,
                 Some(Position::Absolute | Position::Fixed)
-            ) && (replaced_tag(e) || has_inflow(&e.children))
+            ) && (replaced_tag(e) || gpui::descend(|| has_inflow(&e.children)))
         }
     })
 }

@@ -453,8 +453,8 @@ struct BlockEntry {
 }
 
 // KaminIDE patch: the style resolution temporaries must not live in the native
-// frame that waits for the recursive layout of the container's children (a
-// 2052-level box tree on the 8 MiB stack). `Err` is a short-circuited outer size.
+// frame that waits for the recursive layout of the container's children: each
+// level of depth costs this frame (`util::descend`). `Err` is a short-circuited outer size.
 /// Resolves the entry values of a block container, or its short-circuited outer size.
 #[inline(never)]
 fn block_entry(

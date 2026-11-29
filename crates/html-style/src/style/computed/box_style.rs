@@ -32,6 +32,18 @@ pub struct ElementStyle {
     pub parent: Option<Rc<ElementStyle>>,
 }
 
+/// Variant chains can be as deep as the document: the last owner unlinks the
+/// outer variants one by one instead of dropping them inside each other.
+impl Drop for ElementStyle {
+    fn drop(&mut self) {
+        let mut outer = self.parent.take();
+        while let Some(style) = outer {
+            outer = Rc::try_unwrap(style)
+                .ok()
+                .and_then(|mut style| style.parent.take());
+        }
+    }
+}
 impl ElementStyle {
     pub fn variant_for(&self, original: &Rc<Computed>) -> Option<&Rc<Computed>> {
         std::iter::successors(Some(self), |p| p.parent.as_deref())

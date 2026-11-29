@@ -3,7 +3,10 @@
 //! Core §3 требует общего базового контекста baseline. Выбираются целые математические
 //! деревья вместе с их UA-умолчаниями, а не смесь несовместимых алгоритмов боксов.
 use super::mathml::is_mathml;
+use crate::dom::tree_index::HandleKey;
 use markup5ever_rcdom::{Handle, NodeData};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 const CONSTRUCTS: &[&str] = &[
     "mspace",
@@ -19,7 +22,36 @@ const CONSTRUCTS: &[&str] = &[
     "munderover",
 ];
 
-pub(super) fn enabled(handle: &Handle, vcx: crate::values::ValueCx<'_>) -> bool {
+/// Routing of the MathML elements of one parse. The decision belongs to the
+/// whole math tree, so it is made once at its root and every descendant takes
+/// its parent's: the style walk reaches a parent before its children, which
+/// keeps the cost of a tree linear in its size at any depth.
+#[derive(Default)]
+pub struct MathRouting(RefCell<HashMap<HandleKey, bool>>);
+
+impl MathRouting {
+    /// Whether the MathML element `handle` takes the MathML path.
+    pub(crate) fn enabled(&self, handle: &Handle, vcx: crate::values::ValueCx<'_>) -> bool {
+        if !is_mathml(handle) {
+            return false;
+        }
+        let key = HandleKey::of(handle);
+        if let Some(&decided) = self.0.borrow().get(&key) {
+            return decided;
+        }
+        let parent = handle.parent.take();
+        let up = parent.as_ref().and_then(|parent| parent.upgrade());
+        handle.parent.set(parent);
+        let inherited = up
+            .filter(is_mathml)
+            .and_then(|parent| self.0.borrow().get(&HandleKey::of(&parent)).copied());
+        let decided = inherited.unwrap_or_else(|| enabled(handle, vcx));
+        self.0.borrow_mut().insert(key, decided);
+        decided
+    }
+}
+
+fn enabled(handle: &Handle, vcx: crate::values::ValueCx<'_>) -> bool {
     let admission = crate::budget::admission::Admission::new(vcx.doc.revision_budget());
     match enabled_in(handle, &admission) {
         Ok(enabled) => enabled,
