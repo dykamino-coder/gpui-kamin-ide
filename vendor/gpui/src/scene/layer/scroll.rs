@@ -67,6 +67,13 @@ impl DerefMut for LayerScene {
 }
 
 impl ScrollSource {
+    pub(crate) fn bounds(&self) -> Bounds<ScaledPixels> {
+        Bounds {
+            origin: self.run.ink.origin + self.shift,
+            size: self.run.ink.size,
+        }.intersect(&self.chain)
+    }
+
     fn raster(&self, regions: &[Bounds<ScaledPixels>]) -> Scene {
         super::super::scroll_marks::diagnostics::note(
             if regions == [self.chain] { 7 } else { 8 }, 1,
@@ -90,6 +97,7 @@ impl SceneLayer {
         shift: Point<ScaledPixels>,
         chain: Bounds<ScaledPixels>,
     ) -> LayerHandle {
+        let bounds = Bounds { origin: run.ink.origin + shift, size: run.ink.size }.intersect(&chain);
         LayerHandle::new(Self {
             scene: LayerScene {
                 ready: OnceCell::new(),
@@ -102,7 +110,7 @@ impl SceneLayer {
             },
             id: super::next_id(),
             version: 0,
-            bounds: Some(chain),
+            bounds: Some(bounds),
             bindings: Vec::new(),
             boxes: Vec::new(),
             by_owner: OnceCell::new(),

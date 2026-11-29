@@ -384,7 +384,7 @@ impl Scene {
                     super::SceneLayer::scrolling(reservoir.run.clone(), reservoir.shift, chain);
                 let op = super::layer::LayerOp {
                     cell: std::rc::Rc::downgrade(&layer.0),
-                    bounds: chain,
+                    bounds: layer.content().scroll_source().expect("retained scroll placement").bounds(),
                     order: 0,
                 };
                 reservoir.retained = Some(layer);
@@ -529,6 +529,8 @@ impl Item {
 /// with a tile grid over where they land (CSR: `cells` offsets into `tiled`).
 #[derive(Clone)] pub(crate) struct Run {
     pub(crate) node: ScrollNodeId,
+    /// Conservative command ink in the source coordinates, computed once.
+    pub(crate) ink: Bounds<ScaledPixels>,
     pub(crate) items: Vec<Item>,
     pub(crate) images: image_resources::ImageResources,
     pub(crate) textures: Vec<u32>,

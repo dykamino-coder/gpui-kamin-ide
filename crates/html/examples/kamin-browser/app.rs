@@ -152,6 +152,7 @@ impl Browser {
     }
 
     pub fn resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let previous = self.viewport;
         let window_size = window.viewport_size();
         let folder = self.folder.is_some();
         #[cfg(feature = "why-profiler")]
@@ -173,6 +174,9 @@ impl Browser {
             ) {
                 self.viewport.0 = width as f32;
             }
+        }
+        if self.viewport == previous {
+            return;
         }
         #[cfg(feature = "why-profiler")]
         if let Some(journal) = &self.journal {

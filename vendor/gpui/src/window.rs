@@ -3197,12 +3197,18 @@ impl Window {
     /// the platform window, then notifies observers. Normally called automatically
     /// by the platform's resize callback, but exposed publicly for test infrastructure.
     pub fn bounds_changed(&mut self, cx: &mut App) {
+        let previous = (self.scale_factor, self.viewport_size, self.display_id);
         self.scale_factor = self.platform_window.scale_factor();
         self.viewport_size = self.platform_window.content_size();
         self.display_id = self.platform_window.display().map(|display| display.id());
         self.mouse_position = self.platform_window.mouse_position();
 
-        self.refresh();
+        // The scene uses window-local coordinates. Moving the same content
+        // on the same display only moves its presented surface; observers
+        // still receive the new global bounds and may invalidate their views.
+        if previous != (self.scale_factor, self.viewport_size, self.display_id) {
+            self.refresh();
+        }
 
         self.bounds_observers
             .clone()
@@ -4135,7 +4141,11 @@ impl Window {
                     scene_painted - scene_start,
                     scene_finished - scene_painted,
                     scene_compared - scene_finished,
-                ]);
+                ], crate::profiler::SceneReuse {
+                    shift: self.rendered_frame.scene.frame_shift().map(|s| s.delta),
+                    refusal: self.rendered_frame.scene.frame_shift_miss(),
+                    redraw_pixels: self.rendered_frame.scene.frame_shift().map_or(0, |s| s.redraw_area()),
+                });
             self.debug_frame_overlay.record_frame(draw_duration);
         }
 

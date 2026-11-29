@@ -150,7 +150,7 @@ pub(super) fn items<'a>(
             }
             Met::Scroll(layer) => {
                 let scroll = layer.scroll_source().expect("a scroll layer");
-                let b = scroll.chain;
+                let b = scroll.bounds();
                 let area = [
                     (b.left().0 + d.0).max(w[0]),
                     (b.top().0 + d.1).max(w[1]),

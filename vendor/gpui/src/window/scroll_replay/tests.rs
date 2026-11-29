@@ -2,6 +2,9 @@ use super::*;
 use crate::scene::{PaintOperation, Primitive};
 use crate::{Quad, ScrollHandle, TestAppContext, div, px, size};
 
+#[path = "snapshot_ops.rs"]
+mod snapshot_ops;
+
 struct Empty;
 
 impl Render for Empty {
@@ -27,7 +30,7 @@ fn drawn(window: &Window) -> (Vec<(f32, Bounds<ScaledPixels>)>, usize) {
     let scale = window.scale_factor();
     let mut quads = Vec::new();
     let mut dormant = 0;
-    for operation in &window.next_frame.scene.paint_operations {
+    for operation in &snapshot_ops::drawn(&window.next_frame.scene) {
         match operation {
             PaintOperation::Primitive(primitive @ Primitive::Quad(_)) => {
                 // Where it lands: a moved copy moves its transformation.
@@ -267,7 +270,7 @@ fn glyphs(window: &Window) -> Vec<(f32, f32, Bounds<ScaledPixels>)> {
     let scale = window.scale_factor();
     let mut depth = 0usize;
     let mut out = Vec::new();
-    for operation in &window.next_frame.scene.paint_operations {
+    for operation in &snapshot_ops::drawn(&window.next_frame.scene) {
         match operation {
             PaintOperation::StartLayer(..) => depth += 1,
             PaintOperation::EndLayer => depth -= 1,

@@ -95,9 +95,31 @@ fn fractional_steps_share_the_original_source_without_expanding_commands() {
 }
 
 #[test]
+fn scroll_layer_bounds_follow_its_ink_inside_the_viewport() {
+    let mut source = Scene::default();
+    source.scroll.open = Some((ScrollNodeId(1, 0), rect(0., 1000.)));
+    source.insert_primitive(Quad {
+        bounds: rect(10., 50.),
+        content_mask: ContentMask { bounds: rect(0., 1000.) },
+        background: crate::red().into(),
+        ..Default::default()
+    });
+    source.scroll.open = None;
+    source.finish();
+    let frame = moved(&source, -20.);
+    let layer = frame.layer(0).unwrap();
+    assert_eq!(layer.bounds(), Some(rect(0., 41.)));
+    assert_eq!(layer.scroll_source().unwrap().bounds(), rect(0., 41.));
+    assert!(layer.scene.ready.get().is_none());
+    assert_eq!(layer.scene_within(&[[0., 0., 100., 40.]]).quads.len(), 1);
+}
+
+#[test]
 fn a_fractional_origin_moves_the_kept_pixels_and_rasters_only_the_exposed_band() {
     let mut old = moved(&source(), -0.25);
     old.note_frame_damage(&Scene::default(), 1, (100, 1000));
+    // A live window presents and releases the frame before the next step.
+    old.release_layers();
     let mut new = moved(&old, -1.);
     new.note_frame_damage_moved(&old, 2, (100, 1000), Some(Ok((0, -1))));
     let shift = new

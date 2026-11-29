@@ -2,7 +2,8 @@
 //!
 //! The frame takes one command per layer (`PaintOperation::Layer`) that names
 //! the host's layer weakly, and one slot that holds the content it draws
-//! strongly from its draw to its present (`Scene::release_layers`). A frame
+//! strongly through present for immutable scroll placements, and until present
+//! for mutable content (`Scene::release_layers`). A frame
 //! that replays the command reads the host's current content.
 
 use super::{LayerCell, LayerHandle, SceneLayer, layer_counters};
@@ -11,7 +12,8 @@ use std::rc::{Rc, Weak};
 use std::sync::atomic::Ordering::Relaxed;
 
 /// A layer in a frame scene: its order there, the host's layer and, from the
-/// frame's draw to its present, the content the frame draws.
+/// frame's draw through comparison of its successor for immutable scroll
+/// placements, otherwise until present, the content the frame draws.
 pub(crate) struct LayerSlot {
     pub(crate) order: DrawOrder,
     pub(crate) cell: Weak<LayerCell>,
@@ -93,11 +95,14 @@ impl Scene {
         self.book.layers.len()
     }
 
-    /// The scene was presented: let the content of its layers go, so a write
-    /// before the next draw does not copy it.
+    /// Release mutable content after present so the next write does not copy
+    /// it. Immutable scroll placements must survive until the next frame's
+    /// damage comparison: their newly placed successors have different ids.
     pub(crate) fn release_layers(&mut self) {
         for slot in &mut self.book.layers {
-            slot.held = None;
+            if !slot.held.as_ref().is_some_and(|layer| layer.scroll_source().is_some()) {
+                slot.held = None;
+            }
         }
         // The sources served this frame's damage (`damage::shift`), noted
         // before its draw: no later write copies them.

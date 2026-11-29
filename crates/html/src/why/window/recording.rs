@@ -152,6 +152,10 @@ impl Recording {
                             "scene_paint": ms(frame.scene_phases[0]),
                             "scene_finish": ms(frame.scene_phases[1]),
                             "scene_damage": ms(frame.scene_phases[2]),
+                        }, "scene_reuse": {
+                            "shift": frame.scene_reuse.shift,
+                            "refusal": frame.scene_reuse.refusal,
+                            "redraw_pixels": frame.scene_reuse.redraw_pixels,
                         }}),
                     );
                     self.drawn.push((frame, index));

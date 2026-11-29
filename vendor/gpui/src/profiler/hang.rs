@@ -651,6 +651,7 @@ mod tests {
             draw_start: at(350),
             draw_end: at(380),
             scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         };
         let snapshot = FrameSnapshot {
             interval_start: at(150),
@@ -964,6 +965,7 @@ mod tests {
                     draw_start: at(140),
                     draw_end: at(145),
                     scene_phases: Default::default(),
+                    scene_reuse: Default::default(),
                 },
                 presentation: PresentTiming {
                     window_id,
@@ -1051,6 +1053,7 @@ mod tests {
                     draw_start: at(145),
                     draw_end: at(147),
                     scene_phases: Default::default(),
+                    scene_reuse: Default::default(),
                 },
                 presentation: PresentTiming {
                     window_id,
@@ -1123,6 +1126,7 @@ mod tests {
                     draw_start: at(1),
                     draw_end: at(39),
                     scene_phases: Default::default(),
+                    scene_reuse: Default::default(),
                 }),
             ],
             small_polls: Vec::new(),
@@ -1167,6 +1171,7 @@ mod tests {
                     draw_start: at(148),
                     draw_end: at(149),
                     scene_phases: Default::default(),
+                    scene_reuse: Default::default(),
                 },
                 presentation: PresentTiming {
                     window_id,
@@ -1507,6 +1512,7 @@ mod tests {
             draw_start: draw_end - Duration::from_millis(1),
             draw_end,
             scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         }
     }
 }

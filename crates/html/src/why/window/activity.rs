@@ -133,6 +133,7 @@ mod tests {
             draw_start: now,
             draw_end: now,
             scene_phases: Default::default(),
+            scene_reuse: Default::default(),
         };
         let entries = [
             Entry::PlatformSignal(PlatformSignal {

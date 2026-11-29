@@ -65,6 +65,20 @@ impl Run {
             .map(|item| item.placed.intersect(&item.own))
             .reduce(|a, b| a.union(&b));
         let area = area.unwrap_or_default();
+        // Damage uses raster ink, including gaussian tails and antialiased
+        // edges. The ordering/grid bounds above describe command geometry.
+        let ink = items.iter().filter_map(|item| {
+            let (bounds, margin) = match &item.piece {
+                Piece::End => return None,
+                Piece::Primitive(Primitive::Shadow(s)) if s.inset != 0 => (s.element_bounds, 1.),
+                Piece::Primitive(Primitive::Shadow(s)) =>
+                    (s.bounds, 3. * s.blur_radius.0.max(0.) + 1.),
+                Piece::Primitive(Primitive::Underline(u)) =>
+                    (item.placed, u.thickness.0.max(0.) + 1.),
+                _ => (item.placed, 1.),
+            };
+            Some(bounds.dilate(ScaledPixels(margin)).intersect(&item.own))
+        }).reduce(|a, b| a.union(&b)).unwrap_or_default();
         let tile = |value: ScaledPixels, from: ScaledPixels| {
             ((value.0 - from.0) / TILE).floor().max(0.) as usize
         };
@@ -132,6 +146,7 @@ impl Run {
         let tree = std::rc::Rc::new(tree);
         Run {
             node,
+            ink,
             images,
             textures,
             retainable,
