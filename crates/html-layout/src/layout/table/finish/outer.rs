@@ -200,6 +200,10 @@ impl crate::hooks::Wrap for StartWrapper {
 /// ширине потока) кладутся одинаково в обёртке любой ширины. Подписи
 /// шире таблицы раздвинули бы её коробку подписей, а справа налево и в
 /// вертикальном письме таблицу ставит у начального края поток, а не обёртка.
+/// Auto margins place a table that fits by the wrapper width; the wrapper is
+/// read through only while the table is wider than the flow
+/// (layout::reuse::width Width::Floor), where they are zero (CSS 2.1
+/// §10.3.3 over-constrained).
 fn wrapper_fits(e: &Element) -> bool {
     let style = e.style.used();
     let m = &style.reset_box_layout.margin;
@@ -208,5 +212,5 @@ fn wrapper_fits(e: &Element) -> bool {
         && !wm.rtl()
         && [m.left, m.right]
             .into_iter()
-            .all(|m| matches!(m, None | Some(Len::Px(_))))
+            .all(|m| matches!(m, None | Some(Len::Px(_) | Len::Auto)))
 }

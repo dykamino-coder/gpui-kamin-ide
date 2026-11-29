@@ -20,6 +20,53 @@ use crate::style::computed::{Computed, Display};
 
 pub use crate::style::flow::out_of_flow;
 
+/// A block-level box whose kind keeps its automatic inline size instead of
+/// the stretch of CSS 2.1 §10.3.3 (Blink `space_utils.cc`
+/// `ShouldBlockContainerChildStretchAutoInlineSize`): replaced elements size
+/// themselves by §10.3.4, tables by §17.5.2, and HTML rendering §15.5 gives
+/// the form controls (`button`, `input`, `select`, `textarea`) their
+/// fit-content inline size. The element's box carries the kind to layout
+/// (`paint::box_tree::styled`, `keeps_inline_size`), so the block container
+/// does not stretch it and layout sizes it by its content: this is the only
+/// path, its `width` is not rewritten. The kind belongs to the element's
+/// principal box: a part of a multicol container split around its spanners
+/// (`marks.spanner_content_box`, `layout::multicol`) spans the container's
+/// content box whatever the element.
+pub fn fit_content_inline(e: &Element) -> bool {
+    !e.marks.spanner_content_box && (own_inline_size(e) || e.tag == "button")
+}
+
+/// A block container stretches the automatic inline size of a block-level
+/// child only in the parallel flow and only for a kind without its own size
+/// (Blink `block_layout_algorithm.cc` `CreateConstraintSpaceForChild`:
+/// `is_in_parallel_flow && ShouldBlockContainerChildStretchAutoInlineSize`).
+/// A box whose writing mode is orthogonal to its containing block's
+/// (css-writing-modes-4 §7.3) sizes its block axis, which lies along the
+/// container's inline axis, from its content. The element's own box carries
+/// this to layout (taffy `Style::item_fit_content_inline`), in both
+/// directions. `context.cb_wm` is the used writing mode of the parent: the
+/// root carries the principal writing mode it takes from `body` unless
+/// containment stops the propagation (`document::writing_mode`,
+/// css-writing-modes-4 §8), so `body` is orthogonal to it exactly when the
+/// propagation was stopped. The initial containing block takes the root's
+/// used writing mode (§8), so the root element is never orthogonal to it.
+pub fn keeps_inline_size(e: &Element, style: &crate::style::computed::BoxStyle) -> bool {
+    fit_content_inline(e) || (e.tag != "html" && style.wm().is_orthogonal_to(style.context.cb_wm))
+}
+
+/// A box that resolves its automatic inline size by its own algorithm: a
+/// replaced element (CSS 2.1 §10.3.2), a table (§17.5.2), and the `select`
+/// and `textarea` controls, whose intrinsic size the control painter gives
+/// (HTML §15.5.15, §15.5.16).
+pub(crate) fn own_inline_size(e: &Element) -> bool {
+    replaced_tag(e)
+        || matches!(e.tag.as_str(), "select" | "textarea" | "table")
+        || matches!(
+            e.style.used().reset_box_layout.display,
+            Some(Display::Table) | Some(Display::InlineTable)
+        )
+}
+
 /// Настоящий ли это строчный элемент.
 ///
 /// `display: inline` хранится как строчная коробка с пометкой — по одному

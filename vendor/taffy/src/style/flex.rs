@@ -40,6 +40,11 @@ pub trait FlexboxContainerStyle: CoreStyle {
     fn block_baselines(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.block_baselines
     }
+    /// KaminIDE patch: a block-container emulation (see `Style::block_container`).
+    #[inline(always)]
+    fn block_container(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.block_container
+    }
     /// KaminIDE patch: анонимный ряд строки — доли высоты детей решаются от
     /// высоты родителя ряда, а не от самого ряда (CSS 2.1 §10.1).
     #[inline(always)]
@@ -116,6 +121,12 @@ pub trait FlexboxItemStyle: CoreStyle {
     /// не ужимается ниже min-content своего содержимого (css-tables-3 §3.9).
     #[inline(always)]
     fn is_table_item(&self) -> bool {
+        false
+    }
+    /// KaminIDE patch: a block-level box whose kind keeps its automatic inline size in a block
+    /// container (see `Style::item_fit_content_inline`).
+    #[inline(always)]
+    fn fit_content_inline(&self) -> bool {
         false
     }
     /// KaminIDE patch: `max-width`/`max-height: min-content | max-content`

@@ -24,6 +24,7 @@ pub(super) async fn table_finish(
     geom: &TableGeom<'_>,
     layers: &TableLayers<'_>,
     out: &mut RowsOut,
+    cb_layer: Option<crate::layout::positioned::layer_scope::LayerScope<'_>>,
     opts: &RenderOpts,
 ) -> AnyElement {
     let px_of = |l| geom.px_of(l, opts);
@@ -220,6 +221,8 @@ pub(super) async fn table_finish(
         inherited,
         outer,
     );
+    // Boxes whose containing block is this table (`table_rows`, CSS 2.1 §10.1).
+    outer = gpui::ParentElement::children(outer, cb_layer.map(|l| l.finish()).unwrap_or_default());
     let shrink_wrap = root_table
         || (geom.e.style.used().reset_box_layout.width.is_none()
             // Заданная высота или её порог приходят от РАСКЛАДКИ родителя:

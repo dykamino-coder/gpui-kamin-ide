@@ -1209,6 +1209,7 @@ impl ToTaffy<taffy::style::Style> for Style {
             // KaminIDE patch: обратная поперечная ось однострочного контейнера.
             flex_cross_reverse: self.flex_cross_reverse,
             block_baselines: self.block_baselines,
+            block_container: self.block_container,
             // KaminIDE patch: `box-sizing: content-box` силами раскладки.
             box_sizing: if self.content_box {
                 taffy::style::BoxSizing::ContentBox
@@ -1286,6 +1287,7 @@ impl ToTaffy<taffy::style::Style> for Style {
             flex_basis: self.flex_basis.to_taffy(rem_size, scale_factor),
             // KaminIDE patch: пол GRIDMIN у таблицы-элемента.
             item_is_table: self.item_is_table,
+            item_fit_content_inline: self.fit_content_inline,
             flex_grow: self.flex_grow,
             flex_shrink: self.flex_shrink,
             // KaminIDE patch: явный список дорожек имеет приоритет — он

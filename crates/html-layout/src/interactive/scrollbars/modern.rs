@@ -182,8 +182,12 @@ pub(super) fn paint(
         color.a *= c.reset_effects.opacity.unwrap_or(1.0);
         color.to_hsla()
     };
+    // Product decision: the default track and corner are transparent and
+    // only the thumb is painted over the box's own background. This differs
+    // on purpose from Chrome, whose Fluent theme on Windows paints them
+    // opaque #FCFCFC (Blink `scrollbar_theme_fluent.cc`). An author
+    // `scrollbar-color` selects the classic theme with a painted track.
     for bar in bars {
-        window.paint_quad(fill(bar.lane, color(248, 1.0)));
         if bar.maximum > 0.0 {
             let thickness = if bar.axis == 0 {
                 bar.thumb.size.height
@@ -204,16 +208,5 @@ pub(super) fn paint(
                 }
             });
         }
-    }
-    if bars.len() == 2 {
-        let vertical = &bars[1];
-        let horizontal = &bars[0];
-        window.paint_quad(fill(
-            Bounds::new(
-                point(vertical.lane.left(), horizontal.lane.top()),
-                size(vertical.lane.size.width, horizontal.lane.size.height),
-            ),
-            color(248, 1.0),
-        ));
     }
 }
