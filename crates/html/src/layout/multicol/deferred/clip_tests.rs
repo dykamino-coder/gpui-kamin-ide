@@ -22,7 +22,7 @@ fn measured_stack(
         viewport: (400., 400.),
         normal_line_height: 1.2,
         text: Default::default(),
-        cx: Default::default(),
+        cx: crate::render::child_builder::bound_cx(),
         frag: Default::default(),
     };
     opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());

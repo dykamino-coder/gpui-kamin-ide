@@ -91,7 +91,7 @@ fn percentage_nest_uses_its_definite_containing_block_height() {
                     constraints.avail_h = basis;
                     constraints
                 },
-                ..Default::default()
+                ..crate::render::child_builder::bound_cx()
             },
             frag: Default::default(),
         };

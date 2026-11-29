@@ -1,6 +1,7 @@
 //! Граница reflow: глубокие боксы сохранены, но не входят в фазы кадра.
 
-use crate::document::{TraversalKind, state::DocState};
+use crate::document::state::DocState;
+use crate::dom::outcome::TraversalKind;
 use crate::hooks::{Hooks, IntoHooked};
 use crate::layout::options::RenderOpts;
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Style, Window};

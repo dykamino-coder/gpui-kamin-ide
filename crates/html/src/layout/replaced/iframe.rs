@@ -9,6 +9,7 @@ pub(crate) use embedded::{build_embedded, rejected};
 use crate::defaults::{DEFAULT_REPLACED_HEIGHT_PX, DEFAULT_REPLACED_WIDTH_PX};
 use crate::dom::Element;
 use crate::layout::block::reorder::orthogonal_vertical_children;
+use crate::layout::build_contracts::{EmbedRequest, EmbeddingScheme};
 use crate::layout::options::RenderOpts;
 use crate::layout::replaced::limits::responsive_embedded_sizing;
 use crate::style::computed::{BoxStyle, Computed};
@@ -170,21 +171,22 @@ pub(crate) fn iframe(e: &Element, inherited: &Computed, opts: &RenderOpts) -> Op
         && matches!(st.reset_box_layout.height, None | Some(Len::Auto))
         && e.attr("height").is_none()
         && responsive_embedded_sizing(&html);
-    let embedded = match crate::document::parse_embedded_sized(
-        &html,
-        crate::style::ua::BROWSER_CSS,
-        (w, h),
-        opts.cx.doc().media().print,
+    let embedded = match opts.cx.contracts.build.embedded(EmbedRequest {
+        html: &html,
+        theme_css: crate::style::ua::BROWSER_CSS,
+        viewport: (w, h),
+        print: opts.cx.doc().media().print,
         responsive,
-        !e.attr("scrolling")
+        scrolling: !e
+            .attr("scrolling")
             .is_some_and(|v| v.eq_ignore_ascii_case("no")),
-        Some(crate::document::EmbeddingScheme {
+        scheme: Some(EmbeddingScheme {
             preferred_dark: st.reset_cascade.embedding_dark_scheme,
             owner_dark: st.reset_cascade.dark_color_scheme,
         }),
-        &opts.cx.text_fonts().metrics.font_context(),
-        opts.cx.doc().values.input_context(),
-    ) {
+        fonts: &opts.cx.text_fonts().metrics.font_context(),
+        parent: opts.cx.doc().values.input_context(),
+    }) {
         Ok(embedded) => embedded,
         Err(failure) => {
             return Some(rejected(failure, opts));

@@ -14,7 +14,7 @@ fn empty_item_keeps_its_font_baseline_beside_a_taller_marker(cx: &mut gpui::Test
                 text: Default::default(),
                 viewport: (100., 100.),
                 normal_line_height: 1.2,
-                cx: Default::default(),
+                cx: crate::render::child_builder::bound_cx(),
                 frag: Default::default(),
             };
             let mut style = Computed::default();

@@ -12,9 +12,9 @@ pub(super) mod first_line_descendants;
 mod first_line_text;
 
 pub use crate::layout::page::names::{PageMarginDecls, PageMarginDeclsFn, first_page_name};
-pub use crate::layout::page::paged::{render_paged, render_paged_select};
+
 pub(crate) mod blocks;
-mod child_builder;
+pub(crate) mod child_builder;
 pub(super) mod element;
 pub(super) mod generic_box;
 pub(crate) mod paragraph;
@@ -30,7 +30,10 @@ pub(crate) use blocks::blocks;
 /// каждый кадр, поэтому стоимость кадра обязана зависеть от видимой части, а
 /// не от размера документа.
 pub fn render(nodes: &[Node], opts: &RenderOpts) -> Vec<AnyElement> {
-    let viewport_opts = opts.inner(|cx| cx.values.viewport = opts.viewport);
+    let viewport_opts = opts.inner(|cx| {
+        cx.values.viewport = opts.viewport;
+        child_builder::bind(cx);
+    });
     let opts = &*viewport_opts;
     let vcx = opts.cx.vcx();
     let stable = opts.cx.contracts.document_root == Some((nodes.as_ptr() as usize, nodes.len()));
@@ -99,6 +102,29 @@ pub fn render(nodes: &[Node], opts: &RenderOpts) -> Vec<AnyElement> {
     crate::paint::coordinator::roots(out)
 }
 
+/// Постраничная отрисовка (css-page-3, `layout::page::paged`) с контрактом
+/// сборки render.
+pub fn render_paged(
+    nodes: &[Node],
+    opts: &RenderOpts,
+    geom_for: crate::layout::page::page_stack::PageGeomFn,
+    margin_decls: Option<PageMarginDeclsFn>,
+) -> AnyElement {
+    render_paged_select(nodes, opts, geom_for, margin_decls, None)
+}
+
+/// `render_paged`, показывающий только листы `select` (номера с нуля).
+pub fn render_paged_select(
+    nodes: &[Node],
+    opts: &RenderOpts,
+    geom_for: crate::layout::page::page_stack::PageGeomFn,
+    margin_decls: Option<PageMarginDeclsFn>,
+    select: Option<Vec<usize>>,
+) -> AnyElement {
+    let opts = opts.inner(child_builder::bind);
+    crate::layout::page::paged::render_paged_select(nodes, &opts, geom_for, margin_decls, select)
+}
+
 /// Один блок верхнего уровня — единица виртуализации.
 ///
 /// Список GPUI спрашивает только видимые блоки, и невидимая часть документа
@@ -109,7 +135,10 @@ pub fn render_block(nodes: &[Node], index: usize, opts: &RenderOpts) -> Option<A
 }
 
 fn render_block_inner(nodes: &[Node], index: usize, opts: &RenderOpts) -> Option<AnyElement> {
-    let viewport_opts = opts.inner(|cx| cx.values.viewport = opts.viewport);
+    let viewport_opts = opts.inner(|cx| {
+        cx.values.viewport = opts.viewport;
+        child_builder::bind(cx);
+    });
     let opts = &*viewport_opts;
     let vcx = opts.cx.vcx();
     let node = nodes.get(index)?;

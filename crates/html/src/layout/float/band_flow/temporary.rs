@@ -104,7 +104,7 @@ mod tests {
                     let drops = drops.clone();
                     move |_, _, _, _, _| Tracked(drops.clone()).hooked()
                 });
-                let layout = crate::layout::cx::LayoutCx::default();
+                let layout = crate::render::child_builder::bound_cx();
                 let mut probe = Probe::new(
                     window,
                     app,
@@ -115,7 +115,7 @@ mod tests {
                         clamp: None,
                         positioning: None,
                     },
-                    layout.contracts.build,
+                    *layout.contracts.build,
                 );
                 for expected in 1..=3 {
                     super::super::probe_of(

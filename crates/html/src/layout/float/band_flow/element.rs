@@ -34,7 +34,7 @@ impl BandFlow {
     pub(crate) fn new(kids: Vec<Kid>, contain_floats: bool, cx: &LayoutCx) -> Self {
         BandFlow {
             paint: cx.deferred.paint.clone(),
-            build: cx.contracts.build,
+            build: *cx.contracts.build,
             kids: Rc::new(kids),
             plan: Default::default(),
             intrinsic: Default::default(),

@@ -48,22 +48,27 @@ pub(crate) fn render(e: &Element, opts: &RenderOpts) -> Option<AnyElement> {
     let html = format!(
         "<!DOCTYPE html><html><head><style>html,body{{margin:0;padding:0}}</style></head><body>{markup}</body></html>"
     );
-    let embedded = match crate::document::parse_embedded_sized(
-        &html,
-        crate::style::ua::BROWSER_CSS,
-        (w, h),
-        opts.cx.doc().media().print,
-        false,
-        false,
-        None,
-        &opts.cx.text_fonts().metrics.font_context(),
-        opts.cx.doc().values.input_context(),
-    ) {
-        Ok(embedded) => embedded,
-        Err(failure) => {
-            return Some(super::iframe::rejected(failure, opts));
-        }
-    };
+    let embedded =
+        match opts
+            .cx
+            .contracts
+            .build
+            .embedded(crate::layout::build_contracts::EmbedRequest {
+                html: &html,
+                theme_css: crate::style::ua::BROWSER_CSS,
+                viewport: (w, h),
+                print: opts.cx.doc().media().print,
+                responsive: false,
+                scrolling: false,
+                scheme: None,
+                fonts: &opts.cx.text_fonts().metrics.font_context(),
+                parent: opts.cx.doc().values.input_context(),
+            }) {
+            Ok(embedded) => embedded,
+            Err(failure) => {
+                return Some(super::iframe::rejected(failure, opts));
+            }
+        };
     let kids = super::iframe::build_embedded(embedded, (w, h), opts, |nodes| nodes);
     Some(
         opts.cx

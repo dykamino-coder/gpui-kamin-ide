@@ -19,7 +19,7 @@ pub(crate) fn rejected(
 /// областью просмотра и солью, глубина вложенности растёт на время сборки,
 /// элементы уходят под `Scoped` — его фазы GPUI тоже в его области.
 pub(crate) fn build_embedded(
-    embedded: crate::document::Embedded,
+    embedded: crate::layout::build_contracts::Embedded,
     viewport: (f32, f32),
     opts: &RenderOpts,
     prepare: impl FnOnce(Vec<crate::dom::Node>) -> Vec<crate::dom::Node>,

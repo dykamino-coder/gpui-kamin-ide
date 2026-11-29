@@ -19,6 +19,10 @@ mod layers;
 pub(crate) use layers::Layer;
 mod effects;
 pub(crate) use effects::{Effect, EffectBuild, RefBox};
+mod embed;
+pub(crate) use embed::{EmbedRequest, Embedded, EmbeddingScheme, ParseEmbedded};
+mod bound;
+pub(crate) use bound::BuildContract;
 
 use crate::dom::{Element, Node};
 use crate::layout::cx::LayoutCx;
@@ -60,6 +64,7 @@ pub(crate) struct ChildBuild {
     svg: fn(SvgContent<'_>, &RenderOpts) -> Option<AnyElement>,
     effects: EffectBuild,
     layer: BuildLayer,
+    embed: ParseEmbedded,
 }
 
 impl ChildBuild {
@@ -74,6 +79,7 @@ impl ChildBuild {
         svg: fn(SvgContent<'_>, &RenderOpts) -> Option<AnyElement>,
         effects: EffectBuild,
         layer: BuildLayer,
+        embed: ParseEmbedded,
     ) -> Self {
         Self {
             flow,
@@ -85,7 +91,17 @@ impl ChildBuild {
             svg,
             effects,
             layer,
+            embed,
         }
+    }
+
+    /// The nested document (`<iframe>`, an SVG document image) of `request`,
+    /// parsed in its own document state by the document orchestrator.
+    pub(crate) fn embedded(
+        &self,
+        request: EmbedRequest<'_>,
+    ) -> Result<Embedded, crate::dom::outcome::DocumentFailure> {
+        (self.embed)(request)
     }
 
     /// Boxes of a node list in normal flow.

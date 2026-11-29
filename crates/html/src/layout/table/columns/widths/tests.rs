@@ -38,7 +38,7 @@ fn col(node_id: u64) -> Element {
 
 #[test]
 fn one_buffer_per_col_element_and_per_build() {
-    let cx = crate::layout::cx::LayoutCx::default();
+    let cx = crate::render::child_builder::bound_cx();
     let (a, b) = (col(7), col(8));
     let els = [Some(&a), Some(&a), Some(&b)];
     let build = || {

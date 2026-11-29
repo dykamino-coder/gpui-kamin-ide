@@ -21,8 +21,9 @@ pub(crate) fn requested_painter(
     let style = BoxStyle::shared(e.style.used());
     owner::painter(e, &style, boxed, || {
         gpui::with_temporary_element_arena(|| {
-            let cx = crate::layout::cx::LayoutCx::default()
+            let mut cx = crate::layout::cx::LayoutCx::default()
                 .with_doc(crate::layout::cx::BuildDoc::of(doc.clone()));
+            crate::render::child_builder::bind(&mut cx);
             let empty = !e.children.iter().any(|n| !is_blank(n));
             !decorations(&style, empty, cx.frame(), Some(&cx)).is_empty()
         })
@@ -36,8 +37,9 @@ pub(crate) fn requested_group_paint(
     e: &Element,
 ) -> bool {
     gpui::with_temporary_element_arena(|| {
-        let cx = crate::layout::cx::LayoutCx::default()
+        let mut cx = crate::layout::cx::LayoutCx::default()
             .with_doc(crate::layout::cx::BuildDoc::of(doc.clone()));
+        crate::render::child_builder::bind(&mut cx);
         group_painters(e, &cx).is_some()
     })
 }

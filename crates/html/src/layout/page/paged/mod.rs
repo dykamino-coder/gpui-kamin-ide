@@ -38,16 +38,8 @@ pub(crate) use build::PagedBuild;
 /// (§painting, слой 2), боковые поля/рамки/отступы — сдвиг содержимого на
 /// КАЖДОЙ странице, верхнее — только на первой: коробка тела режется по
 /// страницам вместе с содержимым, а её `page` — умолчание имени для детей.
-pub fn render_paged(
-    nodes: &[Node],
-    opts: &RenderOpts,
-    geom_for: crate::layout::page::page_stack::PageGeomFn,
-    margin_decls: Option<PageMarginDeclsFn>,
-) -> AnyElement {
-    render_paged_select(nodes, opts, geom_for, margin_decls, None)
-}
-
-/// `render_paged`, показывающий только листы `select` (номера с нуля).
+/// Показывает только листы `select` (номера с нуля), если они заданы.
+/// Публичный вход — `render::render_paged*`: он ставит контракт сборки render.
 pub fn render_paged_select(
     nodes: &[Node],
     opts: &RenderOpts,

@@ -34,7 +34,7 @@ fn grown_table_rebuilds_repeated_bands_with_the_main_source(cx: &mut gpui::TestA
                 text: Default::default(),
                 viewport: (800.0, 600.0),
                 normal_line_height: 1.2,
-                cx: Default::default(),
+                cx: crate::render::child_builder::bound_cx(),
                 frag: Default::default(),
             };
             let recipe = Recipe::new(
@@ -108,7 +108,7 @@ fn reserved_copies_get_their_own_repeated_bands(cx: &mut gpui::TestAppContext) {
                 text: Default::default(),
                 viewport: (800.0, 600.0),
                 normal_line_height: 1.2,
-                cx: Default::default(),
+                cx: crate::render::child_builder::bound_cx(),
                 frag: Default::default(),
             };
             let recipe = Recipe::new(

@@ -133,7 +133,7 @@ mod tests {
                     viewport: (400., 400.),
                     normal_line_height: 1.2,
                     text: Default::default(),
-                    cx: Default::default(),
+                    cx: crate::render::child_builder::bound_cx(),
                     frag: Default::default(),
                 };
                 let state = opts.cx.position.state.clone();

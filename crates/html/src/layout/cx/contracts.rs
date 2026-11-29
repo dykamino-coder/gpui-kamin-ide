@@ -3,7 +3,7 @@
 #[derive(Clone, Default)]
 pub(crate) struct BuildContext {
     /// Child-build requests of the render orchestrator (`ChildBuild`).
-    pub(crate) build: crate::layout::build_contracts::ChildBuild,
+    pub(crate) build: crate::layout::build_contracts::BuildContract,
     /// How many documents (iframes, SVG document images) the box is nested
     /// in: a guard against cyclic embedding.
     pub(crate) frame_depth: u32,

@@ -15,21 +15,8 @@ use crate::style::computed::BoxStyle;
 use crate::values::ValueCx;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::rc::Rc;
 
-#[derive(Clone, Copy)]
-pub(crate) struct EmbeddingScheme {
-    pub preferred_dark: bool,
-    pub owner_dark: bool,
-}
-
-/// Разобранный вложенный документ: дерево и СВОЁ
-/// состояние (правила, метрики корня, quirks). Сборка его дерева идёт в
-/// области `state` (`state.enter()`), элементы — под `Scoped`.
-pub struct Embedded {
-    pub nodes: Vec<Node>,
-    pub state: Rc<DocState>,
-}
+pub(crate) use crate::layout::build_contracts::{Embedded, EmbeddingScheme};
 
 /// Разбор ВЛОЖЕННОГО документа (`<iframe>`): тот же конвейер, что у
 /// `DocumentBuilder::build`, но БЕЗ сброса буферов замеров и проб — они принадлежат

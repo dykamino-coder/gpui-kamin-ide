@@ -17,7 +17,7 @@ fn direct_oof_uses_native_static_anchor_and_keeps_empty_normal_plan(cx: &mut gpu
             viewport: (400., 400.),
             normal_line_height: 1.2,
             text: Default::default(),
-            cx: Default::default(),
+            cx: crate::render::child_builder::bound_cx(),
             frag: Default::default(),
         };
         opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
@@ -70,7 +70,7 @@ fn native_source_routes_only_a_stack_on_its_own_axis(cx: &mut gpui::TestAppConte
             viewport: (400., 400.),
             normal_line_height: 1.2,
             text: Default::default(),
-            cx: Default::default(),
+            cx: crate::render::child_builder::bound_cx(),
             frag: Default::default(),
         };
         opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
@@ -130,7 +130,7 @@ fn section_snapshot(
         viewport: (400., 400.),
         normal_line_height: 1.2,
         text: Default::default(),
-        cx: Default::default(),
+        cx: crate::render::child_builder::bound_cx(),
         frag: Default::default(),
     };
     opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());

@@ -194,7 +194,7 @@ mod tests {
             text: gpui::TextStyle::default(),
             viewport: (100., 100.),
             normal_line_height: 1.31,
-            cx: Default::default(),
+            cx: crate::render::child_builder::bound_cx(),
             frag: Default::default(),
         };
         let bounds = Rc::new(Cell::new(None));

@@ -29,7 +29,7 @@ fn lazy_fragment_keeps_fixed_containing_block_after_layer_closes(cx: &mut gpui::
         text: Default::default(),
         viewport: (800., 600.),
         normal_line_height: 1.2,
-        cx: Default::default(),
+        cx: crate::render::child_builder::bound_cx(),
         frag: Default::default(),
     };
     opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());

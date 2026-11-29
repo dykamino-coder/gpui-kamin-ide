@@ -43,7 +43,7 @@ fn numeric_serial_rejects_size_feedback(cx: &mut gpui::TestAppContext) {
             viewport: (800., 600.),
             normal_line_height: 1.2,
             text: Default::default(),
-            cx: Default::default(),
+            cx: crate::render::child_builder::bound_cx(),
             frag: Default::default(),
         };
         let recipe = Recipe::new(
