@@ -13,6 +13,8 @@ use std::time::Instant;
 /// Moves per run: a grid over the viewport, row by row.
 const COLUMNS: usize = 16;
 const ROWS: usize = 12;
+/// One frame at 60 Hz: a slower move gets a `--why` journal entry.
+const FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
 
 pub(super) fn run(
     cx: &mut AsyncApp,
@@ -27,6 +29,7 @@ pub(super) fn run(
             for column in 0..COLUMNS {
                 let x = (column as f32 + 0.5) * w / COLUMNS as f32;
                 let y = (row as f32 + 0.5) * h / ROWS as f32;
+                let watch = crate::why::Watch::begin(args, cx, window)?;
                 let started = Instant::now();
                 gpui::AppContext::update_window(cx, window.into(), |_, window, cx| {
                     let event = gpui::MouseMoveEvent {
@@ -36,7 +39,14 @@ pub(super) fn run(
                     };
                     window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
                 })?;
-                times.push(started.elapsed().as_nanos() as u64);
+                let took = started.elapsed();
+                times.push(took.as_nanos() as u64);
+                // `--why`: a move slower than a frame gets its journal entry.
+                if let Some(watch) = watch.filter(|_| took > FRAME) {
+                    let fields = json!({"mode": "pointer", "step": "pointer_move",
+                        "pointer": [x, y], "phases_ms": {"dispatch": took.as_secs_f64() * 1e3}});
+                    watch.end_input(cx, window, fields)?;
+                }
             }
         }
     }
