@@ -73,6 +73,20 @@ pub static DAMAGE_REBOX: AtomicU64 = AtomicU64::new(0);
 pub static HAS_MARKED: AtomicU64 = AtomicU64::new(0);
 /// Subtrees whose boxes the box executor built again (`repaint::rebox`).
 pub static REBOX_UNITS: AtomicU64 = AtomicU64::new(0);
+/// Time of the stages of a revision's restyle, in nanoseconds: the
+/// invalidation of the changed elements, the probe of their old and new
+/// styles (`restyles`), the box executor (`rebox`), the commit of a plan and
+/// the build of the document when no plan holds.
+pub static INVALIDATION_NS: AtomicU64 = AtomicU64::new(0);
+pub static PROBE_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBOX_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBUILD_NS: AtomicU64 = AtomicU64::new(0);
+
+/// Adds the time since `since` to `counter` (one of the `*_NS` counters).
+pub fn add_since(counter: &AtomicU64, since: std::time::Instant) {
+    counter.fetch_add(since.elapsed().as_nanos() as u64, Relaxed);
+}
 
 #[track_caller]
 pub fn note_plan(counter: &AtomicU64) {
@@ -128,7 +142,7 @@ pub fn refuse<T>(reason: &AtomicU64) -> Option<T> {
 pub mod not_own;
 
 /// Counters before the reasons of `REFUSED_NOT_OWN` (`not_own`) in `NAMES`.
-const PATH: usize = 28;
+const PATH: usize = 33;
 
 /// The counters in the order of the names `NAMES`.
 pub fn read() -> [u64; NAMES.len()] {
@@ -168,6 +182,11 @@ fn counters() -> [&'static AtomicU64; PATH] {
         &DAMAGE_REBOX,
         &HAS_MARKED,
         &REBOX_UNITS,
+        &INVALIDATION_NS,
+        &PROBE_NS,
+        &REBOX_NS,
+        &COMMIT_NS,
+        &REBUILD_NS,
     ]
 }
 
@@ -202,6 +221,11 @@ pub const NAMES: [&str; PATH + not_own::REASONS.len()] = [
     "damage_rebox",
     "has_marked",
     "rebox_units",
+    "invalidation_ns",
+    "probe_ns",
+    "rebox_ns",
+    "commit_ns",
+    "rebuild_ns",
     "not_own_root_canvas",
     "not_own_inline",
     "not_own_hidden",

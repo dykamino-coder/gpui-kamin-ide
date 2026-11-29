@@ -54,7 +54,9 @@ impl Document {
         let theme = self.theme_css.clone();
         let revision = self.budget().revision();
         let key = state_key(self.key, &batch);
+        let at = std::time::Instant::now();
         let invalidation = self.invalidation(&batch, &theme);
+        crate::paint_path::add_since(&crate::paint_path::INVALIDATION_NS, at);
         self.settle(
             &mut batch,
             (invalidation, true),
@@ -183,9 +185,11 @@ impl Document {
             .then(|| self.plan(batch, theme_css, None, invalidation.as_ref(), &revision))
             .flatten();
         if let Some(plan) = plan {
+            let at = std::time::Instant::now();
             batch.write();
             #[cfg(not(feature = "engine-bench"))]
             let _ = started;
+            let _commit = Since(&crate::paint_path::COMMIT_NS, at);
             self.commit(
                 plan,
                 key,
@@ -199,8 +203,21 @@ impl Document {
             return Ok(self.report());
         }
         crate::paint_path::add(&crate::paint_path::REFUSED_REBUILT, 1);
+        let _rebuild = Since(&crate::paint_path::REBUILD_NS, std::time::Instant::now());
         self.rebuild(batch, invalidation, theme_css, key, revision)
             .map_err(ApplyError::Rejected)
+    }
+}
+
+/// Adds its lifetime to a `*_NS` counter of `paint_path` when dropped.
+pub(super) struct Since<'a>(
+    pub(super) &'a std::sync::atomic::AtomicU64,
+    pub(super) std::time::Instant,
+);
+
+impl Drop for Since<'_> {
+    fn drop(&mut self) {
+        crate::paint_path::add_since(self.0, self.1);
     }
 }
 
