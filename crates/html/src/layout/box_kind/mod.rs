@@ -18,18 +18,35 @@ use crate::style::computed::{Computed, Display};
 
 pub(crate) use crate::style::flow::out_of_flow;
 
-/// A block-level box whose automatic inline size is its fit-content size
-/// rather than the stretch of CSS 2.1 §10.3.3: HTML rendering §15.5.3 gives
-/// a `button` the fit-content inline size when its inline size is `auto`.
-/// Tables (CSS 2.1 §17.5.2) and replaced elements (§10.3.4) reach the same
-/// kind of size through their own algorithms. Read where block children are
-/// prepared (`render::blocks::prepare_children`), the one place that turns
-/// the kind into the used `width`. The kind belongs to the element's
+/// A block-level box whose kind keeps its automatic inline size instead of
+/// the stretch of CSS 2.1 §10.3.3 (Blink `space_utils.cc`
+/// `ShouldBlockContainerChildStretchAutoInlineSize`): replaced elements size
+/// themselves by §10.3.4, tables by §17.5.2, and HTML rendering §15.5 gives
+/// the form controls (`button`, `input`, `select`, `textarea`) their
+/// fit-content inline size. The element's box carries the kind to layout
+/// (`paint::box_tree::styled`, taffy `Style::item_fit_content_inline`), so
+/// its auto inline margins still cancel the stretch of the block container.
+/// A kind without a size algorithm of its own (`own_inline_size`) takes the
+/// fit-content `width` where block children are prepared
+/// (`render::blocks::prepare_children`). The kind belongs to the element's
 /// principal box: a part of a multicol container split around its spanners
 /// (`marks.spanner_content_box`, `layout::multicol`) spans the container's
 /// content box whatever the element.
 pub(crate) fn fit_content_inline(e: &Element) -> bool {
-    e.tag == "button" && !e.marks.spanner_content_box
+    !e.marks.spanner_content_box && (own_inline_size(e) || e.tag == "button")
+}
+
+/// A box that resolves its automatic inline size by its own algorithm: a
+/// replaced element (CSS 2.1 §10.3.2), a table (§17.5.2), and the `select`
+/// and `textarea` controls, whose intrinsic size the control painter gives
+/// (HTML §15.5.15, §15.5.16).
+pub(crate) fn own_inline_size(e: &Element) -> bool {
+    replaced_tag(e)
+        || matches!(e.tag.as_str(), "select" | "textarea" | "table")
+        || matches!(
+            e.style.used().reset_box_layout.display,
+            Some(Display::Table) | Some(Display::InlineTable)
+        )
 }
 
 /// Настоящий ли это строчный элемент.

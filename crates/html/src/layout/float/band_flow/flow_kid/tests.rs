@@ -45,8 +45,34 @@ fn float(id: u64, side: i8, clear: Option<i8>) -> Kid {
 
 #[test]
 fn narrow_boxes_stand_at_the_inline_start_of_their_containing_block() {
-    assert_eq!(super::inline_start(10., 400., 230., false), 10.);
-    assert_eq!(super::inline_start(10., 400., 230., true), 170.);
+    assert_eq!(super::inline_start(10., 400., 230., [false; 2], false), 10.);
+    assert_eq!(super::inline_start(10., 400., 230., [false; 2], true), 170.);
+}
+
+#[test]
+fn auto_margins_share_the_free_inline_space() {
+    // CSS 2.1 §10.3.3: 160 of free space between 10 and 400.
+    assert_eq!(
+        super::inline_start(10., 400., 230., [true, true], false),
+        90.
+    );
+    assert_eq!(
+        super::inline_start(10., 400., 230., [true, false], true),
+        170.
+    );
+    assert_eq!(
+        super::inline_start(10., 400., 230., [false, true], true),
+        10.
+    );
+    // Over-constrained: the auto margins are zero.
+    assert_eq!(
+        super::inline_start(10., 400., 500., [true, true], false),
+        10.
+    );
+    assert_eq!(
+        super::inline_start(10., 400., 500., [true, true], true),
+        -100.
+    );
 }
 
 #[test]

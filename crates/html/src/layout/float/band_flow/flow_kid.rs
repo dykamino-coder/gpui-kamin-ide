@@ -45,9 +45,10 @@ pub(super) fn place_flow(
     let (bw, bh) = probe(kid, cbw, avail, Some(shapes.clone()), p);
     slots[k] = Slot {
         prepared: p.last_prepared.clone(),
-        // CSS 2.1 §10.3.3: an over-constrained box drops its end margin; in an
-        // rtl containing block it stands at the right edge.
-        x: inline_start(x0 + ml, x1 - mr, bw, kid.rtl),
+        // CSS 2.1 §10.3.3: the auto margins share what the box leaves of the
+        // line; an over-constrained box drops its end margin, and in an rtl
+        // containing block it stands at the right edge.
+        x: inline_start(x0 + ml, x1 - mr, bw, auto_inline(kid), kid.rtl),
         y: top,
         avail,
         shapes: Some(shapes),
@@ -62,10 +63,26 @@ pub(super) fn place_flow(
 }
 
 /// Start of a box `width` wide between the edges `x0`..`x1` of its
-/// containing block (CSS 2.1 §10.3.3: over-constrained margins drop the end
-/// one, so the box stands at the inline-start — the right edge in rtl).
-pub(super) fn inline_start(x0: f32, x1: f32, width: f32, rtl: bool) -> f32 {
-    if rtl { x1 - width } else { x0 }
+/// containing block, inside its margins (CSS 2.1 §10.3.3). `auto` says which
+/// of the line-left and line-right margins are `auto`: they share the free
+/// space, equally when both are. Without free space, or without an auto
+/// margin, the margins are over-constrained and the end one drops: the box
+/// stands at the inline start — the right edge in rtl.
+pub(super) fn inline_start(x0: f32, x1: f32, width: f32, auto: [bool; 2], rtl: bool) -> f32 {
+    let free = x1 - x0 - width;
+    match auto {
+        [true, true] if free > 0.0 => x0 + free / 2.0,
+        [true, false] if free > 0.0 => x0 + free,
+        [false, true] if free > 0.0 => x0,
+        _ if rtl => x1 - width,
+        _ => x0,
+    }
+}
+
+/// The line-left and line-right margins of `kid` that are `auto`.
+pub(super) fn auto_inline(kid: &Kid) -> [bool; 2] {
+    let [_, right, _, left] = kid.margin;
+    [left.is_auto(), right.is_auto()]
 }
 
 /// Внутренний размер контекста: min-content / max-content.

@@ -89,6 +89,11 @@ struct FlexItem {
     margin: Rect<f32>,
     /// Whether each margin is an auto margin or not
     margin_is_auto: Rect<bool>,
+    /// KaminIDE patch: the item is a block-level box of a block container whose automatic
+    /// inline size is the stretch (Blink `AutoSizeBehavior::kStretchImplicit`): its kind does
+    /// not keep its own inline size (`FlexboxItemStyle::fit_content_inline`). Its auto inline
+    /// margins do not cancel the stretch (`FlexItem::is_stretched`).
+    block_stretch: bool,
     /// The padding of this item
     padding: Rect<f32>,
     /// The border of this item
@@ -171,14 +176,14 @@ impl FlexItem {
     }
 
     /// KaminIDE patch: растяжение не зависит от выбора first/last baseline.
-    /// In a block container (`block_container`) auto inline margins do not
-    /// cancel the stretch: CSS 2 §10.3.3 fills the line with the box first,
-    /// its min/max limits clamp it (§10.4), and only what remains goes to the
-    /// auto margins (`resolve_cross_axis_auto_margins`).
+    /// For a stretching block-level box of a block container (`block_stretch`)
+    /// auto inline margins do not cancel the stretch: CSS 2 §10.3.3 fills the
+    /// line with the box first, its min/max limits clamp it (§10.4), and only
+    /// what remains goes to the auto margins (`resolve_cross_axis_auto_margins`).
     fn is_stretched(&self, constants: &AlgoConstants) -> bool {
         let dir = constants.dir;
         let cross = self.size_style.cross(dir);
-        (constants.block_container
+        (self.block_stretch
             || (!self.margin_is_auto.cross_start(dir) && !self.margin_is_auto.cross_end(dir)))
             && (cross.is_stretch()
                 || (self.align_self.keyword == AlignItemsKeyword::Stretch && cross.is_auto()))
@@ -1292,6 +1297,11 @@ fn generate_anonymous_flex_items(
                         tree.calc(val, basis)
                     }),
                 margin_is_auto: child_style.margin().map(LengthPercentageAuto::is_auto),
+                // Blink `block_layout_algorithm.cc` `CreateConstraintSpaceForChild`: the item's
+                // own kind decides (`fit_content_inline`), not the container. An orthogonal
+                // block child reaches the container through its in-flow adapter row, which is
+                // a stretching anonymous item (crates/html `layout::writing_mode::vertical_hug`).
+                block_stretch: constants.block_container && !child_style.fit_content_inline(),
                 padding,
                 border,
                 align_self: resolve_normal_alignment(

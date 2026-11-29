@@ -1,6 +1,9 @@
-//! An absolutely positioned child of a table box is no table content (CSS 2
-//! §9.6, §17.2.1): it is not wrapped in an anonymous cell, and its
-//! containing block is the padding box of the positioned table.
+//! An absolutely positioned child of a table box is wrapped like any other
+//! non-table child (CSS 2 §17.2.1, css-tables-3 §3.2 fixup; Blink
+//! `LayoutTable::AddChild`, Gecko `CreateNeededPseudoContainers`): its static
+//! position is its place in the anonymous cell, and that cell is a column
+//! of the grid. Anonymous table boxes are never positioned, so its
+//! containing block is the padding box of the positioned table (§10.1).
 
 use super::tests::open;
 use gpui::TestAppContext;
@@ -45,6 +48,31 @@ fn absolute_children_of_a_table_take_its_padding_box(cx: &mut TestAppContext) {
         );
         let found = rects(cx, &html, 0x123456);
         assert_rect(&found, [14.0, 14.0, 32.0, 32.0], case);
+    }
+}
+
+#[gpui::test]
+fn absolute_children_of_a_table_keep_their_anonymous_cell(cx: &mut TestAppContext) {
+    let style = "<style>body{margin:0}.t{display:table;position:relative;border-spacing:10px;\
+                 background:#654321}.a{position:absolute;width:5px;height:5px;background:#123456}</style>";
+    // The static position follows the block of the same anonymous cell
+    // (Chrome: the table is 44x44, the box at (10, 34)).
+    let shared = format!(
+        "{style}<div class=t><b style='display:block;width:24px;height:24px'></b><i class=a></i></div>"
+    );
+    // Its own anonymous cell is a column with its border spacing (Chrome:
+    // the table is 80x40, the box at (70, 10)).
+    let own = format!(
+        "{style}<div class=t><div style='display:table-cell;width:50px;height:20px'></div><i class=a></i></div>"
+    );
+    let found = [
+        (rects(cx, &shared, 0x654321), [0.0, 0.0, 44.0, 44.0]),
+        (rects(cx, &shared, 0x123456), [10.0, 34.0, 5.0, 5.0]),
+        (rects(cx, &own, 0x654321), [0.0, 0.0, 80.0, 40.0]),
+        (rects(cx, &own, 0x123456), [70.0, 10.0, 5.0, 5.0]),
+    ];
+    for (rects, expected) in &found {
+        assert_rect(rects, *expected, &format!("all: {found:?}"));
     }
 }
 

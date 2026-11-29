@@ -19,6 +19,8 @@ mod animation_tests;
 mod auto_margin_center_tests;
 #[cfg(test)]
 mod auto_margin_context_tests;
+#[cfg(test)]
+mod auto_margin_kind_tests;
 mod box_repaint;
 #[cfg(test)]
 mod box_repaint_tests;

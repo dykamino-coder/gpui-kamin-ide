@@ -70,6 +70,10 @@ pub type Build = Rc<
 pub enum Edge {
     Px(f32),
     Pct(f32),
+    /// An `auto` margin: zero where CSS 2.1 makes it zero (a float,
+    /// §10.3.5), the share of the free inline space for a block in flow
+    /// (§10.3.3, `flow_kid::inline_start`).
+    Auto,
 }
 
 impl Edge {
@@ -77,7 +81,12 @@ impl Edge {
         match self {
             Edge::Px(v) => v,
             Edge::Pct(k) => k * cb,
+            Edge::Auto => 0.0,
         }
+    }
+
+    fn is_auto(self) -> bool {
+        matches!(self, Edge::Auto)
     }
 }
 
@@ -149,7 +158,9 @@ fn frame(
     // Вертикальное письмо: строчная ось — физическая высота, каркас — ряд
     // высотой в окно, поперечная ось ряда и есть строчная (css-writing-modes-4
     // §7.1: shrink-to-fit §10.3.5 считается по строчной оси).
-    let col = crate::layout::block::anonymous_block(div());
+    // The frame continues the flow of its band: its main axis is the block
+    // axis, a column or a row that is never reversed (one piece per frame).
+    let col = crate::layout::block::anonymous_block(div(), [vert, false, false]);
     let col = if vert {
         col.flex().flex_row().h(px(avail.max(0.0)))
     } else {

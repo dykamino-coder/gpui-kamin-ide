@@ -943,6 +943,11 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Whether a child is display:table or not. This affects children of block layouts.
     /// This should really be part of `Display`, but it is currently seperate because table layout isn't implemented
     pub item_is_table: bool,
+    /// KaminIDE patch: a block-level box whose kind keeps its automatic inline size in a
+    /// block container (Blink `ShouldBlockContainerChildStretchAutoInlineSize`: replaced
+    /// elements, CSS 2.1 §10.3.4; tables, §17.5.2; form controls, HTML §15.5): its auto inline
+    /// margins still cancel the stretch (`Style::block_container`).
+    pub item_fit_content_inline: bool,
     /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
     /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
     pub item_is_replaced: bool,
@@ -1219,6 +1224,7 @@ impl<S: CheapCloneStr> Style<S> {
         dummy: core::marker::PhantomData,
         display: Display::DEFAULT,
         item_is_table: false,
+        item_fit_content_inline: false,
         item_is_replaced: false,
         item_max_size_keywords: Size {
             width: None,
@@ -1927,6 +1933,10 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
         self.item_is_table
     }
     #[inline(always)]
+    fn fit_content_inline(&self) -> bool {
+        self.item_fit_content_inline
+    }
+    #[inline(always)]
     fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
         self.item_max_size_keywords
     }
@@ -1962,6 +1972,10 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn is_table_item(&self) -> bool {
         (*self).is_table_item()
+    }
+    #[inline(always)]
+    fn fit_content_inline(&self) -> bool {
+        (*self).fit_content_inline()
     }
     #[inline(always)]
     fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
@@ -2280,6 +2294,7 @@ mod tests {
             dummy: core::marker::PhantomData,
             display: Default::default(),
             item_is_table: false,
+            item_fit_content_inline: false,
             item_is_replaced: false,
             item_max_size_keywords: Size {
                 width: None,

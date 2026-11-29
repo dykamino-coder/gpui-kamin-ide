@@ -399,6 +399,9 @@ pub struct Style {
     /// min-content его содержимого (css-tables-3 §3.9: GRIDMIN сильнее
     /// `min-width`/`max-width`/`flex-shrink`).
     pub item_is_table: bool,
+    /// KaminIDE patch: a block-level box whose kind keeps its automatic inline size in a block
+    /// container (taffy `Style::item_fit_content_inline`).
+    pub fit_content_inline: bool,
     /// Sets the initial main axis size of the item
     pub flex_basis: Length,
     /// The relative rate at which this item grows when it is expanding to fill space, 0.0 is the default value, and this value must be positive.
@@ -1281,6 +1284,7 @@ impl Default for Style {
             flex_grow: 0.0,
             flex_shrink: 1.0,
             item_is_table: false,
+            fit_content_inline: false,
             flex_basis: Length::Auto,
             background: None,
             border_color: None,

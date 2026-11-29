@@ -20,8 +20,13 @@ pub(crate) mod vertical_flow_margins;
 /// content column, a cell's content, a float's band): it is that block
 /// container for its children (taffy `Style::block_container`). A box built
 /// from an element style takes the mark from its display instead
-/// (`paint::apply` `layout_display`).
-pub(crate) fn anonymous_block(mut d: gpui::Div) -> gpui::Div {
-    gpui::Styled::style(&mut d).block_container = Some(true);
+/// (`paint::apply` `layout_display`). An anonymous box inherits the flow of
+/// the box it continues (CSS 2.1 §9.2.1.1): `flow` is that box's block flow
+/// (`paint::apply::block_flow_axes`), given to layout like every element
+/// box's, so the block axis of a vertical flow is known there too.
+pub(crate) fn anonymous_block(mut d: gpui::Div, flow: [bool; 3]) -> gpui::Div {
+    let style = gpui::Styled::style(&mut d);
+    style.block_container = Some(true);
+    style.block_flow = Some(flow);
     d
 }

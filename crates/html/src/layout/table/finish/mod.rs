@@ -16,8 +16,6 @@ mod grid_box;
 use grid_box::{paint_table_border, table_grid_box};
 mod captions;
 use captions::{collect_captions, wrap_with_captions};
-mod out_of_flow;
-use out_of_flow::out_of_flow;
 
 use super::context::{RowsOut, TableGeom, TableLayers};
 
@@ -26,6 +24,7 @@ pub(super) async fn table_finish(
     geom: &TableGeom<'_>,
     layers: &TableLayers<'_>,
     out: &mut RowsOut,
+    cb_layer: Option<crate::layout::positioned::layer_scope::LayerScope<'_>>,
     opts: &RenderOpts,
 ) -> AnyElement {
     let px_of = |l| geom.px_of(l, opts);
@@ -222,7 +221,11 @@ pub(super) async fn table_finish(
         inherited,
         outer,
     );
-    outer = gpui::ParentElement::children(outer, out_of_flow(stk, geom, opts).await);
+    // The boxes whose nearest containing block is this table (`table_rows`)
+    // are its last children: laid out against its padding box (CSS 2.1 §10.1).
+    if let Some(layer) = cb_layer {
+        outer = gpui::ParentElement::children(outer, layer.finish());
+    }
     let shrink_wrap = root_table
         || (geom.e.style.used().reset_box_layout.width.is_none()
             // Заданная высота или её порог приходят от РАСКЛАДКИ родителя:

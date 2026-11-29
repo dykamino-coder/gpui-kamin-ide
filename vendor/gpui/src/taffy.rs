@@ -1275,6 +1275,7 @@ impl ToTaffy<taffy::style::Style> for Style {
             flex_basis: self.flex_basis.to_taffy(rem_size, scale_factor),
             // KaminIDE patch: пол GRIDMIN у таблицы-элемента.
             item_is_table: self.item_is_table,
+            item_fit_content_inline: self.fit_content_inline,
             flex_grow: self.flex_grow,
             flex_shrink: self.flex_shrink,
             // KaminIDE patch: явный список дорожек имеет приоритет — он

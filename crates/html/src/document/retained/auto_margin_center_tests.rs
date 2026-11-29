@@ -31,6 +31,11 @@ pub(super) fn rects(cx: &mut TestAppContext, case: &str, body: &str, color: u32)
         .collect();
     let mut dir = TempDir::new(&format!("auto-margin-center-{case}"));
     dir.write("wide.png", &png_sized(400, 200, [9, 9, 9, 255]));
+    dir.write("small.png", &png_sized(100, 50, [9, 9, 9, 255]));
+    dir.write(
+        "small.svg",
+        br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><path fill="#123456" d="M0 0h100v50H0z"/></svg>"##,
+    );
     dir.write(
         "wide.svg",
         br##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200"><path fill="#123456" d="M0 0h400v200H0z"/></svg>"##,

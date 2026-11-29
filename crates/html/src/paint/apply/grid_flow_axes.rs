@@ -9,7 +9,9 @@ pub(super) fn reversed(c: &Computed) -> [bool; 2] {
     c.wm().reversed_axes()
 }
 
-pub(super) fn block(c: &Computed) -> [bool; 3] {
+/// The block flow of a box for layout (`gpui::Style::block_flow`):
+/// vertical, block-reversed, inline-reversed.
+pub(crate) fn block(c: &Computed) -> [bool; 3] {
     let vertical = c.wm().vertical();
     let axes = reversed(c);
     [vertical, vertical && axes[0], axes[usize::from(vertical)]]

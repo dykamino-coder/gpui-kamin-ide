@@ -1,7 +1,6 @@
 //! Достройка детей таблицы и ряда анонимными объектами (CSS 2.1 §17.2.1).
 
 use super::anon_element;
-use super::out_of_flow::out_of_flow;
 use crate::dom::{Element, Node};
 use crate::layout::table::columns::col_role;
 use crate::layout::table::{is_cell, table_roles};
@@ -135,7 +134,7 @@ fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
             Node::Element(el) => {
                 // Колоночные элементы — не содержимое: их читают дорожки.
                 // Роль задаётся тегом ИЛИ `display` (§17.2.1).
-                if !in_group && (col_role(el).is_some() || out_of_flow(el)) {
+                if !in_group && col_role(el).is_some() {
                     continue;
                 }
                 let group = el.style.used().reset_box_layout.display
@@ -177,7 +176,6 @@ fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
                     Some(Node::Element(el)) => {
                         el.style.used().reset_box_layout.display != Some(Display::Contents)
                             && col_role(el).is_none()
-                            && !out_of_flow(el)
                             && !is_cell(el)
                             && el.tag != "caption"
                             && el.style.used().reset_context.is_caption != Some(true)
@@ -204,7 +202,7 @@ fn fixup_children(children: &[Node], in_group: bool) -> Vec<Node> {
 /// Replace `display: contents` elements by their children, merging the
 /// dissolved element's inherited style into them; bare text gets an inline
 /// wrapper that carries that style.
-pub(super) fn flatten_contents(children: &[Node]) -> Vec<Node> {
+fn flatten_contents(children: &[Node]) -> Vec<Node> {
     let mut out = Vec::with_capacity(children.len());
     for n in children {
         let Node::Element(el) = n else {

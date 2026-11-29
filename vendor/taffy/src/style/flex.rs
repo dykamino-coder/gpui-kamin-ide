@@ -123,6 +123,12 @@ pub trait FlexboxItemStyle: CoreStyle {
     fn is_table_item(&self) -> bool {
         false
     }
+    /// KaminIDE patch: a block-level box whose kind keeps its automatic inline size in a block
+    /// container (see `Style::item_fit_content_inline`).
+    #[inline(always)]
+    fn fit_content_inline(&self) -> bool {
+        false
+    }
     /// KaminIDE patch: `max-width`/`max-height: min-content | max-content`
     /// (css-sizing-3 §3.2), measured by the flex container.
     #[inline(always)]

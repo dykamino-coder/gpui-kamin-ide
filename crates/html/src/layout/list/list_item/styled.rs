@@ -166,19 +166,22 @@ pub(crate) async fn render_with_style(
     // (`marker-text-align-001-ref`).
     .child(
         anchor.content(
-            crate::layout::block::anonymous_block(div())
-                .w_full()
-                .flex()
-                .flex_col()
-                .children(
-                    opts.cx
-                        .contracts
-                        .build
-                        .blocks_stack(stk, &li.children, merged, opts)
-                        .await,
-                )
-                .children(strut)
-                .into_any_element(),
+            crate::layout::block::anonymous_block(
+                div(),
+                crate::paint::apply::block_flow_axes(merged),
+            )
+            .w_full()
+            .flex()
+            .flex_col()
+            .children(
+                opts.cx
+                    .contracts
+                    .build
+                    .blocks_stack(stk, &li.children, merged, opts)
+                    .await,
+            )
+            .children(strut)
+            .into_any_element(),
         ),
     )
     .into_any_element()

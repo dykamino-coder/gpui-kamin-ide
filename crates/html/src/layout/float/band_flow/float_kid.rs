@@ -173,7 +173,13 @@ pub(super) fn place_nest(
     let (ix0, ix1) = match nest.width {
         Some(w) => {
             let w = w.at(cbw);
-            let start = super::flow_kid::inline_start(bx0 + il, bx1 - ir, w, kid.rtl);
+            let start = super::flow_kid::inline_start(
+                bx0 + il,
+                bx1 - ir,
+                w,
+                super::flow_kid::auto_inline(kid),
+                kid.rtl,
+            );
             (start, start + w)
         }
         None => (bx0 + il, bx1 - ir),

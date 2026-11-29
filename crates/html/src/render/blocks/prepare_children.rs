@@ -9,7 +9,7 @@ use crate::layout::block::sizing::BoxDimensions;
 use crate::layout::box_kind::fit_content_inline;
 use crate::layout::box_kind::in_flow;
 use crate::layout::box_kind::inline_level_box;
-use crate::layout::box_kind::replaced_tag;
+use crate::layout::box_kind::own_inline_size;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::relative::hoist_inset_abs;
 use crate::layout::table::anon::wrap_anon_tables;
@@ -111,10 +111,8 @@ pub(crate) fn prepare_children(
                         && (justified(&e) || fit_content_inline(&e)) =>
                 {
                     let auto = |l: Option<Len>| l == Some(Len::Auto);
-                    let table = e.tag == "table" || e.style.used().reset_box_layout.display == Some(Display::Table);
                     if matches!(e.style.used().reset_box_layout.width, None | Some(Len::Auto))
-                        && !table
-                        && !replaced_tag(&e)
+                        && !own_inline_size(&e)
                     {
                         e.style.used_mut().reset_box_layout.width = Some(Len::FitContent);
                     }
