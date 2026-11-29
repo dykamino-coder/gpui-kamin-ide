@@ -1,11 +1,12 @@
 //! Tests of the lower `kamin-layout` document parts (`document::boxes`,
 //! `document::state`) that build a full kamin-html `Document`. They sit inside
 //! the facade's `document` module because they read its private fields;
-//! `lower_tests/<path>` holds the file that was `document/<path>` in the lower
-//! crate, and every inline module below mirrors the lower module it tests
+//! each file keeps its lower path under `src/document/`, and every inline
+//! module below mirrors the lower module it tests
 //! (`use crate::<module>::*` and the lower module's own imports stand for the
 //! old `super::*`).
 
+#[path = "boxes"]
 mod boxes {
     use crate::document::boxes::epochs::Epochs;
     use crate::document::boxes::source::Source;
@@ -37,6 +38,7 @@ mod boxes {
         mod tests;
     }
 }
+#[path = "state"]
 mod state {
     use crate::document::state::*;
     mod tests;

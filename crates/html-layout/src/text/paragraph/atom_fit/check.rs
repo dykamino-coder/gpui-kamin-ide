@@ -1,5 +1,5 @@
 //! Record of the atom refits of one prepaint for the tests of `kamin-html`
-//! (`lower_tests/text/paragraph/atom_fit/check.rs` there): prepaint lays the real
+//! (`text/paragraph/atom_fit/check_tests.rs` there): prepaint lays the real
 //! atoms out at the widths their copies were measured at, and no copy
 //! outlives the prepaint of its paragraph.
 

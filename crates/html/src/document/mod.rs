@@ -88,6 +88,13 @@ pub(crate) fn bound_contract() -> crate::layout::build_contracts::BuildContract 
     crate::render::child_builder::BUILD
 }
 
+/// A layout context with the render build contract bound, for the tests that
+/// build layout directly instead of through `Document`.
+#[cfg(test)]
+pub(crate) fn bound_cx() -> crate::layout::cx::LayoutCx {
+    crate::render::child_builder::bound_cx()
+}
+
 // Tests of `kamin-layout` document parts that need the full `Document`.
 #[cfg(test)]
 mod lower_tests;

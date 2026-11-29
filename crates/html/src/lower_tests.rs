@@ -2,11 +2,13 @@
 //! document or render (`Document`, `RenderOpts` through `render`, the bound
 //! render contract); the `document` ones are in `document/lower_tests.rs`,
 //! inside the module whose private fields they read. The lower crate cannot
-//! name its facade, so they are facade tests: `lower_tests/<path>` holds the
-//! file that was `<path>` in the lower crate, and every inline module below
-//! mirrors the lower module it tests (`use crate::<module>::*` and the lower
-//! module's own imports stand for the old `super::*`).
+//! name its facade, so they are facade tests; each file keeps its lower path
+//! under `src/` (the same logical path for the source checks), and every
+//! inline module below mirrors the lower module it tests (`use
+//! crate::<module>::*` and the lower module's own imports stand for the old
+//! `super::*`).
 
+#[path = "layout"]
 mod layout {
     mod float {
         mod band_flow {
@@ -188,9 +190,11 @@ mod layout {
         }
     }
 }
+#[path = "text"]
 mod text {
     mod paragraph {
         mod atom_fit {
+            #[path = "check_tests.rs"]
             mod check;
         }
         mod measure {
