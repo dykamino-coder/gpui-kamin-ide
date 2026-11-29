@@ -16,7 +16,7 @@ fn static_absolute_atoms_use_the_containing_block_route_in_horizontal_frames() {
         text: gpui::TextStyle::default(),
         viewport: (800.0, 600.0),
         normal_line_height: 1.2,
-        cx: Default::default(),
+        cx: crate::render::child_builder::bound_cx(),
         frag: Default::default(),
     };
     for (offered, turned) in [(false, false), (true, false), (false, true), (true, true)] {

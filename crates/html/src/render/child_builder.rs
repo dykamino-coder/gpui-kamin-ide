@@ -2,7 +2,8 @@
 
 use crate::hooks::IntoHooked;
 use crate::layout::build_contracts::{
-    BoxBuild, ChildBuild, Effect, EffectBuild, FlowBuild, GridPlacement, Layer, Styling,
+    BoxBuild, BuildContract, ChildBuild, Effect, EffectBuild, EmbedRequest, Embedded, FlowBuild,
+    GridPlacement, Layer, Styling,
 };
 use crate::layout::cx::LayoutCx;
 use crate::paint::apply;
@@ -16,46 +17,53 @@ use crate::render::{blocks::blocks, element::element, paragraph::paragraph};
 use crate::style::computed::BoxStyle;
 use gpui::AnyElement;
 
-impl Default for ChildBuild {
-    fn default() -> Self {
-        ChildBuild::new(
-            FlowBuild::new(
-                blocks,
-                |stk, nodes, inherited, opts| {
-                    Box::pin(crate::render::blocks::blocks_stack(
-                        stk, nodes, inherited, opts,
-                    ))
-                },
-                paragraph,
-                crate::render::generic_box::child_probes,
-                crate::render::first_line_descendants::route,
-            ),
-            element,
-            |stk, e, inherited, opts| {
-                Box::pin(crate::render::element::element_stack(
-                    stk, e, inherited, opts,
-                ))
-            },
-            BoxBuild::new(
-                styled_div_with_dimensions,
-                styled_div,
-                content_sized,
-                content_wrapper::for_element,
-                apply::len_to_gpui,
-                apply::self_align,
-            ),
-            crate::paint::replaced::image::image_with,
-            crate::paint::controls::element,
-            crate::svg::element_with_html,
-            EffectBuild::new(
-                effects,
-                crate::paint::effects::grouped::paint_group,
-                crate::paint::effects::mask::collect_mask_defs,
-                |owner, window, cx, body| outline_phase::flow(Some(owner), window, cx, body),
-            ),
-            layer,
-        )
-    }
+/// The render orchestrator's operations of the layout build contract, bound
+/// into every layout context kamin-html builds with ([`bind`]).
+pub(crate) static CHILD_BUILD: ChildBuild = ChildBuild::new(
+    FlowBuild::new(
+        blocks,
+        |stk, nodes, inherited, opts| {
+            Box::pin(crate::render::blocks::blocks_stack(
+                stk, nodes, inherited, opts,
+            ))
+        },
+        paragraph,
+        crate::render::generic_box::child_probes,
+        crate::render::first_line_descendants::route,
+    ),
+    element,
+    |stk, e, inherited, opts| {
+        Box::pin(crate::render::element::element_stack(
+            stk, e, inherited, opts,
+        ))
+    },
+    BoxBuild::new(
+        styled_div_with_dimensions,
+        styled_div,
+        content_sized,
+        content_wrapper::for_element,
+        apply::len_to_gpui,
+        apply::self_align,
+    ),
+    crate::paint::replaced::image::image_with,
+    crate::paint::controls::element,
+    crate::svg::element_with_html,
+    EffectBuild::new(
+        effects,
+        crate::paint::effects::grouped::paint_group,
+        crate::paint::effects::mask::collect_mask_defs,
+        |owner, window, cx, body| outline_phase::flow(Some(owner), window, cx, body),
+    ),
+    layer,
+    embed,
+);
+
+/// The render contract, bound to these operations.
+pub(crate) const BUILD: BuildContract = BuildContract::bound(&CHILD_BUILD);
+
+/// Binds the render contract into `cx` (a context made by `Default`).
+pub(crate) fn bind(cx: &mut LayoutCx) {
+    cx.contracts.build = BUILD;
 }
 
 fn styled_div(styling: Styling<'_>, cx: &LayoutCx) -> gpui::Div {
@@ -116,4 +124,28 @@ fn layer(layer: Layer<'_>) -> AnyElement {
             crate::hooks::PaintOnly(GapRulePainter::new(items, *spec, owner)).hooked()
         }
     }
+}
+
+/// The nested document of `request`, parsed by the document pipeline.
+fn embed(request: EmbedRequest<'_>) -> Result<Embedded, crate::dom::outcome::DocumentFailure> {
+    crate::document::parse_embedded_sized(
+        request.html,
+        request.theme_css,
+        request.viewport,
+        request.print,
+        request.responsive,
+        request.scrolling,
+        request.scheme,
+        request.fonts,
+        request.parent,
+    )
+}
+
+/// A host layout context with the render contract bound, for tests that build
+/// layout directly instead of through an entry point.
+#[cfg(test)]
+pub(crate) fn bound_cx() -> LayoutCx {
+    let mut cx = LayoutCx::default();
+    bind(&mut cx);
+    cx
 }

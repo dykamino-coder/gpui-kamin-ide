@@ -1,0 +1,117 @@
+//! Owner of an HTML scrollport's scrollable overflow (CSS Overflow 3 §2.2): layout computes
+//! the scroll container's scrollable overflow rectangle (Taffy, every descendant through its
+//! ancestors' clips), `Frame::settle` turns it into the scroll range, and a transparent
+//! overflow proxy projects that range into GPUI's native scroll range. Only scroll-snap
+//! areas are read from descendants at prepaint. Also the bar, gutter and decoration clip
+//! decisions.
+pub mod classic;
+mod geometry;
+mod snap;
+use crate::dom::Element;
+use crate::layout::probe::Sink;
+use crate::style::computed::Computed;
+use gpui::{Bounds, Pixels, Size, px, size};
+use std::{cell::Cell, rc::Rc};
+
+/// What layouts learned of a scrollport's bars: whether one measured its
+/// range (until then the viewport guesses its bar), why layout does not
+/// decide its bars (`classic::layout_axes`), and the inputs whose change
+/// (bars layout did not decide) lays the roots out again in the same draw,
+/// one per layout again, as one bar can bring the other. decided: the axes
+/// whose bar layout decides; the measured range only checks those.
+#[derive(Default)]
+struct Settling {
+    settled: Cell<bool>,
+    refusal: Cell<Option<&'static str>>,
+    decided: Cell<[bool; 2]>,
+    inputs: [gpui::LayoutInputId; 3],
+}
+
+#[derive(Clone)]
+pub struct Frame {
+    snaps: Sink<(u64, snap::Area)>,
+    extent: Rc<Cell<Size<Pixels>>>,
+    marker: Sink<()>,
+    root: Rc<Cell<Option<u64>>>,
+    viewport: Rc<Cell<bool>>,
+    snapped: Rc<Cell<bool>>,
+    bars: Rc<Cell<[bool; 2]>>,
+    reverse: Rc<Cell<[bool; 2]>>,
+    handle: Rc<std::cell::RefCell<Option<gpui::ScrollHandle>>>,
+    scale: Rc<Cell<f32>>,
+    reserved: Rc<Cell<[f32; 2]>>,
+    range: Rc<Cell<[f32; 2]>>,
+    insets: Rc<Cell<[f32; 4]>>,
+    native_reserved: Rc<Cell<[f32; 2]>>,
+    decoration_clip: Rc<Cell<Option<gpui::ContentMask<Pixels>>>>,
+    settling: Rc<Settling>,
+}
+impl Default for Frame {
+    fn default() -> Self {
+        Self {
+            snaps: Sink::default(),
+            extent: Rc::new(Cell::new(size(px(0.0), px(0.0)))),
+            marker: Sink::default(),
+            root: Rc::new(Cell::new(None)),
+            viewport: Rc::default(),
+            snapped: Rc::default(),
+            bars: Rc::default(),
+            reverse: Rc::default(),
+            handle: Rc::default(),
+            scale: Rc::new(Cell::new(1.0)),
+            reserved: Rc::default(),
+            range: Rc::default(),
+            insets: Rc::default(),
+            native_reserved: Rc::default(),
+            decoration_clip: Rc::default(),
+            settling: Rc::default(),
+        }
+    }
+}
+impl Frame {
+    pub(super) fn set_handle(&self, handle: gpui::ScrollHandle, scale: f32) {
+        self.scale.set(scale);
+        *self.handle.borrow_mut() = Some(handle);
+    }
+
+    pub(crate) fn layout_inputs(&self) -> [gpui::LayoutInputId; 3] {
+        self.settling.inputs
+    }
+    pub(crate) fn bars(&self) -> [bool; 2] {
+        self.bars.get()
+    }
+    pub(super) fn insets(&self) -> [f32; 4] {
+        self.insets.get()
+    }
+    pub(super) fn range(&self) -> [f32; 2] {
+        self.range.get()
+    }
+    pub(super) fn set_decoration_clip(&self, clip: gpui::ContentMask<Pixels>) {
+        self.decoration_clip.set(Some(clip));
+    }
+    pub(super) fn begin(&self, root: Option<&Element>) -> Option<Self> {
+        self.snaps.take();
+        self.marker.take();
+        self.root.set(root.map(|e| e.node_id));
+        self.viewport
+            .set(root.is_some_and(|e| e.tag == "html-viewport"));
+        // The range is the content layout measured (`settle`, after the
+        // prepaint): the scroller keeps the offset asked for until then
+        // (CSSOM View: a scroll position is clamped to the scrolling area
+        // layout gives).
+        if let Some(handle) = self.handle.borrow().as_ref() {
+            handle.measure_range_after_prepaint(root.is_some());
+        }
+        root.map(|_| self.clone())
+    }
+}
+
+mod probes;
+pub mod projection;
+mod settle;
+pub(crate) use probes::{decoration_clip, viewport_decoration};
+pub use probes::{marker, probe};
+pub use projection::{project, projection};
+
+#[cfg(test)]
+mod tests;

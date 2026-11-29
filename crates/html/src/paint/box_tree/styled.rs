@@ -166,7 +166,7 @@ fn built_div(
     ) {
         d = d.child(probe);
     }
-    if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, cx.contracts.build) {
+    if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, *cx.contracts.build) {
         d = d.child(probe);
     }
     // `pointer-events: none` — элемент не реагирует на курсор, значит и слой

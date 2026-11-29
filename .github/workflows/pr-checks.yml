@@ -417,31 +417,20 @@ jobs:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
         run: python3 scripts/check_computed.py --base "$BASE_SHA"
 
-  rust-windows:
-    name: Windows Rust tests (no GUI acceptance)
+  rust-lint:
+    name: Windows Rust lint (no GUI acceptance)
     needs: scope
     if: needs.scope.outputs.rust == 'true' || needs.scope.outputs.installer_candidate == 'true'
     runs-on: windows-latest
     timeout-minutes: 150
     env:
-      # CI never debugs these binaries: Windows PDBs dominated link time and
-      # cache size. Incremental artifacts are useless on a fresh runner.
+      # Same profile settings as the tests job so both restore one cache.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "4"
     steps:
-      - name: Describe the Windows CI boundary
-        shell: bash
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
-          ### Windows CI scope
-          This job runs Rust checks; the installer is built by a parallel job.
-          It does **not** launch KaminIDE or exercise CEF, pointer, keyboard,
-          extension-host recovery, or a task-specific Windows runtime scenario.
-          A green result cannot satisfy a Windows runtime merge gate in a task card.
-          EOF
-
       - name: Check out the pull request merge candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -476,6 +465,55 @@ jobs:
         env:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
         run: python scripts/check_conventions.py "$env:BASE_SHA"
+
+  rust-windows:
+    name: Windows Rust tests (no GUI acceptance)
+    needs: scope
+    if: needs.scope.outputs.rust == 'true' || needs.scope.outputs.installer_candidate == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      # CI never debugs these binaries: Windows PDBs dominated link time and
+      # cache size. Incremental artifacts are useless on a fresh runner.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      # Workspace crates build at opt-level 1 in CI (dependencies keep the
+      # dev profile's opt-level 2 from Cargo.toml). Measured on main: the
+      # kamin-html test binary compiles in 230 s instead of 431 s and the full
+      # kamin-html suite (2202 tests, depth tests included) still passes.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      - name: Describe the Windows CI boundary
+        shell: bash
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ### Windows CI scope
+          This job runs the Rust tests; lint and the installer run in parallel jobs.
+          It does **not** launch KaminIDE or exercise CEF, pointer, keyboard,
+          extension-host recovery, or a task-specific Windows runtime scenario.
+          A green result cannot satisfy a Windows runtime merge gate in a task card.
+          EOF
+
+      - name: Check out the pull request merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Restore Cargo inputs and build output
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-v2-
 
       # crates/html tests read the html5lib and WPT parsing corpora from
       # vendor/ (gitignored locally). Pinned to the commits the local runs use.
@@ -835,6 +873,7 @@ jobs:
       - bridge-extension
       - bridge-webview
       - bridge-workspace
+      - rust-lint
       - rust-windows
       - html-layer-imports
       - html-transitional
@@ -856,6 +895,7 @@ jobs:
           EXTENSION_RESULT: ${{ needs.bridge-extension.result }}
           WEBVIEW_RESULT: ${{ needs.bridge-webview.result }}
           WORKSPACE_RESULT: ${{ needs.bridge-workspace.result }}
+          RUST_LINT_RESULT: ${{ needs.rust-lint.result }}
           RUST_RESULT: ${{ needs.rust-windows.result }}
           HTML_LAYERS_RESULT: ${{ needs.html-layer-imports.result }}
           HTML_TRANSITIONAL_RESULT: ${{ needs.html-transitional.result }}
@@ -875,6 +915,7 @@ jobs:
             "$EXTENSION_RESULT" \
             "$WEBVIEW_RESULT" \
             "$WORKSPACE_RESULT" \
+            "$RUST_LINT_RESULT" \
             "$RUST_RESULT" \
             "$HTML_LAYERS_RESULT" \
             "$HTML_TRANSITIONAL_RESULT" \

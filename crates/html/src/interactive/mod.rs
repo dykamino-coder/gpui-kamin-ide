@@ -1,19 +1,15 @@
 //! Интерактивные элементы: прокрутка, изменение размера, липкие коробки.
 
-pub mod frame;
-pub mod resizable;
+pub use kamin_layout::interactive::frame;
 pub mod scroll;
-pub mod scroll_animation;
-pub mod scroll_area;
-pub mod scroll_box;
-pub(super) mod scroll_target;
-pub(crate) mod scrollbars;
+pub use kamin_layout::interactive::scroll_animation;
+pub use kamin_layout::interactive::scroll_area;
+pub use kamin_layout::interactive::scroll_box;
+pub(super) use kamin_layout::interactive::scroll_target;
+pub(crate) use kamin_layout::interactive::scrollbars;
 pub mod sticky;
 
-pub(crate) mod scroll_extent;
-pub(crate) mod scrollbar_gutter;
+pub(crate) use kamin_layout::interactive::scroll_extent;
+pub(crate) use kamin_layout::interactive::scrollbar_gutter;
 
-pub(crate) mod selection;
-
-mod drag;
-pub(crate) mod hitbox;
+pub(crate) use kamin_layout::interactive::hitbox;
