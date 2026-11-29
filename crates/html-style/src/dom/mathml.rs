@@ -12,7 +12,13 @@ pub(super) fn is_mathml(handle: &Handle) -> bool {
 
 /// Keep hints below author rules, including layered declarations. Construct
 /// declarations directly: an attribute value cannot inject extra properties.
-pub(super) fn hints(handle: &Handle, attrs: &[(String, String)], vcx: ValueCx<'_>) -> Vec<Rule> {
+/// `math` is the routing of the element (`mathml_routing::MathRouting`).
+pub(super) fn hints(
+    handle: &Handle,
+    attrs: &[(String, String)],
+    math: bool,
+    vcx: ValueCx<'_>,
+) -> Vec<Rule> {
     if !is_mathml(handle) {
         return vec![];
     }
@@ -42,9 +48,7 @@ pub(super) fn hints(handle: &Handle, attrs: &[(String, String)], vcx: ValueCx<'_
         };
         rule.decls.set(property, value);
     }
-    if super::mathml_routing::enabled(handle, vcx)
-        && let NodeData::Element { name, .. } = &handle.data
-    {
+    if math && let NodeData::Element { name, .. } = &handle.data {
         if &*name.local == "mspace" {
             rule.decls.merge(super::mathml_lengths::hints(attrs, vcx));
         } else if &*name.local == "mpadded"
@@ -55,10 +59,7 @@ pub(super) fn hints(handle: &Handle, attrs: &[(String, String)], vcx: ValueCx<'_
             rule.decls.set("width", value);
         }
     }
-    for (name, value) in attrs
-        .iter()
-        .filter(|_| super::mathml_routing::enabled(handle, vcx))
-    {
+    for (name, value) in attrs.iter().filter(|_| math) {
         if name == "displaystyle" && matches!(value.as_str(), "true" | "false") {
             rule.decls.set(
                 "math-style",

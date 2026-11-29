@@ -12,6 +12,10 @@ use crate::style::computed::{Display, Position};
 
 /// Убрать все `::scroll-marker` поддерева (их скроллер без группы), не
 /// заходя в уже собранные группы.
+///
+/// A nested scroll container has already collected or purged the markers of
+/// its own subtree; only its own marker, among its children, is still there. The
+/// purge stops at it, so every element is visited by one scroller only.
 pub(super) fn purge_scroll_markers(
     admission: &crate::budget::admission::Admission,
     nodes: &mut Vec<Node>,
@@ -23,8 +27,16 @@ pub(super) fn purge_scroll_markers(
         }
         e.children
             .retain(|n| !matches!(n, Node::Element(e) if e.tag == "::scroll-marker"));
-        Some(())
+        (!scroll_container(e)).then_some(())
     })
+}
+
+/// A descendant scroll container, which runs its own marker pass.
+fn scroll_container(e: &Element) -> bool {
+    use crate::style::computed::Overflow;
+    let layout = &e.style.cascaded().reset_box_layout;
+    let scrolls = |o: Option<Overflow>| matches!(o, Some(Overflow::Scroll | Overflow::Hidden));
+    scrolls(layout.overflow_x) || scrolls(layout.overflow_y)
 }
 
 /// Вынуть `::scroll-marker` потомков в порядке документа (§scroll-markers:
@@ -42,7 +54,6 @@ pub(super) fn collect_scroll_markers(
     fixed_ok: bool,
     out: &mut Vec<Element>,
 ) -> Result<(), crate::budget::admission::Error> {
-    use crate::style::computed::Overflow;
     crate::dom::traversal::preorder_try(
         admission,
         nodes,
@@ -72,14 +83,9 @@ pub(super) fn collect_scroll_markers(
                 purge_scroll_markers(admission, &mut e.children)?;
                 return Ok(None);
             }
-            let nested = matches!(
-                e.style.cascaded().reset_box_layout.overflow_x,
-                Some(Overflow::Scroll) | Some(Overflow::Hidden)
-            ) || matches!(
-                e.style.cascaded().reset_box_layout.overflow_y,
-                Some(Overflow::Scroll) | Some(Overflow::Hidden)
-            );
-            if nested || e.style.cascaded().reset_box_layout.display == Some(Display::None) {
+            if scroll_container(e)
+                || e.style.cascaded().reset_box_layout.display == Some(Display::None)
+            {
                 return Ok(None);
             }
             let abs2 = abs_ok

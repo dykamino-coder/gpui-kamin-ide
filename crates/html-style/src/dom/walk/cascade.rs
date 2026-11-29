@@ -80,7 +80,8 @@ pub(super) fn cascade_element(
         .map(|&(i, _)| &rules[i])
         .chain(restricted.iter())
         .collect();
-    let math_defaults = crate::dom::mathml::defaults(handle, spot.index, vcx);
+    let math = tree.math.enabled(handle, vcx);
+    let math_defaults = crate::dom::mathml::defaults(handle, spot.index, math);
     matched.extend(math_defaults.iter());
     let slotted = tree.slotted_rules_of(handle);
     matched.extend(slotted.iter());
@@ -109,7 +110,7 @@ pub(super) fn cascade_element(
     // подсказки и лист форм их не задают.
     let hints = presentational_hints::rules(&tag, &attrs, path, vcx);
     matched.extend(hints.iter());
-    let math_hints = crate::dom::mathml::hints(handle, attrs, vcx);
+    let math_hints = crate::dom::mathml::hints(handle, attrs, math, vcx);
     matched.extend(math_hints.iter());
     // Карта собирается, только когда её читают: пользовательские свойства
     // берут из неё одни имена `--*`, формы — `appearance`, промах кэша —
@@ -191,7 +192,7 @@ pub(super) fn cascade_element(
     if style.reset_svg_math.svg_no_css_box != value {
         style.reset_svg_math.svg_no_css_box = value;
     }
-    if crate::dom::mathml_routing::enabled(handle, vcx) {
+    if math {
         if let Some(display) = style.reset_svg_math.math_layout {
             style.reset_box_layout.display = Some(display);
         }
