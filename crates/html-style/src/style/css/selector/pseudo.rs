@@ -1,5 +1,5 @@
-//! Псевдоклассы и псевдоэлементы: известные имена, части
-//! :nth-*(… of S), деление списка селекторов.
+//! Pseudo-classes and pseudo-elements: known names, the parts of
+//! :nth-*(… of S), splitting a selector list.
 
 use super::*;
 

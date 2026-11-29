@@ -57,11 +57,11 @@ fn extended_lang_filter(range: &str, tag: &str) -> bool {
     true
 }
 
-/// Выполняется ли ОДИН псевдокласс на узле — в любом компаунде селектора:
-/// вид разобран вместе с селектором. Псевдоэлемент на самом узле не
-/// выполняется (его слой сопоставляет остаток селектора), `:host` вне тени
-/// «matches nothing» (css-shadow-1 §3.1), а псевдокласс, которого
-/// сопоставитель не вычисляет, не выполняется и считается.
+/// Whether ONE pseudo-class holds on the node, in any compound of a selector:
+/// its kind was parsed with the selector. A pseudo-element does not hold on
+/// the node itself (its layer matches the rest of the selector), `:host`
+/// outside a shadow tree «matches nothing» (css-shadow-1 §3.1), and a
+/// pseudo-class the matcher does not evaluate does not hold and is counted.
 pub(super) fn pseudo_holds(
     sel: &Selector,
     pseudo: &str,
@@ -76,7 +76,7 @@ pub(super) fn pseudo_holds(
         PseudoKind::Not => prepared
             .filter(|p| p.single)
             .is_some_and(|p| !(p.list.iter()).any(|inner| matches_in(inner, me, path, sibs, cx))),
-        // Хоть один годный селектор списка (selectors-4 §4.2 «forgiving»).
+        // Any valid selector of the list (selectors-4 §4.2 «forgiving»).
         PseudoKind::Is => prepared
             .is_some_and(|p| (p.list.iter()).any(|inner| matches_in(inner, me, path, sibs, cx))),
         PseudoKind::Empty => me.empty,

@@ -29,10 +29,10 @@ pub struct MatchCx<'a> {
     pub scope: Option<&'a HandleKey>,
 }
 
-/// Сопоставление селектора с узлом и его цепочкой предков.
+/// Match the selector against the node and its chain of ancestors.
 ///
-/// `sibs` — соседи-элементы узла в порядке разметки: по ним решаются
-/// соседние комбинаторы `+` и `~` и `:nth-child(… of S)`.
+/// `sibs` are the element siblings of the node in tree order: they decide
+/// the sibling combinators `+` and `~` and `:nth-child(… of S)`.
 pub fn matches(sel: &Selector, me: &Ancestor, path: &[Ancestor], sibs: Sibs) -> bool {
     complex(sel, me, path, sibs, MatchCx::default(), false)
 }
@@ -74,16 +74,16 @@ fn complex(
     if !me.matching.work(1) {
         return false;
     }
-    // Безликий хост (изнутри своей тени): предков и братьев у него в этой
-    // области нет, совпадает лишь `:host`-компаунд.
+    // A featureless host (seen from its own shadow tree) has no ancestors
+    // or siblings in that scope: only a `:host` compound matches it.
     if me.featureless.is_some() {
         return featureless::matches_featureless(sel, me).unwrap_or(false);
     }
     if !compound(sel, me, path, sibs, cx, origin) {
         return false;
     }
-    // Соседний комбинатор: `+` — ровно предыдущий сосед-элемент, `~` — любой
-    // раньше. Сосед делит с узлом предков `path`.
+    // A sibling combinator: `+` is exactly the previous element sibling, `~`
+    // any earlier one. The sibling shares the ancestors `path` of the node.
     if let Some(prev) = &sel.prev {
         let (prev_sel, adjacent) = (&prev.0, prev.1);
         let before = sibs.prev();
