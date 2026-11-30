@@ -1,4 +1,4 @@
-//! Липкие блоки следуют за прокруткой через проекции предков в каждом кадре.
+//! Sticky boxes follow projected ancestors in each scroll frame.
 
 use super::super::fixed_tests::root;
 use super::*;

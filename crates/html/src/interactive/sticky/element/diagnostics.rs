@@ -1,4 +1,4 @@
-//! Геометрия sticky в штатном журнале: одинаковые поля для prepaint и replay.
+//! Sticky geometry uses the same diagnostic fields during prepaint and replay.
 
 use super::{Bounds, Edges, Pixels, StickyFrame};
 use serde_json::json;

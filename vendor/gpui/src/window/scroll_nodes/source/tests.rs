@@ -1,4 +1,4 @@
-//! Липкие узлы получают движение относительных предков до ближайшей области прокрутки.
+//! Implicit sticky followers compose relative motion up to the nearest scrollport.
 
 use super::*;
 use crate::{TestAppContext, div, size, window::DrawPhase};
