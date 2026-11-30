@@ -125,3 +125,24 @@ fn nested_floats_up_to_box_limit_lay_out_on_seven_and_a_half_mib() {
         assert_eq!(document.report().degradation, Some(before));
     });
 }
+
+/// Stack guard of the paint recursion: deep markup to the box build limit
+/// paints on 4.5 MiB, a fifth above what it needs in the optimized CI
+/// profile (3.8 MiB, measured by bisecting the thread's stack). A large
+/// value inlined into a per-box paint frame grows every level: inlined
+/// draining of the CSS paint collector once took this scenario to 8.1 MiB
+/// (8.1 KiB per level instead of 3 KiB), which this test reports at once.
+#[test]
+#[cfg_attr(
+    kamin_unoptimized,
+    ignore = "unoptimized painting exceeds the fixed stack; covered by optimized CI"
+)]
+fn deep_markup_up_to_box_limit_paints_on_four_and_a_half_mib() {
+    regression::on_stack(9 * 512 * 1024, || {
+        let document = Document::builder(&(markup(4096) + "<p>tail</p>"), "")
+            .build()
+            .unwrap();
+        draw(&document);
+        assert!(document.report().degradation.is_some());
+    });
+}
