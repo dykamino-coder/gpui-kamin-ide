@@ -7,6 +7,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { boolArg, intArg } from './args'
 import { redact } from './redact'
+import type { engineOf } from './render'
 import { summarize } from './summary'
 import {
   isPlainFile,
@@ -28,7 +29,11 @@ function oneLine(s: string, max: number): string {
 
 /** Engine and model fields of one listed chat. A chat that switched engines
  *  lists its segments in order; `engine`/`model` are the ones answering now. */
-function engines(ref: TranscriptRef, engine: 'claude' | 'codex' | null, model: string | null): Record<string, unknown> {
+function engines(
+  ref: TranscriptRef,
+  engine: ReturnType<typeof engineOf> | null,
+  model: string | null,
+): Record<string, unknown> {
   const mixed = ref.mixed
   if (!mixed) return { engine, model }
   const active = mixed.segments[mixed.active]!

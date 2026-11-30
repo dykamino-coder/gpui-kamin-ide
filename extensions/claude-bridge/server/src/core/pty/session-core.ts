@@ -32,6 +32,7 @@ import {
   restartSegmentFresh,
 } from '../conversation/conversation'
 import type { AgentEngineId } from '../../shared/agent-events'
+import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
 import {
   sendToClient,
   writeInputToSession,
@@ -279,12 +280,12 @@ async function createAdmittedSession(
 
   // A chat keeps its engine for life: an existing transcript decides, the
   // client's hint only applies to a conversation this server does not have.
-  // A multi-engine conversation runs the engine of its active segment.
-  const engine =
+  // A multi-engine conversation runs the engine of its active segment (the
+  // manifest refused an engine this server does not run when it was read).
+  const engine: AgentEngineId =
     (manifest ? activeSegment(manifest).engine : null) ??
     (config.resumeConversationId ? resumedEngine(settingsDir, config.resumeConversationId) : null) ??
-    config.engine ??
-    'claude'
+    engineOrLegacy(config.engine)
   if (engine === 'codex') {
     // A conversation's codex segment never ends in "not found": its history
     // is in the unified log, so a lost thread continues in a new one.
@@ -749,12 +750,18 @@ async function createAdmittedSession(
   return session
 }
 
-function resumedEngine(settingsDir: string, conversationId: string): 'claude' | 'codex' | null {
+/** Engine of the transcript a resume continues; null when there is none. A
+ *  transcript of an engine this server does not run is refused: continuing it
+ *  on Claude would hand the chat to the wrong engine. */
+function resumedEngine(settingsDir: string, conversationId: string): AgentEngineId | null {
+  let engine: ReturnType<typeof transcriptEngine>
   try {
-    return transcriptEngine(codexTranscriptPath(settingsDir, conversationId))
+    engine = transcriptEngine(codexTranscriptPath(settingsDir, conversationId))
   } catch {
     return null
   }
+  if (engine !== null && typeof engine === 'object') throw new UnknownEngineError(engine.unknown)
+  return engine
 }
 
 // How long a session survives after its client WS drops without an explicit

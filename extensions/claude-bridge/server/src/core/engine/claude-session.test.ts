@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../shared/agent-events'
 import { ClaudeAgentSession, type ClaudeSessionOps } from './claude-session'
-import { agentEngineOrDefault, isAgentEngineId } from './engines'
 
 function fakeOps() {
   let destroyed: ((code: number | null) => void) | undefined
@@ -81,14 +80,5 @@ describe('ClaudeAgentSession', () => {
     fireDestroyed(137)
     expect(events).toEqual([{ kind: 'session.exited', threadId: 's1', at: 9, code: 137, signal: null }])
     await expect(s.setModel('opus')).rejects.toThrow('not running')
-  })
-})
-
-describe('engine ids', () => {
-  it('accepts known engines and defaults to Claude', () => {
-    expect(isAgentEngineId('codex')).toBe(true)
-    expect(isAgentEngineId('gpt')).toBe(false)
-    expect(agentEngineOrDefault(undefined)).toBe('claude')
-    expect(agentEngineOrDefault('codex')).toBe('codex')
   })
 })

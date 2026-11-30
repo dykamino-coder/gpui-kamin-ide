@@ -18,7 +18,9 @@
 // ============================================================================
 
 import fs from 'node:fs'
+import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import { engineDescriptor, engineDisplayName } from './engines'
 
 /** Tool input/result previews, as long as the Bridge Console shows them. */
 export const HANDOFF_TOOL_PREVIEW_CHARS = 400
@@ -57,12 +59,12 @@ export function withContextBlock(text: string, block: string): string {
 export interface HandoffSource {
   conversationId: string
   /** Engine of the segment the conversation comes from. */
-  engine: 'claude' | 'codex'
+  engine: AgentEngineId
   model: string | null
   /** Every engine that took part so far. */
-  engines?: Array<'claude' | 'codex'>
-  /** The engine that joins (names the tools in the note); the other one by default. */
-  target?: 'claude' | 'codex'
+  engines?: AgentEngineId[]
+  /** The engine that joins: the note names the tools as it calls them. */
+  target: AgentEngineId
 }
 
 export interface Handoff {
@@ -150,17 +152,11 @@ function renderTurns(turns: readonly HandoffTurn[]): string {
 /** Rendered size of one turn plus its separator, as the budget counts it. */
 const turnBytes = (t: HandoffTurn) => bytes(`${label(t.role)}: ${t.text}`) + 2
 
-const ENGINE_NAME = { claude: 'Claude', codex: 'ChatGPT' } as const
-
 /** Whole-block budget in bytes (frame, history and note). */
 function blockBudget(options: { budgetBytes?: number }): number {
   return options.budgetBytes ?? HANDOFF_BUDGET_BYTES
 }
 
-/** How each engine names a Bridge MCP tool: Claude reads the `user-tools`
- *  server of its .mcp.json (pty/session-settings.ts), codex the `bridge`
- *  server of its thread config (codex/config-toml.ts BRIDGE_MCP_SERVER). */
-const TOOL_PREFIX = { claude: 'mcp__user-tools__', codex: 'mcp__bridge__' } as const
 /** The chat-reading tools the note points at (project-sessions/tools.ts). */
 export const HISTORY_TOOLS = [
   'project_session_search',
@@ -186,8 +182,8 @@ const when = (ts: string | null) =>
   ts && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(ts) ? `${ts.slice(0, 16).replace('T', ' ')} UTC` : null
 
 /** The end section: where the joining engine finds what the block leaves out. */
-function historyNote(id: string, engine: 'claude' | 'codex', left: LeftOut | null): string {
-  const tools = HISTORY_TOOLS.map((t) => `${TOOL_PREFIX[engine]}${t}`)
+function historyNote(id: string, engine: AgentEngineId, left: LeftOut | null): string {
+  const tools = HISTORY_TOOLS.map((t) => `${engineDescriptor(engine).mcpToolPrefix}${t}`)
   const period = left?.from && left.to ? ` from ${left.from} to ${left.to}` : ''
   const omitted = !left
     ? 'Nothing is left out: the history above is the whole conversation so far.'
@@ -222,7 +218,7 @@ function historyNote(id: string, engine: 'claude' | 'codex', left: LeftOut | nul
 }
 
 /** Largest note for this id and engine (any counts and dates). */
-const noteBound = (id: string, engine: 'claude' | 'codex') =>
+const noteBound = (id: string, engine: AgentEngineId) =>
   bytes(
     historyNote(id, engine, {
       turns: 99_999_999,
@@ -427,9 +423,9 @@ function requestList(d: TurnDigest, start: number, maxBytes: number): string {
 export function fromDigest(d: TurnDigest, source: HandoffSource, total: number): Handoff | null {
   if (d.total === 0) return null
   const kept = d.kept
-  const target = source.target ?? (source.engine === 'claude' ? 'codex' : 'claude')
-  const names = [...new Set(source.engines ?? [source.engine])].map((e) => ENGINE_NAME[e])
-  const latest = `${ENGINE_NAME[source.engine]}${source.model ? ` (${source.model})` : ''}`
+  const target = source.target
+  const names = [...new Set(source.engines ?? [source.engine])].map(engineDisplayName)
+  const latest = `${engineDisplayName(source.engine)}${source.model ? ` (${source.model})` : ''}`
   const head = [
     `<${CONTEXT_TAG}>`,
     `Bridge note, not written by the user: you are joining a conversation the user is having with`,
