@@ -28,7 +28,8 @@ def test_pub_mods(words):
     out, index = [], 0
     while index < len(words):
         word, line = words[index]
-        if word == 'test_pub_mod' and [w for w, _ in words[index + 1:index + 3]] == ['!', '{']:
+        if (word == 'test_pub_mod' and [w for w, _ in words[index + 1:index + 3]] == ['!', '{']
+                and not (index and words[index - 1][0] == '::')):
             depth, end = 0, index + 2
             for end in range(index + 2, len(words)):
                 depth += (words[end][0] == '{') - (words[end][0] == '}')

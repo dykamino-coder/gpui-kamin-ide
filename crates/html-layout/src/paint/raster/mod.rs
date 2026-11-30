@@ -8,11 +8,7 @@ use crate::text::raster::{Background, ReplicatedBackground};
 use gpui::{ChildPaintContext, Fill, TransformationMatrix, Window, px};
 use std::rc::Rc;
 
-#[cfg_attr(
-    all(test, not(feature = "engine-test-support")),
-    expect(dead_code, reason = "only the facade tests use it")
-)]
-#[cfg(any(test, feature = "engine-test-support"))]
+#[cfg(feature = "engine-test-support")]
 #[test_pub]
 pub(super) fn with_background<R>(
     context: &ChildPaintContext<'_>,

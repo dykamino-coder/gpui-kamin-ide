@@ -127,8 +127,9 @@ impl PaintJobQueue {
             .sum()
     }
 
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn inline_capacities(&self) -> Vec<usize> {
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn inline_capacities(&self) -> Vec<usize> {
         let state = self.0.borrow();
         state.frames.iter().map(|f| f.inline.capacity()).collect()
     }

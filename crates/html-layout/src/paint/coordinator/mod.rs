@@ -141,11 +141,7 @@ fn boundary(window: &mut Window) -> Box<dyn std::any::Any> {
 }
 
 /// Место очередей строк кадров открытого прохода, от внешнего к внутреннему.
-#[cfg_attr(
-    all(test, not(feature = "engine-test-support")),
-    expect(dead_code, reason = "only the facade tests use it")
-)]
-#[cfg(any(test, feature = "engine-test-support"))]
+#[cfg(feature = "engine-test-support")]
 #[test_pub]
 pub(crate) fn inline_capacities(window: &Window) -> Vec<usize> {
     current(window).map_or_else(Vec::new, |pass| pass.jobs.inline_capacities())

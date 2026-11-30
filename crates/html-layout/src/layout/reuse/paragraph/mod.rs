@@ -62,11 +62,7 @@ pub(crate) struct Records {
 }
 
 impl Records {
-    #[cfg_attr(
-        all(test, not(feature = "engine-test-support")),
-        expect(dead_code, reason = "only the facade tests use it")
-    )]
-    #[cfg(any(test, feature = "engine-test-support"))]
+    #[cfg(feature = "engine-test-support")]
     #[test_pub]
     pub(crate) fn stats(&self) -> KeepStats {
         self.stats.get()

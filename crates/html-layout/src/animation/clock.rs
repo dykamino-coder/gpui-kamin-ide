@@ -181,11 +181,7 @@ impl Clock {
 #[cfg(test)]
 mod tests;
 
-#[cfg_attr(
-    all(test, not(feature = "engine-test-support")),
-    expect(dead_code, reason = "only the facade tests use it")
-)]
-#[cfg(any(test, feature = "engine-test-support"))]
+#[cfg(feature = "engine-test-support")]
 #[test_pub]
 pub(super) fn test_frame(ms: u64, source: AnimationTimeSource) -> AnimationFrame {
     AnimationFrame {

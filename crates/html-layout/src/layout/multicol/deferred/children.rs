@@ -8,7 +8,8 @@ use gpui::{App, Window};
 
 impl Recipe {
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn children(&self, width: f32, window: &mut Window, cx: &mut App) -> Vec<StackChild> {
+    #[test_pub]
+    pub(crate) fn children(&self, width: f32, window: &mut Window, cx: &mut App) -> Vec<StackChild> {
         self.recorded_children(width, None, window, cx).0
     }
 

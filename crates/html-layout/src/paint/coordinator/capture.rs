@@ -78,15 +78,13 @@ impl LineCapture {
         }
     }
 
-    #[cfg_attr(all(test, not(feature = "engine-test-support")), expect(dead_code, reason = "only the facade tests use it"))]
-    #[cfg(any(test, feature = "engine-test-support"))]
+    #[cfg(feature = "engine-test-support")]
     #[test_pub]
     pub(crate) fn line_count(&self) -> usize {
         self.lines.borrow().len()
     }
 
-    #[cfg_attr(all(test, not(feature = "engine-test-support")), expect(dead_code, reason = "only the facade tests use it"))]
-    #[cfg(any(test, feature = "engine-test-support"))]
+    #[cfg(feature = "engine-test-support")]
     #[test_pub]
     pub(crate) fn job_count(&self) -> usize {
         self.jobs.borrow().len()

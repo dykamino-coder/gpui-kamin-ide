@@ -32,7 +32,7 @@ enum Kind {
 }
 
 impl Serial {
-    #[cfg(any(test, feature = "engine-test-support"))]
+    #[cfg(feature = "engine-test-support")]
     pub(super) fn uncommitted(&self) -> bool {
         self.leaves
             .iter()

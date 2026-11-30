@@ -116,9 +116,16 @@ def check(root, features=()):
 
 
 MARKS = 'scripts/layout_test_pub.json'
+SUPPORT_LITERAL = '"engine-test-support"'
 ITEMS = {'fn', 'struct', 'enum', 'union', 'trait', 'type', 'const', 'static', 'mod'}
 # Facade consumers outside kamin-html whose product code may name kamin-layout declarations.
 CONSUMERS = ('crates/html/examples', 'crates/engine-bench/src')
+
+
+def helper_file(logical):
+    """A file module under `cfg(any(test, feature = ..))` that is not a test file:
+    a test helper the facade tests reach, so its openings and plain `pub` count."""
+    return 'test' not in logical.rsplit('/', 1)[-1] and '/tests/' not in logical
 
 
 def _close(words, at):
@@ -200,7 +207,8 @@ def _openings(words):
         if keyword == 'use':
             end = words.index(';', at)
             leaves = [words[k] for k in range(at + 1, end)
-                      if words[k].isidentifier() and words[k + 1] in (',', '}', ';')]
+                      if (words[k].isidentifier() or words[k] == '*')
+                      and words[k + 1] in (',', '}', ';')]
             names += [f'use {leaf}' for leaf in leaves]
             continue
         if keyword not in ITEMS:
@@ -232,7 +240,7 @@ def test_pub_marks(sources):
         if item.package != 'kamin-layout':
             continue
         words, whole, _ = streams[item.logical]
-        names = [] if whole else _openings(words)
+        names = [] if whole and not helper_file(item.logical) else _openings(words)
         if names:
             found[item.logical] = sorted(names)
     return dict(sorted(found.items()))
@@ -247,10 +255,14 @@ def test_only_pub(sources, extra_product=()):
     """
     streams = scopes({item.logical: item.text for item in sources.values()})
 
-    def outside(logical):
+    def outside(logical, support=False):
         words, whole, ranges = streams[logical]
-        if whole:
+        if whole and not (support and helper_file(logical)):
             return []
+        if support:
+            # Test helpers under `cfg(any(test, feature = ..))` reach the facade tests too.
+            ranges = [(start, end) for start, end in ranges if SUPPORT_LITERAL not in
+                      words[start:next((k for k in range(start, end) if words[k] in ('{', ';')), end)]]
         return [(index, word) for index, word in enumerate(words)
                 if not any(start <= index < end for start, end in ranges)]
 
@@ -263,7 +275,7 @@ def test_only_pub(sources, extra_product=()):
         if item.package != 'kamin-layout':
             continue
         words = streams[item.logical][0]
-        for index, word in outside(item.logical):
+        for index, word in outside(item.logical, support=True):
             if word != 'pub' or index + 3 >= len(words) or words[index + 1] == '(':
                 continue
             at = _declaration(words, index)
@@ -276,6 +288,40 @@ def test_only_pub(sources, extra_product=()):
             if name.isidentifier() and name not in product:
                 found.append(f'{item.logical}::{name}')
     return sorted(found)
+
+
+def bypass_errors(sources, manifests=()):
+    """Every way to open a kamin-layout declaration besides a counted mark is an error.
+
+    `test_pub` only as `#[test_pub` and `test_pub_mod` only as its macro call (or
+    its definition in the crate root); `kamin_test_pub` only in the one
+    `extern crate kamin_test_pub;` of the root; no glob under a mark; no renamed
+    dependency on the macro crate.
+    """
+    errors = []
+    for item in sources.values():
+        if item.package != 'kamin-layout':
+            continue
+        root = item.physical.endswith('crates/html-layout/src/lib.rs')
+        words = [word for word, _ in tokens(item.text)]
+        for index, word in enumerate(words):
+            marked = words[index - 2:index] == ['#', '[']
+            if word == 'test_pub' and not marked:
+                errors.append(f'{item.physical}: `test_pub` outside `#[test_pub]` opens a declaration '
+                              'past the ratchet (path, cfg_attr, alias or import)')
+            elif word == 'test_pub_mod' and not marked and not (
+                    root and words[index - 2:index] == ['macro_rules', '!']):
+                errors.append(f'{item.physical}: `test_pub_mod` outside its macro call')
+            elif word == 'kamin_test_pub' and not (
+                    root and words[index - 2:index] == ['extern', 'crate'] and words[index + 1:index + 2] == [';']):
+                errors.append(f'{item.physical}: `kamin_test_pub` outside the one '
+                              '`extern crate kamin_test_pub;` of the crate root')
+        errors += [f'{item.physical}: glob under #[test_pub] opens names past the ratchet'
+                   for name in _openings(words) if name == 'use *']
+    for path, text in manifests:
+        if re.search(r'package\s*=\s*"kamin-test-pub"', text):
+            errors.append(f'{path}: renamed dependency on kamin-test-pub')
+    return errors
 
 
 def consumers(root):
@@ -301,7 +347,12 @@ def marks_errors(root, found=None, plain=None):
         errors += [f'{MARKS}: {path}: {name} is no longer opened: record the reduction (--write-marks)'
                    for name in sorted((allowed - have).elements())]
     if plain is not None:
-        required = Counter(recorded.get('required_pub', []))
+        categories = recorded.get('required_pub', {})
+        errors += [f'{MARKS}: required_pub entry {entry} has no category '
+                   '(private_interfaces, struct_update or feature:<name>)'
+                   for entry, category in sorted(categories.items())
+                   if not re.fullmatch(r'private_interfaces|struct_update|feature:[\w-]+', str(category))]
+        required = Counter(list(categories))
         errors += [f'{MARKS}: plain pub in kamin-layout that no product code names: {entry} '
                    '(give it its own visibility, with #[test_pub] if the facade tests need it)'
                    for entry in sorted((Counter(plain) - required).elements())]
@@ -310,10 +361,30 @@ def marks_errors(root, found=None, plain=None):
     return errors
 
 
+def base_errors(root, base):
+    """Neither list may grow against the merge base (`git show <base>:` the JSON)."""
+    result = subprocess.run(['git', 'show', f'{base}:{MARKS}'], cwd=root, text=True,
+                            encoding='utf-8', capture_output=True)
+    if result.returncode:
+        return []  # The base predates the ratchet.
+    then = json.loads(result.stdout)
+    now = json.loads((Path(root) / MARKS).read_text(encoding='utf-8'))
+    errors = []
+    for path, names in sorted(now['test_pub'].items()):
+        before = then.get('test_pub', {}).get(path, [])
+        before = Counter(before if isinstance(before, list) else [])
+        errors += [f'{MARKS}: {path}: {name} is opened, not opened at {base}'
+                   for name in sorted((Counter(names) - before).elements())]
+    errors += [f'{MARKS}: required_pub {entry} is not required at {base}'
+               for entry in sorted(set(now.get('required_pub', {})) - set(then.get('required_pub', {})))]
+    return errors
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--features', action='append', default=[])
+    parser.add_argument('--base', help='merge base: the recorded lists may not grow against it')
     parser.add_argument('--write-marks', action='store_true',
                         help='record a reduction of the #[test_pub] openings; growth is refused')
     args = parser.parse_args()
@@ -331,6 +402,11 @@ def main():
         print(f'{MARKS}: {sum(map(len, found.values()))} openings in {len(found)} files')
         return 0
     errors = check(args.root, args.features) + marks_errors(args.root)
+    errors += bypass_errors(read_sources(args.root),
+                            [(str(path), path.read_text(encoding='utf-8'))
+                             for path in sorted(args.root.glob('**/Cargo.toml')) if 'target' not in path.parts])
+    if args.base:
+        errors += base_errors(args.root, args.base)
     for error in errors:
         print(error)
     if not errors:
