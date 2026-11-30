@@ -52,9 +52,8 @@ pub(super) fn look(doc: &Document, id: &str) -> (f32, f32, Option<f32>) {
 
 #[test]
 fn the_pointer_finds_its_element_in_the_index_of_the_build() {
-    // The build indexes the elements it builds by node key: a pointer key
-    // names one without a walk of the document; a key it did not index
-    // (a removed node) names none.
+    // The build indexes its elements by node key: a pointer key names one
+    // without a walk of the document; a key it did not index names none.
     use kamin_style::values::traversal::KEYED_MISSES;
     use std::sync::atomic::Ordering::Relaxed;
     let mut doc = Document::builder(PAGE, "").build().unwrap();

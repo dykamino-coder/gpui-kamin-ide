@@ -18,9 +18,11 @@
 //!   они пишутся в слой (`layer_write`), а ревизия сохраняет кадр, как
 //!   `Clean`; иначе — новый сохраняемый кадр, как `Patched`.
 
-use crate::document::{Document, bound_contract, state::DocState};
+use crate::document::{Document, bound_contract};
 use crate::{dom::Node, paint::box_tree::styled, style::computed::Damage};
 use std::rc::Rc;
+
+mod adopt;
 
 /// COW paths changed by attribute writes. A paint restyle can also copy
 /// paths to boxes whose attributes did not change.
@@ -112,14 +114,6 @@ impl Document {
         }
     }
 
-    /// Become `next`; the drop of the old revision counts `COMMIT_DROP_NS`.
-    fn replace_with(&mut self, next: Document) {
-        let old = std::mem::replace(self, next);
-        let at = std::time::Instant::now();
-        drop(old);
-        crate::paint_path::add_since(&crate::paint_path::COMMIT_DROP_NS, at);
-    }
-
     fn publish_kept_nodes(&mut self, edited: Edited, styles: &[(super::patch::Path, u64)]) {
         // Paths came from this revision's index; the retained topology is identical.
         let index = self.boxes();
@@ -208,58 +202,5 @@ impl Document {
         self.reuse.defer_repaints(taken.deferred);
         self.reuse.defer_frames(frames);
         true
-    }
-
-    /// Следующая ревизия с деревом `nodes` и прежними значениями документа;
-    /// `restyled` — элементы с новыми каскадными значениями (`Plan::Restyled`).
-    fn adopted(
-        &self,
-        nodes: Vec<Node>,
-        restyled: Option<&[u64]>,
-        key: u64,
-        revision: &crate::budget::RevisionBudget,
-        #[cfg(feature = "engine-bench")] timings: crate::document::BuildTimings,
-    ) -> Document {
-        use crate::paint_path::{COMMIT_PUBLISH_NS, COMMIT_REUSE_NS, COMMIT_STATE_NS, add_since};
-        let at = std::time::Instant::now();
-        let state = DocState::adopting(&self.state);
-        let base = state.values.images.borrow().base().cloned();
-        state.values.admit_revision(revision.clone(), base.as_ref());
-        // Документ отпускает выведенные группы стиля в Drop.
-        state.values.hold_document();
-        add_since(&COMMIT_STATE_NS, at);
-        let at = std::time::Instant::now();
-        crate::document::boxes::BoxTree::edit(&state.boxes).publish_document(
-            &nodes,
-            Some(&self.nodes),
-            &state.values,
-        );
-        add_since(&COMMIT_PUBLISH_NS, at);
-        let _reuse = super::element_state::Since(&COMMIT_REUSE_NS, std::time::Instant::now());
-        match restyled {
-            // A restyle reaches the records as a rebuild's does.
-            Some(ids) => self.reuse.restyle(&self.nodes, &nodes, ids),
-            // The records hold for the patched tree only by the next build's
-            // comparison (`layout::reuse::Store::patch`).
-            None => self.reuse.patch(),
-        }
-        Document {
-            state,
-            nodes: Rc::new(nodes),
-            tree: crate::document::scope::next_tree(),
-            retained: Default::default(),
-            root_phases: self.root_phases.clone(),
-            reuse: self.reuse.clone(),
-            restyle: self.restyle.clone(),
-            root: self.root.clone(),
-            key,
-            theme_css: self.theme_css.clone(),
-            base_url: self.base_url.clone(),
-            xml: self.xml,
-            last_failure: None,
-            media_reads: self.media_reads.clone(),
-            #[cfg(feature = "engine-bench")]
-            timings,
-        }
     }
 }

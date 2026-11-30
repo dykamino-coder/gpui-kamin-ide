@@ -14,10 +14,6 @@ mod heap;
 /// Исходный DOM этим пределом не ограничен.
 pub const MAX_DEPTH: usize = crate::budget::DocumentLimits::BOX_DEPTH;
 
-/// Pointer keys that named no built element (`TraversalState::element`):
-/// the DevTools journal's `keyed_misses`.
-pub static KEYED_MISSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 #[derive(Default)]
 pub struct TraversalState {
     source: RefCell<Option<Admitted>>,
@@ -52,7 +48,9 @@ pub struct TraversalState {
     rebuild: RefCell<Option<rebuild::Rebuild>>,
 }
 
+mod keys;
 mod rebuild;
+pub use keys::KEYED_MISSES;
 
 impl TraversalState {
     pub fn retain(&self, source: Admitted) {
@@ -126,41 +124,13 @@ impl TraversalState {
 
     /// Обход построил коробку исходного элемента; его ключ выдан при создании.
     pub fn record_element(&self, handle: &Handle) {
-        self.keys
-            .borrow_mut()
-            .insert(handle.key().packed(), std::rc::Rc::downgrade(handle));
+        self.index_element(handle);
         if self.rebuilt_element(handle) {
             return;
         }
         self.elements
             .borrow_mut()
             .push(std::rc::Rc::as_ptr(handle) as usize);
-    }
-
-    /// The live built element of node key `key`; `None` (counted as
-    /// `KEYED_MISSES`) for a key no build of this revision indexed: the node
-    /// was removed, or it has no box (Blink keeps its hover target by node,
-    /// `Document::hover_element_`, not by a search of the tree).
-    pub fn element(&self, key: u64) -> Option<Handle> {
-        let found = self
-            .keys
-            .borrow()
-            .get(&key)
-            .and_then(std::rc::Weak::upgrade);
-        let found = found.filter(|n| n.key().packed() == key);
-        if found.is_none() {
-            KEYED_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        found
-    }
-
-    /// Drop the index entries of elements no longer alive once they make up
-    /// half of it: subtree rebuilds index their elements again.
-    fn prune_keys(&self) {
-        let mut keys = self.keys.borrow_mut();
-        if keys.len() > 2 * self.elements.borrow().len() + 64 {
-            keys.retain(|_, n| n.strong_count() > 0);
-        }
     }
 
     /// Адреса построенных исходных элементов удерживаемого DOM.

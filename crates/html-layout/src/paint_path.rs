@@ -105,24 +105,24 @@ pub static COMMIT_DROP_NS: AtomicU64 = AtomicU64::new(0);
 /// Restyles of known elements whose records were compared over the whole
 /// document (`layout::reuse::rebase`: a restyled block changed what follows
 /// it in document order, or an element lay in no flow block).
-pub static REBASE_ALL: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_ALL: AtomicU64 = AtomicU64::new(0);
 /// Parts of the rebase of the records over a restyle of known elements:
 /// finding the flow blocks that hold them, comparing those blocks in the two
 /// trees, and deciding the records.
-pub static REBASE_LOCATE_NS: AtomicU64 = AtomicU64::new(0);
-pub static REBASE_COMPARE_NS: AtomicU64 = AtomicU64::new(0);
-pub static REBASE_RETAIN_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_LOCATE_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_COMPARE_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RETAIN_NS: AtomicU64 = AtomicU64::new(0);
 /// The rest of the restyle of the records: the release of their sources,
 /// the reset of the replays and frame-local plans, the keys and the store's
 /// state after the decision.
-pub static REBASE_RELEASE_NS: AtomicU64 = AtomicU64::new(0);
-pub static REBASE_RESET_NS: AtomicU64 = AtomicU64::new(0);
-pub static REBASE_TAIL_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RELEASE_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RESET_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_TAIL_NS: AtomicU64 = AtomicU64::new(0);
 /// Parts of the reset of the replays (`Store::reset_replays`): the kept
 /// paragraphs, the child-list plans, the float-band plans.
-pub static REBASE_RESET_PARAGRAPHS_NS: AtomicU64 = AtomicU64::new(0);
-pub static REBASE_RESET_PLANS_NS: AtomicU64 = AtomicU64::new(0);
-pub static REBASE_RESET_BANDS_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RESET_PARAGRAPHS_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RESET_PLANS_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RESET_BANDS_NS: AtomicU64 = AtomicU64::new(0);
 
 /// Adds the time since `since` to `counter` (one of the `*_NS` counters).
 pub fn add_since(counter: &AtomicU64, since: std::time::Instant) {
