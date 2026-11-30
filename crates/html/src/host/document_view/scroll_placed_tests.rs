@@ -54,19 +54,20 @@ fn the_own_overflow_of_an_inline_block_counts(cx: &mut TestAppContext) {
 const ATOM: &str = "x <span style='display:inline-block;width:50px;height:20px'>\
                     <div style='width:500px;height:20px;background:#0f0'></div></span>";
 
-/// Known defect, an axis of review 1319 rev18 point 2: in a vertical-rl
-/// scroller the own overflow of an atom in a line does not reach the range
-/// (measured: the green box stays at -280 under the wheel, in the scroller
-/// and in a block inside it). A vertical line with an atom is not a native
-/// paragraph (`atoms_fit_line`); the cause on that route is not found yet
-/// (the same atom in a vertical paragraph adds no own overflow either:
-/// `atoms_overflow` is horizontal only). The test fails until that route
-/// reports it; then drop `should_panic`.
+/// Known defect, a regression of this change (main scrolls this case to its
+/// end): in a vertical-rl scroller an atom's own overflow in a line does not
+/// reach the range (the green box stays at -280 under the wheel). A vertical
+/// line with an atom is flat content turned by `VerticalText`, laid out as
+/// its own root under a childless leaf, and the atom is measured physically
+/// by `PhysicalAtomic`, whose measured content carries no overflow: neither
+/// reports what the turned line holds. The test fails until both do; then
+/// drop `should_panic`.
 #[gpui::test]
-#[should_panic(expected = "vertical-rl: end padding")]
+#[should_panic(expected = "vertical-rl in a block: end padding")]
 fn the_own_overflow_of_an_inline_block_in_a_vertical_line(cx: &mut TestAppContext) {
-    let html = scroller("vertical-rl", "ltr", "block", ATOM);
-    expect_end_padding(cx, &[("vertical-rl", html, 0, 500., true)]);
+    let in_block = format!("<div>{ATOM}</div>");
+    let html = scroller("vertical-rl", "ltr", "block", &in_block);
+    expect_end_padding(cx, &[("vertical-rl in a block", html, 0, 500., true)]);
 }
 
 /// Review 1319 rev18, point 2: a right-to-left line with an atom
@@ -83,13 +84,7 @@ fn the_own_overflow_of_an_inline_block_in_a_right_to_left_line(cx: &mut TestAppC
                 background:#0f0'></span>";
     // A right-to-left scroller inside a left-to-right one: the inner frame
     // projects its own row; the wheel at the inner scroller's corner scrolls it.
-    let nested = format!(
-        "<body style='margin:0'><div style='width:300px;height:300px;overflow:auto;\
-         scrollbar-width:none'>{}</div></body>",
-        scroller("horizontal-tb", "rtl", "block", ATOM)
-            .trim_start_matches("<body style='margin:0'>")
-            .trim_end_matches("</body>")
-    );
+    let nested = nested(&scroller("horizontal-tb", "rtl", "block", ATOM));
     expect_end_padding(
         cx,
         &[
@@ -112,19 +107,61 @@ fn the_own_overflow_of_an_inline_block_in_a_right_to_left_line(cx: &mut TestAppC
     );
 }
 
-/// Known defect, recorded by review 1319 rev18: an absolutely positioned
-/// box at its static position in a line is laid out and placed by the
-/// paragraph's prepaint (`text::paragraph::element::prepaint`), not by
-/// layout, so the range layout gives does not reach it. The test fails until
-/// such a box is placed by layout; then drop `should_panic`.
+/// Known defect, a regression of this change (main reached the ltr, rtl and
+/// vertical-rl cases by a probe on every box): an absolutely positioned box
+/// at its static position in a line is placed at prepaint, by the
+/// paragraph's overlay loop (`text::paragraph::element::prepaint`) or by
+/// `LatePlace` moving it to its static-position spot, so layout's range does
+/// not reach it on any axis, under any containing block, nested or not. The
+/// test fails until line layout gives such a box to its containing block as
+/// an out-of-flow candidate (Taffy `oof`); then drop `should_panic`.
 #[gpui::test]
 #[should_panic(expected = "ltr: end padding")]
 fn an_absolute_box_in_a_line_counts(cx: &mut TestAppContext) {
-    let content = "<div style='position:relative'>text \
-                   <span style='position:absolute;width:500px;height:20px;\
-                   background:#0f0'></span></div>";
-    let html = scroller("horizontal-tb", "ltr", "block", content);
-    expect_end_padding(cx, &[("ltr", html, 0, 500., false)]);
+    let abs = "<span style='position:absolute;width:500px;height:20px;\
+               background:#0f0'></span>";
+    let block = format!("<div style='position:relative'>text {abs}</div>");
+    let inline = format!("<div>text <span style='position:relative'>cb {abs}</span></div>");
+    let page = |mode: &str, dir: &str, content: &str| scroller(mode, dir, "block", content);
+    expect_end_padding(
+        cx,
+        &[
+            ("ltr", page("horizontal-tb", "ltr", &block), 0, 500., false),
+            ("rtl", page("horizontal-tb", "rtl", &block), 0, 500., true),
+            (
+                "vertical-rl",
+                page("vertical-rl", "ltr", &block),
+                0,
+                500.,
+                true,
+            ),
+            (
+                "inline cb",
+                page("horizontal-tb", "ltr", &inline),
+                0,
+                500.,
+                false,
+            ),
+            (
+                "nested",
+                nested(&page("horizontal-tb", "ltr", &block)),
+                0,
+                500.,
+                false,
+            ),
+        ],
+    );
+}
+
+/// `page`, a scroller page, as the content of an outer 300px scroller at the
+/// same corner: the wheel at that corner scrolls the inner one.
+fn nested(page: &str) -> String {
+    format!(
+        "<body style='margin:0'><div style='width:300px;height:300px;overflow:auto;\
+         scrollbar-width:none'>{}</div></body>",
+        page.trim_start_matches("<body style='margin:0'>")
+            .trim_end_matches("</body>")
+    )
 }
 
 /// Eight 100px columns of a 200px multicol container `100px` tall; the last
