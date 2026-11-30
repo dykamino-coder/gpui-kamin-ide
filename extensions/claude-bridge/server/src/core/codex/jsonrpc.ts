@@ -1,7 +1,8 @@
 // ============================================================================
 // Newline-delimited JSON-RPC over a pair of byte streams — the framing
-// `codex app-server` uses on stdio. Codex omits the `"jsonrpc": "2.0"` member,
-// so neither side sends it; incoming messages are classified by shape:
+// `codex app-server` uses on stdio, and the Agent Client Protocol (acp/). Codex
+// omits the `"jsonrpc": "2.0"` member, so it is sent only when the peer needs
+// it (`jsonrpc2`); incoming messages are classified by shape:
 // `{id, method}` server request, `{method}` notification, `{id, result|error}`
 // response. Every request has a deadline and every pending request is settled
 // when the connection closes, so a dead child can never strand a caller.
@@ -56,6 +57,10 @@ export interface JsonRpcConnectionOptions {
   onProtocolError?: (error: Error) => void
   /** Sees every parsed message in both directions (fixture recording, diagnostics). */
   onTrace?: (direction: 'in' | 'out', message: Record<string, unknown>) => void
+  /** Stamp `"jsonrpc": "2.0"` on every outgoing message: peers that follow the
+   *  JSON-RPC 2.0 envelope strictly (ACP agents) reject frames without it.
+   *  Incoming messages are classified by shape either way. */
+  jsonrpc2?: boolean
 }
 
 export interface RequestOptions {
@@ -78,6 +83,8 @@ export class JsonRpcConnection {
   private readonly closeListeners = new Set<(error: Error) => void>()
   private handler: ServerRequestHandler | undefined
   private buffer = ''
+  /** Where the next newline search starts: everything before it holds none. */
+  private scanFrom = 0
   private readonly decoder = new StringDecoder('utf8')
   private closedWith: Error | undefined
   private readonly defaultTimeoutMs: number
@@ -180,21 +187,29 @@ export class JsonRpcConnection {
     this.listeners.clear()
   }
 
-  private write(message: Record<string, unknown>): void {
+  private write(body: Record<string, unknown>): void {
     if (this.closedWith) throw this.closedWith
+    const message = this.options.jsonrpc2 ? { jsonrpc: '2.0', ...body } : body
     this.options.onTrace?.('out', message)
     this.writable.write(JSON.stringify(message) + '\n')
   }
 
   private readonly onData = (chunk: Buffer | string) => {
     this.buffer += typeof chunk === 'string' ? chunk : this.decoder.write(chunk)
-    let newline: number
-    while ((newline = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, newline).trim()
-      this.buffer = this.buffer.slice(newline + 1)
+    // Scan only what arrived since the last chunk and cut the buffer once per
+    // chunk: a frame torn into many chunks, or a chunk of many frames, stays
+    // linear in its size.
+    let start = 0
+    let newline = this.buffer.indexOf('\n', this.scanFrom)
+    while (newline >= 0) {
+      const line = this.buffer.slice(start, newline).trim()
+      start = newline + 1
       if (line) this.dispatch(line)
       if (this.closedWith) return
+      newline = this.buffer.indexOf('\n', start)
     }
+    if (start > 0) this.buffer = this.buffer.slice(start)
+    this.scanFrom = this.buffer.length
     // Character count never exceeds the UTF-8 byte count, so a line within the
     // byte limit is never cut.
     if (this.buffer.length > this.maxLineBytes) {
