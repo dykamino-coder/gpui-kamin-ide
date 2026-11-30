@@ -358,21 +358,26 @@ export function SingleDashboard() {
           items={sessionsItems}
         />
         <EngineCards
-          renderTerminal={(engine, controls, refresh) => (
-            <TerminalAccountCard
-              engine={engine}
-              controls={controls}
-              items={engine.account.loggedIn ? accountItems : []}
-              refresh={async () => {
-                if (engine.runnable && engine.loginCommand) handleAccountRefresh(true)
-                await refresh()
-              }}
-              loading={engine.runnable && (accountRefreshing.value || usageLoading.value)}
-              hint={engine.runnable ? accountAgo : undefined}
-            >
-              {engine.account.loggedIn && <UsageBars usage={usageData.value} loading={usageLoading.value} />}
-            </TerminalAccountCard>
-          )}
+          renderTerminal={(engine, controls, refresh) => {
+            const usesDashboardAccount = engine.accountSource === 'dashboard-account'
+            return (
+              <TerminalAccountCard
+                engine={engine}
+                controls={controls}
+                items={usesDashboardAccount && engine.account.loggedIn ? accountItems : []}
+                refresh={async () => {
+                  if (usesDashboardAccount) handleAccountRefresh(true)
+                  await refresh()
+                }}
+                loading={usesDashboardAccount && (accountRefreshing.value || usageLoading.value)}
+                hint={usesDashboardAccount ? accountAgo : undefined}
+              >
+                {usesDashboardAccount && engine.account.loggedIn && (
+                  <UsageBars usage={usageData.value} loading={usageLoading.value} />
+                )}
+              </TerminalAccountCard>
+            )
+          }}
         />
         <StatusCard
           icon="fa-solid fa-server"

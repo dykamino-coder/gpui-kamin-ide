@@ -24,6 +24,7 @@ export interface DashboardEngine {
   displayName: string
   color: string
   loginCommand: string | null
+  accountSource: 'dashboard-account' | null
   runnable: boolean
   enabled: boolean
   capabilities: EngineAdminCapabilities

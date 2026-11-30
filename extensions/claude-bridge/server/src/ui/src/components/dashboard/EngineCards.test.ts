@@ -54,6 +54,7 @@ beforeEach(() => {
     displayName: engine.displayName,
     color: engine.color,
     loginCommand: engine.loginCommand,
+    accountSource: engine.accountSource,
     runnable: engine.runnable,
     capabilities: engine.admin,
     enabled: engine.runnable,

@@ -32,6 +32,7 @@ export interface EngineDescriptor {
   readonly displayName: string
   readonly color: string
   readonly loginCommand: string | null
+  readonly accountSource: DashboardEngine['accountSource']
   readonly pricing: 'anthropic' | 'openai' | 'unpriced'
   readonly cli: {
     readonly command: string
@@ -53,6 +54,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     displayName: 'Claude',
     color: 'var(--accent-orange)',
     loginCommand: 'claude --dangerously-skip-permissions /login',
+    accountSource: 'dashboard-account',
     pricing: 'anthropic',
     cli: {
       command: 'claude',
@@ -83,6 +85,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     displayName: 'ChatGPT',
     color: 'var(--accent-green)',
     loginCommand: null,
+    accountSource: null,
     pricing: 'openai',
     cli: {
       command: 'codex',
@@ -109,6 +112,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     displayName: 'Antigravity',
     color: 'var(--accent-blue)',
     loginCommand: null,
+    accountSource: null,
     pricing: 'unpriced',
     cli: { command: 'agy', args: ['--version'] },
     mcpToolPrefix: '',

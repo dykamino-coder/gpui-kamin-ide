@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { registerEngineRoutes, engineAdminDeps } from './engines'
 import { ADMIN_ENGINES, isAgentEngineId } from '../../engine/engines'
 import { LastEnabledEngineError } from '../../engine/engine-enablement'
+import { dashboardEngine } from '../../api/schemas'
 
 function fixture(kind?: 'api') {
   const enabled: Record<string, boolean> = { claude: true, codex: true, antigravity: false }
@@ -40,6 +41,11 @@ describe('registry-driven administrative inventory', () => {
     const { engines } = (await res.json()) as any
     expect(engines.map((e: any) => e.id)).toEqual(ADMIN_ENGINES.map((e) => e.id))
     expect(engines[0].account.loggedIn).toBe(true)
+    expect(engines.map((engine: any) => dashboardEngine.parse(engine).accountSource)).toEqual([
+      'dashboard-account',
+      null,
+      null,
+    ])
     expect(engines[2]).toMatchObject({
       id: 'antigravity',
       enabled: false,

@@ -7,6 +7,9 @@ import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 dashboardEngines.value = ADMIN_ENGINES.map((e) => ({
   id: e.id,
   displayName: e.displayName,
+  color: e.color,
+  loginCommand: e.loginCommand,
+  accountSource: e.accountSource,
   runnable: e.runnable,
   enabled: e.runnable,
   capabilities: e.admin,

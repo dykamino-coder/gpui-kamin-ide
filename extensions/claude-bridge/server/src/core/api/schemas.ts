@@ -12,6 +12,7 @@ export const dashboardEngine = z.object({
   displayName: str,
   color: str,
   loginCommand: nullableString,
+  accountSource: z.literal('dashboard-account').nullable(),
   runnable: bool,
   enabled: bool,
   capabilities: z.object({
