@@ -2,6 +2,7 @@
 //! (`unit`, "isolated"), for the DevTools `why` journal: the first box of the
 //! two trees that differs, and the part of it that differs.
 
+use super::super::why_value::first_difference as difference;
 use crate::dom::{Element, Node};
 
 /// Journal the first difference of `walked` (the subtree's walk before the
@@ -68,21 +69,4 @@ fn first(a: &Element, b: &Element) -> Option<String> {
         }
     }
     None
-}
-
-/// About 60 characters of each side from just before their first difference.
-fn difference(a: &str, b: &str) -> String {
-    let at = a
-        .char_indices()
-        .zip(b.chars())
-        .find(|((_, x), y)| x != y)
-        .map_or(a.len().min(b.len()), |((i, _), _)| i);
-    let from = |s: &str| {
-        let mut start = at.saturating_sub(24).min(s.len());
-        while !s.is_char_boundary(start) {
-            start -= 1;
-        }
-        s[start..].chars().take(60).collect::<String>()
-    };
-    format!("{} -> {}", from(a), from(b))
 }

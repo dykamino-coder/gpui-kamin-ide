@@ -37,9 +37,19 @@ fn a_group_continued_in_the_next_column_is_hit_there() {
     let html = "<style>body{margin:0}</style>\
 <div style='columns:2;gap:0;width:100px;height:100px;column-fill:auto'>\
 <div style='opacity:0.5'><div style='height:200px;cursor:pointer;background:#0000ff'></div></div></div>";
-    let at = cursors(html, false, 400., 200., &[(25., 50.), (75., 50.), (25., 150.)]);
+    let at = cursors(
+        html,
+        false,
+        400.,
+        200.,
+        &[(25., 50.), (75., 50.), (25., 150.)],
+    );
     assert_eq!(at[0], CursorStyle::PointingHand, "first column");
-    assert_eq!(at[1], CursorStyle::PointingHand, "the group's copy in column 2");
+    assert_eq!(
+        at[1],
+        CursorStyle::PointingHand,
+        "the group's copy in column 2"
+    );
     assert_eq!(at[2], CursorStyle::Arrow, "below the columns");
 }
 
