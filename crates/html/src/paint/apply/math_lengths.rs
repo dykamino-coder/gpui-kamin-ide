@@ -9,7 +9,8 @@ use gpui::{Div, Styled};
 pub(super) fn set(d: &mut Div, slot: usize, value: Option<Len>, add: f32, vcx: ValueCx<'_>) {
     if let Some(map) = &mut d.style().layout_calculations {
         if let Some(values) = &mut map.values {
-            std::sync::Arc::make_mut(values).retain(|(key, _)| *key != slot);
+            let entries: &mut std::sync::Arc<Vec<(usize, gpui::Calculation)>> = values;
+            std::sync::Arc::make_mut(entries).retain(|(key, _)| *key != slot);
         }
     }
     let Some(value @ Len::Math(_)) = value else {
@@ -23,7 +24,9 @@ pub(super) fn set(d: &mut Div, slot: usize, value: Option<Len>, add: f32, vcx: V
         return;
     };
     let map = d.style().layout_calculations.get_or_insert_default();
-    let values = std::sync::Arc::make_mut(map.values.get_or_insert_default());
+    let entries: &mut std::sync::Arc<Vec<(usize, gpui::Calculation)>> =
+        map.values.get_or_insert_default();
+    let values = std::sync::Arc::make_mut(entries);
     values.push((
         slot,
         gpui::Calculation::new(move |basis| {
@@ -78,15 +81,14 @@ pub(super) fn apply(
                     .px(value, vcx)
                 })
                 .flatten();
-            match slot {
-                1 => d.style().size.height = Some(gpui::Length::Auto),
-                3 => {
-                    d.style().min_size.height =
-                        Some(resolved.map_or(gpui::Length::Auto, |v| gpui::px(v.max(0.0)).into()))
-                }
-                5 => d.style().max_size.height = Some(gpui::Length::Auto),
+            let target: &mut gpui::SizeRefinement<gpui::Length> = match slot {
+                1 => &mut d.style().size,
+                3 => &mut d.style().min_size,
+                5 => &mut d.style().max_size,
                 _ => unreachable!(),
-            }
+            };
+            target.height =
+                Some(resolved.map_or(gpui::Length::Auto, |v| gpui::px(v.max(0.0)).into()));
         } else {
             set(&mut d, slot, Some(value), extra[slot % 2], vcx);
         }
@@ -99,10 +101,12 @@ pub(super) fn apply(
                 && !c.cb_height_def
                 && value.is_some_and(|v| v.math_any(vcx, |s| s.has_percentage || s.pct != 0.0));
             if auto {
+                let style: &mut gpui::StyleRefinement = d.style();
+                let inset: &mut gpui::EdgesRefinement<gpui::Length> = &mut style.inset;
                 if i == 0 {
-                    d.style().inset.top = Some(gpui::Length::Auto);
+                    inset.top = Some(gpui::Length::Auto);
                 } else {
-                    d.style().inset.bottom = Some(gpui::Length::Auto);
+                    inset.bottom = Some(gpui::Length::Auto);
                 }
             } else {
                 set(&mut d, 6 + i, value, 0.0, vcx);
