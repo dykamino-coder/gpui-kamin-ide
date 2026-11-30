@@ -17,7 +17,7 @@ pub(crate) fn prepaint_hitbox(
 
 /// One native mapping of the computed cursor for text and boxes (CSS UI 4 §5.1.1).
 /// Native cursor images are unsupported; use the parsed keyword fallback.
-pub fn css_cursor(value: &crate::style::computed::CursorValue) -> Option<gpui::CursorStyle> {
+fn css_cursor(value: &crate::style::computed::CursorValue) -> Option<gpui::CursorStyle> {
     use gpui::CursorStyle as C;
     Some(match value.keyword() {
         "auto" => return None,
