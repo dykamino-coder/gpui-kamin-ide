@@ -53,10 +53,12 @@ impl Store {
         crate::paint_path::add_since(&crate::paint_path::REBASE_RESET_NS, at);
         let ((was, a), (now, b)) = (flow_blocks(old), flow_blocks(new));
         let mut memo = CascadedMemo::default();
-        let known = match (&a, &b, restyled) {
-            (Some(a), Some(b), Some(ids)) => invalidated(was, now, a, b, ids, &mut memo),
-            _ => None,
-        };
+        // Unwrapped roots leave no root box; a restyled html/body is in no block.
+        let (ra, rb) = (
+            a.as_deref().unwrap_or_default(),
+            b.as_deref().unwrap_or_default(),
+        );
+        let known = restyled.and_then(|ids| invalidated(was, now, ra, rb, ids, &mut memo));
         // A restyle whose elements all lie in flow blocks restyled no root box.
         // Its blocks may still change what follows them in document order
         // (counters, list numbers), so the blocks are compared all the same.
