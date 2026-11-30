@@ -1,9 +1,18 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
 import { registerEngineRoutes, type engineAdminDeps } from './engines'
+import { engineEnabled, setEngineEnabled } from '../../engine/engine-enablement'
+
+const settings = vi.hoisted(() => ({ value: '{}' }))
+vi.mock('../../config/settings', () => ({
+  getSetting: () => settings.value,
+  setSetting: async (_key: string, value: string) => {
+    settings.value = value
+  },
+}))
 
 function removeFixture(root: string): void {
   if (
@@ -26,14 +35,12 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
     const bundle = await build({
       stdin: {
         contents: `import {render} from 'preact';
-        import {EngineCards, engineCardState, engineInventoryItems} from './src/components/dashboard/EngineCards';
-        import {StatusCard} from './src/components/dashboard/StatusCard';
+        import {EngineCards} from './src/components/dashboard/EngineCards';
         import {EngineFilterTabs} from './src/components/dashboard/engine';
         import styles from './src/SingleDashboard.module.css';
         import './src/assets/styles/variables.css'; import './src/assets/styles/global.css';
         render(<div class={styles.dashboard} style={{width:'100%',overflow:'auto'}}><h1>Engine fixture</h1><EngineFilterTabs/><div class={styles.statusRow}>
-          <EngineCards renderClaude={(engine, controls) => <StatusCard title={engine.displayName}
-          icon="fa-solid fa-user" status={engineCardState(engine)} items={engineInventoryItems(engine)}>{controls}</StatusCard>}/>
+          <EngineCards/>
         </div></div>, document.getElementById('app'));`,
         resolveDir: path.resolve('src/ui'),
         sourcefile: 'fixture.tsx',
@@ -48,7 +55,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       outfile: 'fixture.js',
     })
     const app = new Hono()
-    const enabled: Record<string, boolean> = { claude: true, codex: true, antigravity: false }
+    settings.value = '{}'
     let missing = false
     let failed = false
     let signedIn = false
@@ -59,14 +66,14 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         version: missing ? null : 'synthetic-1',
         reason: missing ? 'CLI is not installed' : null,
       }),
-      enabled: (id) => enabled[id] ?? false,
+      enabled: engineEnabled,
       setEnabled: async (id, value) => {
-        enabled[id] = value
+        await setEngineEnabled(id, value)
         writes++
       },
       account: async (id) => ({
-        loggedIn: id === 'antigravity' ? false : signedIn,
-        error: failed ? 'Synthetic account check failed' : null,
+        loggedIn: id === 'antigravity' ? null : signedIn,
+        error: failed && id !== 'antigravity' ? 'Synthetic account check failed' : null,
       }),
     }
     registerEngineRoutes(app, deps)
@@ -108,11 +115,33 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         ),
       ).toBe(true)
       expect(await page.$eval('button[aria-pressed]:last-child', (button) => button.textContent)).toBe('Antigravity')
+      expect(await page.evaluate("document.body.textContent.includes('Unknown')")).toBe(true)
+      expect(
+        await page.$$eval(
+          'button',
+          (buttons) => buttons.find((b) => b.textContent?.includes('Sign in with Antigravity'))?.disabled,
+        ),
+      ).toBe(true)
       if (artifacts) await page.screenshot({ path: path.join(artifacts, 'engines-desktop.png'), fullPage: true })
       await page.click('input[type=checkbox]')
       await page.waitForFunction("!document.querySelector('input[type=checkbox]')?.disabled")
-      expect(enabled.claude).toBe(false)
+      expect(engineEnabled('claude')).toBe(false)
       expect(writes).toBe(1)
+      expect(JSON.parse(settings.value)).toEqual({ claude: false })
+      await page.click('input[aria-label="Enable ChatGPT"]')
+      await page.waitForFunction(
+        "document.body.textContent.includes('at least one runnable engine must remain enabled')",
+      )
+      expect(engineEnabled('codex')).toBe(true)
+      expect(
+        await page.$eval(
+          'input[aria-label="Enable ChatGPT"]',
+          (input) => (input as unknown as { checked: boolean }).checked,
+        ),
+      ).toBe(true)
+      expect(writes).toBe(1)
+      if (artifacts)
+        await page.screenshot({ path: path.join(artifacts, 'engines-last-enabled-conflict.png'), fullPage: true })
       for (const state of ['missing', 'error', 'signed-in'] as const) {
         missing = state === 'missing'
         failed = state === 'error'

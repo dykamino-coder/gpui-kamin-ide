@@ -1,10 +1,8 @@
 import type { Hono } from 'hono'
 import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
-import { ADMIN_ENGINES, isDashboardEngineId } from '../../engine/engines'
+import { ADMIN_ENGINES, engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 import { engineCliStatus } from '../../engine/cli-status'
-import { engineEnabled, setEngineEnabled } from '../../engine/engine-enablement'
-import { claudeAuth } from '../../engine/engine-auth'
-import { codexRuntime } from '../../codex/codex-runtime'
+import { engineEnabled, LastEnabledEngineError, setEngineEnabled } from '../../engine/engine-enablement'
 import { denyApiToken } from '../authz'
 
 export const engineAdminDeps = {
@@ -12,10 +10,8 @@ export const engineAdminDeps = {
   enabled: engineEnabled,
   setEnabled: setEngineEnabled,
   account: async (id: DashboardEngineId, fresh: boolean): Promise<DashboardEngine['account']> => {
-    if (id === 'antigravity') return { loggedIn: false, error: null }
-    if (id === 'claude') return { loggedIn: (await claudeAuth().status({ fresh })).loggedIn, error: null }
-    const status = await codexRuntime().accountStatus({ fresh })
-    return { loggedIn: status.checkFailed ? null : status.loggedIn, error: status.error?.message ?? null }
+    const descriptor = engineDescriptor(id)
+    return descriptor.account ? descriptor.account(fresh) : { loggedIn: null, error: null }
   },
 }
 
@@ -40,6 +36,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
         return {
           id: descriptor.id,
           displayName: descriptor.displayName,
+          color: descriptor.color,
+          loginCommand: descriptor.loginCommand,
           runnable: descriptor.runnable,
           enabled: deps.enabled(descriptor.id),
           capabilities: descriptor.admin,
@@ -60,7 +58,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
     if (typeof body?.enabled !== 'boolean') return c.json({ error: 'enabled must be a boolean' }, 400)
     try {
       await deps.setEnabled(id, body.enabled)
-    } catch {
+    } catch (error) {
+      if (error instanceof LastEnabledEngineError) return c.json({ error: error.message }, 409)
       return c.json({ error: 'Could not save engine state' }, 500)
     }
     return c.json({ id, enabled: deps.enabled(id) })

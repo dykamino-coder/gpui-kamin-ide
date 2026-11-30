@@ -20,7 +20,7 @@ import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import type { UsageData, AccountInfo } from './services/api-client'
 import { UsageBars } from './components/dashboard/UsageBars'
-import { EngineCards, engineInventoryItems, engineCardState } from './components/dashboard/EngineCards'
+import { EngineCards, TerminalAccountCard } from './components/dashboard/EngineCards'
 import { dashboardEngines } from './signals/engines'
 import { UsageChart } from './components/dashboard/UsageChart'
 import { ApiErrorsCard } from './components/dashboard/ApiErrorsCard'
@@ -28,7 +28,6 @@ import { McpUsageReport } from './components/dashboard/McpUsageReport'
 import { ActivePtySessions } from './components/dashboard/ActivePtySessions'
 import { engineBreakdown, ptyUserKey } from './components/dashboard/pty-groups'
 
-import { navigateToConsole } from './router'
 import styles from './SingleDashboard.module.css'
 
 const showHealthModal = signal(false)
@@ -106,16 +105,6 @@ function handleAccountRefresh(force = true) {
     .finally(() => {
       usageLoading.value = false
     })
-}
-
-function handleLogin() {
-  navigateToConsole()
-  setTimeout(() => {
-    const termEvent = new CustomEvent('terminal:command', {
-      detail: { command: 'claude --dangerously-skip-permissions /login' },
-    })
-    window.dispatchEvent(termEvent)
-  }, 500)
 }
 
 export function SingleDashboard() {
@@ -369,48 +358,20 @@ export function SingleDashboard() {
           items={sessionsItems}
         />
         <EngineCards
-          renderClaude={(engine, controls, refresh) => (
-            <StatusCard
-              icon="fa-solid fa-user"
-              iconColor="var(--accent-purple)"
-              title={engine.displayName}
-              status={engineCardState(engine)}
-              items={[...engineInventoryItems(engine), ...(engine.account.loggedIn ? accountItems : [])]}
-              action={
-                engine.account.loggedIn !== false
-                  ? {
-                      icon: 'fa-solid fa-rotate',
-                      label: 'Refresh Account',
-                      onClick: () => {
-                        handleAccountRefresh(true)
-                        void refresh()
-                      },
-                      loading: accountRefreshing.value || usageLoading.value,
-                      hint: accountAgo,
-                    }
-                  : {
-                      icon: 'fa-solid fa-right-to-bracket',
-                      label: 'Login',
-                      onClick: handleLogin,
-                      disabled: !engine.enabled,
-                    }
-              }
+          renderTerminal={(engine, controls, refresh) => (
+            <TerminalAccountCard
+              engine={engine}
+              controls={controls}
+              items={engine.account.loggedIn ? accountItems : []}
+              refresh={async () => {
+                if (engine.runnable && engine.loginCommand) handleAccountRefresh(true)
+                await refresh()
+              }}
+              loading={engine.runnable && (accountRefreshing.value || usageLoading.value)}
+              hint={engine.runnable ? accountAgo : undefined}
             >
-              {engine.account.error && (
-                <div role="alert" style={{ color: 'var(--accent-red)' }}>
-                  {engine.account.error}
-                </div>
-              )}
               {engine.account.loggedIn && <UsageBars usage={usageData.value} loading={usageLoading.value} />}
-              {engine.account.loggedIn === false && (
-                <div style={{ padding: '12px 0 4px', textAlign: 'center' }}>
-                  <button onClick={handleLogin} class={styles.loginBtn} disabled={!engine.enabled}>
-                    <i class="fa-solid fa-right-to-bracket" /> Login with Claude
-                  </button>
-                </div>
-              )}
-              {controls}
-            </StatusCard>
+            </TerminalAccountCard>
           )}
         />
         <StatusCard

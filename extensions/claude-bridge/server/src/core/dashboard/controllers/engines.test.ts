@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { describe, expect, it, vi } from 'vitest'
-import { registerEngineRoutes, type engineAdminDeps } from './engines'
+import { registerEngineRoutes, engineAdminDeps } from './engines'
 import { ADMIN_ENGINES, isAgentEngineId } from '../../engine/engines'
+import { LastEnabledEngineError } from '../../engine/engine-enablement'
 
 function fixture(kind?: 'api') {
   const enabled: Record<string, boolean> = { claude: true, codex: true, antigravity: false }
@@ -11,7 +12,9 @@ function fixture(kind?: 'api') {
     setEnabled: vi.fn(async (id, value) => {
       enabled[id] = value
     }),
-    account: vi.fn(async (id) => ({ loggedIn: id === 'claude', error: null })),
+    account: vi.fn(async (id) =>
+      id === 'antigravity' ? engineAdminDeps.account(id, false) : { loggedIn: id === 'claude', error: null },
+    ),
   }
   const app = new Hono()
   if (kind)
@@ -41,9 +44,9 @@ describe('registry-driven administrative inventory', () => {
       id: 'antigravity',
       enabled: false,
       runnable: false,
-      capabilities: { login: 'pending', models: 'pending', quotas: 'pending' },
+      capabilities: { login: 'terminal', models: 'pending', quotas: 'pending' },
       cli: { available: true, version: 'fixture-1' },
-      account: { loggedIn: false },
+      account: { loggedIn: null },
     })
     expect(isAgentEngineId('antigravity')).toBe(false)
   })
@@ -72,5 +75,16 @@ describe('registry-driven administrative inventory', () => {
     expect((await put('claude', { enabled: false })).status).toBe(403)
     expect(deps.cli).not.toHaveBeenCalled()
     expect(deps.setEnabled).not.toHaveBeenCalled()
+  })
+  it('returns a readable conflict and preserves the inventory when the last engine cannot be disabled', async () => {
+    const { app, put, deps } = fixture()
+    vi.mocked(deps.setEnabled).mockRejectedValueOnce(new LastEnabledEngineError('codex'))
+    const response = await put('codex', { enabled: false })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({
+      error: 'Cannot disable ChatGPT: at least one runnable engine must remain enabled.',
+    })
+    const { engines } = (await (await app.request('/api/dashboard/engines')).json()) as any
+    expect(engines[1].enabled).toBe(true)
   })
 })

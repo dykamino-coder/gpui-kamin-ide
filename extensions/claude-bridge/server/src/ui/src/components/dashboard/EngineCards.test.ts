@@ -17,6 +17,7 @@ vi.mock('preact/compat', () => ({
   useEffect: vi.fn(),
   useRef: () => ({ current: 0 }),
 }))
+vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
 vi.mock('./CodexAccountCard', () => ({
   CodexAccountCard: (props: { title: string; footer: ComponentChildren }) => ({
     type: 'section',
@@ -38,46 +39,44 @@ function nodes(node: any): Node[] {
 }
 function text(node: any): string {
   if (node == null || typeof node === 'boolean') return ''
-  if (Array.isArray(node)) return node.map(text).join(' ')
+  if (Array.isArray(node)) return node.map(text).join('')
   if (typeof node !== 'object') return String(node)
   return text(typeof node.type === 'function' ? node.type(node.props) : node.props?.children)
 }
 let engines: DashboardEngine[]
 const refresh = vi.fn(async () => {})
-const renderClaude = vi.fn(
-  (engine: DashboardEngine, controls: ComponentChildren) =>
-    ({ type: 'section', props: { children: [engine.displayName, controls] } }) as any,
-)
-const view = (overrides = {}) =>
-  EngineCardsView({ engines, loading: false, error: null, refresh, renderClaude, ...overrides })
+const view = (overrides = {}) => EngineCardsView({ engines, loading: false, error: null, refresh, ...overrides })
 
 beforeEach(() => {
   vi.clearAllMocks()
   engines = ADMIN_ENGINES.map((engine) => ({
     id: engine.id,
     displayName: engine.displayName,
+    color: engine.color,
+    loginCommand: engine.loginCommand,
     runnable: engine.runnable,
     capabilities: engine.admin,
     enabled: engine.runnable,
     cli: { available: true, version: 'fixture', reason: null },
-    account: { loggedIn: false, error: null },
+    account: { loggedIn: engine.account ? false : null, error: null },
   }))
   dashboardEngines.value = engines
 })
 
-it('renders each registry entry with existing account renderers and honest pending sign-in and data', () => {
+it('uses the same terminal card for Claude and Antigravity, with unknown and inactive staged sign-in', () => {
   const tree = view()
   expect(text(tree)).toContain('Claude')
   expect(text(tree)).toContain('ChatGPT')
   expect(text(tree)).toContain('Antigravity')
-  expect(renderClaude).toHaveBeenCalledWith(engines[0], expect.anything(), expect.any(Function))
   expect(text(tree)).toContain('No data yet')
   const pendingInputs = nodes(tree).filter((n) => n.type === 'input' && n.props.type !== 'checkbox')
-  expect(pendingInputs).toHaveLength(2)
-  expect(pendingInputs.every((n) => n.props.disabled)).toBe(true)
-  const login = nodes(tree).find((n) => n.type === 'button' && text(n).includes('AG-8'))!
+  expect(pendingInputs).toHaveLength(0)
+  const login = nodes(tree).find((n) => n.type === 'button' && text(n).includes('Sign in with Antigravity'))!
   expect(login.props.disabled).toBe(true)
-  expect(login.props.onClick).toBeUndefined()
+  expect(engineInventoryItems(engines[2])).toContainEqual({ label: 'Sign-in', value: 'Unknown' })
+  expect(text(tree)).toContain('Sign in with Claude')
+  expect(text(tree)).toContain('terminal driver is not connected yet')
+  expect(text(tree)).not.toMatch(/ACP|AG-7|AG-8/)
   expect(nodes(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')).toHaveLength(3)
 })
 

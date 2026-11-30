@@ -17,7 +17,12 @@
 // ============================================================================
 
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { DashboardEngineId, EngineAdminCapabilities } from '../../shared/dashboard-engines'
+import type {
+  DashboardEngine,
+  DashboardEngineId,
+  EngineAdminCapabilities,
+  EngineCliStatus,
+} from '../../shared/dashboard-engines'
 
 export interface EngineDescriptor {
   readonly id: DashboardEngineId
@@ -25,6 +30,16 @@ export interface EngineDescriptor {
   readonly admin: EngineAdminCapabilities
   /** The product name users know the engine by. */
   readonly displayName: string
+  readonly color: string
+  readonly loginCommand: string | null
+  readonly pricing: 'anthropic' | 'openai' | 'unpriced'
+  readonly cli: {
+    readonly command: string
+    readonly args: readonly string[]
+    readonly invocation?: () => Promise<{ command: string; args: string[]; shell?: boolean }>
+    readonly status?: (fresh: boolean) => Promise<EngineCliStatus>
+  }
+  readonly account?: (fresh: boolean) => Promise<DashboardEngine['account']>
   /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
@@ -36,11 +51,27 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   claude: {
     id: 'claude',
     displayName: 'Claude',
+    color: 'var(--accent-orange)',
+    loginCommand: 'claude --dangerously-skip-permissions /login',
+    pricing: 'anthropic',
+    cli: {
+      command: 'claude',
+      args: ['--version'],
+      invocation: async () => {
+        const { claudeInvocation } = await import('../pty/dev-cli')
+        const cli = claudeInvocation(['--version'])
+        return { ...cli, shell: process.platform === 'win32' && cli.command === 'claude.cmd' }
+      },
+    },
+    account: async (fresh) => {
+      const { claudeAuth } = await import('./engine-auth')
+      return { loggedIn: (await claudeAuth().status({ fresh })).loggedIn, error: null }
+    },
     mcpToolPrefix: 'mcp__user-tools__',
     runnable: true,
     admin: {
       ...COMMON_ADMIN,
-      login: 'claude-terminal',
+      login: 'terminal',
       models: 'history',
       quotas: 'available',
       usage: 'available',
@@ -50,11 +81,23 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   codex: {
     id: 'codex',
     displayName: 'ChatGPT',
+    color: 'var(--accent-green)',
+    loginCommand: null,
+    pricing: 'openai',
+    cli: {
+      command: 'codex',
+      args: ['--version'],
+      status: async (fresh) => (await import('../codex/codex-runtime')).codexRuntime().availability({ fresh }),
+    },
+    account: async (fresh) => {
+      const status = await (await import('../codex/codex-runtime')).codexRuntime().accountStatus({ fresh })
+      return { loggedIn: status.checkFailed ? null : status.loggedIn, error: status.error?.message ?? null }
+    },
     mcpToolPrefix: 'mcp__bridge__',
     runnable: true,
     admin: {
       ...COMMON_ADMIN,
-      login: 'codex-device',
+      login: 'device-code',
       models: 'catalog',
       quotas: 'available',
       usage: 'available',
@@ -64,11 +107,15 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
   antigravity: {
     id: 'antigravity',
     displayName: 'Antigravity',
+    color: 'var(--accent-blue)',
+    loginCommand: null,
+    pricing: 'unpriced',
+    cli: { command: 'agy', args: ['--version'] },
     mcpToolPrefix: '',
     runnable: false,
     admin: {
       ...COMMON_ADMIN,
-      login: 'pending',
+      login: 'terminal',
       models: 'pending',
       quotas: 'pending',
       usage: 'pending',

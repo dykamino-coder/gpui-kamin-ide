@@ -28,6 +28,7 @@ export const dashboardContracts: Contract[] = [
     {
       ...admin,
       body: z.object({ enabled: s.bool }),
+      statuses: [200, 409],
       description:
         'Persists the preference. Existing sessions continue. Staged engines still require their driver before execution.',
     },

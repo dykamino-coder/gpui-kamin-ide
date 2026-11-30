@@ -8,6 +8,7 @@ import { StatusCard } from './StatusCard'
 import { CodexAccountCard } from './CodexAccountCard'
 import { UsageBars } from './UsageBars'
 import styles from './CodexAccountCard.module.css'
+import { navigateToConsole } from '../../router'
 
 export function engineCardState(engine: DashboardEngine): 'ok' | 'warning' | 'error' {
   if (engine.account.error || !engine.cli.available) return 'error'
@@ -53,7 +54,12 @@ function EngineControls({ engine, refresh }: { engine: DashboardEngine; refresh:
           type="checkbox"
           checked={engine.enabled}
           disabled={saving}
-          onChange={(e) => void toggle(e.currentTarget.checked)}
+          aria-label={`Enable ${engine.displayName}`}
+          onChange={(e) => {
+            const enabled = e.currentTarget.checked
+            e.currentTarget.checked = engine.enabled
+            void toggle(enabled)
+          }}
         />{' '}
         Enabled
       </label>
@@ -63,7 +69,7 @@ function EngineControls({ engine, refresh }: { engine: DashboardEngine; refresh:
         </div>
       )}
       {!engine.runnable && (
-        <div class={styles.hint}>Execution awaits the ACP driver (AG-7). Enabling this engine does not start it.</div>
+        <div class={styles.hint}>The terminal driver is not connected yet. Enabling this engine does not start it.</div>
       )}
       <div class={styles.hint}>
         Models:{' '}
@@ -83,21 +89,89 @@ function EngineControls({ engine, refresh }: { engine: DashboardEngine; refresh:
       </div>
       <div class={styles.hint}>
         Proxy / TLS:{' '}
-        {engine.capabilities.settings === 'shared' ? 'Shared server Configuration' : 'Driver support pending — AG-7'}
+        {engine.capabilities.settings === 'shared'
+          ? 'Shared server Configuration'
+          : 'Terminal driver not connected yet'}
       </div>
     </div>
   )
 }
 
-export function EngineCards({
-  renderClaude,
+export function TerminalAccountCard({
+  engine,
+  controls,
+  refresh,
+  items = [],
+  loading,
+  hint,
+  children,
 }: {
-  renderClaude: (
-    engine: DashboardEngine,
-    controls: ComponentChildren,
-    refresh: () => Promise<void>,
-  ) => ComponentChildren
+  engine: DashboardEngine
+  controls: ComponentChildren
+  refresh: () => Promise<void>
+  items?: ReturnType<typeof engineInventoryItems>
+  loading?: boolean
+  hint?: string
+  children?: ComponentChildren
 }) {
+  const canLogin = engine.enabled && engine.runnable && engine.cli.available && !!engine.loginCommand
+  const login = () => {
+    if (!canLogin) return
+    navigateToConsole()
+    setTimeout(
+      () =>
+        window.dispatchEvent(
+          new CustomEvent('terminal:command', {
+            detail: { command: engine.loginCommand },
+          }),
+        ),
+      500,
+    )
+  }
+  return (
+    <StatusCard
+      icon="fa-solid fa-user"
+      iconColor={engine.color}
+      title={engine.displayName}
+      status={engineCardState(engine)}
+      items={[...engineInventoryItems(engine), ...items]}
+      action={{
+        icon: 'fa-solid fa-rotate',
+        label: `Refresh ${engine.displayName}`,
+        onClick: () => void refresh(),
+        loading,
+        hint,
+      }}
+    >
+      {engine.account.error && (
+        <div class={styles.error} role="alert">
+          {engine.account.error}
+        </div>
+      )}
+      {children}
+      {!engine.account.loggedIn && (
+        <div class={styles.pending}>
+          <button class={styles.loginBtn} type="button" disabled={!canLogin} onClick={login}>
+            Sign in with {engine.displayName}
+          </button>
+          <div class={styles.hint}>Sign in using the link or code shown in the server terminal.</div>
+        </div>
+      )}
+      {controls}
+    </StatusCard>
+  )
+}
+
+type TerminalRenderer = (
+  engine: DashboardEngine,
+  controls: ComponentChildren,
+  refresh: () => Promise<void>,
+) => ComponentChildren
+const renderTerminalCard: TerminalRenderer = (engine, controls, refresh) => (
+  <TerminalAccountCard engine={engine} controls={controls} refresh={refresh} />
+)
+
+export function EngineCards({ renderTerminal = renderTerminalCard }: { renderTerminal?: TerminalRenderer }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
@@ -128,7 +202,7 @@ export function EngineCards({
       loading={loading}
       error={error}
       refresh={refresh}
-      renderClaude={renderClaude}
+      renderTerminal={renderTerminal}
     />
   )
 }
@@ -138,17 +212,13 @@ export function EngineCardsView({
   loading,
   error,
   refresh,
-  renderClaude,
+  renderTerminal = renderTerminalCard,
 }: {
   engines: DashboardEngine[]
   loading: boolean
   error: string | null
   refresh: (force?: boolean) => Promise<void>
-  renderClaude: (
-    engine: DashboardEngine,
-    controls: ComponentChildren,
-    refresh: () => Promise<void>,
-  ) => ComponentChildren
+  renderTerminal?: TerminalRenderer
 }) {
   if (!engines.length)
     return (
@@ -174,13 +244,13 @@ export function EngineCardsView({
       )}
       {engines.map((engine) => {
         const controls = <EngineControls engine={engine} refresh={() => refresh()} />
-        if (engine.cli.available && engine.capabilities.login === 'claude-terminal')
+        if (engine.capabilities.login === 'terminal')
           return (
             <div key={engine.id} style={{ display: 'contents' }}>
-              {renderClaude(engine, controls, () => refresh(true))}
+              {renderTerminal(engine, controls, () => refresh(true))}
             </div>
           )
-        if (engine.cli.available && engine.capabilities.login === 'codex-device')
+        if (engine.cli.available && engine.runnable && engine.capabilities.login === 'device-code')
           return (
             <CodexAccountCard
               key={engine.id}
@@ -211,16 +281,8 @@ export function EngineCardsView({
             )}
             {engine.capabilities.login === 'pending' && (
               <div class={styles.pending}>
-                <label class={styles.hint}>
-                  Sign-in link
-                  <input class={styles.codeInput} type="url" disabled placeholder="Available after ACP login (AG-8)" />
-                </label>
-                <label class={styles.hint}>
-                  Authorization code
-                  <input class={styles.codeInput} disabled placeholder="No code requested" autoComplete="off" />
-                </label>
                 <button class={styles.loginBtn} type="button" disabled>
-                  Sign in — awaits ACP login (AG-8)
+                  Sign in — terminal driver not connected yet
                 </button>
               </div>
             )}

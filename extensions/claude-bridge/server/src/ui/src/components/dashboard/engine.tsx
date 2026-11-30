@@ -42,8 +42,7 @@ export function EngineFilterTabs() {
 }
 
 export function EngineBadge({ engine }: { engine: Engine }) {
-  const color =
-    engine === 'claude' ? 'var(--accent-orange)' : engine === 'codex' ? 'var(--accent-green)' : 'var(--accent-blue)'
+  const color = dashboardEngines.value.find((item) => item.id === engine)?.color ?? 'var(--accent-blue)'
   return (
     <span
       title={engineLabel(engine)}

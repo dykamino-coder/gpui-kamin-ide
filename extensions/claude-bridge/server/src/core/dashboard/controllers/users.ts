@@ -18,6 +18,7 @@ import { parseEngineFilter, type EngineFilter } from '../../stats/engine-filter'
 import { OPENAI_PRICES_AS_OF, openAiCost } from '../../../shared/openai-pricing'
 import { warnLog } from '../../logging'
 import { readSessionOwners } from '../../stats/database/session-owners'
+import { engineDescriptor, isDashboardEngineId } from '../../engine/engines'
 
 // Anthropic published base rates per 1M tokens. Keep aligned with the
 // KaminIDE webview's session-cost helper so dashboard cost ≈ client.
@@ -58,11 +59,12 @@ async function loadUserStats(engine: EngineFilter) {
   const costByUser = new Map<string, number>()
   const codexCost = new Map<string, CodexCostAcc>()
   for (const r of await userCostRows(db, engine)) {
-    if (r.engine === 'codex') {
+    const pricing = isDashboardEngineId(r.engine) ? engineDescriptor(r.engine).pricing : 'unpriced'
+    if (pricing === 'openai') {
       addCodexCost(codexCost, r)
       continue
     }
-    if (r.engine !== 'claude') continue // Unknown provider prices are not Anthropic prices.
+    if (pricing !== 'anthropic') continue
     const base = tierForModel(r.model)
     const multiplier = r.model.includes('haiku-5') && r.long_prompt ? 5 : 1
     const tier = {

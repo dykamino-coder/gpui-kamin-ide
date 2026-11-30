@@ -1,26 +1,52 @@
 import type { DashboardEngineId } from '../../shared/dashboard-engines'
 import { getSetting, setSetting } from '../config/settings'
-import { engineDescriptor } from './engines'
+import { ADMIN_ENGINES, engineDescriptor } from './engines'
 
-export function engineEnabled(engine: DashboardEngineId): boolean {
+function preferences(): Partial<Record<DashboardEngineId, boolean>> {
   const raw = getSetting('engineEnablement')
   if (raw) {
     try {
-      const value = JSON.parse(raw)?.[engine]
-      if (typeof value === 'boolean') return value
+      const value: unknown = JSON.parse(raw)
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        return Object.fromEntries(Object.entries(value).filter(([, enabled]) => typeof enabled === 'boolean'))
+      }
     } catch {
       /* Invalid stored preference uses the registry default. */
     }
   }
-  return engineDescriptor(engine).runnable
+  return {}
+}
+
+export function engineEnabled(engine: DashboardEngineId): boolean {
+  return preferences()[engine] ?? engineDescriptor(engine).runnable
+}
+
+export class LastEnabledEngineError extends Error {
+  constructor(engine: DashboardEngineId) {
+    super(`Cannot disable ${engineDescriptor(engine).displayName}: at least one runnable engine must remain enabled.`)
+    this.name = 'LastEnabledEngineError'
+  }
+}
+
+export class EngineDisabledError extends Error {
+  constructor(engine: DashboardEngineId) {
+    const name = engineDescriptor(engine).displayName
+    super(
+      `${name} is disabled by the administrator. Ask an administrator to enable ${name} and retry. Your chat is saved.`,
+    )
+    this.name = 'EngineDisabledError'
+  }
 }
 
 // Serialize read/modify/write so two cards saved together cannot lose a change.
 let writes = Promise.resolve()
 export function setEngineEnabled(engine: DashboardEngineId, enabled: boolean): Promise<void> {
   const write = writes.then(async () => {
-    const values = Object.fromEntries((await import('./engines')).ADMIN_ENGINES.map((e) => [e.id, engineEnabled(e.id)]))
+    const values = preferences()
     values[engine] = enabled
+    if (!ADMIN_ENGINES.some((e) => e.runnable && (values[e.id] ?? e.runnable))) {
+      throw new LastEnabledEngineError(engine)
+    }
     await setSetting('engineEnablement', JSON.stringify(values))
   })
   writes = write.catch(() => undefined)

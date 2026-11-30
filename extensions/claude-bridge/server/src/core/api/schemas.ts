@@ -10,10 +10,12 @@ export const dashboardEngineId = z.enum(ADMIN_ENGINES.map((engine) => engine.id)
 export const dashboardEngine = z.object({
   id: dashboardEngineId,
   displayName: str,
+  color: str,
+  loginCommand: nullableString,
   runnable: bool,
   enabled: bool,
   capabilities: z.object({
-    login: z.enum(['claude-terminal', 'codex-device', 'pending']),
+    login: z.enum(['terminal', 'device-code', 'pending']),
     models: z.enum(['history', 'catalog', 'pending']),
     quotas: z.enum(['available', 'pending']),
     usage: z.enum(['available', 'pending']),

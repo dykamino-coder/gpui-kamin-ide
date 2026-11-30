@@ -71,7 +71,10 @@ export const api = {
       body: JSON.stringify({ enabled }),
     })
     handle401(res)
-    if (!res.ok) throw new Error(`Could not save engine state (HTTP ${res.status})`)
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      throw new Error(typeof body?.error === 'string' ? body.error : `Could not save engine state (HTTP ${res.status})`)
+    }
   },
   getMcpReport: () => fetchJson<McpUsageReport>('/api/dashboard/mcp-report'),
   getSessions: () =>

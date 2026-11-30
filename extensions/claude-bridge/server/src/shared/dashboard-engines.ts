@@ -2,7 +2,7 @@
 export type DashboardEngineId = 'claude' | 'codex' | 'antigravity'
 
 export interface EngineAdminCapabilities {
-  login: 'claude-terminal' | 'codex-device' | 'pending'
+  login: 'terminal' | 'device-code' | 'pending'
   models: 'history' | 'catalog' | 'pending'
   quotas: 'available' | 'pending'
   usage: 'available' | 'pending'
@@ -22,6 +22,8 @@ export interface EngineCliStatus {
 export interface DashboardEngine {
   id: DashboardEngineId
   displayName: string
+  color: string
+  loginCommand: string | null
   runnable: boolean
   enabled: boolean
   capabilities: EngineAdminCapabilities
