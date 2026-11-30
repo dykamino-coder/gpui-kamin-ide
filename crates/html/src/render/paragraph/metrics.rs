@@ -138,7 +138,7 @@ pub(crate) fn atoms_fit_line(
         // (`wm-propagation-body-035`: the caption image rose by the descent).
         && (!inherited.turned_line() || rotated_atom::text_turn(cx))
         && (ruby || !inherited.wm().rtl())
-        && inherited.tree.no_select != Some(true)
+        && inherited.tree.selection.no_select() != Some(true)
         && inherited.inh.ui.pointer_events_none != Some(true)
         && crate::text::paragraph::align_for(inherited) != crate::text::paragraph::Align::Justify
         // Обрыв строки многоточием (`text-overflow: ellipsis`) режет текст по
