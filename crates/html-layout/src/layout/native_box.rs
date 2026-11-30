@@ -7,7 +7,8 @@ use crate::style::values::value::Len;
 
 /// Percentages and functional fit need the native content-box contract: their
 /// used size must add the resolved edges (CSS 2.1 sections 10.2 and 10.5).
-pub fn native_content_box(style: &Computed) -> bool {
+#[test_pub]
+pub(crate) fn native_content_box(style: &Computed) -> bool {
     native_content_box_with(
         style,
         &super::block::sizing::BoxDimensions::from_computed(style),

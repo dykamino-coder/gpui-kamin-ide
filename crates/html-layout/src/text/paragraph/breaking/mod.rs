@@ -30,7 +30,7 @@ pub(crate) use wrap_spans::WrapSpans;
 use crate::text::paragraph::*;
 
 /// Правила переноса из стиля БЕЗ вопроса, нужна ли своя раскладка.
-pub fn wrap_of(c: &crate::style::computed::Computed) -> Wrap {
+pub(crate) fn wrap_of(c: &crate::style::computed::Computed) -> Wrap {
     Wrap {
         nowrap: c.inh.text_flow.nowrap == Some(true),
         break_spaces: crate::dom::whitespace::break_spaces(c),

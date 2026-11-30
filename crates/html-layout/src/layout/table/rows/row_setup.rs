@@ -15,9 +15,9 @@ use crate::values::ValueCx;
 use gpui::{AnyElement, IntoElement, Styled, div, px};
 
 pub(super) struct CellSpans {
-    pub span_cols: u16,
-    pub span_rows: u16,
-    pub spans_collapsed: bool,
+    pub(crate) span_cols: u16,
+    pub(crate) span_rows: u16,
+    pub(crate) spans_collapsed: bool,
     pub clipped: bool,
 }
 
@@ -55,8 +55,8 @@ pub(super) fn cell_spans(slot: CellSlot<'_>, cols_collapsed: &[bool], cell: &Ele
 }
 
 pub(super) struct RowBands {
-    pub row_rects: Option<crate::layout::table::probes::RowRects>,
-    pub grp_band: Option<crate::layout::table::probes::RowRects>,
+    pub(crate) row_rects: Option<crate::layout::table::probes::RowRects>,
+    pub(crate) grp_band: Option<crate::layout::table::probes::RowRects>,
 }
 
 pub(super) fn row_band_probes(

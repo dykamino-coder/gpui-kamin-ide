@@ -5,13 +5,13 @@ use super::{arrangement, parameters::Kind};
 use crate::hooks::Hooks;
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window, point, px, size};
 
-pub struct Content {
+pub(crate) struct Content {
     /// Text backend font state of the document: MATH tables for stretched glyphs.
     pub fonts: std::rc::Rc<crate::text::text_fonts::TextFonts>,
     pub children: Vec<AnyElement>,
     pub kind: Kind,
-    pub factories: Vec<Option<(u8, super::stretch::Factory)>>,
-    pub operator: Option<(char, super::stretch::Target)>,
+    pub(crate) factories: Vec<Option<(u8, super::stretch::Factory)>>,
+    pub(crate) operator: Option<(char, super::stretch::Target)>,
     pub width: Option<f32>,
     pub height: Option<f32>,
     pub rtl: bool,
@@ -23,8 +23,8 @@ pub struct Content {
     pub color: gpui::Hsla,
     pub font: gpui::Font,
     pub font_size: f32,
-    pub glyph: Option<super::glyph::Plan>,
-    pub glyph_offset: (f32, f32),
+    pub(crate) glyph: Option<super::glyph::Plan>,
+    pub(crate) glyph_offset: (f32, f32),
 }
 
 impl Hooks for Content {

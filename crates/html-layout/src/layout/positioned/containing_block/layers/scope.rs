@@ -59,7 +59,11 @@ impl<'a> LayerScope<'a> {
         Self::new(positioning, Layer::Containing)
     }
 
-    pub fn fixed_only(positioning: &'a Positioning, node: Option<gpui::ScrollHandle>) -> Self {
+    #[test_pub]
+    pub(crate) fn fixed_only(
+        positioning: &'a Positioning,
+        node: Option<gpui::ScrollHandle>,
+    ) -> Self {
         positioning.cb_open_fixed_only(node);
         Self::new(positioning, Layer::Containing)
     }

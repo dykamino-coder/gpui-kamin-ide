@@ -23,7 +23,8 @@ mod pushed;
 mod stack;
 pub(crate) use geometry::{BlockBreaks, MeasuredBreaks};
 mod laid;
-pub use laid::Laid;
+#[test_pub]
+pub(crate) use laid::Laid;
 pub(crate) use laid::TableFrame;
 mod trees;
 pub(crate) use trees::{plain_tree, stacked_tree, table_tree};
@@ -32,8 +33,10 @@ use table::TableBox;
 mod grid;
 mod grid_breaks;
 mod grid_items;
-pub use grid::Pushed;
-pub(crate) use grid::{GridBox, RowPush, grid_container};
+// `grid` is private: these re-exports are the only paths to its types.
+#[test_pub]
+pub(crate) use grid::{Pushed, RowPush};
+pub(crate) use grid::{GridBox, grid_container};
 pub(crate) use grid_items::{ItemFrame, ItemResume, ItemWindow, resume_items};
 mod grid_tree;
 pub(crate) use grid_tree::{grid_items_resume, grid_tree};
@@ -142,7 +145,8 @@ pub(crate) struct BlockKid {
 impl BlockBox {
     /// Стопка копии `e` в условиях меры `cx`: у страниц (`paged`) — имена
     /// страниц, `viewport` решает единицы окна рамок (как у меры формы).
-    pub fn collect(e: &Element, cx: ShapeCx, vcx: FrameCx<'_>) -> Self {
+    #[test_pub]
+    pub(crate) fn collect(e: &Element, cx: ShapeCx, vcx: FrameCx<'_>) -> Self {
         collect(e, false, cx, vcx)
     }
 

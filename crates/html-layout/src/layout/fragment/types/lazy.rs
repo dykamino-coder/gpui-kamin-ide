@@ -7,7 +7,8 @@ use std::{cell::RefCell, rc::Rc};
 type Builder = Rc<dyn Fn() -> AnyElement>;
 
 #[derive(Clone)]
-pub struct FragmentHandle {
+#[test_pub]
+pub(crate) struct FragmentHandle {
     build: Builder,
     element: Rc<RefCell<Option<AnyElement>>>,
 }
@@ -24,7 +25,8 @@ impl FragmentHandle {
         Deferred(self.clone()).hooked()
     }
 
-    pub fn measurement(&self, window: &mut Window, cx: &mut App) -> FragmentMeasurement {
+    #[test_pub]
+    pub(crate) fn measurement(&self, window: &mut Window, cx: &mut App) -> FragmentMeasurement {
         let ready = self
             .element
             .borrow_mut()
@@ -94,7 +96,8 @@ impl Hooks for Deferred {
 }
 
 /// Копия измерительной раскладки создаётся только при обращении к фрагменту плана.
-pub struct FragmentMeasurement {
+#[test_pub]
+pub(crate) struct FragmentMeasurement {
     ready: Option<LayoutMeasurement>,
     build: Option<Builder>,
 }
@@ -120,7 +123,8 @@ impl FragmentMeasurement {
         self.ready.as_mut().unwrap()
     }
 
-    pub fn measure(
+    #[test_pub]
+    pub(crate) fn measure(
         &mut self,
         available: Size<AvailableSpace>,
         window: &mut Window,

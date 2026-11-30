@@ -11,7 +11,7 @@ pub(crate) struct ClampBox {
     /// Definite height: not fragmented at the clamp point.
     pub fixed: bool,
     /// End border + padding and end margin.
-    pub bp: f32,
+    pub(crate) bp: f32,
     pub margin: f32,
     /// `min-height` border-box extent from `y0`, 0 when none.
     pub min_end: f32,

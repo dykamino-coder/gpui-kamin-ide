@@ -9,7 +9,7 @@ pub struct Preparation {
     pub unkeyed: Rc<Unkeyed>,
     pub clearance_possible: bool,
     /// The preparation walked the whole tree (`new`), not only copied lists.
-    #[cfg(any(test, feature = "engine-test-support"))]
+    #[cfg(feature = "engine-test-support")]
     full: bool,
 }
 
@@ -66,8 +66,9 @@ impl PreparationCache {
     }
 
     /// The preparation of the last document tree, and whether it was a full walk.
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn last(&self) -> Option<(Rc<Preparation>, bool)> {
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn last(&self) -> Option<(Rc<Preparation>, bool)> {
         let snapshot = self.snapshot.take();
         let last = snapshot.as_ref().map(|(_, p)| (p.clone(), p.full));
         self.snapshot.set(snapshot);
@@ -75,10 +76,12 @@ impl PreparationCache {
     }
 }
 
-#[cfg(any(test, feature = "engine-test-support"))]
+#[cfg(feature = "engine-test-support")]
 impl Preparation {
     /// A full preparation of `nodes`, as a new tree gets it.
-    pub fn fresh(nodes: &[Node]) -> Self {
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn fresh(nodes: &[Node]) -> Self {
         Self::new(nodes)
     }
 }
@@ -92,7 +95,7 @@ impl Preparation {
         Self {
             unkeyed: base.unkeyed.clone(),
             clearance_possible,
-            #[cfg(any(test, feature = "engine-test-support"))]
+            #[cfg(feature = "engine-test-support")]
             full: false,
         }
     }
@@ -139,7 +142,7 @@ impl Preparation {
         Self {
             unkeyed: Rc::new((map, last)),
             clearance_possible,
-            #[cfg(any(test, feature = "engine-test-support"))]
+            #[cfg(feature = "engine-test-support")]
             full: true,
         }
     }

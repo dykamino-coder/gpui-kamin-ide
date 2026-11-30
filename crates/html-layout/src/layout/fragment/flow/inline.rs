@@ -8,9 +8,10 @@ use crate::layout::fragment::token::{Error, Space, Token, TokenId, TokenStore};
 use crate::tolerance::COORD_EPS;
 
 #[derive(Clone, Debug, Default)]
-pub struct Inline {
+#[test_pub(item, fields(lines))]
+pub(crate) struct Inline {
     pub(crate) scope: Vec<usize>,
-    pub lines: Vec<super::ContentLine>,
+    pub(crate) lines: Vec<super::ContentLine>,
     pub(crate) orphans: usize,
     pub(crate) widows: usize,
 }

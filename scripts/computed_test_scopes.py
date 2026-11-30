@@ -34,6 +34,19 @@ def scope_words(source):
 
 
 def scopes(sources):
+    """Per path: (words, whole file is test-owned, test-owned ranges)."""
+    return {path: (words, kind is not None, ranges)
+            for path, (words, kind, ranges) in scope_kinds(sources).items()}
+
+
+def scope_kinds(sources):
+    """Per path: (words, owner kind of the whole file, test-owned ranges).
+
+    The kind comes from the attribute declaring the file's module or an
+    ancestor: 'test' under `cfg(test)` or `test`, 'support' only under
+    `cfg(any(test, feature = "engine-test-support"))` (a helper the feature
+    compiles for the facade tests), else None. Never from the file name.
+    """
     streams, test_ranges, test_modules = {}, {}, []
     for path, source in sources.items():
         words = scope_words(source)
@@ -63,7 +76,7 @@ def scopes(sources):
                 declaration = words[start:end]
                 if 'mod' in declaration and 'path' not in declaration:
                     at = declaration.index('mod')
-                    test_modules.append(module + (declaration[at + 1],))
+                    test_modules.append((module + (declaration[at + 1],), exact_support))
                 if end < len(words) and words[end] == '{':
                     depth, end = 1, end + 1
                     while end < len(words) and depth:
@@ -86,6 +99,7 @@ def scopes(sources):
     result = {}
     for path, words in streams.items():
         module = file_module(path)
-        whole = any(module[:len(prefix)] == prefix for prefix in test_modules)
-        result[path] = words, whole, test_ranges[path]
+        owners = [support for prefix, support in test_modules if module[:len(prefix)] == prefix]
+        kind = None if not owners else ('support' if all(owners) else 'test')
+        result[path] = words, kind, test_ranges[path]
     return result

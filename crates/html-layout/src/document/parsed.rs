@@ -70,6 +70,7 @@ fn parse_mode(
 
 // Только тестовые сокращения: production всегда получает Result.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn parse(html: &str, css: &str) -> Parsed {
+#[test_pub]
+pub(crate) fn parse(html: &str, css: &str) -> Parsed {
     try_parse(html, css).unwrap()
 }

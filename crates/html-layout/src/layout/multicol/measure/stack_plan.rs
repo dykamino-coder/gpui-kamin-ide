@@ -75,7 +75,8 @@ pub fn stack_plan(
 /// Дети стопки при известной (или ещё неизвестной) ширине колонки: каждый
 /// поточный ребёнок получает свою запись, меру даёт раскладка его копии.
 #[allow(clippy::too_many_arguments)]
-pub fn plan_at(
+#[test_pub]
+pub(crate) fn plan_at(
     e: &Element,
     merged: &BoxStyle,
     opts: &RenderOpts,

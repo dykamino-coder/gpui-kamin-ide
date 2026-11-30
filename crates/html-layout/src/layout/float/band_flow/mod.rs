@@ -25,7 +25,9 @@ mod prepaint;
 use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
 pub(crate) use kid::{GroupWrap, ShapeOf};
-pub use kid::{Kid, Kind, Nest};
+pub use kid::Kind;
+#[test_pub]
+pub(crate) use kid::{Kid, Nest};
 use std::{cell::Cell, rc::Rc, sync::Arc};
 mod place;
 use place::place_seq;
@@ -34,20 +36,21 @@ mod flow_kid;
 use float_kid::{place_float, place_nest};
 use flow_kid::place_flow;
 mod element;
-pub mod fragment;
-pub mod holders;
-pub use element::BandFlow;
+test_pub_mod! { mod fragment; }
+test_pub_mod! { mod holders; }
+#[test_pub]
+pub(crate) use element::BandFlow;
 mod tap;
 use tap::Tap;
 mod cache;
-pub mod prepared;
-pub mod probe;
+test_pub_mod! { mod prepared; }
+test_pub_mod! { mod probe; }
 mod temporary;
 use probe::{intrinsic, intrinsic_of, probe, probe_of};
 
 /// Вырезы обтекания для строк потокового ребёнка: левые и правые формы от
 /// его верха (`FloatBands::shapes`).
-pub type Shapes = Arc<(Vec<FloatShape>, Vec<FloatShape>)>;
+pub(crate) type Shapes = Arc<(Vec<FloatShape>, Vec<FloatShape>)>;
 
 /// Построитель ребёнка: `(ширина контекста, доступная ширина, вырезы,
 /// высота содержимого) -> элемент`. Готовая проба живёт до paint.
@@ -64,37 +67,40 @@ pub type Build = Rc<
 >;
 
 mod edge;
-pub use edge::Edge;
+#[test_pub]
+pub(crate) use edge::Edge;
 
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
 #[derive(Clone, Debug, Default)]
-pub struct Slot {
-    pub prepared: prepared::Prepared,
-    pub clamp: crate::text::clamp::MeasuredClamp,
-    pub geometry: crate::layout::fragment::flow::FlowGeometry,
-    pub overflow: gpui::Bounds<gpui::Pixels>,
-    pub x: f32,
-    pub y: f32,
-    pub avail: f32,
-    pub shapes: Option<Shapes>,
+#[test_pub(item, fields(prepared, clamp, geometry, overflow, x, y, avail, shapes, float_margins, h, kids, b, i))]
+struct Slot {
+    prepared: prepared::Prepared,
+    clamp: crate::text::clamp::MeasuredClamp,
+    geometry: crate::layout::fragment::flow::FlowGeometry,
+    overflow: gpui::Bounds<gpui::Pixels>,
+    x: f32,
+    y: f32,
+    avail: f32,
+    shapes: Option<Shapes>,
     /// Resolved block margins of a float, preserved by fragmentation.
-    pub float_margins: [f32; 2],
+    float_margins: [f32; 2],
     /// Высота содержимого `Kind::Nest`.
-    pub h: Option<f32>,
+    h: Option<f32>,
     /// Места детей `Kind::Nest`.
-    pub kids: Vec<Slot>,
+    kids: Vec<Slot>,
     /// Блочный размер border-box: в вертикальном письме по нему ставится
     /// физический левый край (`vertical-rl` идёт от ПРАВОГО края).
-    pub b: f32,
+    b: f32,
     /// Measured border-box inline extent, for a bottom-to-top line axis.
-    pub i: f32,
+    i: f32,
 }
 
 /// Пробы одного плана в логических осях (Blink `BfcOffset`): `vert` меняет
 /// физическую ширину и высоту местами. Каркасы проб и держатели физические;
 /// преобразование координат происходит в `holders`.
-pub struct Probe<'a> {
+#[test_pub]
+pub(super) struct Probe<'a> {
     engine: Option<prepared::Engine>,
     last_prepared: prepared::Prepared,
     paint: Rc<crate::layout::cx::deferred::Deferred>,
@@ -110,7 +116,7 @@ pub struct Probe<'a> {
     last_overflow: gpui::Bounds<gpui::Pixels>,
 }
 
-pub mod overflow;
+test_pub_mod! { mod overflow; }
 use overflow::Plan;
 
 pub(super) use crate::tolerance::COORD_EPS;

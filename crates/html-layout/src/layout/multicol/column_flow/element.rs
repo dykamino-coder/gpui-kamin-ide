@@ -17,7 +17,7 @@ type ColumnBuilder = Rc<dyn Fn(&[usize], usize, Pixels, &[super::rows::Row]) -> 
 /// сам текст — сколько строк на колонку, столько и уходит, остальное в
 /// следующую. Где кончается строка, знает перенос, а он зависит от ширины
 /// колонки: значит, снова замер.
-pub struct ColumnFlow {
+pub(crate) struct ColumnFlow {
     pub(super) build: ColumnBuilder,
     pub(super) outer: Option<Rc<crate::layout::fragment::token::space::sequence::Nested>>,
     pub(super) rows: Rc<std::cell::RefCell<Vec<super::rows::Row>>>,
@@ -91,7 +91,7 @@ impl ColumnFlow {
 
     /// `orphans`/`widows` строк потока (css-break-3 §4.4): сколько строк блока
     /// должно остаться в колонке до разрыва и после него.
-    pub fn line_breaks(mut self, orphans: usize, widows: usize) -> Self {
+    pub(crate) fn line_breaks(mut self, orphans: usize, widows: usize) -> Self {
         self.line_breaks = (orphans.max(1), widows.max(1));
         self
     }

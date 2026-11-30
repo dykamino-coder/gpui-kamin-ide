@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone)]
-pub struct PagePercentages(Rc<HashMap<u64, Rc<Context>>>);
+#[test_pub]
+pub(crate) struct PagePercentages(Rc<HashMap<u64, Rc<Context>>>);
 
 pub(crate) struct Context {
     parents: Vec<Rc<Computed>>,

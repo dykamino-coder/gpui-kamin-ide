@@ -41,10 +41,10 @@ impl RubyExtents {
 #[derive(Clone)]
 pub struct RubyOverhangInfo {
     pub mode: crate::style::computed::RubyOverhang,
-    pub half_annotation_font: f32,
+    pub(crate) half_annotation_font: f32,
     pub align_start: bool,
     pub base_font: f32,
-    pub base_width: std::rc::Rc<std::cell::Cell<Option<f32>>>,
+    pub(crate) base_width: std::rc::Rc<std::cell::Cell<Option<f32>>>,
 }
 
 /// Take-once offer of a ruby column's base-width sink (`RubyContext::base`).
@@ -55,7 +55,7 @@ pub(crate) type RubyBaseOffer =
 /// paragraph built inside takes the sink (`Paragraph::ruby_context`) and
 /// reports its content width into it. Also registers the overhang info for
 /// the atom being collected (`RubyContext::extents`).
-pub fn ruby_base_with_overhang<T>(
+pub(crate) fn ruby_base_with_overhang<T>(
     opts: &crate::layout::options::RenderOpts,
     mode: crate::style::computed::RubyOverhang,
     half_annotation_font: f32,

@@ -5,7 +5,8 @@ use crate::tolerance::COORD_EPS;
 
 impl ColumnStack {
     /// Заявки роста при неизменной высоте пробного фрагментаинера.
-    pub fn growth_requests(&self) -> Vec<Vec<crate::layout::fragment::push::Growth>> {
+    #[test_pub]
+    pub(super) fn growth_requests(&self) -> Vec<Vec<crate::layout::fragment::push::Growth>> {
         let kids = self.kid_geoms();
         let mut grows = self.grow_points(&kids);
         // Внутри ребёнка — снизу вверх: правка ниже точки не сдвигает

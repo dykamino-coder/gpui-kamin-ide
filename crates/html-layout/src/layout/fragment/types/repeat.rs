@@ -14,6 +14,7 @@ use gpui::AnyElement;
 /// непоследнего фрагмента снизу оставлено место под подвал (`Frag::foot`) —
 /// это Blink `reserved_space = repeated_header_block_size +
 /// repeated_footer_block_size` (`:1323-1327`).
+#[test_pub(fields(geom, foot, foot_els, head_els, row_ends))]
 pub struct Repeat {
     /// Полоса шапки в координатах коробки: `(верх, высота)`; высота — шапка
     /// плюс `border-spacing` под ней (Blink `repeated_header_block_size`,
@@ -21,16 +22,16 @@ pub struct Repeat {
     pub head: Option<(f32, f32)>,
     /// Полоса подвала: `(верх, высота)`; высота — подвал плюс зазор над ним
     /// (Blink `repeated_footer_block_size`, `:1147-1149`).
-    pub foot: Option<(f32, f32)>,
+    pub(crate) foot: Option<(f32, f32)>,
     /// Где полосам место (`RepeatGeom`).
-    pub geom: RepeatGeom,
+    pub(crate) geom: RepeatGeom,
     /// Концы рядов разложенной сетки в координатах коробки: фрагмент,
     /// кончившийся на одном из них, разорван между рядами (`foot_top`).
-    pub row_ends: Vec<f32>,
+    pub(crate) row_ends: Vec<f32>,
     /// Копии для полос: шапка — фрагменту `c ≥ 1` (`head_els[c - 1]`),
     /// подвал — НЕпоследнему фрагменту `c` (`foot_els[c]`).
-    pub head_els: Vec<AnyElement>,
-    pub foot_els: Vec<AnyElement>,
+    pub(crate) head_els: Vec<AnyElement>,
+    pub(crate) foot_els: Vec<AnyElement>,
 }
 
 impl Repeat {
@@ -57,28 +58,29 @@ impl Repeat {
 /// Геометрия повтора для укладки (`fill_at`), в координатах коробки. Нули —
 /// повтора нет, укладка тождественна прежней.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct RepeatGeom {
+#[test_pub]
+pub(crate) struct RepeatGeom {
     /// Место полосы шапки сверху у продолжения и полосы подвала снизу.
     pub head: f32,
-    pub foot: f32,
+    pub(crate) foot: f32,
     /// Конец полосы шапки на её родном месте: продолжение, начатое раньше,
     /// шапку ещё не прошло.
     pub head_end: f32,
     /// Точка разрыва перед подвалом на родном месте и конец подвала: фрагмент,
     /// куда родной подвал влезает целиком, полосы не берёт — подвал в нём
     /// последний (Blink `has_pending_repeated_footer = false`, `:1315`).
-    pub foot_at: f32,
-    pub foot_end: f32,
+    pub(crate) foot_at: f32,
+    pub(crate) foot_end: f32,
     /// Коробка рядов (без подписей): повтор — только во фрагментах, где она
     /// есть (Blink: «If this isn't the first fragment for the table box …»,
     /// `:1108-1114`; подписи о повторе не знают, `:1248-1249`).
-    pub box_top: f32,
-    pub box_end: f32,
+    pub(crate) box_top: f32,
+    pub(crate) box_end: f32,
     /// Наименьший блочный размер страницы, на которой секция шапки и подвала
     /// не больше её четверти (css-tables-3 §repeated-headers: «up to one
     /// quarter for header rows, and up to one quarter for footer rows»).
-    pub head_need: f32,
-    pub foot_need: f32,
+    pub(crate) head_need: f32,
+    pub(crate) foot_need: f32,
 }
 
 impl RepeatGeom {

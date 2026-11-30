@@ -4,38 +4,42 @@ use super::RepeatGeom;
 
 /// Мера ребёнка для укладки колонок.
 #[derive(Clone, Debug, Default)]
-pub struct Kid {
+#[test_pub(
+    item,
+    fields(monolith, avoid, solid, force_before, keep, line_keep, table_rows)
+)]
+pub(crate) struct Kid {
     pub h: f32,
     pub mt: f32,
     pub mb: f32,
-    pub monolith: bool,
+    pub(crate) monolith: bool,
     pub cuts: Vec<(f32, f32)>,
-    pub force_before: bool,
-    pub force_after: bool,
+    pub(crate) force_before: bool,
+    pub(crate) force_after: bool,
     /// css-break-4 §4.3 правило 1 — см. `StackChild::avoid_before`. Стопка
     /// СТРАНИЦ ставит сюда `false`: правило 1 в печати пока не применяется.
-    pub avoid_before: bool,
-    pub avoid_after: bool,
+    pub(crate) avoid_before: bool,
+    pub(crate) avoid_after: bool,
     pub forced: Vec<f32>,
-    pub solid: Vec<(f32, f32)>,
+    pub(crate) solid: Vec<(f32, f32)>,
     /// Декорации делимых коробок: при исчерпании точек разрыва их режут,
     /// а не принимают за монолит, переполняющий пустой фрагментаинер (§4.4).
     pub(crate) decorations: Vec<(f32, f32)>,
     /// Минимальная высота параллельных float, без запрета разрыва normal flow.
-    pub float_min: f32,
+    pub(crate) float_min: f32,
     /// Диапазоны запрета на границах (`break-*: avoid`), достижимые только
     /// переносом: разрыв, уведённый монолитом к концу диапазона, уходит к его
     /// началу, если оно в том же фрагментаинере (Blink ищет вверх границу без
     /// запрета, пока её смещение во фрагменте положительно). Край
     /// фрагментаинера внутри диапазона сам разрыв не двигает.
-    pub avoid: Vec<(f32, f32)>,
+    pub(crate) avoid: Vec<(f32, f32)>,
     /// Пожелания break-inside: avoid: перенос до начала, с пустого фрагмента допускается разрыв.
-    pub keep: Vec<(f32, f32)>,
+    pub(crate) keep: Vec<(f32, f32)>,
     /// Orphans/widows line groups among `keep`: the balancer keeps them whole.
-    pub line_keep: Vec<(f32, f32)>,
+    pub(crate) line_keep: Vec<(f32, f32)>,
     /// Ряды таблиц, которые при выполненном условии фрагментаинера не рвутся
     /// (`RowKeep`, css-tables-3 §breaking-rules).
-    pub table_rows: Vec<super::RowKeep>,
+    pub(crate) table_rows: Vec<super::RowKeep>,
     pub span: bool,
     /// Низ параллельного потока от верха коробки (`StackChild::over`); `h`,
     /// когда потока нет.
@@ -43,21 +47,21 @@ pub struct Kid {
     /// `box-decoration-break: clone` — блочное украшение `(верх, низ)`,
     /// повторяемое в КАЖДОМ фрагменте (css-break-4 §break-decoration).
     /// `None` — `slice`, прежний путь до последней строки.
-    pub clone_dec: Option<(f32, f32)>,
+    pub(crate) clone_dec: Option<(f32, f32)>,
     /// `clone` у коробки с ЗАДАННЫМ border-box блочным размером: фрагменты
     /// делят этот размер, повторённые края его не растят (Blink
     /// `UpdateBorderPaddingForClonedBoxDecorations` множит края на число
     /// фрагментов в разрешении размера; `grid_layout_algorithm.cc`: «a fixed
     /// block-size item can grow if box decorations are cloned (as long as
     /// box-sizing is content-box)»).
-    pub clone_fixed: bool,
+    pub(crate) clone_fixed: bool,
     /// См. `StackChild::overflow_top`; у страниц — `false`.
-    pub overflow_top: bool,
+    pub(crate) overflow_top: bool,
     /// Повтор секций таблицы (`RepeatGeom`): место шапки сверху у
     /// фрагмента-продолжения и подвала снизу у непоследнего; нули — нет.
     pub repeat: RepeatGeom,
     /// Параллельный поток (`Par`); `Par::default()` — обычный ребёнок.
-    pub par: Par,
+    pub(crate) par: Par,
 }
 
 /// Строки многострочного КОЛОНОЧНОГО flex-контейнера — параллельные потоки
@@ -69,13 +73,14 @@ pub struct Kid {
 /// а за группой курсор встаёт на самый дальний конец строки. Поля элементов
 /// не схлопываются (css-flexbox-1 §4.2).
 #[derive(Clone, Copy, Default, Debug)]
-pub struct Par {
+#[test_pub]
+pub(crate) struct Par {
     /// Номер группы (контейнера); 0 — не в группе.
     pub group: u32,
     /// Первый ребёнок группы / первый ребёнок строки / последний ребёнок группы.
-    pub group_start: bool,
-    pub line_start: bool,
-    pub group_end: bool,
+    pub(crate) group_start: bool,
+    pub(crate) line_start: bool,
+    pub(crate) group_end: bool,
     /// Сдвиг строки по оси x от края колонки.
     pub dx: f32,
     /// Монолит только из-за `break-inside: avoid`: это пожелание (css-break-4
@@ -83,7 +88,7 @@ pub struct Par {
     /// обычный, а не с верха переносится (Blink: avoid лишь снижает
     /// привлекательность разрыва; `multi-line-column-flex-fragmentation-017`:
     /// элементы 250/200 при колонке 100). Не с верха — переносится целиком.
-    pub avoid_only: bool,
+    pub(crate) avoid_only: bool,
     /// Плавающая коробка во всю ширину колонки, поставленная в стопку блоком
     /// (`render::generic_box::multicol`, `full_float`). Перенесённая в следующую колонку, она не
     /// уводит за собой поток: следующие коробки продолжают остаток текущей
@@ -95,28 +100,29 @@ pub struct Par {
     /// Коробка с `clear`: встаёт под перенесённым флоатом, а не в остаток
     /// колонки перед ним (CSS 2.1 §9.5.2). Следующий флоат — тоже: его верх
     /// не выше верха предыдущего (§9.5.1 п.5).
-    pub clears: bool,
+    pub(crate) clears: bool,
     /// Копия с `direction: rtl` под ltr-многоколоночником: корень раскладки
     /// taffy прижимает rtl-коробку к правому краю доступной ширины (так ведёт
     /// себя начальный содержащий блок), а её содержащий блок — колонка ltr.
-    pub rtl_root_in_ltr: bool,
+    pub(crate) rtl_root_in_ltr: bool,
 }
 
 /// Кусок ребёнка в колонке: чей он, какая по счёту копия, в какой колонке
 /// стоит, на сколько отступает от её верха, какая часть содержимого видна
 /// (`from` — от собственного верха ребёнка) и какой она высоты.
 #[derive(Clone, Copy)]
-pub struct Frag {
-    pub kid: usize,
-    pub copy: usize,
-    pub col: usize,
-    pub y: f32,
-    pub from: f32,
-    pub h: f32,
+#[test_pub(item, fields(kid, copy, col, y, from, h, head, foot))]
+pub(crate) struct Frag {
+    pub(crate) kid: usize,
+    pub(crate) copy: usize,
+    pub(crate) col: usize,
+    pub(crate) y: f32,
+    pub(crate) from: f32,
+    pub(crate) h: f32,
     /// Полосы повтора таблицы (`Repeat`): шапка над `y` и подвал под `y + h`;
     /// `y`/`h` — по-прежнему само содержимое среза.
-    pub head: f32,
-    pub foot: f32,
+    pub(crate) head: f32,
+    pub(crate) foot: f32,
 }
 
 /// Колонки многоколоночного потока для БЛОЧНЫХ детей с известными

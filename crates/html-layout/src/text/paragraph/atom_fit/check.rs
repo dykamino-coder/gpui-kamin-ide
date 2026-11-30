@@ -10,7 +10,8 @@ use gpui::App;
 /// what the real atoms gave, and the copies left after the prepaint. Kept in
 /// the test's own application.
 #[derive(Default)]
-pub struct Refits(pub Vec<(Fitted, Fitted, usize)>);
+#[test_pub]
+pub(crate) struct Refits(pub Vec<(Fitted, Fitted, usize)>);
 
 impl gpui::Global for Refits {}
 

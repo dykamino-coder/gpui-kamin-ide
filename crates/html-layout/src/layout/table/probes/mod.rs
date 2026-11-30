@@ -11,7 +11,7 @@ pub(crate) use probe::cell_rect_probe;
 mod cell_bg;
 pub use cell_bg::CellBgs;
 pub use cell_bg::GRID_BOX;
-pub use cell_bg::cell_bg_probe;
+pub(crate) use cell_bg::cell_bg_probe;
 pub(crate) use cell_bg::edge_probe;
 pub(crate) use cell_bg::grid_probe;
 

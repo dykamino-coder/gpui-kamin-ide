@@ -20,8 +20,9 @@ pub(crate) use state::Metrics;
 #[cfg(test)]
 mod tests;
 mod text_system;
-pub use crate::text::metrics::families::font_installed;
-pub use crate::text::metrics::families::fonts_known;
+pub(crate) use crate::text::metrics::families::font_installed;
+#[cfg(test)]
+pub(crate) use crate::text::metrics::families::fonts_known;
 use crate::text::metrics::families::fractions;
 pub use crate::text::metrics::families::set_doc_family;
 pub(crate) use crate::text::metrics::text_system::{font_extents, math_metrics};
@@ -64,7 +65,8 @@ pub use normal_px::normal_px;
 
 /// Поставить щуп вертикальных метрик. Зовётся оттуда же, откуда `install_probe`.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn install_vprobe(
+#[test_pub]
+pub(crate) fn install_vprobe(
     probe: impl Fn(&str, f32) -> (f32, f32, f32) + 'static,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -111,16 +113,6 @@ pub fn vmetrics_px(
     (f.0 * size_px, f.1 * size_px, f.2 * size_px)
 }
 
-/// Семейство за родовое `monospace`.
-///
-/// Приложение встраивает JetBrains Mono, поэтому в нём ответ всегда один. А
-/// вот стенды и чужие машины его не несут: подстановка системой даёт
-/// пропорциональный шрифт, и всё, что держится на равной ширине знака,
-/// разъезжается. Поэтому семейство выбирается из НАЛИЧНЫХ.
-pub fn mono_family(vcx: ValueCx<'_>) -> &'static str {
-    vcx.doc.font_snapshot().mono_family(None)
-}
-
 /// Семейство за родовое `monospace` с учётом языка текста. Хром на Windows
 /// берёт моноширинный шрифт ПО ПИСЬМЕННОСТИ (настройка «fixed font» для
 /// японского — MS Gothic, `chrome/app/resources/locale_settings_win.grd`):
@@ -134,7 +126,8 @@ pub fn mono_family_for(lang: Option<&str>, vcx: ValueCx<'_>) -> &'static str {
 
 /// Override this document's measurements and invalidate its horizontal cache.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn install_probe(
+#[test_pub]
+pub(crate) fn install_probe(
     probe: impl Fn(&str, f32) -> (f32, f32, f32, f32) + 'static,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -161,7 +154,8 @@ pub fn ch_ex_px(
 /// Своя метрика, а не синоним `em`: у текстового шрифта иероглиф либо шире
 /// кегля, либо его нет вовсе, и подмена кеглем врала на четверть
 /// (`ic-unit-*`).
-pub fn ic_px(
+#[test_pub]
+pub(crate) fn ic_px(
     family: &str,
     size_px: f32,
     fonts: &crate::text::text_fonts::TextFonts,

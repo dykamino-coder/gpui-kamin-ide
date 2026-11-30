@@ -3978,6 +3978,7 @@ dependencies = [
  "kamin-font-facts",
  "kamin-heap",
  "kamin-style",
+ "kamin-test-pub",
  "markup5ever_rcdom 0.39.0+unofficial",
  "reblessive",
  "taffy",
@@ -4055,6 +4056,10 @@ dependencies = [
  "url",
  "xml-rs",
 ]
+
+[[package]]
+name = "kamin-test-pub"
+version = "1.0.132"
 
 [[package]]
 name = "kamin-theme"

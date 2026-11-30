@@ -68,7 +68,7 @@ pub(super) struct Frame {
     /// очередь берёт место под них одним выделением при первом задании,
     /// а не растёт удвоением (как Blink резервирует список отображения,
     /// `PaintController`).
-    pub inline_capacity: u32,
+    pub(crate) inline_capacity: u32,
 }
 
 impl Frame {
@@ -87,7 +87,7 @@ impl Frame {
         self.positioned.entry(job.key).or_default().push_back(job);
     }
 
-    pub fn push_inline(&mut self, job: Inline) {
+    pub(crate) fn push_inline(&mut self, job: Inline) {
         self.admitted += 1;
         // Место берёт первое собранное задание: повтор записи (`capture::replay`)
         // идёт вместо собранных заданий своего блока, и кадр одних повторов
