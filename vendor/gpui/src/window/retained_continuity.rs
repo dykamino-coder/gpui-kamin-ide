@@ -124,10 +124,14 @@ impl Window {
                 a.debug_bounds_index = bounds.start[0];
                 b.debug_bounds_index = bounds.end[0];
             }
-            // Hit numbers map only through a copy that kept them one to one;
-            // else the record's replay picks its entries by commands.
-            let hits = mapped([start.hits]..[end.hits], [here.hits]..[there.hits], [a.hits]..[b.hits]);
-            (a.hits, b.hits) = hits.map_or((u32::MAX, u32::MAX), |hits| (hits.start[0], hits.end[0]));
+            // What stands before a command counts from it; a copy lands all
+            // its entries before its first command, after what stood there.
+            let stand = |x: PackedPaintIndex| match x.words[0] {
+                at if at == start.words[0] => here.hits + x.hits.saturating_sub(start.hits),
+                at if at == end.words[0] => there.hits,
+                _ => x.hits,
+            };
+            (a.hits, b.hits) = (stand(a), stand(b));
             a.words = words.start;
             b.words = words.end;
             a.line = lines.start;

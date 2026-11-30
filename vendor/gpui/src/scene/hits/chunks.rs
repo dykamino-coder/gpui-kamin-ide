@@ -151,6 +151,9 @@ pub(crate) struct SceneHits {
     seq: u32,
     /// The number of the open leaf's first entry.
     open_seq: u32,
+    /// The command the last entry or chunk stands before, and the number of
+    /// the first one standing there (`SceneHits::standing`).
+    here: (u32, u32),
 }
 
 impl SceneHits {
@@ -161,6 +164,14 @@ impl SceneHits {
         self.landing = None;
         self.seq = 0;
         self.open_seq = 0;
+        self.here = (0, 0);
+    }
+
+    /// One entry or chunk numbered `seq` stands before command `at`.
+    fn stood(&mut self, at: u32, seq: u32) {
+        if self.here.0 != at {
+            self.here = (at, seq);
+        }
     }
 
     /// Take the next number of the scene's order (a layer drawn now).
@@ -183,6 +194,7 @@ impl SceneHits {
             self.open_seq = self.seq;
         }
         self.seq += 1;
+        self.stood(entry.at, self.seq - 1);
         let leaf = self.open.get_or_insert_with(|| Box::new(HitLeaf::new(space, scale)));
         if let Some(node) = node {
             let at = leaf.nodes.iter().position(|n| *n == node).unwrap_or_else(|| {
@@ -245,6 +257,7 @@ impl SceneHits {
     fn push_chunk(&mut self, mut chunk: HitChunk) {
         hit_counters::add(&hit_counters::CHUNKS, 1);
         chunk.seq = self.next_seq();
+        self.stood(chunk.at, chunk.seq);
         self.chunks.push(chunk);
     }
 
@@ -357,23 +370,43 @@ impl SceneHits {
         }
     }
 
-    /// The number the next entry or chunk takes (`PaintIndex::hit_index`).
-    pub(crate) fn seq(&self) -> u32 {
-        self.seq
+    /// How much of the scene's order stands before command `at` so far
+    /// (`PaintIndex::hit_index`): what boxes before an index recorded there.
+    /// It counts from the command, so boxes recorded elsewhere leave it.
+    pub(crate) fn standing(&self, at: usize) -> u32 {
+        if self.here.0 == at as u32 { self.seq - self.here.1 } else { 0 }
     }
 
-    /// The entries and chunks of the finished `source` numbered `seqs` (what
-    /// a range of boxes recorded, `PaintIndex::hit_index`), landed at command
-    /// `at` with `place`: an entry belongs to the boxes that recorded it,
-    /// though an empty last box's entry stands before the command after them,
-    /// as the next box's does. They keep their numbers relative to the range,
-    /// so a range inside it maps as its commands do; no entry is copied.
-    pub(crate) fn append_seq(&mut self, source: &SceneHits, seqs: Range<u32>, at: usize, place: Place) {
+    /// The entries and chunks of the finished `source` that a range of boxes
+    /// recorded, landed at command `at` with `place`: those before commands
+    /// `ops`, but before its first command only past what boxes before it
+    /// recorded there, and before the command after it only what its own
+    /// boxes recorded there (`standing`): an entry of an empty last box stands
+    /// before the next box's command too. No entry is copied.
+    pub(crate) fn append_boxes(&mut self, source: &SceneHits, ops: Range<usize>, standing: (u32, u32), at: usize, place: Place) {
+        let Some(list) = source.sealed.clone() else { return };
+        let first = |p: u32| {
+            let last = |c: &HitChunk| match &c.source {
+                ChunkSource::Leaf(leaf, range) if c.fresh && range.end > range.start => leaf.entries[range.end as usize - 1].at,
+                _ => c.at,
+            };
+            match list.chunks.get(list.chunks.partition_point(|c| last(c) < p)) {
+                None => source.seq,
+                Some(c @ HitChunk { source: ChunkSource::Leaf(leaf, range), fresh: true, .. }) => {
+                    c.seq + leaf.entries[range.start as usize..range.end as usize].partition_point(|e| e.at < p) as u32
+                }
+                Some(c) => c.seq,
+            }
+        };
+        let edge = |p: usize, n: u32| {
+            let (lo, hi) = (first(p as u32), first(p as u32 + 1));
+            lo + n.min(hi.saturating_sub(lo))
+        };
+        let start = edge(ops.start, standing.0);
+        let seqs = start..edge(ops.end, standing.1).max(start);
         let base = self.seq;
-        let span = seqs.end.saturating_sub(seqs.start);
-        if let Some(list) = source.sealed.clone() {
-            self.append_numbered(&list, seqs, at, place);
-        }
+        let span = seqs.end - seqs.start;
+        self.append_numbered(&list, seqs, at, place);
         self.seq = self.seq.max(base + span);
     }
 
@@ -412,6 +445,7 @@ impl SceneHits {
                 }
             };
             hit_counters::add(&hit_counters::CHUNKS, 1);
+            self.stood(chunk.at, chunk.seq);
             self.chunks.push(chunk);
         }
     }

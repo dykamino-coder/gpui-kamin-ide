@@ -1186,9 +1186,9 @@ pub(crate) struct PaintIndex {
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
-    /// KaminIDE patch: the scene's hit entries and copied chunks so far
-    /// (`SceneHits::seq`): a range of boxes owns the entries they recorded,
-    /// whatever command an entry stands before.
+    /// KaminIDE patch: what boxes so far recorded before this command
+    /// (`SceneHits::standing`): a range of boxes owns the hit entries they
+    /// recorded, whatever command an entry stands before.
     hit_index: usize,
 }
 
@@ -1239,7 +1239,7 @@ impl PackedPrepaintIndex {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PackedPaintIndex {
     words: [u32; 6],
-    /// `PaintIndex::hit_index`; `u32::MAX` once a copy could not map it.
+    /// `PaintIndex::hit_index`: it counts from the command, not linearly.
     hits: u32,
     #[cfg(any(test, feature = "test-support"))]
     debug_bounds_index: u32,
@@ -4776,7 +4776,7 @@ impl Window {
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
-            hit_index: self.next_frame.scene.hits.seq() as usize,
+            hit_index: self.next_frame.scene.hits.standing(self.next_frame.scene.len()) as usize,
         }
     }
 
@@ -4828,7 +4828,7 @@ impl Window {
         self.reuse_paint_state(&range);
         // KaminIDE patch: a range recorded inside a scene layer is in its scene.
         let scenes = range.start.scene_index..range.end.scene_index;
-        let hits = (range.start.hit_index != u32::MAX as usize).then(|| range.start.hit_index as u32..range.end.hit_index as u32);
+        let hits = Some((range.start.hit_index as u32, range.end.hit_index as u32));
         let landed = self.next_frame.scene.paint_operations.len();
         let from = match self.replay_source() {
             Some(source) => {
