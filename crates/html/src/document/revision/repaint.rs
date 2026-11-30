@@ -90,8 +90,11 @@ impl Document {
         // batch: it goes back only with a plan (otherwise the document is
         // rebuilt, and a fresh cache starts from its DOM).
         let mut kept = self.restyle.take().unwrap_or_default();
+        let at = std::time::Instant::now();
+        let ids = kept.ids(&values.traversal.elements());
+        why::add_since(&why::PROBE_INDEX_NS, at);
         let probe = std::time::Instant::now();
-        let levels = kept.ids(&values.traversal.elements()).map(|index| {
+        let levels = ids.map(|index| {
             let levels =
                 self.restyles(batch, changed, (&input, &index), theme_css, &mut kept.cache);
             (levels, index)
@@ -101,7 +104,10 @@ impl Document {
             values.traversal.retain(input);
             return roots::fall_back_document("index");
         };
-        let Some(boxes) = kept.boxes(&self.nodes) else {
+        let at = std::time::Instant::now();
+        let boxes = kept.boxes(&self.nodes);
+        why::add_since(&why::BOXES_NS, at);
+        let Some(boxes) = boxes else {
             values.traversal.retain(input);
             return roots::fall_back_document("boxes");
         };

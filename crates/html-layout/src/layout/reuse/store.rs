@@ -168,10 +168,17 @@ impl Store {
 
     /// The flow key changed outside its widths: no replay record holds.
     pub(super) fn reset_replays(&self) {
+        use crate::paint_path::{REBASE_RESET_PARAGRAPHS_NS, REBASE_RESET_PLANS_NS, add_since};
         self.replays.take();
+        let at = std::time::Instant::now();
         self.paragraphs.reset();
+        add_since(&REBASE_RESET_PARAGRAPHS_NS, at);
+        let at = std::time::Instant::now();
         self.child_plans.reset();
+        add_since(&REBASE_RESET_PLANS_NS, at);
+        let at = std::time::Instant::now();
         self.band_plans.reset();
+        add_since(&crate::paint_path::REBASE_RESET_BANDS_NS, at);
         self.far.take();
         self.far_near.take();
         self.banned.take();

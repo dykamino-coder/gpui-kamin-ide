@@ -33,6 +33,7 @@ impl Document {
         states: &[(Handle, ElementState)],
     ) -> Result<BuildReport, ApplyError> {
         let started = crate::work::Clock::now();
+        let marking = Since(&crate::paint_path::MARK_NS, std::time::Instant::now());
         let root = self.source_dom();
         let values = &self.state.values;
         let (shown, unshown): (Vec<_>, Vec<_>) =
@@ -43,6 +44,9 @@ impl Document {
             values.element_states.set(element, *state);
         }
         let mut batch = Batch::of_states(States::new(values, &shown));
+        drop(marking);
+        let changes = batch.states.changes.len() as u64;
+        crate::paint_path::add(&crate::paint_path::STATE_CHANGES, changes);
         if batch.is_empty() {
             return Ok(BuildReport {
                 revision: Some(self.key),
@@ -133,6 +137,7 @@ impl Document {
         within: ElementState,
         labels: bool,
     ) -> Result<BuildReport, ApplyError> {
+        let marking = Since(&crate::paint_path::MARK_NS, std::time::Instant::now());
         let root = self.source_dom();
         let store = &self.state.values.element_states;
         let chain = target
@@ -169,6 +174,7 @@ impl Document {
                 ElementState(store.of(&node).0 & !bits.0).union(set),
             ));
         }
+        drop(marking);
         self.set_states(&changes)
     }
     /// Commit `batch` by the targeted plan of its invalidation when

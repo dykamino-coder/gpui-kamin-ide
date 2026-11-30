@@ -25,9 +25,11 @@ impl Store {
             self.patch();
             return;
         }
+        let at = std::time::Instant::now();
         for record in self.records.borrow().values() {
             record.source.release();
         }
+        crate::paint_path::add_since(&crate::paint_path::REBASE_RELEASE_NS, at);
         self.rebase(old, new, Some(restyled));
     }
 

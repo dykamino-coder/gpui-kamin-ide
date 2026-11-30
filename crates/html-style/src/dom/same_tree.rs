@@ -180,7 +180,10 @@ fn same_children<'a>(
 mod box_styles;
 pub use box_styles::BoxStyles;
 mod cascaded;
-pub use cascaded::{CascadedMemo, same_cascaded_box, same_cascaded_tree};
+pub use cascaded::{
+    CascadedMemo, document_order_difference, same_cascaded_box, same_cascaded_tree,
+    same_document_order,
+};
 mod unread_color;
 pub use unread_color::{paints_without_color, same_unread_color_tree_as};
 

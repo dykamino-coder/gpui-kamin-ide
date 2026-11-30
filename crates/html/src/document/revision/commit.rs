@@ -88,7 +88,7 @@ impl Document {
                 );
             }
             Plan::Patched(nodes) => {
-                *self = self.adopted(
+                let next = self.adopted(
                     nodes,
                     None,
                     key,
@@ -96,9 +96,10 @@ impl Document {
                     #[cfg(feature = "engine-bench")]
                     timings,
                 );
+                self.replace_with(next);
             }
             Plan::Restyled(edited, restyled, ..) => {
-                *self = self.adopted(
+                let next = self.adopted(
                     edited.nodes,
                     Some(&restyled),
                     key,
@@ -106,8 +107,17 @@ impl Document {
                     #[cfg(feature = "engine-bench")]
                     timings,
                 );
+                self.replace_with(next);
             }
         }
+    }
+
+    /// Become `next`; the drop of the old revision counts `COMMIT_DROP_NS`.
+    fn replace_with(&mut self, next: Document) {
+        let old = std::mem::replace(self, next);
+        let at = std::time::Instant::now();
+        drop(old);
+        crate::paint_path::add_since(&crate::paint_path::COMMIT_DROP_NS, at);
     }
 
     fn publish_kept_nodes(&mut self, edited: Edited, styles: &[(super::patch::Path, u64)]) {
@@ -210,16 +220,22 @@ impl Document {
         revision: &crate::budget::RevisionBudget,
         #[cfg(feature = "engine-bench")] timings: crate::document::BuildTimings,
     ) -> Document {
+        use crate::paint_path::{COMMIT_PUBLISH_NS, COMMIT_REUSE_NS, COMMIT_STATE_NS, add_since};
+        let at = std::time::Instant::now();
         let state = DocState::adopting(&self.state);
         let base = state.values.images.borrow().base().cloned();
         state.values.admit_revision(revision.clone(), base.as_ref());
         // Документ отпускает выведенные группы стиля в Drop.
         state.values.hold_document();
+        add_since(&COMMIT_STATE_NS, at);
+        let at = std::time::Instant::now();
         crate::document::boxes::BoxTree::edit(&state.boxes).publish_document(
             &nodes,
             Some(&self.nodes),
             &state.values,
         );
+        add_since(&COMMIT_PUBLISH_NS, at);
+        let _reuse = super::element_state::Since(&COMMIT_REUSE_NS, std::time::Instant::now());
         match restyled {
             // A restyle reaches the records as a rebuild's does.
             Some(ids) => self.reuse.restyle(&self.nodes, &nodes, ids),

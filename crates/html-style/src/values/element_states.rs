@@ -17,6 +17,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+/// Walks of a document the lookup of an element by its node key made
+/// (`ElementStates::keyed`): the DevTools journal's `keyed_walks`.
+pub static KEYED_WALKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Element states of one document; an element absent from the map has none.
 /// The maps hold their elements weakly: a removed subtree is freed, and its
 /// entries go on the next look at the map (`with`).
@@ -126,7 +130,8 @@ impl ElementStates {
 
     /// The live source element of node key `key` under `document` at the
     /// revision `revision`; the map is built on a miss, at most once per
-    /// revision, and kept while its entries hold.
+    /// revision, and kept while its entries hold (each build counts
+    /// `KEYED_WALKS`).
     pub fn keyed(&self, key: u64, document: &Handle, revision: u64) -> Option<Handle> {
         let hit = on(&self.keyed, |map| map.get(&key).and_then(Weak::upgrade));
         if let Some(node) = hit.filter(|n| n.key().packed() == key) {
@@ -135,6 +140,7 @@ impl ElementStates {
         if self.keyed_at.replace(Some(revision)) == Some(revision) {
             return None;
         }
+        KEYED_WALKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut map = HashMap::new();
         let mut stack = vec![document.clone()];
         while let Some(node) = stack.pop() {

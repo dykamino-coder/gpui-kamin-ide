@@ -86,6 +86,43 @@ pub static REBUILD_NS: AtomicU64 = AtomicU64::new(0);
 /// lookup of the element by its node key, and the state change of the hover.
 pub static POINTER_KEYED_NS: AtomicU64 = AtomicU64::new(0);
 pub static POINTER_HOVER_NS: AtomicU64 = AtomicU64::new(0);
+/// Parts of a state restyle: the index of the traversal's elements the
+/// probe reads (`probe_index_ns`, apart from `probe_ns`), the boxes of the
+/// document the plan reads (`boxes_ns`), the marking of the elements whose
+/// states change (`mark_ns`: the flat chains, the old holders) and their
+/// number (`state_changes`).
+pub static PROBE_INDEX_NS: AtomicU64 = AtomicU64::new(0);
+pub static BOXES_NS: AtomicU64 = AtomicU64::new(0);
+pub static MARK_NS: AtomicU64 = AtomicU64::new(0);
+pub static STATE_CHANGES: AtomicU64 = AtomicU64::new(0);
+/// Parts of the commit of a plan that adopts a new tree
+/// (`revision::commit`): the new document state, the publication of its
+/// box tree, the restyle of the layout records, the drop of the old revision.
+pub static COMMIT_STATE_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_PUBLISH_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_REUSE_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_DROP_NS: AtomicU64 = AtomicU64::new(0);
+/// Restyles of known elements whose records were compared over the whole
+/// document (`layout::reuse::rebase`: a restyled block changed what follows
+/// it in document order, or an element lay in no flow block).
+pub static REBASE_ALL: AtomicU64 = AtomicU64::new(0);
+/// Parts of the rebase of the records over a restyle of known elements:
+/// finding the flow blocks that hold them, comparing those blocks in the two
+/// trees, and deciding the records.
+pub static REBASE_LOCATE_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBASE_COMPARE_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBASE_RETAIN_NS: AtomicU64 = AtomicU64::new(0);
+/// The rest of the restyle of the records: the release of their sources,
+/// the reset of the replays and frame-local plans, the keys and the store's
+/// state after the decision.
+pub static REBASE_RELEASE_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBASE_RESET_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBASE_TAIL_NS: AtomicU64 = AtomicU64::new(0);
+/// Parts of the reset of the replays (`Store::reset_replays`): the kept
+/// paragraphs, the child-list plans, the float-band plans.
+pub static REBASE_RESET_PARAGRAPHS_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBASE_RESET_PLANS_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBASE_RESET_BANDS_NS: AtomicU64 = AtomicU64::new(0);
 
 /// Adds the time since `since` to `counter` (one of the `*_NS` counters).
 pub fn add_since(counter: &AtomicU64, since: std::time::Instant) {
@@ -146,7 +183,7 @@ pub fn refuse<T>(reason: &AtomicU64) -> Option<T> {
 pub mod not_own;
 
 /// Counters before the reasons of `REFUSED_NOT_OWN` (`not_own`) in `NAMES`.
-const PATH: usize = 35;
+const PATH: usize = 54;
 
 /// The counters in the order of the names `NAMES`.
 pub fn read() -> [u64; NAMES.len()] {
@@ -193,6 +230,25 @@ fn counters() -> [&'static AtomicU64; PATH] {
         &REBUILD_NS,
         &POINTER_KEYED_NS,
         &POINTER_HOVER_NS,
+        &PROBE_INDEX_NS,
+        &BOXES_NS,
+        &MARK_NS,
+        &STATE_CHANGES,
+        &kamin_style::values::element_states::KEYED_WALKS,
+        &COMMIT_STATE_NS,
+        &COMMIT_PUBLISH_NS,
+        &COMMIT_REUSE_NS,
+        &COMMIT_DROP_NS,
+        &REBASE_ALL,
+        &REBASE_LOCATE_NS,
+        &REBASE_COMPARE_NS,
+        &REBASE_RETAIN_NS,
+        &REBASE_RELEASE_NS,
+        &REBASE_RESET_NS,
+        &REBASE_TAIL_NS,
+        &REBASE_RESET_PARAGRAPHS_NS,
+        &REBASE_RESET_PLANS_NS,
+        &REBASE_RESET_BANDS_NS,
     ]
 }
 
@@ -234,6 +290,25 @@ pub const NAMES: [&str; PATH + not_own::REASONS.len()] = [
     "rebuild_ns",
     "pointer_keyed_ns",
     "pointer_hover_ns",
+    "probe_index_ns",
+    "boxes_ns",
+    "mark_ns",
+    "state_changes",
+    "keyed_walks",
+    "commit_state_ns",
+    "commit_publish_ns",
+    "commit_reuse_ns",
+    "commit_drop_ns",
+    "rebase_all",
+    "rebase_locate_ns",
+    "rebase_compare_ns",
+    "rebase_retain_ns",
+    "rebase_release_ns",
+    "rebase_reset_ns",
+    "rebase_tail_ns",
+    "rebase_reset_paragraphs_ns",
+    "rebase_reset_plans_ns",
+    "rebase_reset_bands_ns",
     "not_own_root_canvas",
     "not_own_inline",
     "not_own_hidden",
