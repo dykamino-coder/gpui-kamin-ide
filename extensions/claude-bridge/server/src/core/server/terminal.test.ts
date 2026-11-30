@@ -47,7 +47,7 @@ describe('terminal output at process exit', () => {
     })
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const port = (server.address() as { port: number }).port
-    const client = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal?engine=codex`)
+    const client = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal?engine=codex&command=interactive`)
     const frames: unknown[] = []
     client.on('message', (raw) => frames.push(JSON.parse(String(raw))))
     try {
@@ -68,7 +68,7 @@ describe('terminal output at process exit', () => {
     }
   })
 
-  it.each(['', '?engine=codex'])('delivers the PTY tail once before exit for %s', async (query) => {
+  it.each(['', '?engine=codex&command=interactive'])('delivers the PTY tail once before exit for %s', async (query) => {
     const { ws, pty, process } = await connect(query)
     vi.useFakeTimers()
     process.emit('data', 'last diagnostic: ')
@@ -105,7 +105,7 @@ describe('terminal output at process exit', () => {
   })
 
   it('discards a disconnected client tail and keeps the lease until the process actually exits', async () => {
-    const { ws, pty, process } = await connect('?engine=codex')
+    const { ws, pty, process } = await connect('?engine=codex&command=interactive')
     vi.useFakeTimers()
     process.emit('data', 'undelivered')
     ws.readyState = 3
@@ -134,7 +134,7 @@ describe('terminal output at process exit', () => {
   })
 
   it('does not send exit on an errored socket that still reports OPEN', async () => {
-    const { ws, process } = await connect('?engine=codex')
+    const { ws, process } = await connect('?engine=codex&command=interactive')
     vi.useFakeTimers()
     process.emit('data', 'pending tail')
     ws.emit('error', new Error('transport failed'))
@@ -165,6 +165,23 @@ async function connect(query = '') {
 }
 
 describe('terminal launch contract', () => {
+  it.each([
+    'engine=unknown&command=interactive',
+    'engine=claude&command=unknown',
+    'engine=codex',
+    'command=interactive',
+  ])('closes an unknown or incomplete pair without spawning a shell: %s', async (query) => {
+    const ws = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() })
+    attachTerminalWebSocket(null as unknown as Server)
+    mocks.route.emit('connection', ws, { url: `/ws/terminal?${query}` })
+    await vi.waitFor(() => expect(ws.close).toHaveBeenCalledOnce())
+    expect(mocks.spawn).not.toHaveBeenCalled()
+    expect(mocks.acquire).not.toHaveBeenCalled()
+    expect(JSON.parse(ws.send.mock.calls[0]![0])).toMatchObject({
+      type: 'error',
+      data: expect.stringContaining('Unknown'),
+    })
+  })
   it.each(['interactive', 'usage'])('launches Codex %s in the leased foreground process', async (command) => {
     await connect(`?engine=codex&command=${command}`)
     expect(mocks.acquire).toHaveBeenCalledOnce()
@@ -174,9 +191,9 @@ describe('terminal launch contract', () => {
     await connect('?engine=codex&command=status')
     expect(mocks.spawn.mock.calls[0]![1]).toEqual(['login', 'status'])
   })
-  it('passes the actual shared runtime CODEX_HOME to the shell, overriding inherited personal settings', async () => {
+  it('passes the actual shared runtime CODEX_HOME to the Codex driver, overriding inherited personal settings', async () => {
     vi.stubEnv('CODEX_HOME', '/personal/account')
-    await connect()
+    await connect('?engine=codex&command=interactive')
     expect(mocks.spawn.mock.calls[0]![2].env.CODEX_HOME).toBe('/bridge/account')
   })
   it('launches resume directly under an exclusive lease, held past disconnect until process exit', async () => {
@@ -194,7 +211,7 @@ describe('terminal launch contract', () => {
     mocks.acquire.mockRejectedValueOnce(new Error('home is busy'))
     const ws = Object.assign(new EventEmitter(), { readyState: 1, send: vi.fn(), close: vi.fn() })
     attachTerminalWebSocket(null as unknown as Server)
-    mocks.route.emit('connection', ws, { url: '/ws/terminal?engine=codex' })
+    mocks.route.emit('connection', ws, { url: '/ws/terminal?engine=codex&command=interactive' })
     await vi.waitFor(() => expect(ws.close).toHaveBeenCalledOnce())
     expect(mocks.spawn).not.toHaveBeenCalled()
     expect(JSON.parse(ws.send.mock.calls[0]![0]).data).toContain('home is busy')

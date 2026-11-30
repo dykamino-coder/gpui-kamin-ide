@@ -5,14 +5,15 @@ import '../../lib/terminal-console/console.css'
 import styles from './Terminal.module.css'
 import { api } from '../../services/api-client'
 import { codexAccountEventAt } from '../../signals/server'
-import { CodexAccountCard } from '../dashboard/CodexAccountCard'
+import { EngineCard, EngineIcon } from '../dashboard/EngineCards'
+import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
 import {
   quickCommands,
   terminalEngines,
-  codexAccountAction,
+  terminalTitleBanner,
+  engineAccountAction,
   type TerminalEngine,
   type QuickCommand,
-  type CodexTerminalCommand,
 } from './quick-commands'
 
 export function Terminal() {
@@ -23,23 +24,26 @@ export function Terminal() {
   const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState('')
   const [hasOutput, setHasOutput] = useState(false)
+  const [terminalReady, setTerminalReady] = useState(false)
   const suppressOutputRef = useRef(false)
-  const pendingCmdRef = useRef<string | null>(null)
-  const launchRef = useRef<CodexTerminalCommand | null>(null)
-  const [engine, setEngine] = useState<TerminalEngine>('claude')
-  const [codexAvailable, setCodexAvailable] = useState(false)
+  const launchRef = useRef<string | null>(null)
+  const engines = terminalEngines(dashboardEngines.value)
+  const [engine, setEngine] = useState<TerminalEngine | null>(null)
+  const selected = engines.find((entry) => entry.id === engine) ?? engines[0]
+  const titleBanner = terminalTitleBanner(selected?.console.title ?? '')
+  const engineRef = useRef<TerminalEngine | null>(selected?.id ?? null)
   const [showAccount, setShowAccount] = useState(false)
   const [accountBusy, setAccountBusy] = useState(false)
   const [accountError, setAccountError] = useState('')
-  const [usageHint, setUsageHint] = useState(false)
+  const [usageHint, setUsageHint] = useState<string | null>(null)
 
   useEffect(() => {
     let disposed = false
     const refresh = () =>
       api
-        .getStatus()
-        .then((status) => {
-          if (!disposed) setCodexAvailable((status.codex as { available?: boolean } | undefined)?.available === true)
+        .getEngines()
+        .then((data) => {
+          if (!disposed) dashboardEngines.value = data.engines
         })
         .catch(() => undefined)
     void refresh()
@@ -49,6 +53,21 @@ export function Terminal() {
       clearInterval(timer)
     }
   }, [])
+
+  useEffect(() => {
+    if (engineRef.current === (selected?.id ?? null)) return
+    selectEngine(selected?.id ?? null)
+  }, [selected?.id])
+
+  const requestedCommand = requestedTerminalCommand.value
+  useEffect(() => {
+    if (!terminalReady || !requestedCommand) return
+    const entry = terminalEngines(dashboardEngines.value).find((item) => item.id === requestedCommand.engine)
+    if (!entry) return
+    requestedTerminalCommand.value = null
+    selectEngine(entry.id)
+    sendCommand(requestedCommand.command)
+  }, [terminalReady, requestedCommand, dashboardEngines.value])
 
   function connect() {
     if (wsRef.current) {
@@ -60,8 +79,12 @@ export function Terminal() {
     setErrorMsg('')
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const codexCommand = launchRef.current
-    const suffix = codexCommand ? `?engine=codex&command=${codexCommand}` : ''
+    if (!engineRef.current || !launchRef.current) {
+      setStatus('error')
+      setErrorMsg('Choose an engine command before connecting')
+      return
+    }
+    const suffix = `?engine=${encodeURIComponent(engineRef.current)}&command=${encodeURIComponent(launchRef.current)}`
     const ws = new WebSocket(`${proto}//${location.host}/ws/terminal${suffix}`)
     wsRef.current = ws
 
@@ -77,23 +100,6 @@ export function Terminal() {
             rows: termRef.current.rows,
           }),
         )
-        // Clear shell banner, then run pending command if any
-        if (codexCommand) return // The server launches Codex directly, without shell input.
-        suppressOutputRef.current = true
-        setTimeout(() => {
-          if (ws.readyState !== WebSocket.OPEN) return
-          ws.send(JSON.stringify({ type: 'input', data: 'cls\r' }))
-          setTimeout(() => {
-            termRef.current?.clear()
-            suppressOutputRef.current = false
-            if (ws.readyState !== WebSocket.OPEN) return
-            const cmd = pendingCmdRef.current
-            if (cmd) {
-              pendingCmdRef.current = null
-              ws.send(JSON.stringify({ type: 'input', data: cmd + '\r' }))
-            }
-          }, 200)
-        }, 200)
       }
     }
 
@@ -204,6 +210,7 @@ export function Terminal() {
 
       termRef.current = term
       fitRef.current = fitAddon
+      setTerminalReady(true)
 
       // Input → WS
       term.onData((data) => {
@@ -256,8 +263,14 @@ export function Terminal() {
 
     // Listen for external command events (e.g. from Login button on Account card)
     const handleExternalCmd = (e: Event) => {
-      const cmd = (e as CustomEvent).detail?.command
-      if (cmd) sendCommand(cmd)
+      const { command, engine: requestedEngine } = (e as CustomEvent).detail ?? {}
+      if (!command) return
+      if (requestedEngine) {
+        const entry = terminalEngines(dashboardEngines.value).find((item) => item.id === requestedEngine)
+        if (!entry) return
+        selectEngine(entry.id)
+      }
+      sendCommand(command)
     }
     window.addEventListener('terminal:command', handleExternalCmd)
 
@@ -287,21 +300,20 @@ export function Terminal() {
   }
 
   function sendCommand(cmd: string) {
-    launchRef.current = null
-    setUsageHint(false)
+    launchRef.current = cmd
+    setUsageHint(null)
     // Always kill old session and start fresh (like Exit + run)
     wsRef.current?.close()
     wsRef.current = null
     termRef.current?.reset()
     setHasOutput(false)
-    pendingCmdRef.current = cmd
     setStatus('connecting')
     connect()
   }
 
   async function runQuickCommand(command: QuickCommand) {
-    if ('cmd' in command) {
-      sendCommand(command.cmd)
+    if ('exit' in command) {
+      sendExit()
       return
     }
     if ('account' in command) {
@@ -309,7 +321,8 @@ export function Terminal() {
       setAccountError('')
       setShowAccount(true)
       try {
-        await codexAccountAction(command.account, api)
+        if (!engineRef.current) throw new Error('Choose an engine before running an account command')
+        await engineAccountAction(engineRef.current, command.account, api)
       } catch (error) {
         setAccountError((error as Error).message)
       } finally {
@@ -319,14 +332,13 @@ export function Terminal() {
       return
     }
     sendExit()
-    launchRef.current = command.codex
-    setUsageHint(command.codex === 'usage')
+    launchRef.current = command.launch
+    setUsageHint(command.notice ?? null)
     connect()
   }
 
   function sendExit() {
     // Kill terminal session — close WS which kills PTY on server
-    pendingCmdRef.current = null
     launchRef.current = null
     suppressOutputRef.current = false
     wsRef.current?.close()
@@ -334,6 +346,15 @@ export function Terminal() {
     termRef.current?.reset()
     setHasOutput(false)
     setStatus('idle')
+    setUsageHint(null)
+  }
+
+  function selectEngine(id: TerminalEngine | null) {
+    sendExit()
+    engineRef.current = id
+    setEngine(id)
+    setShowAccount(false)
+    setAccountError('')
   }
 
   return (
@@ -376,59 +397,52 @@ export function Terminal() {
         </div>
       </div>
 
-      {status !== 'connecting' && (
-        <div class={styles.quickActions}>
-          {codexAvailable && (
+      {
+        <div class={styles.quickActions} role="group" aria-label="Terminal actions">
+          {engines.length > 0 && (
             <div role="group" aria-label="Terminal engine" class={styles.engineSwitch}>
-              {terminalEngines(codexAvailable).map((value) => (
+              {engines.map((entry) => (
                 <button
                   type="button"
                   class={styles.quickBtn}
-                  aria-pressed={engine === value}
-                  onClick={() => setEngine(value)}
+                  key={entry.id}
+                  aria-pressed={selected?.id === entry.id}
+                  onClick={() => selectEngine(entry.id)}
                 >
-                  {value === 'claude' ? 'Claude' : 'Codex'}
+                  <EngineIcon engine={entry} size={14} />
+                  {entry.displayName}
                 </button>
               ))}
             </div>
           )}
-          {quickCommands(codexAvailable ? engine : 'claude').map((qc) => (
+          {quickCommands(selected).map((qc) => (
             <button
               key={qc.label}
               class={styles.quickBtn}
-              disabled={accountBusy}
+              disabled={!('exit' in qc) && (accountBusy || status === 'connecting' || !selected?.cli.available)}
               onClick={() => void runQuickCommand(qc)}
-              title={
-                'cmd' in qc
-                  ? qc.cmd
-                  : 'account' in qc
-                    ? `Codex ${qc.account} via Bridge account API`
-                    : `Codex ${qc.codex}`
-              }
+              title={qc.label}
             >
-              <i class={qc.icon} style={{ color: qc.color }} />
+              <i class={qc.icon} style={{ color: selected?.color }} aria-hidden="true" />
               {qc.label}
             </button>
           ))}
-          <button class={styles.quickBtn} onClick={sendExit} title="Ctrl+C x2 — kill current process">
-            <i class="fa-solid fa-xmark" style={{ color: 'var(--text-muted)' }} />
-            Exit
-          </button>
         </div>
-      )}
+      }
 
-      {usageHint && (
-        <div class={styles.notice}>
-          Type <code>/status</code> in the Codex TUI to see account usage and limits.
-        </div>
-      )}
-      {showAccount && (
+      {usageHint && <div class={styles.notice}>{usageHint}</div>}
+      {showAccount && selected && (
         <div class={styles.accountPanel}>
           <button type="button" class={styles.quickBtn} onClick={() => setShowAccount(false)}>
-            Close account
+            <i class="fa-solid fa-xmark" aria-hidden="true" /> Close account
           </button>
           {accountError && <p role="alert">{accountError}</p>}
-          <CodexAccountCard />
+          <EngineCard
+            engine={selected}
+            refresh={async () => {
+              dashboardEngines.value = (await api.getEngines(true)).engines
+            }}
+          />
         </div>
       )}
 
@@ -436,14 +450,19 @@ export function Terminal() {
 
       {(status === 'idle' || (status === 'connected' && !hasOutput)) && (
         <div class={styles.placeholder}>
-          <pre
-            class={styles.asciiBanner}
-          >{`██████╗██╗      █████╗ ██╗   ██╗██████╗ ███████╗     ██████╗ ██████╗ ██████╗ ███████╗     ██████╗██╗     ██╗
-██╔════╝██║     ██╔══██╗██║   ██║██╔══██╗██╔════╝    ██╔════╝██╔═══██╗██╔══██╗██╔════╝    ██╔════╝██║     ██║
-██║     ██║     ███████║██║   ██║██║  ██║█████╗      ██║     ██║   ██║██║  ██║█████╗      ██║     ██║     ██║
-██║     ██║     ██╔══██║██║   ██║██║  ██║██╔══╝      ██║     ██║   ██║██║  ██║██╔══╝      ██║     ██║     ██║
-╚██████╗███████╗██║  ██║╚██████╔╝██████╔╝███████╗    ╚██████╗╚██████╔╝██████╔╝███████╗    ╚██████╗███████╗██║
- ╚═════╝╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═════╝ ╚══════╝     ╚═════╝ ╚═════╝ ╚═════╝ ╚══════╝     ╚═════╝╚══════╝╚═╝`}</pre>
+          {selected ? (
+            <pre
+              class={styles.placeholderTitle}
+              data-terminal-title={selected.console.title}
+              role="img"
+              aria-label={selected.console.title}
+              style={{ fontSize: `min(6px, ${110 / titleBanner.split('\n')[0].length}vw)` }}
+            >
+              {titleBanner}
+            </pre>
+          ) : (
+            <div>No enabled engines</div>
+          )}
           <div class={styles.placeholderHints}>
             <span>Use the quick actions above to get started</span>
           </div>

@@ -8,6 +8,17 @@ const d = (method: string, path: string, summary: string, response?: z.ZodType, 
 const admin = { security: ['basicAuth', 'adminBearer'] }
 const building = z.looseObject({ ready: s.bool, pct: s.num })
 export const dashboardContracts: Contract[] = [
+  op('GET', '/api/engines/:id/account/status', 'Read the registered engine account', s.codexAccount, {
+    ...admin,
+    query: s.forceQuery,
+  }),
+  op('GET', '/api/engines/:id/account/limits', 'Read the registered engine account limits', s.codexLimits, {
+    ...admin,
+    query: s.forceQuery,
+  }),
+  op('POST', '/api/engines/:id/account/login', 'Start the registered engine device login', s.deviceLogin, admin),
+  op('POST', '/api/engines/:id/account/logout', 'Sign out of the registered engine account', s.ok, admin),
+  op('POST', '/api/engines/:id/account/cancel', 'Cancel the registered engine device login', s.ok, admin),
   d(
     'GET',
     '/engines',

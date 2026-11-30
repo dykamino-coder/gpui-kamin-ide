@@ -41,6 +41,13 @@ describe('registry-driven administrative inventory', () => {
     const { engines } = (await res.json()) as any
     expect(engines.map((e: any) => e.id)).toEqual(ADMIN_ENGINES.map((e) => e.id))
     expect(engines[0].account.loggedIn).toBe(true)
+    for (const descriptor of ADMIN_ENGINES) {
+      const entry = dashboardEngine.parse(engines.find((engine: any) => engine.id === descriptor.id))
+      expect(entry.icon).toEqual(descriptor.icon)
+      expect(entry.console).toEqual(descriptor.console)
+      expect(entry.icon.paths.length).toBeGreaterThan(0)
+      expect(entry.console.commands.every((command) => command.icon && command.label)).toBe(true)
+    }
     expect(engines.map((engine: any) => dashboardEngine.parse(engine).accountSource)).toEqual([
       'dashboard-account',
       null,

@@ -1,0 +1,31 @@
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../shared/engine-account'
+import type { CodexRateLimits } from '../../shared/codex-rate-limits'
+
+export interface EngineTerminalLaunch {
+  file: string
+  args: string[]
+  env?: Record<string, string>
+  release?: () => Promise<void>
+}
+
+/** Execution belongs to the registered driver, never to a public capability name. */
+export interface EngineAccountDriver {
+  status(fresh: boolean): Promise<EngineAccountStatus>
+  login(): Promise<EngineDeviceLogin>
+  logout(): Promise<void>
+  cancel(): Promise<void>
+  limits(fresh: boolean): Promise<CodexRateLimits | null>
+}
+
+export class EngineAccountActionError extends Error {
+  constructor(readonly info: EngineAccountError) {
+    super(info.message)
+  }
+}
+
+export function shellCommand(command: string): () => Promise<EngineTerminalLaunch> {
+  return async () =>
+    process.platform === 'win32'
+      ? { file: 'cmd.exe', args: ['/d', '/s', '/c', command] }
+      : { file: process.env.SHELL || '/bin/bash', args: ['-c', command] }
+}

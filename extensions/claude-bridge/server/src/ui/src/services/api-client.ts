@@ -3,6 +3,7 @@ import { getSessionToken, isAuthenticated } from '../signals/auth'
 import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
 import type { McpUsageReport } from '../../../shared/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../shared/engine-account'
 import {
   toCodexError,
   type CodexAccountStatus,
@@ -37,19 +38,19 @@ async function postJson<T>(path: string): Promise<T> {
   return res.json()
 }
 
-/** Thrown by codex account calls; carries the server's plain-language `{ error }`. */
-export class CodexApiError extends Error {
-  constructor(public readonly info: CodexErrorInfo) {
+/** Carries the selected account driver's plain-language error. */
+export class EngineAccountApiError extends Error {
+  constructor(public readonly info: EngineAccountError) {
     super(info.message)
   }
 }
 
-async function codexPost<T>(path: string): Promise<T> {
+async function accountPost<T>(path: string): Promise<T> {
   const res = await fetch(path, { method: 'POST', headers: authHeaders() })
   handle401(res)
   if (!res.ok) {
     const body = await res.json().catch(() => null)
-    throw new CodexApiError(toCodexError(body, `HTTP ${res.status}`))
+    throw new EngineAccountApiError(toCodexError(body, `HTTP ${res.status}`))
   }
   return res.json()
 }
@@ -62,6 +63,18 @@ async function deleteJson<T>(path: string): Promise<T> {
 }
 
 export const api = {
+  getEngineAccount: (id: string, force = false) =>
+    fetchJson<EngineAccountStatus>(
+      `/api/engines/${encodeURIComponent(id)}/account/status${force ? '?force=true' : ''}`,
+    ),
+  getEngineLimits: (id: string, force = false) =>
+    fetchJson<{ limits: CodexRateLimits | null }>(
+      `/api/engines/${encodeURIComponent(id)}/account/limits${force ? '?force=true' : ''}`,
+    ),
+  startEngineLogin: (id: string) =>
+    accountPost<EngineDeviceLogin>(`/api/engines/${encodeURIComponent(id)}/account/login`),
+  cancelEngineLogin: (id: string) => accountPost<{ ok: true }>(`/api/engines/${encodeURIComponent(id)}/account/cancel`),
+  logoutEngine: (id: string) => accountPost<{ ok: true }>(`/api/engines/${encodeURIComponent(id)}/account/logout`),
   getEngines: (force = false) =>
     fetchJson<{ engines: DashboardEngine[] }>(`/api/dashboard/engines${force ? '?force=true' : ''}`),
   setEngineEnabled: async (id: DashboardEngineId, enabled: boolean) => {
@@ -128,9 +141,9 @@ export const api = {
     fetchJson<{ limits: CodexRateLimits | null }>(`/api/dashboard/codex/limits${force ? '?force=true' : ''}`),
   getCodexAccount: (force = false) =>
     fetchJson<CodexAccountStatus>(`/api/dashboard/codex/account${force ? '?force=true' : ''}`),
-  startCodexLogin: () => codexPost<CodexDeviceLogin>('/api/dashboard/codex/login'),
-  cancelCodexLogin: () => codexPost<{ ok: true }>('/api/dashboard/codex/login/cancel'),
-  logoutCodex: () => codexPost<{ ok: true }>('/api/dashboard/codex/logout'),
+  startCodexLogin: () => accountPost<CodexDeviceLogin>('/api/dashboard/codex/login'),
+  cancelCodexLogin: () => accountPost<{ ok: true }>('/api/dashboard/codex/login/cancel'),
+  logoutCodex: () => accountPost<{ ok: true }>('/api/dashboard/codex/logout'),
   clearHistory: () => deleteJson<{ ok: boolean }>('/api/dashboard/requests'),
   deleteByFilter: (filter: { endpoint?: string; userName?: string; status?: string }) => {
     const params = new URLSearchParams()

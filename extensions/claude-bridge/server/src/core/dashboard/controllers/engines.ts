@@ -37,6 +37,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
           id: descriptor.id,
           displayName: descriptor.displayName,
           color: descriptor.color,
+          icon: descriptor.icon,
+          console: descriptor.console,
           loginCommand: descriptor.loginCommand,
           accountSource: descriptor.accountSource,
           runnable: descriptor.runnable,
