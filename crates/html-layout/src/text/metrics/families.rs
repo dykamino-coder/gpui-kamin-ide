@@ -93,13 +93,14 @@ pub(super) fn fractions(
 
 /// Есть ли такое семейство в системе шрифтов. До `FontContext::install` с системой шрифтов список пуст,
 /// и ответ отрицательный для всех — разбор тогда работает как раньше.
-pub fn font_installed(name: &str, vcx: ValueCx<'_>) -> bool {
+pub(crate) fn font_installed(name: &str, vcx: ValueCx<'_>) -> bool {
     vcx.doc.font_snapshot().installed(name)
 }
 
 /// Снят ли список установленных семейств (`FontContext::install`). До него
 /// `font_installed` отрицателен для всех, и судить о «недоступности» имени
 /// нельзя.
-pub fn fonts_known(vcx: ValueCx<'_>) -> bool {
+#[cfg(test)]
+pub(crate) fn fonts_known(vcx: ValueCx<'_>) -> bool {
     vcx.doc.font_snapshot().fonts_known()
 }

@@ -14,7 +14,7 @@ edition.workspace = true
 [features]
 # Lower test helpers for the tests of `kamin-html`; only its dev-dependency
 # selects it, the ordinary dependency graph does not.
-engine-test-support = []
+engine-test-support = ["kamin-test-pub/enabled"]
 # Observational fragmentation probes of the WPT runner (`kamin-html/wpt-harness`).
 wpt-harness = []
 # Observational timers of the phase benchmark (`kamin-html/engine-bench`).
@@ -27,6 +27,8 @@ heap-report = ["dep:kamin-heap", "kamin-style/heap-report"]
 kamin-font-facts = { path = "../font-facts" }
 kamin-style = { path = "../html-style" }
 kamin-heap = { path = "../heap", optional = true }
+# `#[test_pub]`: visibility opened only for the facade tests (`engine-test-support`).
+kamin-test-pub = { path = "../test-pub" }
 # Продолжения обхода боксов в куче, без роста нативного стека.
 reblessive = "0.4.3"
 url = "2"

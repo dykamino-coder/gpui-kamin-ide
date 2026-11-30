@@ -33,7 +33,10 @@ pub(crate) fn band_em(c: &Computed, em: f32) -> Option<f32> {
 }
 
 /// Все четыре поля коробки разрешимы для измеряемого хоста.
-pub fn band_margins(c: &Computed, em: f32) -> Option<[crate::layout::float::band_flow::Edge; 4]> {
+pub(crate) fn band_margins(
+    c: &Computed,
+    em: f32,
+) -> Option<[crate::layout::float::band_flow::Edge; 4]> {
     // The box's font size matters only to an `em` margin.
     let em = band_em(c, em);
     let edge = |l: &Option<Len>| match l {

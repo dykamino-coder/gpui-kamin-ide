@@ -13,7 +13,7 @@ use crate::style::computed::stacking::fixed_cb_layer_box;
 use crate::style::computed::{BoxStyle, Computed};
 use crate::style::values::value::Len;
 use gpui::{AnyElement, ParentElement};
-pub mod kids;
+test_pub_mod! { pub(super) mod kids; }
 use kids::{column_kids, stack_children};
 mod oof;
 mod static_probes;

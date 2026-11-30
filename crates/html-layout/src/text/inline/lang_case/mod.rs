@@ -49,7 +49,7 @@ mod tests {
 use crate::text::inline::lang_case::greek::greek_upper;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Tailoring {
+pub(crate) enum Tailoring {
     /// Turkish and Azeri: dotted/dotless i (SpecialCasing.txt `tr`, `az`).
     Turkic,
     /// Lithuanian: the dot above an `i` is kept explicit (SpecialCasing `lt`).
@@ -61,7 +61,7 @@ pub enum Tailoring {
 }
 
 /// Tailoring for a BCP 47 tag; only the primary subtag counts, case-insensitively.
-pub fn tailoring(lang: Option<&str>) -> Option<Tailoring> {
+pub(crate) fn tailoring(lang: Option<&str>) -> Option<Tailoring> {
     let mut tags = lang?.split(['-', '_']);
     let primary = tags.next()?.to_ascii_lowercase();
     let (t, native) = match primary.as_str() {
@@ -116,7 +116,7 @@ fn soft_dotted(ch: char) -> bool {
     )
 }
 
-pub fn upper(text: &str, t: Tailoring) -> String {
+pub(crate) fn upper(text: &str, t: Tailoring) -> String {
     match t {
         Tailoring::Turkic => text
             .chars()
@@ -207,7 +207,12 @@ pub fn lower(text: &str, t: Tailoring) -> String {
 /// Titlecase of the first letter of a word; `rest` is the remainder of the
 /// word, so the Dutch digraph can take its `j` along. Returns how many chars
 /// of `rest` were consumed.
-pub fn title_start(ch: char, rest: &[char], t: Tailoring, out: &mut String) -> Option<usize> {
+pub(crate) fn title_start(
+    ch: char,
+    rest: &[char],
+    t: Tailoring,
+    out: &mut String,
+) -> Option<usize> {
     match (t, ch) {
         (Tailoring::Turkic, 'i') => {
             out.push('\u{130}');

@@ -2,7 +2,8 @@
 
 /// Why a paragraph was built without being kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
+#[test_pub]
+pub(crate) enum Refusal {
     /// The paragraph's route is not plain: a native request, a line clamp or
     /// a first-line cut of its own.
     Context,

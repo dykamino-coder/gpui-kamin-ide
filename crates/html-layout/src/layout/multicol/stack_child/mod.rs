@@ -6,7 +6,7 @@ use crate::layout::fragment::clone::clone_dec;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::relative::hoist_relative;
 use crate::style::computed::BoxStyle;
-pub mod factory;
+test_pub_mod! { mod factory; }
 mod finish;
 use finish::finish_stack_child;
 pub(in crate::layout::multicol) use finish::nest_candidate;
@@ -14,7 +14,8 @@ mod cuts;
 use cuts::stack_child_of;
 mod prepare;
 pub(crate) mod replay;
-pub use prepare::{Prepared, prepare};
+#[test_pub]
+pub(in crate::layout::multicol) use prepare::{Prepared, prepare};
 mod breaks;
 mod build;
 mod fixed;

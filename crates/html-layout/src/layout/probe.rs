@@ -27,7 +27,8 @@ impl<T> Default for Sink<T> {
     }
 }
 impl<T> Sink<T> {
-    pub fn push(&self, value: T) {
+    #[test_pub]
+    pub(crate) fn push(&self, value: T) {
         self.0.borrow_mut().push(value);
     }
     pub fn take(&self) -> Vec<T> {
@@ -39,7 +40,8 @@ impl<T> Sink<T> {
     {
         Self(Rc::new(RefCell::new(self.borrow().clone())))
     }
-    pub fn borrow(&self) -> Ref<'_, Vec<T>> {
+    #[test_pub]
+    pub(crate) fn borrow(&self) -> Ref<'_, Vec<T>> {
         self.0.borrow()
     }
 }

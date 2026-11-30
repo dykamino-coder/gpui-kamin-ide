@@ -11,9 +11,9 @@ use super::super::context::{CellEdge, RowCursor, RowState, RowsOut, TableGeom, T
 use crate::layout::options::RenderOpts;
 
 pub(super) struct CellProbe<'a> {
-    pub span_cols: u16,
-    pub span_rows: u16,
-    pub cell_edge: Option<CellEdge>,
+    pub(crate) span_cols: u16,
+    pub(crate) span_rows: u16,
+    pub(crate) cell_edge: Option<CellEdge>,
     pub cell: &'a Element,
     pub d: gpui::Div,
 }

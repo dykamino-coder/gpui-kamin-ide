@@ -116,7 +116,7 @@ impl StackAxis {
 /// отсчитывается от правого края). Blink `WritingModeConverter::ToPhysical`
 /// (`writing_mode_converter.cc`): у `vertical-rl` `x = outer.width - offset -
 /// inner.width`.
-pub fn axis_box(
+pub(crate) fn axis_box(
     axis: StackAxis,
     origin: gpui::Point<Pixels>,
     block: f32,

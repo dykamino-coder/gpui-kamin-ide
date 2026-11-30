@@ -7,12 +7,13 @@ use crate::style::css::{Media, PageRule};
 use crate::values::{DocumentValues, ValueCx};
 use std::rc::Rc;
 
+#[test_pub(fields(far, layout))]
 pub struct DocState {
     /// Shared frame time and diagnostics across revisions of this document.
     pub animation: Rc<crate::animation::clock::Clock>,
     pub scrolling: Rc<crate::interactive::scroll_animation::Tracker>,
     /// Whether far subtrees are skipped, and how many (layout::far_cull).
-    pub far: Rc<crate::layout::far_cull::FarSkips>,
+    pub(crate) far: Rc<crate::layout::far_cull::FarSkips>,
     /// The full-page view's canonical scroll owner; absent for ordinary builds and print.
     pub root_scroll: Option<Rc<crate::document::viewport::RootScroll>>,
     /// The single mutable box tree of this line of document revisions.
@@ -20,7 +21,7 @@ pub struct DocState {
     /// Нижние данные: арены, at-правила, метрики корня, ресурсы, шрифтовые факты.
     pub values: Rc<DocumentValues>,
     /// Anchor registries and root frame geometry of the layout phase of this document.
-    pub layout: Rc<crate::layout::layout_state::LayoutState>,
+    pub(crate) layout: Rc<crate::layout::layout_state::LayoutState>,
     /// Platform font context, measurement caches and MATH tables of the text backend.
     pub text: Rc<crate::text::text_fonts::TextFonts>,
     /// Paragraph and vertical-text measurements of the text phase of this document.

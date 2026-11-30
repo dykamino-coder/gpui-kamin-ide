@@ -6,7 +6,8 @@ use gpui::{point, px};
 use std::{cell::RefCell, rc::Rc};
 
 impl BandFlow {
-    pub fn clamp_measure(
+    #[test_pub]
+    pub(crate) fn clamp_measure(
         mut self,
         measure: Option<(u64, ClampMeasure)>,
         positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,

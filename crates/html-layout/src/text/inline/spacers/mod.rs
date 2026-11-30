@@ -68,7 +68,7 @@ pub(super) fn margin_spacer_style(
 pub const SPACER: &str = "\u{feff}";
 
 /// Метка атомарного куска: ширины не несёт, ряд пробелов не рвёт.
-pub const ZWSP: &str = "\u{200b}";
+pub(crate) const ZWSP: &str = "\u{200b}";
 
 /// Edge spacers with their box: (byte offset, box id, physical left edge,
 /// own rtl), in logical order.

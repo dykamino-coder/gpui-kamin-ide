@@ -27,7 +27,7 @@ impl PaintJobQueue {
         f(&mut self.0.borrow_mut())
     }
 
-    pub fn is_open(&self, scope: PaintScopeId) -> bool {
+    pub(crate) fn is_open(&self, scope: PaintScopeId) -> bool {
         let state = self.0.borrow();
         state.open
             && state
@@ -60,7 +60,7 @@ impl PaintJobQueue {
         drop(abandoned);
     }
 
-    pub fn enter_boundary(&self) -> (bool, usize) {
+    pub(crate) fn enter_boundary(&self) -> (bool, usize) {
         self.update(|state| {
             let previous = state.open;
             let saved = state.saved.len();
@@ -70,7 +70,7 @@ impl PaintJobQueue {
         })
     }
 
-    pub fn reopen(&self) -> (bool, usize) {
+    pub(crate) fn reopen(&self) -> (bool, usize) {
         self.update(|state| {
             let previous = state.open;
             state.open = state.saved.last().copied().unwrap_or(false);
@@ -106,7 +106,7 @@ impl PaintJobQueue {
         )
     }
 
-    pub fn admit_inline(&self, job: Inline) {
+    pub(crate) fn admit_inline(&self, job: Inline) {
         self.update(|state| {
             state
                 .frames
@@ -117,7 +117,7 @@ impl PaintJobQueue {
     }
 
     /// Заданий, принятых кадрами ниже глубины `depth`.
-    pub fn admitted_below(&self, depth: usize) -> u64 {
+    pub(crate) fn admitted_below(&self, depth: usize) -> u64 {
         let state = self.0.borrow();
         state
             .frames
@@ -127,8 +127,9 @@ impl PaintJobQueue {
             .sum()
     }
 
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn inline_capacities(&self) -> Vec<usize> {
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn inline_capacities(&self) -> Vec<usize> {
         let state = self.0.borrow();
         state.frames.iter().map(|f| f.inline.capacity()).collect()
     }
@@ -137,7 +138,7 @@ impl PaintJobQueue {
         self.0.borrow().frames.len()
     }
 
-    pub fn pop_inline(&self, depth: usize) -> Option<Inline> {
+    pub(crate) fn pop_inline(&self, depth: usize) -> Option<Inline> {
         self.update(|state| {
             state
                 .frames
@@ -146,11 +147,11 @@ impl PaintJobQueue {
         })
     }
 
-    pub fn pop_min(&self, depth: usize) -> Option<Positioned> {
+    pub(crate) fn pop_min(&self, depth: usize) -> Option<Positioned> {
         self.update(|state| state.frames.get_mut(depth).and_then(Frame::next))
     }
 
-    pub fn export_atomic(&self, depth: usize) {
+    pub(crate) fn export_atomic(&self, depth: usize) {
         self.update(|state| {
             let moved = std::mem::take(&mut state.frames[depth].positioned);
             for job in moved.into_values().flatten() {

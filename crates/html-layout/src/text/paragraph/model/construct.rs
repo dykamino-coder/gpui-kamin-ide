@@ -131,7 +131,8 @@ impl Paragraph {
 
     /// Пустой абзац — только чтобы на миг занять место настоящего, пока тот
     /// рисуется в повёрнутой системе координат.
-    pub fn empty() -> Self {
+    #[test_pub]
+    pub(crate) fn empty() -> Self {
         Paragraph::new(
             SharedString::default(),
             Vec::new(),

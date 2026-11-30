@@ -9,7 +9,7 @@ use crate::layout::float::shapes::FloatShape;
 /// `shape-outside` of a float as a function of its border-box size, its
 /// margins (top, right, bottom, left) and the containing block width
 /// (css-shapes-1 §2, §3: percentages and `shape-margin` against it).
-pub type ShapeOf = std::rc::Rc<dyn Fn(f32, f32, [f32; 4], f32) -> FloatShape>;
+pub(crate) type ShapeOf = std::rc::Rc<dyn Fn(f32, f32, [f32; 4], f32) -> FloatShape>;
 
 /// Чем ребёнок хоста участвует в полосах.
 #[derive(Clone, Copy, Debug)]
@@ -51,7 +51,8 @@ pub enum Kind {
 }
 
 /// Содержимое `Kind::Nest`.
-pub struct Nest {
+#[test_pub]
+pub(crate) struct Nest {
     pub kids: Vec<Kid>,
     /// Рамка плюс отступ: верх, право, низ, лево.
     pub inset: [Edge; 4],
@@ -73,21 +74,22 @@ pub struct Nest {
 
 /// Applies a paint group's effects (opacity, transform, filter, mask, clip)
 /// to the container holding its border box and all its descendants.
-pub type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div) -> gpui::AnyElement>;
+pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div) -> gpui::AnyElement>;
 
-pub struct Kid {
+#[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]
+pub(crate) struct Kid {
     /// Постоянный слот узла; смена входов и dirty-путь не зависят от кадра.
-    pub intrinsic: crate::dom::IntrinsicSizes,
-    pub flow: Option<std::rc::Rc<crate::layout::fragment::flow::FlowMeasure>>,
-    pub watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
-    pub flow_key: usize,
+    pub(crate) intrinsic: crate::dom::IntrinsicSizes,
+    pub(crate) flow: Option<std::rc::Rc<crate::layout::fragment::flow::FlowMeasure>>,
+    pub(crate) watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
+    pub(crate) flow_key: usize,
     pub kind: Kind,
     /// Source identity for the canonical pagination recorder.
     pub node_id: u64,
     /// Independent float displacement returned by the pagination solver.
-    pub pagination_offset: f32,
+    pub(crate) pagination_offset: f32,
     /// Граница фрагмента для начала margin-box, в координатах BFC.
-    pub float_floor: Option<f32>,
+    pub(crate) float_floor: Option<f32>,
     /// CSS Break 3 section 4.1: an indivisible box, independent of its height.
     pub monolithic: bool,
     /// `clear` куска или блока потока (шаг F6): верх его border-box не выше
@@ -98,7 +100,7 @@ pub struct Kid {
     pub margin: [Edge; 4],
     pub build: Build,
     /// Дети `Kind::Nest`.
-    pub nest: Option<Nest>,
+    pub(crate) nest: Option<Nest>,
     /// Анонимный строчный прогон (CSS 2.1 §9.2.1.1): своей коробки у него
     /// нет, и сдвинуть его целиком — то же, что сдвинуть его строки.
     pub anon: bool,
@@ -106,14 +108,14 @@ pub struct Kid {
     /// `wrap_floats`, «Hello<float>Kitty»): у флоата посреди строки — оно
     /// одно, анонимным прогоном. По его ширине план решает, остаётся ли
     /// флоат на этой строке (правило 6 §9.5.1) или уходит под неё.
-    pub lead: Option<Build>,
+    pub(crate) lead: Option<Build>,
     /// Набранное ДО последнего `<br>` перед флоатом: строка флоата
     /// начинается под ним (`Kid::lead` — только хвост после `<br>`).
-    pub lead_base: Option<Build>,
+    pub(crate) lead_base: Option<Build>,
     /// The preceding collapsed margin is not part of the float's own margin.
-    pub margin_offset: f32,
+    pub(crate) margin_offset: f32,
     /// Whether this containing block permits block-start margin collapse.
-    pub start_open: bool,
+    pub(crate) start_open: bool,
     /// The float's `shape-outside` line exclusion.
     pub shape: Option<ShapeOf>,
     /// `direction: rtl` of the containing block: a block narrower than it
@@ -122,5 +124,5 @@ pub struct Kid {
     /// The kid paints only inside its box and layout overflow: no box of
     /// it has a containing block outside it (`reuse::layered::contained`).
     /// Far from the content mask it is not built (`holders`).
-    pub cull: bool,
+    pub(crate) cull: bool,
 }

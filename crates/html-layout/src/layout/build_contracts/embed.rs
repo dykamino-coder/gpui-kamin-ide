@@ -38,7 +38,7 @@ pub struct EmbedRequest<'a> {
 }
 
 /// The orchestrator's parse of a nested document.
-pub type ParseEmbedded = fn(EmbedRequest<'_>) -> Result<Embedded, DocumentFailure>;
+pub(crate) type ParseEmbedded = fn(EmbedRequest<'_>) -> Result<Embedded, DocumentFailure>;
 
 impl super::ChildBuild {
     /// The nested document (`<iframe>`, an SVG document image) of `request`,

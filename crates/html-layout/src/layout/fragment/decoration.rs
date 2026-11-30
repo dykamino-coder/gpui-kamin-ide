@@ -14,7 +14,8 @@ pub struct Decoration {
 impl Decoration {
     /// Clone оборачивает содержимое каждого фрагмента заново; slice сохраняет
     /// общую коробку, а обрезка остаётся частью исходного допуска команд.
-    pub fn for_slice(
+    #[test_pub]
+    pub(crate) fn for_slice(
         bounds: Bounds<Pixels>,
         slice: PaintSegmentSlice,
         edges: Option<(StackAxis, f32, f32)>,

@@ -10,7 +10,7 @@ pub(super) struct Span {
     pub r: usize,
     pub c: usize,
     pub sr: usize,
-    pub sc: usize,
+    pub(crate) sc: usize,
 }
 
 /// Сторона ячейки.

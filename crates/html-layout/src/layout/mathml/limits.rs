@@ -2,16 +2,16 @@
 use super::geometry::Metrics;
 #[derive(Clone, Copy)]
 pub(super) struct Parameters {
-    pub under_gap: f32,
-    pub over_gap: f32,
-    pub under_shift: f32,
-    pub over_shift: f32,
-    pub under_extra: f32,
-    pub over_extra: f32,
-    pub accent_base: f32,
-    pub accent_under: bool,
-    pub accent_over: bool,
-    pub bar_fallback: bool,
+    pub(crate) under_gap: f32,
+    pub(crate) over_gap: f32,
+    pub(crate) under_shift: f32,
+    pub(crate) over_shift: f32,
+    pub(crate) under_extra: f32,
+    pub(crate) over_extra: f32,
+    pub(crate) accent_base: f32,
+    pub(crate) accent_under: bool,
+    pub(crate) accent_over: bool,
+    pub(crate) bar_fallback: bool,
 }
 pub(super) fn limits(
     base: Metrics,

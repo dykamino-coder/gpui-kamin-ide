@@ -13,7 +13,8 @@ pub(super) use fixup::fixup_row_children;
 pub(crate) use fixup::fixup_table_children;
 
 mod rows;
-pub use rows::{RowCarry, TableRow};
+#[test_pub]
+pub(super) use rows::{RowCarry, TableRow};
 pub(super) use rows::{collect_rows, row_collapsed};
 
 /// Красится ли коробка (фон или рамка) — такой блок в бюджете строк

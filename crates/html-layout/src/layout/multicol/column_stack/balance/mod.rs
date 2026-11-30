@@ -3,8 +3,7 @@
 //! линия (css-multicol-1); с рядами — курсор по сетке `column-height + row-gap`, пробеги
 //! линий между спаннерами и переполняющие колонки вбок при `nowrap`. Поверх `fill`.
 
-use crate::layout::fragment::plan::Plan;
-use crate::layout::fragment::plan::{self, Space};
+use crate::layout::fragment::plan::{self, Plan, Space};
 use crate::layout::fragment::types::{Frag, Kid, Rows};
 use crate::layout::multicol::column_stack::ColumnStack;
 use crate::tolerance::COORD_EPS;
@@ -40,7 +39,8 @@ impl ColumnStack {
     /// Вернуть можно только с разделением «переполнение» и «балансировка»
     /// в самой `balance`.
     #[allow(clippy::type_complexity)]
-    pub fn balance(&self, kids: &[Kid]) -> (f32, Vec<(f32, f32)>, Plan, Vec<(usize, f32)>) {
+    #[test_pub]
+    pub(crate) fn balance(&self, kids: &[Kid]) -> (f32, Vec<(f32, f32)>, Plan, Vec<(usize, f32)>) {
         if let Some(error) = self.balance_failure {
             return (0., Vec::new(), failed(error), Vec::new());
         }

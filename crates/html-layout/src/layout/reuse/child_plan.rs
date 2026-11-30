@@ -21,7 +21,8 @@ use std::rc::Rc;
 
 /// The kept child lists of one document, by container box.
 #[derive(Default)]
-pub struct ChildPlans {
+#[test_pub]
+pub(crate) struct ChildPlans {
     map: Cell<HashMap<u64, Rc<Entry>>>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
@@ -30,10 +31,11 @@ pub struct ChildPlans {
 
 /// Prepared lists built, kept and reused (the work counters name them for the journal).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PlanStats {
-    pub built: u32,
-    pub kept: u32,
-    pub reused: u32,
+#[test_pub(item, fields(built, kept, reused))]
+pub(crate) struct PlanStats {
+    pub(crate) built: u32,
+    pub(crate) kept: u32,
+    pub(crate) reused: u32,
     /// Containers without a box of their own (anonymous ones): prepared every time.
     pub(crate) no_box: u32,
 }
@@ -65,8 +67,9 @@ impl ChildPlans {
         self.map.take();
     }
 
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn stats(&self) -> PlanStats {
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn stats(&self) -> PlanStats {
         self.stats.get()
     }
 

@@ -4,7 +4,8 @@
 
 use gpui::AnyElement;
 
-pub struct LeafPaint {
+#[test_pub]
+pub(crate) struct LeafPaint {
     pub(crate) geometry: std::rc::Rc<
         dyn Fn(
             crate::layout::fragment::token::Space,
@@ -83,37 +84,52 @@ impl PageKid {
 /// стопку попадает и голый текст, которого укладка колонок не видит.
 // A page shape stores height, cuts, forced breaks and monolithic intervals together.
 #[allow(clippy::type_complexity)]
-pub struct PageKid {
+#[test_pub(fields(
+    inner_top,
+    force_after,
+    monolith,
+    frags,
+    regrow,
+    percentages,
+    leaf,
+    watched,
+    float_id,
+    float_extent,
+    replay,
+    renamed
+))]
+#[test_pub(item, fields(force_before))]
+pub(crate) struct PageKid {
     pub el: AnyElement,
     /// Повторная раскладка flex после роста независимого потока.
-    pub regrow: Option<crate::layout::fragment::push::Regrow>,
+    pub(crate) regrow: Option<crate::layout::fragment::push::Regrow>,
     /// Исходные CB продолжаемой коробки до снятия корневых обёрток.
-    pub percentages: Option<crate::layout::fragment::flow::PagePercentages>,
+    pub(crate) percentages: Option<crate::layout::fragment::flow::PagePercentages>,
     /// Paint slices первого token consumer; создаются только по готовому плану.
-    pub leaf: Option<LeafPaint>,
+    pub(crate) leaf: Option<LeafPaint>,
     /// Исходные CB/static anchors и собственные break geometry внепоточных детей.
     pub oof: Option<crate::layout::positioned::containing_block::metrics::layout::PageSource>,
     /// Recorder of the main copy: measured lines and, for a group of one block
     /// box, its block stack (`paged::kids::breaks`).
-    pub watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
+    pub(crate) watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
     /// A root float contributes its measured border box even outside normal flow.
-    pub float_id: Option<u64>,
+    pub(crate) float_id: Option<u64>,
     /// Корневые floats задают измеренную протяжённость за пределами normal flow.
-    pub float_extent: bool,
+    pub(crate) float_extent: bool,
     /// Куски рисует запись главной копии (`stack_child::replay::page_replayable`).
-    pub replay: bool,
+    pub(crate) replay: bool,
     /// Repeated table sections reserved by the common fragmentation planner.
     pub repeat: Option<crate::layout::fragment::types::Repeat>,
     /// Копии на случай разреза между страницами (см. `StackChild::frags`).
-    pub frags: Vec<AnyElement>,
+    pub(crate) frags: Vec<AnyElement>,
     /// Монолит (css-break-4 §4.1 плюс `contain: size`, как Blink `IsMonolithic`).
-    pub monolith: bool,
+    pub(crate) monolith: bool,
     /// Принудительный разрыв страницы перед/после (css-break-4 §3.1), включая
     /// смену имени страницы (css-page-3 §"Using named pages", п. 4).
-    pub force_before: bool,
+    pub(crate) force_before: bool,
     /// Смена имени страницы создаёт собственный разрыв перед группой.
-    pub renamed: bool,
-    pub force_after: bool,
+    pub(crate) renamed: bool,
+    pub(crate) force_after: bool,
     /// Имя страницы, с которого коробка начинается (css-page-3 §using-named-pages:
     /// start value), `""` — без имени. Лист, на котором коробка — первая, берёт
     /// это имя для своего `@page <имя>` (`PageStack::geom_for`).
@@ -122,7 +138,7 @@ pub struct PageKid {
     /// её border box внутри элемента — на него копия поднимается.
     pub mt: f32,
     pub mb: f32,
-    pub inner_top: f32,
+    pub(crate) inner_top: f32,
     /// Flow extent with visible overflow: reserves pages (Blink `ReserveSpaceForMonolithicOverflow`).
     pub reach: Option<f32>,
     /// Block size used by the plan (`prepaint`): fragments reaching it show overflow.

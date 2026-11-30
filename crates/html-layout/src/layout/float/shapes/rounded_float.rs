@@ -4,7 +4,7 @@
 use crate::style::values::basic_shape::{ShapeBox, rrect_of};
 use crate::values::ValueCx;
 
-pub fn rounded_float(
+pub(crate) fn rounded_float(
     raw: &str,
     b: &ShapeBox,
     side: i32,

@@ -41,7 +41,7 @@ impl Anchor {
     }
 }
 
-pub struct Content {
+pub(crate) struct Content {
     child: AnyElement,
     id: Rc<Cell<Option<LayoutId>>>,
 }

@@ -10,7 +10,7 @@ use crate::tolerance::LINE_FIT_EPS;
 /// the cut (css-overflow-4 §5.3: only boxes and lines AFTER the clamp point
 /// are hidden; Blink marks them hidden for paint instead of clipping the
 /// container). Returns that extent from the content top.
-pub fn revealed_extent(key: u64, cx: &LayoutCx) -> Option<f32> {
+pub(crate) fn revealed_extent(key: u64, cx: &LayoutCx) -> Option<f32> {
     let cut = cx
         .clamp_plan(key)
         .map(|p| p.cut)

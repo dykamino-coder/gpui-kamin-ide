@@ -23,7 +23,7 @@ impl Source {
 
 pub(super) struct Sample {
     pub position: [f64; 2],
-    pub velocity: [f64; 2],
+    pub(crate) velocity: [f64; 2],
     pub done: bool,
 }
 

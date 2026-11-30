@@ -12,7 +12,7 @@ pub use spot::Spot;
 mod late;
 pub use late::LatePlace;
 pub(crate) use late::placed_bounds;
-pub use late::spot_place;
+pub(crate) use late::spot_place;
 pub use late::spot_probe;
 mod hang;
 pub use hang::InlineStartHang;

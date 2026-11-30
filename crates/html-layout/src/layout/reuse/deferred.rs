@@ -148,7 +148,8 @@ impl Store {
     }
 
     /// The number of the frame being drawn (`draw`).
-    pub fn frame_epoch(&self) -> u64 {
+    #[test_pub]
+    pub(crate) fn frame_epoch(&self) -> u64 {
         self.epoch.get()
     }
 
@@ -209,18 +210,20 @@ impl Store {
         due
     }
 
-    /// The number of edits waiting for a frame.
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn deferred_frames(&self) -> usize {
+    /// The number of edits waiting for a frame (only the facade tests read it).
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn deferred_frames(&self) -> usize {
         let frames = self.layer.deferred().frames.take();
         let n = frames.len();
         self.layer.deferred().frames.set(frames);
         n
     }
 
-    /// The number of boxes whose records wait.
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn deferred_repaints(&self) -> usize {
+    /// The number of boxes whose records wait (only the facade tests read it).
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn deferred_repaints(&self) -> usize {
         let paths = self.layer.deferred().paths.take();
         let n = paths.len();
         self.layer.deferred().paths.set(paths);

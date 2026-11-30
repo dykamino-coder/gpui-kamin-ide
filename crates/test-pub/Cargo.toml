@@ -1,0 +1,21 @@
+[package]
+name = "kamin-test-pub"
+version.workspace = true
+edition.workspace = true
+
+# `#[test_pub]`: a lower engine crate keeps a declaration at its own
+# visibility, and opens it as `pub` only for the facade tests that name it
+# (`enabled`, selected by the lower crate's `engine-test-support`). The plain
+# build of the facade then proves by compilation that product code names none
+# of them. No dependencies: it rewrites one visibility in the token stream.
+
+[lib]
+proc-macro = true
+
+[features]
+# Opens the marked declarations as `pub`; only `engine-test-support` of a lower
+# engine crate selects it.
+enabled = []
+
+[lints]
+workspace = true

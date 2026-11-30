@@ -52,7 +52,7 @@ pub(super) fn resolve_two(p: [Pref; 3], avail: f32) -> (f32, f32) {
 
 /// Длины трёх коробок стороны по главной оси (border box; `None` — коробки
 /// нет). Blink `CalculateEdgeMarginBoxSizes`.
-pub fn edge_sizes(prefs: [Option<Pref>; 3], avail: f32) -> [f32; 3] {
+pub(crate) fn edge_sizes(prefs: [Option<Pref>; 3], avail: f32) -> [f32; 3] {
     let mut p: [Pref; 3] = [Pref::default(); 3];
     let mut out = [0.0f32; 3];
     let mut auto_max = 0.0f32;
@@ -108,7 +108,7 @@ pub fn edge_sizes(prefs: [Option<Pref>; 3], avail: f32) -> [f32; 3] {
 /// `ResolveMarginsForPageMarginBox`): `auto` делят остаток, пере-определение
 /// снимается полем, смотрящим ОТ центра листа (`at_start` — коробка у
 /// начального края оси: верхнего или левого).
-pub fn edge_margins(
+pub(crate) fn edge_margins(
     start: Option<f32>,
     end: Option<f32>,
     border_box: f32,

@@ -108,7 +108,9 @@ impl FontContext {
 
     /// Создать backend фактов отдельно для каждого документа, включая вложенные.
     /// Factory не получает дерево, style или GPUI; запрос несёт явный snapshot.
-    pub fn with_facts_provider(
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn with_facts_provider(
         mut self,
         factory: impl Fn() -> Rc<dyn crate::font_facts::FontFactsProvider> + 'static,
     ) -> Self {

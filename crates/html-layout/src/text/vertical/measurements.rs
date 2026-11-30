@@ -19,7 +19,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 #[derive(Default)]
-pub struct VerticalMeasures {
+#[test_pub]
+pub(crate) struct VerticalMeasures {
     sizes: RefCell<HashMap<u64, Pixels>>,
     occurrences: RefCell<HashMap<u64, u64>>,
 }

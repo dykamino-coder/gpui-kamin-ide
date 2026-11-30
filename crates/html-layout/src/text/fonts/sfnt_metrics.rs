@@ -78,7 +78,7 @@ pub(super) fn sfnt_romn_baseline(bytes: &[u8]) -> Option<f32> {
 /// в системе может НЕ добавить нового имени в общий список (diff пуст —
 /// FontWithFancyFeatures терял алиас и весь текст шёл шрифтом-подменой),
 /// поэтому имя читается из самого файла.
-pub fn sfnt_family(bytes: &[u8]) -> Option<String> {
+pub(crate) fn sfnt_family(bytes: &[u8]) -> Option<String> {
     let be16 = |at: usize| -> Option<u16> {
         Some(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]))
     };

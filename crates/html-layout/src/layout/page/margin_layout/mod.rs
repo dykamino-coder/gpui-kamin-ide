@@ -14,7 +14,8 @@ pub(crate) use edges::edge_sizes;
 
 /// Место коробки на листе.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Place {
+#[test_pub]
+pub(crate) enum Place {
     /// Угол: пересечение двух полей листа.
     Corner { top: bool, left: bool },
     /// Сторона и номер на ней: 0 — начало (левая/верхняя), 1 — середина,
@@ -143,7 +144,7 @@ pub fn containing_block(p: Place, size: (f32, f32), m: [f32; 4]) -> Rect {
 /// min/max — border box, `margins` — сумма полей по оси (`auto` = 0), `auto`
 /// — размер по оси не задан.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Pref {
+pub(crate) struct Pref {
     pub min: f32,
     pub max: f32,
     pub margins: f32,

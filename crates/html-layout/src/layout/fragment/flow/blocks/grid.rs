@@ -7,13 +7,11 @@
 //! родителя (css-grid-2 §9): их перенос принадлежит родительской сетке.
 
 use super::{BlockBox, Laid, collect};
-use crate::dom::whitespace::is_blank;
-use crate::dom::{Element, Node};
+use crate::dom::{Element, Node, whitespace::is_blank};
 use crate::layout::box_kind::out_of_flow;
 use crate::layout::cx::FrameCx;
 use crate::layout::fragment::ShapeCx;
-use crate::layout::fragment::breaks::{edge_avoid, edge_break};
-use crate::layout::fragment::clone::monolith_blockified;
+use crate::layout::fragment::{breaks::{edge_avoid, edge_break}, clone::monolith_blockified};
 use crate::layout::fragment::flow::box_children::children;
 use crate::style::computed::{Display, LenCx};
 use crate::tolerance::COORD_EPS;
@@ -138,7 +136,8 @@ fn inherits_rows(grid: &Element, k: &Element) -> bool {
 /// (индекс экспортированных дорожек `Laid::rows`), размеры дорожек и элементов прежних рядов
 /// не меняются, охватывающие элементы растут со своей областью.
 #[derive(Clone, Debug, PartialEq)]
-pub struct RowPush {
+#[test_pub]
+pub(crate) struct RowPush {
     pub(crate) grid: u64,
     pub(crate) track: usize,
 }
@@ -156,7 +155,8 @@ enum Edge {
 
 /// Куда встаёт распорка роста в разложенной стопке.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Pushed {
+#[test_pub]
+pub(crate) enum Pushed {
     /// Независимое смещение float, не меняющее нормальную высоту родителя.
     Float(u64),
     /// Строка абзаца в независимом потоке flex-item.

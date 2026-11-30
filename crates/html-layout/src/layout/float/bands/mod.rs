@@ -62,7 +62,7 @@ struct Exclusion {
 /// Живёт ровно столько, сколько раскладывается контекст, и знает только
 /// числа: ничего не мерит и ни в какое дерево не смотрит.
 #[derive(Clone, Debug)]
-pub struct FloatBands {
+pub(crate) struct FloatBands {
     /// Полосы по возрастанию `top`. Первая — сторож `-∞`, последняя `+∞`.
     bands: Vec<Band>,
     /// Инлайн-стенки содержащего блока в координатах контекста.
@@ -123,7 +123,7 @@ impl FloatBands {
     /// Содержащий блок бывает у́же контекста: флоат внутри вложенного блока
     /// с полем обязан спотыкаться о флоат снаружи (правила 3 и 7). Servo —
     /// `replace_containing_block_position_info` (`flow/float.rs:971-977`).
-    pub fn set_walls(&mut self, l: f32, r: f32) -> (f32, f32) {
+    pub(crate) fn set_walls(&mut self, l: f32, r: f32) -> (f32, f32) {
         std::mem::replace(&mut self.cb, (l, r.max(l)))
     }
 
@@ -132,7 +132,7 @@ impl FloatBands {
     ///
     /// Именно `set`, а не `max`: содержимое, вылезшее за контейнер, потолок
     /// поднимает.
-    pub fn set_flow_ceiling(&mut self, y: f32) {
+    pub(crate) fn set_flow_ceiling(&mut self, y: f32) {
         self.ceil_flow = y;
     }
 

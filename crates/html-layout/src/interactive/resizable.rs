@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 /// По каким осям разрешено тянуть.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ResizeAxis {
+pub(crate) enum ResizeAxis {
     Both,
     Horizontal,
     Vertical,
@@ -31,7 +31,7 @@ struct State {
 /// Сторона квадратной ручки в углу.
 const GRIP: f32 = 12.0;
 
-pub struct Resizable {
+pub(crate) struct Resizable {
     pub(crate) id: ElementId,
     pub(crate) axis: ResizeAxis,
     pub(crate) build: Rc<dyn Fn(Option<f32>, Option<f32>) -> AnyElement>,

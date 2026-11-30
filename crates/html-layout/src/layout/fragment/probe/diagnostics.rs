@@ -8,13 +8,13 @@ use std::rc::Rc;
 /// Накопленные наблюдения; ключ — место сравнения оценки с watched.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FragmentProbe {
-    pub height_comparisons: u64,
-    pub height_mismatches: u64,
-    pub underestimated: u64,
-    pub max_height_error: f32,
-    pub total_height_error: f64,
-    pub break_comparisons: u64,
-    pub break_mismatches: u64,
+    pub(crate) height_comparisons: u64,
+    pub(crate) height_mismatches: u64,
+    pub(crate) underestimated: u64,
+    pub(crate) max_height_error: f32,
+    pub(crate) total_height_error: f64,
+    pub(crate) break_comparisons: u64,
+    pub(crate) break_mismatches: u64,
 }
 
 /// Явный сборщик прогона в FragCx; клоны разделяют только этот сборщик.

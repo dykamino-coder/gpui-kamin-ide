@@ -129,7 +129,8 @@ pub(super) fn same(a: gpui::Bounds<Pixels>, b: gpui::Bounds<Pixels>) -> bool {
 /// which block or content (`ReplaySlot::node`), the refusal, where and how
 /// large its record painted and its box lies now, and whether its output
 /// moves, is clipped and holds hover boxes. Built only for a reader.
-pub fn note_input(
+#[test_pub]
+fn note_input(
     (kind, node, why): (&str, u64, &str),
     (was_at, was): (Point<Pixels>, gpui::Size<Pixels>),
     (at, size): (Point<Pixels>, gpui::Size<Pixels>),

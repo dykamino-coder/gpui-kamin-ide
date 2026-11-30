@@ -2,7 +2,9 @@
 mod host;
 pub use host::{ClampFlow, ClampHost};
 mod plan;
-pub use plan::{ClampInput, ClampPlan};
+pub use plan::ClampInput;
+#[test_pub]
+pub(crate) use plan::ClampPlan;
 mod measure;
 pub(crate) use measure::{ClampMeasure, MeasuredClamp};
 mod build;
@@ -15,7 +17,7 @@ pub use crate::text::clamp::extent::{extend_clip, hidden_after_point, hide_box_a
 mod line_state;
 mod probes;
 pub use crate::text::clamp::line_state::BoxEnds;
-pub use crate::text::clamp::line_state::ClampEntry;
+pub(crate) use crate::text::clamp::line_state::ClampEntry;
 pub use crate::text::clamp::line_state::clamp_context;
 pub use crate::text::clamp::line_state::clamp_next_seq;
 pub(crate) use crate::text::clamp::line_state::close_clamp_span;

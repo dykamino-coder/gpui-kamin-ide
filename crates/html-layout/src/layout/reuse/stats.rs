@@ -2,6 +2,7 @@
 
 /// Counters observing block replay.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[test_pub(fields(replay_tracked))]
 pub struct ReuseStats {
     /// Blocks wrapped for recording (`recorder::Making`).
     pub tracked: u64,
@@ -15,7 +16,8 @@ pub struct ReuseStats {
     /// Of `replayed`, blocks whose layout subtree was claimed whole.
     pub subtrees: u64,
     /// Blocks wrapped for a subtree replay record (`replay::PendingReplay`).
-    pub replay_tracked: u64,
+    #[cfg(feature = "engine-test-support")]
+    pub(crate) replay_tracked: u64,
     /// Far blocks laid out from their kept layout subtree without a build
     /// (`far`).
     pub far: u64,

@@ -30,7 +30,7 @@ fn timed_build(
 }
 
 /// Сохраняет ручку GPUI между кадрами и строит содержимое с прокруткой.
-pub struct ScrollArea {
+pub(crate) struct ScrollArea {
     pub(crate) id: ElementId,
     pub(crate) horizontal: bool,
     pub(crate) vertical: bool,

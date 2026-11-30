@@ -10,7 +10,9 @@ use std::rc::Rc;
 mod native;
 mod source;
 pub(crate) use native::Native;
-pub use source::{collect, collect_nodes, collect_paged};
+pub use source::collect;
+#[test_pub]
+pub(crate) use source::{collect_nodes, collect_paged};
 
 pub(crate) fn contains_positioned(e: &Element) -> bool {
     any_box(e, |e| crate::layout::box_kind::out_of_flow(&e.style.used()))
@@ -38,12 +40,14 @@ pub(super) fn any_box(e: &Element, hit: impl Fn(&Element) -> bool) -> bool {
     false
 }
 
-pub type PageSource = Rc<dyn Fn((f32, f32), &mut Window, &mut App) -> Rc<super::Snapshot>>;
+#[test_pub]
+pub(crate) type PageSource = Rc<dyn Fn((f32, f32), &mut Window, &mut App) -> Rc<super::Snapshot>>;
 
 type Build = Box<dyn FnOnce(RenderOpts) -> AnyElement>;
 
 /// Построение, которому нужен Window, переносится в request_layout, без prepaint.
-pub fn defer(
+#[test_pub]
+pub(crate) fn defer(
     kids: Vec<Node>,
     parent: BoxStyle,
     width: Option<f32>,
