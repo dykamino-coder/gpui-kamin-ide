@@ -32,3 +32,16 @@ pub fn without_composited(
         style.reset_effects.will_change |= wc::STACK;
     }
 }
+
+/// The part of a keyframe `frame` a composite applies: its `transform`,
+/// `rotate`, `scale` and `opacity`, nothing else.
+pub fn composited_part(
+    frame: &crate::style::computed::Computed,
+) -> crate::style::computed::Computed {
+    let mut part = crate::style::computed::Computed::default();
+    part.reset_transforms.transform = frame.reset_transforms.transform;
+    part.reset_transforms.rotate_prop = frame.reset_transforms.rotate_prop;
+    part.reset_transforms.scale_prop = frame.reset_transforms.scale_prop;
+    part.reset_effects.opacity = frame.reset_effects.opacity;
+    part
+}

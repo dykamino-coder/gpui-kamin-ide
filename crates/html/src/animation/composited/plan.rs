@@ -2,6 +2,7 @@
 //! values a composited effect is built from.
 
 use super::{Composited, Values};
+use crate::animation::animation_frame::sample;
 use crate::animation::animation_live::{painted, sample_live};
 use crate::animation::frames::sample_at;
 use crate::dom::Element;
@@ -9,45 +10,20 @@ use crate::layout::options::RenderOpts;
 use crate::style::computed::{AnimSpec, BoxStyle, Computed};
 use std::rc::Rc;
 
-/// Whether `animation_frame::sample` changes nothing of `e` but its `transform` (with
-/// `rotate`/`scale`) and `opacity` at any of `frames`: each field it sets that reaches
-/// layout or the element's own paint is unset or `e`'s own value (a
-/// transition's frames are whole computed styles). Then a sample is a
+/// Whether `animation_frame::sample` makes of `e` at each of `frames` the
+/// same as at the frame's composited part alone (`transform`, `rotate`,
+/// `scale`, `opacity`): `sample` itself decides which fields a frame
+/// reaches, so no field it applies can be missed here. Then a sample is a
 /// composite of the element painted once (`animation::composited`).
-fn composite_only(e: &Element, frames: &[(f32, Computed)]) -> bool {
-    fn keeps<T: PartialEq>(frame: &Option<T>, own: &Option<T>) -> bool {
-        frame.is_none() || frame == own
-    }
-    let own = e.style.cascaded();
+fn composite_only(
+    e: &Element,
+    frames: &[(f32, Computed)],
+    vcx: crate::values::ValueCx<'_>,
+) -> bool {
     frames.iter().all(|(_, f)| {
-        let (m, o) = (&f.reset_box_layout.margin, &own.reset_box_layout.margin);
-        keeps(&m.top, &o.top)
-            && keeps(&m.right, &o.right)
-            && keeps(&m.bottom, &o.bottom)
-            && keeps(&m.left, &o.left)
-            && keeps(
-                &f.reset_background.background,
-                &own.reset_background.background,
-            )
-            && keeps(&f.inh.ui.color, &own.inh.ui.color)
-            && keeps(&f.reset_box_layout.width, &own.reset_box_layout.width)
-            && keeps(&f.reset_box_layout.height, &own.reset_box_layout.height)
-            && keeps(&f.inh.font.font_size, &own.inh.font.font_size)
-            && keeps(
-                &f.reset_transforms.translate,
-                &own.reset_transforms.translate,
-            )
-            && keeps(
-                &f.reset_effects.backdrop_blur,
-                &own.reset_effects.backdrop_blur,
-            )
-            && keeps(
-                &f.reset_effects.backdrop_color,
-                &own.reset_effects.backdrop_color,
-            )
-            && keeps(&f.reset_effects.drop_shadow, &own.reset_effects.drop_shadow)
-            && (f.reset_effects.filter.is_none()
-                || f.reset_effects.filter == own.reset_effects.filter)
+        let part = crate::style::animation::composited_part(f);
+        let (all, alone) = (sample(e, f, true, vcx), sample(e, &part, true, vcx));
+        *all.style.cascaded() == *alone.style.cascaded()
     })
 }
 /// `e` without its composited values (`style::animation::without_composited`).
@@ -109,7 +85,7 @@ pub(in crate::animation) fn plan(
         && inherited.reset_transforms.perspective_frame.is_none()
         && c.reset_cascade.inherit_bits & (inh::TRANSFORM | inh::TRANSFORM_ORIGIN) == 0
         && !c.tree.in_multicol;
-    if !alone || !flat(t.transform) || !composite_only(e, frames) {
+    if !alone || !flat(t.transform) || !composite_only(e, frames, opts.cx.vcx()) {
         return None;
     }
     let transform = frames.iter().any(|(_, f)| {
@@ -199,6 +175,35 @@ mod tests {
             }
             expected.alpha = c.reset_effects.opacity.unwrap_or(1.0);
             assert_eq!(read, expected, "at {elapsed}");
+        }
+    }
+
+    /// A frame that `sample` applies anything but the composited values of
+    /// (here `width` or a colour) keeps the rebuilt path; one with only
+    /// `transform` and `opacity` composites.
+    #[test]
+    fn only_frames_sample_reaches_with_composited_values_alone_composite() {
+        let doc = crate::document::state::DocState::new(crate::style::css::Media::default());
+        let vcx = doc.values();
+        let source = crate::layout::table::anon::anon_element("div", vec![]);
+        let frame = |decl: &str| {
+            let mut f = source.style.cascaded().clone();
+            f.apply_one("transform", "scale(2)", vcx);
+            if !decl.is_empty() {
+                let (name, value) = decl.split_once(':').unwrap();
+                f.apply_one(name, value, vcx);
+            }
+            vec![(0.0, source.style.cascaded().clone()), (1.0, f)]
+        };
+        assert!(composite_only(&source, &frame(""), vcx));
+        assert!(composite_only(&source, &frame("opacity:0.5"), vcx));
+        for decl in [
+            "width:50px",
+            "color:red",
+            "background-color:red",
+            "margin-top:4px",
+        ] {
+            assert!(!composite_only(&source, &frame(decl), vcx), "{decl}");
         }
     }
 }
