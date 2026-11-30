@@ -1,0 +1,129 @@
+//! Вычисленный cursor владельца текста побеждает выбор auto (CSS UI 4 §5.1.1).
+//! Проверяется видимый курсор после попадания в текст и после повтора кадра.
+
+use crate::document::retained::tests::{frame, open};
+use gpui::CursorStyle::{Arrow, IBeam, PointingHand};
+use gpui::{Modifiers, TestAppContext, point, px};
+
+fn page(body: &str) -> String {
+    format!("<!doctype html><style>body{{margin:0;line-height:20px}}p{{margin:0}}</style>{body}")
+}
+
+fn check(cx: &mut TestAppContext, html: &str, x: f32, y: f32, expected: gpui::CursorStyle) {
+    let (_view, vcx) = open(cx, &page(html));
+    frame(vcx);
+    for frame_no in 0..2 {
+        vcx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
+        frame(vcx);
+        assert_eq!(
+            vcx.update(|window, _| window.rendered_cursor_style().unwrap_or(Arrow)),
+            expected,
+            "{html}, frame {frame_no}"
+        );
+        frame(vcx);
+    }
+}
+
+#[gpui::test]
+fn computed_cursor_pointer_on_button_text(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<button style='cursor:pointer;padding:0;border:0'>texttext</button>",
+        10.,
+        10.,
+        PointingHand,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_inherits_through_two_inline_levels(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<p style='cursor:pointer'><span><span>texttext</span></span></p>",
+        10.,
+        10.,
+        PointingHand,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_auto_link_text(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<p><a href='#target' style='cursor:auto'>texttext</a></p>",
+        10.,
+        10.,
+        PointingHand,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_auto_button_text(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<button style='padding:0;border:0'>texttext</button>",
+        10.,
+        10.,
+        Arrow,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_auto_selectable_text(cx: &mut TestAppContext) {
+    check(cx, "<p>texttext</p>", 10., 10., IBeam);
+}
+
+#[gpui::test]
+fn computed_cursor_auto_unselectable_text(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<p style='user-select:none'>texttext</p>",
+        10.,
+        10.,
+        Arrow,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_explicit_default_text(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<p style='cursor:default'>texttext</p>",
+        10.,
+        10.,
+        Arrow,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_explicit_text_on_button(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<button style='cursor:text;padding:0;border:0'>texttext</button>",
+        10.,
+        10.,
+        IBeam,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_inherited_rtl_fragment(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<p dir='rtl' style='width:100px;cursor:pointer'><span><span>טקסטטקסט</span></span></p>",
+        90.,
+        10.,
+        PointingHand,
+    );
+}
+
+#[gpui::test]
+fn computed_cursor_inherited_vertical_fragment(cx: &mut TestAppContext) {
+    check(
+        cx,
+        "<p style='writing-mode:vertical-rl;height:100px;cursor:pointer'><span><span>texttext</span></span></p>",
+        10.,
+        10.,
+        PointingHand,
+    );
+}
