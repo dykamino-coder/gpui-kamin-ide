@@ -185,3 +185,44 @@ fn a_scroll_under_a_still_pointer_moves_the_hover(cx: &mut TestAppContext) {
     let away = scrolled(cx, &html, AWAY, false);
     assert_ne!(after, away, "the fixture hovers a box");
 }
+
+/// A scroll through the document's scroll controller (wheel, keys, script)
+/// under a still pointer keeps the hover until the scrolling settled
+/// (`SCROLL_SETTLE` of its clock), then hovers the box under the pointer:
+/// the settled frame equals the one a direct scroll re-hovers at once.
+#[gpui::test]
+fn the_hover_follows_a_scroll_once_the_scrolling_settled(cx: &mut TestAppContext) {
+    use crate::interactive::scroll_animation::SCROLL_SETTLE;
+    use std::time::Duration;
+    let html = items(600, HOVER);
+    let rehovered = scrolled(cx, &html, hover_box(4), false);
+    let (view, vcx) = open(cx, &html);
+    let clock = |vcx: &mut VisualTestContext, ms: u64| {
+        let at = Some(Duration::from_millis(ms));
+        vcx.update(|_, cx| view.read(cx).doc.set_animation_elapsed(at));
+    };
+    clock(vcx, 0);
+    frame(vcx);
+    vcx.simulate_mouse_move(hover_box(4), None, Modifiers::default());
+    frame(vcx);
+    let held = scene(vcx);
+    clock(vcx, 1_000);
+    vcx.update(|window, cx| {
+        let doc = &view.read(cx).doc;
+        assert!(doc.scroll_to(0., 26., crate::ScrollBehavior::Instant, window, cx));
+    });
+    frame(vcx);
+    frame(vcx);
+    let scrolling = scene(vcx);
+    assert_ne!(scrolling, rehovered, "a scrolling document keeps the hover");
+    assert_ne!(scrolling, held, "the frame scrolled");
+    clock(vcx, 1_000 + SCROLL_SETTLE.as_millis() as u64);
+    vcx.executor().advance_clock(SCROLL_SETTLE);
+    vcx.run_until_parked();
+    frame(vcx);
+    same(
+        &scene(vcx),
+        &rehovered,
+        "the hover once the scrolling settled",
+    );
+}
