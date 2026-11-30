@@ -162,7 +162,7 @@ mod tests {
                 vcx,
             );
             assert!(projection(Some(&frame), 7, Some(&absolute), None).is_some());
-            let mut owner = absolute.clone();
+            let mut owner = absolute;
             owner.reset_context.scroller = true;
             assert!(projection(Some(&frame), 7, Some(&owner), None).is_none());
             let fixed = crate::style::cascade::inherit::inherit(
