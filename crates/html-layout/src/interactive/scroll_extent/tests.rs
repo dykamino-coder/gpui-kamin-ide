@@ -35,6 +35,7 @@ fn range(rtl: bool, overflow: Bounds<Pixels>) -> [f32; 2] {
         &ScrollHandle::default(),
         bounds,
         Some(overflow),
+        bounds.origin,
         doc.values(),
     );
     frame.range()

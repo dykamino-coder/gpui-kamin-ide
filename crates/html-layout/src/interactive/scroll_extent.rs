@@ -1,9 +1,9 @@
 //! Owner of an HTML scrollport's scrollable overflow (CSS Overflow 3 §2.2): layout computes
 //! the scroll container's scrollable overflow rectangle (Taffy, every descendant through its
 //! ancestors' clips), `Frame::settle` turns it into the scroll range, and a transparent
-//! overflow proxy projects that range into GPUI's native scroll range. Only scroll-snap
-//! areas are read from descendants at prepaint. Also the bar, gutter and decoration clip
-//! decisions.
+//! overflow proxy projects that range into GPUI's native scroll range. Read from
+//! descendants at prepaint: scroll-snap areas, and boxes whose placement, not layout,
+//! decides their geometry (`placed`). Also the bar, gutter and decoration clip decisions.
 pub mod classic;
 mod geometry;
 mod snap;
@@ -45,6 +45,8 @@ pub struct Frame {
     native_reserved: Rc<Cell<[f32; 2]>>,
     decoration_clip: Rc<Cell<Option<gpui::ContentMask<Pixels>>>>,
     settling: Rc<Settling>,
+    /// Boxes placed after layout in this scrollport (`placed`), by key.
+    placed: Rc<std::cell::RefCell<std::collections::HashMap<u64, Bounds<Pixels>>>>,
 }
 impl Default for Frame {
     fn default() -> Self {
@@ -65,6 +67,7 @@ impl Default for Frame {
             native_reserved: Rc::default(),
             decoration_clip: Rc::default(),
             settling: Rc::default(),
+            placed: Rc::default(),
         }
     }
 }
@@ -106,6 +109,7 @@ impl Frame {
     }
 }
 
+pub(crate) mod placed;
 mod probes;
 pub mod projection;
 mod settle;

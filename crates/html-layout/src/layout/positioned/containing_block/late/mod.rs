@@ -35,9 +35,24 @@ impl Hooks for LatePlace {
             origin: window.layout_origin_unrounded(*layout_id),
             size: window.layout_size_unrounded(*layout_id),
         };
-        let placed = placed_bounds(bounds, self.spot.get());
+        let now = self.spot.get();
+        let placed = placed_bounds(bounds, now);
         let child = &mut self.child;
         window.set_layout_placed_origin(*layout_id, placed.origin);
+        // The placement decides this box's geometry, so it gives the box to
+        // its scrollport's range (`scroll_extent::placed`); a fixed box hung
+        // on the viewport adds nothing to it (`Spot::viewport_fixed`).
+        // TRANSITIONAL(oof-placement-in-layout): layout will place the box.
+        if !now.viewport_fixed {
+            let reach = window.layout_overflow_contribution(*layout_id);
+            crate::interactive::scroll_extent::placed::report(
+                std::rc::Rc::as_ptr(&self.spot) as usize as u64,
+                Bounds {
+                    origin: placed.origin + reach.origin,
+                    size: reach.size,
+                },
+            );
+        }
         child.prepaint_at(gpui::point(px(0.0), px(0.0)), window, cx);
     }
 

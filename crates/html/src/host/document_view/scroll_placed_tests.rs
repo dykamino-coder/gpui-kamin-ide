@@ -1,8 +1,8 @@
 //! Geometry that is not a child box of the scroller's layout tree still
 //! counts in its range (CSS Overflow 3 §2.2): an inline-block's own
-//! overflow, an absolutely positioned box placed in a line, and the
-//! fragments of a multicol container wherever its columns run (css-multicol-1
-//! §8.2: overflow columns, and a monolithic piece taller than its column).
+//! overflow, and the fragments of a multicol container wherever its columns
+//! run (css-multicol-1 §8.2: overflow columns, and a monolithic piece taller
+//! than its column). Boxes placed after layout: `scroll_placed_box_tests`.
 
 use super::scroll_axes_tests::{BOX, PAD, green, scroller, wheel_to_far_end};
 use super::tests::{frame, open};
@@ -27,7 +27,10 @@ fn end_padding(
     Ok(if reversed { start } else { BOX - end })
 }
 
-fn expect_end_padding(cx: &mut TestAppContext, cases: &[(&str, String, usize, f32, bool)]) {
+pub(super) fn expect_end_padding(
+    cx: &mut TestAppContext,
+    cases: &[(&str, String, usize, f32, bool)],
+) {
     let failures: Vec<String> = cases
         .iter()
         .filter_map(|(case, html, axis, length, reversed)| {
@@ -126,55 +129,9 @@ fn the_own_overflow_of_an_inline_block_in_a_right_to_left_line(cx: &mut TestAppC
     );
 }
 
-/// Known defect, a regression of this change (main reached the ltr, rtl and
-/// vertical-rl cases by a probe on every box): an absolutely positioned box
-/// at its static position in a line is placed at prepaint, by the
-/// paragraph's overlay loop (`text::paragraph::element::prepaint`) or by
-/// `LatePlace` moving it to its static-position spot, so layout's range does
-/// not reach it on any axis, under any containing block, nested or not. The
-/// test fails until line layout gives such a box to its containing block as
-/// an out-of-flow candidate (Taffy `oof`); then drop `should_panic`.
-#[gpui::test]
-#[should_panic(expected = "ltr: end padding")]
-fn an_absolute_box_in_a_line_counts(cx: &mut TestAppContext) {
-    let abs = "<span style='position:absolute;width:500px;height:20px;\
-               background:#0f0'></span>";
-    let block = format!("<div style='position:relative'>text {abs}</div>");
-    let inline = format!("<div>text <span style='position:relative'>cb {abs}</span></div>");
-    let page = |mode: &str, dir: &str, content: &str| scroller(mode, dir, "block", content);
-    expect_end_padding(
-        cx,
-        &[
-            ("ltr", page("horizontal-tb", "ltr", &block), 0, 500., false),
-            ("rtl", page("horizontal-tb", "rtl", &block), 0, 500., true),
-            (
-                "vertical-rl",
-                page("vertical-rl", "ltr", &block),
-                0,
-                500.,
-                true,
-            ),
-            (
-                "inline cb",
-                page("horizontal-tb", "ltr", &inline),
-                0,
-                500.,
-                false,
-            ),
-            (
-                "nested",
-                nested(&page("horizontal-tb", "ltr", &block)),
-                0,
-                500.,
-                false,
-            ),
-        ],
-    );
-}
-
 /// `page`, a scroller page, as the content of an outer 300px scroller at the
 /// same corner: the wheel at that corner scrolls the inner one.
-fn nested(page: &str) -> String {
+pub(super) fn nested(page: &str) -> String {
     format!(
         "<body style='margin:0'><div style='width:300px;height:300px;overflow:auto;\
          scrollbar-width:none'>{}</div></body>",

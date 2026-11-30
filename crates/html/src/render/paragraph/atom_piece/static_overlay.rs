@@ -130,10 +130,12 @@ pub(crate) fn static_overlay(
     });
     let inner = anchor::place::place_in_context(inner, &positioned, inherited, &opts.cx);
     let rotated_rtl = inherited.wm().rtl() && inherited.turned_line();
-    let inner = if inherited.wm().rtl() && !rot_block && !rotated_rtl {
-        crate::layout::positioned::containing_block::InlineStartHang::new(inner).hooked()
+    let (inner, hang) = if inherited.wm().rtl() && !rot_block && !rotated_rtl {
+        let hang = crate::layout::positioned::containing_block::InlineStartHang::new(inner);
+        let shift = hang.shift();
+        (hang.hooked(), Some(shift))
     } else {
-        inner
+        (inner, None)
     };
     // Кусок кладётся КОРНЕМ в статическую точку (`lines.rs`), а корень
     // своих полей не кладёт: от статической позиции коробку отодвигает
@@ -153,9 +155,11 @@ pub(crate) fn static_overlay(
     } else {
         inner
     };
+    let (inner, placed) = inline::placed_overlay(inner, e.node_id, hang);
     Some(inline::Piece::Overlay(
         inner,
         inline::OverlayAt {
+            placed,
             normal_probe,
             next_line: rot_block
                 || (inherited.reset_context.band_kid

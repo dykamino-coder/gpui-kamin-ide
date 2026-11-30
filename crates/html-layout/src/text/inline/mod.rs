@@ -103,11 +103,47 @@ pub enum Piece {
     Overlay(AnyElement, OverlayAt),
 }
 
+/// `el`, the box of DOM node `node` at its static position, which its
+/// paragraph places (hung by its inline start when `hang` carries the shift
+/// of `InlineStartHang`): wrapped so the placement knows its layout node,
+/// with the `OverlayAt::placed` that carries it.
+pub fn placed_overlay(
+    el: AnyElement,
+    node: u64,
+    hang: Option<std::rc::Rc<std::cell::Cell<gpui::Pixels>>>,
+) -> (AnyElement, Option<PlacedOverlay>) {
+    use crate::hooks::IntoHooked;
+    let slot = std::rc::Rc::default();
+    let el = crate::text::paragraph::probes::LayoutTap {
+        child: el,
+        slot: std::rc::Rc::clone(&slot),
+    }
+    .hooked();
+    (el, Some(PlacedOverlay { node, slot, hang }))
+}
+
+/// A box at its static position whose placement by its paragraph decides
+/// its geometry (`OverlayAt::placed`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedOverlay {
+    /// Its DOM node, naming it in its scrollport's range.
+    pub node: u64,
+    /// The layout node of the box (`LayoutTap`).
+    pub slot: std::rc::Rc<std::cell::Cell<Option<gpui::LayoutId>>>,
+    /// The shift along the line of `InlineStartHang`, when it hangs the box.
+    pub hang: Option<std::rc::Rc<std::cell::Cell<gpui::Pixels>>>,
+}
+
 /// Как кусок вне потока садится на своё место в тексте (`lines.rs`).
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct OverlayAt {
     /// Гипотетическая коробка БЛОЧНАЯ: место — начало следующей строки.
     pub next_line: bool,
+    /// A box at its static position whose placement here decides its
+    /// geometry: its DOM node and the layout node of the box (`LayoutTap`),
+    /// so the placement gives it to its scrollport's range
+    /// (`scroll_extent::placed`).
+    pub placed: Option<PlacedOverlay>,
     /// Относительный сдвиг строчных предков по ДО-ПОВОРОТНОЙ оси y в
     /// повёрнутом абзаце. Прикладывается в `lines.rs` вместе с округлением
     /// до целой физической точки ВНИЗ — так же, как глиф соседнего текста

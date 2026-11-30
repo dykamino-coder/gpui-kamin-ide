@@ -107,6 +107,41 @@ impl Paragraph {
                     self.register_inline_box(&segs, *at, b, info, bounds, window);
                 }
             }
+            // A box this loop places gives itself to its scrollport's range at
+            // its placement (`scroll_extent::placed`), in layout coordinates:
+            // the paragraph's prepaint bounds lie `to_layout` off its layout
+            // box. TRANSITIONAL(oof-placement-in-layout): layout will place it.
+            let to_layout = window.layout_origin_unrounded(*state) - bounds.origin;
+            let report = |how: &crate::text::inline::OverlayAt,
+                          origin: gpui::Point<Pixels>,
+                          window: &mut Window| {
+                let Some(placed) = how.placed.as_ref() else {
+                    return;
+                };
+                let Some(id) = placed.slot.get() else { return };
+                // The box is a layout root prepainted at `origin`; its
+                // border box starts there.
+                let reach = window.layout_overflow_contribution(id);
+                // `InlineStartHang` hangs the box by its inline start: it
+                // lies where its prepaint shifted it.
+                let hang = point(placed.hang.as_ref().map_or(px(0.), |s| s.get()), px(0.));
+                let rect = Bounds {
+                    origin: origin + to_layout + hang + reach.origin,
+                    size: reach.size,
+                };
+                // A turned paragraph places the box in its flat frame: on
+                // screen it lies where the turn takes it, hung by its
+                // block-start side on the line.
+                let rect = if rotated {
+                    Bounds {
+                        origin: self.paint_context.map(rect, rect.size.height).origin,
+                        size: gpui::size(rect.size.height, rect.size.width),
+                    }
+                } else {
+                    rect
+                };
+                crate::interactive::scroll_extent::placed::report(placed.node | 1 << 63, rect);
+            };
             for (at, el, how) in placed.iter_mut() {
                 // Абсолют от строчного содержащего блока: края считает
                 // раскладка от коробки размером в этот блок (`inline_cb_rect`).
@@ -132,6 +167,7 @@ impl Paragraph {
                         );
                         let o = point(r.origin.x + px(cb.shift.0), r.origin.y + px(cb.shift.1));
                         el.prepaint_at(o, window, _cx);
+                        report(how, o, window);
                         continue;
                     }
                 }
@@ -215,6 +251,7 @@ impl Paragraph {
                 } else {
                     el.prepaint_at(origin, window, _cx);
                 }
+                report(how, origin, window);
             }
             self.overlays = placed;
         }

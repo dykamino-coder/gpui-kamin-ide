@@ -21,6 +21,7 @@ impl Frame {
         handle: &ScrollHandle,
         bounds: Bounds<Pixels>,
         overflow: Option<Bounds<Pixels>>,
+        layout_origin: gpui::Point<Pixels>,
         vcx: ValueCx<'_>,
     ) -> bool {
         if self.marker.borrow().is_empty() {
@@ -38,7 +39,7 @@ impl Frame {
             f32::from(bounds.size.width) - border[0] - border[2] - gutter[0],
             f32::from(bounds.size.height) - border[1] - border[3] - gutter[1],
         ];
-        let overflow = overflow.map_or([0.0; 4], |o| {
+        let mut overflow = overflow.map_or([0.0; 4], |o| {
             [
                 f32::from(o.left()),
                 f32::from(o.top()),
@@ -46,6 +47,23 @@ impl Frame {
                 f32::from(o.bottom()),
             ]
         });
+        let reversed = crate::interactive::scrollbar_gutter::reversed(c);
+        // Boxes placed after layout join layout's rectangle by the same rule
+        // (`placed`), from the padding box origin, the start border inside
+        // the border box at `layout_origin`.
+        let padding_origin = layout_origin + gpui::point(px(border[0]), px(border[1]));
+        let padding_box = [
+            f32::from(bounds.size.width) - border[0] - border[2],
+            f32::from(bounds.size.height) - border[1] - border[3],
+        ];
+        if let Some(p) = self.placed_overflow(padding_origin, padding_box, padding, reversed) {
+            overflow = [
+                overflow[0].min(p.left),
+                overflow[1].min(p.top),
+                overflow[2].max(p.right),
+                overflow[3].max(p.bottom),
+            ];
+        }
         // Every producer of layout's rectangle (block, flex, grid and
         // out-of-flow boxes, leaves, paragraph lines, floats) gives it in
         // physical coordinates (Taffy `scrollable_overflow`), so the scroll
@@ -53,7 +71,6 @@ impl Frame {
         // `ScrollOrigin` does: an axis scrolls from its start edge to the
         // overflow past its end, a reversed one from its physical end toward
         // the overflow past its physical start.
-        let reversed = crate::interactive::scrollbar_gutter::reversed(c);
         self.range.set(std::array::from_fn(|axis| {
             let range = match reversed[axis] {
                 false => overflow[axis + 2] - insets[axis] - view[axis],
