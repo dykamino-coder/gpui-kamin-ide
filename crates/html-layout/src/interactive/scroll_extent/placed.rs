@@ -192,7 +192,6 @@ pub(crate) fn far(e: &crate::dom::Element, id: gpui::LayoutId, window: &mut gpui
         let mut state = sources.take();
         state.pending.push((source.clone(), root));
         sources.set(state);
-        let sources = sources.clone();
         Box::new(move || {
             let mut state = sources.take();
             state.pending.pop();
