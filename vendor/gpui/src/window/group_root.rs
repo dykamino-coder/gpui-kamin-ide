@@ -39,11 +39,12 @@ impl Window {
         };
         let mut painted = None;
         let mut paint = |w: &mut Self, cx: &mut App, env: &BoxEnv| painted = paint(w, cx, env.bounds, env.exact);
-        let (scene, bindings) = self.paint_box_run(owner, area, env, cx, &mut paint);
+        let painted_run = self.paint_box_run(owner, area, env, placed.is_none(), cx, &mut paint);
         painted?;
+        let (scene, bindings) = painted_run?;
         // A run placed from a paint record: the new commands are placed the same way.
         let scene = match placed {
-            Some(placed) => crate::scene::place_run(scene, bindings, placed)?.0,
+            Some(placed) => crate::scene::place_run(scene, bindings, placed, env.node)?.0,
             None => scene,
         };
         let shown = env.hover.map(|(id, _)| (id, self.hover_shown(id, cx)));

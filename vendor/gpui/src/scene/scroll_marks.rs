@@ -51,6 +51,11 @@ pub(crate) struct ScrollBook {
     /// The node a primitive inserted now paints under, with that node's real
     /// clip chain (set by `Window::insert_scene_primitive` around one insert).
     pub(crate) open: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
+    /// Of the scene a box's run is painted again into (`Window::paint_box_run`):
+    /// the node its recording landed under, with that node's chain then
+    /// (`BoxEnv::node`). No node is open in the frame at that time; each
+    /// insert lands under this one, as the fresh paint's did.
+    pub(crate) run_node: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
     /// The order raise of the last `replay_shifted` copy (0 for any other).
     pub(crate) raise: DrawOrder,
     /// A primitive under `open` that a later offset may show could not be
@@ -92,6 +97,7 @@ impl ScrollBook {
     pub(crate) fn clear(&mut self) {
         self.marks.clear();
         self.open = None;
+        self.run_node = None;
         self.carry = None;
         self.relayed.clear();
         self.has_nodes = false;

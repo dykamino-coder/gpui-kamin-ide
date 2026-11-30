@@ -35,6 +35,9 @@ impl RecordRuns {
                     area: placed.bounds(run.area),
                     ink: run.ink.map(|ink| placed.bounds(ink)),
                     placed: Some(run.placed.map_or(placed, |p| p.then(placed))),
+                    // Marks of a node opened inside the record are not repeated
+                    // by a later recording (`placed::landed`).
+                    replaceable: run.replaceable && run.env.node.is_none(),
                     ..run.clone()
                 }),
                 _ => {
