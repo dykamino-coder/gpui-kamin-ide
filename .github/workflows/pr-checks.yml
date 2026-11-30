@@ -547,7 +547,19 @@ jobs:
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
           "KAMIN_RG_PATH=$(Join-Path $env:RUNNER_TEMP 'ripgrep-15.2.0-x86_64-pc-windows-msvc\rg.exe')" >> $env:GITHUB_ENV
 
-      - run: cargo test --workspace
+      # `-v` prints why Cargo rebuilds each package after the cache restore
+      # (`Dirty <package>: <reason>`); `--timings` records per-package build
+      # time. Both only report: the build and the test set are unchanged.
+      - name: Run cargo test --workspace
+        run: cargo test --workspace --timings -v
+      - name: Upload Windows Rust build timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-rust-timings
+          path: target/cargo-timings/
+          if-no-files-found: warn
+          retention-days: 3
       - name: Acceptance environment is inert without debug assertions
         shell: pwsh
         run: |
