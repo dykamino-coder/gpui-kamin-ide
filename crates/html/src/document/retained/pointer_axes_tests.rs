@@ -11,6 +11,7 @@
 use super::tests::{View, frame, open};
 use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 
+mod cursor;
 mod frame;
 mod inline;
 mod source;

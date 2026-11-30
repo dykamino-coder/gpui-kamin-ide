@@ -834,6 +834,25 @@ pub(crate) type AnyMouseListener =
 pub(crate) struct CursorStyleRequest {
     pub(crate) hitbox_id: Option<HitboxId>,
     pub(crate) style: CursorStyle,
+    pub(crate) class: CursorClass,
+}
+
+/// KaminIDE patch: who asks for a cursor over a hitbox, by priority (Blink
+/// `EventHandler::SelectCursor`): a control's own cursor (a scrollbar, a
+/// resize corner) over an element's `cursor`, that over the I-beam of
+/// selectable text, that over the default. Of hovered requests the highest
+/// class wins, of one class the last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CursorClass {
+    /// The cursor where nothing asks for one (the arrow).
+    Default,
+    /// The I-beam over selectable text.
+    Text,
+    /// An element's own cursor (`set_cursor_style`).
+    #[default]
+    Element,
+    /// A control's own cursor: it wins over the element it lies on.
+    Control,
 }
 
 #[derive(Default, Eq, PartialEq)]
@@ -1342,18 +1361,21 @@ impl Frame {
     }
 
     pub(crate) fn cursor_style(&self, window: &Window) -> Option<CursorStyle> {
+        // KaminIDE patch: a window request wins; else the highest class of
+        // the hovered requests, of one class the last (`CursorClass`).
         self.cursor_styles
             .iter()
             .rev()
-            .fold_while(None, |style, request| match request.hitbox_id {
-                None => Done(Some(request.style)),
-                Some(hitbox_id) => Continue(style.or_else(|| {
-                    hitbox_id
-                        .is_hovered_ignoring_last_input(window)
-                        .then_some(request.style)
-                })),
+            .fold_while(None::<(CursorClass, CursorStyle)>, |best, request| match request.hitbox_id {
+                None => Done(Some((CursorClass::Control, request.style))),
+                Some(hitbox_id) => Continue(match best {
+                    Some((class, _)) if class >= request.class => best,
+                    _ if hitbox_id.is_hovered_ignoring_last_input(window) => Some((request.class, request.style)),
+                    _ => best,
+                }),
             })
             .into_inner()
+            .map(|(_, style)| style)
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
@@ -4885,10 +4907,17 @@ impl Window {
     /// Updates the cursor style at the platform level. This method should only be called
     /// during the paint phase of element drawing.
     pub fn set_cursor_style(&mut self, style: CursorStyle, hitbox: &Hitbox) {
+        self.set_cursor_style_of(style, hitbox, CursorClass::Element);
+    }
+
+    /// KaminIDE patch: `set_cursor_style` asked for by `class`: over the
+    /// hovered hitboxes the highest class wins (`CursorClass`).
+    pub fn set_cursor_style_of(&mut self, style: CursorStyle, hitbox: &Hitbox, class: CursorClass) {
         self.invalidator.debug_assert_paint();
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: Some(hitbox.id),
             style,
+            class,
         });
     }
 
@@ -4901,6 +4930,7 @@ impl Window {
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: None,
             style,
+            class: CursorClass::Control,
         })
     }
 
