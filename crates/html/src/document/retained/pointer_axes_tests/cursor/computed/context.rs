@@ -28,6 +28,20 @@ fn computed_cursor_auto_context_follows_nested_text(cx: &mut TestAppContext) {
 #[gpui::test]
 fn computed_cursor_explicit_values_precede_context(cx: &mut TestAppContext) {
     for (html, cursor) in [
+        ("<p style='cursor:PoInTeR'>texttext</p>", PointingHand),
+        (
+            "<p style='cursor:url(cursor.cur), PoInTeR'><span><span>texttext</span></span></p>",
+            PointingHand,
+        ),
+        ("<p style='cursor:wait'>texttext</p>", Arrow),
+        (
+            "<button style='padding:0;border:0;cursor:AuTo'>texttext</button>",
+            Arrow,
+        ),
+        (
+            "<a href='#' style='cursor:url(cursor.cur), AuTo'>texttext</a>",
+            PointingHand,
+        ),
         (
             "<p><a href='#' style='cursor:default'>texttext</a></p>",
             Arrow,

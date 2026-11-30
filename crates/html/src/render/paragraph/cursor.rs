@@ -8,14 +8,14 @@ use markup5ever_rcdom::NodeData;
 /// Resolve while building the run and retain the result with its geometry:
 /// paint replay neither searches the DOM nor reselects a caret (CSS UI 4 §5.1.1).
 pub(super) fn of_text(style: &BoxStyle, vcx: ValueCx<'_>) -> CursorStyle {
-    if let Some(cursor) = style
-        .inh
-        .ui
-        .cursor
-        .as_deref()
-        .and_then(crate::interactive::hitbox::css_cursor)
-    {
-        return cursor;
+    if let Some(value) = style.inh.ui.cursor.as_deref() {
+        // The validated computed value retains URL prefixes and keyword case.
+        // Unsupported native shapes still override automatic text selection.
+        let args = crate::style::css::split_args(value);
+        let keyword = args.last().copied().unwrap_or("auto").to_ascii_lowercase();
+        if keyword != "auto" {
+            return crate::interactive::hitbox::css_cursor(&keyword).unwrap_or(CursorStyle::Arrow);
+        }
     }
     // Nested spans share the context of their link/control. The index finds
     // the text owner without searching the document.
