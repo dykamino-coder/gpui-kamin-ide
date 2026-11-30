@@ -13,6 +13,8 @@
 //   torn               one frame torn across writes, two frames in one write, a
 //                      non-JSON stdout line, stderr noise; then "torn ok"
 //   crash              half a frame on stdout, then exit 3
+//   exit               the agent quits on its own at once (exit 5)
+//   bigline <n>        one update line with an n-char text, then stays silent (EOF ignored)
 //   fs                 asks the client fs/read_text_file and reports the error code
 //
 // Knobs: FAKE_ACP_LOAD=0 (no loadSession capability), FAKE_ACP_AUTH=1 (session/new
@@ -110,6 +112,13 @@ async function turn(sessionId, prompt) {
     process.stdout.write(glued.join('\n') + '\n\n')
     update(sessionId, { sessionUpdate: 'agent_message_chunk', content: text(' torn ok') })
     return 'end_turn'
+  }
+  if (word === 'exit') process.exit(5)
+  if (word === 'bigline') {
+    stubborn = true
+    const head = `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"${sessionId}","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"`
+    process.stdout.write(head + 'z'.repeat(Number(a)) + '"}}}}\n')
+    return new Promise(() => {})
   }
   if (word === 'crash') {
     process.stdout.write('{"jsonrpc":"2.0","method":"session/upd', () => process.exit(3))

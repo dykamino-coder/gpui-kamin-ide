@@ -237,12 +237,40 @@ describe('ACP client process ownership', () => {
     expect(await survivors(await readPids(file, 2))).toEqual([])
   })
 
-  it('closes gracefully on EOF and leaves no process', async () => {
+  it('closes and leaves neither the agent nor its child', async () => {
     const file = pidFile()
-    const { agent } = await startFake({ FAKE_ACP_PID_FILE: file })
+    const { agent } = await startFake({ FAKE_ACP_PID_FILE: file, FAKE_ACP_GRANDCHILD: '1' })
+    const pids = await readPids(file, 2)
+    expect(pids).toHaveLength(2)
     const exit = await agent.close()
-    expect(exit.code).toBe(0)
-    expect(await survivors(await readPids(file, 1))).toEqual([])
+    // POSIX: the agent quits on EOF, then its group is reaped. Windows: the
+    // tree is killed while the agent lives (taskkill /T needs a living root).
+    if (process.platform !== 'win32') expect(exit.code).toBe(0)
+    expect(await survivors(pids)).toEqual([])
     await expect(agent.newSession({ cwd: process.cwd() })).rejects.toThrow(/closed/)
+  })
+
+  // Windows: a child of an agent that quit on its own cannot be found from its
+  // dead parent (taskkill /T); owning the tree needs a Job Object (next step).
+  it.skipIf(process.platform === 'win32')('reaps the child of an agent that quits on its own', async () => {
+    const file = pidFile()
+    const { agent } = await startFake({ FAKE_ACP_PID_FILE: file, FAKE_ACP_GRANDCHILD: '1' }, { groupGraceMs: 300 })
+    const pids = await readPids(file, 2)
+    const sessionId = await agent.newSession({ cwd: process.cwd() })
+    await expect(agent.prompt(sessionId, [{ type: 'text', text: 'exit' }])).rejects.toThrow(/closed/)
+    await expect.poll(() => agent.exited?.code).toBe(5)
+    expect(await survivors(pids)).toEqual([])
+  })
+
+  it('closes on a frame over the line limit and stops the agent', async () => {
+    const file = pidFile()
+    const { agent } = await startFake({ FAKE_ACP_PID_FILE: file }, { maxLineBytes: 1 << 20 })
+    const pids = await readPids(file, 1)
+    const sessionId = await agent.newSession({ cwd: process.cwd() })
+    await expect(agent.prompt(sessionId, [{ type: 'text', text: `bigline ${2 << 20}` }])).rejects.toThrow(
+      `line exceeds ${1 << 20} bytes`,
+    )
+    await expect.poll(() => agent.exited, { timeout: 5_000 }).toBeDefined()
+    expect(await survivors(pids)).toEqual([])
   })
 })
