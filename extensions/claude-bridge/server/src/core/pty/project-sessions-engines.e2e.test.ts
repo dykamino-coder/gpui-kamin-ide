@@ -496,22 +496,17 @@ describe('unknown engine from the client', () => {
   }
 
   it('refuses create and resume with a readable reason', async () => {
-    const created = await refused({
-      type: 'session:create',
-      token: 'tok-a',
-      protocolVersion: 1,
-      engine: 'future-engine',
-    })
+    const created = await refused({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine: 'antigravity' })
     expect(created).toMatchObject({ type: 'session:error', fatal: true })
-    expect(String(created.error)).toContain('Failed to create session: Unknown agent engine "future-engine"')
+    expect(String(created.error)).toContain('Failed to create session: Unknown agent engine "antigravity"')
     const resumed = await refused({
       type: 'session:resume',
       token: 'tok-a',
       protocolVersion: 1,
       cwd: '/work/project',
       conversationId: '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59',
-      engine: 'future-engine',
+      engine: 'antigravity',
     })
-    expect(String(resumed.error)).toContain('Failed to resume session: Unknown agent engine "future-engine"')
+    expect(String(resumed.error)).toContain('Failed to resume session: Unknown agent engine "antigravity"')
   }, 30_000)
 })

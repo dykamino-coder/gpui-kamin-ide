@@ -7,13 +7,11 @@
 import type { AgentEngineId } from '../../shared/agent-events'
 import { claudeDriver } from './claude-launch'
 import { codexDriver } from './codex-launch'
-import { antigravityDriver } from './antigravity-launch'
 import type { EngineDriver } from './engine-driver'
 
 const DRIVERS: { readonly [K in AgentEngineId]: EngineDriver } = {
   claude: claudeDriver,
   codex: codexDriver,
-  antigravity: antigravityDriver,
 }
 
 export function engineDriver(engine: AgentEngineId): EngineDriver {

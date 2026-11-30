@@ -24,7 +24,6 @@ import {
   restartSegmentFresh,
   segmentSubagentsDir,
   slugDirOf,
-  startSegmentPump,
   takeTurnContext,
   unifiedLogPath,
 } from './conversation'
@@ -32,7 +31,6 @@ import { activeSegment, loadManifest, resetManifestCacheForTests } from './manif
 import { UnifiedLog } from './unified-log'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
-import { AntigravityTranscript } from '../pty/antigravity-transcript'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
@@ -147,12 +145,12 @@ describe('engine switch: plan and commit', () => {
     const file = path.join(plan.ref.dir, 'conversation.json')
     const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
     // The inactive first segment names an engine this server does not run.
-    stored.segments[0].engine = 'future-engine'
+    stored.segments[0].engine = 'antigravity'
     fs.writeFileSync(file, JSON.stringify(stored))
     const before = fs.readFileSync(file, 'utf8')
     resetManifestCacheForTests()
     expect(() => loadManifest(plan.ref.dir)).toThrow(UnknownEngineError)
-    expect(() => loadManifest(plan.ref.dir)).toThrow('Unknown agent engine "future-engine"')
+    expect(() => loadManifest(plan.ref.dir)).toThrow('Unknown agent engine "antigravity"')
     expect(fs.readFileSync(file, 'utf8')).toBe(before)
     // Deleting needs no engine: the conversation's files still go.
     deleteConversationFiles(plan.ref.dir, () => true)
@@ -172,55 +170,6 @@ describe('engine switch: plan and commit', () => {
 })
 
 describe('engine switch: first-turn context', () => {
-  it('keeps one log through Claude → Antigravity → Claude without changing its format', async () => {
-    const chat = claudeChat()
-    const plan = (await planSwitch({
-      manifest: null,
-      sessionsDir: chat.sessionsDir,
-      from: { engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir, model: null },
-      target: { engine: 'antigravity', model: 'fake-google-model' },
-    }))!
-    const manifest = commitSwitch(plan)
-    const input = path.join(home, 'fake-google-native.jsonl')
-    const projection = path.join(slugDirOf(plan.segment.settingsDir), `${NATIVE}.jsonl`)
-    fs.writeFileSync(
-      input,
-      '{"type":"user","content":"continue FALCON"}\n{"type":"assistant","content":"Google answer"}\n',
-    )
-    new AntigravityTranscript(input, projection, NATIVE, () => {}).drain()
-    const pump = startSegmentPump(plan.ref)!
-    pump.stop()
-    const before = fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')
-    expect(before).toContain('Google answer')
-    expect(before).toContain('Noted.')
-    expect(before).toContain('"engine":"antigravity"')
-    const next = (await planSwitch({
-      manifest,
-      sessionsDir: chat.sessionsDir,
-      from: {
-        engine: 'antigravity',
-        nativeId: NATIVE,
-        settingsDir: plan.segment.settingsDir,
-        model: 'fake-google-model',
-      },
-      target: { engine: 'claude', model: null },
-    }))!
-    commitSwitch(next)
-    const after = fs.readFileSync(unifiedLogPath(plan.ref), 'utf8')
-    expect(after.startsWith(before)).toBe(true)
-    expect(takeTurnContext(plan.ref)).toContain('Google answer')
-    expect(loadManifest(plan.ref.dir)!.segments.map((segment) => segment.engine)).toEqual([
-      'claude',
-      'antigravity',
-      'claude',
-    ])
-    const ids = after
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line).uuid)
-    expect(new Set(ids).size).toBe(ids.length)
-  })
-
   it('is handed out once, with the first user turn', async () => {
     const { plan } = await planFirst()
     commitSwitch(plan)

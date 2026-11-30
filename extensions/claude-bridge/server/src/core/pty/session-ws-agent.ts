@@ -6,7 +6,6 @@
 // signed in to (`auth`); it is pushed after session:created, after every GPT
 // list request and to every open socket when a sign-in changes.
 import type { WebSocket as WS } from 'ws'
-import type { AgentEngineId } from '../../shared/agent-events'
 import { resolveToken } from '../auth/tokens'
 import { classifyCodexError } from '../codex/codex-errors'
 import { codexRuntime, type CodexRuntime } from '../codex/codex-runtime'
@@ -22,8 +21,8 @@ export interface AgentWsDeps {
   runtime?: () => CodexRuntime
   claude?: ClaudeAuthMonitor
   resolveToken?: (token: string) => Promise<{ tokenId: string } | null>
-  getDefaultEngine?: (tokenId: string) => Promise<AgentEngineId>
-  setDefaultEngine?: (tokenId: string, engine: AgentEngineId) => Promise<void>
+  getDefaultEngine?: (tokenId: string) => Promise<'claude' | 'codex'>
+  setDefaultEngine?: (tokenId: string, engine: 'claude' | 'codex') => Promise<void>
 }
 
 function authDeps(deps: AgentWsDeps) {
@@ -87,7 +86,7 @@ export async function agentPreferencesPayload(
   tokenId: string,
   deps: AgentWsDeps = {},
   probe = false,
-): Promise<{ defaultEngine: AgentEngineId; auth: EngineAuthState }> {
+): Promise<{ defaultEngine: 'claude' | 'codex'; auth: EngineAuthState }> {
   const [defaultEngine, auth] = await Promise.all([
     (deps.getDefaultEngine ?? getDefaultEngine)(tokenId),
     engineAuthState(authDeps(deps), probe),

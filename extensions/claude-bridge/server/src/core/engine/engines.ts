@@ -26,19 +26,11 @@ export interface EngineDescriptor {
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
   readonly mcpToolPrefix: string
-  /** Экспериментальные движки доступны только после явного включения владельцем. */
-  readonly enabled?: () => boolean
 }
 
 const DESCRIPTORS: { readonly [K in AgentEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: { id: 'claude', displayName: 'Claude', mcpToolPrefix: 'mcp__user-tools__' },
   codex: { id: 'codex', displayName: 'ChatGPT', mcpToolPrefix: 'mcp__bridge__' },
-  antigravity: {
-    id: 'antigravity',
-    displayName: 'Antigravity',
-    mcpToolPrefix: 'mcp__bridge__',
-    enabled: () => process.env.BRIDGE_ANTIGRAVITY_ENABLED === '1',
-  },
 }
 
 /** Registered engines, in the order fallbacks consider them. */
@@ -58,10 +50,6 @@ export function engineDescriptor(engine: AgentEngineId): EngineDescriptor {
 
 export function engineDisplayName(engine: AgentEngineId): string {
   return DESCRIPTORS[engine].displayName
-}
-
-export function engineEnabled(engine: AgentEngineId): boolean {
-  return DESCRIPTORS[engine].enabled?.() ?? true
 }
 
 export type ParsedEngineId =

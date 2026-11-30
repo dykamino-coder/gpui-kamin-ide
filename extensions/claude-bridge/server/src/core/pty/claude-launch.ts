@@ -19,6 +19,7 @@ import { mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import type { PtySession } from './types'
 import { DEFAULT_SESSION_MODEL } from '../config'
+import { eventBus } from '../events/bus'
 import { debugLog, warnLog, infoLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
@@ -41,7 +42,6 @@ import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-hand
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { SessionCliControl } from './session-cli-control'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
-import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
@@ -49,8 +49,6 @@ const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'x
 export const claudeDriver: EngineDriver = {
   id: 'claude',
   resume: 'native',
-  liveSource: 'proxy',
-  prepareNativeResume: repairTranscriptForResume,
   launch: launchClaude,
   // A swept Claude transcript comes back from the archive (INC-2026-0054) and
   // is repaired before the CLI reads it; without one the segment continues in
@@ -82,9 +80,11 @@ export const claudeDriver: EngineDriver = {
   },
 }
 
+let nodePtyModule: Promise<typeof import('node-pty')> | undefined
+
 /** Spawn `claude` CLI with per-session settings.json containing MCP config. */
 async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
-  const { userName, tokenId, config, sessionId, settingsDir, host, signal } = launch
+  const { ws, userName, tokenId, config, sessionId, settingsDir, host, signal } = launch
   const { settingsDirSource, requestedResumeId, resumeNotFound } = launch
   const developmentCli = devCli()
   if (developmentCli?.startupDelay) await waitForDevCliStartup(developmentCli, signal)
@@ -137,6 +137,10 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
 
   signal?.throwIfAborted()
   debugLog('Creating PTY session', { sessionId, userName, cwd: config.cwd })
+
+  // Dynamic import — node-pty is a native module
+  const nodePty = await (nodePtyModule ??= import('node-pty'))
+  signal?.throwIfAborted()
 
   const env = buildEnv(sessionId, userName)
   // Hook relay credential travels in the process environment, never in the
@@ -312,6 +316,8 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   // ALWAYS use settingsDir as cwd on the server.
   // User's real path (config.cwd) is written to CLAUDE.md for context only.
   // Actual file operations go through MCP → Electron → user's machine.
+  const cwd = settingsDir
+
   // On Windows, node-pty needs .cmd extension for npm global binaries
   const claudeCmd = developmentCli?.command ?? (process.platform === 'win32' ? 'claude.cmd' : 'claude')
 
@@ -327,29 +333,34 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     }
   }
   let pty: ReturnType<typeof import('node-pty').spawn>
-  let cliMod: Awaited<ReturnType<typeof createCliModTransport>>
-  try {
-    cliMod = await createCliModTransport(sessionId, {
-      command: claudeCmd,
-      prefix: developmentCli?.prefix ?? [],
-      env,
-    })
-    if (cliMod) {
-      env.BRIDGE_CLI_MOD_SOCKET = cliMod.socketPath
-      env.BRIDGE_CLI_MOD_SESSION = sessionId
-      if (hasCliHandlerConditions(sessionId)) {
-        cliMod.hookConditions = new CliHandlerConditions(
-          sessionId,
-          path.join(settingsDir, '.claude', 'settings.local.json'),
-          { cwd: config.cwd || config.host?.home, home: config.host?.home, bashHome: env[BASH_HOME_ENV] },
-        )
-        env.BRIDGE_CLI_MOD_HOOK_CONDITIONS = '1'
-      }
+  const cliMod = await createCliModTransport(sessionId, {
+    command: claudeCmd,
+    prefix: developmentCli?.prefix ?? [],
+    env,
+  })
+  if (cliMod) {
+    env.BRIDGE_CLI_MOD_SOCKET = cliMod.socketPath
+    env.BRIDGE_CLI_MOD_SESSION = sessionId
+    if (hasCliHandlerConditions(sessionId)) {
+      cliMod.hookConditions = new CliHandlerConditions(
+        sessionId,
+        path.join(settingsDir, '.claude', 'settings.local.json'),
+        { cwd: config.cwd || config.host?.home, home: config.host?.home, bashHome: env[BASH_HOME_ENV] },
+      )
+      env.BRIDGE_CLI_MOD_HOOK_CONDITIONS = '1'
     }
+  }
+  try {
     fs.writeFileSync(cliSettingsFile, cliSettings, { mode: 0o600, flag: 'wx' })
     const args = buildSessionClaudeArgs(config, settingsDir, cliSettingsFile)
     if (cliMod) args.push('--plugin-dir', cliMod.hookConditions ? cliMod.conditionsPlugin() : CLI_MOD_PLUGIN)
-    pty = await spawnInteractivePty(launch, claudeCmd, [...(developmentCli?.prefix ?? []), ...args], env)
+    pty = nodePty.spawn(claudeCmd, [...(developmentCli?.prefix ?? []), ...args], {
+      name: 'xterm-256color',
+      cols: config.cols ?? 120,
+      rows: config.rows ?? 40,
+      cwd,
+      env,
+    })
     pty.onExit(removeCliSettings)
     pty.onExit(() => cliMod?.dispose())
   } catch (err) {
@@ -369,10 +380,51 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   }
 
   const session: PtySession = {
-    ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
+    id: sessionId,
+    pty,
+    ws,
+    userName,
+    tokenId,
+    settingsDir,
+    cwd: config.cwd || '',
+    state: 'running',
+    createdAt: new Date(),
+    lastActivityAt: new Date(),
+    mcpCallCount: 0,
+    inputCount: 0,
+    userMessages: 0,
+    assistantMessages: 0,
+    contextTokens: 0,
+    totalTokens: 0,
+    mcpLog: [],
+    mcpInitialized: false,
+    mcpLastError: null,
+    mcpToken,
+    mcpEndpoint,
+    outputBuffer: [],
+    outputBufferBytes: 0,
+    lastResizeAt: Date.now(),
+    consoleShrunk: false,
+    host: config.host,
+    registeredTools: config.carryRegistrations?.registeredTools ?? [],
+    registeredResources: config.carryRegistrations?.registeredResources ?? [],
+    registeredResourceTemplates: config.carryRegistrations?.registeredResourceTemplates ?? [],
+    registeredPrompts: config.carryRegistrations?.registeredPrompts ?? [],
+    cliConversationId: config.resumeConversationId || null,
+    isSubAgent: config.isSubAgent || false,
+    parentSessionId: config.parentSessionId || null,
+    childSessions: [],
+    pendingElicitations: new Map(),
+    sessionTitle: null,
+    isRestarting: false,
     effort: config.effort || 'high',
     model: config.model || DEFAULT_SESSION_MODEL,
     streamingProxy,
+    bearerHash: config.bearerHash,
+    streamProtocol: config.protocolVersion ?? 0,
+    resumeNotFound,
+    ...(config.conversation ? { conversation: config.conversation } : {}),
+    launchConfig: { ...config, carryRegistrations: undefined },
   }
 
   new SessionCliControl(session, cliMod, () => publishClaudePermissions(session))
@@ -419,7 +471,35 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   // Live subscription limits + context fill pushed to the chat (statusLine).
   session.statusLineWatcher = watchSessionStatusLine(session, path.join(settingsDir, '.claude'))
 
-  wireInteractiveLifecycle(launch, session)
+  // PTY exit handler
+  pty.onExit(({ exitCode }: { exitCode: number }) => {
+    // Skip exit handling during effort-change restart
+    if (session.isRestarting) {
+      lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: true })
+      debugLog('PTY exited during restart (suppressed)', { sessionId, exitCode })
+      return
+    }
+    lifecycleLog('pty_exit', { sessionId, exitCode, suppressed: false })
+    debugLog('PTY exited', { sessionId, exitCode })
+    session.state = 'exited'
+    // A hibernating chat stays open in the client: it is woken, not ended.
+    if (!session.hibernating) sendToClient(session.ws, { type: 'session:exit', code: exitCode, sessionId })
+    // Also closes an open teardown window: once the CLI is gone its SessionEnd
+    // can no longer arrive, so there is nothing left to keep the relay alive.
+    host.finalizeExit(sessionId, exitCode)
+  })
+
+  eventBus.emit('session:created', {
+    sessionId,
+    tokenId,
+    userName,
+    cwd: config.cwd || '',
+    state: 'running' as const,
+    createdAt: session.createdAt.toISOString(),
+    lastActivityAt: session.lastActivityAt.toISOString(),
+    mcpCallCount: 0,
+    inputCount: 0,
+  })
   lifecycleLog('session_create', {
     sessionId,
     isSubAgent: Boolean(session.isSubAgent),

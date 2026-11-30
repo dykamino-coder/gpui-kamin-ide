@@ -9,7 +9,7 @@
 // the accumulated deltas.
 // ============================================================================
 
-export type AgentEngineId = 'claude' | 'codex' | 'antigravity'
+export type AgentEngineId = 'claude' | 'codex'
 
 export interface AgentTokenUsage {
   totalTokens: number

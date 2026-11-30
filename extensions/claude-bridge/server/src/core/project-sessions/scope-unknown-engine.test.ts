@@ -35,7 +35,7 @@ it('skips a conversation of an unknown engine with a log line', () => {
       id: '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59',
       dir: chat,
       createdAt: '2026-11-30T00:00:00Z',
-      segments: [{ ...segment, engine: 'future-engine' }],
+      segments: [{ ...segment, engine: 'antigravity' }],
       active: 0,
     }),
   )
@@ -53,6 +53,6 @@ it('skips a conversation of an unknown engine with a log line', () => {
   expect(scope.mixed.size).toBe(0)
   expect(log.warn).toHaveBeenCalledWith(
     'Project sessions: conversation skipped',
-    expect.objectContaining({ error: expect.stringContaining('Unknown agent engine "future-engine"') }),
+    expect.objectContaining({ error: expect.stringContaining('Unknown agent engine "antigravity"') }),
   )
 })
