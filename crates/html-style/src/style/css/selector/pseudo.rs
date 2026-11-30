@@ -1,5 +1,5 @@
-//! Псевдоклассы и псевдоэлементы: известные имена, специфичность :is/:not/:where/:has, части
-//! :nth-*(… of S), деление списка селекторов.
+//! Pseudo-classes and pseudo-elements: known names, the parts of
+//! :nth-*(… of S), splitting a selector list.
 
 use super::*;
 
@@ -126,62 +126,6 @@ pub(super) fn is_element_backed(name: &str) -> bool {
 /// Список селекторов через запятую вне скобок - для `of S` и `:has()`.
 pub fn split_selector_list(raw: &str) -> Vec<&str> {
     split_top_level(raw, ',')
-}
-
-/// Специфичность одного псевдокласса: +1 к классам, а `of S` у
-/// `:nth-child`/`:nth-last-child` добавляет покомпонентный вес самого
-/// специфичного селектора списка (селекторы-4 §specificity). `:has()` -
-/// max по списку аргументов БЕЗ собственного веса псевдокласса.
-pub(super) fn pseudo_specificity(pseudo: &str, namespace: TypeNamespace) -> (u32, u32, u32) {
-    if let Some(arg) = pseudo
-        .strip_prefix("has(")
-        .and_then(|r| r.strip_suffix(')'))
-    {
-        return split_top_level(arg, ',')
-            .into_iter()
-            .filter_map(|one| {
-                let one = one.trim();
-                let rest = one.strip_prefix(['>', '+', '~']).unwrap_or(one);
-                Selector::parse(rest).map(|s| s.specificity())
-            })
-            .max()
-            .unwrap_or_default();
-    }
-    // `:is()` весит как самый специфичный ГОДНЫЙ аргумент, `:where()` —
-    // ноль (selectors-4 §17).
-    if let Some((name, arg)) = pseudo.split_once('(')
-        && let Some(arg) = arg.strip_suffix(')')
-    {
-        match name {
-            "slotted" => {
-                let s = Selector::parse(arg).map_or((0, 0, 0), |s| s.specificity());
-                return (s.0, s.1, s.2 + 1);
-            }
-            "where" => return (0, 0, 0),
-            "is" | "matches" | "any" => {
-                return crate::style::css::default_ns::is_args(arg, namespace)
-                    .iter()
-                    .map(Selector::specificity)
-                    .max()
-                    .unwrap_or_default();
-            }
-            _ => {}
-        }
-    }
-    let mut s = (0u32, 1u32, 0u32);
-    if let Some((name, arg)) = pseudo.split_once('(')
-        && matches!(name, "nth-child" | "nth-last-child")
-        && let Some(arg) = arg.strip_suffix(')')
-        && let Some((_, list)) = nth_of_parts(arg)
-    {
-        let m = list
-            .iter()
-            .map(Selector::specificity)
-            .max()
-            .unwrap_or_default();
-        s = (s.0 + m.0, s.1 + m.1, s.2 + m.2);
-    }
-    s
 }
 
 /// Разбор аргумента `:nth-child(An+B of S)`: An+B-часть и список S.

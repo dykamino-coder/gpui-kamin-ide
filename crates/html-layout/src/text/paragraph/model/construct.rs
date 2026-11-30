@@ -105,6 +105,7 @@ impl Paragraph {
             overlay_hidden: Vec::new(),
             kept: Default::default(),
             fragments: None,
+            pointer_targets: None,
         }
     }
 }

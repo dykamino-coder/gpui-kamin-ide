@@ -20,8 +20,8 @@ fn skipped(view: &gpui::Entity<View>, cx: &mut VisualTestContext) -> u64 {
     cx.update(|_, cx| view.read(cx).doc.state.far.skipped.get())
 }
 
-/// 300 wrapped paragraphs the root scrolls; a hover rule keeps their blocks
-/// out of the root flow's records (`layout::reuse`), so the frame draws
+/// 300 wrapped paragraphs the root scrolls; list items (a marker's number
+/// comes from siblings) keep their blocks out of the root flow's records (`layout::reuse`), so the frame draws
 /// them. The last blocks overflow their boxes on both axes (a long
 /// unbreakable line, more lines than a fixed height holds): the far end of
 /// the range comes from that overflow.
@@ -37,7 +37,7 @@ fn page() -> String {
         .collect();
     let long = "x".repeat(400);
     format!(
-        "<style>.r:hover{{background:#ddd}}</style><body style='margin:0'>{rows}\
+        "<style>.r{{display:list-item;list-style:none}}</style><body style='margin:0'>{rows}\
          <div><p style='margin:0;background:#cfc'>{long}</p></div>\
          <div><p style='margin:0;height:8px;background:#ccf'>{text}</p></div></body>"
     )

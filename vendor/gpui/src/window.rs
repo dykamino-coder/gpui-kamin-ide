@@ -85,6 +85,7 @@ mod paint_record;
 mod retained; mod group_replay;
 mod hover_view;
 pub use hover_view::HoverView;
+mod hit_entries;
 mod scroll_deferred;
 mod local_deferred;
 mod scroll_masks;
@@ -834,6 +835,25 @@ pub(crate) type AnyMouseListener =
 pub(crate) struct CursorStyleRequest {
     pub(crate) hitbox_id: Option<HitboxId>,
     pub(crate) style: CursorStyle,
+    pub(crate) class: CursorClass,
+}
+
+/// KaminIDE patch: who asks for a cursor over a hitbox, by priority (Blink
+/// `EventHandler::SelectCursor`): a control's own cursor (a scrollbar, a
+/// resize corner) over an element's `cursor`, that over the I-beam of
+/// selectable text, that over the default. Of hovered requests the highest
+/// class wins, of one class the last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CursorClass {
+    /// The cursor where nothing asks for one (the arrow).
+    Default,
+    /// The I-beam over selectable text.
+    Text,
+    /// An element's own cursor (`set_cursor_style`).
+    #[default]
+    Element,
+    /// A control's own cursor: it wins over the element it lies on.
+    Control,
 }
 
 #[derive(Default, Eq, PartialEq)]
@@ -1170,6 +1190,12 @@ pub(crate) struct PaintIndex {
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
+    /// KaminIDE patch: the edge in the order of hit entries (`hits::Edge`):
+    /// the command `hit_at` and how many entries stood before it, so a range
+    /// of boxes owns the entries they recorded, whatever command an entry
+    /// stands before. A copy moves it, not `scene_index`, into its entries.
+    hit_at: usize,
+    hit_index: usize,
 }
 
 /// KaminIDE patch: a frame list index in a 32-bit word (`PackedPaintIndex`).
@@ -1221,12 +1247,20 @@ impl PackedPrepaintIndex {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PackedPaintIndex {
     words: [u32; 6],
+    /// `PaintIndex::hit_at` and `hit_index`: an edge, not a linear index.
+    hits: [u32; 2],
     #[cfg(any(test, feature = "test-support"))]
     debug_bounds_index: u32,
     line: [u32; 5],
 }
 
 impl PaintIndex {
+    /// KaminIDE patch: its edge in the order of hit entries: a range of
+    /// boxes owns the entries between its edges on every replay path.
+    pub(crate) fn hit_edge(&self) -> crate::scene::hits::Edge {
+        (self.hit_at as u32, self.hit_index as u32)
+    }
+
     pub(crate) fn pack(&self) -> PackedPaintIndex {
         PackedPaintIndex {
             words: [
@@ -1238,6 +1272,7 @@ impl PaintIndex {
                 self.tab_handle_index,
             ]
             .map(pack_index),
+            hits: [self.hit_at, self.hit_index].map(pack_index),
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds_index: pack_index(self.debug_bounds_index),
             line: self.line_layout_index.pack(),
@@ -1249,6 +1284,7 @@ impl PackedPaintIndex {
     pub(crate) fn unpack(&self) -> PaintIndex {
         let [scene_index, mouse_listeners_index, input_handlers_index, cursor_styles_index, accessed_element_states_index, tab_handle_index] =
             self.words.map(|w| w as usize);
+        let [hit_at, hit_index] = self.hits.map(|w| w as usize);
         PaintIndex {
             scene_index,
             #[cfg(any(test, feature = "test-support"))]
@@ -1259,6 +1295,8 @@ impl PackedPaintIndex {
             accessed_element_states_index,
             tab_handle_index,
             line_layout_index: LineLayoutIndex::unpack(self.line),
+            hit_at,
+            hit_index,
         }
     }
 }
@@ -1349,18 +1387,21 @@ impl Frame {
     }
 
     pub(crate) fn cursor_style(&self, window: &Window) -> Option<CursorStyle> {
+        // KaminIDE patch: a window request wins; else the highest class of
+        // the hovered requests, of one class the last (`CursorClass`).
         self.cursor_styles
             .iter()
             .rev()
-            .fold_while(None, |style, request| match request.hitbox_id {
-                None => Done(Some(request.style)),
-                Some(hitbox_id) => Continue(style.or_else(|| {
-                    hitbox_id
-                        .is_hovered_ignoring_last_input(window)
-                        .then_some(request.style)
-                })),
+            .fold_while(None::<(CursorClass, CursorStyle)>, |best, request| match request.hitbox_id {
+                None => Done(Some((CursorClass::Control, request.style))),
+                Some(hitbox_id) => Continue(match best {
+                    Some((class, _)) if class >= request.class => best,
+                    _ if hitbox_id.is_hovered_ignoring_last_input(window) => Some((request.class, request.style)),
+                    _ => best,
+                }),
             })
             .into_inner()
+            .map(|(_, style)| style)
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
@@ -1516,6 +1557,9 @@ pub struct Window {
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     /// KaminIDE patch: `set_scroll_interest_margin`.
     pub(crate) scroll_interest_margin: Pixels,
+    /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
+    pub(crate) hit_space: u64,
+    pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -2487,6 +2531,8 @@ impl Window {
             plane_contexts: Vec::new(),
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
+            hit_space: 0,
+            hit_clip: None,
             hit_scope: None,
             element_opacity: 1.0,
             corner_ellipse: None,
@@ -4760,6 +4806,8 @@ impl Window {
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
+            hit_at: self.next_frame.scene.len(),
+            hit_index: self.next_frame.scene.hits.standing(self.next_frame.scene.len()) as usize,
         }
     }
 
@@ -4811,14 +4859,15 @@ impl Window {
         self.reuse_paint_state(&range);
         // KaminIDE patch: a range recorded inside a scene layer is in its scene.
         let scenes = range.start.scene_index..range.end.scene_index;
+        let hits = Some(range.start.hit_edge()..range.end.hit_edge());
         let landed = self.next_frame.scene.paint_operations.len();
         let from = match self.replay_source() {
             Some(source) => {
-                self.next_frame.scene.replay(scenes.clone(), source.scene());
+                self.next_frame.scene.replay_boxes(scenes.clone(), hits, source.scene());
                 source.scene().scroll.space
             }
             None => {
-                self.next_frame.scene.replay(scenes.clone(), &self.rendered_frame.scene);
+                self.next_frame.scene.replay_boxes(scenes.clone(), hits, &self.rendered_frame.scene);
                 self.rendered_frame.scene.scroll.space
             }
         };
@@ -4877,10 +4926,19 @@ impl Window {
             self.push_text_style_ref(text);
         }
         let _clip_scope = self.push_content_mask(style.overflow_mask_snapped(bounds, self));
-        self.with_restore(depth, |window, depth| {
+        // KaminIDE patch: a rounded overflow clip clips the hit entries of
+        // the children by its curve (the content mask is its rectangle).
+        // Deep documents paint through this frame once per level: the clip
+        // is computed out of line and only a clipping box nests a scope.
+        let outer = self.rounded_overflow_hit_clip(style, bounds).map(|clip| self.hit_clip.replace(clip));
+        let result = self.with_restore(depth, |window, depth| {
             window.text_style_stack = std::mem::take(&mut depth.0);
             window.content_mask_stack.truncate(depth.1);
-        }, f).0
+        }, f).0;
+        if let Some(outer) = outer {
+            self.hit_clip = outer;
+        }
+        result
     }
 
     #[inline(never)]
@@ -4891,10 +4949,17 @@ impl Window {
     /// Updates the cursor style at the platform level. This method should only be called
     /// during the paint phase of element drawing.
     pub fn set_cursor_style(&mut self, style: CursorStyle, hitbox: &Hitbox) {
+        self.set_cursor_style_of(style, hitbox, CursorClass::Element);
+    }
+
+    /// KaminIDE patch: `set_cursor_style` asked for by `class`: over the
+    /// hovered hitboxes the highest class wins (`CursorClass`).
+    pub fn set_cursor_style_of(&mut self, style: CursorStyle, hitbox: &Hitbox, class: CursorClass) {
         self.invalidator.debug_assert_paint();
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: Some(hitbox.id),
             style,
+            class,
         });
     }
 
@@ -4907,6 +4972,7 @@ impl Window {
         self.next_frame.cursor_styles.push(CursorStyleRequest {
             hitbox_id: None,
             style,
+            class: CursorClass::Control,
         })
     }
 
@@ -6589,8 +6655,17 @@ impl Window {
         let scaled = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
 
-        let (result, mut inner) = self.with_isolated_scene_runs(true, f);
+        // KaminIDE patch: the group's rounded corners and `clip-path` clip
+        // what its boxes are hit by; a mask image does not (css-masking-1 §5).
+        let clip = self.group_hit_clip(bounds, corner_radii, polygon, mask_clip);
+        let (result, mut inner) = self.with_hit_clip(clip, |window| window.with_isolated_scene_runs(true, f));
         inner.finish();
+        // In a segment capture the group keeps its entries: each segment
+        // places them with the copy of the group it shows (`freeze_segment`).
+        let hits = match inner.segment_capture {
+            Some(_) => std::rc::Rc::default(),
+            None => inner.hits.take(),
+        };
         // KaminIDE patch: подложки, поднятые из группы (`paint_backdrop_filter`
         // с `hoist`), — в объемлющую сцену; до кадра — сквозь все уровни.
         let hoisted = inner.take_backdrops();
@@ -6634,6 +6709,8 @@ impl Window {
         // (фон, рамка, дети — filter-effects-2 §3 шаг 5) композитится поверх.
         self.next_frame.scene.adopt_backdrops(hoisted);
         let unbounded = self.content_mask_stack.len() == 1;
+        let label = self.next_frame.scene.paint_operations.len();
+        self.next_frame.scene.adopt_hits(&hits, label, None);
         // KaminIDE patch: a label under a scroll node is marked there (`scroll_marks`).
         self.next_frame.with_scene_node(scale_factor, |scene| scene.insert_group_surface(PaintSurface {
             order: 0,

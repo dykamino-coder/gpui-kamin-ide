@@ -60,7 +60,7 @@ pub(super) fn spanner_fragment(
         // Устойчивый номер узла у продолжения свой: по нему GPUI хранит
         // состояние (анимация, буферы линеек промежутков), и два фрагмента
         // с одним номером слились бы в один.
-        f.node_id = c.node_id ^ (ix as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        f.relabel(c.node_id ^ (ix as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     }
     if !last {
         f.style.used_mut().reset_box_layout.margin.bottom = None;

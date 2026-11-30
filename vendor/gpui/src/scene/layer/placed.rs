@@ -165,13 +165,14 @@ impl RecordRuns {
                 .filter(|b| !b.is_empty())
                 .reduce(|a, b| a.union(&b));
             let moved = placed.bounds(run.area);
+            let (env, replaceable) = landed(run, dest);
             out.boxes.push(BoxRange {
                 owner: run.owner,
                 area: ink.map_or(moved, |ink| ink.union(&moved)),
                 ink,
                 ops,
-                env: run.env,
-                replaceable: run.replaceable,
+                env,
+                replaceable,
                 placed: Some(run.placed.map_or(placed, |p| p.then(placed))),
                 group: run.group,
             });
@@ -226,16 +227,30 @@ fn clipped_away(run: &BoxRange, at: Option<Placed>, dest: &Scene) -> Option<BoxR
         return None;
     }
     let end = dest.paint_operations.len() as u32;
+    let (env, replaceable) = landed(run, dest);
     Some(BoxRange {
         owner: run.owner,
         area,
         ink: None,
         ops: end..end,
-        env: run.env,
-        replaceable: run.replaceable,
+        env,
+        replaceable,
         placed: Some(placed),
         group: run.group,
     })
+}
+
+/// The paint state of `run` carried into `dest`, and whether it stays
+/// replaceable. Its commands land under the node `dest` copies them under
+/// (`Scene::mark_copied`), so a later recording placed as they were lands
+/// there too (`place_run`). A run painted under a node opened inside its
+/// record lands with that record's carried marks instead, which a later
+/// recording does not repeat: the box paints the layer anew.
+fn landed(run: &BoxRange, dest: &Scene) -> (crate::scene::BoxEnv, bool) {
+    match run.env.node {
+        Some(_) => (run.env, false),
+        None => (crate::scene::BoxEnv { node: dest.scroll.open, ..run.env }, run.replaceable),
+    }
 }
 
 /// Whether `run` is the empty run of a box its placement clipped away
@@ -305,15 +320,21 @@ pub(crate) fn release_unheld(bindings: &mut Vec<Binding>, boxes: &mut Vec<BoxRan
 
 /// The commands `scene` (a recording of one run's box, with its `bindings`)
 /// would have where the run was placed: placed by `placed` into a new scene.
-/// `None` when they cannot be placed by a shift (the box paints anew).
+/// The copy lands under `node` as the record's copy landed (`BoxEnv::node`,
+/// `Scene::mark_copied`). `None` when they cannot be placed by a shift, or
+/// that node cannot take them as it took the record's (the box paints anew).
 pub(crate) fn place_run(
     scene: Scene,
     bindings: Vec<Binding>,
     placed: Placed,
+    node: Option<(crate::ScrollNodeId, Bounds<ScaledPixels>)>,
 ) -> Option<(Scene, Vec<Binding>)> {
     let mut out = Scene::default();
     out.book.placed_map = Some(PlacedMap::new(Some(placed), 0));
-    if !out.replay_placed(&scene, placed.offset, placed.clip) {
+    out.scroll.open = node;
+    let done = out.replay_placed(&scene, placed.offset, placed.clip);
+    out.scroll.open = None;
+    if !done || out.scroll.lost || out.scroll.unpivoted {
         return None;
     }
     let map = out.book.placed_map.take()?;

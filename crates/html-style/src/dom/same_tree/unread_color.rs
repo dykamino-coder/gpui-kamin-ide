@@ -124,7 +124,6 @@ fn inkless(e: &Element) -> bool {
         attrs,
         node_id: _,
         style: _,
-        hover: _,
         first_letter: _,
         first_line: _,
         children: _,
@@ -161,7 +160,7 @@ impl BoxStyles {
 
     fn same_unread_color_as(
         style: &SharedStyle,
-        own: [Option<&SharedStyle>; 3],
+        own: [Option<&SharedStyle>; 2],
         b: &Element,
     ) -> bool {
         let layer = |x: Option<&SharedStyle>, y: Option<&SharedStyle>| match (x, y) {

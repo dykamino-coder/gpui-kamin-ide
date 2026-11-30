@@ -65,7 +65,8 @@ pub(super) fn paint_body(
     // Фигурные углы (`corner-shape`): внешний контур режет группу тем же
     // путём, что эквивалентный `clip-path` — до восьми вершин шейдером
     // многоугольника, иначе растром tiny-skia-пути.
-    let (polygon, contour_mask, own_mask) = contour::outer(group, _prepaint.1, polygon);
+    let (polygon, contour_mask, own_mask, hit_polygon) =
+        contour::outer(group, _prepaint.1, polygon);
     let poly_mask =
         if (group.mask.is_none() || !own_mask) && (polygon.len() > 8 || group.polygon_evenodd) {
             masks::polygon_scene(&polygon, bounds, group.polygon_evenodd)
@@ -157,17 +158,21 @@ pub(super) fn paint_body(
         }
         _ => (area, gpui::Corners::default()),
     };
-    content::paint(
-        group,
-        _prepaint.1,
-        cx,
-        area,
-        corners,
-        &polygon,
-        mask,
-        mask_clip,
-        window,
-    );
+    // A contour cut by a raster mask clips the entries of the boxes inside
+    // by its polyline (`with_hit_polygon`).
+    window.with_hit_polygon(&hit_polygon, |window| {
+        content::paint(
+            group,
+            _prepaint.1,
+            cx,
+            area,
+            corners,
+            &polygon,
+            mask,
+            mask_clip,
+            window,
+        )
+    });
     // Накладка (кольцо `border-shape` над обрезанным содержимым) — после
     // композита, в тот же контекст.
     if let Some(fills) = group.over_fills.as_ref() {

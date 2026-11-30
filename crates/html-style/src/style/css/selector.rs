@@ -9,9 +9,9 @@ mod prepared;
 pub use prepared::Prepared;
 mod pseudo;
 mod pseudo_kind;
-use pseudo::{is_element_backed, is_pseudo_element, known_pseudo, pseudo_specificity};
+use pseudo::{is_element_backed, is_pseudo_element, known_pseudo};
 pub use pseudo::{nth_of_parts, split_selector_list};
-pub use pseudo_kind::{Position, PseudoKind, has_argument_id};
+pub use pseudo_kind::{ElementState, Position, PseudoKind, has_argument_id};
 
 /// Ограничение пространства имён типа; имя хранится отдельно от него.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,8 +65,13 @@ impl Selector {
         // самого специфичного селектора списка (селекторы-4 §specificity):
         // `:nth-child(even of .foo, #bar)` весит как псевдо + id.
         for p in self.pseudo.iter().chain(self.also.iter()) {
+            // Every pseudo-class of a parsed compound has its prepared
+            // argument; a compound assembled by hand weighs by its kind.
             let m = self.prepared(p).map_or_else(
-                || pseudo_specificity(p, self.argument_namespace),
+                || {
+                    let name = p.split_once('(').map_or(p.as_str(), |(name, _)| name);
+                    PseudoKind::of(p, false).specificity(name, &[])
+                },
                 |p| p.specificity,
             );
             s = (s.0 + m.0, s.1 + m.1, s.2 + m.2);
@@ -80,6 +85,17 @@ impl Selector {
             s = (s.0 + a.0, s.1 + a.1, s.2 + a.2);
         }
         s
+    }
+
+    /// The element states any compound or argument of the selector reads.
+    pub fn states(&self) -> ElementState {
+        let own = (self.pseudo.iter().chain(&self.also)).map(|p| self.pseudo_of(p).1.state());
+        let args = (self.arguments.iter()).flat_map(|p| p.list.iter().map(Selector::states));
+        let linked = [&self.ancestor, &self.prev]
+            .into_iter()
+            .flatten()
+            .map(|l| l.0.states());
+        (own.chain(args).chain(linked)).fold(ElementState::NONE, ElementState::union)
     }
 
     /// Есть ли псевдоэлемент в предмете селектора: внутри `:is()` такой

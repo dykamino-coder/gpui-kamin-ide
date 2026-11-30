@@ -86,7 +86,11 @@ pub(super) fn spacer_before_laid(c: &mut Element, id: u64, grow: f32) -> bool {
         c.children.insert(
             i,
             Node::Element(Element {
-                marks: Default::default(),
+                // A strut paints for no DOM node: no hit entry, no state.
+                marks: crate::dom::Marks {
+                    source: Some(0),
+                    ..Default::default()
+                },
                 list_item: None,
                 // Свой устойчивый номер: анимации у распорки нет, но номер
                 // обязан быть уникальным — иначе GPUI склеит её состояние с
@@ -95,7 +99,6 @@ pub(super) fn spacer_before_laid(c: &mut Element, id: u64, grow: f32) -> bool {
                 anim: None,
                 tag: "div".to_string(),
                 style: style.into(),
-                hover: None,
                 first_letter: None,
                 first_line: None,
                 children: (Vec::new()).into(),

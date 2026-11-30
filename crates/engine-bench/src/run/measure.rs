@@ -29,9 +29,17 @@ pub(crate) async fn measure(
     let mut snapshot_pending = args.snapshot.as_deref();
     if matches!(
         args.mode,
-        Mode::Warm | Mode::Relayout | Mode::Scroll | Mode::Smooth | Mode::Edit
+        Mode::Warm | Mode::Relayout | Mode::Scroll | Mode::Smooth | Mode::Edit | Mode::Pointer
     ) {
         sample(cx, window, fonts, args, Step::Cold(None), capture, luid).await?;
+    }
+    // The pointer hits the boxes of a drawn frame: it moves after the first one.
+    super::super::animation::place_pointer(cx, window, args)?;
+    if args.mode == Mode::Pointer {
+        modes.insert(
+            "pointer".into(),
+            crate::pointer_moves::run(cx, window, args)?,
+        );
     }
     if args.mode == Mode::Smooth {
         modes.insert(

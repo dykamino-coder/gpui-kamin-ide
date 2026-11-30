@@ -166,8 +166,21 @@ fn wheel_steps_after_a_decoration_edit_of_a_group_root_match_fresh(cx: &mut Test
 /// every scrolled frame still draws what a fresh tree at that offset draws.
 #[gpui::test]
 fn wheel_steps_after_an_edit_inside_a_group_match_fresh(cx: &mut TestAppContext) {
+    edit_inside_a_group_then_wheel(cx, "");
+}
+
+/// The same in a no-quirks document: the edit is recorded in place in the
+/// document's layer there too (a quirks page used to rebuild instead).
+#[gpui::test]
+fn wheel_steps_after_an_edit_inside_a_group_of_a_standards_page_match_fresh(
+    cx: &mut TestAppContext,
+) {
+    edit_inside_a_group_then_wheel(cx, "<!doctype html>");
+}
+
+fn edit_inside_a_group_then_wheel(cx: &mut TestAppContext, doctype: &str) {
     let style = format!("{STYLE}<style>[data-edit]{{background:#e45}}</style>");
-    let html = rows(&style);
+    let html = format!("{doctype}{}", rows(&style));
     let edited = html.replace(
         "<div class=r>row 13</div>",
         "<div class=r data-edit>row 13</div>",

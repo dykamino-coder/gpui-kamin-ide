@@ -6,10 +6,10 @@
 //! поддержка и стоит дороже честного пропуска: расхождение всплывает у
 //! пользователя, а не в тесте.
 
-use crate::style::computed::{Align, BoxStyle, Computed, Gradient};
+use crate::style::computed::{Align, BoxStyle, Gradient};
 use crate::style::values::value::Len;
 use crate::values::ValueCx;
-use gpui::{Div, InteractiveElement, ParentElement, Styled, px, relative};
+use gpui::{Div, ParentElement, Styled, px, relative};
 mod contained_intrinsic;
 pub(crate) mod conversion;
 pub(crate) mod intrinsic_size;
@@ -77,55 +77,6 @@ pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
         Len::Anchor(_) => px(0.0).into(),
         Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent => relative(1.0),
     }
-}
-
-/// Стиль наведения: `.btn:hover { … }`.
-///
-/// Отдельная функция, потому что GPUI принимает состояние наведения не
-/// цепочкой методов, а правкой стиля в замыкании. Поддержано подмножество,
-/// которое и встречается в наведении: цвет, фон, рамка, прозрачность, вес и
-/// начертание шрифта. Отступы и размеры в наведении менять нельзя — это
-/// сдвинуло бы раскладку под курсором.
-pub fn apply_hover(d: Div, hover: &Computed, own: &BoxStyle) -> Div {
-    use gpui::Refineable;
-    let refinement = hover_refinement(hover, own);
-    d.hover(move |mut s| {
-        s.refine(&refinement);
-        s
-    })
-}
-
-/// What the hover layer `hover` of a box styled `own` changes in its paint
-/// (`apply_hover`): a box recorded again while it shows its hover paints its
-/// style refined by this (`document::retained::box_repaint`).
-pub(crate) fn hover_refinement(hover: &Computed, own: &BoxStyle) -> gpui::StyleRefinement {
-    let background = own.background_paint.paints();
-    let h = hover;
-    let mut s = gpui::StyleRefinement::default();
-    {
-        if background && let Some(bg) = h.reset_background.background {
-            s.background = Some(gpui::Fill::Color(bg.to_hsla().into()));
-        }
-        if background && let Some(g) = &h.reset_background.gradient {
-            s.background = Some(gpui::Fill::Color(fill(g)));
-        }
-        if let Some(bc) = h.used_uniform_border_color() {
-            s.border_color = Some(bc.to_hsla());
-        }
-        if let Some(o) = h.reset_effects.opacity {
-            s.opacity = Some(o);
-        }
-        if let Some(col) = h.inh.ui.color {
-            s.text.color = Some(col.to_hsla());
-        }
-        if let Some(w) = h.inh.font.font_weight {
-            s.text.font_weight = Some(gpui::FontWeight(w as f32));
-        }
-        if h.inh.font.italic == Some(true) {
-            s.text.font_style = Some(gpui::FontStyle::Italic);
-        }
-    }
-    s
 }
 
 /// Заливка градиентом: радиальный — своим тегом (патч GPUI), линейный —

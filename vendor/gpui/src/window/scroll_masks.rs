@@ -27,12 +27,17 @@ impl Frame {
     /// primitive the scene could not keep taints the node.
     pub(crate) fn with_scene_node<R>(&mut self, scale: f32, f: impl FnOnce(&mut Scene) -> R) -> R {
         let open = self.recorded_node();
-        self.scene.scroll.open = open.map(|index| {
-            let node = &self.scroll_nodes[index as usize];
-            (node.id, node.clip.scale(scale))
-        });
+        // A box's run painted again lands under the node its recording
+        // landed under (`ScrollBook::run_node`): no node is open then.
+        let run = self.scene.scroll.run_node.filter(|_| open.is_none());
+        self.scene.scroll.open = self.scene_node(scale).or(run);
         let result = f(&mut self.scene);
         self.scene.scroll.open = None;
+        // What the run's node could not take stays noted in the run's scene:
+        // the recording is refused (`Window::paint_box_run`).
+        if run.is_some() {
+            return result;
+        }
         if std::mem::take(&mut self.scene.scroll.lost) {
             if let Some(index) = open {
                 self.scroll_nodes[index as usize].tear();
@@ -49,12 +54,21 @@ impl Frame {
     /// The innermost open paint node a command painted now is marked under:
     /// none in a paint record while only the nodes open before it began are
     /// (`ScrollBook::record_base`), which mark its copy where it lands.
-    fn recorded_node(&self) -> Option<u32> {
+    pub(super) fn recorded_node(&self) -> Option<u32> {
         let open = &self.scroll_paint.open;
         if self.scene.scroll.record_base.is_some_and(|base| open.len() <= base) {
             return None;
         }
         open.last().map(|&(index, _)| index)
+    }
+
+    /// The node a command painted now is marked under (`recorded_node`),
+    /// with its real clip chain in scene pixels.
+    pub(super) fn scene_node(&self, scale: f32) -> Option<(ScrollNodeId, Bounds<ScaledPixels>)> {
+        self.recorded_node().map(|index| {
+            let node = &self.scroll_nodes[index as usize];
+            (node.id, node.clip.scale(scale))
+        })
     }
 }
 
@@ -135,14 +149,16 @@ impl Window {
         let scale = self.scale_factor();
         let frame = &mut self.next_frame;
         let open = frame.recorded_node();
-        let node = open.map(|index| {
+        frame.scene.scroll.open = frame.scene_node(scale);
+        // KaminIDE patch: copied hit entries land under the node too (`hits`).
+        frame.scene.hits.landing = open.map(|index| {
             let node = &frame.scroll_nodes[index as usize];
-            (node.id, node.clip.scale(scale))
+            crate::scene::hits::HitNode { id: node.id, at: node.children_offset }
         });
-        frame.scene.scroll.open = node;
         let result = f(self);
         let frame = &mut self.next_frame;
         frame.scene.scroll.open = None;
+        frame.scene.hits.landing = None;
         if std::mem::take(&mut frame.scene.scroll.lost) {
             if let Some(index) = open {
                 frame.scroll_nodes[index as usize].tear();

@@ -12,7 +12,10 @@ mod handover;
 mod holders;
 mod keys;
 use super::{Store, flow_blocks};
-use crate::dom::{CascadedMemo, Element, Node, same_cascaded_box, same_cascaded_tree};
+use crate::dom::{
+    CascadedMemo, Element, Node, same_cascaded_box, same_cascaded_tree, same_document_order,
+};
+use crate::paint_path::Since;
 use holders::{holder, holders};
 use keys::Roots;
 use std::collections::HashMap;
@@ -32,12 +35,22 @@ impl Store {
     /// its record only if it was far from the screen (`Damage::Paint` stands
     /// only there). Replay records go (but see Store::rebase). After a
     /// patch since the last frame (`patch`), the records hold only by the
-    /// next build's comparison.
-    pub(super) fn rebase_records(&self, old: &[Node], new: &[Node], restyled: Option<&[u64]>) {
+    /// next build's comparison. `copied`: `new` is `old` restyled along
+    /// copied paths (`restyle`), so the kept paragraphs and child lists stay
+    /// for their keys to check; a rebuild drops them with the previous tree.
+    pub(super) fn rebase_records(
+        &self,
+        old: &[Node],
+        new: &[Node],
+        restyled: Option<&[u64]>,
+        copied: bool,
+    ) {
         if self.patched.get() {
             return;
         }
-        self.reset_replays();
+        let at = std::time::Instant::now();
+        self.reset_replays(!copied);
+        crate::paint_path::add_since(&crate::paint_path::REBASE_RESET_NS, at);
         let ((was, a), (now, b)) = (flow_blocks(old), flow_blocks(new));
         let mut memo = CascadedMemo::default();
         let known = match (&a, &b, restyled) {
@@ -47,7 +60,10 @@ impl Store {
         // A restyle whose elements all lie in flow blocks restyled no root box.
         // Its blocks may still change what follows them in document order
         // (counters, list numbers), so the blocks are compared all the same.
+        let at = std::time::Instant::now();
         let confined = restyled.and_then(|ids| holders(now, ids));
+        crate::paint_path::add_since(&crate::paint_path::REBASE_LOCATE_NS, at);
+        let at = std::time::Instant::now();
         let mut records = self.records.take();
         let recorded = records.len();
         // What the root boxes' comparison tells the flow keys (`carry_keys`).
@@ -87,6 +103,12 @@ impl Store {
                 })
             }
             None => {
+                if restyled.is_some() {
+                    crate::paint_path::add(&crate::paint_path::REBASE_ALL, 1);
+                    if a.is_none() || b.is_none() {
+                        crate::why::note("paint_path.rebase_all", || "no flow blocks".into());
+                    }
+                }
                 let roots = confined.is_some()
                     || match (&a, &b) {
                         (Some(a), Some(b)) => {
@@ -118,6 +140,8 @@ impl Store {
                 records.retain(|_, r| r.kept.replace(false));
             }
         }
+        crate::paint_path::add_since(&crate::paint_path::REBASE_RETAIN_NS, at);
+        let _tail = Since::new(&crate::paint_path::REBASE_TAIL_NS);
         // A block whose record the restyle dropped is built by the next frame;
         // recorded there it would hold its subtree only until the next such
         // restyle drops it again (Blink keeps no display items of an object
@@ -171,8 +195,12 @@ fn invalidated<'a>(
     let paired = |x: &[&Element], y: &[&Element]| {
         x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.node_id == q.node_id)
     };
+    let all = |why: &str, id: u64| {
+        crate::why::note("paint_path.rebase_all", || format!("{why} {id}"));
+        None
+    };
     if !paired(a, b) || was.len() != now.len() {
-        return None;
+        return all("root boxes or blocks differ in number", 0);
     }
     let mut roots = true;
     let mut blocks = HashMap::new();
@@ -188,17 +216,32 @@ fn invalidated<'a>(
             }
             continue;
         }
-        let at = holder(now, id)?;
+        let found = std::time::Instant::now();
+        let at = holder(now, id);
+        crate::paint_path::add_since(&crate::paint_path::REBASE_LOCATE_NS, found);
+        let Some(at) = at else {
+            return all("in no flow block:", id);
+        };
+        let _compare = Since::new(&crate::paint_path::REBASE_COMPARE_NS);
         match (&was[at], &now[at]) {
-            // A block that differs in more than paint-only values may change
-            // what follows it in document order (CSS counters and list numbers
-            // baked into later boxes): then every block is compared.
+            // A block may change what follows it in document order only
+            // through its generated content and list items (CSS counters,
+            // quotes and list numbers baked into later boxes): then every
+            // block is compared. Other values, layout ones too, change the
+            // block's own boxes, which its pair compares.
             (Node::Element(x), Node::Element(y))
-                if x.node_id == y.node_id && same_cascaded_tree(x, y, true, memo) =>
+                if x.node_id == y.node_id
+                    && (same_cascaded_tree(x, y, true, memo) || same_document_order(x, y)) =>
             {
                 blocks.insert(y.node_id, (x, y));
             }
-            _ => return None,
+            (Node::Element(x), Node::Element(y)) => {
+                crate::why::note("paint_path.rebase_all", || {
+                    crate::dom::document_order_difference(x, y).unwrap_or_default()
+                });
+                return all("a block changes the document order after it:", id);
+            }
+            _ => return all("a block is no element pair:", id),
         }
     }
     Some((Some(roots), blocks))

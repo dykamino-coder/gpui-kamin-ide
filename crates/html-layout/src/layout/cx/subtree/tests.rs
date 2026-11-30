@@ -94,16 +94,13 @@ fn cow_style_change_invalidates_shared_proofs() {
 }
 
 #[test]
-fn clearance_keeps_hover_and_first_letter_float_possibilities() {
+fn clearance_keeps_first_letter_float_possibilities() {
     let mut element = anon_element("div", vec![]);
     element.style.used_mut().reset_box_layout.clear = Some(0);
     let mut facts = SubtreeFacts::default();
     assert!(!facts.clearance_possible(&[Node::Element(element.clone())]));
     let mut floated = Computed::default();
     floated.reset_box_layout.float = Some(1);
-    element.hover = Some(floated.clone().into());
-    assert!(facts.clearance_possible(&[Node::Element(element.clone())]));
-    element.hover = None;
     element.first_letter = Some(floated.into());
     assert!(facts.clearance_possible(&[Node::Element(element)]));
 }

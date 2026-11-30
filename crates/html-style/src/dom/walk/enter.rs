@@ -94,8 +94,6 @@ pub(super) fn enter<'a>(
             );
             let vcx = vcx.with_scheme(scheme);
             normalize_style(&mut style, &tag, &attrs, path, vcx);
-            // Правила с `:hover` собираются отдельным слоем: в базовый стиль
-            // им нельзя, иначе элемент выглядел бы всегда наведённым.
             let layers = pseudo_styles(
                 &mut style,
                 &tag,
@@ -131,7 +129,7 @@ pub(super) fn enter<'a>(
         vars: own_vars,
         scheme,
         important,
-        layers: (hover, first_letter, first_line, marker_layer),
+        layers: (first_letter, first_line, marker_layer),
         share,
     } = shared;
     let vcx = vcx.with_scheme(scheme);
@@ -162,7 +160,6 @@ pub(super) fn enter<'a>(
             inline: false,
             node_id: handle.key().packed(),
             style: style.into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: (vec![]).into(),
@@ -236,7 +233,6 @@ pub(super) fn enter<'a>(
         vars: own_vars,
         shadow,
         important,
-        hover,
         first_letter,
         first_line,
         list_item,

@@ -166,12 +166,16 @@ impl Store {
         self.narrow.reset();
     }
 
-    /// The flow key changed outside its widths: no replay record holds.
-    pub(super) fn reset_replays(&self) {
+    /// The flow key changed outside its widths: no replay record holds, nor (`builds`) a kept
+    /// paragraph or child list, which a restyle along copied paths keeps for their keys.
+    pub(super) fn reset_replays(&self, builds: bool) {
         self.replays.take();
-        self.paragraphs.reset();
-        self.child_plans.reset();
+        if builds {
+            self.reset_kept_builds();
+        }
+        let at = std::time::Instant::now();
         self.band_plans.reset();
+        crate::paint_path::add_since(&crate::paint_path::REBASE_RESET_BANDS_NS, at);
         self.far.take();
         self.far_near.take();
         self.banned.take();

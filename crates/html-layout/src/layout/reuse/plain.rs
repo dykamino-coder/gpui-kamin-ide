@@ -18,10 +18,10 @@ pub(super) fn skip_origin(e: &Element, vcx: crate::values::ValueCx<'_>) -> Optio
     let mut origin = CounterOrigin::Relative;
     all_elements(e, |node| {
         if origin == CounterOrigin::Relative && super::content::inert_node(node, vcx) {
-            return hover_free(node);
+            return true;
         }
         origin = CounterOrigin::Fixed;
-        inert(node) && hover_free(node)
+        inert(node)
     })
     .then_some(origin)
 }
@@ -67,13 +67,6 @@ fn own_state_free(e: &Element) -> bool {
         && e.first_letter.is_none()
         && e.first_line.is_none()
         && e.list_item.is_none()
-}
-
-/// No `:hover` style of `e`'s own (selectors-4 §10.2). A replay record notes
-/// the hover its boxes paint (`replay::Ranges::hovers`), so `flow_kind` admits
-/// them; records without that note (skip, far, kept paragraph) require this.
-pub(super) fn hover_free(e: &Element) -> bool {
-    e.hover.is_none()
 }
 
 /// Поддерево `e` можно повторить на экране (`replay`): коробки потока без

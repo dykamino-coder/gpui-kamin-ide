@@ -90,7 +90,7 @@ impl View {
 }
 
 impl Render for View {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         kamin_html::work::phase!(_work, BuildElements);
         let started = Clock::now();
         let mut phases = self.phases.borrow_mut();
@@ -119,6 +119,7 @@ impl Render for View {
         Timed {
             root,
             phases: self.phases.clone(),
+            view: cx.entity().downgrade(),
         }
     }
 }
@@ -126,6 +127,8 @@ impl Render for View {
 struct Timed {
     root: AnyElement,
     phases: Rc<RefCell<Phases>>,
+    /// The view whose document the pointer input feeds.
+    view: gpui::WeakEntity<View>,
 }
 
 impl IntoElement for Timed {
@@ -184,7 +187,13 @@ impl Element for Timed {
                 .map(|end| started.duration_since(end) + step);
         }
         kamin_html::work::switch!(Prepaint);
-        self.root.prepaint(window, cx);
+        // Paint records made in prepaint record their hit entries in the document's space.
+        let space = self
+            .view
+            .update(cx, |view, _| view.doc.pointer_space())
+            .unwrap_or(0);
+        let root = &mut self.root;
+        window.with_hit_space(space, |window| root.prepaint(window, cx));
         kamin_html::work::switch!(PipelineOther);
         self.phases.borrow_mut().prepaint += started.elapsed();
     }
@@ -201,7 +210,15 @@ impl Element for Timed {
     ) {
         let started = Clock::now();
         kamin_html::work::switch!(Paint);
-        self.root.paint(window, cx);
+        let root = &mut self.root;
+        kamin_html::host::pointer::paint_pointer_target(
+            window,
+            cx,
+            self.view.clone(),
+            |view| &mut view.doc,
+            None,
+            &mut |window, cx| root.paint(window, cx),
+        );
         kamin_html::work::switch!(RasterGpuReadback);
         self.phases.borrow_mut().paint += started.elapsed();
     }

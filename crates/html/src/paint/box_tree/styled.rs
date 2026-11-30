@@ -11,14 +11,13 @@ use crate::layout::block::margin_height;
 use crate::layout::block::sizing::BoxDimensions;
 use crate::layout::positioned::absolute_overflow;
 use crate::layout::writing_mode::native_intrinsic;
-use crate::paint::apply::apply_hover;
 use crate::paint::apply::conversion::converted_div;
 use crate::paint::decorations::decorations;
 use gpui::{ParentElement, Styled};
 
-/// Базовый стиль элемента плюс слой наведения и дорисовка того, чего в
-/// `gpui::Style` нет: обводки, размытия подложки, разноцветных сторон рамки.
-/// `cx` — контекст раскладки места, где коробка строится (`LayoutCx`).
+/// The element's base style plus what `gpui::Style` lacks: outlines, backdrop
+/// blurs, borders with sides of different colours. `cx`: the layout context of
+/// the place the box is built in (`LayoutCx`).
 pub(crate) fn styled_div(e: &Element, cx: &crate::layout::cx::LayoutCx) -> gpui::Div {
     styled_div_with(e, &BoxStyle::shared(e.style.used()), cx)
 }
@@ -140,6 +139,26 @@ fn built_div(
             Some(crate::paint::apply::intrinsic_size::keywords_with_dimensions(c, &dimensions));
     }
     d = super::scroll::attach(d, e, c, cx);
+    // The box under the pointer: it records a hit entry naming its element
+    // as it paints, and the host gives the element the query finds the user
+    // action states and its cursor (`host::pointer`). A box with
+    // `pointer-events: none` or `visibility: hidden` is no target (css-ui-4
+    // §5.2, CSS 2.1 §11.2): the pointer goes to the box behind it. The
+    // entry names the DOM node the box paints for (a fragment's node; none
+    // for a strut), not its layout label.
+    let source = e.source_key();
+    if source != 0 && c.inh.ui.pointer_events_none != Some(true) && c.inh.ui.hidden != Some(true) {
+        let cursor = c
+            .inh
+            .ui
+            .cursor
+            .as_deref()
+            .and_then(crate::interactive::hitbox::css_cursor);
+        d = d.hit_key(source, cursor);
+        if e.tag == "html" {
+            d = d.hit_root();
+        }
+    }
     if !children {
         let d = clamp::apply(d, e, c, cx);
         return d.paint_owner(u32::try_from(e.node_id).unwrap_or(0));
@@ -174,13 +193,6 @@ fn built_div(
     }
     if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, *cx.contracts.build) {
         d = d.child(probe);
-    }
-    // `pointer-events: none` — элемент не реагирует на курсор, значит и слой
-    // наведения к нему не применяется.
-    if c.inh.ui.pointer_events_none != Some(true)
-        && let Some(h) = &e.hover
-    {
-        d = apply_hover(d, h.cascaded(), c);
     }
     let mut d = clamp::apply(d, e, c, cx);
     let empty = !e.children.iter().any(|n| !is_blank(n));

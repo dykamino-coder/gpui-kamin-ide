@@ -52,13 +52,10 @@ fn the_box_and_its_state_decide_plainness_not_the_tag() {
             "{tag}"
         );
     }
-    // State the box epoch does not publish: a marker's number, hover.
+    // State the box epoch does not publish: a marker's number.
     let mut item = el("li", vec![text()]);
     item.list_item = Some(1);
     assert!(!plain(&el("ul", vec![Node::Element(item)])));
-    let mut hovered = el("a", vec![text()]);
-    hovered.hover = Some(hovered.style.clone());
-    assert!(!plain(&el("p", vec![Node::Element(hovered)])));
     let mut math = el("math", vec![]);
     let used = math.style.used_mut();
     used.reset_svg_math.mathml = true;

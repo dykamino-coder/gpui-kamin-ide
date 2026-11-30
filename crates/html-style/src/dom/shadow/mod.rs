@@ -1,6 +1,7 @@
 //! Теневое дерево: декларативный shadow root, слоты, развёртка.
 
 mod assignment;
+pub mod flat;
 mod flatten;
 mod prepare;
 pub mod slotted;

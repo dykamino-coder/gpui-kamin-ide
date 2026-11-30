@@ -10,6 +10,7 @@ impl HeapSize for TraversalState {
         }
         let keys = self.text_keys.borrow();
         self.elements.heap_size(ops)
+            + self.keys.borrow().heap_size(ops)
             + self.texts.heap_size(ops)
             + ops.buffer(keys.as_ptr(), keys.capacity())
             + self.read.heap_size(ops)

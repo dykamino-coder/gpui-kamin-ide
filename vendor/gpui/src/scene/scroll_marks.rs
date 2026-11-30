@@ -51,6 +51,11 @@ pub(crate) struct ScrollBook {
     /// The node a primitive inserted now paints under, with that node's real
     /// clip chain (set by `Window::insert_scene_primitive` around one insert).
     pub(crate) open: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
+    /// Of the scene a box's run is painted again into (`Window::paint_box_run`):
+    /// the node its recording landed under, with that node's chain then
+    /// (`BoxEnv::node`). No node is open in the frame at that time; each
+    /// insert lands under this one, as the fresh paint's did.
+    pub(crate) run_node: Option<(ScrollNodeId, Bounds<ScaledPixels>)>,
     /// The order raise of the last `replay_shifted` copy (0 for any other).
     pub(crate) raise: DrawOrder,
     /// A primitive under `open` that a later offset may show could not be
@@ -92,6 +97,7 @@ impl ScrollBook {
     pub(crate) fn clear(&mut self) {
         self.marks.clear();
         self.open = None;
+        self.run_node = None;
         self.carry = None;
         self.relayed.clear();
         self.has_nodes = false;
@@ -294,6 +300,35 @@ impl Scene {
     /// metadata orders newly visible primitives in their original planes.
     /// The destination starts at its root (no open layer or depth context).
     pub(crate) fn replay_scrolled(
+        &mut self,
+        range: Range<usize>,
+        prev: &Scene,
+        node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        edges: &mut [(usize, usize)],
+    ) {
+        let hits = prev.command_edges(&range);
+        self.replay_boxes_scrolled(range, hits, prev, node, edges);
+    }
+
+    /// `replay_scrolled` of the paint of a range of boxes, which owns the
+    /// hit entries between its edges `hits` (`Scene::replay_boxes`).
+    pub(crate) fn replay_boxes_scrolled(
+        &mut self,
+        range: Range<usize>,
+        hits: Range<super::hits::Edge>,
+        prev: &Scene,
+        node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        edges: &mut [(usize, usize)],
+    ) {
+        // KaminIDE patch: entries keep their nodes; the query moves them by
+        // the nodes' offsets now (`hits`), so the copy names them unmoved.
+        self.hits.append_boxes(&prev.hits, hits, self.paint_operations.len(), super::hits::Place::default());
+        self.replay_scrolled_ops(range, prev, node, edges);
+    }
+
+    /// The commands of `replay_scrolled`, without their hit entries (a run
+    /// inside a range whose entries were copied).
+    pub(crate) fn replay_scrolled_ops(
         &mut self,
         range: Range<usize>,
         prev: &Scene,

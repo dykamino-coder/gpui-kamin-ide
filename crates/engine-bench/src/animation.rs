@@ -31,7 +31,9 @@ pub(super) fn place_pointer(
     let Some((x, y)) = args.pointer else {
         return Ok(());
     };
-    window.update(cx, |_, window, cx| {
+    // The window, not its root view: the pointer listener updates the view,
+    // which restyles the hovered element before the next frame.
+    gpui::AppContext::update_window(cx, window.into(), |_, window, cx| {
         let event = gpui::MouseMoveEvent {
             position: gpui::point(gpui::px(x), gpui::px(y)),
             pressed_button: None,
@@ -53,12 +55,9 @@ pub(super) fn journal(frame: Option<AnimationFrame>) -> Value {
         "elapsed": {"seconds": frame.elapsed.as_secs(), "nanoseconds": frame.elapsed.subsec_nanos()},
         "elapsed_ms": frame.elapsed.as_secs_f64() * 1000.0,
         "keyframe_samples": frame.keyframe_samples,
-        "transition_samples": frame.transition_samples,
         "time_dependent": frame.time_dependent,
         "next_frame_causes": {
             "keyframes": frame.keyframe_requested,
-            "transition_progress": frame.transition_requested,
-            "hover_target": frame.hover_target_changed,
         },
     })
 }

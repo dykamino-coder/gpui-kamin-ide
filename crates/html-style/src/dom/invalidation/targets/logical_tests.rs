@@ -10,6 +10,7 @@ fn changed() -> Changed {
         elements: vec![1],
         classes: vec!["alt".into()],
         attrs: vec!["class".into()],
+        ..Changed::default()
     }
 }
 

@@ -124,11 +124,15 @@ pub(crate) fn clone_fragment(
     body.style.used_mut().reset_positioned.inset = Sides::default();
     body.style.used_mut().reset_positioned.inset.top = Some(Len::Px(-from));
     body.style.used_mut().reset_fragmentation.bdb_clone = false;
-    body.hover = None;
     body.anim = None;
     body.list_item = None;
     let clip_box = Element {
-        marks: Default::default(),
+        // The clip around a cloned fragment paints for no node; the
+        // fragment inside it does.
+        marks: crate::dom::Marks {
+            source: Some(0),
+            ..Default::default()
+        },
         list_item: None,
         node_id: c.node_id ^ 0x0BDB_C10E_0000_0001,
         anim: None,
@@ -145,7 +149,6 @@ pub(crate) fn clone_fragment(
             ..Computed::default()
         }
         .into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: (vec![Node::Element(body)]).into(),

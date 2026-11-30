@@ -49,7 +49,7 @@ pub(super) fn push(
             None
         };
         let mut spacer = crate::layout::table::anon::anon_element("div", Vec::new());
-        spacer.node_id = id ^ crate::layout::fragment::flow::blocks::STRUT_ID;
+        spacer.label_unsourced(id ^ crate::layout::fragment::flow::blocks::STRUT_ID);
         spacer.style.used_mut().reset_box_layout.width = Some(Len::Px(grow));
         spacer.style.used_mut().reset_flex.flex_shrink = Some(0.0);
         if reverse {

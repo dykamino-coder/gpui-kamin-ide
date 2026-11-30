@@ -16,10 +16,10 @@ pub use box_id::BoxId;
 mod children;
 mod same_tree;
 pub use same_tree::{
-    BoxStyles, CascadedMemo, paints_without_color, same_box, same_cascaded_box,
-    same_cascaded_layout_stages, same_cascaded_tree, same_cascaded_values, same_layout_box,
-    same_layout_stages, same_layout_tree_as, same_shell, same_tree, same_tree_as,
-    same_unread_color_tree_as, same_values,
+    BoxStyles, CascadedMemo, document_order_difference, paints_without_color, same_box,
+    same_cascaded_box, same_cascaded_layout_stages, same_cascaded_tree, same_cascaded_values,
+    same_document_order, same_layout_box, same_layout_stages, same_layout_tree_as, same_shell,
+    same_tree, same_tree_as, same_unread_color_tree_as, same_values,
 };
 mod intrinsic;
 pub use intrinsic::{IntrinsicInput, IntrinsicSizes};
@@ -155,9 +155,6 @@ pub struct Element {
     pub anim: Option<std::rc::Rc<Vec<(f32, Computed)>>>,
     pub tag: String,
     pub style: SharedStyle,
-    /// Стиль наведения, собранный из правил с `:hover`. Пустой, если таких
-    /// правил не было.
-    pub hover: Option<SharedStyle>,
     /// Стиль первой буквы абзаца (`::first-letter`) — отдельным слоем поверх
     /// базового: это буквица, а не стиль всего блока.
     pub first_letter: Option<SharedStyle>,
@@ -183,7 +180,6 @@ impl Element {
             anim: None,
             tag: tag.into(),
             style: style.into(),
-            hover: None,
             first_letter: None,
             first_line: None,
             children: children.into(),

@@ -32,12 +32,9 @@ pub struct AnimationFrame {
     pub source: AnimationTimeSource,
     pub elapsed: Duration,
     pub keyframe_samples: u64,
-    pub transition_samples: u64,
-    /// Matched keyframes or an in-progress transition consume the frame time.
+    /// Matched keyframes (transitions play as keyframes) consume the frame time.
     pub time_dependent: bool,
     pub keyframe_requested: bool,
-    pub transition_requested: bool,
-    pub hover_target_changed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,11 +135,8 @@ impl Clock {
                 source,
                 elapsed,
                 keyframe_samples: 0,
-                transition_samples: 0,
                 time_dependent: state.sampled_effect,
                 keyframe_requested: false,
-                transition_requested: false,
-                hover_target_changed: false,
             });
         }
         state.frame.expect("sample initializes the frame")
@@ -158,23 +152,12 @@ impl Clock {
         }
     }
 
-    pub fn transition(&self, active: bool, requested: bool) {
-        let mut state = self.state.borrow_mut();
-        state.sampled_effect |= active;
-        if let Some(frame) = &mut state.frame {
-            frame.time_dependent |= active;
-            frame.transition_samples += 1;
-            frame.transition_requested |= requested;
-        }
-    }
-
-    pub fn hover_changed(&self) {
-        let mut state = self.state.borrow_mut();
-        state.sampled_effect = true;
-        if let Some(frame) = &mut state.frame {
-            frame.time_dependent = true;
-            frame.hover_target_changed = true;
-        }
+    /// The time of the document's animation timeline now, in seconds: the
+    /// fixed time of a snapshot, else the live time since the document began
+    /// (`sample` gives the same to keyframes and transitions).
+    pub fn now(&self) -> f64 {
+        let fixed = self.state.borrow().elapsed;
+        fixed.unwrap_or_else(|| self.origin.elapsed()).as_secs_f64()
     }
 }
 
@@ -190,10 +173,7 @@ pub(super) fn test_frame(ms: u64, source: AnimationTimeSource) -> AnimationFrame
         source,
         elapsed: Duration::from_millis(ms),
         keyframe_samples: 0,
-        transition_samples: 0,
         time_dependent: false,
         keyframe_requested: false,
-        transition_requested: false,
-        hover_target_changed: false,
     }
 }
