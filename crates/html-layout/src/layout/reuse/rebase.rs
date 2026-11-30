@@ -15,6 +15,7 @@ use super::{Store, flow_blocks};
 use crate::dom::{
     CascadedMemo, Element, Node, same_cascaded_box, same_cascaded_tree, same_document_order,
 };
+use crate::paint_path::Since;
 use holders::{holder, holders};
 use keys::Roots;
 use std::collections::HashMap;
@@ -164,21 +165,6 @@ impl Store {
             return;
         }
         self.records.replace(records);
-    }
-}
-
-/// Adds its lifetime to a `*_NS` counter of `paint_path` when dropped.
-struct Since(&'static std::sync::atomic::AtomicU64, std::time::Instant);
-
-impl Since {
-    fn new(counter: &'static std::sync::atomic::AtomicU64) -> Self {
-        Self(counter, std::time::Instant::now())
-    }
-}
-
-impl Drop for Since {
-    fn drop(&mut self) {
-        crate::paint_path::add_since(self.0, self.1);
     }
 }
 

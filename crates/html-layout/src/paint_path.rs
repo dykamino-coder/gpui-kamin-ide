@@ -134,6 +134,21 @@ pub fn note_plan(counter: &AtomicU64) {
     add(counter, 1);
 }
 
+/// Adds its lifetime to a `*_NS` counter when dropped.
+pub(crate) struct Since(&'static AtomicU64, std::time::Instant);
+
+impl Since {
+    pub(crate) fn new(counter: &'static AtomicU64) -> Self {
+        Self(counter, std::time::Instant::now())
+    }
+}
+
+impl Drop for Since {
+    fn drop(&mut self) {
+        add_since(self.0, self.1);
+    }
+}
+
 /// Adds its lifetime to `WRITE_NS`.
 pub struct Timer(std::time::Instant);
 

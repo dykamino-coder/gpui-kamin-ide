@@ -15,8 +15,9 @@ impl Document {
         crate::paint_path::add_since(&crate::paint_path::COMMIT_DROP_NS, at);
     }
 
-    /// Следующая ревизия с деревом `nodes` и прежними значениями документа;
-    /// `restyled` — элементы с новыми каскадными значениями (`Plan::Restyled`).
+    /// The next revision with the tree `nodes` and this one's document
+    /// values; `restyled`: the elements with new cascaded values
+    /// (`Plan::Restyled`).
     pub(super) fn adopted(
         &self,
         nodes: Vec<Node>,
@@ -30,7 +31,7 @@ impl Document {
         let state = DocState::adopting(&self.state);
         let base = state.values.images.borrow().base().cloned();
         state.values.admit_revision(revision.clone(), base.as_ref());
-        // Документ отпускает выведенные группы стиля в Drop.
+        // The document releases its derived style groups in Drop.
         state.values.hold_document();
         add_since(&COMMIT_STATE_NS, at);
         let at = std::time::Instant::now();
