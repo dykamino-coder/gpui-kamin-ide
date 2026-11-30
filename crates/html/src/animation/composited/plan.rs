@@ -3,6 +3,7 @@
 
 use super::{Composited, Values};
 use crate::animation::animation_live::{painted, sample_live};
+use crate::animation::frames::sample_at;
 use crate::dom::Element;
 use crate::layout::options::RenderOpts;
 use crate::style::computed::{AnimSpec, BoxStyle, Computed};
@@ -60,28 +61,31 @@ fn without_composited(
     crate::style::animation::without_composited(inner.style.cascaded_mut(), transform, opacity);
     crate::style::cascade::materialize::rematerialize(&e.style, inner, vcx)
 }
-/// The composited values of the sampled element `e` (`composited::Values`).
-fn values_of(e: &Element, transform: bool, opacity: bool) -> Values {
-    let c = e.style.used();
+/// The composited values at the interpolated keyframe `frame` (`sample_at`)
+/// of the element whose own style is `own`: as `animation_frame::sample`
+/// applies a frame, its `transform`/`rotate`/`scale` replace the element's,
+/// its `opacity` replaces it when set, and `transform-origin` stays.
+fn values_at(frame: Option<&Computed>, own: &Computed, transform: bool, opacity: bool) -> Values {
     let mut values = Values::NONE;
-    if transform && let Some(t) = c.reset_transforms.transform {
-        let t = t.after_individual(
-            c.reset_transforms.rotate_prop,
-            c.reset_transforms.scale_prop,
-        );
-        values.lin = t.lin;
-        values.tr = t.tr;
-        if let Some(origin) = c.reset_transforms.transform_origin {
+    let t = frame.map_or(&own.reset_transforms, |f| &f.reset_transforms);
+    if transform && let Some(m) = t.transform {
+        let m = m.after_individual(t.rotate_prop, t.scale_prop);
+        values.lin = m.lin;
+        values.tr = m.tr;
+        if let Some(origin) = own.reset_transforms.transform_origin {
             values.origin = origin;
         }
-        values.origin_px = c.reset_transforms.transform_origin_px;
+        values.origin_px = own.reset_transforms.transform_origin_px;
     }
     if opacity {
-        values.alpha = c.reset_effects.opacity.unwrap_or(1.0);
+        let alpha = frame.and_then(|f| f.reset_effects.opacity);
+        values.alpha = alpha
+            .or(own.reset_effects.opacity)
+            .unwrap_or(1.0)
+            .clamp(0.0, 1.0);
     }
     values
 }
-
 /// A live effect of `e` that changes only its flat transform and opacity,
 /// composited each frame instead of rebuilt (`animation::composited`). A
 /// transform in a 3D rendering context, an inherited one or a fragmented
@@ -136,10 +140,11 @@ pub(in crate::animation) fn plan(
         })
     };
     let values = {
-        let (source, frames, spec, opts) = (e.clone(), frames.clone(), spec.clone(), opts.clone());
+        let own = e.style.used().clone();
+        let (frames, spec, opts) = (frames.clone(), spec.clone(), opts.clone());
         Rc::new(move |elapsed| {
-            let sampled = sample_live(&source, &frames, &spec, elapsed, opts.cx.vcx());
-            values_of(&sampled, transform, opacity)
+            let frame = sample_at(&frames, &spec, elapsed, opts.cx.vcx());
+            values_at(frame.as_ref(), &own, transform, opacity)
         })
     };
     Some(Composited {
@@ -150,4 +155,50 @@ pub(in crate::animation) fn plan(
         base: Rc::new(move || painted(&base, &inherited, &opts)),
         values,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The values read from the interpolated frame equal those of the element
+    /// `animation_frame::sample` makes of it, at several times.
+    #[test]
+    fn frame_values_equal_the_sampled_elements() {
+        let doc = crate::document::state::DocState::new(crate::style::css::Media::default());
+        let vcx = doc.values();
+        let mut source = crate::layout::table::anon::anon_element("div", vec![]);
+        let style = source.style.used_mut();
+        style.apply_one("animation", "k 1s linear", vcx);
+        style.apply_one("transform-origin", "10px 25%", vcx);
+        style.apply_one("opacity", "0.9", vcx);
+        let spec = source.style.used().reset_context.animation.clone().unwrap();
+        let mut start = source.style.cascaded().clone();
+        start.apply_one("transform", "translateX(10%) scale(1)", vcx);
+        start.apply_one("opacity", "0.2", vcx);
+        let mut end = source.style.cascaded().clone();
+        end.apply_one("transform", "translateX(40px) rotate(30deg) scale(2)", vcx);
+        end.apply_one("opacity", "1", vcx);
+        let frames = [(0.0, start), (1.0, end)];
+        for elapsed in [0.0, 0.3, 0.75, 1.5] {
+            let frame = sample_at(&frames, &spec, elapsed, vcx);
+            let read = values_at(frame.as_ref(), &source.style.used(), true, true);
+            let sampled = sample_live(&source, &frames, &spec, elapsed, vcx);
+            let c = sampled.style.used();
+            let mut expected = Values::NONE;
+            if let Some(m) = c.reset_transforms.transform {
+                let m = m.after_individual(
+                    c.reset_transforms.rotate_prop,
+                    c.reset_transforms.scale_prop,
+                );
+                (expected.lin, expected.tr) = (m.lin, m.tr);
+                if let Some(origin) = c.reset_transforms.transform_origin {
+                    expected.origin = origin;
+                }
+                expected.origin_px = c.reset_transforms.transform_origin_px;
+            }
+            expected.alpha = c.reset_effects.opacity.unwrap_or(1.0);
+            assert_eq!(read, expected, "at {elapsed}");
+        }
+    }
 }
