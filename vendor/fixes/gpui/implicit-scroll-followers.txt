@@ -1,0 +1,1 @@
+Implicit scroll followers compose relative spatial sources through the nearest native scrollport, so axis projections preserve same-frame sticky motion on the other axis during retained replay.
