@@ -153,17 +153,21 @@ impl Document {
                     continue;
                 }
             };
+            // The style change event comes first: a restyle that also
+            // changes a box of the element transitions as well.
+            let restyled = *old.style != *new.style;
+            if restyled
+                && let Some(why) =
+                    self.start_transition(&mut batch.states, target, &old.style, &new.style)
+            {
+                levels.deeper(target, why);
+                continue;
+            }
             if let Some(why) = rest_change(&old.rest, &new.rest) {
                 levels.deeper(target, why);
                 continue;
             }
-            if *old.style == *new.style {
-                continue;
-            }
-            if let Some(why) =
-                self.start_transition(&mut batch.states, target, &old.style, &new.style)
-            {
-                levels.deeper(target, why);
+            if !restyled {
                 continue;
             }
             if let Some(why) = super::quirks::reach(quirks, target, &old.style, &new.style) {

@@ -28,7 +28,15 @@ const TRANSLATE: u32 = 1 << 12;
 const ROTATE: u32 = 1 << 13;
 const SCALE: u32 = 1 << 14;
 const TRANSFORM: u32 = 1 << 15;
+/// `border-top-color`; the right, bottom and left sides follow (`side_bit`).
+const BORDER_TOP_COLOR: u32 = 1 << 16;
 const MARGIN: u32 = MARGIN_TOP | MARGIN_RIGHT | MARGIN_BOTTOM | MARGIN_LEFT;
+const BORDER_COLOR: u32 = 0b1111 * BORDER_TOP_COLOR;
+
+/// The bit of the colour of border side `side` (top, right, bottom, left).
+const fn side_bit(side: usize) -> u32 {
+    BORDER_TOP_COLOR << side
+}
 
 /// The values of each bit, as paths into `Computed`.
 macro_rules! each_value {
@@ -103,7 +111,7 @@ impl Default for TransitionProperties {
 }
 
 impl TransitionProperties {
-    pub const ALL: Self = Self((TRANSFORM << 1) - 1);
+    pub const ALL: Self = Self((side_bit(3) << 1) - 1);
     pub const NONE: Self = Self(0);
 
     /// The values of the property `name` (a shorthand: of its longhands);
@@ -129,6 +137,11 @@ impl TransitionProperties {
             "rotate" => ROTATE,
             "scale" => SCALE,
             "transform" => TRANSFORM,
+            "border" | "border-color" => BORDER_COLOR,
+            "border-top" | "border-top-color" => side_bit(0),
+            "border-right" | "border-right-color" => side_bit(1),
+            "border-bottom" | "border-bottom-color" => side_bit(2),
+            "border-left" | "border-left-color" => side_bit(3),
             _ => 0,
         })
     }
@@ -141,6 +154,16 @@ impl TransitionProperties {
         self.0 == 0
     }
 
+    /// Some property is in both sets.
+    pub fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    /// The border sides whose colour the set lists.
+    fn sides(self) -> impl Iterator<Item = usize> {
+        (0..4).filter(move |&side| self.0 & side_bit(side) != 0)
+    }
+
     /// A listed value differs between `a` and `b`: a change of it starts a
     /// transition.
     pub fn changed(self, a: &Computed, b: &Computed) -> bool {
@@ -151,7 +174,10 @@ impl TransitionProperties {
             };
         }
         each_value!(self.0, differs);
-        any
+        // A border colour compares used: `currentcolor` follows `color`.
+        any || self
+            .sides()
+            .any(|side| a.used_border_color(side) != b.used_border_color(side))
     }
 
     /// `onto` with the listed values of `origin`.
@@ -163,6 +189,9 @@ impl TransitionProperties {
             };
         }
         each_value!(self.0, take);
+        for side in self.sides() {
+            out.reset_border.border_colors[side] = origin.used_border_color(side).into();
+        }
         out
     }
 }

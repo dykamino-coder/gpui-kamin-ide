@@ -121,9 +121,19 @@ pub(super) fn leave(
     }
     let mut anim = animation_frames(&p.style, frames, vars, p.important.as_ref(), vcx);
     // A running transition plays where no keyframe animation does
-    // (`style::animation::transition`).
+    // (`style::animation::transition`), while the element's style lists one
+    // of its properties: one it no longer lists is cancelled (css-transitions-1
+    // §3), whichever path built the box.
+    let listed = |t: &crate::style::animation::transition::Transition| {
+        (p.style.reset_context.transition)
+            .is_some_and(|timing| timing.properties.intersects(t.properties))
+    };
     if anim.is_none()
-        && let Some(running) = vcx.doc.element_states.transition(node_id)
+        && let Some(running) = vcx
+            .doc
+            .element_states
+            .transition(node_id)
+            .filter(|t| listed(t))
     {
         anim = Some(running.play(&mut p.style));
     }
