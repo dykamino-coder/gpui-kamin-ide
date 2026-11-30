@@ -1,39 +1,14 @@
-export type TerminalEngine = 'claude' | 'codex'
-export type CodexTerminalCommand = 'interactive' | 'resume' | 'status' | 'usage'
-export type QuickCommand = {
-  label: string
-  icon: string
-  color: string
-} & ({ cmd: string } | { codex: CodexTerminalCommand } | { account: 'login' | 'logout' })
+import type { DashboardEngine, DashboardEngineId, EngineConsoleCommand } from '../../../../shared/dashboard-engines'
+export type { CodexTerminalCommand } from '../../../../shared/dashboard-engines'
+export type TerminalEngine = DashboardEngineId
+export type QuickCommand = EngineConsoleCommand
 
-const labels = ['Resume', 'Auth Status', 'Usage', 'Login', 'Logout']
-const icons = ['rocket', 'rotate-left', 'circle-check', 'chart-pie', 'right-to-bracket', 'right-from-bracket']
-const colors = ['blue', 'purple', 'green', 'yellow', 'cyan', 'red']
-
-export function terminalEngines(codexAvailable: boolean): TerminalEngine[] {
-  return codexAvailable ? ['claude', 'codex'] : ['claude']
+export function terminalEngines(engines: DashboardEngine[]): DashboardEngine[] {
+  return engines.filter((engine) => engine.enabled && engine.runnable && engine.console.commands.length > 0)
 }
 
-export function quickCommands(engine: TerminalEngine): QuickCommand[] {
-  const actions =
-    engine === 'claude'
-      ? ['', ' --resume', ' auth status', ' /usage', ' /login', ' /logout'].map((suffix) => ({
-          cmd: `claude --dangerously-skip-permissions${suffix}`,
-        }))
-      : [
-          { codex: 'interactive' as const },
-          { codex: 'resume' as const },
-          { codex: 'status' as const },
-          { codex: 'usage' as const },
-          { account: 'login' as const },
-          { account: 'logout' as const },
-        ]
-  return actions.map((action, i) => ({
-    ...action,
-    label: [engine === 'claude' ? 'Claude' : 'Codex', ...labels][i],
-    icon: `fa-solid fa-${icons[i]}`,
-    color: `var(--accent-${colors[i]})`,
-  }))
+export function quickCommands(engine: DashboardEngine | undefined): QuickCommand[] {
+  return engine?.console.commands ?? []
 }
 
 /** Auth mutations deliberately use the shared app-server, never terminal input. */

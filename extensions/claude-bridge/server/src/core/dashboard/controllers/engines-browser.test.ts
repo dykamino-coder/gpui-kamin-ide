@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono } from 'hono'
-import { registerEngineRoutes, type engineAdminDeps } from './engines'
+import { ADMIN_ENGINES } from '../../engine/engines'
+import { registerEngineRoutes } from './engines'
 import { engineEnabled, setEngineEnabled } from '../../engine/engine-enablement'
 
 const settings = vi.hoisted(() => ({ value: '{}' }))
@@ -14,83 +15,65 @@ vi.mock('../../config/settings', () => ({
   },
 }))
 
-function removeFixture(root: string): void {
-  if (
-    path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) ||
-    !path.basename(root).startsWith('engine-dashboard-')
-  )
-    throw new Error('Unexpected fixture root')
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-}
-
-// Same opt-in disposable Chromium gate as stats-jsonl-download.test.ts. All
-// provider data is synthetic; no CLI, account or production server is used.
+// Изолированная проверка собранной панели: синтетические API и WebSocket,
+// временный профиль Chrome; работающий Bridge и CLI не используются.
 it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
-  'renders and operates registry engine cards at desktop and narrow widths',
+  'keeps registry cards and console usable at desktop and phone widths',
   async () => {
     const { serve } = await import('@hono/node-server')
-    const { build } = await import('esbuild')
+    const { serveStatic } = await import('@hono/node-server/serve-static')
     const { default: puppeteer } = await import('puppeteer-core')
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-dashboard-'))
-    const bundle = await build({
-      stdin: {
-        contents: `import {render} from 'preact';
-        import {EngineCards} from './src/components/dashboard/EngineCards';
-        import {EngineFilterTabs} from './src/components/dashboard/engine';
-        import styles from './src/SingleDashboard.module.css';
-        import './src/assets/styles/variables.css'; import './src/assets/styles/global.css';
-        render(<div class={styles.dashboard} style={{width:'100%',overflow:'auto'}}><h1>Engine fixture</h1><EngineFilterTabs/><div class={styles.statusRow}>
-          <EngineCards/>
-        </div></div>, document.getElementById('app'));`,
-        resolveDir: path.resolve('src/ui'),
-        sourcefile: 'fixture.tsx',
-        loader: 'tsx',
-      },
-      bundle: true,
-      write: false,
-      format: 'iife',
-      platform: 'browser',
-      jsx: 'automatic',
-      jsxImportSource: 'preact',
-      outfile: 'fixture.js',
-    })
     const app = new Hono()
-    settings.value = '{}'
+    const engines = ADMIN_ENGINES
+    settings.value = JSON.stringify(Object.fromEntries(engines.map((e) => [e.id, true])))
     let missing = false
     let failed = false
     let signedIn = false
-    let writes = 0
-    const deps: typeof engineAdminDeps = {
+    registerEngineRoutes(app, {
       cli: async () => ({
         available: !missing,
-        version: missing ? null : 'synthetic-1',
+        version: missing ? null : '1.5.20',
         reason: missing ? 'CLI is not installed' : null,
       }),
       enabled: engineEnabled,
-      setEnabled: async (id, value) => {
-        await setEngineEnabled(id, value)
-        writes++
-      },
+      setEnabled: setEngineEnabled,
       account: async (id) => ({
         loggedIn: id === 'antigravity' ? null : signedIn,
-        error: failed && id !== 'antigravity' ? 'Synthetic account check failed' : null,
+        error: failed ? 'Account check failed; try refreshing' : null,
       }),
-    }
-    registerEngineRoutes(app, deps)
-    app.get('/api/dashboard/codex/account', (c) =>
-      c.json({ loggedIn: false, email: null, planType: null, accountType: null, pendingLogin: null, error: null }),
-    )
-    app.get('/', (c) =>
-      c.html(
-        '<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body style="padding:12px"><div id="app"></div><script src="/fixture.js"></script></body></html>',
-      ),
-    )
-    for (const file of bundle.outputFiles!) {
-      const name = path.basename(file.path)
-      app.get('/' + name, (c) =>
-        c.body(file.text, 200, { 'Content-Type': name.endsWith('.css') ? 'text/css' : 'application/javascript' }),
-      )
-    }
+    })
+    app.get('/api/dashboard/*', (c) => {
+      const route = c.req.path.replace('/api/dashboard/', '')
+      const fixtures: Record<string, unknown> = {
+        'auth/session': { enabled: false, authenticated: true },
+        status: {
+          version: '0.3.2',
+          nodeVersion: 'v22.14.0',
+          os: 'Linux',
+          codex: { available: true },
+          db: { type: 'duckdb', version: '1.4.1', sizeBytes: 8388608 },
+        },
+        sessions: { sessions: [] },
+        requests: [],
+        users: [],
+        'users/time-series': [],
+        'auth-status': { loggedIn: false },
+        usage: { state: 'complete', windows: [], observedAt: '2026-11-30T12:00:00Z' },
+        'codex/account': {
+          loggedIn: signedIn,
+          email: null,
+          planType: null,
+          accountType: null,
+          pendingLogin: null,
+          error: failed ? { code: 'CHECK_FAILED', message: 'Account check failed; try refreshing' } : null,
+        },
+        'codex/limits': { limits: null },
+      }
+      return route in fixtures ? c.json(fixtures[route]) : c.json({ error: 'No fixture data' }, 503)
+    })
+    app.use('/ui/*', serveStatic({ root: './dist/dashboard', rewriteRequestPath: (p) => p.replace(/^\/ui/, '') }))
+    app.get('/ui/*', (c) => c.html(fs.readFileSync('dist/dashboard/index.html', 'utf8')))
     const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 })
     await new Promise<void>((resolve) => server.once('listening', resolve))
     const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
@@ -103,66 +86,145 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       const page = await browser.newPage()
       const errors: string[] = []
       page.on('pageerror', (error) => errors.push(String(error)))
+      await page.evaluateOnNewDocument(`(() => {
+        // Ни одно соединение с терминалом не покидает фикстуру.
+        Object.assign(window, { WebSocket: class {
+          static OPEN = 1
+          readyState = 1
+          onopen
+          constructor() { setTimeout(() => this.onopen?.(), 10) }
+          send() {}
+          close() { this.readyState = 3 }
+        } })
+      })()`)
       const artifacts = process.env.BRIDGE_ENGINE_GATE_ARTIFACTS
+      const baseline = process.env.BRIDGE_ENGINE_GATE_BASELINE === '1'
       if (artifacts) fs.mkdirSync(artifacts, { recursive: true })
-      await page.setViewport({ width: 1440, height: 1050 })
-      await page.goto(origin)
-      await page.waitForFunction("document.body.textContent.includes('No data yet')")
-      expect(await page.$$eval('input[type=checkbox]', (inputs) => inputs.length)).toBe(3)
-      expect(
-        await page.$$eval('input:not([type=checkbox])', (inputs) =>
-          inputs.every((input) => (input as unknown as { disabled: boolean }).disabled),
-        ),
-      ).toBe(true)
-      expect(await page.$eval('button[aria-pressed]:last-child', (button) => button.textContent)).toBe('Antigravity')
-      expect(await page.evaluate("document.body.textContent.includes('Unknown')")).toBe(true)
-      expect(
-        await page.$$eval(
-          'button',
-          (buttons) => buttons.find((b) => b.textContent?.includes('Sign in with Antigravity'))?.disabled,
-        ),
-      ).toBe(true)
-      if (artifacts) await page.screenshot({ path: path.join(artifacts, 'engines-desktop.png'), fullPage: true })
-      await page.click('input[type=checkbox]')
-      await page.waitForFunction("!document.querySelector('input[type=checkbox]')?.disabled")
-      expect(engineEnabled('claude')).toBe(false)
-      expect(writes).toBe(1)
-      expect(JSON.parse(settings.value)).toEqual({ claude: false })
-      await page.click('input[aria-label="Enable ChatGPT"]')
-      await page.waitForFunction(
-        "document.body.textContent.includes('at least one runnable engine must remain enabled')",
-      )
-      expect(engineEnabled('codex')).toBe(true)
-      expect(
-        await page.$eval(
-          'input[aria-label="Enable ChatGPT"]',
-          (input) => (input as unknown as { checked: boolean }).checked,
-        ),
-      ).toBe(true)
-      expect(writes).toBe(1)
-      if (artifacts)
-        await page.screenshot({ path: path.join(artifacts, 'engines-last-enabled-conflict.png'), fullPage: true })
-      for (const state of ['missing', 'error', 'signed-in'] as const) {
-        missing = state === 'missing'
-        failed = state === 'error'
-        signedIn = state === 'signed-in'
-        await page.click('button[title="Refresh Antigravity"]')
-        const needle = missing ? 'CLI is not installed' : failed ? 'Check failed' : 'Signed in'
-        await page.waitForFunction(`document.body.textContent.includes(${JSON.stringify(needle)})`)
+      for (const width of [1920, 1440, 1024, 390]) {
+        await page.setViewport({ width, height: 1100 })
+        await page.goto(origin + '/ui/')
+        await page.waitForFunction("document.body.textContent.includes('Sign in with Antigravity')")
+        await page.evaluate('document.fonts.ready')
+        if (!baseline) {
+          expect(await page.$$eval('[data-engine-card]', (cards) => cards.length)).toBe(engines.length)
+          expect(await page.$$eval('[role=switch]', (switches) => switches.length)).toBe(engines.length)
+          const sizes = await page.$$eval('[data-engine-card]', (cards) =>
+            cards.map((card) => {
+              const box = card.getBoundingClientRect()
+              return { width: box.width, height: box.height }
+            }),
+          )
+          expect(new Set(sizes.map((box) => Math.round(box.width))).size).toBe(1)
+          expect(new Set(sizes.map((box) => Math.round(box.height))).size).toBe(1)
+          expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+          expect(
+            await page.$$eval('[data-engine-sign-in]', (buttons) => buttons.every((b) => !!b.querySelector('i,svg'))),
+          ).toBe(true)
+          await page.focus('[role=switch]')
+          await page.keyboard.press('Tab')
+          await page.keyboard.down('Shift')
+          await page.keyboard.press('Tab')
+          await page.keyboard.up('Shift')
+          expect(
+            await page.evaluate('getComputedStyle(document.querySelector("[role=switch]")).outlineStyle'),
+          ).not.toBe('none')
+        }
+        if (artifacts) await page.screenshot({ path: path.join(artifacts, `dashboard-${width}.png`), fullPage: true })
+        if (artifacts && !baseline && width === 390) {
+          for (const engine of engines) {
+            const card = await page.$(`[data-engine-card="${engine.id}"]`)
+            await card!.screenshot({ path: path.join(artifacts, `card-${engine.id}-${width}.png`) })
+          }
+          await page.$eval('[data-engine-card]:last-child', (el) => el.scrollIntoView({ block: 'start' }))
+          await page.screenshot({ path: path.join(artifacts, `dashboard-${width}-lower.png`), fullPage: true })
+        }
+        await page.goto(origin + '/ui/console')
+        await page.waitForSelector('[aria-label="Terminal engine"]')
+        for (const engine of engines) {
+          const label = baseline && engine.id === 'codex' ? 'Codex' : engine.displayName
+          const clicked = await page.$$eval(
+            '[aria-label="Terminal engine"] button',
+            (buttons, name) => {
+              const button = buttons.find((b) => b.textContent?.trim() === name) as unknown as
+                { click(): void } | undefined
+              button?.click()
+              return !!button
+            },
+            label,
+          )
+          if (!baseline) {
+            expect(clicked).toBe(true)
+            await page.waitForFunction(
+              `document.querySelector('[data-terminal-title]')?.textContent === ${JSON.stringify(engine.console.title)}`,
+            )
+            expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+            expect(
+              await page.$$eval('[aria-label="Terminal actions"] > button', (buttons) =>
+                buttons.map((b) => b.textContent?.trim()),
+              ),
+            ).toEqual(engine.console.commands.map((command) => command.label))
+          }
+          if (artifacts)
+            await page.screenshot({ path: path.join(artifacts, `console-${engine.id}-${width}.png`), fullPage: true })
+        }
       }
-      await page.setViewport({ width: 360, height: 900 })
-      expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
-      if (artifacts) await page.screenshot({ path: path.join(artifacts, 'engines-narrow.png'), fullPage: true })
-      await page.evaluate(
-        "document.querySelector('#app > div').scrollTo(0, document.querySelector('#app > div').scrollHeight)",
-      )
-      if (artifacts) await page.screenshot({ path: path.join(artifacts, 'engines-narrow-bottom.png'), fullPage: true })
+      if (!baseline) {
+        await page.goto(origin + '/ui/')
+        await page.waitForSelector('[role=switch]')
+        await page.focus('[aria-label="Enable Claude"]')
+        await page.keyboard.press('Space')
+        await page.waitForFunction(
+          'document.querySelector(\'[aria-label="Enable Claude"]\')?.getAttribute("aria-checked") === "false"',
+        )
+        expect(engineEnabled('claude')).toBe(false)
+        await page.click('[aria-label="Enable Antigravity"]')
+        await page.waitForFunction(
+          'document.querySelector(\'[aria-label="Enable Antigravity"]\')?.getAttribute("aria-checked") === "false"',
+        )
+        await page.click('[aria-label="Enable ChatGPT"]')
+        await page.waitForFunction(
+          'document.body.textContent.includes("at least one runnable engine must remain enabled")',
+        )
+        expect(engineEnabled('codex')).toBe(true)
+        await page.goto(origin + '/ui/console')
+        await page.waitForSelector('[aria-label="Terminal engine"]')
+        expect(
+          await page.$$eval('[aria-label="Terminal engine"] button', (buttons) =>
+            buttons.map((b) => b.textContent?.trim()),
+          ),
+        ).toEqual(['ChatGPT'])
+        settings.value = JSON.stringify(Object.fromEntries(engines.map((e) => [e.id, true])))
+        await page.goto(origin + '/ui/')
+        await page.waitForSelector('[data-engine-card="antigravity"] [data-engine-sign-in]')
+        await page.click('[data-engine-card="antigravity"] [data-engine-sign-in]')
+        await page.waitForFunction(
+          'document.querySelector(\'[aria-label="Terminal engine"] button[aria-pressed="true"]\')?.textContent?.trim() === "Antigravity"',
+        )
+        for (const state of ['missing', 'error', 'signed-in'] as const) {
+          missing = state === 'missing'
+          failed = state === 'error'
+          signedIn = state === 'signed-in'
+          await page.goto(origin + '/ui/')
+          await page.waitForSelector('[data-engine-card]')
+          const needle = missing ? 'CLI is not installed' : failed ? 'Unknown' : 'Signed in'
+          await page.waitForFunction(
+            `document.querySelector('[data-engine-card="claude"]')?.textContent?.includes(${JSON.stringify(needle)})`,
+          )
+          if (missing)
+            expect(
+              await page.$$eval('[data-engine-sign-in]', (buttons) =>
+                buttons.every((b) => (b as unknown as { disabled: boolean }).disabled),
+              ),
+            ).toBe(true)
+          if (artifacts)
+            await page.screenshot({ path: path.join(artifacts, `dashboard-${state}-390.png`), fullPage: true })
+        }
+      }
       expect(errors).toEqual([])
     } finally {
       await browser.close()
       await new Promise<void>((resolve) => server.close(() => resolve()))
-      removeFixture(root)
     }
   },
-  30_000,
+  90_000,
 )

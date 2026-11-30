@@ -1,0 +1,131 @@
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
+}
+.card {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.card > div {
+  height: 100%;
+  box-sizing: border-box;
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.signIn,
+.secondary {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.signIn {
+  width: 100%;
+}
+.signIn:hover:not(:disabled),
+.secondary:hover:not(:disabled) {
+  border-color: var(--accent-blue);
+}
+.signIn:disabled,
+.secondary:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+.enabled {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.switch {
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  background: var(--bg-tertiary);
+  cursor: pointer;
+}
+.switch span {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 120ms ease;
+}
+.switch[aria-checked='true'] {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+}
+.switch[aria-checked='true'] span {
+  transform: translateX(14px);
+  background: var(--bg-primary);
+}
+.switch:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.card button:focus-visible,
+.card summary:focus-visible,
+.card a:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 3px;
+}
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border-primary);
+  padding-top: 14px;
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.details > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 1.5fr);
+  gap: 12px;
+}
+.details dt {
+  color: var(--text-secondary);
+}
+.details dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--accent-red);
+  overflow-wrap: anywhere;
+}
+.accountDetails {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.accountDetails summary {
+  cursor: pointer;
+}
+.accountDetails .secondary {
+  margin-top: 12px;
+}

@@ -105,6 +105,8 @@
 
 .engineSwitch {
   display: flex;
+  flex-wrap: wrap;
+  flex-basis: 100%;
   gap: 2px;
   margin-right: 8px;
 }
@@ -175,18 +177,8 @@
   pointer-events: none;
   gap: 16px;
   background-color: var(--bg-terminal);
-}
-
-.asciiBanner {
-  font-family: var(--font-mono);
-  font-size: 5px;
-  line-height: 1.1;
-  color: var(--text-muted);
-  opacity: 0.5;
-  white-space: pre;
-  margin: 0;
+  padding: 130px 20px 20px;
   text-align: center;
-  overflow: hidden;
 }
 
 .placeholderTitle {
@@ -201,7 +193,7 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -219,7 +211,7 @@
   flex-direction: column;
   gap: 6px;
   margin-top: 12px;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -239,4 +231,10 @@
   color: var(--text-secondary);
   min-width: 80px;
   text-align: center;
+}
+
+.quickBtn:focus-visible,
+.reconnectBtn:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
 }

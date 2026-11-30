@@ -1,5 +1,4 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import type { ComponentChildren } from 'preact'
 import type { DashboardEngine } from '../../../../shared/dashboard-engines'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 
@@ -18,12 +17,6 @@ vi.mock('preact/compat', () => ({
   useRef: () => ({ current: 0 }),
 }))
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
-vi.mock('./CodexAccountCard', () => ({
-  CodexAccountCard: (props: { title: string; footer: ComponentChildren }) => ({
-    type: 'section',
-    props: { children: [props.title, props.footer] },
-  }),
-}))
 import { EngineCardsView, engineCardState, engineInventoryItems } from './EngineCards'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines } from '../../signals/engines'
@@ -50,6 +43,7 @@ const view = (overrides = {}) => EngineCardsView({ engines, loading: false, erro
 beforeEach(() => {
   vi.clearAllMocks()
   engines = ADMIN_ENGINES.map((engine) => ({
+    ...engine,
     id: engine.id,
     displayName: engine.displayName,
     color: engine.color,
@@ -64,25 +58,46 @@ beforeEach(() => {
   dashboardEngines.value = engines
 })
 
-it('uses the same terminal card for Claude and Antigravity, with unknown sign-in and Antigravity off by default', () => {
+it('renders every registry engine with the same rows, icon button and accessible switch', () => {
   // Antigravity reports its last observed sign-in; none observed yet is unknown.
   engines[2].account = { loggedIn: null, error: null }
   const tree = view()
   expect(text(tree)).toContain('Claude')
   expect(text(tree)).toContain('ChatGPT')
   expect(text(tree)).toContain('Antigravity')
-  expect(text(tree)).toContain('No data yet')
+  const cards = nodes(tree).filter((n) => n.props['data-engine-card'])
+  expect(cards).toHaveLength(engines.length)
+  for (const [index, card] of cards.entries()) {
+    const rows = engineInventoryItems(engines[index])
+    expect(rows.map((row) => row.label)).toEqual(['Status', 'CLI', 'Version', 'Active sessions'])
+    for (const row of rows) expect(text(card)).toContain(row.label)
+    expect(
+      nodes(card)
+        .filter((node) => node.type === 'dt')
+        .map(text),
+    ).toEqual(['Models', 'Default model', 'Quotas', 'Usage', 'Proxy / TLS'])
+    const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
+    expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
+    expect(nodes(button).some((node) => node.type === 'i')).toBe(true)
+    expect(nodes(card).find((node) => node.type === 'svg')?.props.children).toHaveLength(
+      engines[index].icon.paths.length,
+    )
+    const toggle = nodes(card).find((node) => node.props.role === 'switch')!
+    expect(toggle.type).toBe('button')
+    expect(toggle.props['aria-checked']).toBe(engines[index].enabled)
+    expect(toggle.props['aria-label']).toBe(`Enable ${engines[index].displayName}`)
+  }
   const pendingInputs = nodes(tree).filter((n) => n.type === 'input' && n.props.type !== 'checkbox')
   expect(pendingInputs).toHaveLength(0)
   const login = nodes(tree).find((n) => n.type === 'button' && text(n).includes('Sign in with Antigravity'))!
   expect(login.props.disabled).toBe(true)
-  expect(engineInventoryItems(engines[2])).toContainEqual({ label: 'Sign-in', value: 'Unknown' })
+  expect(engineInventoryItems(engines[2])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })
   expect(text(tree)).toContain('Sign in with Claude')
   // The driver is connected: no "not connected" hint; the engine stays off until enabled.
   expect(text(tree)).not.toContain('terminal driver is not connected yet')
   expect(engines[2].enabled).toBe(false)
-  expect(text(tree)).not.toMatch(/ACP|AG-7|AG-8/)
-  expect(nodes(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')).toHaveLength(3)
+  expect(text(tree)).not.toMatch(/ACP|AG-\d+/)
+  expect(nodes(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')).toHaveLength(0)
 })
 
 it('shows loading, missing CLI, signed-out, signed-in and check errors without hiding the engine', () => {
@@ -96,7 +111,7 @@ it('shows loading, missing CLI, signed-out, signed-in and check errors without h
   expect(engineCardState(engines[1])).toBe('ok')
   engines[1].account = { loggedIn: null, error: 'Check failed' }
   expect(engineCardState(engines[1])).toBe('error')
-  expect(engineInventoryItems(engines[1])).toContainEqual({ label: 'Sign-in', value: 'Check failed' })
+  expect(engineInventoryItems(engines[1])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })
 })
 
 it('derives filters and token labels from the server registry and keeps foreign engine totals separate', () => {

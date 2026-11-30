@@ -19,7 +19,20 @@ export interface EngineCliStatus {
   reason: string | null
 }
 
-export interface DashboardEngine {
+export type CodexTerminalCommand = 'interactive' | 'resume' | 'status' | 'usage'
+export type EngineConsoleCommand = {
+  label: string
+  icon: string
+  notice?: string
+} & ({ cmd: string } | { codex: CodexTerminalCommand } | { account: 'login' | 'logout' } | { exit: true })
+
+export interface EnginePresentation {
+  /** Собственные векторные начертания в координатах 0–24, без внешних ресурсов. */
+  icon: { paths: readonly string[] }
+  console: { title: string; commands: EngineConsoleCommand[] }
+}
+
+export interface DashboardEngine extends EnginePresentation {
   id: DashboardEngineId
   displayName: string
   color: string

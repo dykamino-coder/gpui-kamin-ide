@@ -23,7 +23,7 @@ vi.mock('./signals/ui', async () => {
 })
 
 import { SingleDashboard } from './SingleDashboard'
-import { EngineCards, TerminalAccountCard } from './components/dashboard/EngineCards'
+import { EngineCards } from './components/dashboard/EngineCards'
 import { UsageBars } from './components/dashboard/UsageBars'
 import { api } from './services/api-client'
 import { accountCheckedAt } from './signals/server'
@@ -48,7 +48,7 @@ it('keeps Claude account details, quotas and refresh out of a runnable terminal 
   const cleanup = vi.mocked(useEffect).mock.calls[1]![0]()
   try {
     await vi.waitFor(() => expect(accountCheckedAt.value).toBeInstanceOf(Date))
-    const renderTerminal = find(SingleDashboard(), EngineCards)!.props.renderTerminal
+    const cards = find(SingleDashboard(), EngineCards)!.props
     const engine: DashboardEngine = {
       ...ADMIN_ENGINES[2]!,
       capabilities: ADMIN_ENGINES[2]!.admin,
@@ -58,38 +58,24 @@ it('keeps Claude account details, quotas and refresh out of a runnable terminal 
       cli: { available: true, version: 'fixture', reason: null },
       account: { loggedIn: true, error: null },
     }
-    const refresh = vi.fn(async () => {})
-    const card = renderTerminal(engine, null, refresh) as Node
-    expect(card.type).toBe(TerminalAccountCard)
-    expect(card.props.items).toEqual([])
-    expect(find(card, UsageBars)).toBeUndefined()
-    expect(card.props.hint).toBeUndefined()
-    expect(card.props.loading).toBe(false)
+    expect(cards.accountDetails(engine)).toBeUndefined()
     vi.mocked(api.getAccount).mockClear()
     vi.mocked(api.getUsage).mockClear()
-    await card.props.refresh()
-    expect(refresh).toHaveBeenCalledOnce()
+    cards.refreshAccount(engine)
     expect(api.getAccount).not.toHaveBeenCalled()
     expect(api.getUsage).not.toHaveBeenCalled()
 
     // Источник выбирает данные даже при другом имени движка и без команды входа.
-    const sourced = renderTerminal(
-      { ...engine, accountSource: 'dashboard-account', loginCommand: null },
-      null,
-      refresh,
-    ) as Node
-    expect(sourced.props.items).toContainEqual({ label: 'Email', value: 'claude@example.test' })
-    expect(sourced.props.items).toContainEqual({ label: 'Plan', value: 'Max' })
-    expect(find(sourced, UsageBars)?.props.usage).toEqual(usage)
-    expect(sourced.props.hint).toMatch(/ago$/)
-    await sourced.props.refresh()
+    const sourcedEngine = { ...engine, accountSource: 'dashboard-account', loginCommand: null }
+    const sourced = cards.accountDetails(sourcedEngine)
+    expect(sourced.items).toContainEqual({ label: 'Email', value: 'claude@example.test' })
+    expect(sourced.items).toContainEqual({ label: 'Plan', value: 'Max' })
+    expect(sourced.content.type).toBe(UsageBars)
+    expect(sourced.content.props.usage).toEqual(usage)
+    cards.refreshAccount(sourcedEngine)
     expect(api.getAccount).toHaveBeenCalledWith(true)
     expect(api.getUsage).toHaveBeenCalledWith(true)
-    expect(refresh).toHaveBeenCalledTimes(2)
-
-    const refreshing = find(SingleDashboard(), EngineCards)!.props.renderTerminal(engine, null, refresh) as Node
-    expect(refreshing.props.loading).toBe(false)
-    expect(refreshing.props.hint).toBeUndefined()
+    expect(cards.accountDetails(engine)).toBeUndefined()
   } finally {
     cleanup?.()
     vi.restoreAllMocks()

@@ -3,7 +3,7 @@ import { Card } from '../shared'
 import styles from './StatusCard.module.css'
 
 interface StatusCardProps {
-  icon: string
+  icon: ComponentChildren
   iconColor?: string
   title: string
   items: { label: string; value: string; color?: string; truncate?: boolean; onClick?: () => void }[]
@@ -17,7 +17,7 @@ export function StatusCard({ icon, iconColor, title, items, status = 'ok', actio
     <Card className={styles.statusCard}>
       <div class={styles.cardHeader}>
         <div class={styles.iconWrap} style={iconColor ? { color: iconColor } : undefined}>
-          <i class={icon} />
+          {typeof icon === 'string' ? <i class={icon} aria-hidden="true" /> : icon}
         </div>
         <span class={styles.cardTitle}>{title}</span>
         {action && (
@@ -27,6 +27,7 @@ export function StatusCard({ icon, iconColor, title, items, status = 'ok', actio
               class={styles.actionBtn}
               onClick={action.onClick}
               title={action.label}
+              aria-label={action.label}
               disabled={action.loading || action.disabled}
             >
               <i class={action.loading ? 'fa-solid fa-spinner fa-spin' : action.icon} />

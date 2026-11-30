@@ -74,10 +74,10 @@ vi.mock('preact/jsx-dev-runtime', () => ({
   jsxDEV: (type: unknown, props: unknown) => ({ type, props }),
 }))
 vi.mock('preact/hooks', () => ({
-  useRef: () => ({ current: h.refs++ === 0 ? h.container : null }),
+  useRef: (value: unknown) => ({ current: h.refs++ === 0 ? h.container : value }),
   useState: (value: unknown) => [value, vi.fn()],
   useEffect: (fn: () => () => void) => {
-    h.effects.push(fn())
+    h.effects.push(fn() ?? (() => {}))
   },
 }))
 vi.mock('@xterm/xterm', () => ({
@@ -146,6 +146,7 @@ vi.mock('@xterm/addon-clipboard', () => ({
     }
   },
 }))
+vi.mock('../dashboard/EngineCards', () => ({ EngineCard: () => null }))
 import { Terminal } from './Terminal'
 
 beforeEach(() => {
