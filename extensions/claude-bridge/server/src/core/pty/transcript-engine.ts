@@ -1,9 +1,15 @@
-// Which engine wrote a Bridge transcript. A codex chat's transcript is Bridge's
-// normalized projection, every line marked `engine: "codex"`; Claude CLI lines
-// carry no such field. Dependency-free so resume helpers can ask cheaply.
+// Which engine wrote a Bridge transcript. A non-Claude chat's transcript is
+// Bridge's normalized projection, every line marked with its engine (e.g.
+// `engine: "codex"`); Claude CLI lines carry no such field. Dependency-free so
+// resume helpers can ask cheaply.
 import fs from 'fs'
+import type { AgentEngineId } from '../../shared/agent-events'
+import { LEGACY_AGENT_ENGINE, parseEngineId } from '../engine/engines'
 
-export function transcriptEngine(file: string): 'codex' | 'claude' | null {
+/** `{ unknown }`: marked with an engine this server does not run; null: no line. */
+export type TranscriptEngine = AgentEngineId | { unknown: string } | null
+
+export function transcriptEngine(file: string): TranscriptEngine {
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
@@ -15,11 +21,16 @@ export function transcriptEngine(file: string): 'codex' | 'claude' | null {
       .split('\n')
       .find((l) => l.trim())
     if (!first) return null
+    let marked: unknown
     try {
-      return (JSON.parse(first) as { engine?: unknown }).engine === 'codex' ? 'codex' : 'claude'
+      marked = (JSON.parse(first) as { engine?: unknown }).engine
     } catch {
-      return /"engine"\s*:\s*"codex"/.test(first) ? 'codex' : 'claude'
+      // A first line longer than the read is cut: look for the marker in it.
+      marked = /"engine"\s*:\s*"([^"]*)"/.exec(first)?.[1]
     }
+    const parsed = parseEngineId(marked)
+    if (parsed.kind === 'known') return parsed.engine
+    return parsed.kind === 'absent' ? LEGACY_AGENT_ENGINE : { unknown: parsed.value }
   } catch {
     return null
   } finally {

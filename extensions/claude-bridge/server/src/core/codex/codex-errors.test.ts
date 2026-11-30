@@ -82,6 +82,11 @@ describe('transcriptEngine', () => {
       expect(transcriptEngine(path.join(dir, 'missing.jsonl'))).toBeNull()
       fs.writeFileSync(claude, '')
       expect(transcriptEngine(claude)).toBeNull()
+      // Another server's engine is reported as such, never as Claude.
+      fs.writeFileSync(codex, '{"type":"user","engine":"antigravity"}\n')
+      expect(transcriptEngine(codex)).toEqual({ unknown: 'antigravity' })
+      fs.writeFileSync(codex, `{"engine":"antigravity","text":"${'x'.repeat(70 * 1024)}"}\n`)
+      expect(transcriptEngine(codex)).toEqual({ unknown: 'antigravity' })
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

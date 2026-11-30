@@ -14,6 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
+import { engineDisplayName } from '../engine/engines'
 import type { HandoffSource } from '../engine/handoff'
 import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-digest'
 import { computeProjectSlug } from '../pty/jsonl-watcher'
@@ -54,10 +55,8 @@ export function nativeTranscriptPath(segment: ConversationSegment): string | nul
   return segment.nativeId ? path.join(slugDirOf(segment.settingsDir), `${segment.nativeId}.jsonl`) : null
 }
 
-const ENGINE_NAME: Record<AgentEngineId, string> = { claude: 'Claude', codex: 'ChatGPT' }
-
 export function engineLabel(engine: AgentEngineId, model: string | null): string {
-  return model ? model : ENGINE_NAME[engine]
+  return model ? model : engineDisplayName(engine)
 }
 
 /** The chat the switch leaves: its engine and native session. */
