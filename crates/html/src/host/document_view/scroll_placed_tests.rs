@@ -62,14 +62,7 @@ const ATOM: &str = "x <span style='display:inline-block;width:50px;height:20px'>
 /// overflow in the line thickness the text or `line-height` gives it.
 #[gpui::test]
 fn the_own_overflow_of_an_inline_block_in_a_vertical_line(cx: &mut TestAppContext) {
-    let page = |content: &str| {
-        scroller(
-            "vertical-rl",
-            "ltr",
-            "block",
-            &format!("<div>{content}</div>"),
-        )
-    };
+    let page = |c: &str| scroller("vertical-rl", "ltr", "block", &format!("<div>{c}</div>"));
     let tall = "<span style='line-height:100px'>x</span> <span style='display:inline-block;\
                 width:50px;height:20px'><div style='width:500px;height:20px;\
                 background:#0f0'></div></span>";
