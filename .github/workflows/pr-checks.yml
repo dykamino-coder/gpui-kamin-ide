@@ -480,6 +480,18 @@ jobs:
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
         run: python scripts/check_conventions.py "$env:BASE_SHA"
 
+      # Report only: which restored build units the lint commands above read.
+      - name: Report restored build units the lint job reads
+        shell: pwsh
+        run: |
+          $live = Join-Path $env:RUNNER_TEMP 'live-lint.jsonl'
+          cargo clippy --workspace --all-targets -j 4 --message-format=json -- -D warnings > $live
+          cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 --message-format=json -- -D warnings >> $live
+          cargo check -p engine-bench --all-targets --features engine-bench -j 4 --message-format=json >> $live
+          cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4 --message-format=json >> $live
+          cargo clippy -p kamin-layout -p kamin-html --lib -j 4 --message-format=json -- -D warnings >> $live
+          node scripts/ci/cargo-live-target.mjs --dir target/debug --live "lint=$live"
+
   rust-windows:
     name: Windows Rust tests (no GUI acceptance)
     needs: scope
@@ -593,6 +605,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - run: python scripts/check_event_routing.py
+
+      # Report only: which restored build units the test build reads.
+      - name: Report restored build units the test job reads
+        shell: pwsh
+        run: |
+          $live = Join-Path $env:RUNNER_TEMP 'live-test.jsonl'
+          cargo test --workspace --no-run --message-format=json > $live
+          node scripts/ci/cargo-live-target.mjs --dir target/debug --live "test=$live"
 
       - name: Test baseline integrity and source checks
         run: |
