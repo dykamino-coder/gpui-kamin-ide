@@ -1223,6 +1223,14 @@ impl Scene {
         self.hits.append_list(list, at, place);
     }
 
+    /// KaminIDE patch: the entries of a plane of a 3D rendering context
+    /// (`Window::paint_plane_context`): `adopt_hits` ordered among the
+    /// context's planes, which share `seq`, by `depth` at the point.
+    pub(crate) fn adopt_plane_hits(&mut self, list: &std::rc::Rc<hits::HitList>, at: usize, projection: Option<hits::PlaneMap>, depth: Option<hits::Depth>, seq: u32) {
+        let place = hits::Place { projection, depth, ..self.hit_place() };
+        self.hits.append_plane(list, at, place, seq);
+    }
+
     /// KaminIDE patch: record one hit entry painted now (`Window::record_hit`).
     pub(crate) fn push_hit(&mut self, space: u64, scale: f32, mut entry: hits::HitEntry, root: bool, side: Option<hits::HitSide>, node: Option<hits::HitNode>) {
         entry.at = self.paint_operations.len() as u32;

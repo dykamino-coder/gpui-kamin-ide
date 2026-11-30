@@ -7,7 +7,6 @@ use super::*;
 /// Of two planes of one 3D context the nearer wins; a back face with
 /// `backface-visibility: hidden` lets the pointer through.
 #[gpui::test]
-#[ignore = "pending: the entries of 3D planes are not found (no candidate at the plane)"]
 fn the_nearer_plane_wins_and_a_hidden_back_face_is_no_target(cx: &mut TestAppContext) {
     let (view, vcx) = open(
         cx,
@@ -21,6 +20,27 @@ fn the_nearer_plane_wins_and_a_hidden_back_face_is_no_target(cx: &mut TestAppCon
     frame(vcx);
     assert_eq!(at(&view, vcx, 50., 50.), "i", "the nearer plane");
     assert_eq!(at(&view, vcx, 50., 150.), "html", "a hidden back face");
+}
+
+/// Inside a 3D context the depth at the point decides, not the paint order:
+/// a plane tilted through a flat one is in front of it on one side only.
+#[gpui::test]
+fn the_plane_deeper_at_the_point_loses_where_two_planes_cross(cx: &mut TestAppContext) {
+    let (view, vcx) = open(
+        cx,
+        &page(
+            "<div style='transform-style:preserve-3d;position:relative;height:100px'>\
+        <i style='position:absolute;display:block;width:200px;height:100px;background:#00f;transform:rotateY(30deg)'></i>\
+        <b style='position:absolute;display:block;width:200px;height:100px;background:#0f0'></b></div>",
+        ),
+    );
+    frame(vcx);
+    // rotateY(30deg) about the centre (100, 50): the left half comes nearer.
+    assert_eq!(at(&view, vcx, 40., 50.), "i", "the tilted plane in front");
+    let got = at(&view, vcx, 160., 50.);
+    let space = vcx.update(|_, cx| view.read(cx).doc.pointer_space());
+    let trace = vcx.update(|window, _| window.hit_trace(point(px(160.), px(50.)), space));
+    assert_eq!(got, "b", "the flat plane in front: {trace:#?}");
 }
 
 /// A subtree culled far from the scrollport is a target once scrolled in.

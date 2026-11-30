@@ -10,7 +10,9 @@ use std::rc::Rc;
 /// Where a chunk's entries landed: a point `p` of the scene maps to the
 /// source by `projection(p - offset)`; `clip` (scene coordinates) bounds
 /// what the copy shows; `node` is the scroll node unmarked entries landed
-/// under; `bottom`: the copy was painted in the bottom layer.
+/// under; `bottom`: the copy was painted in the bottom layer; `depth`: the
+/// copy is a plane of a 3D rendering context, ordered among the context's
+/// planes by its depth at the point.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Place {
     pub(crate) offset: Point<ScaledPixels>,
@@ -18,14 +20,64 @@ pub(crate) struct Place {
     pub(crate) node: Option<HitNode>,
     pub(crate) projection: Option<PlaneMap>,
     pub(crate) bottom: bool,
+    pub(crate) depth: Option<Depth>,
+}
+
+/// The depth of a 3D plane over the scene: `z = a·x + b·y + c` at a scene
+/// point (device pixels), larger nearer the viewer (css-transforms-2 §3D
+/// rendering contexts; Blink `PaintLayer::HitTestLayer` takes the plane
+/// with the largest z offset at the point). Of planes at one depth the one
+/// later in paint order (`order`) lies on top.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Depth {
+    plane: [f32; 3],
+    pub(crate) order: u32,
+}
+
+impl Depth {
+    /// The plane through the projected corners `pts` (x, y, z); `None` for
+    /// a plane seen edge-on.
+    pub(crate) fn through(pts: &[[f32; 3]]) -> Option<Depth> {
+        let p0 = *pts.first()?;
+        let mut best: Option<[f32; 3]> = None;
+        for w in pts[1..].windows(2) {
+            let (u, v) = ([w[0][0] - p0[0], w[0][1] - p0[1], w[0][2] - p0[2]], [w[1][0] - p0[0], w[1][1] - p0[1], w[1][2] - p0[2]]);
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            if best.is_none_or(|b| n[2].abs() > b[2].abs()) {
+                best = Some(n);
+            }
+        }
+        let n = best?;
+        let size = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if !(n[2].abs() > 1e-6 * size) {
+            return None;
+        }
+        let (a, b) = (-n[0] / n[2], -n[1] / n[2]);
+        Some(Depth { plane: [a, b, p0[2] - a * p0[0] - b * p0[1]], order: 0 })
+    }
+
+    /// The plane's depth at `p` as a key component: larger nearer.
+    pub(crate) fn key(&self, p: Point<ScaledPixels>) -> u64 {
+        let [a, b, c] = self.plane;
+        let z = a * p.x.0 + b * p.y.0 + c;
+        if !z.is_finite() {
+            return 0;
+        }
+        let bits = z.to_bits();
+        u64::from(if bits & 0x8000_0000 != 0 { !bits } else { bits | 0x8000_0000 })
+    }
 }
 
 impl Place {
     /// `inner` (a place inside a source) seen through `self` (where the
     /// source landed); `None` when they compose no single place (a plane
-    /// map after a move).
+    /// map after a move, a plane's depth seen through a move or another
+    /// plane).
     pub(crate) fn then(self, inner: Place) -> Option<Place> {
         if self.projection.is_some() && (inner.offset != Point::default() || inner.clip.is_some() || inner.projection.is_some()) {
+            return None;
+        }
+        if inner.depth.is_some() && (self.offset != Point::default() || self.projection.is_some() || self.depth.is_some()) {
             return None;
         }
         let moved = inner.clip.map(|c| Bounds { origin: c.origin + self.offset, size: c.size });
@@ -39,6 +91,7 @@ impl Place {
             node: inner.node.or(self.node),
             projection: inner.projection.or(self.projection),
             bottom: self.bottom || inner.bottom,
+            depth: self.depth.or(inner.depth),
         })
     }
 }
@@ -205,9 +258,30 @@ impl SceneHits {
     /// A copied chunk of another scene landed at command `at` through
     /// `outer` (one route of a segment record).
     pub(crate) fn append_copied(&mut self, chunk: &HitChunk, at: usize, outer: Place) {
-        let Some(place) = outer.then(chunk.place) else { return };
         self.seal_open();
-        self.push_chunk(HitChunk { source: chunk.source.clone(), at: at as u32, fresh: false, place, seq: 0 });
+        let (source, place) = match outer.then(chunk.place) {
+            Some(place) => (chunk.source.clone(), place),
+            // Places that compose no single one: keep the chunk nested.
+            None => {
+                let inner = HitChunk { at: 0, fresh: false, ..chunk.clone() };
+                (ChunkSource::List(Rc::new(HitList { chunks: vec![inner] })), outer)
+            }
+        };
+        self.push_chunk(HitChunk { source, at: at as u32, fresh: false, place, seq: 0 });
+    }
+
+    /// The entries of a plane of a 3D rendering context landed at command
+    /// `at` with `place` (its depth): every plane of one context takes the
+    /// context's number `seq` (`next_seq`), so among them the depth at the
+    /// point decides.
+    pub(crate) fn append_plane(&mut self, list: &Rc<HitList>, at: usize, mut place: Place, seq: u32) {
+        if list.chunks.is_empty() {
+            return;
+        }
+        self.seal_open();
+        place.node = place.node.or(self.landing);
+        hit_counters::add(&hit_counters::CHUNKS, 1);
+        self.chunks.push(HitChunk { source: ChunkSource::List(list.clone()), at: at as u32, fresh: false, place, seq });
     }
 
     /// The whole of `list` landed at command `at` with `place`.

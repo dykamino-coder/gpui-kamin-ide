@@ -237,7 +237,23 @@ impl Window {
             |window| window.with_paint_scope(|window| f(window)),
         );
         let Some(ctx) = ctx else { return result };
-        let records: Vec<PlaneRecord> = ctx.pending.into_iter().flatten().collect();
+        let mut records: Vec<PlaneRecord> = ctx.pending.into_iter().flatten().collect();
+        // KaminIDE patch: the entries of every plane, inked or not, land at
+        // the context's place in the order with the plane's depth: there the
+        // plane nearest at the point is the target (css-transforms-2, Blink
+        // `PaintLayer::HitTestLayer`), whatever the paint order. A plane
+        // seen edge-on, or wholly behind the eye, covers no point.
+        let landing = self.next_frame.scene.paint_operations.len();
+        let seq = self.next_frame.scene.hits.next_seq();
+        for (order, rec) in records.iter_mut().enumerate() {
+            let list = rec.scene.hits.take();
+            let depth = near_clip(&rec.corners).and_then(|(pts, _)| crate::scene::hits::Depth::through(&pts));
+            if let Some(mut depth) = depth.filter(|_| !list.chunks.is_empty()) {
+                depth.order = order as u32;
+                let map = rec.projection.map(crate::scene::hits::PlaneMap);
+                self.next_frame.scene.adopt_plane_hits(&list, landing, map, Some(depth), seq);
+            }
+        }
         let mut polys = Vec::new();
         for (i, rec) in records.iter().enumerate() {
             // A plane that paints nothing draws no pixel: like an edge-on
@@ -263,10 +279,6 @@ impl Window {
         let mut ids = vec![None; records.len()];
         let mut inline: Vec<Option<Scene>> = (0..records.len()).map(|_| None).collect();
         let mut first = vec![0u32; records.len()];
-        // KaminIDE patch: the entries of a plane composited as a group, seen
-        // through its map; they land at its frontmost piece (`hits`).
-        let mut hits: Vec<Option<(std::rc::Rc<crate::scene::hits::HitList>, Option<crate::scene::hits::PlaneMap>)>> =
-            (0..records.len()).map(|_| None).collect();
         for (i, mut rec) in records.into_iter().enumerate() {
             if pieces[i] == 0 {
                 continue;
@@ -292,7 +304,6 @@ impl Window {
             } else {
                 Vec::new()
             };
-            hits[i] = Some((rec.scene.hits.take(), rec.projection.map(crate::scene::hits::PlaneMap)));
             ids[i] = Some(self.push_plane_group(rec.scene, rec.projection, polygon, fragments, rec.build));
         }
         for p in &ordered {
@@ -308,13 +319,7 @@ impl Window {
             } else {
                 0
             };
-            let at = self.next_frame.scene.paint_operations.len();
             self.insert_plane_mark(id, fragment, ctx.content_mask.clone());
-            if fragment == 0 || fragment == pieces[p.owner] as u32 {
-                if let Some((list, map)) = hits[p.owner].take() {
-                    self.next_frame.scene.adopt_hits(&list, at, map);
-                }
-            }
         }
         result
     }
@@ -379,16 +384,19 @@ impl Window {
                 }
             }
             _ => {
-                let Some((pts, clipped)) = near_clip(&record.corners).filter(|_| record.scene.paints()) else {
+                let Some((pts, clipped)) = near_clip(&record.corners) else {
                     return result;
                 };
-                let polygon = if clipped { to_points(&pts) } else { Vec::new() };
                 let mut record = record;
+                // KaminIDE patch: a plane without ink is still a target.
                 let hits = (record.scene.hits.take(), record.projection.map(crate::scene::hits::PlaneMap));
-                let id =
-                    self.push_plane_group(record.scene, record.projection, polygon, Vec::new(), record.build);
                 let at = self.next_frame.scene.paint_operations.len();
-                self.insert_plane_mark(id, 0, content_mask);
+                if record.scene.paints() {
+                    let polygon = if clipped { to_points(&pts) } else { Vec::new() };
+                    let id =
+                        self.push_plane_group(record.scene, record.projection, polygon, Vec::new(), record.build);
+                    self.insert_plane_mark(id, 0, content_mask);
+                }
                 self.next_frame.scene.adopt_hits(&hits.0, at, hits.1);
             }
         }

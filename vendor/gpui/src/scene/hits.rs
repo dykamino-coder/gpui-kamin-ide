@@ -23,7 +23,7 @@ mod shape;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use chunks::{ChunkSource, HitList, Place, SceneHits};
+pub(crate) use chunks::{ChunkSource, Depth, HitList, Place, SceneHits};
 pub use query::HitTarget;
 pub(crate) use query::{FrameNodes, Path, element_at, trace_at};
 pub use shape::HitClip;

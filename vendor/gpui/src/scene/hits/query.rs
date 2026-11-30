@@ -106,6 +106,11 @@ impl Search<'_> {
             if !chunk.fresh {
                 path.push(key_of(if place.bottom { 1 } else { 2 }, chunk.at));
                 path.push(u64::from(chunk.seq));
+                // The planes of one 3D context share their place in the
+                // order: the nearest at the point lies on top.
+                if let Some(depth) = place.depth {
+                    path.extend([depth.key(p), u64::from(depth.order)]);
+                }
             }
             let moved = moved + place.offset;
             match &chunk.source {
