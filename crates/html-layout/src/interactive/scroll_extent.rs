@@ -47,6 +47,7 @@ pub struct Frame {
     settling: Rc<Settling>,
     /// Boxes placed after layout in this scrollport (`placed`), by key.
     placed: Rc<std::cell::RefCell<placed::Set>>,
+    placed_sources: Rc<Cell<placed::Sources>>,
 }
 impl Default for Frame {
     fn default() -> Self {
@@ -68,6 +69,7 @@ impl Default for Frame {
             decoration_clip: Rc::default(),
             settling: Rc::default(),
             placed: Rc::default(),
+            placed_sources: Rc::default(),
         }
     }
 }

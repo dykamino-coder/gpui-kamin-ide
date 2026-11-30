@@ -196,7 +196,10 @@ pub(crate) fn placed_finish(
 ) -> Vec<std::rc::Rc<Placed>> {
     let set = receiver.set();
     let set = set.borrow();
-    set.pending
+    let sources = receiver.sources();
+    let state = sources.take();
+    let result = state
+        .pending
         .iter()
         .map(|(source, root)| {
             let mut nodes = std::collections::HashSet::new();
@@ -224,7 +227,9 @@ pub(crate) fn placed_finish(
                     .collect(),
             })
         })
-        .collect()
+        .collect();
+    sources.set(state);
+    result
 }
 
 #[cfg(test)]

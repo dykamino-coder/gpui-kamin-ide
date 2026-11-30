@@ -9,12 +9,22 @@
 
 use super::Frame;
 use gpui::{Bounds, Pixels, Point, Window};
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 #[derive(Default)]
 pub(crate) struct Set {
     pub rects: HashMap<(u64, u32), Bounds<Pixels>>,
     next: HashMap<u64, u32>,
+}
+
+/// Immutable source snapshots move as owned values, separately from the
+/// mutable geometry table: publishing a rectangle cannot expose CSS operands.
+#[derive(Default)]
+pub(crate) struct Sources {
     pub previous: Vec<Rc<crate::layout::far_cull::Placed>>,
     pub far: Vec<Rc<crate::layout::far_cull::Placed>>,
     pub pending: Vec<(crate::dom::Element, Bounds<Pixels>)>,
@@ -45,27 +55,32 @@ pub(crate) fn within<R>(
         origin,
         visual: window.prepaint_visual_offset(),
     });
-    let set = frame.placed.clone();
+    let set: Rc<RefCell<Set>> = frame.placed.clone();
+    let sources = frame.placed_sources.clone();
     window.record_prepaint_effect(Rc::new(move |_| {
         let old = std::mem::take(&mut *set.borrow_mut());
-        set.borrow_mut().previous = old.far.clone();
-        let set = set.clone();
-        Box::new(move || *set.borrow_mut() = old)
+        let old_sources = sources.take();
+        sources.set(Sources {
+            previous: old_sources.far.clone(),
+            ..Sources::default()
+        });
+        let set: Rc<RefCell<Set>> = set.clone();
+        let sources = sources.clone();
+        Box::new(move || {
+            *set.borrow_mut() = old;
+            sources.set(old_sources);
+        })
     }));
     let result = window.with_prepaint_receiver(receiver.clone(), f);
     let far = crate::layout::far_cull::placed_finish(&receiver, window);
-    let set = frame.placed.clone();
+    let sources = frame.placed_sources.clone();
     window.record_prepaint_effect(Rc::new(move |_| {
-        let old = std::mem::replace(&mut set.borrow_mut().far, far.clone());
-        let previous = std::mem::take(&mut set.borrow_mut().previous);
-        let pending = std::mem::take(&mut set.borrow_mut().pending);
-        let set = set.clone();
-        Box::new(move || {
-            let mut set = set.borrow_mut();
-            set.far = old;
-            set.previous = previous;
-            set.pending = pending;
-        })
+        let old = sources.replace(Sources {
+            far: far.clone(),
+            ..Sources::default()
+        });
+        let sources = sources.clone();
+        Box::new(move || sources.set(old))
     }));
     result
 }
@@ -93,16 +108,19 @@ impl Receiver {
     pub(crate) fn set(&self) -> Rc<std::cell::RefCell<Set>> {
         self.frame.placed.clone()
     }
+    pub(crate) fn sources(&self) -> Rc<Cell<Sources>> {
+        self.frame.placed_sources.clone()
+    }
     pub(crate) fn local(&self, mut rect: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
         rect.origin -=
             self.origin + self.scrolled.get() + window.prepaint_visual_offset() - self.visual;
         rect
     }
     pub(crate) fn carry(&self, node: u64, rect: Bounds<Pixels>, window: &mut Window) {
-        let fallback = self.set();
+        let fallback: Rc<RefCell<Set>> = self.set();
         let root = self.frame.root.get();
         window.record_prepaint_effect(Rc::new(move |window| {
-            let set = window
+            let set: Rc<RefCell<Set>> = window
                 .prepaint_receiver::<Receiver>()
                 .filter(|r| r.frame.root.get() == root)
                 .map_or_else(|| fallback.clone(), |r| r.set());
@@ -111,7 +129,7 @@ impl Receiver {
             let fragment = previous.unwrap_or(0);
             state.next.insert(node, fragment + 1);
             let old = state.rects.insert((node, fragment), rect);
-            let set = set.clone();
+            let set: Rc<RefCell<Set>> = set.clone();
             Box::new(move || {
                 let mut state = set.borrow_mut();
                 if let Some(previous) = previous {
@@ -151,9 +169,9 @@ pub(crate) fn far(e: &crate::dom::Element, id: gpui::LayoutId, window: &mut gpui
         },
         window,
     );
-    let set = receiver.set();
-    let old = set
-        .borrow()
+    let sources = receiver.sources();
+    let state = sources.take();
+    let old = state
         .previous
         .iter()
         .find(|old| {
@@ -163,17 +181,22 @@ pub(crate) fn far(e: &crate::dom::Element, id: gpui::LayoutId, window: &mut gpui
                 && crate::dom::same_tree(&old.source, e)
         })
         .cloned();
+    sources.set(state);
     let source = e.clone();
     let owner = receiver.frame.root.get();
     window.record_prepaint_effect(std::rc::Rc::new(move |window| {
-        let set = window
+        let sources = window
             .prepaint_receiver::<Receiver>()
             .filter(|r| r.frame.root.get() == owner)
-            .map_or_else(|| set.clone(), |r| r.set());
-        set.borrow_mut().pending.push((source.clone(), root));
-        let set = set.clone();
+            .map_or_else(|| sources.clone(), |r| r.sources());
+        let mut state = sources.take();
+        state.pending.push((source.clone(), root));
+        sources.set(state);
+        let sources = sources.clone();
         Box::new(move || {
-            set.borrow_mut().pending.pop();
+            let mut state = sources.take();
+            state.pending.pop();
+            sources.set(state);
         })
     }));
     let Some(old) = old else { return false };

@@ -38,7 +38,9 @@ fn placed_prepaint_far_carries_and_invalidates(cx: &mut TestAppContext) {
             frame.placed.borrow().rects[&(child.node_id, 0)],
             rect(20., 30.)
         );
-        assert_eq!(frame.placed.borrow().far.len(), 1);
+        let sources = frame.placed_sources.take();
+        assert_eq!(sources.far.len(), 1);
+        frame.placed_sources.set(sources);
     }
     source.borrow_mut().children = Default::default();
     draw(vcx);
