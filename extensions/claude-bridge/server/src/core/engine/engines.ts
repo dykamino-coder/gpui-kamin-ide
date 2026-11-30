@@ -17,6 +17,7 @@
 // ============================================================================
 
 import type { AgentEngineId } from '../../shared/agent-events'
+import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
 import type {
   DashboardEngine,
   DashboardEngineId,
@@ -31,6 +32,10 @@ export interface EngineDescriptor {
   /** The product name users know the engine by. */
   readonly displayName: string
   readonly color: string
+  readonly icon: DashboardEngine['icon']
+  readonly console: DashboardEngine['console']
+  readonly terminal: Readonly<Record<string, () => Promise<EngineTerminalLaunch>>>
+  readonly accountDriver?: EngineAccountDriver
   readonly loginCommand: string | null
   readonly accountSource: DashboardEngine['accountSource']
   readonly pricing: 'anthropic' | 'openai' | 'unpriced'
@@ -39,21 +44,65 @@ export interface EngineDescriptor {
     readonly args: readonly string[]
     readonly invocation?: () => Promise<{ command: string; args: string[]; shell?: boolean }>
     readonly status?: (fresh: boolean) => Promise<EngineCliStatus>
+    /** Launch settings of every process of this CLI (version probe and sessions). */
+    readonly env?: Readonly<Record<string, string>>
   }
   readonly account?: (fresh: boolean) => Promise<DashboardEngine['account']>
   /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
   readonly mcpToolPrefix: string
+  /** Whether a runnable engine starts enabled before an administrator chooses
+   *  (engine-enablement.ts). Default true; a runnable engine still awaiting
+   *  live verification starts disabled. */
+  readonly defaultEnabled?: boolean
 }
 
+// Names found in the official 1.5.20 binary, meaning inferred from the name
+// until the owner's live run: the container has no keyring/D-Bus, so sign-in
+// is kept in files on the Antigravity volume; the operator, not the CLI,
+// decides when its version changes.
+const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' } as const
 const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
+const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" && HOME="$BRIDGE_ANTIGRAVITY_HOME" ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" ${Object.entries(
+  AGY_LAUNCH_ENV,
+)
+  .map(([key, value]) => `${key}=${value}`)
+  .join(' ')} agy`
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
     id: 'claude',
     displayName: 'Claude',
     color: 'var(--accent-orange)',
-    loginCommand: 'claude --dangerously-skip-permissions /login',
+    icon: { paths: ['M12 2v20M2 12h20M5 5l14 14M5 19L19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18'] },
+    console: {
+      title: 'Claude Code CLI',
+      commands: [
+        { label: 'Claude', icon: 'fa-solid fa-rocket', launch: 'interactive' },
+        { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
+        {
+          label: 'Auth Status',
+          icon: 'fa-solid fa-circle-check',
+          launch: 'status',
+        },
+        { label: 'Usage', icon: 'fa-solid fa-chart-pie', launch: 'usage' },
+        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'login' },
+        {
+          label: 'Logout',
+          icon: 'fa-solid fa-right-from-bracket',
+          launch: 'logout',
+        },
+      ],
+    },
+    terminal: {
+      interactive: shellCommand('claude --dangerously-skip-permissions'),
+      resume: shellCommand('claude --dangerously-skip-permissions --resume'),
+      status: shellCommand('claude --dangerously-skip-permissions auth status'),
+      usage: shellCommand('claude --dangerously-skip-permissions /usage'),
+      login: shellCommand('claude --dangerously-skip-permissions /login'),
+      logout: shellCommand('claude --dangerously-skip-permissions /logout'),
+    },
+    loginCommand: 'login',
     accountSource: 'dashboard-account',
     pricing: 'anthropic',
     cli: {
@@ -84,7 +133,43 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     id: 'codex',
     displayName: 'ChatGPT',
     color: 'var(--accent-green)',
+    icon: {
+      paths: [
+        'M12 3a5 5 0 0 1 5 5v8l-5 3-5-3V8a5 5 0 0 1 5-5Z',
+        'M4.2 7.5a5 5 0 0 1 6.8-1.8l7 4v5.8l-5 2.9-7-4a5 5 0 0 1-1.8-6.9Z',
+        'M4.2 16.5a5 5 0 0 1 1.8-6.9l7-4 5 2.9v5.8l-7 4a5 5 0 0 1-6.8-1.8Z',
+      ],
+    },
+    console: {
+      title: 'Codex CLI',
+      commands: [
+        { label: 'ChatGPT', icon: 'fa-solid fa-rocket', launch: 'interactive' },
+        { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
+        { label: 'Auth Status', icon: 'fa-solid fa-circle-check', launch: 'status' },
+        {
+          label: 'Usage',
+          icon: 'fa-solid fa-chart-pie',
+          launch: 'usage',
+          notice: 'Type /status in the Codex TUI to see account usage and limits.',
+        },
+        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', account: 'login' },
+        { label: 'Logout', icon: 'fa-solid fa-right-from-bracket', account: 'logout' },
+      ],
+    },
     loginCommand: null,
+    terminal: Object.fromEntries(
+      ['interactive', 'resume', 'status', 'usage'].map((command) => [
+        command,
+        async () => (await import('./codex-admin-driver')).launchCodexTerminal(command),
+      ]),
+    ),
+    accountDriver: {
+      status: async (fresh) => (await import('./codex-admin-driver')).codexAccountDriver.status(fresh),
+      login: async () => (await import('./codex-admin-driver')).codexAccountDriver.login(),
+      logout: async () => (await import('./codex-admin-driver')).codexAccountDriver.logout(),
+      cancel: async () => (await import('./codex-admin-driver')).codexAccountDriver.cancel(),
+      limits: async (fresh) => (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh),
+    },
     accountSource: null,
     pricing: 'openai',
     cli: {
@@ -111,12 +196,30 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     id: 'antigravity',
     displayName: 'Antigravity',
     color: 'var(--accent-blue)',
-    loginCommand: null,
+    icon: { paths: ['M4 20 12 3l8 17M7 14h10M3 21c5-4 13-4 18 0'] },
+    console: {
+      title: 'Antigravity CLI',
+      commands: [{ label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' }],
+    },
+    // The administrator signs the server's shared Google account in from the
+    // dashboard console (chats never do): the interactive CLI in the shared
+    // home (BRIDGE_ANTIGRAVITY_HOME, set by terminal-env.ts) with the same
+    // launch settings as sessions; agy has no separate login subcommand.
+    loginCommand: 'interactive',
+    terminal: { interactive: shellCommand(AGY_TERMINAL) },
     accountSource: null,
     pricing: 'unpriced',
-    cli: { command: 'agy', args: ['--version'] },
-    mcpToolPrefix: '',
-    runnable: false,
+    cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },
+    account: async (fresh) => {
+      const { antigravityAccount } = await import('../pty/antigravity-home')
+      return antigravityAccount(fresh)
+    },
+    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts).
+    mcpToolPrefix: 'mcp__bridge__',
+    runnable: true,
+    // Off until the owner's live verification of the real CLI (PR "Live
+    // verification" list); an administrator enables it on the dashboard.
+    defaultEnabled: false,
     admin: {
       ...COMMON_ADMIN,
       login: 'terminal',

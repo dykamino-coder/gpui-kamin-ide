@@ -20,7 +20,7 @@ import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import type { UsageData, AccountInfo } from './services/api-client'
 import { UsageBars } from './components/dashboard/UsageBars'
-import { EngineCards, TerminalAccountCard } from './components/dashboard/EngineCards'
+import { EngineCards } from './components/dashboard/EngineCards'
 import { dashboardEngines } from './signals/engines'
 import { UsageChart } from './components/dashboard/UsageChart'
 import { ApiErrorsCard } from './components/dashboard/ApiErrorsCard'
@@ -253,17 +253,6 @@ export function SingleDashboard() {
 
   const isLoggedIn = authStatus.value?.loggedIn === true
 
-  const timeAgo = (date: Date | null) => {
-    if (!date) return ''
-    const sec = Math.floor((Date.now() - date.getTime()) / 1000)
-    if (sec < 60) return `${sec}s ago`
-    const min = Math.floor(sec / 60)
-    if (min < 60) return `${min}m ago`
-    const h = Math.floor(min / 60)
-    return `${h}h ${min % 60}m ago`
-  }
-  const accountAgo = timeAgo(accountCheckedAt.value)
-
   const sessionsStatus = sessions.length > 0 ? 'ok' : 'warning'
   // Derive a few useful breakdowns from the live PTY session list so the
   // status card carries weight even when a single tab is open.
@@ -348,6 +337,20 @@ export function SingleDashboard() {
 
   return (
     <div class={styles.dashboard}>
+      <EngineCards
+        refreshAccount={(engine) => {
+          if (engine.accountSource === 'dashboard-account') handleAccountRefresh(true)
+        }}
+        accountDetails={(engine) =>
+          engine.accountSource === 'dashboard-account' && engine.account.loggedIn
+            ? {
+                items: accountItems,
+                quotaSummary: usageData.value?.windows?.length ? 'Account details' : '—',
+                content: <UsageBars usage={usageData.value} loading={usageLoading.value} />,
+              }
+            : undefined
+        }
+      />
       {/* Status Cards */}
       <div class={styles.statusRow}>
         <StatusCard
@@ -356,28 +359,6 @@ export function SingleDashboard() {
           title="Sessions"
           status={sessionsStatus}
           items={sessionsItems}
-        />
-        <EngineCards
-          renderTerminal={(engine, controls, refresh) => {
-            const usesDashboardAccount = engine.accountSource === 'dashboard-account'
-            return (
-              <TerminalAccountCard
-                engine={engine}
-                controls={controls}
-                items={usesDashboardAccount && engine.account.loggedIn ? accountItems : []}
-                refresh={async () => {
-                  if (usesDashboardAccount) handleAccountRefresh(true)
-                  await refresh()
-                }}
-                loading={usesDashboardAccount && (accountRefreshing.value || usageLoading.value)}
-                hint={usesDashboardAccount ? accountAgo : undefined}
-              >
-                {usesDashboardAccount && engine.account.loggedIn && (
-                  <UsageBars usage={usageData.value} loading={usageLoading.value} />
-                )}
-              </TerminalAccountCard>
-            )
-          }}
         />
         <StatusCard
           icon="fa-solid fa-server"

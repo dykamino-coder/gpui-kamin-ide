@@ -2,30 +2,12 @@
 // the card shows, and when the card keeps polling. Kept free of Preact so the
 // server's vitest suite can test it without the dashboard dependencies.
 
-export type CodexErrorKind =
-  'login-required' | 'unauthorized' | 'proxy-auth' | 'proxy-denied' | 'region-blocked' | 'tls' | 'network' | 'other'
+import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../../shared/engine-account'
 
-export interface CodexErrorInfo {
-  kind: CodexErrorKind
-  message: string
-  detail: string
-}
-
-export interface CodexDeviceLogin {
-  loginId: string
-  verificationUrl: string
-  userCode: string
-  startedAt: number
-}
-
-export interface CodexAccountStatus {
-  loggedIn: boolean
-  email: string | null
-  planType: string | null
-  accountType: string | null
-  pendingLogin: CodexDeviceLogin | null
-  error: CodexErrorInfo | null
-}
+export type CodexErrorKind = EngineAccountError['kind']
+export type CodexErrorInfo = EngineAccountError
+export type CodexDeviceLogin = EngineDeviceLogin
+export type CodexAccountStatus = EngineAccountStatus
 
 /** Client-side state the server does not know about. */
 export interface CodexCardUiState {

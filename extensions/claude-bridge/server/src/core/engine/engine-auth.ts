@@ -16,7 +16,7 @@ import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
-import { AGENT_ENGINES, engineDisplayName } from './engines'
+import { AGENT_ENGINES, engineDescriptor, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
 
 export interface EngineAuth {
@@ -25,7 +25,7 @@ export interface EngineAuth {
   reason: string | null
 }
 
-export type EngineAuthState = Record<AgentEngineId, EngineAuth>
+export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
 
 export interface ClaudeAuthResult {
   loggedIn: boolean
@@ -244,20 +244,32 @@ function disabledEngine(engine: AgentEngineId): EngineAuth | null {
 /** Both engines; `probe` asks codex (see codexEngineAuth), Claude is waited for briefly. */
 export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitMs = 2000): Promise<EngineAuthState> {
   const claude = deps.claude ?? claudeAuth()
-  const [claudeLoggedIn, codex] = await Promise.all([
+  const [claudeLoggedIn, codex, antigravity] = await Promise.all([
     claude.loggedInWithin(waitMs),
     codexEngineAuth(deps.runtime, probe).catch(() => ({ loggedIn: null, reason: null }) as EngineAuth),
+    ENGINE_STATE.antigravity(deps, waitMs),
   ])
-  return {
-    claude: disabledEngine('claude') ?? claudeEngineAuth(claudeLoggedIn),
-    codex: disabledEngine('codex') ?? codex,
+  const states: Record<AgentEngineId, EngineAuth> = {
+    claude: claudeEngineAuth(claudeLoggedIn),
+    codex,
+    antigravity,
   }
+  return Object.fromEntries(
+    AGENT_ENGINES.map((engine) => [engine, disabledEngine(engine) ?? states[engine]]),
+  ) as EngineAuthState
 }
 
 /** Each engine's sign-in probe, waiting at most `waitMs` where it can. */
 const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number) => Promise<EngineAuth>> = {
   claude: async (deps, waitMs) => claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs)),
   codex: (deps) => codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null })),
+  // The account state of the engine descriptor (last observed sign-in of the
+  // shared account; the probe never starts agy). Signed out → new chats fall
+  // back like Claude's, with the administrator hint.
+  antigravity: async () => {
+    const account = await engineDescriptor('antigravity').account?.(false)
+    return { loggedIn: account?.loggedIn ?? null, reason: account?.error ?? null }
+  },
 }
 
 function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {

@@ -103,6 +103,22 @@ export function createHooksRoutes(): Hono {
     // The CLI writes its transcript around every lifecycle hook: look now
     // rather than on the next discovery poll (new chats) or a missed fs event.
     session.jsonlWatcher?.poke?.()
+    // An engine with its own hook protocol (driver-set adapter): same route,
+    // same session credential, same command-relay envelope; its driver owns
+    // the event semantics. Claude's registry, status and dispatch below stay
+    // Claude Code's.
+    if (session.nativeHooks) {
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload))
+        return c.json({ error: 'Invalid hook payload' }, 400)
+      let answer: object | undefined
+      try {
+        answer = await session.nativeHooks(requestedEvent, payload as Record<string, unknown>)
+      } catch {
+        return c.json({ error: 'Hook rejected' }, 500)
+      }
+      const stdout = answer ? JSON.stringify(answer) : ''
+      return c.json({ result: { stdout, stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 } }, 200)
+    }
     const relayKind = c.req.header('X-Bridge-Hook-Relay')
     const commandRelay = relayKind === 'command'
     const httpRelay = relayKind === HTTP_HOOK_RELAY

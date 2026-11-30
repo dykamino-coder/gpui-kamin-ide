@@ -13,7 +13,7 @@ beforeEach(() => {
   store.value = '{}'
 })
 
-it('defaults runnable engines to enabled and the staged engine to disabled', () => {
+it('defaults verified engines to enabled and Antigravity, awaiting live verification, to disabled', () => {
   expect(engineEnabled('claude')).toBe(true)
   expect(engineEnabled('codex')).toBe(true)
   expect(engineEnabled('antigravity')).toBe(false)
@@ -44,10 +44,13 @@ it('rejects disabling the last runnable engine, including concurrent writes, and
   expect(outcomes[0].status).toBe('fulfilled')
   expect(outcomes[1]).toMatchObject({ status: 'rejected', reason: expect.any(LastEnabledEngineError) })
   expect(JSON.parse(store.value)).toEqual({ claude: false })
-  await setEngineEnabled('antigravity', true)
+  // Antigravity is runnable but off by default, so it does not keep the server usable.
   await expect(setEngineEnabled('codex', false)).rejects.toThrow('Cannot disable ChatGPT: at least one runnable engine')
   expect(engineEnabled('codex')).toBe(true)
   await setEngineEnabled('claude', true)
   await setEngineEnabled('codex', false)
   expect(engineEnabled('codex')).toBe(false)
+  await setEngineEnabled('antigravity', true)
+  await setEngineEnabled('claude', false)
+  expect(engineEnabled('antigravity')).toBe(true)
 })

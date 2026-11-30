@@ -11,6 +11,16 @@ export const dashboardEngine = z.object({
   id: dashboardEngineId,
   displayName: str,
   color: str,
+  icon: z.object({ paths: z.array(str) }),
+  console: z.object({
+    title: str,
+    commands: z.array(
+      z.intersection(
+        z.object({ label: str, icon: str, notice: str.optional() }),
+        z.union([z.object({ launch: str }), z.object({ account: z.enum(['login', 'logout']) })]),
+      ),
+    ),
+  }),
   loginCommand: nullableString,
   accountSource: z.literal('dashboard-account').nullable(),
   runnable: bool,
