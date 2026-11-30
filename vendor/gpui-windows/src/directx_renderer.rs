@@ -1103,7 +1103,7 @@ impl DirectXRenderer {
         self.clear_group_stage()?;
         self.blur.group_slots.clear();
         self.blur.group_blend.clear();
-            self.blur.group_alpha.clear();
+        self.blur.group_alpha.clear();
         self.blur.group_poly.clear();
         self.blur.group_mask.clear();
         self.blur.group_clip.clear();
@@ -1128,7 +1128,11 @@ impl DirectXRenderer {
                         | if group.polygon_inverse { 16 } else { 0 },
                 ));
             self.blur.group_proj.push(match group.projection {
-                Some(h) => [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], 0.0], [h[6], h[7], h[8], 1.0]],
+                // proj[1][3]: a live group, sampled bilinearly (shaders.hlsl).
+                Some(h) => {
+                    let live = if group.live.is_some() { 1.0 } else { 0.0 };
+                    [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], live], [h[6], h[7], h[8], 1.0]]
+                }
                 None => [[0.0; 4]; 3],
             });
             self.blur

@@ -1965,6 +1965,17 @@ float4 group_source_with(BlurQuad q, float2 p, bool in_loop) {
         src = (h.z > 1e-6 && all(ruv >= 0.0) && all(ruv < 1.0))
             ? group_texel(q, rp)
             : float4(0.0, 0.0, 0.0, 0.0);
+        // KaminIDE patch: a live group (proj[1].w) moves its whole buffer
+        // by a transform that is no texel grid; as a compositor layer it is
+        // filtered: the four texels around rp, weighted (premultiplied).
+        if (q.proj[1].w > 0.5 && h.z > 1e-6) {
+            float2 c = rp - 0.5;
+            float2 w = frac(c);
+            float2 b = floor(c) + 0.5;
+            float4 top = lerp(group_texel(q, b), group_texel(q, b + float2(1.0, 0.0)), w.x);
+            float4 bottom = lerp(group_texel(q, b + float2(0.0, 1.0)), group_texel(q, b + float2(1.0, 1.0)), w.x);
+            src = lerp(top, bottom, w.y);
+        }
     } else {
         src = group_texel(q, p);
     }
