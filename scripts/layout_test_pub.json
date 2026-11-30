@@ -1,151 +1,932 @@
 {
- "reason": "kamin-layout declarations open (pub) only for the facade tests that need the full document or the bound render (#[test_pub], ARCHITECTURE.md); the count of each file may only shrink",
+ "reason": "kamin-layout declarations opened (pub) only for the facade tests that need the full document or the bound render (#[test_pub], ARCHITECTURE.md): one name per opened item or field, per file; the list may only shrink",
+ "required_reason": "plain pub declarations no product code names that the compiler still requires: a pub interface exposes the type (private_interfaces), or product code fills the fields by struct update or under a cargo feature; verified by narrowing each one in the plain and feature builds",
+ "required_pub": [
+  "crates/html/src/document/boxes/inline/content.rs::InlineContent",
+  "crates/html/src/document/boxes/mod.rs::BoxRecord",
+  "crates/html/src/document/boxes/used.rs::CellUsed",
+  "crates/html/src/document/boxes/used.rs::UsedStyles",
+  "crates/html/src/document/viewport/root_scroll.rs::RootScroll",
+  "crates/html/src/hooks.rs::Hooked",
+  "crates/html/src/interactive/scroll_animation/coverage.rs::Tracker",
+  "crates/html/src/interactive/scroll_extent/projection.rs::Projection",
+  "crates/html/src/layout/cx/clamp.rs::ClampContext",
+  "crates/html/src/layout/cx/collect_stacks.rs::CollectStacks",
+  "crates/html/src/layout/cx/constraints.rs::BoxConstraints",
+  "crates/html/src/layout/cx/contracts.rs::BuildContext",
+  "crates/html/src/layout/cx/deferred.rs::DeferredPaintContext",
+  "crates/html/src/layout/cx/fragmentation.rs::FragmentationContext",
+  "crates/html/src/layout/cx/inline.rs::InlineContext",
+  "crates/html/src/layout/cx/position.rs::PositioningContext",
+  "crates/html/src/layout/cx/ruby.rs::RubyContext",
+  "crates/html/src/layout/cx/run_faces.rs::RunFaces",
+  "crates/html/src/layout/cx/scope.rs::Depth",
+  "crates/html/src/layout/cx/scroll.rs::ScrollContext",
+  "crates/html/src/layout/cx/subtree/preparation.rs::Preparation",
+  "crates/html/src/layout/cx/subtree/preparation.rs::PreparationCache",
+  "crates/html/src/layout/cx/values.rs::ValueContext",
+  "crates/html/src/layout/fragment/flow/blocks/mod.rs::BlockBox",
+  "crates/html/src/layout/fragment/flow_margins.rs::FlowMargins",
+  "crates/html/src/layout/fragment/line_shape/resolved_lengths.rs::LengthFacts",
+  "crates/html/src/layout/fragment/types/scope.rs::FragCx",
+  "crates/html/src/layout/multicol/gap_rules/items.rs::GapBuffer",
+  "crates/html/src/layout/page/paged/build.rs::PagedBuild",
+  "crates/html/src/layout/positioned/anchor/identities.rs::Identities",
+  "crates/html/src/layout/positioned/anchor/resolve/current.rs::SizeInputs",
+  "crates/html/src/layout/positioned/anchor/state.rs::AnchorState",
+  "crates/html/src/layout/positioned/containing_block/layers.rs::Positioning",
+  "crates/html/src/layout/positioned/containing_block/layers/retained.rs::Escaped",
+  "crates/html/src/layout/positioned/containing_block/line_box.rs::LineBox",
+  "crates/html/src/layout/positioned/containing_block/spot.rs::block_strut",
+  "crates/html/src/layout/positioned/containing_block/spot.rs::line_rect",
+  "crates/html/src/layout/positioned/containing_block/spot.rs::line_thickness",
+  "crates/html/src/layout/positioned/containing_block/spot.rs::normal_node",
+  "crates/html/src/layout/positioned/containing_block/spot.rs::rotated",
+  "crates/html/src/layout/retained/fragments.rs::FragmentTarget",
+  "crates/html/src/layout/reuse/content/mod.rs::Content",
+  "crates/html/src/layout/reuse/flow.rs::FlowCx",
+  "crates/html/src/layout/reuse/flow/mark.rs::Mark",
+  "crates/html/src/layout/reuse/stats.rs::ReuseStats",
+  "crates/html/src/layout/reuse/stats.rs::replay_tracked",
+  "crates/html/src/paint/coordinator/capture.rs::LineCapture",
+  "crates/html/src/text/clamp/build.rs::ClampBuild",
+  "crates/html/src/text/clamp/measure.rs::ClampMeasure",
+  "crates/html/src/text/clamp/plan.rs::ClampPlan",
+  "crates/html/src/text/content.rs::Content",
+  "crates/html/src/text/inline/inline_box.rs::InlineBoxInfo",
+  "crates/html/src/text/inline/mod.rs::InlineCb",
+  "crates/html/src/text/inline/mod.rs::box_marker",
+  "crates/html/src/text/inline/mod.rs::cb_marker",
+  "crates/html/src/text/inline/mod.rs::inline_box",
+  "crates/html/src/text/inline/mod.rs::inline_box_info",
+  "crates/html/src/text/inline/mod.rs::rot_dx",
+  "crates/html/src/text/inline/mod.rs::rot_dy",
+  "crates/html/src/text/metrics/state.rs::Metrics",
+  "crates/html/src/text/paragraph/measure/mod.rs::MeasureCache",
+  "crates/html/src/text/paragraph/probes/mod.rs::DecorItem",
+  "crates/html/src/text/paragraph/probes/mod.rs::DecorSpan",
+  "crates/html/src/text/paragraph/probes/mod.rs::EmphSpan",
+  "crates/html/src/text/paragraph/probes/ruby_extents.rs::RubyOverhangInfo",
+  "crates/html/src/text/paragraph/probes/ruby_extents.rs::overhang",
+  "crates/html/src/text/paragraph/tabs.rs::TabStops",
+  "crates/html/src/text/paragraph_state.rs::ParagraphState",
+  "crates/html/src/text/ruby/layers.rs::Layers",
+  "crates/html/src/text/vertical/paint_context.rs::VerticalPaint"
+ ],
  "test_pub": {
-  "crates/html/src/animation/clock.rs": 2,
-  "crates/html/src/document/boxes/arena.rs": 2,
-  "crates/html/src/document/boxes/epochs.rs": 5,
-  "crates/html/src/document/boxes/finish.rs": 4,
-  "crates/html/src/document/boxes/flows.rs": 1,
-  "crates/html/src/document/boxes/inline/content.rs": 2,
-  "crates/html/src/document/boxes/links.rs": 5,
-  "crates/html/src/document/boxes/mod.rs": 16,
-  "crates/html/src/document/boxes/source.rs": 2,
-  "crates/html/src/document/boxes/used.rs": 1,
-  "crates/html/src/document/parsed.rs": 1,
-  "crates/html/src/document/state/phases.rs": 3,
-  "crates/html/src/hooks.rs": 1,
-  "crates/html/src/hooks/paint.rs": 2,
-  "crates/html/src/interactive/scroll_target.rs": 2,
-  "crates/html/src/layout/block/available_width.rs": 1,
-  "crates/html/src/layout/block/margins/mod.rs": 2,
-  "crates/html/src/layout/cx.rs": 3,
-  "crates/html/src/layout/cx/frame.rs": 1,
-  "crates/html/src/layout/cx/subtree.rs": 1,
-  "crates/html/src/layout/cx/subtree/preparation.rs": 2,
-  "crates/html/src/layout/cx/values.rs": 2,
-  "crates/html/src/layout/far_cull.rs": 3,
-  "crates/html/src/layout/float/band_flow/cache.rs": 2,
-  "crates/html/src/layout/float/band_flow/clamp.rs": 1,
-  "crates/html/src/layout/float/band_flow/cull.rs": 5,
-  "crates/html/src/layout/float/band_flow/element.rs": 4,
-  "crates/html/src/layout/float/band_flow/fragment.rs": 5,
-  "crates/html/src/layout/float/band_flow/holders.rs": 8,
-  "crates/html/src/layout/float/band_flow/kid.rs": 7,
-  "crates/html/src/layout/float/band_flow/mod.rs": 20,
-  "crates/html/src/layout/float/band_flow/overflow.rs": 6,
-  "crates/html/src/layout/float/band_flow/prepared.rs": 2,
-  "crates/html/src/layout/float/band_flow/probe.rs": 2,
-  "crates/html/src/layout/float/band_flow_host/float_box.rs": 1,
-  "crates/html/src/layout/float/band_flow_host/mod.rs": 2,
-  "crates/html/src/layout/float/band_flow_host/single.rs": 1,
-  "crates/html/src/layout/float/band_nest.rs": 4,
-  "crates/html/src/layout/float/band_nest/group.rs": 1,
-  "crates/html/src/layout/float/mod.rs": 2,
-  "crates/html/src/layout/fragment/decoration.rs": 1,
-  "crates/html/src/layout/fragment/flow/blocks/flex.rs": 9,
-  "crates/html/src/layout/fragment/flow/blocks/laid.rs": 4,
-  "crates/html/src/layout/fragment/flow/blocks/mod.rs": 3,
-  "crates/html/src/layout/fragment/flow/continuation.rs": 8,
-  "crates/html/src/layout/fragment/flow/inline.rs": 2,
-  "crates/html/src/layout/fragment/flow/line_growth.rs": 1,
-  "crates/html/src/layout/fragment/flow/measurements.rs": 1,
-  "crates/html/src/layout/fragment/flow/mod.rs": 3,
-  "crates/html/src/layout/fragment/flow_margins.rs": 3,
-  "crates/html/src/layout/fragment/mod.rs": 4,
-  "crates/html/src/layout/fragment/paginate/watch.rs": 1,
-  "crates/html/src/layout/fragment/paginate/watch/construct.rs": 2,
-  "crates/html/src/layout/fragment/paint_source.rs": 13,
-  "crates/html/src/layout/fragment/plan/mod.rs": 1,
-  "crates/html/src/layout/fragment/plan/oof/stream.rs": 4,
-  "crates/html/src/layout/fragment/plan/result.rs": 5,
-  "crates/html/src/layout/fragment/push/measured.rs": 10,
-  "crates/html/src/layout/fragment/push/mod.rs": 1,
-  "crates/html/src/layout/fragment/token/fc.rs": 1,
-  "crates/html/src/layout/fragment/types/lazy.rs": 4,
-  "crates/html/src/layout/fragment/types/mod.rs": 1,
-  "crates/html/src/layout/fragment/types/repeat.rs": 2,
-  "crates/html/src/layout/fragment/types/row_keep.rs": 1,
-  "crates/html/src/layout/fragment/types/rows.rs": 13,
-  "crates/html/src/layout/fragment/types/stack_child.rs": 5,
-  "crates/html/src/layout/list/list_item/mod.rs": 1,
-  "crates/html/src/layout/multicol/column_baselines.rs": 1,
-  "crates/html/src/layout/multicol/column_regrow.rs": 4,
-  "crates/html/src/layout/multicol/column_regrow/copies.rs": 2,
-  "crates/html/src/layout/multicol/column_regrow/growth.rs": 1,
-  "crates/html/src/layout/multicol/column_regrow/numeric.rs": 8,
-  "crates/html/src/layout/multicol/column_regrow/numeric/lines.rs": 1,
-  "crates/html/src/layout/multicol/column_regrow/numeric/model.rs": 5,
-  "crates/html/src/layout/multicol/column_regrow/numeric/serial.rs": 1,
-  "crates/html/src/layout/multicol/column_regrow/trial.rs": 1,
-  "crates/html/src/layout/multicol/column_stack/balance/mod.rs": 1,
-  "crates/html/src/layout/multicol/column_stack/mod.rs": 10,
-  "crates/html/src/layout/multicol/column_stack/oof.rs": 5,
-  "crates/html/src/layout/multicol/column_stack/oof/source.rs": 1,
-  "crates/html/src/layout/multicol/container/kids.rs": 2,
-  "crates/html/src/layout/multicol/container/mod.rs": 1,
-  "crates/html/src/layout/multicol/deferred.rs": 5,
-  "crates/html/src/layout/multicol/deferred/children.rs": 1,
-  "crates/html/src/layout/multicol/dimensions.rs": 1,
-  "crates/html/src/layout/multicol/measure/children.rs": 2,
-  "crates/html/src/layout/multicol/measure/independent_kid.rs": 2,
-  "crates/html/src/layout/multicol/measure/laid.rs": 1,
-  "crates/html/src/layout/multicol/measure/mod.rs": 3,
-  "crates/html/src/layout/multicol/mod.rs": 3,
-  "crates/html/src/layout/multicol/stack_child/factory.rs": 2,
-  "crates/html/src/layout/multicol/stack_child/mod.rs": 2,
-  "crates/html/src/layout/multicol/stack_child/prepare.rs": 1,
-  "crates/html/src/layout/native_box.rs": 1,
-  "crates/html/src/layout/page/page_stack/kid.rs": 10,
-  "crates/html/src/layout/page/page_stack/mod.rs": 3,
-  "crates/html/src/layout/page/page_stack/oof.rs": 10,
-  "crates/html/src/layout/positioned/containing_block/metrics.rs": 20,
-  "crates/html/src/layout/positioned/containing_block/metrics/fragmentation.rs": 10,
-  "crates/html/src/layout/positioned/containing_block/metrics/layout.rs": 2,
-  "crates/html/src/layout/positioned/containing_block/metrics/layout/native.rs": 1,
-  "crates/html/src/layout/positioned/containing_block/metrics/record.rs": 9,
-  "crates/html/src/layout/probe.rs": 2,
-  "crates/html/src/layout/retained.rs": 1,
-  "crates/html/src/layout/retained/fragments.rs": 7,
-  "crates/html/src/layout/reuse/band_plan/mod.rs": 2,
-  "crates/html/src/layout/reuse/child_plan.rs": 6,
-  "crates/html/src/layout/reuse/deferred.rs": 3,
-  "crates/html/src/layout/reuse/far/state.rs": 1,
-  "crates/html/src/layout/reuse/mod.rs": 2,
-  "crates/html/src/layout/reuse/paragraph/mod.rs": 8,
-  "crates/html/src/layout/reuse/paragraph/refusal.rs": 1,
-  "crates/html/src/layout/reuse/record.rs": 1,
-  "crates/html/src/layout/reuse/replay/mod.rs": 1,
-  "crates/html/src/layout/reuse/replay/slot.rs": 1,
-  "crates/html/src/layout/reuse/store.rs": 5,
-  "crates/html/src/layout/reuse/store/probes.rs": 2,
-  "crates/html/src/layout/table/anon/mod.rs": 1,
-  "crates/html/src/layout/table/anon/rows.rs": 2,
-  "crates/html/src/layout/table/build_rows.rs": 2,
-  "crates/html/src/layout/table/columns/mod.rs": 1,
-  "crates/html/src/layout/table/columns/widths.rs": 1,
-  "crates/html/src/layout/table/context.rs": 3,
-  "crates/html/src/layout/table/mod.rs": 2,
-  "crates/html/src/paint/coordinator/capture.rs": 4,
-  "crates/html/src/paint/coordinator/mod.rs": 3,
-  "crates/html/src/paint/coordinator/segments.rs": 2,
-  "crates/html/src/paint/raster/fill.rs": 1,
-  "crates/html/src/paint/raster/mod.rs": 2,
-  "crates/html/src/text/clamp/measure.rs": 1,
-  "crates/html/src/text/fonts/loading.rs": 1,
-  "crates/html/src/text/fonts/mod.rs": 1,
-  "crates/html/src/text/inline/collect/retained.rs": 4,
-  "crates/html/src/text/inline/mod.rs": 2,
-  "crates/html/src/text/metrics/mod.rs": 3,
-  "crates/html/src/text/mod.rs": 1,
-  "crates/html/src/text/paragraph/atom_fit.rs": 2,
-  "crates/html/src/text/paragraph/kept/mod.rs": 3,
-  "crates/html/src/text/paragraph/measure/frame_cache.rs": 3,
-  "crates/html/src/text/paragraph/measure/mod.rs": 3,
-  "crates/html/src/text/paragraph/mod.rs": 1,
-  "crates/html/src/text/paragraph/model/construct.rs": 1,
-  "crates/html/src/text/paragraph_state.rs": 2,
-  "crates/html/src/text/raster.rs": 3,
-  "crates/html/src/text/text_box.rs": 1,
-  "crates/html/src/text/vertical/measurements.rs": 1
+  "crates/html/src/animation/clock.rs": [
+   "Clock::retained_key",
+   "test_frame"
+  ],
+  "crates/html/src/document/boxes/arena.rs": [
+   "Arena",
+   "Arena::iter"
+  ],
+  "crates/html/src/document/boxes/epochs.rs": [
+   "Epochs",
+   "Epochs.child",
+   "Epochs.intrinsic",
+   "Epochs.layout",
+   "Epochs.paint"
+  ],
+  "crates/html/src/document/boxes/finish.rs": [
+   "BoxTree::mixed_text",
+   "BoxTree::normalized",
+   "BoxTree::normalized_inline",
+   "MixedText"
+  ],
+  "crates/html/src/document/boxes/flows.rs": [
+   "BoxTree::flow"
+  ],
+  "crates/html/src/document/boxes/inline.rs": [
+   "use InlineContent"
+  ],
+  "crates/html/src/document/boxes/inline/content.rs": [
+   "InlineContent::same",
+   "InlineContent::text"
+  ],
+  "crates/html/src/document/boxes/links.rs": [
+   "BoxTree::children",
+   "BoxTree::clock",
+   "BoxTree::epochs",
+   "BoxTree::slot_mut",
+   "BoxTree::tick"
+  ],
+  "crates/html/src/document/boxes/mod.rs": [
+   "BoxRecord.epochs",
+   "BoxRecord.first",
+   "BoxRecord.next",
+   "BoxRecord.origin",
+   "BoxRecord.parent",
+   "BoxRecord.source",
+   "BoxTree.arena",
+   "BoxTree.clock",
+   "BoxTree.epoch",
+   "BoxTree.first",
+   "BoxTree::iter",
+   "BoxTree::publish",
+   "mod epochs",
+   "mod source"
+  ],
+  "crates/html/src/document/boxes/source.rs": [
+   "Source",
+   "Synthetic"
+  ],
+  "crates/html/src/document/boxes/used.rs": [
+   "UsedStyles::len"
+  ],
+  "crates/html/src/document/parsed.rs": [
+   "parse"
+  ],
+  "crates/html/src/document/state/phases.rs": [
+   "DocState.far",
+   "DocState.layout"
+  ],
+  "crates/html/src/hooks.rs": [
+   "use paint_collect",
+   "use paint_inline"
+  ],
+  "crates/html/src/hooks/paint.rs": [
+   "paint_collect",
+   "paint_inline"
+  ],
+  "crates/html/src/interactive/scroll_target.rs": [
+   "Target::applied",
+   "Target::new"
+  ],
+  "crates/html/src/layout/block/available_width.rs": [
+   "inner"
+  ],
+  "crates/html/src/layout/block/margins/mod.rs": [
+   "collapse_margins",
+   "fragment_margins"
+  ],
+  "crates/html/src/layout/cx.rs": [
+   "LayoutCx::paragraph",
+   "use BoxConstraints",
+   "use ScrollContext",
+   "use ValueContext"
+  ],
+  "crates/html/src/layout/cx/frame.rs": [
+   "FrameCx::new"
+  ],
+  "crates/html/src/layout/cx/subtree.rs": [
+   "use Preparation"
+  ],
+  "crates/html/src/layout/cx/subtree/preparation.rs": [
+   "Preparation::fresh",
+   "PreparationCache::last"
+  ],
+  "crates/html/src/layout/cx/values.rs": [
+   "ValueContext.doc"
+  ],
+  "crates/html/src/layout/far_cull.rs": [
+   "FarSkips",
+   "FarSkips.draw_all",
+   "FarSkips.skipped"
+  ],
+  "crates/html/src/layout/float/band_flow/cache.rs": [
+   "Plans",
+   "Plans::get"
+  ],
+  "crates/html/src/layout/float/band_flow/clamp.rs": [
+   "BandFlow::clamp_measure"
+  ],
+  "crates/html/src/layout/float/band_flow/cull.rs": [
+   "BandWork",
+   "BandWork.build_all",
+   "BandWork.culled",
+   "BandWork.probes",
+   "Cull"
+  ],
+  "crates/html/src/layout/float/band_flow/edge.rs": [
+   "Edge"
+  ],
+  "crates/html/src/layout/float/band_flow/element.rs": [
+   "BandFlow",
+   "BandFlow.fill_inline",
+   "BandFlow.plan",
+   "BandFlow::new"
+  ],
+  "crates/html/src/layout/float/band_flow/fragment.rs": [
+   "FragmentFlow",
+   "Probe::new",
+   "ProbeScopes",
+   "ProbeScopes.clamp",
+   "ProbeScopes.positioning"
+  ],
+  "crates/html/src/layout/float/band_flow/holders.rs": [
+   "Placing",
+   "Placing.build",
+   "Placing.cb",
+   "Placing.cull",
+   "Placing.height",
+   "Placing.inline_up",
+   "Placing.paint",
+   "Placing.vert",
+   "holders"
+  ],
+  "crates/html/src/layout/float/band_flow/kid.rs": [
+   "Kid",
+   "Kid.cull",
+   "Kid.float_floor",
+   "Kid.flow",
+   "Kid.flow_key",
+   "Kid.intrinsic",
+   "Kid.lead",
+   "Kid.lead_base",
+   "Kid.margin_offset",
+   "Kid.nest",
+   "Kid.pagination_offset",
+   "Kid.start_open",
+   "Kid.watched",
+   "Nest"
+  ],
+  "crates/html/src/layout/float/band_flow/mod.rs": [
+   "Probe",
+   "Slot",
+   "Slot.avail",
+   "Slot.b",
+   "Slot.clamp",
+   "Slot.float_margins",
+   "Slot.geometry",
+   "Slot.h",
+   "Slot.i",
+   "Slot.kids",
+   "Slot.overflow",
+   "Slot.prepared",
+   "Slot.shapes",
+   "Slot.x",
+   "Slot.y",
+   "mod fragment",
+   "mod holders",
+   "mod overflow",
+   "mod prepared",
+   "mod probe",
+   "use BandFlow",
+   "use Edge",
+   "use Kid",
+   "use Nest"
+  ],
+  "crates/html/src/layout/float/band_flow/overflow.rs": [
+   "Plan",
+   "Plan.height",
+   "Plan.measured_extent",
+   "Plan.slots",
+   "Plan.width",
+   "Plan::measured"
+  ],
+  "crates/html/src/layout/float/band_flow/prepared.rs": [
+   "Prepared",
+   "Prepared::new"
+  ],
+  "crates/html/src/layout/float/band_flow/probe.rs": [
+   "intrinsic_of",
+   "probe_of"
+  ],
+  "crates/html/src/layout/float/band_flow_host/float_box.rs": [
+   "float_box"
+  ],
+  "crates/html/src/layout/float/band_flow_host/mod.rs": [
+   "mod float_box",
+   "mod single"
+  ],
+  "crates/html/src/layout/float/band_flow_host/single.rs": [
+   "frame"
+  ],
+  "crates/html/src/layout/float/band_nest.rs": [
+   "band_nest",
+   "band_nest_block",
+   "band_seq",
+   "mod group"
+  ],
+  "crates/html/src/layout/float/band_nest/group.rs": [
+   "paint_group"
+  ],
+  "crates/html/src/layout/float/mod.rs": [
+   "mod band_flow",
+   "mod band_nest",
+   "use BandWork"
+  ],
+  "crates/html/src/layout/fragment/decoration.rs": [
+   "Decoration::for_slice"
+  ],
+  "crates/html/src/layout/fragment/flow/blocks/flex.rs": [
+   "FlexFrame",
+   "FlexFrame.column",
+   "FlexFrame.lines",
+   "FlexLine",
+   "FlexLine.end",
+   "FlexLine.items",
+   "FlexLine.order",
+   "FlexLine.start",
+   "FlexPush"
+  ],
+  "crates/html/src/layout/fragment/flow/blocks/grid.rs": [
+   "Pushed",
+   "RowPush"
+  ],
+  "crates/html/src/layout/fragment/flow/blocks/laid.rs": [
+   "Laid",
+   "Laid.boxes",
+   "Laid.content",
+   "Laid.flexes"
+  ],
+  "crates/html/src/layout/fragment/flow/blocks/mod.rs": [
+   "BlockBox::collect",
+   "use Laid",
+   "use Pushed",
+   "use RowPush"
+  ],
+  "crates/html/src/layout/fragment/flow/continuation.rs": [
+   "ContentLine",
+   "ContentLine.bottom",
+   "ContentLine.byte",
+   "ContentLine.consumed_before",
+   "ContentLine.paragraph",
+   "ContentLine.prefix",
+   "ContentLine.state",
+   "ContentLine.top"
+  ],
+  "crates/html/src/layout/fragment/flow/independent.rs": [
+   "use PagePercentages"
+  ],
+  "crates/html/src/layout/fragment/flow/independent/percentages.rs": [
+   "use PagePercentages"
+  ],
+  "crates/html/src/layout/fragment/flow/independent/percentages/pages.rs": [
+   "PagePercentages"
+  ],
+  "crates/html/src/layout/fragment/flow/inline.rs": [
+   "Inline",
+   "Inline.lines"
+  ],
+  "crates/html/src/layout/fragment/flow/line_growth.rs": [
+   "LinePush"
+  ],
+  "crates/html/src/layout/fragment/flow/measurements.rs": [
+   "FlowMeasure::at"
+  ],
+  "crates/html/src/layout/fragment/flow/mod.rs": [
+   "FlowGeometry",
+   "FlowGeometry.inline",
+   "mod blocks"
+  ],
+  "crates/html/src/layout/fragment/flow_margins.rs": [
+   "FlowMargins.margin_bottom",
+   "FlowMargins.margin_top"
+  ],
+  "crates/html/src/layout/fragment/mod.rs": [
+   "COLUMNS",
+   "ShapeCx",
+   "mod paint_source",
+   "mod plan"
+  ],
+  "crates/html/src/layout/fragment/paginate/mod.rs": [
+   "Paginate"
+  ],
+  "crates/html/src/layout/fragment/paginate/watch.rs": [
+   "Watched::normal"
+  ],
+  "crates/html/src/layout/fragment/paginate/watch/construct.rs": [
+   "Watched::for_blocks_axis",
+   "Watched::new"
+  ],
+  "crates/html/src/layout/fragment/paint_source.rs": [
+   "BareRecords",
+   "BareRecords::get",
+   "Nested",
+   "Nested.bare",
+   "Nested.boxes",
+   "Nested.extent",
+   "Nested.families",
+   "Nested.presentations",
+   "Nested.routes",
+   "SourceSlices",
+   "SourceSlices.boxes",
+   "SourceSlices.nested",
+   "SourceSlices.nodes"
+  ],
+  "crates/html/src/layout/fragment/plan/mod.rs": [
+   "use Completion",
+   "use Plan"
+  ],
+  "crates/html/src/layout/fragment/plan/oof/stream.rs": [
+   "Input",
+   "Input.block_start",
+   "Input.first",
+   "Input.inline_start"
+  ],
+  "crates/html/src/layout/fragment/plan/result.rs": [
+   "Completion",
+   "Plan",
+   "Plan.completion",
+   "Plan.failure",
+   "Plan.fragments"
+  ],
+  "crates/html/src/layout/fragment/push/measured.rs": [
+   "Growth",
+   "Growth.amount",
+   "Growth.at",
+   "Growth.forced",
+   "Growth.target",
+   "Regrow",
+   "Regrow.build",
+   "Regrow.dom",
+   "Regrow.laid",
+   "Regrow.opts"
+  ],
+  "crates/html/src/layout/fragment/push/mod.rs": [
+   "use Growth"
+  ],
+  "crates/html/src/layout/fragment/token/fc.rs": [
+   "InlineState"
+  ],
+  "crates/html/src/layout/fragment/types/lazy.rs": [
+   "FragmentHandle",
+   "FragmentHandle::measurement",
+   "FragmentMeasurement",
+   "FragmentMeasurement::measure"
+  ],
+  "crates/html/src/layout/fragment/types/mod.rs": [
+   "use Frag",
+   "use Kid",
+   "use RepeatGeom"
+  ],
+  "crates/html/src/layout/fragment/types/repeat.rs": [
+   "Repeat.foot",
+   "Repeat.foot_els",
+   "Repeat.geom",
+   "Repeat.head_els",
+   "Repeat.row_ends",
+   "RepeatGeom"
+  ],
+  "crates/html/src/layout/fragment/types/row_keep.rs": [
+   "RowKeep"
+  ],
+  "crates/html/src/layout/fragment/types/rows.rs": [
+   "Frag",
+   "Frag.col",
+   "Frag.copy",
+   "Frag.foot",
+   "Frag.from",
+   "Frag.h",
+   "Frag.head",
+   "Frag.kid",
+   "Frag.y",
+   "Kid",
+   "Kid.avoid",
+   "Kid.force_before",
+   "Kid.keep",
+   "Kid.line_keep",
+   "Kid.monolith",
+   "Kid.solid",
+   "Kid.table_rows",
+   "Par"
+  ],
+  "crates/html/src/layout/fragment/types/stack_child.rs": [
+   "StackChild",
+   "StackChild.force_before",
+   "StackChild.frags",
+   "StackChild.regrow",
+   "StackChild.source",
+   "StackChild.watched",
+   "StackChild::kid"
+  ],
+  "crates/html/src/layout/list/list_item/mod.rs": [
+   "mod styled"
+  ],
+  "crates/html/src/layout/multicol/column_baselines.rs": [
+   "Measurements::new"
+  ],
+  "crates/html/src/layout/multicol/column_regrow.rs": [
+   "ColumnStack::lay_out_main",
+   "mod copies",
+   "mod numeric",
+   "use ColumnStack"
+  ],
+  "crates/html/src/layout/multicol/column_regrow/copies.rs": [
+   "rebuild",
+   "reserve"
+  ],
+  "crates/html/src/layout/multicol/column_regrow/growth.rs": [
+   "ColumnStack::growth_requests"
+  ],
+  "crates/html/src/layout/multicol/column_regrow/numeric.rs": [
+   "ColumnStack::numeric_balance",
+   "ColumnStack::reset_numeric",
+   "ColumnStack::settle_numeric",
+   "Input",
+   "Input.geometry",
+   "Input.laid",
+   "Input.lines",
+   "mod model"
+  ],
+  "crates/html/src/layout/multicol/column_regrow/numeric/lines.rs": [
+   "Lines"
+  ],
+  "crates/html/src/layout/multicol/column_regrow/numeric/model.rs": [
+   "Model",
+   "Model::accepts",
+   "Model::measure",
+   "Model::state",
+   "Model::uncommitted"
+  ],
+  "crates/html/src/layout/multicol/column_regrow/numeric/serial.rs": [
+   "Serial"
+  ],
+  "crates/html/src/layout/multicol/column_regrow/trial.rs": [
+   "ColumnStack::regrow_children"
+  ],
+  "crates/html/src/layout/multicol/column_stack/balance/mod.rs": [
+   "ColumnStack::balance"
+  ],
+  "crates/html/src/layout/multicol/column_stack/mod.rs": [
+   "ColumnStack",
+   "ColumnStack.axis",
+   "ColumnStack.balance_failure",
+   "ColumnStack.children",
+   "ColumnStack.col_w",
+   "ColumnStack.fixed_height",
+   "ColumnStack.forced_h",
+   "ColumnStack.lines_plan",
+   "ColumnStack.oof",
+   "ColumnStack::kid_geoms",
+   "ColumnStack::with_deferred"
+  ],
+  "crates/html/src/layout/multicol/column_stack/oof.rs": [
+   "ColumnStack::plan_oof",
+   "ColumnStack::with_oof",
+   "State",
+   "State.geometry",
+   "State.plan"
+  ],
+  "crates/html/src/layout/multicol/column_stack/oof/source.rs": [
+   "ColumnStack::oof_inputs"
+  ],
+  "crates/html/src/layout/multicol/container/kids.rs": [
+   "column_kids",
+   "stack_children"
+  ],
+  "crates/html/src/layout/multicol/container/mod.rs": [
+   "mod kids"
+  ],
+  "crates/html/src/layout/multicol/deferred.rs": [
+   "Recipe",
+   "Recipe.intrinsic_builds",
+   "Recipe::measure",
+   "Recipe::new",
+   "Recipe::resolved_host"
+  ],
+  "crates/html/src/layout/multicol/deferred/children.rs": [
+   "Recipe::recorded_children"
+  ],
+  "crates/html/src/layout/multicol/dimensions.rs": [
+   "MulticolDimensions::measured"
+  ],
+  "crates/html/src/layout/multicol/measure/children.rs": [
+   "measure_children",
+   "measured_nested"
+  ],
+  "crates/html/src/layout/multicol/measure/independent_kid.rs": [
+   "gate",
+   "own_layout_gate"
+  ],
+  "crates/html/src/layout/multicol/measure/laid.rs": [
+   "children"
+  ],
+  "crates/html/src/layout/multicol/measure/mod.rs": [
+   "mod children",
+   "mod independent_kid",
+   "mod laid",
+   "use plan_at"
+  ],
+  "crates/html/src/layout/multicol/measure/stack_plan.rs": [
+   "plan_at"
+  ],
+  "crates/html/src/layout/multicol/mod.rs": [
+   "mod column_regrow",
+   "mod column_stack",
+   "mod deferred",
+   "mod stack_child"
+  ],
+  "crates/html/src/layout/multicol/stack_child/factory.rs": [
+   "fragments",
+   "new"
+  ],
+  "crates/html/src/layout/multicol/stack_child/mod.rs": [
+   "mod factory",
+   "use Prepared",
+   "use prepare"
+  ],
+  "crates/html/src/layout/multicol/stack_child/prepare.rs": [
+   "Prepared"
+  ],
+  "crates/html/src/layout/native_box.rs": [
+   "native_content_box"
+  ],
+  "crates/html/src/layout/page/margin_layout/mod.rs": [
+   "Place"
+  ],
+  "crates/html/src/layout/page/page_stack/kid.rs": [
+   "LeafPaint",
+   "PageKid",
+   "PageKid.float_extent",
+   "PageKid.float_id",
+   "PageKid.force_after",
+   "PageKid.force_before",
+   "PageKid.frags",
+   "PageKid.inner_top",
+   "PageKid.leaf",
+   "PageKid.monolith",
+   "PageKid.percentages",
+   "PageKid.regrow",
+   "PageKid.renamed",
+   "PageKid.replay",
+   "PageKid.watched"
+  ],
+  "crates/html/src/layout/page/page_stack/mod.rs": [
+   "MarginBox",
+   "PageStack",
+   "PageStack.oof",
+   "mod oof",
+   "use PageKid"
+  ],
+  "crates/html/src/layout/page/page_stack/oof.rs": [
+   "Normal",
+   "Normal.count",
+   "Normal.geoms",
+   "Normal.names",
+   "Normal.plan",
+   "PageStack::plan_oof",
+   "State",
+   "State.fixed",
+   "State.plan",
+   "State.sources"
+  ],
+  "crates/html/src/layout/positioned/containing_block/layers/scope.rs": [
+   "LayerScope::fixed_only"
+  ],
+  "crates/html/src/layout/positioned/containing_block/metrics.rs": [
+   "Dependencies",
+   "Dependencies.static_position",
+   "PositionedMetrics",
+   "PositionedMetrics.cb_id",
+   "PositionedMetrics.dependencies",
+   "PositionedMetrics.normal_offset",
+   "PositionedMetrics.normal_size",
+   "PositionedMetrics.original_cb_rect",
+   "PositionedMetrics.static_rect",
+   "PositionedMetrics::normal_rect",
+   "Snapshot.containing_blocks",
+   "Snapshot.elsewhere",
+   "Snapshot.flows",
+   "Snapshot.native",
+   "Snapshot.normal",
+   "Snapshot.positioned",
+   "Snapshot::get",
+   "Snapshot::native_along",
+   "Snapshot::native_oof"
+  ],
+  "crates/html/src/layout/positioned/containing_block/metrics/fragmentation.rs": [
+   "Source",
+   "Source.fixed",
+   "Source.id",
+   "Source.inside_fixed",
+   "Source.kid",
+   "Source.metrics",
+   "Source.native",
+   "Source.owner",
+   "Source.owner_rect",
+   "Source.policy"
+  ],
+  "crates/html/src/layout/positioned/containing_block/metrics/layout.rs": [
+   "PageSource",
+   "defer",
+   "use collect_nodes",
+   "use collect_paged"
+  ],
+  "crates/html/src/layout/positioned/containing_block/metrics/layout/native.rs": [
+   "Native"
+  ],
+  "crates/html/src/layout/positioned/containing_block/metrics/layout/source.rs": [
+   "collect_nodes",
+   "collect_paged"
+  ],
+  "crates/html/src/layout/positioned/containing_block/metrics/record.rs": [
+   "Entry",
+   "Entry.border",
+   "Entry.cb",
+   "Entry.clone_edges",
+   "Entry.node",
+   "Entry.positioned",
+   "Recorder.nodes",
+   "Recorder::snapshot"
+  ],
+  "crates/html/src/layout/probe.rs": [
+   "Sink::borrow",
+   "Sink::push"
+  ],
+  "crates/html/src/layout/retained.rs": [
+   "mod fragments"
+  ],
+  "crates/html/src/layout/retained/fragments.rs": [
+   "FragmentTarget.boxes",
+   "FragmentTarget.owner",
+   "FragmentTarget.store",
+   "FragmentTarget::write",
+   "InlineFragments::begin",
+   "InlineFragments::push"
+  ],
+  "crates/html/src/layout/reuse/band_plan/mod.rs": [
+   "BandPlans",
+   "BandPlans.work"
+  ],
+  "crates/html/src/layout/reuse/child_plan.rs": [
+   "ChildPlans",
+   "ChildPlans::stats",
+   "PlanStats",
+   "PlanStats.built",
+   "PlanStats.kept",
+   "PlanStats.reused"
+  ],
+  "crates/html/src/layout/reuse/deferred.rs": [
+   "Store::deferred_frames",
+   "Store::deferred_repaints",
+   "Store::frame_epoch"
+  ],
+  "crates/html/src/layout/reuse/far/state.rs": [
+   "Store::far_records"
+  ],
+  "crates/html/src/layout/reuse/mod.rs": [
+   "mod child_plan",
+   "mod replay"
+  ],
+  "crates/html/src/layout/reuse/paragraph/mod.rs": [
+   "KeepStats",
+   "KeepStats.missed",
+   "KeepStats.recorded",
+   "KeepStats.refused",
+   "KeepStats.resumed",
+   "Records",
+   "Records::stats",
+   "use Refusal"
+  ],
+  "crates/html/src/layout/reuse/paragraph/refusal.rs": [
+   "Refusal"
+  ],
+  "crates/html/src/layout/reuse/record.rs": [
+   "Record"
+  ],
+  "crates/html/src/layout/reuse/replay/mod.rs": [
+   "mod slot"
+  ],
+  "crates/html/src/layout/reuse/replay/slot.rs": [
+   "note_input"
+  ],
+  "crates/html/src/layout/reuse/store.rs": [
+   "Store.band_plans",
+   "Store.child_plans",
+   "Store.paragraphs",
+   "Store::same_tree"
+  ],
+  "crates/html/src/layout/reuse/store/probes.rs": [
+   "Store::key_holds_boxes",
+   "Store::recorded"
+  ],
+  "crates/html/src/layout/table/anon/mod.rs": [
+   "use RowCarry",
+   "use TableRow"
+  ],
+  "crates/html/src/layout/table/anon/rows.rs": [
+   "RowCarry",
+   "TableRow",
+   "TableRow.carry"
+  ],
+  "crates/html/src/layout/table/build_rows.rs": [
+   "collect_group_edges",
+   "column_bands"
+  ],
+  "crates/html/src/layout/table/columns/mod.rs": [
+   "mod widths"
+  ],
+  "crates/html/src/layout/table/columns/widths.rs": [
+   "push_col_bands"
+  ],
+  "crates/html/src/layout/table/context.rs": [
+   "ColumnLayer",
+   "GroupEdge",
+   "TableLayers"
+  ],
+  "crates/html/src/layout/table/mod.rs": [
+   "mod build_rows",
+   "mod context"
+  ],
+  "crates/html/src/paint/coordinator/capture.rs": [
+   "LineCapture::complete",
+   "LineCapture::job_count",
+   "LineCapture::line_count",
+   "movable"
+  ],
+  "crates/html/src/paint/coordinator/mod.rs": [
+   "inline_capacities",
+   "mod capture",
+   "use LineCapture",
+   "use movable"
+  ],
+  "crates/html/src/paint/coordinator/segments.rs": [
+   "node",
+   "record"
+  ],
+  "crates/html/src/paint/raster/fill.rs": [
+   "bounds"
+  ],
+  "crates/html/src/paint/raster/mod.rs": [
+   "use fill_bounds",
+   "with_background"
+  ],
+  "crates/html/src/text/clamp/measure.rs": [
+   "MeasuredClamp"
+  ],
+  "crates/html/src/text/clamp/mod.rs": [
+   "use ClampPlan"
+  ],
+  "crates/html/src/text/fonts/loading.rs": [
+   "covers_space",
+   "load_faces",
+   "size_adjust"
+  ],
+  "crates/html/src/text/fonts/mod.rs": [
+   "alias",
+   "use covers_space",
+   "use load_faces",
+   "use size_adjust"
+  ],
+  "crates/html/src/text/inline/collect/retained.rs": [
+   "Runs",
+   "Runs::complete",
+   "Runs::new",
+   "Runs::next"
+  ],
+  "crates/html/src/text/inline/mod.rs": [
+   "collect_mixed",
+   "use Runs"
+  ],
+  "crates/html/src/text/metrics/mod.rs": [
+   "ic_px",
+   "install_probe",
+   "install_vprobe"
+  ],
+  "crates/html/src/text/metrics/platform.rs": [
+   "FontContext::with_facts_provider"
+  ],
+  "crates/html/src/text/mod.rs": [
+   "mod raster"
+  ],
+  "crates/html/src/text/paragraph/atom_fit.rs": [
+   "Fitted",
+   "mod check"
+  ],
+  "crates/html/src/text/paragraph/kept/mod.rs": [
+   "KeptAtoms",
+   "KeptSlot",
+   "KeptSlot::is_filled",
+   "Paragraph::keep_into",
+   "Paragraph::keep_painted"
+  ],
+  "crates/html/src/text/paragraph/measure/frame_cache.rs": [
+   "FrameCache",
+   "FrameCache::get",
+   "FrameCache::insert"
+  ],
+  "crates/html/src/text/paragraph/measure/mod.rs": [
+   "MeasureCache.fitted",
+   "MeasureCache.split_misses"
+  ],
+  "crates/html/src/text/paragraph/mod.rs": [
+   "mod atom_fit",
+   "use KeptAtoms",
+   "use KeptSlot"
+  ],
+  "crates/html/src/text/paragraph/model/construct.rs": [
+   "Paragraph::empty"
+  ],
+  "crates/html/src/text/paragraph_state.rs": [
+   "ParagraphState.vertical"
+  ],
+  "crates/html/src/text/raster.rs": [
+   "Background",
+   "ReplicatedBackground",
+   "background_offset"
+  ],
+  "crates/html/src/text/text_box.rs": [
+   "edge_inset"
+  ],
+  "crates/html/src/text/vertical/inline_measure.rs": [
+   "InlineMeasure"
+  ],
+  "crates/html/src/text/vertical/measurements.rs": [
+   "VerticalMeasures"
+  ]
  }
 }

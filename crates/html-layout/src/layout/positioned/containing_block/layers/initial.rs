@@ -32,7 +32,7 @@ impl Positioning {
     }
 
     /// Take what the top ICB layer collected and close it.
-    pub fn icb_close(&self) -> Vec<AnyElement> {
+    pub(crate) fn icb_close(&self) -> Vec<AnyElement> {
         self.anchors.borrow_mut().pop();
         self.pending.borrow_mut().pop();
         let layer = self.icb.borrow_mut().pop();

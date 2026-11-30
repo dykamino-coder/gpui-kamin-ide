@@ -27,7 +27,8 @@ pub(super) struct Placing<'a> {
 /// Holders for `kids` in paint order: block-level boxes (step 4), floats
 /// (step 5), inline content (step 7), then paint groups (step 8), each at
 /// its physical place relative to `origin`.
-pub fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, f32)) -> Vec<AnyElement> {
+#[test_pub]
+pub(crate) fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, f32)) -> Vec<AnyElement> {
     let mut flat: Vec<(&Kid, &Slot)> = Vec::new();
     for which in [Layer::Block, Layer::Float, Layer::Inline, Layer::Group] {
         flatten(kids, slots, which, &mut flat);

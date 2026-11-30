@@ -7,7 +7,7 @@ mod column_baselines;
 pub mod column_flow;
 mod column_measure;
 test_pub_mod! { mod column_regrow; }
-pub mod column_stack;
+test_pub_mod! { pub(crate) mod column_stack; }
 pub mod container;
 test_pub_mod! { mod deferred; }
 pub mod dimensions;

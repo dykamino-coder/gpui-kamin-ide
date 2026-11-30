@@ -25,7 +25,9 @@ mod prepaint;
 use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
 pub(crate) use kid::{GroupWrap, ShapeOf};
-pub use kid::{Kid, Kind, Nest};
+pub use kid::Kind;
+#[test_pub]
+pub(crate) use kid::{Kid, Nest};
 use std::{cell::Cell, rc::Rc, sync::Arc};
 mod place;
 use place::place_seq;
@@ -36,7 +38,8 @@ use flow_kid::place_flow;
 mod element;
 test_pub_mod! { mod fragment; }
 test_pub_mod! { mod holders; }
-pub use element::BandFlow;
+#[test_pub]
+pub(crate) use element::BandFlow;
 mod tap;
 use tap::Tap;
 mod cache;
@@ -47,7 +50,7 @@ use probe::{intrinsic, intrinsic_of, probe, probe_of};
 
 /// Вырезы обтекания для строк потокового ребёнка: левые и правые формы от
 /// его верха (`FloatBands::shapes`).
-pub type Shapes = Arc<(Vec<FloatShape>, Vec<FloatShape>)>;
+pub(crate) type Shapes = Arc<(Vec<FloatShape>, Vec<FloatShape>)>;
 
 /// Построитель ребёнка: `(ширина контекста, доступная ширина, вырезы,
 /// высота содержимого) -> элемент`. Готовая проба живёт до paint.
@@ -64,7 +67,8 @@ pub type Build = Rc<
 >;
 
 mod edge;
-pub use edge::Edge;
+#[test_pub]
+pub(crate) use edge::Edge;
 
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.

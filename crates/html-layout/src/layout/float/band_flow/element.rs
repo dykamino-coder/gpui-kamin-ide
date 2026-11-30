@@ -10,7 +10,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 #[test_pub(fields(plan, fill_inline))]
-pub struct BandFlow {
+#[test_pub]
+pub(crate) struct BandFlow {
     pub(super) paint: Rc<Deferred>,
     pub(super) build: ChildBuild,
     pub(super) kids: Rc<Vec<Kid>>,

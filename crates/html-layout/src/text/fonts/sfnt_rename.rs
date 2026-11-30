@@ -15,7 +15,7 @@ use std::hash::{Hash, Hasher};
 const FAMILY_IDS: [u16; 5] = [1, 4, 6, 16, 21];
 
 /// A family name derived from the file bytes: equal files share it.
-pub fn unique_family(bytes: &[u8]) -> String {
+pub(crate) fn unique_family(bytes: &[u8]) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     bytes.hash(&mut hasher);
     format!("kamin-face-{:016x}", hasher.finish())
@@ -23,7 +23,7 @@ pub fn unique_family(bytes: &[u8]) -> String {
 
 /// The sfnt with the family records of its `name` table set to `family`;
 /// None when the table directory or the `name` table is malformed.
-pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
+pub(crate) fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
     let be16 = |at: usize| Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?));
     let be32 = |at: usize| Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
     let count = be16(4)? as usize;

@@ -10,15 +10,15 @@ use gpui::{Bounds, Pixels};
 /// поднимается к его верху. Точка меряется пробами локальной раскладки и
 /// применяется потолком высоты итоговой сборки того же кадра.
 #[derive(Clone, Debug)]
-pub struct ClampEntry {
+pub(crate) struct ClampEntry {
     pub bounds: Bounds<Pixels>,
     /// Высота строки в точках; 0 — блок без собственного текста.
     pub line: f32,
     /// Строки не считаются (элемент внутри вложенного BFC).
-    pub skip_count: bool,
+    pub(crate) skip_count: bool,
     /// Коробка с ЗАДАННОЙ высотой: фрагментировать нечего, пересечённая
     /// точкой среза она прячется целиком.
-    pub fixed_height: bool,
+    pub(crate) fixed_height: bool,
     /// Нижние рамка и паддинг коробки в точках. Проба меряет ПАДДИНГ-БОКС,
     /// а фрагментированная коробка своих нижних рамки и паддинга не теряет
     /// (css-overflow-4 §5.3): на них укорачивается бюджет строк и на них же
@@ -50,7 +50,7 @@ pub struct ClampEntry {
     /// повторный локальный замер потерял бы признак обрезки
     /// (css-overflow-4 §5.3: вставка знака
     /// «must not cause a reevaluation of the effects of `continue`»).
-    pub clamped: Option<usize>,
+    pub(crate) clamped: Option<usize>,
     /// Пустая поточная блочная коробка (без содержимого): сама по себе —
     /// возможная точка среза МЕЖДУ блоками (css-overflow-4 §5.3).
     pub empty: bool,
@@ -59,7 +59,7 @@ pub struct ClampEntry {
     pub span: Option<(u32, u32)>,
     /// Top border of a box probe: the probe measures the padding box, a
     /// cut above the box goes above its border.
-    pub bt_before: f32,
+    pub(crate) bt_before: f32,
     /// Absolutely positioned box: not hidden by the clamp (Blink keeps
     /// out-of-flow boxes painted), its overflow stays visible.
     pub positioned: bool,
@@ -116,7 +116,7 @@ pub fn clamp_next_seq(key: u64, cx: &LayoutCx) -> u32 {
 }
 
 /// Number the next paragraph of the clamp container would get.
-pub fn clamp_peek_seq(key: u64, cx: &LayoutCx) -> u32 {
+pub(crate) fn clamp_peek_seq(key: u64, cx: &LayoutCx) -> u32 {
     cx.clamp.build.seq.borrow().get(&key).copied().unwrap_or(0)
 }
 
@@ -134,7 +134,7 @@ pub fn open_clamp_span(cx: &crate::layout::cx::LayoutCx) -> Option<ClampSpan> {
     Some(std::rc::Rc::new(std::cell::Cell::new((first, u32::MAX))))
 }
 
-pub fn close_clamp_span(span: Option<ClampSpan>, cx: &LayoutCx) {
+pub(crate) fn close_clamp_span(span: Option<ClampSpan>, cx: &LayoutCx) {
     if let (Some(span), Some((key, _))) = (span, clamp_context(cx)) {
         span.set((span.get().0, clamp_peek_seq(key, cx)));
     }

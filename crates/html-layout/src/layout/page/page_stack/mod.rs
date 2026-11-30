@@ -69,7 +69,8 @@ impl PageGeom {
 
 mod kid;
 pub(crate) use kid::LeafPaint;
-pub use kid::PageKid;
+#[test_pub]
+pub(crate) use kid::PageKid;
 
 /// Геометрия листа по его номеру (с нуля) и имени страницы: каскад
 /// `@page` (`:first`, `:left`/`:right`, имена) решает стенд.
@@ -78,7 +79,8 @@ pub type PageGeomFn = std::rc::Rc<dyn Fn(usize, &str) -> PageGeom>;
 /// Порождённый марджин-бокс листа (css-page-3 §margin-boxes): элемент во весь
 /// border box, его копия для меры по содержимому, заданные размеры (border box,
 /// `None` — `auto`) и поля (`None` — `auto`), верх/право/низ/лево.
-pub struct MarginBox {
+#[test_pub]
+pub(crate) struct MarginBox {
     pub place: crate::layout::page::margin_layout::Place,
     /// Элемент коробки по её border box (ширина, высота) — строится после
     /// раскладки, с размером в точках.
@@ -92,14 +94,15 @@ pub struct MarginBox {
 }
 
 /// Марджин-боксы листа по номеру, имени, числу листов и геометрии.
-pub type MarginFn = std::rc::Rc<dyn Fn(usize, &str, usize, &PageGeom) -> Vec<MarginBox>>;
+pub(crate) type MarginFn = std::rc::Rc<dyn Fn(usize, &str, usize, &PageGeom) -> Vec<MarginBox>>;
 
 /// Стопка страниц: page area каждой — фрагментаинер (css-break-4 §2). Листы
 /// раскладываются сеткой и МАСШТАБИРУЮТСЯ до вмещения в свою коробку: стенд
 /// сравнивает кадр целиком, а печатный эталон WPT тоже многостраничен, и
 /// сравнивать надо все страницы обеих сторон.
 #[test_pub(fields(oof))]
-pub struct PageStack {
+#[test_pub]
+pub(crate) struct PageStack {
     complete: std::cell::Cell<bool>,
     pub(crate) kids: Vec<PageKid>,
     measured: std::collections::HashMap<(usize, usize), continuation::CopyGeometry>,
@@ -172,12 +175,12 @@ impl PageStack {
     }
 
     /// Последняя предраскладка получила согласованный план; incomplete не рисуется.
-    pub fn has_complete_plan(&self) -> bool {
+    pub(crate) fn has_complete_plan(&self) -> bool {
         self.complete.get()
             && self.plan.borrow().completion == crate::layout::fragment::plan::Completion::Complete
     }
 
-    pub fn with_select(mut self, select: Option<Vec<usize>>) -> Self {
+    pub(crate) fn with_select(mut self, select: Option<Vec<usize>>) -> Self {
         self.select = select;
         self
     }

@@ -109,7 +109,8 @@ pub(crate) type Rebuild =
     dyn Fn(&Struts, usize) -> Option<(gpui::AnyElement, Vec<gpui::AnyElement>)>;
 
 /// A stack child paginated by its own layout (see the module docs).
-pub struct Paginate {
+#[test_pub]
+pub(crate) struct Paginate {
     /// The child itself is an avoided row (`avoid_row`): it is placed as a
     /// `break-inside: avoid` box by the stack.
     pub(crate) avoid_root: bool,

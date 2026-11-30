@@ -5,15 +5,9 @@ use super::epochs::{Change, Epochs};
 use crate::dom::BoxId;
 use crate::layout::retained::LayoutSlot;
 
-#[cfg_attr(
-    not(feature = "engine-test-support"),
-    expect(
-        dead_code,
-        reason = "the per-box layout cache lands before its consumers"
-    )
-)]
 impl BoxTree {
     /// Epochs of the layout inputs of a box.
+    #[cfg(feature = "engine-test-support")]
     #[test_pub]
     pub(crate) fn epochs(&self, id: BoxId) -> Option<Epochs> {
         self.get(id).map(|r| r.epochs)
@@ -38,6 +32,7 @@ impl BoxTree {
     }
 
     /// Children of the box in document order.
+    #[cfg(feature = "engine-test-support")]
     #[test_pub]
     pub(crate) fn children(&self, id: BoxId) -> impl Iterator<Item = BoxId> + '_ {
         let first = self.get(id).map_or(BoxId::NONE, |r| r.first);

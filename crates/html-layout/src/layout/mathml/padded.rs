@@ -5,10 +5,10 @@ pub(super) struct Parameters {
     pub width: Option<f32>,
     pub ascent: Option<f32>,
     pub descent: Option<f32>,
-    pub lspace: f32,
-    pub voffset: f32,
-    pub css_width: Option<f32>,
-    pub css_height: Option<f32>,
+    pub(crate) lspace: f32,
+    pub(crate) voffset: f32,
+    pub(crate) css_width: Option<f32>,
+    pub(crate) css_height: Option<f32>,
     pub rtl: bool,
 }
 pub(super) fn padded(inner: Metrics, p: Parameters) -> (Metrics, [f32; 2]) {

@@ -20,8 +20,9 @@ pub(crate) use state::Metrics;
 #[cfg(test)]
 mod tests;
 mod text_system;
-pub use crate::text::metrics::families::font_installed;
-pub use crate::text::metrics::families::fonts_known;
+pub(crate) use crate::text::metrics::families::font_installed;
+#[cfg(test)]
+pub(crate) use crate::text::metrics::families::fonts_known;
 use crate::text::metrics::families::fractions;
 pub use crate::text::metrics::families::set_doc_family;
 pub(crate) use crate::text::metrics::text_system::{font_extents, math_metrics};
@@ -110,16 +111,6 @@ pub fn vmetrics_px(
     let f = got.unwrap_or(V_FALLBACK);
     fonts.metrics.vcache.borrow_mut().insert(key, f);
     (f.0 * size_px, f.1 * size_px, f.2 * size_px)
-}
-
-/// Семейство за родовое `monospace`.
-///
-/// Приложение встраивает JetBrains Mono, поэтому в нём ответ всегда один. А
-/// вот стенды и чужие машины его не несут: подстановка системой даёт
-/// пропорциональный шрифт, и всё, что держится на равной ширине знака,
-/// разъезжается. Поэтому семейство выбирается из НАЛИЧНЫХ.
-pub fn mono_family(vcx: ValueCx<'_>) -> &'static str {
-    vcx.doc.font_snapshot().mono_family(None)
 }
 
 /// Семейство за родовое `monospace` с учётом языка текста. Хром на Windows

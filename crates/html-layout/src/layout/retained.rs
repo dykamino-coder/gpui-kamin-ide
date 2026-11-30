@@ -6,7 +6,8 @@
 test_pub_mod! { mod fragments; }
 mod ink;
 
-pub use fragments::{FragmentTarget, InlineFragments};
+pub(crate) use fragments::FragmentTarget;
+pub use fragments::InlineFragments;
 pub use ink::measured;
 
 /// The layout result of one box between frames.

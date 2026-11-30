@@ -54,10 +54,10 @@ pub static PLAN_RESTYLED: AtomicU64 = AtomicU64::new(0);
 pub static DEFERRED_INLINE: AtomicU64 = AtomicU64::new(0);
 pub static DEFERRED_DECORATION: AtomicU64 = AtomicU64::new(0);
 /// Such edits a replay brought onto the screen: the frame was built.
-pub static ARRIVED_INLINE: AtomicU64 = AtomicU64::new(0);
-pub static ARRIVED_DECORATION: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ARRIVED_INLINE: AtomicU64 = AtomicU64::new(0);
+pub(crate) static ARRIVED_DECORATION: AtomicU64 = AtomicU64::new(0);
 /// Nanoseconds spent deciding and writing the paint-only path.
-pub static WRITE_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static WRITE_NS: AtomicU64 = AtomicU64::new(0);
 /// Elements a restyle of a batch probed (`revision::repaint`): the style
 /// work of an edit is proportional to them.
 pub static RESTYLED_ELEMENTS: AtomicU64 = AtomicU64::new(0);

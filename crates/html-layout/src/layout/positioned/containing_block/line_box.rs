@@ -19,7 +19,7 @@ impl std::ops::Deref for LineBox {
 }
 
 /// Expose this line while the probe prepaints, preserving any outer value.
-pub fn with_line_box<R>(
+pub(crate) fn with_line_box<R>(
     slot: &LineBoxSlot,
     line: (Pixels, Pixels, Pixels),
     f: impl FnOnce() -> R,

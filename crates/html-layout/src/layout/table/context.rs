@@ -12,25 +12,25 @@ pub(super) struct TableGeom<'a> {
     pub e: &'a Element,
     pub inherited: &'a BoxStyle,
     pub cols: u16,
-    pub zero_cols: Vec<bool>,
+    pub(crate) zero_cols: Vec<bool>,
     pub grid: super::slot_grid::TableGrid<'a>,
-    pub cols_collapsed: Vec<bool>,
-    pub collapse_cells: bool,
-    pub win_edges: HashMap<u64, [f32; 4]>,
+    pub(crate) cols_collapsed: Vec<bool>,
+    pub(crate) collapse_cells: bool,
+    pub(crate) win_edges: HashMap<u64, [f32; 4]>,
     /// Used styles of collapsed-model cells, shared by like cells of this build.
-    pub edge_styles: super::cell_borders::EdgeStyles,
-    pub table_is_vertical: bool,
-    pub table_font: f32,
-    pub table_em: f32,
-    pub table_family: String,
-    pub row_elements: Vec<&'a Element>,
-    pub spacing: (f32, f32),
-    pub from_cols: Vec<Option<f32>>,
-    pub col_widths: Vec<(Option<f32>, Option<f32>)>,
-    pub cols_pct: Vec<Option<f32>>,
+    pub(crate) edge_styles: super::cell_borders::EdgeStyles,
+    pub(crate) table_is_vertical: bool,
+    pub(crate) table_font: f32,
+    pub(crate) table_em: f32,
+    pub(crate) table_family: String,
+    pub(crate) row_elements: Vec<&'a Element>,
+    pub(crate) spacing: (f32, f32),
+    pub(crate) from_cols: Vec<Option<f32>>,
+    pub(crate) col_widths: Vec<(Option<f32>, Option<f32>)>,
+    pub(crate) cols_pct: Vec<Option<f32>>,
     pub bw: [f32; 4],
-    pub outer_win: [f32; 4],
-    pub have_rows: bool,
+    pub(crate) outer_win: [f32; 4],
+    pub(crate) have_rows: bool,
 }
 
 #[test_pub]
@@ -51,47 +51,47 @@ pub(super) struct GroupEdge<'a> {
 pub(super) struct TableLayers<'a> {
     pub columns: Vec<ColumnLayer<'a>>,
     pub groups: Vec<ColumnLayer<'a>>,
-    pub group_of: HashMap<u64, GroupEdge<'a>>,
-    pub paint_layers: bool,
-    pub rules_groups: bool,
+    pub(crate) group_of: HashMap<u64, GroupEdge<'a>>,
+    pub(crate) paint_layers: bool,
+    pub(crate) rules_groups: bool,
 }
 
 pub(super) struct RowCursor {
-    pub row_ix: usize,
-    pub col_ix: usize,
+    pub(crate) row_ix: usize,
+    pub(crate) col_ix: usize,
     /// Порядок ячеек в сетке, независимо от стабильного ключа DOM.
-    pub cell_order: u32,
-    pub group_refs: HashMap<u64, RefBox>,
-    pub group_bands: HashMap<u64, RowRects>,
+    pub(crate) cell_order: u32,
+    pub(crate) group_refs: HashMap<u64, RefBox>,
+    pub(crate) group_bands: HashMap<u64, RowRects>,
 }
 
 #[derive(Default)]
 pub(super) struct RowsOut {
     pub under: Vec<AnyElement>,
     pub cells: Vec<AnyElement>,
-    pub cells_over: Vec<AnyElement>,
-    pub cell_bgs: CellBgs,
-    pub table_edges: CellEdges,
+    pub(crate) cells_over: Vec<AnyElement>,
+    pub(crate) cell_bgs: CellBgs,
+    pub(crate) table_edges: CellEdges,
 }
 
 pub(super) struct RowState<'a> {
     pub row: &'a Element,
-    pub carry: super::anon::RowCarry<'a>,
-    pub row_ref: RefBox,
-    pub row_rects: Option<RowRects>,
-    pub grp_band: Option<RowRects>,
+    pub(crate) carry: super::anon::RowCarry<'a>,
+    pub(crate) row_ref: RefBox,
+    pub(crate) row_rects: Option<RowRects>,
+    pub(crate) grp_band: Option<RowRects>,
     pub inherited: &'a BoxStyle,
-    pub row_style: BoxStyle,
+    pub(crate) row_style: BoxStyle,
 }
 
 pub(super) struct CellLayout {
     pub cell: Element,
-    pub cm: BoxStyle,
-    pub span_cols: u16,
-    pub span_rows: u16,
-    pub spans_collapsed: bool,
+    pub(crate) cm: BoxStyle,
+    pub(crate) span_cols: u16,
+    pub(crate) span_rows: u16,
+    pub(crate) spans_collapsed: bool,
     pub clipped: bool,
-    pub cell_edge: Option<CellEdge>,
+    pub(crate) cell_edge: Option<CellEdge>,
 }
 
 pub(super) struct CellEdge {

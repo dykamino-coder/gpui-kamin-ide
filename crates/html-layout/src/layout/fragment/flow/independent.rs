@@ -6,6 +6,7 @@ use crate::style::computed::{Display, Position};
 mod parallel;
 pub(crate) use parallel::{Parallel, flow_end};
 mod percentages;
+#[test_pub]
 pub(crate) use percentages::PagePercentages;
 pub(crate) use percentages::page_percentages;
 pub use percentages::{column_percentages, column_percentages_in};

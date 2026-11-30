@@ -16,7 +16,7 @@ pub type CellBgs = Sink<(Bounds<Pixels>, gpui::Hsla)>;
 
 /// Проба фона ячейки: холст во всю коробку ячейки записывает её рамку и
 /// цвет на подготовке кадра (та же механика, что `edge_probe`).
-pub fn cell_bg_probe(bgs: CellBgs, colour: gpui::Hsla) -> AnyElement {
+pub(crate) fn cell_bg_probe(bgs: CellBgs, colour: gpui::Hsla) -> AnyElement {
     bgs.record(move |bounds| (bounds, colour))
 }
 
@@ -30,7 +30,7 @@ pub const GRID_BOX: u8 = u8::MAX;
 
 /// Проба ГРАНИЦЫ СЕТКИ: координаты те же, что у пробы кромок таблицы
 /// (`inset` — ширины её рамочного места), но без самих кромок.
-pub fn grid_probe(edges: CellEdges, inset: [f32; 4]) -> AnyElement {
+pub(crate) fn grid_probe(edges: CellEdges, inset: [f32; 4]) -> AnyElement {
     edge_probe(
         edges,
         [0.0; 4],
@@ -42,7 +42,7 @@ pub fn grid_probe(edges: CellEdges, inset: [f32; 4]) -> AnyElement {
     )
 }
 
-pub fn edge_probe(
+pub(crate) fn edge_probe(
     edges: CellEdges,
     widths: [f32; 4],
     colors: [crate::style::values::value::Color; 4],

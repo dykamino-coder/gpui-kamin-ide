@@ -12,9 +12,11 @@ pub mod segments;
 mod state;
 
 #[test_pub]
+pub(crate) use capture::LineCapture;
+pub use capture::capture;
+#[test_pub]
 pub(crate) use capture::movable;
 pub(crate) use capture::replay_moved;
-pub use capture::{LineCapture, capture};
 pub use children::{atomic, box_policy};
 pub use collector::PaintCollect;
 pub(crate) use deferred::REPLAY;

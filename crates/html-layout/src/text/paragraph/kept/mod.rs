@@ -27,7 +27,8 @@ use std::rc::Rc;
 /// Where a recorded paragraph goes after its paint, and where the next frame
 /// takes it from.
 #[derive(Default)]
-pub struct KeptSlot(Cell<Option<Box<Paragraph>>>);
+#[test_pub]
+pub(crate) struct KeptSlot(Cell<Option<Box<Paragraph>>>);
 
 impl KeptSlot {
     pub(crate) fn take(&self) -> Option<Box<Paragraph>> {
@@ -50,7 +51,8 @@ impl KeptSlot {
 /// A path is a cache of the key: the node found there must have the key, so
 /// a moved node is never taken for another.
 #[derive(Default)]
-pub struct KeptAtoms {
+#[test_pub]
+pub(crate) struct KeptAtoms {
     pub(crate) keys: Vec<u64>,
     pub(crate) path: Vec<u32>,
     pub(crate) ends: Vec<u32>,

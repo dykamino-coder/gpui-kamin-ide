@@ -13,9 +13,9 @@ test_pub_mod! { mod band_flow; }
 #[test_pub]
 pub(crate) use band_flow::cull::BandWork;
 pub mod band_flow_host;
-pub mod band_host;
-pub mod band_measured;
-pub mod band_nest;
+pub(crate) mod band_host;
+pub(crate) mod band_measured;
+test_pub_mod! { pub(crate) mod band_nest; }
 pub mod bands;
 pub mod clear;
 mod float_atom;

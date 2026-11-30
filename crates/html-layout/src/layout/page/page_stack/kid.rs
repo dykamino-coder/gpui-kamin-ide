@@ -85,6 +85,10 @@ impl PageKid {
 // A page shape stores height, cuts, forced breaks and monolithic intervals together.
 #[allow(clippy::type_complexity)]
 #[test_pub(fields(
+    inner_top,
+    force_after,
+    monolith,
+    frags,
     regrow,
     percentages,
     leaf,
@@ -94,7 +98,8 @@ impl PageKid {
     replay,
     renamed
 ))]
-pub struct PageKid {
+#[test_pub(item, fields(force_before))]
+pub(crate) struct PageKid {
     pub el: AnyElement,
     /// Повторная раскладка flex после роста независимого потока.
     pub(crate) regrow: Option<crate::layout::fragment::push::Regrow>,
@@ -116,15 +121,15 @@ pub struct PageKid {
     /// Repeated table sections reserved by the common fragmentation planner.
     pub repeat: Option<crate::layout::fragment::types::Repeat>,
     /// Копии на случай разреза между страницами (см. `StackChild::frags`).
-    pub frags: Vec<AnyElement>,
+    pub(crate) frags: Vec<AnyElement>,
     /// Монолит (css-break-4 §4.1 плюс `contain: size`, как Blink `IsMonolithic`).
-    pub monolith: bool,
+    pub(crate) monolith: bool,
     /// Принудительный разрыв страницы перед/после (css-break-4 §3.1), включая
     /// смену имени страницы (css-page-3 §"Using named pages", п. 4).
-    pub force_before: bool,
+    pub(crate) force_before: bool,
     /// Смена имени страницы создаёт собственный разрыв перед группой.
     pub(crate) renamed: bool,
-    pub force_after: bool,
+    pub(crate) force_after: bool,
     /// Имя страницы, с которого коробка начинается (css-page-3 §using-named-pages:
     /// start value), `""` — без имени. Лист, на котором коробка — первая, берёт
     /// это имя для своего `@page <имя>` (`PageStack::geom_for`).
@@ -133,7 +138,7 @@ pub struct PageKid {
     /// её border box внутри элемента — на него копия поднимается.
     pub mt: f32,
     pub mb: f32,
-    pub inner_top: f32,
+    pub(crate) inner_top: f32,
     /// Flow extent with visible overflow: reserves pages (Blink `ReserveSpaceForMonolithicOverflow`).
     pub reach: Option<f32>,
     /// Block size used by the plan (`prepaint`): fragments reaching it show overflow.

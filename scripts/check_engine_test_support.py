@@ -21,6 +21,7 @@ import tomllib
 
 from computed_test_scopes import scopes
 from html_source_inventory import read as read_sources
+from rust_layer_paths import tokens
 
 
 FEATURE = 'engine-test-support'
@@ -115,55 +116,197 @@ def check(root, features=()):
 
 
 MARKS = 'scripts/layout_test_pub.json'
-# `#[test_pub]`, `#[test_pub(fields(..))]` (plus one per listed field), `test_pub_mod! { .. }`.
-MARK_WORDS = {'test_pub', 'test_pub_mod'}
+ITEMS = {'fn', 'struct', 'enum', 'union', 'trait', 'type', 'const', 'static', 'mod'}
+# Facade consumers outside kamin-html whose product code may name kamin-layout declarations.
+CONSUMERS = ('crates/html/examples', 'crates/engine-bench/src')
+
+
+def _close(words, at):
+    """Index of the bracket closing the one at `at`."""
+    pairs, depth = {'(': ')', '[': ']', '{': '}'}, 0
+    for index in range(at, len(words)):
+        if words[index] == words[at]:
+            depth += 1
+        elif words[index] == pairs[words[at]]:
+            depth -= 1
+            if not depth:
+                return index
+    return len(words) - 1
+
+
+def _declaration(words, at):
+    """Index of the declaration keyword after attributes, visibility and qualifiers."""
+    while words[at:at + 2] == ['#', '[']:
+        at = _close(words, at + 1) + 1
+    if words[at] == 'pub':
+        at += 1
+        if words[at] == '(':
+            at = _close(words, at) + 1
+    while words[at] in ('unsafe', 'async', 'extern') or (
+            words[at] == 'const' and words[at + 1] in ('fn', 'unsafe', 'async')):
+        at += 1
+    return at
+
+
+def _impls(words):
+    """(body start, body end, self type) of every `impl` block."""
+    found = []
+    for index, word in enumerate(words):
+        if word != 'impl' or (index and words[index - 1] in ('&', '->', '(', ',', ':', '=', '<', 'dyn')):
+            continue
+        brace = index + 1
+        while brace < len(words) and words[brace] not in ('{', ';'):
+            brace += 1
+        if brace >= len(words) or words[brace] != '{':
+            continue
+        head = words[index + 1:brace]
+        if head[:1] == ['<']:
+            depth = 0
+            for close, token in enumerate(head):
+                depth += (token == '<') - (token == '>')
+                if not depth:
+                    break
+            head = head[close + 1:]
+        if 'for' in head:
+            head = head[len(head) - head[::-1].index('for'):]
+        if 'where' in head:
+            head = head[:head.index('where')]
+        name = None
+        for token in head:
+            if token == '<':
+                break
+            if token.isidentifier():
+                name = token
+        found.append((brace, _close(words, brace), name))
+    return found
+
+
+def _openings(words):
+    """Names of the declarations each mark opens, in order of the stream."""
+    impls = _impls(words)
+    names = []
+    for index, word in enumerate(words):
+        if word not in ('test_pub', 'test_pub_mod') or words[index - 2:index] != ['#', '[']:
+            continue
+        item, fields = True, []
+        if word == 'test_pub' and words[index + 1] == '(':
+            arguments = words[index + 2:_close(words, index + 1)]
+            item = 'item' in arguments or 'fields' not in arguments
+            if 'fields' in arguments:
+                at = arguments.index('fields') + 1
+                fields = [w for w in arguments[at + 1:_close(arguments, at)] if w != ',']
+        at = _declaration(words, _close(words, index - 1) + 1)
+        keyword = words[at]
+        if keyword == 'use':
+            end = words.index(';', at)
+            leaves = [words[k] for k in range(at + 1, end)
+                      if words[k].isidentifier() and words[k + 1] in (',', '}', ';')]
+            names += [f'use {leaf}' for leaf in leaves]
+            continue
+        if keyword not in ITEMS:
+            names.append(f'? {keyword}')
+            continue
+        name = words[at + 1]
+        owner = [t for start, end, t in impls if start < index < end]
+        qualified = f'{owner[-1]}::{name}' if owner and keyword == 'fn' else name
+        if keyword == 'mod':
+            qualified = f'mod {name}'
+        if item:
+            names.append(qualified)
+        names += [f'{name}.{field}' for field in fields]
+    return names
 
 
 def test_pub_marks(sources):
     """Per kamin-layout logical file, the declarations opened only for the facade tests.
 
-    The compiler proves the marks: without `engine-test-support` they keep their own
-    visibility, so the facade's plain build fails if product code names one. Counted
-    outside comments and test files, also on test helpers (`cfg(any(test, feature =
-    "engine-test-support"))`): a mark opens them too. The macro's definition
-    (`macro_rules!`) is not a mark.
+    One name per opened declaration: an item (`fn`, a method as `Type::name`, a
+    type, `mod name`, `use leaf`) and each field a `fields(..)` list names
+    (`Struct.field`). The compiler proves them: without `engine-test-support` they
+    keep their own visibility, so the facade's plain build fails if product code
+    names one. Counted outside test files, also on test helpers.
     """
     streams = scopes({item.logical: item.text for item in sources.values()})
-    found = Counter()
+    found = {}
     for item in sources.values():
         if item.package != 'kamin-layout':
             continue
         words, whole, _ = streams[item.logical]
-        if whole:
-            continue
-        for index, word in enumerate(words):
-            if (word in MARK_WORDS
-                    and not (index > 1 and words[index - 1] == '!' and words[index - 2] == 'macro_rules')):
-                found[item.logical] += 1
-                # Each field a `fields(a, b)` list opens is one more opening.
-                if word == 'test_pub' and words[index + 1:index + 2] == ['(']:
-                    end = words.index(')', index)
-                    if 'fields' in words[index:end]:
-                        at = words.index('fields', index) + 2
-                        found[item.logical] += sum(w not in (',', ')') for w in words[at:words.index(')', at)])
+        names = [] if whole else _openings(words)
+        if names:
+            found[item.logical] = sorted(names)
     return dict(sorted(found.items()))
 
 
-def marks_errors(root, found=None):
-    """Ratchet: the recorded mark count of each file may only shrink, and stays exact."""
+def test_only_pub(sources, extra_product=()):
+    """`kamin-layout` plain `pub` declarations whose name no product code spells.
+
+    Product code is kamin-html outside its test scopes plus `extra_product` (its
+    examples and engine-bench). A name, not a resolved path: an item whose name
+    product code spells elsewhere is not counted. Returns sorted `path::name` entries.
+    """
+    streams = scopes({item.logical: item.text for item in sources.values()})
+
+    def outside(logical):
+        words, whole, ranges = streams[logical]
+        if whole:
+            return []
+        return [(index, word) for index, word in enumerate(words)
+                if not any(start <= index < end for start, end in ranges)]
+
+    product = {word for item in sources.values() if item.package == 'kamin-html'
+               for _, word in outside(item.logical)}
+    for text in extra_product:
+        product.update(word for word, _ in tokens(text))
+    found = []
+    for item in sources.values():
+        if item.package != 'kamin-layout':
+            continue
+        words = streams[item.logical][0]
+        for index, word in outside(item.logical):
+            if word != 'pub' or index + 3 >= len(words) or words[index + 1] == '(':
+                continue
+            at = _declaration(words, index)
+            if words[at] in ITEMS:
+                name = words[at + 1]
+            elif words[at + 1] == ':' and words[at + 2] != ':':
+                name = words[at]
+            else:
+                continue
+            if name.isidentifier() and name not in product:
+                found.append(f'{item.logical}::{name}')
+    return sorted(found)
+
+
+def consumers(root):
+    return [path.read_text(encoding='utf-8') for folder in CONSUMERS
+            for path in sorted((Path(root) / folder).rglob('*.rs'))]
+
+
+def marks_errors(root, found=None, plain=None):
+    """The opened names of each file may only shrink and stay exact; a plain `pub`
+    no product names is an error unless a pub interface needs it (`required_pub`)."""
     root = Path(root)
+    recorded = json.loads((root / MARKS).read_text(encoding='utf-8'))
     if found is None:
-        found = test_pub_marks(read_sources(root))
-    recorded = json.loads((root / MARKS).read_text(encoding='utf-8'))['test_pub']
+        sources = read_sources(root)
+        found = test_pub_marks(sources)
+        plain = test_only_pub(sources, consumers(root))
     errors = []
-    for path in sorted(set(found) | set(recorded)):
-        have, allowed = found.get(path, 0), recorded.get(path, 0)
-        if have > allowed:
-            errors.append(f'{MARKS}: {path}: {have} #[test_pub] marks, recorded {allowed} '
-                          '(a new test-only opening: name it from a test of its own crate instead)')
-        elif have < allowed:
-            errors.append(f'{MARKS}: {path}: {have} #[test_pub] marks, recorded {allowed}: '
-                          'record the reduction (--write-marks)')
+    for path in sorted(set(found) | set(recorded['test_pub'])):
+        have, allowed = Counter(found.get(path, [])), Counter(recorded['test_pub'].get(path, []))
+        errors += [f'{MARKS}: {path}: new test-only opening {name} '
+                   '(name it from a test of its own crate instead)'
+                   for name in sorted((have - allowed).elements())]
+        errors += [f'{MARKS}: {path}: {name} is no longer opened: record the reduction (--write-marks)'
+                   for name in sorted((allowed - have).elements())]
+    if plain is not None:
+        required = Counter(recorded.get('required_pub', []))
+        errors += [f'{MARKS}: plain pub in kamin-layout that no product code names: {entry} '
+                   '(give it its own visibility, with #[test_pub] if the facade tests need it)'
+                   for entry in sorted((Counter(plain) - required).elements())]
+        errors += [f'{MARKS}: required_pub entry is no longer a plain pub: {entry}'
+                   for entry in sorted((required - Counter(plain)).elements())]
     return errors
 
 
@@ -172,21 +315,20 @@ def main():
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--features', action='append', default=[])
     parser.add_argument('--write-marks', action='store_true',
-                        help='record a reduction of the #[test_pub] marks; growth is refused')
+                        help='record a reduction of the #[test_pub] openings; growth is refused')
     args = parser.parse_args()
     if args.write_marks:
         found = test_pub_marks(read_sources(args.root))
-        growth = [error for error in marks_errors(args.root, found) if 'a new test-only' in error]
+        growth = [error for error in marks_errors(args.root, found) if 'new test-only' in error]
         if growth:
             for error in growth:
                 print(error)
             return 1
-        (args.root / MARKS).write_text(json.dumps(
-            {'reason': 'kamin-layout declarations open (pub) only for the facade tests that need '
-                       'the full document or the bound render (#[test_pub], ARCHITECTURE.md); '
-                       'the count of each file may only shrink',
-             'test_pub': found}, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
-        print(f'{MARKS}: {sum(found.values())} marks in {len(found)} files')
+        recorded = json.loads((args.root / MARKS).read_text(encoding='utf-8'))
+        recorded['test_pub'] = found
+        (args.root / MARKS).write_text(json.dumps(recorded, indent=1, ensure_ascii=False) + '\n',
+                                       encoding='utf-8', newline='\n')
+        print(f'{MARKS}: {sum(map(len, found.values()))} openings in {len(found)} files')
         return 0
     errors = check(args.root, args.features) + marks_errors(args.root)
     for error in errors:

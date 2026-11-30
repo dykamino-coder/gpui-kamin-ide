@@ -15,7 +15,8 @@ mod measured;
 
 /// Исходное дерево, без LayoutId и изменяемых рекордеров от пробной раскладки.
 #[test_pub(fields(intrinsic_builds))]
-pub struct Recipe {
+#[test_pub]
+pub(crate) struct Recipe {
     pub(crate) host: Element,
     pub(crate) merged: BoxStyle,
     pub(crate) opts: RenderOpts,

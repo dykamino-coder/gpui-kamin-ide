@@ -58,7 +58,7 @@ pub mod animation {
 
 /// The scroll, selection and frame primitives layout builds.
 pub mod interactive {
-    pub mod drag;
+    pub(crate) mod drag;
     pub mod frame;
     pub mod hitbox;
     pub mod resizable;
@@ -69,7 +69,7 @@ pub mod interactive {
     pub mod scroll_target;
     pub mod scrollbar_gutter;
     pub mod scrollbars;
-    pub mod selection;
+    pub(crate) mod selection;
 }
 
 /// The paint order layout wraps its elements in.

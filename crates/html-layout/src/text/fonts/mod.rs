@@ -107,16 +107,16 @@ mod windows_names;
 use crate::text::fonts::face_rules::{declaration, faces, source};
 use crate::text::fonts::font_faces::is_quote;
 use crate::text::fonts::font_faces::read_font;
-pub use crate::text::fonts::loading::covers_space;
 #[cfg(any(test, feature = "engine-test-support"))]
 #[test_pub]
 pub(crate) use crate::text::fonts::loading::load_faces;
 pub use crate::text::fonts::loading::load_faces_sheets;
-pub use crate::text::fonts::loading::size_adjust;
-pub use crate::text::fonts::sfnt_metrics::sfnt_family;
+#[cfg(feature = "engine-test-support")]
+#[test_pub]
+pub(crate) use crate::text::fonts::loading::{covers_space, size_adjust};
+pub(crate) use crate::text::fonts::sfnt_metrics::sfnt_family;
 use crate::text::fonts::sfnt_metrics::sfnt_romn_baseline;
-pub use crate::text::fonts::sfnt_rename::{renamed as renamed_sfnt, unique_family};
-pub use crate::text::fonts::stretch::alias_stretch;
+pub(crate) use crate::text::fonts::sfnt_rename::{renamed as renamed_sfnt, unique_family};
 use crate::text::fonts::stretch::stretch_desc;
 use crate::text::fonts::windows_names::ensure_windows_names;
 
@@ -129,7 +129,7 @@ pub use crate::font_facts::CSS_WEIGHT_TAG;
 
 /// Те же возможности шрифта с тегом [`CSS_WEIGHT_TAG`] — для шрифтов замера,
 /// собранных мимо `used_features`.
-pub fn with_css_weight(features: &gpui::FontFeatures) -> gpui::FontFeatures {
+pub(crate) fn with_css_weight(features: &gpui::FontFeatures) -> gpui::FontFeatures {
     let mut list = features.tag_value_list().to_vec();
     if !list.iter().any(|(t, _)| t == CSS_WEIGHT_TAG.0) {
         list.push((CSS_WEIGHT_TAG.0.to_string(), CSS_WEIGHT_TAG.1));
@@ -141,25 +141,15 @@ pub fn with_css_weight(features: &gpui::FontFeatures) -> gpui::FontFeatures {
 pub(crate) type Loader = Box<dyn Fn(Vec<u8>) -> Option<String>>;
 
 /// Настоящее имя семейства за именем из разметки.
-pub fn alias(family: &str, vcx: ValueCx<'_>) -> Option<String> {
+#[test_pub]
+pub(crate) fn alias(family: &str, vcx: ValueCx<'_>) -> Option<String> {
     vcx.doc.font_snapshot().alias(family)
-}
-
-/// Возможности из дескриптора `font-feature-settings` правила `@font-face`.
-pub fn face_features(
-    family: &str,
-    request: &crate::style::computed::Computed,
-    vcx: ValueCx<'_>,
-) -> Vec<(String, u32)> {
-    vcx.doc
-        .font_snapshot()
-        .face_features(family, request.font_request(family, 0.0))
 }
 
 /// Алфавитная базовая линия семейства в долях em над нулём глифа: у
 /// `BaselineDiagnostic` она на 50/1000 выше нуля, у обычного шрифта — ноль
 /// (css-inline-3 §4.3 `alphabetic`: «Use the alphabetic baseline»).
-pub fn alphabetic_em(family: &str, vcx: ValueCx<'_>) -> f32 {
+pub(crate) fn alphabetic_em(family: &str, vcx: ValueCx<'_>) -> f32 {
     let key = family.trim().trim_matches(is_quote).to_ascii_lowercase();
     vcx.doc
         .font_faces
@@ -185,7 +175,7 @@ pub fn alphabetic_em(family: &str, vcx: ValueCx<'_>) -> f32 {
 /// документ просит «Yu Gothic» (затем «Meiryo», «MS Gothic») — только в её
 /// диапазонах; остальные знаки идут прежней системной подстановкой.
 /// Интерфейс IDE подстановок не задаёт и этого не касается.
-pub fn document_fallbacks() -> Option<gpui::FontFallbacks> {
+pub(crate) fn document_fallbacks() -> Option<gpui::FontFallbacks> {
     if !cfg!(windows) {
         return None;
     }

@@ -10,7 +10,9 @@ use std::rc::Rc;
 mod native;
 mod source;
 pub(crate) use native::Native;
-pub use source::{collect, collect_nodes, collect_paged};
+pub use source::collect;
+#[test_pub]
+pub(crate) use source::{collect_nodes, collect_paged};
 
 pub(crate) fn contains_positioned(e: &Element) -> bool {
     any_box(e, |e| crate::layout::box_kind::out_of_flow(&e.style.used()))

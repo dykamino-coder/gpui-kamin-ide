@@ -6,9 +6,9 @@ use crate::layout::fragment::plan::Plan;
 use crate::layout::fragment::types::{Intrinsic, Kid, Rows, StackAxis, StackChild};
 use gpui::{Bounds, Pixels};
 
-pub mod avoid;
+pub(crate) mod avoid;
 mod axis;
-pub mod balance;
+pub(crate) mod balance;
 pub mod element;
 mod gap_geometry;
 mod lead;
@@ -16,17 +16,20 @@ pub(crate) mod oof;
 mod paginate;
 mod placement;
 
-#[test_pub(fields(
-    children,
-    axis,
-    fixed_height,
-    forced_h,
-    balance_failure,
-    oof,
-    col_w,
-    lines_plan
-))]
-pub struct ColumnStack {
+#[test_pub(
+    item,
+    fields(
+        children,
+        axis,
+        fixed_height,
+        forced_h,
+        balance_failure,
+        oof,
+        col_w,
+        lines_plan
+    )
+)]
+pub(crate) struct ColumnStack {
     pub(crate) paint: std::rc::Rc<crate::layout::cx::deferred::Deferred>,
     pub(crate) children: Vec<StackChild>,
     pub(crate) deferred: Option<std::rc::Rc<super::deferred::Recipe>>,
@@ -165,7 +168,11 @@ impl ColumnStack {
         }
     }
 
-    pub fn with_deferred(mut self, recipe: Option<std::rc::Rc<super::deferred::Recipe>>) -> Self {
+    #[test_pub]
+    pub(crate) fn with_deferred(
+        mut self,
+        recipe: Option<std::rc::Rc<super::deferred::Recipe>>,
+    ) -> Self {
         self.deferred = recipe;
         self
     }
@@ -198,7 +205,7 @@ impl ColumnStack {
     }
 
     /// Линейки единственной линии колонок до заданного блочного размера.
-    pub fn with_rule_stretch(mut self, h: Option<f32>) -> Self {
+    pub(crate) fn with_rule_stretch(mut self, h: Option<f32>) -> Self {
         self.rule_to = h;
         self
     }
@@ -213,13 +220,13 @@ impl ColumnStack {
         self
     }
 
-    pub fn with_row_phase(mut self, phase: f32) -> Self {
+    pub(crate) fn with_row_phase(mut self, phase: f32) -> Self {
         self.row_phase = phase.max(0.0);
         self
     }
 
     /// Ось прогрессии колонок (см. `StackAxis`).
-    pub fn with_axis(mut self, axis: StackAxis) -> Self {
+    pub(crate) fn with_axis(mut self, axis: StackAxis) -> Self {
         self.axis = axis;
         self
     }

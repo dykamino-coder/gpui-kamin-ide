@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from check_engine_test_support import (check, graph_errors, manifest_errors, marks_errors,
-                                       test_pub_marks)
+                                       test_only_pub, test_pub_marks)
 from html_source_inventory import inventory
 from rust_layer_paths import tokens
 
@@ -128,42 +128,60 @@ kamin-layout = { path = "../lower", features = ["engine-test-support"] }
 
 class TestPubMarks(unittest.TestCase):
     LOWER = 'crates/html-layout/src/layout/x.rs'
+    X = 'crates/html/src/layout/x.rs'
 
     def sources(self, lower, upper=''):
         return inventory({self.LOWER: lower, 'crates/html/src/render.rs': upper,
                           'crates/html-layout/src/lib.rs':
                               'macro_rules! test_pub_mod { () => {} }\n'})
 
-    def test_counts_attributes_field_marks_and_modules_per_file(self):
+    def test_names_every_opened_item_and_field(self):
         lower = ('#[test_pub]\npub(crate) fn only_tests() {}\n'
                  '#[test_pub(fields(field, new))]\npub struct S { pub(crate) field: u8, new: u8 }\n'
+                 '#[derive(Clone)]\n#[test_pub(item, fields(a))]\npub(crate) struct T { pub(crate) a: u8 }\n'
+                 'impl<K: Clone> Tr for Vec<K> {}\n'
+                 "impl<'a> S {\n    #[test_pub]\n    pub(crate) fn new() -> Self { todo!() }\n}\n"
+                 '#[test_pub]\npub(crate) use inner::{Leaf, Other as Renamed};\n'
                  'test_pub_mod! { pub(crate) mod inner; }\n'
                  '// #[test_pub] in a comment\nconst NAME: &str = "#[test_pub]";\n'
                  '#[cfg(any(test, feature = "engine-test-support"))]\n#[test_pub]\nfn helper() {}\n')
         # The facade spelling a name does not matter: the compiler proves the marks.
         upper = 'fn f() { only_tests(); new(); }\n'
         found = test_pub_marks(self.sources(lower, upper))
-        # fn, struct attribute + its two fields, module, test helper.
-        self.assertEqual(found, {'crates/html/src/layout/x.rs': 6})
+        self.assertEqual(found, {self.X: sorted([
+            'only_tests', 'S.field', 'S.new', 'T', 'T.a', 'S::new', 'use Leaf', 'use Renamed',
+            'mod inner', 'helper'])})
 
     def test_marked_module_stays_a_module_level_declaration(self):
         words = [word for word, _ in tokens('test_pub_mod! { #[cfg(test)] mod inner; }\nmod next;')]
         self.assertEqual(words, ['#', '[', 'test_pub_mod', ']', '#', '[', 'cfg', '(', 'test', ')',
                                  ']', 'mod', 'inner', ';', 'mod', 'next', ';'])
 
-    def test_ratchet_rejects_growth_and_asks_to_record_a_reduction(self):
+    def test_plain_pub_without_a_product_name_is_found(self):
+        lower = ('pub fn bypass() {}\npub fn shown() {}\npub(crate) fn narrow() {}\n'
+                 'pub struct P { pub hidden: u8, pub seen: u8 }\n')
+        upper = 'fn f() { shown(); let p: P = todo!(); p.seen; }\n#[cfg(test)]\nmod tests { fn t() { bypass(); } }\n'
+        self.assertEqual(test_only_pub(self.sources(lower, upper)),
+                         [f'{self.X}::bypass', f'{self.X}::hidden'])
+
+    def test_ratchet_is_by_name_and_plain_pub_has_no_allowance(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'scripts').mkdir()
             (root / 'scripts/layout_test_pub.json').write_text(
-                '{"test_pub": {"crates/html/src/layout/x.rs": 2, "crates/html/src/layout/y.rs": 1}}',
+                '{"required_pub": ["x::Iface"], "test_pub": {"x": ["a", "b"], "y": ["c"]}}',
                 encoding='utf-8')
-            errors = marks_errors(root, {'crates/html/src/layout/x.rs': 3})
+            # Swapping one opening for another in the same file is growth, not a wash.
+            errors = marks_errors(root, {'x': ['a', 'z'], 'y': ['c']}, ['x::Iface'])
             self.assertEqual(len(errors), 2)
-            self.assertIn('a new test-only opening', errors[0])
-            self.assertIn('record the reduction', errors[1])
-            self.assertEqual(marks_errors(root, {'crates/html/src/layout/x.rs': 2,
-                                                 'crates/html/src/layout/y.rs': 1}), [])
+            self.assertIn('new test-only opening z', errors[0])
+            self.assertIn('b is no longer opened', errors[1])
+            errors = marks_errors(root, {'x': ['a', 'b'], 'y': ['c']}, ['x::Iface', 'x::bypass'])
+            self.assertEqual(len(errors), 1)
+            self.assertIn('no product code names: x::bypass', errors[0])
+            self.assertIn('no longer a plain pub: x::Iface',
+                          marks_errors(root, {'x': ['a', 'b'], 'y': ['c']}, [])[0])
+            self.assertEqual(marks_errors(root, {'x': ['b', 'a'], 'y': ['c']}, ['x::Iface']), [])
 
 
 if __name__ == '__main__':

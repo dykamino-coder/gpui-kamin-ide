@@ -98,15 +98,15 @@ pub struct DecorSpan {
     /// Украшения куска от внешнего к внутреннему.
     pub items: Vec<DecorItem>,
     /// `text-decoration-skip-ink` не `none` (css-text-decor-4 §4.3).
-    pub skip_ink: bool,
+    pub(crate) skip_ink: bool,
     /// `text-decoration-skip-spaces`: 1 `start`, 2 `end`, 4 `all`.
-    pub skip_spaces: u8,
+    pub(crate) skip_spaces: u8,
 }
 
 /// Одно украшение куска.
 #[derive(Clone, Debug)]
 pub struct DecorItem {
-    pub decor: crate::style::computed::Decor,
+    pub(crate) decor: crate::style::computed::Decor,
     /// Шрифт украшающей коробки (метрики линий).
     pub font: gpui::Font,
     /// Украшенный прогон (Blink «decorated run»): смежные куски с тем же

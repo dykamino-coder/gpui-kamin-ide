@@ -14,7 +14,7 @@ pub struct ClampGeometry {
 pub(super) use crate::text::clamp::ClampPlan;
 
 impl ClampGeometry {
-    pub fn compute(
+    pub(crate) fn compute(
         &self,
         all_entries: Vec<ClampEntry>,
         para_rows: &HashMap<u32, Vec<(f32, f32)>>,

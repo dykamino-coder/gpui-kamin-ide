@@ -86,7 +86,7 @@ impl Positioning {
     /// `contain: layout|paint`, css-transforms-1 §transform-rendering). Such a
     /// layer takes fixed descendants past intermediate positioned ancestors
     /// (`cb_push_fixed`).
-    pub fn cb_open_with(&self, fixed_cb: bool, node: Option<gpui::ScrollHandle>) {
+    pub(crate) fn cb_open_with(&self, fixed_cb: bool, node: Option<gpui::ScrollHandle>) {
         self.open_cb(ABS | if fixed_cb { FIX } else { 0 }, None, node);
     }
 
@@ -94,7 +94,12 @@ impl Positioning {
     /// `own`: an absolute descendant whose nearest containing block is a box
     /// without a layer below it (a table part, a positioned inline) passes
     /// this layer by and keeps its previous route.
-    pub fn cb_open_strict(&self, own: &BoxStyle, fixed_cb: bool, node: Option<gpui::ScrollHandle>) {
+    pub(crate) fn cb_open_strict(
+        &self,
+        own: &BoxStyle,
+        fixed_cb: bool,
+        node: Option<gpui::ScrollHandle>,
+    ) {
         self.open_cb(
             ABS | if fixed_cb { FIX } else { 0 },
             Some(own.cb_depth + 1),
@@ -107,7 +112,7 @@ impl Positioning {
     /// (css-transforms-1 §transform-rendering), but absolute descendants of
     /// the column copies stay in their copies and are cut by the columns
     /// (css-position-3 §abspos-breaking).
-    pub fn cb_open_fixed_only(&self, node: Option<gpui::ScrollHandle>) {
+    pub(crate) fn cb_open_fixed_only(&self, node: Option<gpui::ScrollHandle>) {
         self.open_cb(FIX, None, node);
     }
 
@@ -185,20 +190,20 @@ impl Positioning {
     }
 
     /// Take what the top containing-block layer collected and close it.
-    pub fn cb_close(&self) -> Vec<AnyElement> {
+    pub(crate) fn cb_close(&self) -> Vec<AnyElement> {
         let layer = self.cb.borrow_mut().pop();
         layer.map(|l| l.taken).unwrap_or_default().place(icb_place)
     }
 
     /// Open the top paint layer for the children of a container.
-    pub fn late_open(&self) {
+    pub(crate) fn late_open(&self) {
         self.late.borrow_mut().push(OofQueue::with_pending(
             self.pending.borrow().last().cloned().unwrap_or_default(),
         ));
     }
 
     /// Take what the top paint layer collected and close it.
-    pub fn late_close(&self) -> Vec<AnyElement> {
+    pub(crate) fn late_close(&self) -> Vec<AnyElement> {
         let layer = self.late.borrow_mut().pop();
         layer.unwrap_or_default().place(spot_place)
     }

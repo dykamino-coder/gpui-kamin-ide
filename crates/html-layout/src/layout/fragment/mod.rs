@@ -6,7 +6,7 @@ pub mod clone;
 pub mod flex_lines;
 pub mod flow;
 pub mod geometry;
-pub mod grid_bands;
+pub(crate) mod grid_bands;
 pub(crate) mod line_admission;
 pub mod line_shape;
 pub mod paginate;

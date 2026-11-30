@@ -15,10 +15,10 @@ pub(in crate::layout::table) struct RowCarry<'a> {
     pub group: Option<&'a Element>,
 }
 
-#[test_pub]
+#[test_pub(item, fields(carry))]
 pub(in crate::layout::table) struct TableRow<'a> {
     pub element: &'a Element,
-    pub carry: RowCarry<'a>,
+    pub(crate) carry: RowCarry<'a>,
 }
 
 pub(in crate::layout::table) fn collect_rows<'a>(

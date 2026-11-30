@@ -28,7 +28,9 @@ pub mod subtree;
 mod values;
 
 pub(crate) use clamp::ClampContext;
-pub use constraints::{BoxConstraints, WidthBasis};
+#[test_pub]
+pub(crate) use constraints::BoxConstraints;
+pub use constraints::WidthBasis;
 pub(crate) use constraints::{FragmentConstraints, WidthSink, scoped::ScopedWidths};
 pub(crate) use contracts::BuildContext;
 pub(crate) use deferred::DeferredPaintContext;

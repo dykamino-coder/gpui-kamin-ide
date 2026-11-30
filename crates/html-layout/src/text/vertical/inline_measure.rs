@@ -4,7 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 #[derive(Clone, Default)]
-pub struct InlineMeasure(Rc<Cell<f32>>);
+#[test_pub]
+pub(crate) struct InlineMeasure(Rc<Cell<f32>>);
 
 impl InlineMeasure {
     pub(crate) fn reset(&self) {
