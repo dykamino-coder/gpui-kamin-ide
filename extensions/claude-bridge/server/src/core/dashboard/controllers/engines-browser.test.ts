@@ -120,6 +120,11 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           expect(
             await page.$$eval('[data-engine-sign-in]', (buttons) => buttons.every((b) => !!b.querySelector('i,svg'))),
           ).toBe(true)
+          expect(
+            await page.$$eval('[data-engine-sign-in]', (buttons) =>
+              buttons.every((b) => b.getAttribute('data-primary') === 'true'),
+            ),
+          ).toBe(true)
           await page.focus('[role=switch]')
           await page.keyboard.press('Tab')
           await page.keyboard.down('Shift')
@@ -155,14 +160,54 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           if (!baseline) {
             expect(clicked).toBe(true)
             await page.waitForFunction(
-              `document.querySelector('[data-terminal-title]')?.textContent === ${JSON.stringify(engine.console.title)}`,
+              `document.querySelector('[data-terminal-title]')?.getAttribute('aria-label') === ${JSON.stringify(engine.console.title)}`,
             )
+            expect(await page.$eval('[data-terminal-title]', (el) => el.textContent)).toContain('██')
+            expect(
+              await page.$$eval(
+                '[aria-label="Terminal engine"] button[aria-pressed="true"]',
+                (buttons) => buttons.length,
+              ),
+            ).toBe(1)
+            expect(
+              await page.evaluate(`(() => {
+              const buttons = [...document.querySelectorAll('[aria-label="Terminal engine"] button')]
+              const selected = buttons.find(button => button.getAttribute('aria-pressed') === 'true')
+              return buttons.filter(button => getComputedStyle(button).borderColor === getComputedStyle(selected).borderColor).length
+            })()`),
+            ).toBe(1)
             expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
             expect(
               await page.$$eval('[aria-label="Terminal actions"] > button', (buttons) =>
                 buttons.map((b) => b.textContent?.trim()),
               ),
             ).toEqual(engine.console.commands.map((command) => command.label))
+            if (engine.id === 'antigravity') {
+              await page.focus('[aria-label="Terminal engine"] button:first-child')
+              await page.keyboard.press('Tab')
+              const distinction = (await page.evaluate(`(() => {
+                const switcher = document.querySelector('[aria-label="Terminal engine"]')
+                const active = switcher.querySelector('[aria-pressed="true"]')
+                const focused = switcher.querySelector(':focus-visible')
+                return {
+                  same: active === focused,
+                  selectedBorder: getComputedStyle(active).borderColor,
+                  focusBorder: getComputedStyle(focused).borderColor,
+                  focusOutline: getComputedStyle(focused).outlineStyle,
+                  focusColor: getComputedStyle(focused).outlineColor,
+                }
+              })()`)) as {
+                same: boolean
+                selectedBorder: string
+                focusBorder: string
+                focusOutline: string
+                focusColor: string
+              }
+              expect(distinction.same).toBe(false)
+              expect(distinction.focusOutline).toBe('dashed')
+              expect(distinction.focusColor).not.toBe(distinction.selectedBorder)
+              expect(distinction.focusBorder).not.toBe(distinction.selectedBorder)
+            }
           }
           if (artifacts)
             await page.screenshot({ path: path.join(artifacts, `console-${engine.id}-${width}.png`), fullPage: true })

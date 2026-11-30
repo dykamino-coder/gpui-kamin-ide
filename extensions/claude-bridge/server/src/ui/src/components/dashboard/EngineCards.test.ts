@@ -78,6 +78,7 @@ it('renders every registry engine with the same rows, icon button and accessible
     ).toEqual(['Models', 'Default model', 'Quotas', 'Usage', 'Proxy / TLS'])
     const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
     expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
+    expect(button.props['data-primary']).toBe(true)
     expect(nodes(button).some((node) => node.type === 'i')).toBe(true)
     expect(nodes(card).find((node) => node.type === 'svg')?.props.children).toHaveLength(
       engines[index].icon.paths.length,
@@ -109,6 +110,8 @@ it('shows loading, missing CLI, signed-out, signed-in and check errors without h
   expect(engineCardState(engines[1])).toBe('warning')
   engines[1].account.loggedIn = true
   expect(engineCardState(engines[1])).toBe('ok')
+  const signedInButton = nodes(view()).filter((node) => node.props['data-engine-sign-in'])[1]
+  expect(signedInButton.props['data-primary']).toBe(false)
   engines[1].account = { loggedIn: null, error: 'Check failed' }
   expect(engineCardState(engines[1])).toBe('error')
   expect(engineInventoryItems(engines[1])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })

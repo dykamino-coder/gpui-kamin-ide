@@ -146,6 +146,7 @@ export function EngineCard({
           <button
             class={styles.signIn}
             data-engine-sign-in
+            data-primary={!!account.error || !account.loggedIn}
             type="button"
             disabled={!canLogin || !!account.loggedIn || device.busy || !!device.view.pending}
             onClick={login}

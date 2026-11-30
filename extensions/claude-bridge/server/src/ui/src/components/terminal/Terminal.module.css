@@ -110,6 +110,9 @@
   gap: 2px;
   margin-right: 8px;
 }
+.engineSwitch .quickBtn {
+  transition: none;
+}
 .engineSwitch [aria-pressed='true'] {
   border-color: var(--accent-blue);
   color: var(--text-primary);
@@ -182,10 +185,11 @@
 }
 
 .placeholderTitle {
-  font-size: 22px;
-  font-weight: 600;
+  font-family: Monaco, Menlo, 'Ubuntu Mono', monospace;
+  line-height: 1.1;
   color: var(--text-secondary);
-  letter-spacing: 0.3px;
+  white-space: pre;
+  margin: 0;
 }
 
 .placeholderHints {
@@ -235,6 +239,6 @@
 
 .quickBtn:focus-visible,
 .reconnectBtn:focus-visible {
-  outline: 2px solid var(--accent-blue);
-  outline-offset: 2px;
+  outline: 2px dashed var(--text-primary);
+  outline-offset: 3px;
 }

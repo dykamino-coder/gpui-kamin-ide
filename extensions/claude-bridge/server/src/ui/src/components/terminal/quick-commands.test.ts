@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { codexAccountAction, quickCommands, terminalEngines } from './quick-commands'
+import { codexAccountAction, quickCommands, terminalEngines, terminalTitleBanner } from './quick-commands'
 import { codexTerminalArgs } from '../../../../core/server/terminal-codex'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 
@@ -12,6 +12,17 @@ const engines = ADMIN_ENGINES.map((engine) => ({
 }))
 
 describe('terminal engine actions', () => {
+  it('composes equal-width block-letter rows for every registry CLI title and future titles', () => {
+    const banners = [...engines.map((engine) => engine.console.title), 'Future CLI'].map(terminalTitleBanner)
+    for (const banner of banners) {
+      const rows = banner.split('\n')
+      expect(rows).toHaveLength(6)
+      expect(new Set(rows.map((row) => row.length)).size).toBe(1)
+      expect(banner).toContain('██')
+      expect(banner).not.toMatch(/[A-Z]/)
+    }
+    expect(new Set(banners).size).toBe(banners.length)
+  })
   it('derives tabs, names, placeholders and supported commands from every enabled registry entry', () => {
     expect(terminalEngines(engines).map((engine) => engine.displayName)).toEqual(['Claude', 'ChatGPT', 'Antigravity'])
     expect(terminalEngines(engines.map((engine) => ({ ...engine, enabled: false })))).toEqual([])

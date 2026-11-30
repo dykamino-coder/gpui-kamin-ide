@@ -10,6 +10,7 @@ import { dashboardEngines, requestedTerminalCommand } from '../../signals/engine
 import {
   quickCommands,
   terminalEngines,
+  terminalTitleBanner,
   codexAccountAction,
   type TerminalEngine,
   type QuickCommand,
@@ -31,6 +32,7 @@ export function Terminal() {
   const engines = terminalEngines(dashboardEngines.value)
   const [engine, setEngine] = useState<TerminalEngine | null>(null)
   const selected = engines.find((entry) => entry.id === engine) ?? engines[0]
+  const titleBanner = terminalTitleBanner(selected?.console.title ?? '')
   const engineRef = useRef<TerminalEngine | null>(selected?.id ?? null)
   const [showAccount, setShowAccount] = useState(false)
   const [accountBusy, setAccountBusy] = useState(false)
@@ -468,9 +470,19 @@ export function Terminal() {
 
       {(status === 'idle' || (status === 'connected' && !hasOutput)) && (
         <div class={styles.placeholder}>
-          <div class={styles.placeholderTitle} data-terminal-title>
-            {selected?.console.title ?? 'No enabled engines'}
-          </div>
+          {selected ? (
+            <pre
+              class={styles.placeholderTitle}
+              data-terminal-title={selected.console.title}
+              role="img"
+              aria-label={selected.console.title}
+              style={{ fontSize: `min(6px, ${110 / titleBanner.split('\n')[0].length}vw)` }}
+            >
+              {titleBanner}
+            </pre>
+          ) : (
+            <div>No enabled engines</div>
+          )}
           <div class={styles.placeholderHints}>
             <span>Use the quick actions above to get started</span>
           </div>

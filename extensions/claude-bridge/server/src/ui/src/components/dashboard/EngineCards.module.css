@@ -37,6 +37,18 @@
 .signIn {
   width: 100%;
 }
+.signIn[data-primary='true'] {
+  color: var(--bg-terminal);
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+}
+.signIn[data-primary='true']:hover:not(:disabled) {
+  background: var(--accent-green-hover);
+  border-color: var(--accent-green-hover);
+}
+.signIn[data-primary='true']:disabled {
+  opacity: 0.6;
+}
 .signIn:hover:not(:disabled),
 .secondary:hover:not(:disabled) {
   border-color: var(--accent-blue);
