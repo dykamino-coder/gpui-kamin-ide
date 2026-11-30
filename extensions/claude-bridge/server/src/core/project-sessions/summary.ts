@@ -15,7 +15,7 @@ interface Summary {
   lastEntryAt: string | null
   lines: number | null
   /** Engine that wrote the transcript (first entry). */
-  engine: 'claude' | 'codex' | null
+  engine: ReturnType<typeof engineOf> | null
   /** Model of the newest answer in the tail (or head) window. */
   model: string | null
 }

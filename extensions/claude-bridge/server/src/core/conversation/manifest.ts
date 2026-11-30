@@ -25,6 +25,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEngineId } from '../../shared/agent-events'
+import { engineOrLegacy } from '../engine/engines'
 
 export const MANIFEST_FILE = 'conversation.json'
 
@@ -65,7 +66,8 @@ export function manifestPath(dir: string): string {
   return path.join(dir, MANIFEST_FILE)
 }
 
-export function readManifest(dir: string): ConversationManifest | null {
+/** The manifest's structure, segments' engines not yet read. */
+function readManifestFile(dir: string): ConversationManifest | null {
   try {
     const m = JSON.parse(fs.readFileSync(manifestPath(dir), 'utf8')) as ConversationManifest
     if (m?.version !== 1 || typeof m.id !== 'string' || !Array.isArray(m.segments) || m.segments.length === 0)
@@ -75,6 +77,26 @@ export function readManifest(dir: string): ConversationManifest | null {
   } catch {
     return null
   }
+}
+
+/** The conversation's manifest; null when there is none (or it is torn).
+ *  Every segment's engine is read here, where the data comes in: a segment of
+ *  an engine this server does not run throws UnknownEngineError, so no later
+ *  switch or restart meets an engine id that is not one. A segment written
+ *  without an engine is a legacy Claude one. */
+export function readManifest(dir: string): ConversationManifest | null {
+  const m = readManifestFile(dir)
+  for (const segment of m?.segments ?? []) segment.engine = engineOrLegacy(segment.engine)
+  return m
+}
+
+/** Where a conversation's segments keep their files, whatever engines they
+ *  name: archiving or deleting files needs no engine, so a conversation of an
+ *  engine this server does not run can still be deleted. */
+export function manifestLayout(
+  dir: string,
+): { id: string; dir: string; segments: ReadonlyArray<Pick<ConversationSegment, 'nativeId' | 'settingsDir'>> } | null {
+  return loaded.get(path.resolve(dir)) ?? readManifestFile(dir)
 }
 
 /** Atomic replace: a torn manifest would orphan the whole conversation. */
