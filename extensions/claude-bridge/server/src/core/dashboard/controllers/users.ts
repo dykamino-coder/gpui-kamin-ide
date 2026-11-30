@@ -62,6 +62,7 @@ async function loadUserStats(engine: EngineFilter) {
       addCodexCost(codexCost, r)
       continue
     }
+    if (r.engine !== 'claude') continue // Unknown provider prices are not Anthropic prices.
     const base = tierForModel(r.model)
     const multiplier = r.model.includes('haiku-5') && r.long_prompt ? 5 : 1
     const tier = {

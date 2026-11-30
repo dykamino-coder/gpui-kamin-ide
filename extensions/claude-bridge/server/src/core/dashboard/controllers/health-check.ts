@@ -8,6 +8,7 @@ import { eventBus } from '../../events/bus'
 import { getAllSessions } from '../../pty/session-manager'
 import { TtlCache } from '../../utils/ttl-cache'
 import { injectProxyEnv } from '../../config/settings'
+import { engineCliStatus } from '../../engine/cli-status'
 
 const healthCache = new TtlCache<Record<string, unknown>>(15 * 60 * 1000)
 
@@ -24,7 +25,6 @@ export function registerHealthCheckRoutes(api: Hono): void {
       const { promisify } = await import('util')
       const execFileAsync = promisify(execFile)
       const authCli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'])
-      const versionCli = claudeInvocation(['--version'])
 
       const env = { ...process.env, HOME: process.env.HOME || '/home/bridge' } as Record<string, string>
       injectProxyEnv(env)
@@ -34,16 +34,13 @@ export function registerHealthCheckRoutes(api: Hono): void {
           timeout: 10_000,
           env,
         }),
-        execFileAsync(versionCli.command, versionCli.args, {
-          timeout: 5_000,
-          env,
-        }),
+        engineCliStatus('claude', force),
       ])
 
       if (authResult.status === 'rejected') throw authResult.reason
       const parsed = JSON.parse(authResult.value.stdout.trim())
 
-      const cliVersion = versionResult.status === 'fulfilled' ? versionResult.value.stdout.trim() : 'unknown'
+      const cliVersion = versionResult.status === 'fulfilled' ? (versionResult.value.version ?? 'unknown') : 'unknown'
 
       const sessions = getAllSessions()
       const health = {

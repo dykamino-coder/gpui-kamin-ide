@@ -1,7 +1,7 @@
 // ============================================================================
-// Registry of the agent engines this Bridge server can run.
+// Registry of runnable and staged engines administered by this Bridge server.
 //
-// Engine tables built here (names, tool prefixes) are keyed by AgentEngineId,
+// Engine tables built here (names, capabilities, tool prefixes) are keyed by DashboardEngineId,
 // so the compiler reports a registered engine missing from them. That holds
 // only for such tables: a branch like `engine === 'codex' ? … : …` elsewhere
 // still sends a newly registered engine down the other branch unnoticed.
@@ -17,9 +17,12 @@
 // ============================================================================
 
 import type { AgentEngineId } from '../../shared/agent-events'
+import type { DashboardEngineId, EngineAdminCapabilities } from '../../shared/dashboard-engines'
 
 export interface EngineDescriptor {
-  readonly id: AgentEngineId
+  readonly id: DashboardEngineId
+  readonly runnable: boolean
+  readonly admin: EngineAdminCapabilities
   /** The product name users know the engine by. */
   readonly displayName: string
   /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
@@ -28,23 +31,72 @@ export interface EngineDescriptor {
   readonly mcpToolPrefix: string
 }
 
-const DESCRIPTORS: { readonly [K in AgentEngineId]: EngineDescriptor & { readonly id: K } } = {
-  claude: { id: 'claude', displayName: 'Claude', mcpToolPrefix: 'mcp__user-tools__' },
-  codex: { id: 'codex', displayName: 'ChatGPT', mcpToolPrefix: 'mcp__bridge__' },
+const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
+const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
+  claude: {
+    id: 'claude',
+    displayName: 'Claude',
+    mcpToolPrefix: 'mcp__user-tools__',
+    runnable: true,
+    admin: {
+      ...COMMON_ADMIN,
+      login: 'claude-terminal',
+      models: 'history',
+      quotas: 'available',
+      usage: 'available',
+      settings: 'shared',
+    },
+  },
+  codex: {
+    id: 'codex',
+    displayName: 'ChatGPT',
+    mcpToolPrefix: 'mcp__bridge__',
+    runnable: true,
+    admin: {
+      ...COMMON_ADMIN,
+      login: 'codex-device',
+      models: 'catalog',
+      quotas: 'available',
+      usage: 'available',
+      settings: 'shared',
+    },
+  },
+  antigravity: {
+    id: 'antigravity',
+    displayName: 'Antigravity',
+    mcpToolPrefix: '',
+    runnable: false,
+    admin: {
+      ...COMMON_ADMIN,
+      login: 'pending',
+      models: 'pending',
+      quotas: 'pending',
+      usage: 'pending',
+      settings: 'pending',
+    },
+  },
 }
 
+/** One inventory for admin cards and accounting filters, including staged engines. */
+export const ADMIN_ENGINES: readonly EngineDescriptor[] = Object.freeze(Object.values(DESCRIPTORS))
 /** Registered engines, in the order fallbacks consider them. */
-export const AGENT_ENGINES: readonly AgentEngineId[] = Object.freeze(Object.keys(DESCRIPTORS) as AgentEngineId[])
+export const AGENT_ENGINES: readonly AgentEngineId[] = Object.freeze(
+  ADMIN_ENGINES.filter((engine) => engine.runnable).map((engine) => engine.id as AgentEngineId),
+)
 /** Engine of data that records none (written before engines were recorded). */
 export const LEGACY_AGENT_ENGINE: AgentEngineId = 'claude'
 /** Main agent of a user who has not chosen one. */
 export const DEFAULT_AGENT_ENGINE: AgentEngineId = 'claude'
 
 export function isAgentEngineId(value: unknown): value is AgentEngineId {
+  return isDashboardEngineId(value) && DESCRIPTORS[value].runnable
+}
+
+export function isDashboardEngineId(value: unknown): value is DashboardEngineId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DESCRIPTORS, value)
 }
 
-export function engineDescriptor(engine: AgentEngineId): EngineDescriptor {
+export function engineDescriptor(engine: DashboardEngineId): EngineDescriptor {
   return DESCRIPTORS[engine]
 }
 

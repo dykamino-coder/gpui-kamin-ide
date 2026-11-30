@@ -18,6 +18,7 @@ import { mergeLoopbackNoProxy } from './no-proxy'
 
 // All setting keys
 export type SettingKey =
+  | 'engineEnablement'
   | 'httpProxy'
   | 'httpsProxy'
   | 'noProxy'
@@ -37,6 +38,7 @@ export type SettingKey =
 
 // Env var fallback map
 const ENV_MAP: Record<SettingKey, string | null> = {
+  engineEnablement: null,
   httpProxy: 'CLAUDE_PROXY_HTTP_PROXY',
   httpsProxy: 'CLAUDE_PROXY_HTTPS_PROXY',
   noProxy: 'CLAUDE_PROXY_NO_PROXY',
@@ -57,6 +59,7 @@ const ENV_MAP: Record<SettingKey, string | null> = {
 
 // Default values
 const DEFAULTS: Record<SettingKey, string> = {
+  engineEnablement: '{}',
   httpProxy: '',
   httpsProxy: '',
   noProxy: '',

@@ -17,6 +17,7 @@ import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
 import { AGENT_ENGINES, engineDisplayName } from './engines'
+import { engineEnabled } from './engine-enablement'
 
 export interface EngineAuth {
   loggedIn: boolean | null
@@ -234,6 +235,12 @@ export interface EngineAuthDeps {
   runtime: CodexRuntime
 }
 
+function disabledEngine(engine: AgentEngineId): EngineAuth | null {
+  return engineEnabled(engine)
+    ? null
+    : { loggedIn: false, reason: `${engineDisplayName(engine)} is disabled by the administrator.` }
+}
+
 /** Both engines; `probe` asks codex (see codexEngineAuth), Claude is waited for briefly. */
 export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitMs = 2000): Promise<EngineAuthState> {
   const claude = deps.claude ?? claudeAuth()
@@ -241,7 +248,10 @@ export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitM
     claude.loggedInWithin(waitMs),
     codexEngineAuth(deps.runtime, probe).catch(() => ({ loggedIn: null, reason: null }) as EngineAuth),
   ])
-  return { claude: claudeEngineAuth(claudeLoggedIn), codex }
+  return {
+    claude: disabledEngine('claude') ?? claudeEngineAuth(claudeLoggedIn),
+    codex: disabledEngine('codex') ?? codex,
+  }
 }
 
 /** Each engine's sign-in probe, waiting at most `waitMs` where it can. */
@@ -251,7 +261,8 @@ const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number)
 }
 
 function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {
-  return ENGINE_STATE[engine](deps, waitMs)
+  const disabled = disabledEngine(engine)
+  return disabled ? Promise.resolve(disabled) : ENGINE_STATE[engine](deps, waitMs)
 }
 
 export interface EngineChoice {
@@ -277,7 +288,7 @@ export async function chooseEngineForNewChat(
     const asked = engineDisplayName(requested)
     return {
       engine: other,
-      notice: `${own.reason ?? `${asked} is not signed in.`} This chat runs ${engineDisplayName(other)} instead; sign ${asked} in from the Bridge dashboard.`,
+      notice: `${own.reason ?? `${asked} is not signed in.`} This chat runs ${engineDisplayName(other)} instead; check ${asked} in the Bridge dashboard.`,
     }
   }
   return { engine: requested, notice: null }

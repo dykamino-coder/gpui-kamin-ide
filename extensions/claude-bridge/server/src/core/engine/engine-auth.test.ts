@@ -1,7 +1,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+vi.mock('./engine-enablement', () => ({ engineEnabled: vi.fn(() => true) }))
+import { engineEnabled } from './engine-enablement'
+afterEach(() => vi.mocked(engineEnabled).mockReturnValue(true))
 import type { CodexRuntime } from '../codex/codex-runtime'
 import {
   chooseEngineForNewChat,
@@ -180,6 +183,18 @@ describe('ChatGPT unreachable (proxy 407, untrusted CA)', () => {
 
   it('keeps a new GPT chat on ChatGPT instead of moving it to Claude', async () => {
     expect(await chooseEngineForNewChat('codex', unreachable())).toEqual({ engine: 'codex', notice: null })
+  })
+})
+
+it('excludes a disabled signed-in engine from fallback and main-agent selection', async () => {
+  const { monitor } = claude(false)
+  const deps = { claude: monitor, runtime: codex({ loggedIn: true }) }
+  vi.mocked(engineEnabled).mockImplementation((id) => id !== 'codex')
+  expect(await chooseEngineForNewChat('claude', deps)).toEqual({ engine: 'claude', notice: null })
+  expect(await mainAgentRefusal('codex', deps)).toBe('ChatGPT is disabled by the administrator.')
+  expect((await engineAuthState(deps, true)).codex).toEqual({
+    loggedIn: false,
+    reason: 'ChatGPT is disabled by the administrator.',
   })
 })
 

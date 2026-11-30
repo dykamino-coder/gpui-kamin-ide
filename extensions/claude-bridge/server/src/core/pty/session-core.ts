@@ -258,6 +258,8 @@ async function createAdmittedSession(
     (manifest ? activeSegment(manifest).engine : null) ??
     (config.resumeConversationId ? resumedEngine(settingsDir, config.resumeConversationId) : null) ??
     engineOrLegacy(config.engine)
+  const { engineEnabled } = await import('../engine/engine-enablement')
+  if (!engineEnabled(engine)) throw new Error(`Engine ${engine} is disabled by the administrator`)
   const driver = engineDriver(engine)
   // An engine without native resume is never handed a native id to continue:
   // an empty chat under the old id would look like a lost conversation.

@@ -6,6 +6,7 @@ import { Hono } from 'hono'
 import { dashboardAuthMiddleware } from '../middleware/dashboard-auth'
 import { registerAuthRoutes } from './controllers/auth'
 import { registerStatusRoutes } from './controllers/status'
+import { registerEngineRoutes } from './controllers/engines'
 import { registerStatsRoutes } from './controllers/stats'
 import { registerAccountRoutes } from './controllers/account'
 import { registerCodexAccountRoutes } from './controllers/codex-account'
@@ -30,6 +31,7 @@ export function createDashboardRoutes(): Hono {
   api.use('/api/dashboard/*', dashboardAuthMiddleware)
 
   registerStatusRoutes(api)
+  registerEngineRoutes(api)
   registerStatsRoutes(api)
   registerAccountRoutes(api)
   registerCodexAccountRoutes(api)

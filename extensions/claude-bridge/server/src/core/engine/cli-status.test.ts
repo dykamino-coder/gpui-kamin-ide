@@ -1,0 +1,48 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+
+const probes = vi.hoisted(() => ({ exec: vi.fn(), codex: vi.fn() }))
+vi.mock('node:child_process', () => ({ execFile: probes.exec }))
+vi.mock('../pty/dev-cli', () => ({ claudeInvocation: (args: string[]) => ({ command: 'fixture-claude', args }) }))
+vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ availability: probes.codex }) }))
+import { engineCliStatus } from './cli-status'
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+it('uses only a bounded version probe, shares its cache and supports an explicit refresh', async () => {
+  probes.exec.mockImplementation((_command, _args, _options, callback) =>
+    callback(null, { stdout: 'fixture 1.2\n', stderr: '' }),
+  )
+  // The mock supplies promisify custom output, just as execFile does.
+  const { promisify } = await import('node:util')
+  Object.assign(probes.exec, {
+    [promisify.custom]: async (...args: unknown[]) => {
+      probes.exec(...args, () => {})
+      return { stdout: 'fixture 1.2\n', stderr: '' }
+    },
+  })
+  expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: 'fixture 1.2', reason: null })
+  await engineCliStatus('antigravity')
+  expect(probes.exec).toHaveBeenCalledTimes(1)
+  expect(probes.exec.mock.calls[0]!.slice(0, 3)).toEqual(['agy', ['--version'], { timeout: 5000, maxBuffer: 65536 }])
+  await engineCliStatus('antigravity', true)
+  expect(probes.exec).toHaveBeenCalledTimes(2)
+})
+
+it('retains Codex binary selection and reports missing CLI without raw diagnostics', async () => {
+  probes.codex.mockResolvedValue({ available: false, version: null, reason: 'Not installed' })
+  expect(await engineCliStatus('codex', true)).toMatchObject({ available: false })
+  expect(probes.codex).toHaveBeenCalledWith({ fresh: true })
+  const { promisify } = await import('node:util')
+  Object.assign(probes.exec, {
+    [promisify.custom]: async () => {
+      throw Object.assign(new Error('private path'), { code: 'ENOENT' })
+    },
+  })
+  expect(await engineCliStatus('claude', true)).toEqual({
+    available: false,
+    version: null,
+    reason: 'CLI is not installed',
+  })
+})

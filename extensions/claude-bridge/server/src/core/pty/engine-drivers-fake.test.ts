@@ -27,7 +27,12 @@ vi.mock('./session-settings', async (original) => ({
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../engine/engines', async (original) => {
   const real = await original<typeof import('../engine/engines')>()
-  return { ...real, engineOrLegacy: (v: unknown) => (v === 'fake' ? 'fake' : real.engineOrLegacy(v)) }
+  return {
+    ...real,
+    engineOrLegacy: (v: unknown) => (v === 'fake' ? 'fake' : real.engineOrLegacy(v)),
+    engineDescriptor: (v: Parameters<typeof real.engineDescriptor>[0]) =>
+      v === ('fake' as never) ? { ...real.engineDescriptor('claude'), id: 'fake' } : real.engineDescriptor(v),
+  }
 })
 vi.mock('./engine-drivers', async (original) => {
   const real = await original<typeof import('./engine-drivers')>()
@@ -93,6 +98,19 @@ afterEach(() => {
 })
 
 describe('a third engine through the driver registry', () => {
+  it('refuses a disabled engine before calling its driver', async () => {
+    const enablement = await import('../engine/engine-enablement')
+    const enabled = vi.spyOn(enablement, 'engineEnabled').mockReturnValueOnce(false)
+    try {
+      await expect(
+        core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' }),
+      ).rejects.toThrow('disabled by the administrator')
+      expect(h.launches).toHaveLength(0)
+      expect(core.sessions.size).toBe(0)
+    } finally {
+      enabled.mockRestore()
+    }
+  })
   it('is created, registered and stopped through the core', async () => {
     const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' })
     expect(h.launches).toHaveLength(1)

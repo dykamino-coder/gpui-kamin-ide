@@ -10,6 +10,30 @@ const building = z.looseObject({ ready: s.bool, pct: s.num })
 export const dashboardContracts: Contract[] = [
   d(
     'GET',
+    '/engines',
+    'Registered engine administration capabilities and state',
+    z.object({ engines: z.array(s.dashboardEngine) }),
+    {
+      ...admin,
+      query: s.forceQuery,
+      description:
+        'Includes staged engines. Account and CLI failures are reported per engine; no credentials are returned.',
+    },
+  ),
+  d(
+    'PUT',
+    '/engines/:id',
+    'Enable or disable an engine for new sessions',
+    z.object({ id: s.dashboardEngineId, enabled: s.bool }),
+    {
+      ...admin,
+      body: z.object({ enabled: s.bool }),
+      description:
+        'Persists the preference. Existing sessions continue. Staged engines still require their driver before execution.',
+    },
+  ),
+  d(
+    'GET',
     '/terminal',
     'Terminal count and quick-action API equivalents',
     z.object({
