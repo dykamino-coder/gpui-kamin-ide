@@ -9,8 +9,7 @@ use gpui::{AnyElement, App, AvailableSpace, Bounds, LayoutId, Pixels, Window, px
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[test_pub(fields(plan, fill_inline))]
-#[test_pub]
+#[test_pub(item, fields(plan, fill_inline))]
 pub(crate) struct BandFlow {
     pub(super) paint: Rc<Deferred>,
     pub(super) build: ChildBuild,

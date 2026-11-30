@@ -4,8 +4,10 @@ use super::RepeatGeom;
 
 /// Мера ребёнка для укладки колонок.
 #[derive(Clone, Debug, Default)]
-#[test_pub(fields(monolith, avoid, solid, force_before, keep, line_keep, table_rows))]
-#[test_pub]
+#[test_pub(
+    item,
+    fields(monolith, avoid, solid, force_before, keep, line_keep, table_rows)
+)]
 pub(crate) struct Kid {
     pub h: f32,
     pub mt: f32,

@@ -76,8 +76,7 @@ pub(crate) struct Nest {
 /// to the container holding its border box and all its descendants.
 pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div) -> gpui::AnyElement>;
 
-#[test_pub(fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]
-#[test_pub]
+#[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]
 pub(crate) struct Kid {
     /// Постоянный слот узла; смена входов и dirty-путь не зависят от кадра.
     pub(crate) intrinsic: crate::dom::IntrinsicSizes,

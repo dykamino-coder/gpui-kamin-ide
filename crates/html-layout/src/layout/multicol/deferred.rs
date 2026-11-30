@@ -14,8 +14,7 @@ mod measure_reuse_tests;
 mod measured;
 
 /// Исходное дерево, без LayoutId и изменяемых рекордеров от пробной раскладки.
-#[test_pub(fields(intrinsic_builds))]
-#[test_pub]
+#[test_pub(item, fields(intrinsic_builds))]
 pub(crate) struct Recipe {
     pub(crate) host: Element,
     pub(crate) merged: BoxStyle,

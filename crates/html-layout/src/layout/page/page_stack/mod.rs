@@ -100,8 +100,7 @@ pub(crate) type MarginFn = std::rc::Rc<dyn Fn(usize, &str, usize, &PageGeom) -> 
 /// раскладываются сеткой и МАСШТАБИРУЮТСЯ до вмещения в свою коробку: стенд
 /// сравнивает кадр целиком, а печатный эталон WPT тоже многостраничен, и
 /// сравнивать надо все страницы обеих сторон.
-#[test_pub(fields(oof))]
-#[test_pub]
+#[test_pub(item, fields(oof))]
 pub(crate) struct PageStack {
     complete: std::cell::Cell<bool>,
     pub(crate) kids: Vec<PageKid>,

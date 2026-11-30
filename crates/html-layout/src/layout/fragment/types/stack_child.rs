@@ -23,8 +23,7 @@ pub(crate) struct CloneDeco {
 }
 
 /// Ребёнок колонок: элемент, геометрия и схлопывающиеся поля.
-#[test_pub(fields(frags, force_before, source, watched, regrow))]
-#[test_pub]
+#[test_pub(item, fields(frags, force_before, source, watched, regrow))]
 pub(crate) struct StackChild {
     pub el: AnyElement,
     /// Рецепты ещё не востребованных копий; очищаются при замене дерева.
