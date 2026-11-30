@@ -80,6 +80,7 @@ pub const CODES: &[&str] = &[
     "scroll_animation.prepare",
     "sticky.geometry",
     "paint_path.rebase_all",
+    "paint_path.rebox_unit",
 ];
 
 /// Whether `code` belongs to the protocol: listed, or a frame miss or a
