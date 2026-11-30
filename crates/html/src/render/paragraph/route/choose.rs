@@ -94,7 +94,7 @@ pub(crate) fn route_pieces(
             let text = gpui::StyledText::new(super::finish::own_text(text, shared))
                 .with_ligature_breaking(false)
                 .with_runs(runs);
-            return measured(text.into_any_element(), opts, flow);
+            return measured(text.into_any_element(), inherited, opts, flow);
         }
         // Native construction remains available without installing selection handlers.
         if let Some(wrap) = wrap_rules {
@@ -191,15 +191,25 @@ pub(crate) fn route_pieces(
         Some(r) => r.row(row),
         None => row,
     };
-    measured(row, opts, flow)
+    measured(row, inherited, opts, flow)
 }
 
 /// `el`, a paragraph that places no line fragments (no native paragraph
 /// paints it), keeping its ink overflow in the slot of the box of its flow
-/// instead (`layout::retained::measured`).
-fn measured(el: AnyElement, opts: &RenderOpts, flow: Option<crate::dom::BoxId>) -> AnyElement {
+/// instead (`layout::retained::measured`), and projected in its scroll frame
+/// as a native paragraph is (`finish::projected`).
+fn measured(
+    el: AnyElement,
+    inherited: &BoxStyle,
+    opts: &RenderOpts,
+    flow: Option<crate::dom::BoxId>,
+) -> AnyElement {
     let target = crate::layout::reuse::fragment_target(opts, flow);
-    crate::layout::retained::measured(el, target)
+    super::finish::projected(
+        crate::layout::retained::measured(el, target),
+        inherited,
+        opts,
+    )
 }
 
 #[cfg(test)]

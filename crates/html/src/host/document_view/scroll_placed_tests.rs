@@ -54,17 +54,62 @@ fn the_own_overflow_of_an_inline_block_counts(cx: &mut TestAppContext) {
 const ATOM: &str = "x <span style='display:inline-block;width:50px;height:20px'>\
                     <div style='width:500px;height:20px;background:#0f0'></div></span>";
 
-/// Known defect, recorded by review 1319 rev18: a right-to-left line with
-/// an atom is not a paragraph but the flex row of words and atoms
-/// (`text::inline::as_wrapped_row`), and the atom's own overflow toward the
-/// left does not reach the scroller's range there; plain Taffy flex rows,
-/// reversed or not, in a right-to-left scroller do reach it. The test fails
-/// until that route reports it; then drop `should_panic`.
+/// Known defect, an axis of review 1319 rev18 point 2: in a vertical-rl
+/// scroller the own overflow of an atom in a line does not reach the range
+/// (measured: the green box stays at -280 under the wheel, in the scroller
+/// and in a block inside it). A vertical line with an atom is not a native
+/// paragraph (`atoms_fit_line`); the cause on that route is not found yet
+/// (the same atom in a vertical paragraph adds no own overflow either:
+/// `atoms_overflow` is horizontal only). The test fails until that route
+/// reports it; then drop `should_panic`.
 #[gpui::test]
-#[should_panic(expected = "rtl:")]
+#[should_panic(expected = "vertical-rl: end padding")]
+fn the_own_overflow_of_an_inline_block_in_a_vertical_line(cx: &mut TestAppContext) {
+    let html = scroller("vertical-rl", "ltr", "block", ATOM);
+    expect_end_padding(cx, &[("vertical-rl", html, 0, 500., true)]);
+}
+
+/// Review 1319 rev18, point 2: a right-to-left line with an atom
+/// is built not as a paragraph but as the flex row of words and atoms
+/// (`text::inline::as_wrapped_row`). As the scroller's own inline content
+/// that row is projected in the scroll frame like a native paragraph or a
+/// block child (`route::finish::projected`): before, it scrolled toward the
+/// native left-to-right side and left the scrollport (the range was right,
+/// the offset ran the other way). Either way the atom counts: its own
+/// overflow, or the atom itself past the line.
+#[gpui::test]
 fn the_own_overflow_of_an_inline_block_in_a_right_to_left_line(cx: &mut TestAppContext) {
-    let html = scroller("horizontal-tb", "rtl", "block", ATOM);
-    expect_end_padding(cx, &[("rtl", html, 0, 500., true)]);
+    let wide = "x <span style='display:inline-block;width:500px;height:20px;\
+                background:#0f0'></span>";
+    // A right-to-left scroller inside a left-to-right one: the inner frame
+    // projects its own row; the wheel at the inner scroller's corner scrolls it.
+    let nested = format!(
+        "<body style='margin:0'><div style='width:300px;height:300px;overflow:auto;\
+         scrollbar-width:none'>{}</div></body>",
+        scroller("horizontal-tb", "rtl", "block", ATOM)
+            .trim_start_matches("<body style='margin:0'>")
+            .trim_end_matches("</body>")
+    );
+    expect_end_padding(
+        cx,
+        &[
+            (
+                "rtl",
+                scroller("horizontal-tb", "rtl", "block", ATOM),
+                0,
+                500.,
+                true,
+            ),
+            (
+                "rtl wide atom",
+                scroller("horizontal-tb", "rtl", "block", wide),
+                0,
+                500.,
+                true,
+            ),
+            ("nested rtl", nested, 0, 500., true),
+        ],
+    );
 }
 
 /// Known defect, recorded by review 1319 rev18: an absolutely positioned
