@@ -93,7 +93,8 @@ describe('checkout-only fake CLI selection', () => {
     expect(sources.some((s) => s.includes('/app/src ./src'))).toBe(true)
   })
   it('session and usage spawn both use the guarded selector', () => {
-    const core = fs.readFileSync(new URL('./session-core.ts', import.meta.url), 'utf8')
+    // The Claude driver starts the session CLI (engine-drivers.ts).
+    const core = fs.readFileSync(new URL('./claude-launch.ts', import.meta.url), 'utf8')
     expect(core).toContain('const developmentCli = devCli()')
     expect(core).toContain('waitForDevCliStartup(developmentCli, signal)')
     expect(core).toContain('developmentCli?.prefix')
