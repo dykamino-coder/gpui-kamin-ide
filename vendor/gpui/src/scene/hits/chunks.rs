@@ -7,6 +7,9 @@ use crate::{Bounds, Point, ScaledPixels};
 use std::ops::Range;
 use std::rc::Rc;
 
+mod boxes;
+pub(crate) use boxes::Edge;
+
 /// Where a chunk's entries landed: a point `p` of the scene maps to the
 /// source by `projection(p - offset)`; `clip` (scene coordinates) bounds
 /// what the copy shows; `node` is the scroll node unmarked entries landed
@@ -125,9 +128,15 @@ pub(crate) struct HitChunk {
 #[derive(Default)]
 pub(crate) struct HitList {
     pub(crate) chunks: Vec<HitChunk>,
+    /// How many entries its chunks hold (`HitChunk::entries`).
+    entries: std::cell::OnceCell<u32>,
 }
 
 impl HitList {
+    pub(crate) fn new(chunks: Vec<HitChunk>) -> Self {
+        Self { chunks, entries: Default::default() }
+    }
+
     /// The entries the scene painted itself, in the order it painted them:
     /// their leaf and index.
     pub(crate) fn painted(&self) -> impl Iterator<Item = (&Rc<HitLeaf>, u32)> {
@@ -151,8 +160,8 @@ pub(crate) struct SceneHits {
     seq: u32,
     /// The number of the open leaf's first entry.
     open_seq: u32,
-    /// The command the last entry or chunk stands before, and the number of
-    /// the first one standing there (`SceneHits::standing`).
+    /// The command the last entry or chunk stands before, and how many
+    /// entries stand there (`SceneHits::standing`).
     here: (u32, u32),
 }
 
@@ -167,11 +176,9 @@ impl SceneHits {
         self.here = (0, 0);
     }
 
-    /// One entry or chunk numbered `seq` stands before command `at`.
-    fn stood(&mut self, at: u32, seq: u32) {
-        if self.here.0 != at {
-            self.here = (at, seq);
-        }
+    /// `n` more entries stand before command `at`.
+    fn stood(&mut self, at: u32, n: u32) {
+        self.here = if self.here.0 == at { (at, self.here.1 + n) } else { (at, n) };
     }
 
     /// Take the next number of the scene's order (a layer drawn now).
@@ -194,7 +201,7 @@ impl SceneHits {
             self.open_seq = self.seq;
         }
         self.seq += 1;
-        self.stood(entry.at, self.seq - 1);
+        self.stood(entry.at, 1);
         let leaf = self.open.get_or_insert_with(|| Box::new(HitLeaf::new(space, scale)));
         if let Some(node) = node {
             let at = leaf.nodes.iter().position(|n| *n == node).unwrap_or_else(|| {
@@ -232,7 +239,7 @@ impl SceneHits {
         }
         let mut chunks = self.sealed.take().map(|l| l.chunks.clone()).unwrap_or_default();
         chunks.append(&mut self.chunks);
-        let list = Rc::new(HitList { chunks });
+        let list = Rc::new(HitList::new(chunks));
         self.sealed = Some(list.clone());
         list
     }
@@ -257,7 +264,7 @@ impl SceneHits {
     fn push_chunk(&mut self, mut chunk: HitChunk) {
         hit_counters::add(&hit_counters::CHUNKS, 1);
         chunk.seq = self.next_seq();
-        self.stood(chunk.at, chunk.seq);
+        self.stood(chunk.at, chunk.entries());
         self.chunks.push(chunk);
     }
 
@@ -277,7 +284,7 @@ impl SceneHits {
             // Places that compose no single one: keep the chunk nested.
             None => {
                 let inner = HitChunk { at: 0, fresh: false, ..chunk.clone() };
-                (ChunkSource::List(Rc::new(HitList { chunks: vec![inner] })), outer)
+                (ChunkSource::List(Rc::new(HitList::new(vec![inner]))), outer)
             }
         };
         self.push_chunk(HitChunk { source, at: at as u32, fresh: false, place, seq: 0 });
@@ -294,6 +301,7 @@ impl SceneHits {
         self.seal_open();
         place.node = place.node.or(self.landing);
         hit_counters::add(&hit_counters::CHUNKS, 1);
+        self.stood(at as u32, list.entries());
         self.chunks.push(HitChunk { source: ChunkSource::List(list.clone()), at: at as u32, fresh: false, place, seq });
     }
 
@@ -331,123 +339,7 @@ impl SceneHits {
     /// command `at` with `place`: the source's whole list when the range
     /// holds all of it, else its chunks in the range — no entry is copied.
     pub(crate) fn append_range(&mut self, source: &SceneHits, ops: Range<usize>, at: usize, place: Place) {
-        let Some(list) = source.sealed.clone() else { return };
-        let (start, end) = (ops.start as u32, ops.end as u32);
-        let inside = |c: &HitChunk| match &c.source {
-            ChunkSource::Leaf(leaf, range) if c.fresh => {
-                let entries = &leaf.entries[range.start as usize..range.end as usize];
-                entries.first().is_none_or(|e| e.at >= start) && entries.last().is_none_or(|e| e.at < end)
-            }
-            _ => c.at >= start && c.at < end,
-        };
-        if list.chunks.iter().all(inside) {
-            return self.append_list(&list, at, place);
-        }
-        self.seal_open();
-        let mut place = place;
-        place.node = place.node.or(self.landing);
-        for chunk in &list.chunks {
-            let picked = match &chunk.source {
-                ChunkSource::Leaf(leaf, range) if chunk.fresh => {
-                    let entries = &leaf.entries[range.start as usize..range.end as usize];
-                    let from = range.start + entries.partition_point(|e| e.at < start) as u32;
-                    let to = range.start + entries.partition_point(|e| e.at < end) as u32;
-                    (from < to).then(|| ChunkSource::Leaf(leaf.clone(), from..to))
-                }
-                source => (chunk.at >= start && chunk.at < end).then(|| source.clone()),
-            };
-            let Some(picked) = picked else { continue };
-            let chunk = match place.then(chunk.place) {
-                Some(composed) => HitChunk { source: picked, at: at as u32, fresh: false, place: composed, seq: 0 },
-                // A plane map over a placed chunk: keep it nested.
-                None => {
-                    let inner = HitChunk { source: picked, at: 0, fresh: false, place: chunk.place, seq: 0 };
-                    let list = Rc::new(HitList { chunks: vec![inner] });
-                    HitChunk { source: ChunkSource::List(list), at: at as u32, fresh: false, place, seq: 0 }
-                }
-            };
-            self.push_chunk(chunk);
-        }
-    }
-
-    /// How much of the scene's order stands before command `at` so far
-    /// (`PaintIndex::hit_index`): what boxes before an index recorded there.
-    /// It counts from the command, so boxes recorded elsewhere leave it.
-    pub(crate) fn standing(&self, at: usize) -> u32 {
-        if self.here.0 == at as u32 { self.seq - self.here.1 } else { 0 }
-    }
-
-    /// The entries and chunks of the finished `source` that a range of boxes
-    /// recorded, landed at command `at` with `place`: those before commands
-    /// `ops`, but before its first command only past what boxes before it
-    /// recorded there, and before the command after it only what its own
-    /// boxes recorded there (`standing`): an entry of an empty last box stands
-    /// before the next box's command too. No entry is copied.
-    pub(crate) fn append_boxes(&mut self, source: &SceneHits, ops: Range<usize>, standing: (u32, u32), at: usize, place: Place) {
-        let Some(list) = source.sealed.clone() else { return };
-        let first = |p: u32| {
-            let last = |c: &HitChunk| match &c.source {
-                ChunkSource::Leaf(leaf, range) if c.fresh && range.end > range.start => leaf.entries[range.end as usize - 1].at,
-                _ => c.at,
-            };
-            match list.chunks.get(list.chunks.partition_point(|c| last(c) < p)) {
-                None => source.seq,
-                Some(c @ HitChunk { source: ChunkSource::Leaf(leaf, range), fresh: true, .. }) => {
-                    c.seq + leaf.entries[range.start as usize..range.end as usize].partition_point(|e| e.at < p) as u32
-                }
-                Some(c) => c.seq,
-            }
-        };
-        let edge = |p: usize, n: u32| {
-            let (lo, hi) = (first(p as u32), first(p as u32 + 1));
-            lo + n.min(hi.saturating_sub(lo))
-        };
-        let start = edge(ops.start, standing.0);
-        let seqs = start..edge(ops.end, standing.1).max(start);
-        let base = self.seq;
-        let span = seqs.end - seqs.start;
-        self.append_numbered(&list, seqs, at, place);
-        self.seq = self.seq.max(base + span);
-    }
-
-    fn append_numbered(&mut self, list: &Rc<HitList>, seqs: Range<u32>, at: usize, place: Place) {
-        let base = self.seq;
-        // The part of a chunk in `seqs`: its source and its first number.
-        let part = |c: &HitChunk| match &c.source {
-            ChunkSource::Leaf(leaf, range) if c.fresh => {
-                let (first, n) = (c.seq, range.end - range.start);
-                let (lo, hi) = (first.max(seqs.start), (first + n).min(seqs.end));
-                let picked = range.start + (lo - first)..range.start + (hi.max(lo) - first);
-                (lo < hi).then(|| (ChunkSource::Leaf(leaf.clone(), picked), lo))
-            }
-            source => seqs.contains(&c.seq).then(|| (source.clone(), c.seq)),
-        };
-        let whole = |c: &HitChunk| match &c.source {
-            ChunkSource::Leaf(_, range) if c.fresh => c.seq >= seqs.start && c.seq + (range.end - range.start) <= seqs.end,
-            _ => seqs.contains(&c.seq),
-        };
-        if list.chunks.iter().all(whole) {
-            return self.append_list(list, at, place);
-        }
-        self.seal_open();
-        let mut place = place;
-        place.node = place.node.or(self.landing);
-        for chunk in &list.chunks {
-            let Some((picked, first)) = part(chunk) else { continue };
-            let seq = base + (first - seqs.start);
-            let chunk = match place.then(chunk.place) {
-                Some(composed) => HitChunk { source: picked, at: at as u32, fresh: false, place: composed, seq },
-                // A plane map over a placed chunk: keep it nested.
-                None => {
-                    let inner = HitChunk { source: picked, at: 0, fresh: false, place: chunk.place, seq: 0 };
-                    let list = Rc::new(HitList { chunks: vec![inner] });
-                    HitChunk { source: ChunkSource::List(list), at: at as u32, fresh: false, place, seq }
-                }
-            };
-            hit_counters::add(&hit_counters::CHUNKS, 1);
-            self.stood(chunk.at, chunk.seq);
-            self.chunks.push(chunk);
-        }
+        self.append_boxes(source, (ops.start as u32, 0)..(ops.end as u32, 0), at, place);
     }
 
     /// Bytes this scene's own leaves hold (shared lists are counted once,

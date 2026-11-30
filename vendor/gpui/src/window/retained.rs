@@ -80,6 +80,7 @@ impl RetainedPaint {
         let (mut range, layer) = (self.range(), inner.range());
         range.start.scene_index = layer.start.scene_index;
         range.end.scene_index = layer.end.scene_index;
+        (range.start.hit_at, range.end.hit_at) = (layer.start.hit_at, layer.end.hit_at);
         (range.start.hit_index, range.end.hit_index) = (layer.start.hit_index, layer.end.hit_index);
         RetainedPaint { groups: self.groups, ..RetainedPaint::of(range, self.replayable && inner.replayable, self.allowed) }
     }

@@ -124,14 +124,12 @@ impl Window {
                 a.debug_bounds_index = bounds.start[0];
                 b.debug_bounds_index = bounds.end[0];
             }
-            // What stands before a command counts from it; a copy lands all
-            // its entries before its first command, after what stood there.
-            let stand = |x: PackedPaintIndex| match x.words[0] {
-                at if at == start.words[0] => here.hits + x.hits.saturating_sub(start.hits),
-                at if at == end.words[0] => there.hits,
-                _ => x.hits,
-            };
-            (a.hits, b.hits) = (stand(a), stand(b));
+            // The copy's entries all stand before its first command, after
+            // what stood there, in their order: an edge lies as far into them.
+            let hits = &self.rendered_frame.scene.hits;
+            let edge = |x: [u32; 2]| (x[0], x[1]);
+            let stand = |x: [u32; 2]| [here.hits[0], here.hits[1] + hits.between(edge(start.hits), edge(x))];
+            (a.hits, b.hits) = (stand(a.hits), stand(b.hits));
             a.words = words.start;
             b.words = words.end;
             a.line = lines.start;

@@ -674,15 +674,15 @@ impl Scene {
     }
 
     /// KaminIDE patch: `replay` of the paint of a range of boxes, which owns
-    /// the hit entries it recorded (`PaintIndex::hit_index` at its edges): an
+    /// the hit entries between its edges `hits` (`PaintIndex::hit_index`): an
     /// entry of a box that paints no command stands before the command after
     /// the range, as the entry of the next box does.
-    pub(crate) fn replay_boxes(&mut self, range: Range<usize>, hits: Option<(u32, u32)>, prev_scene: &Scene) {
+    pub(crate) fn replay_boxes(&mut self, range: Range<usize>, hits: Option<Range<hits::Edge>>, prev_scene: &Scene) {
         let landed = self.paint_operations.len();
         self.scroll.raise = 0;
         let place = self.hit_place();
         match hits {
-            Some(hits) => self.hits.append_boxes(&prev_scene.hits, range.clone(), hits, landed, place),
+            Some(hits) => self.hits.append_boxes(&prev_scene.hits, hits, landed, place),
             None => self.hits.append_range(&prev_scene.hits, range.clone(), landed, place),
         }
         self.replay_unmarked(range.clone(), prev_scene);
