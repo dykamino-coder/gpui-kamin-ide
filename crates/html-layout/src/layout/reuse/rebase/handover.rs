@@ -30,7 +30,7 @@ impl Store {
             record.source.release();
         }
         crate::paint_path::add_since(&crate::paint_path::REBASE_RELEASE_NS, at);
-        self.rebase(old, new, Some(restyled));
+        self.rebase_copied(old, new, Some(restyled), true);
     }
 
     /// The document is about to be rebuilt from the same source DOM, and the
@@ -49,6 +49,17 @@ impl Store {
         }
     }
 
+    /// No kept paragraph or child list holds (`reset_replays`).
+    pub(in crate::layout::reuse) fn reset_kept_builds(&self) {
+        use crate::paint_path::{REBASE_RESET_PARAGRAPHS_NS, REBASE_RESET_PLANS_NS, add_since};
+        let at = std::time::Instant::now();
+        self.paragraphs.reset();
+        add_since(&REBASE_RESET_PARAGRAPHS_NS, at);
+        let at = std::time::Instant::now();
+        self.child_plans.reset();
+        add_since(&REBASE_RESET_PLANS_NS, at);
+    }
+
     /// The rebuild of `release_sources` failed: the records cannot be
     /// compared with the document any more.
     pub fn forget(&self) {
@@ -63,7 +74,7 @@ impl Store {
     /// dropped is not recorded again while every frame follows a rebuild.
     pub(in crate::layout::reuse) fn start_over(&self) {
         self.reset();
-        self.reset_replays();
+        self.reset_replays(true);
         self.unrecorded.take();
         self.restyled_blocks.take();
         self.refused.take();

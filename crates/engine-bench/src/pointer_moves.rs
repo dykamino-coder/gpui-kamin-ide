@@ -13,8 +13,9 @@ use std::time::Instant;
 /// Moves per run: a grid over the viewport, row by row.
 const COLUMNS: usize = 16;
 const ROWS: usize = 12;
-/// One frame at 60 Hz: a slower move gets a `--why` journal entry.
-const FRAME: std::time::Duration = std::time::Duration::from_micros(16_667);
+/// Half a frame at 60 Hz: a slower move gets a `--why` journal entry, so the
+/// moves that leave the frame's own work less than half its budget are named.
+const FRAME: std::time::Duration = std::time::Duration::from_micros(8_333);
 
 pub(super) fn run(
     cx: &mut AsyncApp,

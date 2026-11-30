@@ -73,6 +73,13 @@ impl ChildPlans {
         self.stats.get()
     }
 
+    /// The lists kept now.
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(crate) fn kept(&self) -> usize {
+        self.with(|map| map.len())
+    }
+
     fn with<R>(&self, f: impl FnOnce(&mut HashMap<u64, Rc<Entry>>) -> R) -> R {
         let mut map = self.map.take();
         let out = f(&mut map);

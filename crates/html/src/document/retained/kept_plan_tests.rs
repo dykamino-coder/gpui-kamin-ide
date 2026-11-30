@@ -92,3 +92,28 @@ fn a_mutation_prepares_its_containers_again(cx: &mut TestAppContext) {
         "a mutation was not prepared again: {before:?} -> {after:?}"
     );
 }
+
+#[gpui::test]
+fn a_restyle_along_copied_paths_keeps_the_prepared_lists(cx: &mut TestAppContext) {
+    // A restyle copies the paths to its elements and keeps the nodes of every other
+    // container: the lists stay for their keys (owner build epoch, nodes) to check. A
+    // rebuild makes every node anew, and its lists go with the previous tree.
+    let body = "<body style='margin:0'>";
+    let page = page(None).replace(body, &format!("{body}<main><div>"));
+    let (view, cx) = open(cx, &format!("<!doctype html>{page}"));
+    frame(cx);
+    let (store, nodes) = cx.update(|_, cx| {
+        let doc = &view.read(cx).doc;
+        (doc.reuse.clone(), doc.nodes.to_vec())
+    });
+    let kept = store.child_plans.kept();
+    assert!(kept > 0, "the frame kept no list");
+    store.restyle(&nodes, &nodes, &[]);
+    assert_eq!(
+        store.child_plans.kept(),
+        kept,
+        "a restyle dropped the lists"
+    );
+    store.rebase(&nodes, &nodes, None);
+    assert_eq!(store.child_plans.kept(), 0, "a rebuild kept the lists");
+}

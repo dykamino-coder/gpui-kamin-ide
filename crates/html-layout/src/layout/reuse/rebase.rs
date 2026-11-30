@@ -35,13 +35,21 @@ impl Store {
     /// its record only if it was far from the screen (`Damage::Paint` stands
     /// only there). Replay records go (but see Store::rebase). After a
     /// patch since the last frame (`patch`), the records hold only by the
-    /// next build's comparison.
-    pub(super) fn rebase_records(&self, old: &[Node], new: &[Node], restyled: Option<&[u64]>) {
+    /// next build's comparison. `copied`: `new` is `old` restyled along
+    /// copied paths (`restyle`), so the kept paragraphs and child lists stay
+    /// for their keys to check; a rebuild drops them with the previous tree.
+    pub(super) fn rebase_records(
+        &self,
+        old: &[Node],
+        new: &[Node],
+        restyled: Option<&[u64]>,
+        copied: bool,
+    ) {
         if self.patched.get() {
             return;
         }
         let at = std::time::Instant::now();
-        self.reset_replays();
+        self.reset_replays(!copied);
         crate::paint_path::add_since(&crate::paint_path::REBASE_RESET_NS, at);
         let ((was, a), (now, b)) = (flow_blocks(old), flow_blocks(new));
         let mut memo = CascadedMemo::default();

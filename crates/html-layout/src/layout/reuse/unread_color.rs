@@ -25,8 +25,20 @@ impl Store {
     /// which keeps the source DOM and the node ids: then the next build
     /// compares them.
     pub fn rebase(&self, old: &[Node], new: &[Node], restyled: Option<&[u64]>) {
+        self.rebase_copied(old, new, restyled, false);
+    }
+
+    /// `rebase`; `copied`: `new` is `old` restyled along copied paths
+    /// (`Store::restyle`).
+    pub(super) fn rebase_copied(
+        &self,
+        old: &[Node],
+        new: &[Node],
+        restyled: Option<&[u64]>,
+        copied: bool,
+    ) {
         let replays: Replays = restyled.map(|_| self.replays.take());
-        self.rebase_records(old, new, restyled);
+        self.rebase_records(old, new, restyled, copied);
         if let Some(replays) = replays {
             self.replays.replace(replays);
         }
