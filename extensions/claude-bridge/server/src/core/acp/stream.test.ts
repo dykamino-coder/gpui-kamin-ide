@@ -18,7 +18,8 @@ describe('ACP stream framing', () => {
     await expect(agent.prompt(sessionId, [{ type: 'text', text: 'torn' }])).resolves.toBe('end_turn')
     expect(textOf(events)).toBe('héllo world torn ok')
     expect(protocolErrors).toEqual(['unparseable line (16 chars)'])
-    expect(agent.stderrTail()).toContain('{"not":"a frame"}')
+    // stderr is a separate pipe: its bytes may land after the turn's answer.
+    await expect.poll(() => agent.stderrTail()).toContain('{"not":"a frame"}')
   })
 
   it('fails the turn, not the server, when the agent dies mid-frame', async () => {
