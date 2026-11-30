@@ -38,7 +38,11 @@ impl Scene {
     pub(crate) fn transform_affine(mut self, matrix: TransformationMatrix, inverse: TransformationMatrix) -> Self {
         let masks = keeps_axes(&matrix);
         let groups = std::mem::take(&mut self.groups);
+        // KaminIDE patch: the presented copy names the record's hit entries.
+        let hits = std::mem::take(&mut self.hits);
         let mut scene = self.affine_commands(&matrix, masks);
+        scene.hits.present(&hits, &inverse);
+        scene.hits.seal();
         scene.groups = groups.into_iter().map(|mut group| {
             group.bounds = placed(group.bounds, &matrix);
             group.polygon.iter_mut().for_each(|p| *p = map(*p, &matrix));

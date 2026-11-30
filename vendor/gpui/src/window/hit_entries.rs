@@ -28,8 +28,8 @@ impl Frame {
     /// The lists a query reads (the scene's, then each layer's) and the scroll nodes.
     fn hit_sources(&mut self, scale: f32) -> (Vec<(Path, std::rc::Rc<HitList>)>, FrameNodes) {
         let mut sources: Vec<(Path, std::rc::Rc<HitList>)> = vec![(Path::new(), self.scene.hits.seal())];
-        for (at, bottom, list) in self.scene.layer_hits() {
-            sources.push((smallvec::smallvec![key_of(if bottom { 1 } else { 2 }, at)], list));
+        for (at, seq, bottom, list) in self.scene.layer_hits() {
+            sources.push((smallvec::smallvec![key_of(if bottom { 1 } else { 2 }, at), u64::from(seq)], list));
         }
         let mut nodes = FrameNodes::default();
         for node in &self.scroll_nodes {

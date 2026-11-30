@@ -115,6 +115,13 @@ pub(crate) fn cursors(
     })
 }
 
+/// Every entry the frame's query tests at `(x, y)` (`Window::hit_trace`).
+pub(crate) fn hit_trace(html: &str, print: bool, w: f32, h: f32, (x, y): (f32, f32)) -> Vec<String> {
+    open(html, print, w, h, |vcx, _| {
+        vcx.update(|window, _| window.hit_trace(point(px(x), px(y)), SPACE))
+    })
+}
+
 fn open<R>(
     html: &str,
     print: bool,

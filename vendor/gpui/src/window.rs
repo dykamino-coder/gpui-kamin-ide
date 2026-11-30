@@ -6585,7 +6585,12 @@ impl Window {
         let clip = self.group_hit_clip(bounds, corner_radii, polygon, mask_clip);
         let (result, mut inner) = self.with_hit_clip(clip, |window| window.with_isolated_scene_runs(true, f));
         inner.finish();
-        let hits = inner.hits.take();
+        // In a segment capture the group keeps its entries: each segment
+        // places them with the copy of the group it shows (`freeze_segment`).
+        let hits = match inner.segment_capture {
+            Some(_) => std::rc::Rc::default(),
+            None => inner.hits.take(),
+        };
         // KaminIDE patch: подложки, поднятые из группы (`paint_backdrop_filter`
         // с `hoist`), — в объемлющую сцену; до кадра — сквозь все уровни.
         let hoisted = inner.take_backdrops();

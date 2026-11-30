@@ -54,7 +54,11 @@ impl Scene {
                                 let clip = Tag::clip_chain(clips, excluded, route, scale, extent);
                                 let clip = if group.atomic { tag.admission(route, scale, clip) } else { clip };
                                 record::geometry::primitive(&mut primitive, (route.destination - route.source).scale(scale), Some(clip));
+                                // KaminIDE patch: the copy's entries land at its label, cut as it is.
+                                let label = output.paint_operations.len();
                                 output.insert_primitive(primitive);
+                                let place = crate::scene::hits::Place { clip: Some(clip), ..Default::default() };
+                                output.hits.append_list(&group.hits, label, place);
                                 first.get_or_insert(route);
                             }
                             continue;

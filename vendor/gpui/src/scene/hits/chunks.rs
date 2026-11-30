@@ -60,6 +60,12 @@ pub(crate) struct HitChunk {
     /// Painted in this scene: the entries' own `at` count its commands.
     pub(crate) fresh: bool,
     pub(crate) place: Place,
+    /// Where the chunk lies in the order the scene recorded entries and
+    /// chunks (`SceneHits::seq`); a fresh chunk: the number of its first
+    /// entry, the next ones follow it. A chunk and an entry before the same
+    /// command lie in this order (an entry a box recorded before its
+    /// children's records were copied lies under them).
+    pub(crate) seq: u32,
 }
 
 /// The chunks of a finished scene.
@@ -87,6 +93,11 @@ pub(crate) struct SceneHits {
     sealed: Option<Rc<HitList>>,
     /// The scroll node commands copied now land under (`Frame::with_scene_node`).
     pub(crate) landing: Option<HitNode>,
+    /// The next number in the order of what the scene recorded: entries,
+    /// copied chunks and layers (`HitChunk::seq`).
+    seq: u32,
+    /// The number of the open leaf's first entry.
+    open_seq: u32,
 }
 
 impl SceneHits {
@@ -95,6 +106,14 @@ impl SceneHits {
         self.open = None;
         self.sealed = None;
         self.landing = None;
+        self.seq = 0;
+        self.open_seq = 0;
+    }
+
+    /// Take the next number of the scene's order (a layer drawn now).
+    pub(crate) fn next_seq(&mut self) -> u32 {
+        self.seq += 1;
+        self.seq - 1
     }
 
     /// Nothing recorded or copied yet: the next box is the scene's root.
@@ -107,6 +126,10 @@ impl SceneHits {
         if self.open.as_ref().is_some_and(|leaf| leaf.space != space || leaf.scale != scale) {
             self.seal_open();
         }
+        if self.open.is_none() {
+            self.open_seq = self.seq;
+        }
+        self.seq += 1;
         let leaf = self.open.get_or_insert_with(|| Box::new(HitLeaf::new(space, scale)));
         if let Some(node) = node {
             let at = leaf.nodes.iter().position(|n| *n == node).unwrap_or_else(|| {
@@ -130,7 +153,7 @@ impl SceneHits {
             let n = leaf.entries.len() as u32;
             let at = leaf.entries.first().map_or(0, |e| e.at);
             let source = ChunkSource::Leaf(Rc::new(*leaf), 0..n);
-            self.chunks.push(HitChunk { source, at, fresh: true, place: Place::default() });
+            self.chunks.push(HitChunk { source, at, fresh: true, place: Place::default(), seq: self.open_seq });
         }
     }
 
@@ -156,7 +179,7 @@ impl SceneHits {
 
     /// A finished copy shares the list (`Scene::copy_finished`).
     pub(crate) fn shared(&self) -> Self {
-        Self { sealed: self.sealed.clone(), ..Self::default() }
+        Self { sealed: self.sealed.clone(), seq: self.seq, ..Self::default() }
     }
 
     /// Take the entries out (a plane composited through its own map).
@@ -166,8 +189,9 @@ impl SceneHits {
         list
     }
 
-    fn push_chunk(&mut self, chunk: HitChunk) {
+    fn push_chunk(&mut self, mut chunk: HitChunk) {
         hit_counters::add(&hit_counters::CHUNKS, 1);
+        chunk.seq = self.next_seq();
         self.chunks.push(chunk);
     }
 
@@ -175,7 +199,7 @@ impl SceneHits {
     /// a segment record: the box's fragment there).
     pub(crate) fn append_entry(&mut self, leaf: &Rc<HitLeaf>, i: u32, at: usize, place: Place) {
         self.seal_open();
-        self.push_chunk(HitChunk { source: ChunkSource::Leaf(leaf.clone(), i..i + 1), at: at as u32, fresh: false, place });
+        self.push_chunk(HitChunk { source: ChunkSource::Leaf(leaf.clone(), i..i + 1), at: at as u32, fresh: false, place, seq: 0 });
     }
 
     /// A copied chunk of another scene landed at command `at` through
@@ -183,7 +207,7 @@ impl SceneHits {
     pub(crate) fn append_copied(&mut self, chunk: &HitChunk, at: usize, outer: Place) {
         let Some(place) = outer.then(chunk.place) else { return };
         self.seal_open();
-        self.push_chunk(HitChunk { source: chunk.source.clone(), at: at as u32, fresh: false, place });
+        self.push_chunk(HitChunk { source: chunk.source.clone(), at: at as u32, fresh: false, place, seq: 0 });
     }
 
     /// The whole of `list` landed at command `at` with `place`.
@@ -200,9 +224,20 @@ impl SceneHits {
             && let Some(composed) = place.then(only.place)
         {
             let source = ChunkSource::List(inner.clone());
-            return self.push_chunk(HitChunk { source, at: at as u32, fresh: false, place: composed });
+            return self.push_chunk(HitChunk { source, at: at as u32, fresh: false, place: composed, seq: 0 });
         }
-        self.push_chunk(HitChunk { source: ChunkSource::List(list.clone()), at: at as u32, fresh: false, place });
+        self.push_chunk(HitChunk { source: ChunkSource::List(list.clone()), at: at as u32, fresh: false, place, seq: 0 });
+    }
+
+    /// The entries of the finished `source` seen through a presentation of
+    /// its commands (`Scene::transform_vector`, `transform_affine`):
+    /// `inverse` maps a point of this scene back to the source (device
+    /// pixels). The copy names them; none is moved.
+    pub(crate) fn present(&mut self, source: &SceneHits, inverse: &crate::TransformationMatrix) {
+        let Some(list) = source.sealed().cloned() else { return };
+        let (r, t) = (inverse.rotation_scale, inverse.translation);
+        let map = PlaneMap([r[0][0], r[0][1], t[0], r[1][0], r[1][1], t[1], 0., 0., 1.]);
+        self.append_list(&list, 0, Place { projection: Some(map), ..Place::default() });
     }
 
     /// The entries of commands `ops` of the finished `source`, landed at
@@ -236,12 +271,12 @@ impl SceneHits {
             };
             let Some(picked) = picked else { continue };
             let chunk = match place.then(chunk.place) {
-                Some(composed) => HitChunk { source: picked, at: at as u32, fresh: false, place: composed },
+                Some(composed) => HitChunk { source: picked, at: at as u32, fresh: false, place: composed, seq: 0 },
                 // A plane map over a placed chunk: keep it nested.
                 None => {
-                    let inner = HitChunk { source: picked, at: 0, fresh: false, place: chunk.place };
+                    let inner = HitChunk { source: picked, at: 0, fresh: false, place: chunk.place, seq: 0 };
                     let list = Rc::new(HitList { chunks: vec![inner] });
-                    HitChunk { source: ChunkSource::List(list), at: at as u32, fresh: false, place }
+                    HitChunk { source: ChunkSource::List(list), at: at as u32, fresh: false, place, seq: 0 }
                 }
             };
             self.push_chunk(chunk);

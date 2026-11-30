@@ -100,16 +100,21 @@ impl Search<'_> {
             };
             let here = Place { node: place.node.or(outer.node), bottom: place.bottom || outer.bottom, ..Place::default() };
             // A leaf painted here orders by its entries' own commands; a copy
-            // by the command it landed before.
+            // by the command it landed before. Before one command, entries
+            // and copies lie in the order the scene recorded them (`seq`).
             let mut path = path.clone();
             if !chunk.fresh {
                 path.push(key_of(if place.bottom { 1 } else { 2 }, chunk.at));
+                path.push(u64::from(chunk.seq));
             }
             let moved = moved + place.offset;
             match &chunk.source {
                 ChunkSource::List(list) => self.list(list, &path, inner, here, moved),
                 ChunkSource::Leaf(leaf, range) if leaf.space == self.space => {
-                    self.leaf(leaf, range.clone(), &path, inner, here, moved)
+                    // A fresh leaf's entries are numbered on from the chunk's;
+                    // a copied leaf's keep their own order.
+                    let first = if chunk.fresh { i64::from(chunk.seq) - i64::from(range.start) } else { 0 };
+                    self.leaf(leaf, range.clone(), &path, inner, here, moved, first)
                 }
                 ChunkSource::Leaf(..) => {}
             }
@@ -131,7 +136,8 @@ impl Search<'_> {
         }
     }
 
-    fn leaf(&mut self, leaf: &HitLeaf, range: std::ops::Range<u32>, path: &Path, p: Point<ScaledPixels>, place: Place, moved: Point<ScaledPixels>) {
+    #[allow(clippy::too_many_arguments)]
+    fn leaf(&mut self, leaf: &HitLeaf, range: std::ops::Range<u32>, path: &Path, p: Point<ScaledPixels>, place: Place, moved: Point<ScaledPixels>, first: i64) {
         // Entries under different scroll nodes move apart: each distinct
         // shift maps the point for the entries that move by it (unmarked
         // entries by the node their copy landed under).
@@ -174,8 +180,9 @@ impl Search<'_> {
         for &i in &candidates {
             hit_counters::add(&hit_counters::CANDIDATES, 1);
             let mut key = path.clone();
-            // After a copy landed before the same command: painted later.
-            key.extend([component(i), u64::MAX]);
+            // Its number orders it among the copies landed before the same
+            // command; it ends a key, so it lies above what it holds.
+            key.extend([component(i), (i64::from(i) + first) as u64, u64::MAX]);
             if self.trace.is_none() && self.best.as_ref().is_some_and(|(best, _)| *best >= key) {
                 break;
             }
