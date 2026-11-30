@@ -115,6 +115,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo check -p engine-bench --all-targets --features engine-bench -j 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --workspace --no-run
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

@@ -197,7 +197,3 @@ impl Hooks for SpannerFlow {
         }
     }
 }
-
-#[cfg(all(test, feature = "work-counters"))]
-#[path = "element_tests.rs"]
-mod tests;

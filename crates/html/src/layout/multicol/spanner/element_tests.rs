@@ -5,7 +5,7 @@
 //! paint, not from spare copies built once per column.
 //! Counted with `crate::work`; run with `--features work-counters`.
 
-use crate::layout::multicol::work_frame::{frame_work, total};
+use super::super::work_frame::{frame_work, total};
 use crate::work::Counter;
 
 const ITEM: &str = "<p class=item><span class=float></span>One two three four five six seven eight nine ten eleven twelve.</p>";

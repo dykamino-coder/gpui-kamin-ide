@@ -17,6 +17,8 @@ mod layout {
             use crate::layout::float::band_flow::*;
             use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, px};
             use std::{cell::Cell, rc::Rc};
+            #[cfg(feature = "work-counters")]
+            mod stretch_tests;
             #[cfg(test)]
             mod tests;
             mod temporary {
@@ -102,6 +104,8 @@ mod layout {
             mod balance_tests;
             #[cfg(test)]
             mod clip_tests;
+            #[cfg(feature = "work-counters")]
+            mod measure_reuse_tests;
             #[cfg(test)]
             mod oof_tests;
             #[cfg(test)]
@@ -124,6 +128,10 @@ mod layout {
                 mod tests;
             }
         }
+        mod spanner {
+            #[cfg(feature = "work-counters")]
+            mod element_tests;
+        }
         mod stack_child {
             mod factory {
                 use crate::dom::Element;
@@ -135,6 +143,9 @@ mod layout {
                 mod tests;
             }
         }
+        // One counted frame of a test document, shared by the counter tests.
+        #[cfg(feature = "work-counters")]
+        mod work_frame;
     }
     mod page {
         mod page_stack {

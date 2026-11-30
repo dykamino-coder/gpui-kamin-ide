@@ -464,6 +464,10 @@ jobs:
       - run: cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 -- -D warnings
       - name: Check the opt-in engine benchmark host
         run: cargo check -p engine-bench --all-targets --features engine-bench -j 4
+      # Tests behind `work-counters` are not part of `cargo test --workspace`;
+      # this keeps them compiling in the crate that can name what they use.
+      - name: Check the engine tests that count work
+        run: cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4
       - name: Prove the narrow kamin-layout surface in a build without test support
         run: cargo clippy -p kamin-layout -p kamin-html --lib -j 4 -- -D warnings
       - name: Keep engine test helpers out of ordinary builds
