@@ -175,6 +175,14 @@ pub(super) fn unwrap_document(
                     child.style = merged.inherit(&wrapper, child.style.cascaded(), vcx).into();
                     child.style.set_background_paint(input.background_paint);
                     child.style.set_canvas_background(input.canvas_background);
+                    child.style.edit_tree(|tree| {
+                        crate::style::cascade::inherit::seed_unwrapped_selection(
+                            &mut tree.selection,
+                            root.tree.selection,
+                            child.node_id,
+                            vcx,
+                        );
+                    });
                     Node::Element(child)
                 }
                 other => other,

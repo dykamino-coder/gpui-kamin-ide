@@ -127,7 +127,7 @@ pub(crate) fn native_paragraph(
         .box_extents(inline::box_extents(&pieces))
         .fragments_to(crate::layout::reuse::fragment_target(opts, flow))
         .pointer_targets(Some(crate::text::paragraph::PointerTargets {
-            spans: inline::pointer_spans(&pieces),
+            spans: inline::pointer_spans(&pieces, |style| super::super::cursor::of_text(style)),
         }))
         .flow_shapes(
             inherited
