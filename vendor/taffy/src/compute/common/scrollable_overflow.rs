@@ -39,12 +39,14 @@ pub fn with_end_padding(rect: Rect<f32>, padding: Rect<f32>, reversed: Size<bool
 /// padding box has size `padding_box` and whose `reversed` axes run from their end, measured
 /// from the container's scroll origin (`compute_scrollable_overflow_contribution`): `location`
 /// is the child's border box from the container's padding box origin and `child_rect` the
-/// child's own physical scrollable overflow, both physical.
+/// child's own physical scrollable overflow, relative to the child's padding box, which lies
+/// `child_border` inside its border box (`in_border_box`), all physical.
 #[cfg(feature = "content_size")]
 #[allow(clippy::too_many_arguments)]
 pub fn contribution_from_origin(
     location: Point<f32>,
     size: Size<f32>,
+    child_border: Rect<f32>,
     child_rect: Rect<f32>,
     padding_box: Size<f32>,
     reversed: Size<bool>,
@@ -59,11 +61,26 @@ pub fn contribution_from_origin(
     compute_scrollable_overflow_contribution(
         location,
         size,
-        mirrored(child_rect, size, reversed),
+        mirrored(in_border_box(child_rect, child_border), size, reversed),
         overflow,
         contain,
         parent_is_scroll_container,
     )
+}
+
+/// KaminIDE patch: a node's scrollable overflow `rect`, which every node reports relative to
+/// its padding box, relative to its border box instead: the padding box lies the `border` of
+/// the start sides (left, top) inside it. A parent places a child by its border box, so the
+/// child's overflow counts its start border on every axis (Blink's `ScrollableOverflow` is in
+/// border-box coordinates).
+#[cfg(feature = "content_size")]
+pub fn in_border_box(rect: Rect<f32>, border: Rect<f32>) -> Rect<f32> {
+    Rect {
+        left: rect.left + border.left,
+        right: rect.right + border.left,
+        top: rect.top + border.top,
+        bottom: rect.bottom + border.top,
+    }
 }
 
 #[inline(always)]
@@ -71,8 +88,9 @@ pub fn contribution_from_origin(
 /// rectangle.
 ///
 /// `location` is the position of the node's border box measured from the parent's scroll origin
-/// (the start edge of each axis), and `scrollable_overflow_rect` the node's own overflow in the
-/// same orientation: KaminIDE callers go through `contribution_from_origin`. The node's own
+/// (the start edge of each axis), and `scrollable_overflow_rect` the node's own overflow relative
+/// to its border box in the same orientation (`in_border_box`): KaminIDE callers go through
+/// `contribution_from_origin`. The node's own
 /// `scrollable_overflow_rect` propagates to the parent only where the node's overflow allows it
 /// to escape: a scroll container (`Hidden`/`Scroll` in either axis) clips both axes and
 /// contributes only its border box, while any other box propagates its overflow as it reports

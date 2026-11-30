@@ -220,6 +220,8 @@ mod resize_tests;
 #[cfg(test)]
 mod scroll_axes_tests;
 #[cfg(test)]
+mod scroll_border_tests;
+#[cfg(test)]
 mod scroll_reach_tests;
 #[cfg(test)]
 mod scroll_record_tests;

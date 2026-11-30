@@ -823,6 +823,7 @@ fn compute_inner(
                                 y: layout.location.y - resolved_border.top,
                             },
                             layout.size,
+                            item.border,
                             layout.scrollable_overflow_rect,
                             block_padding_box(container_outer_width, resolved_border),
                             block_reversed(direction),
@@ -1406,6 +1407,7 @@ fn perform_final_layout_on_in_flow_children(
                     inflow_overflow_rect = inflow_overflow_rect.union(contribution_from_origin(
                         Point { x: location.x - resolved_border.left, y: location.y - resolved_border.top },
                         item_layout.size,
+                        item.border,
                         item_layout.scrollable_overflow_rect,
                         block_padding_box(container_outer_width, resolved_border),
                         block_reversed(direction),
@@ -1933,6 +1935,7 @@ fn perform_final_layout_on_in_flow_children(
                 inflow_overflow_rect = inflow_overflow_rect.union(contribution_from_origin(
                     Point { x: location.x - resolved_border.left, y: location.y - resolved_border.top },
                     final_size,
+                    item.border,
                     item_layout.scrollable_overflow_rect,
                     block_padding_box(container_outer_width, resolved_border),
                     block_reversed(direction),

@@ -892,6 +892,7 @@ pub(crate) fn perform_oof_layout(
             absolute_overflow_rect = absolute_overflow_rect.union(contribution_from_origin(
                 Point { x: location.x - area_offset.x, y: location.y - area_offset.y },
                 final_size,
+                layout.border,
                 layout.scrollable_overflow_rect,
                 area_size,
                 scroll_reversed(&tree.get_core_container_style(node_id)),

@@ -99,6 +99,7 @@ pub(super) fn position(
                         y: location.y - border.top,
                     },
                     p.size,
+                    p.border,
                     p.scrollable_overflow_rect,
                     padding_box,
                     flow,

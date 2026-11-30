@@ -3760,6 +3760,7 @@ fn calculate_flex_item(
         *total_overflow_rect = total_overflow_rect.union(contribution_from_origin(
             Point { x: location.x - border.left, y: location.y - border.top },
             size,
+            item.border,
             scrollable_overflow_rect,
             container_size - border.sum_axes(),
             constants.scroll_reversed,

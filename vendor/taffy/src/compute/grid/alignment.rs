@@ -719,6 +719,7 @@ pub(super) fn align_and_position_item(
         contribution_from_origin(
             Point { x: x - container_border.left, y: y - container_border.top },
             Size { width, height },
+            border,
             layout_output.scrollable_overflow_rect,
             container_border_box - container_border.sum_axes(),
             scroll_reversed,

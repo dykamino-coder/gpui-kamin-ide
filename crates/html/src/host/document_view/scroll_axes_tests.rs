@@ -10,7 +10,7 @@ use super::tests::{frame, open};
 use gpui::{ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, point, px};
 
 /// (writing-mode, direction, physical axes running from their end).
-const MODES: [(&str, &str, [bool; 2]); 8] = [
+pub(super) const MODES: [(&str, &str, [bool; 2]); 8] = [
     ("horizontal-tb", "ltr", [false, false]),
     ("horizontal-tb", "rtl", [true, false]),
     ("vertical-rl", "ltr", [true, false]),

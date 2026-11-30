@@ -11,7 +11,7 @@ impl TaffyLayoutEngine {
         let rect = taffy::compute_scrollable_overflow_contribution(
             layout.relative_offset,
             layout.size,
-            layout.scrollable_overflow_rect,
+            taffy::in_border_box(layout.scrollable_overflow_rect, layout.border),
             style.overflow,
             style.contain,
             false,
@@ -35,7 +35,7 @@ impl TaffyLayoutEngine {
         let rect = taffy::compute_scrollable_overflow_contribution(
             taffy::Point::ZERO,
             layout.size,
-            layout.scrollable_overflow_rect,
+            taffy::in_border_box(layout.scrollable_overflow_rect, layout.border),
             style.overflow,
             style.contain,
             false,
