@@ -5,7 +5,7 @@
 import type { Aggregates } from '../types'
 import { getDb } from './lifecycle'
 import { getCounter, getCounterString } from './crud'
-import type { AccountingEngine } from '../../../shared/engine-accounting'
+import { lineEngine, type AccountingEngine } from '../../../shared/engine-accounting'
 import { engineClause, type EngineFilter } from '../engine-filter'
 
 export async function getAggregates(): Promise<Aggregates> {
@@ -249,7 +249,7 @@ export async function getUserTimeSeries(
   for (const r of rows) {
     const hourNum = r.hour === null || r.hour === undefined ? null : Number(r.hour)
     const period = periodOf(String(r.day), hourNum)
-    const rowEngine: AccountingEngine = r.engine === 'codex' ? 'codex' : 'claude'
+    const rowEngine = lineEngine(r)
     const key = `${r.user_name}|${rowEngine}|${period}`
     const existing = bucket.get(key)
     const reqN = Number(r.requests ?? 0)

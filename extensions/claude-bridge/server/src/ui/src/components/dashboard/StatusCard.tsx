@@ -8,7 +8,7 @@ interface StatusCardProps {
   title: string
   items: { label: string; value: string; color?: string; truncate?: boolean; onClick?: () => void }[]
   status?: 'ok' | 'warning' | 'error'
-  action?: { icon: string; label: string; onClick: () => void; loading?: boolean; hint?: string }
+  action?: { icon: string; label: string; onClick: () => void; loading?: boolean; disabled?: boolean; hint?: string }
   children?: ComponentChildren
 }
 
@@ -23,7 +23,12 @@ export function StatusCard({ icon, iconColor, title, items, status = 'ok', actio
         {action && (
           <>
             {action.hint && <span class={styles.actionHint}>{action.hint}</span>}
-            <button class={styles.actionBtn} onClick={action.onClick} title={action.label} disabled={action.loading}>
+            <button
+              class={styles.actionBtn}
+              onClick={action.onClick}
+              title={action.label}
+              disabled={action.loading || action.disabled}
+            >
               <i class={action.loading ? 'fa-solid fa-spinner fa-spin' : action.icon} />
             </button>
           </>

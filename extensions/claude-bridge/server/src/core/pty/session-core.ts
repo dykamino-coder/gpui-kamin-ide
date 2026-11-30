@@ -30,6 +30,7 @@ import {
 } from '../conversation/conversation'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
+import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
 import {
   sendToClient,
   writeInputToSession,
@@ -236,6 +237,7 @@ async function createAdmittedSession(
   }
   if (manifest) {
     let segment = activeSegment(manifest)
+    if (!engineEnabled(segment.engine)) throw new EngineDisabledError(segment.engine)
     config.conversation = { id: manifest.id, dir: manifest.dir }
     // The segment's engine readies its native transcript; one that is gone
     // continues in a new session that gets the whole conversation.
@@ -258,6 +260,7 @@ async function createAdmittedSession(
     (manifest ? activeSegment(manifest).engine : null) ??
     (config.resumeConversationId ? resumedEngine(settingsDir, config.resumeConversationId) : null) ??
     engineOrLegacy(config.engine)
+  if (!engineEnabled(engine)) throw new EngineDisabledError(engine)
   const driver = engineDriver(engine)
   // An engine without native resume is never handed a native id to continue:
   // an empty chat under the old id would look like a lost conversation.
