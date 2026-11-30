@@ -670,10 +670,21 @@ impl Scene {
     /// frozen tree it was indexed with; another range is indexed once by a
     /// packed tree (`BoundsTree::packed`) instead of one insert per primitive.
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
+        self.replay_boxes(range, None, prev_scene);
+    }
+
+    /// KaminIDE patch: `replay` of the paint of a range of boxes, which owns
+    /// the hit entries `hits` it recorded (`PaintIndex::hit_index`): an entry
+    /// of a box that paints no command stands before the command after the
+    /// range, as the entry of the next box does.
+    pub(crate) fn replay_boxes(&mut self, range: Range<usize>, hits: Option<Range<u32>>, prev_scene: &Scene) {
         let landed = self.paint_operations.len();
         self.scroll.raise = 0;
         let place = self.hit_place();
-        self.hits.append_range(&prev_scene.hits, range.clone(), landed, place);
+        match hits {
+            Some(hits) => self.hits.append_seq(&prev_scene.hits, hits, landed, place),
+            None => self.hits.append_range(&prev_scene.hits, range.clone(), landed, place),
+        }
         self.replay_unmarked(range.clone(), prev_scene);
         self.copy_scroll_marks(prev_scene, range, landed);
     }

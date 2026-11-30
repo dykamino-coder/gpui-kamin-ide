@@ -68,3 +68,88 @@ fn vertical_text_with_auto_shows_the_i_beam(cx: &mut TestAppContext) {
         "vertical text"
     );
 }
+
+/// A block (key 1, a quad) whose last box (key 2, a pointer cursor over the
+/// block) paints no command, recorded as one retained paint, then the next
+/// block (key 3): a later frame replays the record (`replays`) or paints
+/// it again.
+struct Recorded {
+    kept: std::rc::Rc<std::cell::RefCell<Option<gpui::RetainedPaint>>>,
+    replays: bool,
+}
+
+impl gpui::Render for Recorded {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::Styled;
+        let kept = self.kept.clone();
+        let replays = self.replays;
+        gpui::canvas(
+            |_, _, _| {},
+            move |_, _, window, _| {
+                let rect =
+                    |y: f32| gpui::Bounds::new(point(px(0.), px(y)), gpui::size(px(100.), px(20.)));
+                let corners = gpui::Corners::default();
+                let block = |window: &mut gpui::Window, key: u64, y: f32| {
+                    window.record_hit(key, rect(y), corners, None, false);
+                    window.paint_quad(gpui::fill(rect(y), gpui::black()));
+                };
+                window.with_hit_space(1, |window| {
+                    let replay = kept.borrow().clone().filter(|_| replays);
+                    let paint = match replay {
+                        Some(record) => window.replay_retained_paint(&record),
+                        None => {
+                            let cursor = Some(gpui::CursorStyle::PointingHand);
+                            let recorded = window.record_retained_paint(|window| {
+                                block(window, 1, 0.);
+                                window.record_hit(2, rect(0.), corners, cursor, false);
+                            });
+                            recorded.1
+                        }
+                    };
+                    *kept.borrow_mut() = Some(paint);
+                    block(window, 3, 20.);
+                });
+            },
+        )
+        .size_full()
+    }
+}
+
+/// The empty last box stands before the command after the record, as the
+/// next block's entry does: the replayed record keeps the first entry, and
+/// the next block keeps its own.
+#[gpui::test]
+fn an_empty_last_box_keeps_its_entry_in_a_replayed_record(cx: &mut TestAppContext) {
+    let pointer = Some((2, Some(gpui::CursorStyle::PointingHand)));
+    for replays in [false, true] {
+        let kept = std::rc::Rc::default();
+        let recorded = Recorded {
+            kept: std::rc::Rc::clone(&kept),
+            replays,
+        };
+        let (view, vcx) = cx.add_window_view(|_, _| recorded);
+        let hit = |vcx: &mut VisualTestContext, y: f32| {
+            let at = point(px(5.), px(y));
+            vcx.update(|window, _| window.element_at(at, 1).map(|t| (t.key, t.cursor)))
+        };
+        for frames in 0..3 {
+            vcx.update(|window, cx| {
+                view.update(cx, |_, cx| cx.notify());
+                window.refresh();
+            });
+            frame(vcx);
+            let what = format!("replays {replays}, frame {frames}");
+            assert!(kept.borrow().is_some(), "{what}: recorded");
+            assert_eq!(hit(vcx, 5.), pointer, "{what}: the empty last box");
+            assert_eq!(
+                hit(vcx, 25.).map(|h| h.0),
+                Some(3),
+                "{what}: the next block"
+            );
+        }
+    }
+}

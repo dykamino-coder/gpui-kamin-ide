@@ -1186,6 +1186,10 @@ pub(crate) struct PaintIndex {
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
+    /// KaminIDE patch: the scene's hit entries and copied chunks so far
+    /// (`SceneHits::seq`): a range of boxes owns the entries they recorded,
+    /// whatever command an entry stands before.
+    hit_index: usize,
 }
 
 /// KaminIDE patch: a frame list index in a 32-bit word (`PackedPaintIndex`).
@@ -1235,6 +1239,8 @@ impl PackedPrepaintIndex {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PackedPaintIndex {
     words: [u32; 6],
+    /// `PaintIndex::hit_index`; `u32::MAX` once a copy could not map it.
+    hits: u32,
     #[cfg(any(test, feature = "test-support"))]
     debug_bounds_index: u32,
     line: [u32; 5],
@@ -1252,6 +1258,7 @@ impl PaintIndex {
                 self.tab_handle_index,
             ]
             .map(pack_index),
+            hits: pack_index(self.hit_index),
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds_index: pack_index(self.debug_bounds_index),
             line: self.line_layout_index.pack(),
@@ -1263,6 +1270,7 @@ impl PackedPaintIndex {
     pub(crate) fn unpack(&self) -> PaintIndex {
         let [scene_index, mouse_listeners_index, input_handlers_index, cursor_styles_index, accessed_element_states_index, tab_handle_index] =
             self.words.map(|w| w as usize);
+        let hit_index = self.hits as usize;
         PaintIndex {
             scene_index,
             #[cfg(any(test, feature = "test-support"))]
@@ -1273,6 +1281,7 @@ impl PackedPaintIndex {
             accessed_element_states_index,
             tab_handle_index,
             line_layout_index: LineLayoutIndex::unpack(self.line),
+            hit_index,
         }
     }
 }
@@ -4767,6 +4776,7 @@ impl Window {
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
+            hit_index: self.next_frame.scene.hits.seq() as usize,
         }
     }
 
@@ -4818,14 +4828,15 @@ impl Window {
         self.reuse_paint_state(&range);
         // KaminIDE patch: a range recorded inside a scene layer is in its scene.
         let scenes = range.start.scene_index..range.end.scene_index;
+        let hits = (range.start.hit_index != u32::MAX as usize).then(|| range.start.hit_index as u32..range.end.hit_index as u32);
         let landed = self.next_frame.scene.paint_operations.len();
         let from = match self.replay_source() {
             Some(source) => {
-                self.next_frame.scene.replay(scenes.clone(), source.scene());
+                self.next_frame.scene.replay_boxes(scenes.clone(), hits, source.scene());
                 source.scene().scroll.space
             }
             None => {
-                self.next_frame.scene.replay(scenes.clone(), &self.rendered_frame.scene);
+                self.next_frame.scene.replay_boxes(scenes.clone(), hits, &self.rendered_frame.scene);
                 self.rendered_frame.scene.scroll.space
             }
         };

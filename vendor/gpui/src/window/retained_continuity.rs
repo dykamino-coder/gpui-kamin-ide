@@ -124,6 +124,10 @@ impl Window {
                 a.debug_bounds_index = bounds.start[0];
                 b.debug_bounds_index = bounds.end[0];
             }
+            // Hit numbers map only through a copy that kept them one to one;
+            // else the record's replay picks its entries by commands.
+            let hits = mapped([start.hits]..[end.hits], [here.hits]..[there.hits], [a.hits]..[b.hits]);
+            (a.hits, b.hits) = hits.map_or((u32::MAX, u32::MAX), |hits| (hits.start[0], hits.end[0]));
             a.words = words.start;
             b.words = words.end;
             a.line = lines.start;

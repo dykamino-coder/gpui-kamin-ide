@@ -357,6 +357,65 @@ impl SceneHits {
         }
     }
 
+    /// The number the next entry or chunk takes (`PaintIndex::hit_index`).
+    pub(crate) fn seq(&self) -> u32 {
+        self.seq
+    }
+
+    /// The entries and chunks of the finished `source` numbered `seqs` (what
+    /// a range of boxes recorded, `PaintIndex::hit_index`), landed at command
+    /// `at` with `place`: an entry belongs to the boxes that recorded it,
+    /// though an empty last box's entry stands before the command after them,
+    /// as the next box's does. They keep their numbers relative to the range,
+    /// so a range inside it maps as its commands do; no entry is copied.
+    pub(crate) fn append_seq(&mut self, source: &SceneHits, seqs: Range<u32>, at: usize, place: Place) {
+        let base = self.seq;
+        let span = seqs.end.saturating_sub(seqs.start);
+        if let Some(list) = source.sealed.clone() {
+            self.append_numbered(&list, seqs, at, place);
+        }
+        self.seq = self.seq.max(base + span);
+    }
+
+    fn append_numbered(&mut self, list: &Rc<HitList>, seqs: Range<u32>, at: usize, place: Place) {
+        let base = self.seq;
+        // The part of a chunk in `seqs`: its source and its first number.
+        let part = |c: &HitChunk| match &c.source {
+            ChunkSource::Leaf(leaf, range) if c.fresh => {
+                let (first, n) = (c.seq, range.end - range.start);
+                let (lo, hi) = (first.max(seqs.start), (first + n).min(seqs.end));
+                let picked = range.start + (lo - first)..range.start + (hi.max(lo) - first);
+                (lo < hi).then(|| (ChunkSource::Leaf(leaf.clone(), picked), lo))
+            }
+            source => seqs.contains(&c.seq).then(|| (source.clone(), c.seq)),
+        };
+        let whole = |c: &HitChunk| match &c.source {
+            ChunkSource::Leaf(_, range) if c.fresh => c.seq >= seqs.start && c.seq + (range.end - range.start) <= seqs.end,
+            _ => seqs.contains(&c.seq),
+        };
+        if list.chunks.iter().all(whole) {
+            return self.append_list(list, at, place);
+        }
+        self.seal_open();
+        let mut place = place;
+        place.node = place.node.or(self.landing);
+        for chunk in &list.chunks {
+            let Some((picked, first)) = part(chunk) else { continue };
+            let seq = base + (first - seqs.start);
+            let chunk = match place.then(chunk.place) {
+                Some(composed) => HitChunk { source: picked, at: at as u32, fresh: false, place: composed, seq },
+                // A plane map over a placed chunk: keep it nested.
+                None => {
+                    let inner = HitChunk { source: picked, at: 0, fresh: false, place: chunk.place, seq: 0 };
+                    let list = Rc::new(HitList { chunks: vec![inner] });
+                    HitChunk { source: ChunkSource::List(list), at: at as u32, fresh: false, place, seq }
+                }
+            };
+            hit_counters::add(&hit_counters::CHUNKS, 1);
+            self.chunks.push(chunk);
+        }
+    }
+
     /// Bytes this scene's own leaves hold (shared lists are counted once,
     /// by the scene that painted them).
     pub(crate) fn bytes(&self) -> usize {
