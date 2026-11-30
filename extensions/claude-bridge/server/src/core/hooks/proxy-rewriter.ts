@@ -24,18 +24,35 @@ export { BASH_HOME_HEADER } from './hook-environment'
  *  children inherit the CLI's environment, so the relay still authenticates. */
 export const HOOK_RELAY_TOKEN_ENV = 'CLAUDE_BRIDGE_HOOK_TOKEN'
 
+export interface HookRelayOptions {
+  /** What the relay prints and exits with when Bridge cannot answer. Default:
+   *  nothing on stdout, exit 1 (Claude Code treats it as a non-blocking hook
+   *  error). An engine whose CLI reads decisions from stdout names its own. */
+  failure?: { stdout: string; exitCode: number }
+  /** Read the route's base URL from this env var of the hook process and
+   *  append `url` as its path: one relay file then serves every session of a
+   *  shared engine home, each process carrying its own session's base. */
+  baseUrlEnv?: string
+}
+
 export function buildHookCommandRelay(
   url: string,
   context = { event: 'unknown', type: 'command', host: 'local' },
   bashCondition = false,
+  options: HookRelayOptions = {},
 ): string {
   const safeLabel = (value: string) => (/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value) ? value : 'unknown')
   const labels = { event: safeLabel(context.event), type: safeLabel(context.type), host: safeLabel(context.host) }
+  const failure = options.failure ?? { stdout: '', exitCode: 1 }
+  const target = options.baseUrlEnv
+    ? `String(process.env[${JSON.stringify(options.baseUrlEnv)}]||"")+${JSON.stringify(url)}`
+    : JSON.stringify(url)
   // Отдельный процесс на каждый вызов: пул соединений здесь не нужен.
   // У fetch есть скрытый 300-секундный headersTimeout, тогда как dispatcher
   // и CLI разрешают хуку работать 600 секунд. Сроком управляет исполнитель.
   return [
     `const context=${JSON.stringify(labels)};`,
+    `const fail=m=>{process.stderr.write(m);${failure.stdout ? `process.stdout.write(${JSON.stringify(failure.stdout)});` : ''}process.exitCode=${Number(failure.exitCode) | 0}};`,
     // Сообщения исключений и HTTP body могут содержать URL, заголовки и
     // credential. Выводим только контекст и структурированные коды причин.
     'const diagnostic=e=>{const fields=[];const seen=new Set();',
@@ -49,21 +66,21 @@ export function buildHookCommandRelay(
     'process.stdin.on("data",c=>d+=c);',
     'process.stdin.on("end",async()=>{try{',
     `const k=process.env[${JSON.stringify(HOOK_RELAY_TOKEN_ENV)}];`,
-    'if(!k){process.stderr.write("Missing hook relay credential");process.exitCode=1;return}',
+    'if(!k){fail("Missing hook relay credential");return}',
     'const {request}=require("node:http");',
-    `const r=await new Promise((resolve,reject)=>{const q=request(${JSON.stringify(url)},`,
+    `const r=await new Promise((resolve,reject)=>{const q=request(${target},`,
     `{method:"POST",agent:false,headers:{"Content-Type":"application/json","Authorization":"Bearer "+k,"X-Bridge-Hook-Relay":"command"${bashCondition ? `,${JSON.stringify(BASH_HOME_HEADER)}:process.env[${JSON.stringify(BASH_HOME_ENV)}]||""` : ''}}},`,
     's=>{let t="";s.setEncoding("utf8");s.on("data",c=>t+=c);s.on("error",reject);',
     's.on("end",()=>resolve({status:s.statusCode,text:t}))});q.on("error",reject);q.end(d)});',
     'const t=r.text;',
-    'if(r.status<200||r.status>=300){process.stderr.write(diagnostic({code:"HTTP_"+r.status}));process.exitCode=1;return}',
-    'let j;try{j=JSON.parse(t)}catch{process.stderr.write(diagnostic({code:"INVALID_RESPONSE"}));process.exitCode=1;return}',
+    'if(r.status<200||r.status>=300){fail(diagnostic({code:"HTTP_"+r.status}));return}',
+    'let j;try{j=JSON.parse(t)}catch{fail(diagnostic({code:"INVALID_RESPONSE"}));return}',
     'const o=j&&j.result;',
-    'if(!o||typeof o!=="object"){process.stderr.write(diagnostic({code:"MISSING_RESULT"}));process.exitCode=1;return}',
+    'if(!o||typeof o!=="object"){fail(diagnostic({code:"MISSING_RESULT"}));return}',
     'if(typeof o.stdout==="string")process.stdout.write(o.stdout);',
     'if(typeof o.stderr==="string")process.stderr.write(o.stderr);',
     'const x=Number(o.exitCode);process.exitCode=Number.isInteger(x)?x:1;',
-    '}catch(e){process.stderr.write(diagnostic(e));process.exitCode=1}});',
+    '}catch(e){fail(diagnostic(e))}});',
   ].join('')
 }
 

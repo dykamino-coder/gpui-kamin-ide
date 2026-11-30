@@ -58,6 +58,16 @@ describe('engine of a transcript line', () => {
     expect(isUsagelessItemLine(usage)).toBe(false)
   })
 
+  it('never books an unregistered or malformed engine as Claude', () => {
+    expect(lineEngine({ engine: 'antigravity' })).toBe('antigravity')
+    expect(lineEngine({ engine: 'future-engine' })).toBe('future-engine')
+    expect(lineEngine({ engine: 42 })).toBe('unknown')
+    expect(lineEngine({ engine: ' ' })).toBe('unknown')
+    expect(lineEngine({ engine: null })).toBe('claude')
+    expect(isUsagelessItemLine({ type: 'assistant', engine: 'future-engine' })).toBe(true)
+    expect(isEngineUsageLine({ ...usage, engine: 'future-engine' })).toBe(true)
+  })
+
   it('whitelists the engine filter before it reaches SQL', () => {
     expect(parseEngineFilter('codex')).toBe('codex')
     expect(parseEngineFilter("codex' OR 1=1 --")).toBeNull()
