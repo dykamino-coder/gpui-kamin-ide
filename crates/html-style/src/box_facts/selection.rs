@@ -5,13 +5,13 @@
 pub struct SelectionFlags(u8);
 
 impl SelectionFlags {
-    /// Folded html/body wrappers seed their children through the same byte.
+    /// Keep a folded parent's context separate from the child's resolved bits.
     pub fn set_unwrapped_parent(&mut self, parent: Self) {
-        self.0 = (self.0 & 3) | (parent.0 & 12) | 16;
+        self.0 = (self.0 & 15) | ((parent.0 & 12) << 3) | 16;
     }
 
     pub fn unwrapped_parent(self) -> Option<Self> {
-        (self.0 & 16 != 0).then_some(Self(self.0 & 12))
+        (self.0 & 16 != 0).then_some(Self((self.0 >> 3) & 12))
     }
 
     pub fn no_select(self) -> Option<bool> {
@@ -77,7 +77,15 @@ mod tests {
         child.set_no_select(Some(false));
         child.set_unwrapped_parent(parent);
         assert_eq!(child.no_select(), Some(false));
+        assert!(!child.editable());
+        assert!(!child.control());
         assert_eq!(child.unwrapped_parent(), Some(parent));
         assert_eq!(parent.unwrapped_parent(), None);
+        child.set_editable(true);
+        child.set_control(true);
+        child.set_unwrapped_parent(SelectionFlags::default());
+        assert!(child.editable());
+        assert!(child.control());
+        assert_eq!(child.unwrapped_parent(), Some(SelectionFlags::default()));
     }
 }

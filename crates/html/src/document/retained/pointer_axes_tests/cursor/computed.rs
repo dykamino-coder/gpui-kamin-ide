@@ -8,6 +8,7 @@ use gpui::{Modifiers, TestAppContext, point, px};
 mod cascade;
 mod context;
 mod review;
+mod seed;
 
 fn page(body: &str) -> String {
     format!("<!doctype html><style>body{{margin:0;line-height:20px}}p{{margin:0}}</style>{body}")

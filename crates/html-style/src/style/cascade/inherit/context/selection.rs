@@ -4,7 +4,7 @@ use crate::box_facts::SelectionFlags;
 use crate::values::ValueCx;
 use markup5ever_rcdom::NodeData;
 
-pub(super) fn inherit(mut flags: SelectionFlags, node_id: u64, vcx: ValueCx<'_>) -> SelectionFlags {
+pub fn inherit(mut flags: SelectionFlags, node_id: u64, vcx: ValueCx<'_>) -> SelectionFlags {
     if node_id == 0 {
         return flags;
     }
@@ -51,4 +51,17 @@ pub(super) fn inherit(mut flags: SelectionFlags, node_id: u64, vcx: ValueCx<'_>)
         }
     }
     flags
+}
+
+/// Seed a removed wrapper before materialization, retaining the child's own context.
+pub fn seed_unwrapped(
+    own: &mut SelectionFlags,
+    parent: SelectionFlags,
+    node_id: u64,
+    vcx: ValueCx<'_>,
+) {
+    let mut resolved = inherit(parent, node_id, vcx);
+    resolved.set_no_select(own.no_select());
+    resolved.set_unwrapped_parent(parent);
+    *own = resolved;
 }

@@ -6,6 +6,7 @@
 use super::*;
 use crate::style::computed::BoxStyle;
 mod selection;
+pub use selection::{inherit as inherit_selection, seed_unwrapped as seed_unwrapped_selection};
 
 pub(super) fn inherit_context(
     f: &ParentFacts<'_>,
