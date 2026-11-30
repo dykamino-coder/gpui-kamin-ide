@@ -440,6 +440,8 @@ jobs:
       - name: Install Rust quality components
         run: rustup component add rustfmt clippy
 
+      # Only the units the lint commands read (cargo-cache.yml warms and
+      # prunes this cache); the former shared cache is the one-time fallback.
       - name: Restore Cargo inputs and build output
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -448,8 +450,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
+            windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-lint-v3-
             windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
             windows-cargo-v2-
 
@@ -528,6 +532,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Only the units `cargo test --workspace` reads (cargo-cache.yml warms
+      # and prunes this cache); the former shared cache is the one-time fallback.
       - name: Restore Cargo inputs and build output
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -536,8 +542,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
+            windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-test-v3-
             windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
             windows-cargo-v2-
 

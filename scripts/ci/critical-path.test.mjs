@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -78,12 +78,14 @@ test("only the independent main push workflow saves Cargo caches", () => {
   assert.doesNotMatch(quality, /actions\/cache\/save@/);
   assert.doesNotMatch(triggers(cache), /pull_request|workflow_dispatch|workflow_run/);
   assert.match(triggers(cache), /push:\n    branches: \[main\]/);
-  assert.equal((cache.match(/if: github.event_name == 'push' && github.ref == 'refs\/heads\/main'/g) ?? []).length, 2);
-  for (const namespace of ["windows-cargo-v2", "windows-vendor-gpui-v1"]) {
+  assert.equal((cache.match(/if: github.event_name == 'push' && github.ref == 'refs\/heads\/main'/g) ?? []).length, 3);
+  for (const namespace of ["windows-cargo-lint-v3", "windows-cargo-test-v3", "windows-vendor-gpui-v1"]) {
     const key = `${namespace}-\${{ hashFiles('Cargo.lock') }}-\${{ github.sha }}`;
     assert.ok(quality.includes(key));
     assert.ok(cache.includes(key));
   }
+  // A running warmer finishes its upload; a newer push waits instead of cancelling it.
+  assert.match(cache, /cancel-in-progress: false/);
   assert.match(read("docker"), /workflows: \["pull request checks"\]/);
   const baseline = read("main-baseline");
   assert.match(baseline, /key: windows-cargo-inputs-v1-/);
@@ -91,7 +93,7 @@ test("only the independent main push workflow saves Cargo caches", () => {
 });
 
 test("cache scope avoids docs and warms only affected products", () => {
-  const run = cache.split("        run: |\n")[1].split("\n  workspace:")[0]
+  const run = cache.split("        run: |\n")[1].split("\n  # The lint and test jobs")[0]
     .replace(/^          /gm, "");
   // Run the real scope script; stub only git's external diff and output location.
   const directory = mkdtempSync(join(tmpdir(), "kamin-cache-scope-"));
@@ -120,6 +122,56 @@ ${run}
     rmSync(join(directory, "cache-files.txt"), { force: true });
     rmSync(output, { force: true });
     rmdirSync(directory);
+  }
+});
+
+test("cache pruning keeps every unit the build reports and entries without a unit hash", () => {
+  const directory = mkdtempSync(join(tmpdir(), "kamin-cache-live-"));
+  const target = join(directory, "debug");
+  const live = join(directory, "live.jsonl");
+  const entries = {
+    "deps/libkept-1111111111111111.rlib": true,
+    "deps/libkept-1111111111111111.rmeta": true,
+    "deps/kept-1111111111111111.d": true,
+    "deps/tests-2222222222222222.exe": true,
+    "deps/libold-3333333333333333.rlib": false,
+    "deps/libold-3333333333333333.rmeta": false,
+    ".fingerprint/kept-1111111111111111/lib-kept": true,
+    ".fingerprint/old-3333333333333333/lib-old": false,
+    "build/script-4444444444444444/out/generated.rs": true,
+    "build/script-5555555555555555/build_script_build-5555555555555555.exe": true,
+    "build/script-6666666666666666/out/generated.rs": false,
+    "examples/demo-7777777777777777.exe": false,
+    "libcef.dll": true,
+  };
+  try {
+    for (const path of Object.keys(entries)) {
+      mkdirSync(join(target, path, ".."), { recursive: true });
+      writeFileSync(join(target, path), "x");
+    }
+    const unit = (filenames, extra = {}) => JSON.stringify({ reason: "compiler-artifact", filenames, ...extra });
+    writeFileSync(live, [
+      "not json: progress line",
+      unit([join(target, "deps/libkept-1111111111111111.rlib"), join(target, "deps/libkept-1111111111111111.rmeta")]),
+      unit([join(target, "deps/tests-2222222222222222.exe")], { executable: join(target, "deps/tests-2222222222222222.exe"), fresh: true }),
+      unit([join(target, "build/script-5555555555555555/build_script_build-5555555555555555.exe")]),
+      JSON.stringify({ reason: "build-script-executed", out_dir: join(target, "build/script-4444444444444444/out") }),
+      "",
+    ].join("\n"));
+    const result = spawnSync(process.execPath, ["scripts/ci/cargo-live-target.mjs", "--dir", target,
+      "--live", `test=${live}`, "--prune"], { encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+    assert.equal(result.status, 0, result.stderr);
+    for (const [path, kept] of Object.entries(entries)) {
+      assert.equal(existsSync(join(target, path)), kept, path);
+    }
+    assert.match(result.stdout, /dead entries: 5\./);
+
+    writeFileSync(live, "only progress\n");
+    const empty = spawnSync(process.execPath, ["scripts/ci/cargo-live-target.mjs", "--dir", target,
+      "--live", `test=${live}`, "--prune"], { encoding: "utf8" });
+    assert.notEqual(empty.status, 0, "a build list without units must not prune the cache");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 
