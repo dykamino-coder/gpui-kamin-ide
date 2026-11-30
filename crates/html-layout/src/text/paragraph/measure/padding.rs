@@ -212,7 +212,10 @@ impl Paragraph {
             return px(0.);
         }
         let basis = limit.map(|l| self.indent_basis.unwrap_or(l));
-        px(self.indent.resolve(f32::from(basis.unwrap_or(px(0.)))))
+        px(self.indent.resolve(
+            f32::from(basis.unwrap_or(px(0.))),
+            self.anchor_values.as_ref().map(|(values, _)| values.vcx()),
+        ))
     }
     /// Сколько байт в начале строки свисает за левый край.
     ///

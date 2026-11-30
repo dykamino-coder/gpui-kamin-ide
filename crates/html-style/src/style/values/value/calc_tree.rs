@@ -65,6 +65,26 @@ fn finish(node: Node, vcx: ValueCx<'_>) -> Len {
     }
 }
 
+impl LengthExpression {
+    /// Keep a computed expression in the shared document arena, returning its slot.
+    pub fn document_slot(self, vcx: ValueCx<'_>) -> u32 {
+        let vcx = vcx.persistent();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.hash(&mut h);
+        crate::values::store_once(vcx, |d| &d.math, MathTree(self), h.finish()).document_slot(vcx)
+    }
+
+    /// Read a slot only through the document owner retained by its consumer.
+    pub fn from_document_slot(slot: u32, vcx: ValueCx<'_>) -> Option<Self> {
+        crate::values::load(
+            vcx,
+            |d| &d.math,
+            crate::values::ArenaKey::in_document(slot, vcx),
+        )
+        .map(|tree| tree.0)
+    }
+}
+
 fn load(id: MathId, vcx: ValueCx<'_>) -> Option<Node> {
     crate::values::load(vcx, |d| &d.math, id.0).map(|t| t.0.into_node())
 }
