@@ -19,7 +19,7 @@ import re
 import subprocess
 import tomllib
 
-from computed_test_scopes import scopes
+from computed_test_scopes import scope_kinds
 from html_source_inventory import read as read_sources
 from rust_layer_paths import tokens
 
@@ -120,12 +120,6 @@ SUPPORT_LITERAL = '"engine-test-support"'
 ITEMS = {'fn', 'struct', 'enum', 'union', 'trait', 'type', 'const', 'static', 'mod'}
 # Facade consumers outside kamin-html whose product code may name kamin-layout declarations.
 CONSUMERS = ('crates/html/examples', 'crates/engine-bench/src')
-
-
-def helper_file(logical):
-    """A file module under `cfg(any(test, feature = ..))` that is not a test file:
-    a test helper the facade tests reach, so its openings and plain `pub` count."""
-    return 'test' not in logical.rsplit('/', 1)[-1] and '/tests/' not in logical
 
 
 def _close(words, at):
@@ -232,15 +226,16 @@ def test_pub_marks(sources):
     type, `mod name`, `use leaf`) and each field a `fields(..)` list names
     (`Struct.field`). The compiler proves them: without `engine-test-support` they
     keep their own visibility, so the facade's plain build fails if product code
-    names one. Counted outside test files, also on test helpers.
+    names one. Counted outside `cfg(test)` files, also in a file the support cfg
+    declares (whatever its name): the feature compiles it for the facade tests.
     """
-    streams = scopes({item.logical: item.text for item in sources.values()})
+    streams = scope_kinds({item.logical: item.text for item in sources.values()})
     found = {}
     for item in sources.values():
         if item.package != 'kamin-layout':
             continue
-        words, whole, _ = streams[item.logical]
-        names = [] if whole and not helper_file(item.logical) else _openings(words)
+        words, kind, _ = streams[item.logical]
+        names = [] if kind == 'test' else _openings(words)
         if names:
             found[item.logical] = sorted(names)
     return dict(sorted(found.items()))
@@ -253,11 +248,11 @@ def test_only_pub(sources, extra_product=()):
     examples and engine-bench). A name, not a resolved path: an item whose name
     product code spells elsewhere is not counted. Returns sorted `path::name` entries.
     """
-    streams = scopes({item.logical: item.text for item in sources.values()})
+    streams = scope_kinds({item.logical: item.text for item in sources.values()})
 
     def outside(logical, support=False):
-        words, whole, ranges = streams[logical]
-        if whole and not (support and helper_file(logical)):
+        words, kind, ranges = streams[logical]
+        if kind == 'test' or (kind == 'support' and not support):
             return []
         if support:
             # Test helpers under `cfg(any(test, feature = ..))` reach the facade tests too.
@@ -291,12 +286,15 @@ def test_only_pub(sources, extra_product=()):
 
 
 def bypass_errors(sources, manifests=()):
-    """Every way to open a kamin-layout declaration besides a counted mark is an error.
+    """The known ways to open a kamin-layout declaration past a counted mark are errors.
 
     `test_pub` only as `#[test_pub` and `test_pub_mod` only as its macro call (or
     its definition in the crate root); `kamin_test_pub` only in the one
-    `extern crate kamin_test_pub;` of the root; no glob under a mark; no renamed
-    dependency on the macro crate.
+    `extern crate kamin_test_pub;` of the root; no glob under a mark; no mark in a
+    `macro_rules!` body or on a name that is not an identifier; no renamed
+    dependency on the macro crate. Not every way: an impl of an external trait
+    (`AsRef`, `Deref`) under the feature, another proc-macro crate or `include!`
+    are not caught (ARCHITECTURE.md lists the limits).
     """
     errors = []
     for item in sources.values():
@@ -318,6 +316,19 @@ def bypass_errors(sources, manifests=()):
                               '`extern crate kamin_test_pub;` of the crate root')
         errors += [f'{item.physical}: glob under #[test_pub] opens names past the ratchet'
                    for name in _openings(words) if name == 'use *']
+        # One mark in a `macro_rules!` body opens a declaration per call, under one
+        # `$` name: neither its count nor its names are known.
+        bodies = [(index + 3, _close(words, index + 3)) for index in range(len(words) - 3)
+                  if words[index:index + 2] == ['macro_rules', '!'] and words[index + 3] in '({[']
+        errors += [f'{item.physical}: #[{words[index]}] inside a macro_rules! body opens '
+                   'declarations past the ratchet'
+                   for index, word in enumerate(words)
+                   if word in ('test_pub', 'test_pub_mod') and words[index - 2:index] == ['#', '[']
+                   and any(start < index < end for start, end in bodies)]
+        errors += [f'{item.physical}: #[test_pub] opens `{name}`, which is not a declared name'
+                   for name in _openings(words) if name != 'use *' and not all(
+                       part.isidentifier() for part in re.split(r'::|\.| ', name.removeprefix('mod ')
+                                                                .removeprefix('use ')))]
     for path, text in manifests:
         if re.search(r'package\s*=\s*"kamin-test-pub"', text):
             errors.append(f'{path}: renamed dependency on kamin-test-pub')
@@ -362,11 +373,20 @@ def marks_errors(root, found=None, plain=None):
 
 
 def base_errors(root, base):
-    """Neither list may grow against the merge base (`git show <base>:` the JSON)."""
-    result = subprocess.run(['git', 'show', f'{base}:{MARKS}'], cwd=root, text=True,
-                            encoding='utf-8', capture_output=True)
+    """Neither list may grow against the merge base (`git show <base>:` the JSON).
+
+    A base that names no commit (a typo, a shallow clone) is an error; only a
+    commit without the file (it predates the ratchet) has nothing to compare."""
+    commit = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', f'{base}^{{commit}}'],
+                            cwd=root, text=True, capture_output=True)
+    if commit.returncode:
+        return [f'--base {base}: no such commit (fetch it, or deepen a shallow clone)']
+    result = subprocess.run(['git', 'cat-file', '-e', f'{commit.stdout.strip()}:{MARKS}'],
+                            cwd=root, capture_output=True)
     if result.returncode:
         return []  # The base predates the ratchet.
+    result = subprocess.run(['git', 'show', f'{commit.stdout.strip()}:{MARKS}'], cwd=root,
+                            text=True, encoding='utf-8', capture_output=True, check=True)
     then = json.loads(result.stdout)
     now = json.loads((Path(root) / MARKS).read_text(encoding='utf-8'))
     errors = []

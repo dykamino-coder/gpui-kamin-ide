@@ -214,6 +214,13 @@ class BypassRules(unittest.TestCase):
     def test_glob_under_a_mark_is_an_error(self):
         self.assertTrue(self.errors('#[test_pub]\npub(crate) use inner::*;\n'))
 
+    def test_mark_in_a_macro_rules_body_is_an_error(self):
+        for lower in ('macro_rules! open { ($name:ident) => { #[test_pub]\npub(crate) fn $name() {} }; }\n',
+                      'macro_rules! open { ($v:vis) => { #[test_pub]\n$v fn a() {} }; }\n',
+                      'macro_rules! open { () => { test_pub_mod! { mod inner; } }; }\n'):
+            with self.subTest(lower=lower):
+                self.assertTrue(any('macro_rules' in error for error in self.errors(lower)))
+
     def test_renamed_macro_dependency_is_an_error(self):
         manifest = ('crates/html-layout/Cargo.toml',
                     '[dependencies]\nopen = { package = "kamin-test-pub", path = "../test-pub" }\n')
@@ -221,19 +228,31 @@ class BypassRules(unittest.TestCase):
 
 
 class RecordedLists(unittest.TestCase):
-    def test_helper_file_pub_counts_and_test_file_does_not(self):
+    def test_helper_file_counts_by_its_declaring_attribute_not_its_name(self):
+        support = '#[cfg(any(test, feature = "engine-test-support"))]\n'
         sources = inventory({
             'crates/html-layout/src/lib.rs': 'macro_rules! test_pub_mod { () => {} }\nmod layout;\n',
-            'crates/html-layout/src/layout/mod.rs': '#[cfg(any(test, feature = "engine-test-support"))]\nmod probe;\n'
-                                             '#[cfg(any(test, feature = "engine-test-support"))]\nmod probe_tests;\n'
-                                             '#[cfg(any(test, feature = "engine-test-support"))]\npub fn helper() {}\n',
+            'crates/html-layout/src/layout/mod.rs': f'{support}mod probe;\n{support}mod probe_tests;\n'
+                                             f'{support}mod tests;\n{support}mod latest;\n'
+                                             '#[cfg(test)]\nmod helper;\n'
+                                             f'{support}pub fn helper() {{}}\n',
             'crates/html-layout/src/layout/probe.rs': 'pub fn reach() {}\n',
-            'crates/html-layout/src/layout/probe_tests.rs': 'pub fn only_here() {}\n',
+            'crates/html-layout/src/layout/probe_tests.rs': 'pub fn named_test() {}\n',
+            'crates/html-layout/src/layout/tests/mod.rs': '#[test_pub]\npub(crate) fn in_tests_dir() {}\n',
+            'crates/html-layout/src/layout/latest.rs': '#[test_pub]\npub(crate) fn latest() {}\n',
+            'crates/html-layout/src/layout/helper.rs': 'pub fn only_tests() {}\n'
+                                                '#[test_pub]\npub(crate) fn unseen() {}\n',
             'crates/html/src/render.rs': ''})
         found = test_only_pub(sources)
         self.assertIn('crates/html/src/layout/probe.rs::reach', found)
+        self.assertIn('crates/html/src/layout/probe_tests.rs::named_test', found)
         self.assertTrue(any(entry.endswith('::helper') for entry in found))
-        self.assertFalse(any('only_here' in entry for entry in found))
+        # Under `cfg(test)` alone the file is not compiled for the facade tests.
+        self.assertFalse(any('only_tests' in entry for entry in found))
+        marks = test_pub_marks(sources)
+        self.assertEqual(marks.get('crates/html/src/layout/tests/mod.rs'), ['in_tests_dir'])
+        self.assertEqual(marks.get('crates/html/src/layout/latest.rs'), ['latest'])
+        self.assertNotIn('crates/html/src/layout/helper.rs', marks)
 
     def test_required_entry_needs_a_category(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -264,6 +283,14 @@ class RecordedLists(unittest.TestCase):
             self.assertEqual(len(errors), 2)
             self.assertIn('c is opened, not opened at HEAD', errors[0])
             self.assertIn('required_pub x::B', errors[1])
+            # A base that is no commit fails; a commit without the file has no list yet.
+            self.assertIn('no such commit', base_errors(root, 'no-such-ref')[0])
+            marks.unlink()
+            (root / 'other').write_text('', encoding='utf-8')
+            run('add', '-A')
+            run('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'without')
+            marks.write_text('{"required_pub": {}, "test_pub": {"x": ["a"]}}', encoding='utf-8')
+            self.assertEqual(base_errors(root, 'HEAD'), [])
 
 
 if __name__ == '__main__':
