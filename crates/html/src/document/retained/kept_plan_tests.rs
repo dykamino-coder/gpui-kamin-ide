@@ -106,14 +106,21 @@ fn a_restyle_along_copied_paths_keeps_the_prepared_lists(cx: &mut TestAppContext
         let doc = &view.read(cx).doc;
         (doc.reuse.clone(), doc.nodes.to_vec())
     });
-    let kept = store.child_plans.kept();
-    assert!(kept > 0, "the frame kept no list");
-    store.restyle(&nodes, &nodes, &[]);
-    assert_eq!(
-        store.child_plans.kept(),
-        kept,
-        "a restyle dropped the lists"
+    // The store over a restyle (`with`) of a document that changed nothing, then a width.
+    let prepared = |cx: &mut VisualTestContext, with: &dyn Fn()| {
+        resize(&view, cx, 401.);
+        resize(&view, cx, 400.);
+        let before = stats(&view, cx);
+        with();
+        resize(&view, cx, 401.);
+        let after = stats(&view, cx);
+        (after.built - before.built, after.reused - before.reused)
+    };
+    let (built, reused) = prepared(cx, &|| store.restyle(&nodes, &nodes, &[]));
+    assert!(
+        built == 0 && reused > 0,
+        "a restyle dropped the lists: built {built}, reused {reused}"
     );
-    store.rebase(&nodes, &nodes, None);
-    assert_eq!(store.child_plans.kept(), 0, "a rebuild kept the lists");
+    let (built, _) = prepared(cx, &|| store.rebase(&nodes, &nodes, None));
+    assert!(built > 0, "a rebuild kept the lists");
 }
