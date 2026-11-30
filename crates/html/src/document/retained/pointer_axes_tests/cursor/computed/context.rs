@@ -40,7 +40,7 @@ fn computed_cursor_explicit_values_precede_context(cx: &mut TestAppContext) {
         ),
         (
             "<a href='#' style='cursor:url(cursor.cur), AuTo'>texttext</a>",
-            PointingHand,
+            IBeam,
         ),
         (
             "<p><a href='#' style='cursor:default'>texttext</a></p>",
@@ -74,7 +74,7 @@ fn computed_cursor_uses_flat_tree_control_context(cx: &mut TestAppContext) {
     );
 }
 
-fn mutate(
+pub(super) fn mutate(
     view: &Entity<View>,
     vcx: &mut VisualTestContext,
     tag: &str,
@@ -115,7 +115,7 @@ fn computed_cursor_refreshes_after_attribute_and_style_mutations(cx: &mut TestAp
         ("href", Some("#target"), PointingHand),
         ("style", Some("cursor:default"), Arrow),
         ("style", Some("cursor:text"), IBeam),
-        ("style", Some("cursor:auto"), PointingHand),
+        ("style", Some("cursor:auto"), IBeam),
         ("href", None, IBeam),
     ] {
         mutate(&view, vcx, "a", name, value);

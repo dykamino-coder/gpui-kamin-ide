@@ -90,7 +90,15 @@ pub(crate) fn route_pieces(
                 .is_some_and(|request| request.accepts(&pieces, !line_atoms.is_empty()));
         let selectable = inherited.tree.no_select != Some(true)
             && inherited.inh.ui.pointer_events_none != Some(true);
-        if !native && !selectable {
+        // Even without selection, text with its own cursor/editability needs
+        // its own target: StyledText leaves only the ancestor's box target.
+        let cursor_target = !selectable
+            && (crate::interactive::hitbox::box_cursor(inherited, vcx).is_some()
+                || pieces.iter().any(|piece| {
+                    matches!(piece, inline::Piece::Text { style, .. }
+                        if crate::interactive::hitbox::box_cursor(style, vcx).is_some())
+                }));
+        if !native && !selectable && !cursor_target {
             let text = gpui::StyledText::new(super::finish::own_text(text, shared))
                 .with_ligature_breaking(false)
                 .with_runs(runs);

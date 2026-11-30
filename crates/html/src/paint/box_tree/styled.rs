@@ -148,12 +148,7 @@ fn built_div(
     // for a strut), not its layout label.
     let source = e.source_key();
     if source != 0 && c.inh.ui.pointer_events_none != Some(true) && c.inh.ui.hidden != Some(true) {
-        let cursor = c
-            .inh
-            .ui
-            .cursor
-            .as_deref()
-            .and_then(crate::interactive::hitbox::css_cursor);
+        let cursor = crate::interactive::hitbox::box_cursor(c, vcx);
         d = d.hit_key(source, cursor);
         if e.tag == "html" {
             d = d.hit_root();

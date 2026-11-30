@@ -6,6 +6,7 @@ use gpui::CursorStyle::{Arrow, IBeam, PointingHand};
 use gpui::{Modifiers, TestAppContext, point, px};
 
 mod context;
+mod review;
 
 fn page(body: &str) -> String {
     format!("<!doctype html><style>body{{margin:0;line-height:20px}}p{{margin:0}}</style>{body}")
@@ -75,7 +76,7 @@ fn computed_cursor_auto_link_text(cx: &mut TestAppContext) {
         "<p><a href='#target' style='cursor:auto'>texttext</a></p>",
         10.,
         10.,
-        PointingHand,
+        IBeam,
     );
 }
 

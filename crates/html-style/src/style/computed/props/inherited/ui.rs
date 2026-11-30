@@ -10,52 +10,8 @@ use crate::style::values::value::{ColorOrAuto, StyleColor};
 use crate::values::ValueCx;
 
 /// `cursor: [<url> [<x> <y>]?,]* <keyword>` (css-ui-4 §6.1.1).
-pub fn cursor(v: &str) -> Option<String> {
-    let words: Vec<_> = crate::style::css::split_args(v);
-    let keyword = words.last()?.trim().to_ascii_lowercase();
-    let known = matches!(
-        keyword.as_str(),
-        "auto"
-            | "default"
-            | "none"
-            | "context-menu"
-            | "help"
-            | "pointer"
-            | "progress"
-            | "wait"
-            | "cell"
-            | "crosshair"
-            | "text"
-            | "vertical-text"
-            | "alias"
-            | "copy"
-            | "move"
-            | "no-drop"
-            | "not-allowed"
-            | "grab"
-            | "grabbing"
-            | "all-scroll"
-            | "col-resize"
-            | "row-resize"
-            | "n-resize"
-            | "e-resize"
-            | "s-resize"
-            | "w-resize"
-            | "ne-resize"
-            | "nw-resize"
-            | "se-resize"
-            | "sw-resize"
-            | "ew-resize"
-            | "ns-resize"
-            | "nesw-resize"
-            | "nwse-resize"
-            | "zoom-in"
-            | "zoom-out"
-    );
-    let images = words[..words.len() - 1]
-        .iter()
-        .all(|w| w.trim().starts_with("url(") && w.contains(')'));
-    (known && images).then(|| v.to_string())
+pub fn cursor(v: &str) -> Option<crate::style::computed::CursorValue> {
+    crate::style::computed::CursorValue::parse(v)
 }
 
 /// `pointer-events` (SVG 2 §pointer-events): `true` — `none`.
