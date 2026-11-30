@@ -5,7 +5,8 @@ use crate::dom::Element;
 use crate::layout::options::RenderOpts;
 
 #[derive(Clone)]
-pub struct Prepared {
+#[test_pub]
+pub(in crate::layout::multicol) struct Prepared {
     pub(super) copy: Element,
     pub(super) empty_floats: bool,
     pub(super) float_zero: bool,

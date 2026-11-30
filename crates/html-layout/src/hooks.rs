@@ -11,7 +11,8 @@
 
 mod paint;
 #[cfg(any(test, feature = "engine-test-support"))]
-pub use paint::{paint_collect, paint_inline};
+#[test_pub]
+pub(crate) use paint::{paint_collect, paint_inline};
 mod painter;
 pub(crate) use paint::BareRecords;
 pub(crate) use paint::paint_atomic;

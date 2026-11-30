@@ -7,7 +7,7 @@ use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window, px};
 mod shift;
 pub(super) use shift::late_shift;
 mod spot;
-pub use spot::spot_place;
+pub(crate) use spot::spot_place;
 pub use spot::spot_probe;
 
 pub struct LatePlace {

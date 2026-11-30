@@ -9,7 +9,8 @@ use crate::style::computed::{BoxStyle, Computed};
 /// CSS Color 4 §opacity, CSS Transforms 1 §transform-rendering) or a mask or
 /// clip that applies to the box and its descendants as one image
 /// (CSS Masking 1 §clipping-paths, §the-mask).
-pub fn paint_group(c: &Computed) -> bool {
+#[test_pub]
+pub(crate) fn paint_group(c: &Computed) -> bool {
     crate::style::computed::stacking::stacking_context(c)
         || c.reset_mask.mask_image.is_some()
         || c.reset_mask.clip_shape.is_some()

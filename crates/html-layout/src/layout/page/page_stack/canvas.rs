@@ -14,7 +14,7 @@ use crate::style::computed::{BoxStyle, Computed};
 use gpui::{AnyElement, App, Bounds, IntoElement, ParentElement, Pixels, Window, point, px, size};
 
 /// Builds the canvas image layer for a border box of `(w, h)` points.
-pub type CanvasLayerFn = std::rc::Rc<dyn Fn(f32, f32) -> AnyElement>;
+pub(crate) type CanvasLayerFn = std::rc::Rc<dyn Fn(f32, f32) -> AnyElement>;
 
 /// The image part of a propagated background: everything but the colour,
 /// which `PageGeom::canvas` paints. `None` when there is no image layer.
@@ -99,7 +99,7 @@ pub(super) fn canvas_rect(g: &PageGeom) -> (f32, f32, f32, f32) {
 
 impl PageStack {
     /// Paint the canvas image layers built by `layer` on every sheet.
-    pub fn with_canvas_layer(mut self, layer: Option<CanvasLayerFn>) -> Self {
+    pub(crate) fn with_canvas_layer(mut self, layer: Option<CanvasLayerFn>) -> Self {
         self.canvas_layer = layer;
         self
     }

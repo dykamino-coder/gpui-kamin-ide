@@ -9,7 +9,7 @@ use gpui::{AnyElement, App, Bounds, Pixels, Window};
 /// Обёртка тела, которая на подготовке записывает левый край своей коробки
 /// минус `offset` (поля тела и рамка/отбивка корня) в состояние документа —
 /// раскладку не меняет: узел раскладки — сам ребёнок.
-pub struct RecordRootLeft {
+pub(crate) struct RecordRootLeft {
     pub(crate) child: AnyElement,
     pub(crate) offset: f32,
     pub(crate) layout: std::rc::Rc<crate::layout::layout_state::LayoutState>,

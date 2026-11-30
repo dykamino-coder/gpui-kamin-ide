@@ -35,7 +35,8 @@ pub fn collect(
 /// `host_box`: the host's content box (inline size, definite block size) when the flow is
 /// narrower than the host (a column): the host, not the column, is the containing block of
 /// its direct positioned children (CSS 2.1 §10.1, css-multicol-1 §2).
-pub fn collect_nodes(
+#[test_pub]
+pub(crate) fn collect_nodes(
     kids: &[Node],
     parent: &BoxStyle,
     width: f32,
@@ -48,7 +49,8 @@ pub fn collect_nodes(
     collect_in(kids, parent, width, None, opts, window, cx)
 }
 
-pub fn collect_paged(
+#[test_pub]
+pub(crate) fn collect_paged(
     kids: &[Node],
     parent: &BoxStyle,
     page: ((f32, f32), &dyn Fn() -> Div),

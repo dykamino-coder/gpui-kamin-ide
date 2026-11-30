@@ -27,7 +27,7 @@ pub struct InlineBoxInfo {
     /// Коробка — содержащий блок абсолютных потомков.
     pub cb: bool,
     /// Её собственный содержащий блок (`Computed::cb_node`).
-    pub own_cb: u64,
+    pub(crate) own_cb: u64,
     /// Порядок сборки (`anchor::next_seq`).
     pub seq: u32,
     /// Отбивка и рамка `[top, right, bottom, left]`.

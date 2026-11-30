@@ -4,13 +4,13 @@ use super::geometry::Metrics;
 
 #[derive(Clone, Copy)]
 pub(super) struct Parameters {
-    pub sub_shift: f32,
-    pub sub_drop: f32,
-    pub sub_top: f32,
-    pub sup_shift: f32,
-    pub sup_drop: f32,
-    pub sup_bottom: f32,
-    pub sup_bottom_with_sub: f32,
+    pub(crate) sub_shift: f32,
+    pub(crate) sub_drop: f32,
+    pub(crate) sub_top: f32,
+    pub(crate) sup_shift: f32,
+    pub(crate) sup_drop: f32,
+    pub(crate) sup_bottom: f32,
+    pub(crate) sup_bottom_with_sub: f32,
     pub gap: f32,
     pub space: f32,
 }

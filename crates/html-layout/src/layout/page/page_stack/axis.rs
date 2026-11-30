@@ -16,7 +16,7 @@ use gpui::{Bounds, Pixels, point, px};
 
 impl PageStack {
     /// Paginate along the block axis `axis` of the root writing mode.
-    pub fn with_axis(mut self, axis: StackAxis) -> Self {
+    pub(crate) fn with_axis(mut self, axis: StackAxis) -> Self {
         self.axis = axis;
         if crate::layout::fragment::types::StackAxis::of(self.principal) != axis {
             use crate::style::computed::{Computed, writing_mode::WritingModeKw};

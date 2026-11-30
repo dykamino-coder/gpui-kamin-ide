@@ -69,7 +69,7 @@ pub(crate) use frame::{seq, set_seq};
 /// пробы и `visibility: hidden` (§position-visibility: anchor-visible), свой
 /// `node_id` и ближайший содержащий блок (приемлемость якоря, §target).
 #[derive(Clone, Copy, Debug)]
-pub struct AnchorRec {
+pub(crate) struct AnchorRec {
     pub rect: Bounds<Pixels>,
     pub clip: Bounds<Pixels>,
     pub hidden: bool,
@@ -79,8 +79,8 @@ pub struct AnchorRec {
     /// Anchor»: «includes … transforms … the axis-aligned bounding
     /// rectangle»), и номер самого внутреннего трансформа в стеке `TF`
     /// (0 — трансформов нет, `rect_tf == rect`).
-    pub rect_tf: Bounds<Pixels>,
-    pub tf_top: u32,
+    pub(crate) rect_tf: Bounds<Pixels>,
+    pub(crate) tf_top: u32,
 }
 
 /// Итог размещения кандидата на подготовке кадра: сдвиг коробки, переполнил
@@ -108,7 +108,7 @@ struct SidePlan {
     margin: f32,
 }
 
-pub struct AnchorPlan {
+pub(crate) struct AnchorPlan {
     key: u64,
     values: crate::values::ValueDoc,
     /// Layout state of the same document: anchor registries read at prepaint.

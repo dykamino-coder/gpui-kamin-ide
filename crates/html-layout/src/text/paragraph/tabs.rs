@@ -14,7 +14,7 @@ pub struct TabStops {
     /// Наименьшее расстояние до позиции табуляции — `0.5ch` (css-text-3
     /// §4.2 `tab-size`: «If this distance is less than 0.5ch, then the
     /// subsequent tab stop is used instead»). Ноль — без порога.
-    pub min_gap: f32,
+    pub(crate) min_gap: f32,
 }
 
 impl TabStops {
@@ -44,7 +44,7 @@ impl TabStops {
         }
     }
 
-    pub fn hash_into(&self, hasher: &mut impl Hasher) {
+    pub(crate) fn hash_into(&self, hasher: &mut impl Hasher) {
         self.default.to_bits().hash(hasher);
         self.min_gap.to_bits().hash(hasher);
         for (range, step) in &self.spans {

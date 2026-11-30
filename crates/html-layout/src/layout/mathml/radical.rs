@@ -10,7 +10,7 @@ pub(super) struct Parameters {
     pub extra: f32,
     pub before: f32,
     pub after: f32,
-    pub raise: f32,
+    pub(crate) raise: f32,
     pub indexed: bool,
 }
 pub(super) fn base(children: &[Metrics], p: Parameters, rtl: bool) -> Metrics {

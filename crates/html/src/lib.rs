@@ -43,7 +43,9 @@ pub mod group_reasons;
 /// the census of a document's boxes for it.
 pub mod paint_path {
     pub use crate::paint_census::census;
-    pub use kamin_layout::paint_path::*;
+    pub use kamin_layout::paint_path::{NAMES, read};
+    // The counters and their write points stay inside the facade.
+    pub(crate) use kamin_layout::paint_path::*;
 }
 mod paint_census;
 pub mod why;
@@ -65,8 +67,10 @@ pub use style::css;
 pub mod flow {
     pub use crate::layout::page::page_stack::{PageGeom, PageGeomFn};
 }
-pub use text::fonts;
-pub use text::metrics;
+/// The font context hosts create a document's text with.
+pub mod metrics {
+    pub use crate::text::metrics::FontContext;
+}
 pub mod render;
 pub use interactive::scroll;
 pub mod svg;

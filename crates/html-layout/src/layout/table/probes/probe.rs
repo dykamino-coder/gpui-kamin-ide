@@ -5,7 +5,7 @@ use gpui::{AnyElement, Bounds, Pixels, px};
 
 /// CSS 2.1 §17.5.1: фон полосы идёт до внешних рамочных краёв ячейки,
 /// хотя абсолютная проба занимает только её padding box.
-pub fn cell_rect_probe(
+pub(crate) fn cell_rect_probe(
     rects: RowRects,
     exact: bool,
     shift: (f32, f32),

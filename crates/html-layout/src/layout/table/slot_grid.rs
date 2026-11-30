@@ -8,15 +8,15 @@ use crate::dom::{Element, Node};
 pub(super) struct CellSlot<'a> {
     pub element: &'a Element,
     pub column: usize,
-    pub colspan: u16,
-    pub rowspan: usize,
+    pub(crate) colspan: u16,
+    pub(crate) rowspan: usize,
 }
 
 pub(super) struct GridRow<'a> {
     pub element: &'a Element,
     pub group: Option<&'a Element>,
     pub cells: Vec<CellSlot<'a>>,
-    pub covered: bool,
+    pub(crate) covered: bool,
 }
 
 pub(super) struct TableGrid<'a> {

@@ -13,33 +13,33 @@ pub struct Wrap {
     /// `white-space: nowrap`/`pre` — мягких переносов нет вовсе.
     pub nowrap: bool,
     /// `white-space: break-spaces` — пробел занимает место и даёт разрыв.
-    pub break_spaces: bool,
+    pub(crate) break_spaces: bool,
     /// `word-break: break-all` — разрыв между любыми знаками слова.
-    pub break_all: bool,
+    pub(crate) break_all: bool,
     /// `line-break: anywhere` — разрыв где угодно, поверх запретов.
-    pub anywhere: bool,
+    pub(crate) anywhere: bool,
     /// `word-break: keep-all` — иероглифы не рвутся, только по пробелам.
-    pub keep_all: bool,
+    pub(crate) keep_all: bool,
     /// Phrase detection falls back to normal; hyphenation is overflow-only.
-    pub auto_phrase: bool,
+    pub(crate) auto_phrase: bool,
     /// `overflow-wrap: break-word` — рвать слово, только если иначе не влезает.
     pub break_word: bool,
     /// `overflow-wrap: anywhere` — рвёт слово И при подсчёте размера по
     /// минимальному содержимому, в отличие от `break-word`.
-    pub wrap_anywhere: bool,
+    pub(crate) wrap_anywhere: bool,
     /// `direction: rtl` — основное направление абзаца.
     pub rtl: bool,
     /// `text-wrap: balance` — строки абзаца выравниваются по длине.
-    pub balance: bool,
+    pub(crate) balance: bool,
     /// `white-space: pre*` — пробелы сохраняются, в начале строки не срезаются.
     pub keep_spaces: bool,
     /// `line-break: normal` (1) / `loose` (2) — послабления UAX-14 для CJK
     /// (css-text-3 §5.2): разрыв перед малой каной и знаком долготы (класс
     /// CJ), в `loose` ещё и перед знаками повтора и между `…`.
-    pub loose: u8,
+    pub(crate) loose: u8,
     /// Язык куска — китайский или японский: часть послаблений §5.2 действует
     /// только «if the writing system is Chinese or Japanese».
-    pub cjk_lang: bool,
+    pub(crate) cjk_lang: bool,
 }
 
 /// Куда прижимать строку.

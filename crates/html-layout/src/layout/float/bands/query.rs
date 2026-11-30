@@ -40,7 +40,7 @@ impl FloatBands {
     /// `exclusion_space.h:633-646`; Servo `PlacementAmongFloats::place`,
     /// `flow/float.rs:227-252`). `None` — ниже `y` полос больше нет, место
     /// свободно до конца контекста.
-    pub fn next_edge(&self, y: f32) -> Option<f32> {
+    pub(crate) fn next_edge(&self, y: f32) -> Option<f32> {
         let i = self.idx_at(y);
         let t = self.bands[i + 1].top;
         t.is_finite().then_some(t)
@@ -52,7 +52,7 @@ impl FloatBands {
     /// Отдаётся именно позиция, а не величина clearance: сама величина —
     /// максимум из двух (нижний край флоатов против восстановления обычного
     /// потока) и требует схлопнутых полей, которых полосы не знают.
-    pub fn clearance(&self, clear: Option<i8>, y: f32) -> f32 {
+    pub(crate) fn clearance(&self, clear: Option<i8>, y: f32) -> f32 {
         match clear {
             None => y,
             Some(-1) => y.max(self.clear_l),

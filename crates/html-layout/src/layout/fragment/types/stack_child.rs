@@ -23,12 +23,13 @@ pub(crate) struct CloneDeco {
 }
 
 /// Ребёнок колонок: элемент, геометрия и схлопывающиеся поля.
-pub struct StackChild {
+#[test_pub(item, fields(frags, force_before, source, watched, regrow))]
+pub(crate) struct StackChild {
     pub el: AnyElement,
     /// Рецепты ещё не востребованных копий; очищаются при замене дерева.
     pub(crate) fragment_builders: Vec<super::FragmentHandle>,
     /// Исходный normal-владелец OOF, независимо от вида рекордера.
-    pub source: Option<u64>,
+    pub(crate) source: Option<u64>,
     /// Щуп статической позиции прямого OOF с этим id (`static_probes`): место его
     /// заместителя во фрагментированном потоке; второе — блочное начальное поле
     /// OOF (от края поля до border box).
@@ -39,7 +40,7 @@ pub struct StackChild {
     #[cfg(feature = "wpt-harness")]
     pub(crate) probe: crate::layout::fragment::probe::diagnostics::FragmentProbes,
     /// Recorder of the main copy (`Watched::for_blocks`): measured breaks.
-    pub watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
+    pub(crate) watched: Option<std::rc::Rc<crate::layout::fragment::paginate::watch::Watched>>,
     /// Высоту и параллельный поток даёт РАСКЛАДКА копии шириной в колонку
     /// (`Some(ширина колонки)`): флоаты, внепоточные потомки и строки ребёнка
     /// выражает только она. Ставится в
@@ -52,22 +53,22 @@ pub struct StackChild {
     /// заменяются измеренными (`flow::blocks`, `Paragraph`).
     pub(crate) breaks_w: Option<BreaksAt>,
     /// Распорки роста ставит раскладка копии (`push::Regrow`), а не оценка.
-    pub regrow: Option<crate::layout::fragment::push::Regrow>,
+    pub(crate) regrow: Option<crate::layout::fragment::push::Regrow>,
     /// Запасные копии ТОГО ЖЕ ребёнка. Разрез между колонками рисует по
     /// копии на фрагмент: элемент GPUI рисуется ровно один раз, и показать
     /// одну коробку в двух колонках иначе нечем. Копий столько же, сколько
     /// колонок, — больше ребёнок занять не может.
-    pub frags: Vec<AnyElement>,
+    pub(crate) frags: Vec<AnyElement>,
     /// Монолит — коробка, которую нельзя разрывать (css-break-3 §4.1):
     /// `break-inside: avoid`, прокручиваемая коробка, ячейка таблицы,
     /// замещаемый элемент и сплошной строчный набор. Такая уходит в
     /// следующую колонку целиком.
-    pub monolith: bool,
+    pub(crate) monolith: bool,
     /// Монолит только пока помещается в колонку заданной высоты: целый
     /// вложенный многоколоночник во внешних колонках `column-fill: auto`
     /// (`measured_nested`). Выше колонки — режется её краем; решается в
     /// `request_column_layout` по мере копии.
-    pub fit_whole: bool,
+    pub(crate) fit_whole: bool,
     /// Точки ЗАКОННОГО разреза (css-break-3 §4.3, класс A) — границы
     /// вложенных блочных детей, рекурсивно: `(need, from)` — сколько
     /// ребёнка от верха должно уместиться до разреза и с какого смещения
@@ -77,20 +78,20 @@ pub struct StackChild {
     /// Принудительные разрывы (css-break-4 §3.1): перед коробкой, после неё
     /// и внутри — смещения от верха, где `break-before/after` вложенных
     /// блочных детей требуют новой колонки.
-    pub force_before: bool,
-    pub force_after: bool,
+    pub(crate) force_before: bool,
+    pub(crate) force_after: bool,
     /// Запрет разрыва на ГРАНИЦЕ с соседом (css-break-4 §4.3, правило 1):
     /// `break-before: avoid*` этой коробки и `break-after: avoid*`
     /// предыдущей запрещают разрез ровно в этой точке — но не внутри самих
     /// коробок (это `monolith`). С переносом по §break-propagation:
     /// значение снимается `render::edge_avoid`, как принудительное —
     /// `edge_break`.
-    pub avoid_before: bool,
-    pub avoid_after: bool,
+    pub(crate) avoid_before: bool,
+    pub(crate) avoid_after: bool,
     pub forced: Vec<f32>,
     /// Диапазоны, внутри которых разрыв запрещён (css-break-4 §4.1 —
     /// монолиты-потомки; рамка и отбивка самой коробки): `[a, b)` от верха.
-    pub solid: Vec<(f32, f32)>,
+    pub(crate) solid: Vec<(f32, f32)>,
     /// Диапазоны запрета `break-*: avoid`, достижимые только переносом
     /// (`MeasuredBreaks::avoid`, `Kid::avoid`).
     pub(crate) avoid: Vec<(f32, f32)>,
@@ -123,9 +124,9 @@ pub struct StackChild {
     /// Взведённое поле значит, что КАЖДАЯ копия — уже готовый фрагмент своей
     /// высоты (`render.rs::clone_fragment`): её не поднимают на срез и не
     /// режут маской.
-    pub clone_dec: Option<(f32, f32)>,
+    pub(crate) clone_dec: Option<(f32, f32)>,
     /// См. `Kid::clone_fixed`.
-    pub clone_fixed: bool,
+    pub(crate) clone_fixed: bool,
     /// Срез строк `text-box-trim` у разрывов: `(начало строки после разрыва,
     /// конец строки до разрыва, точка перед первой строкой)`.
     pub line_trim: Option<(f32, f32, bool)>,
@@ -134,7 +135,7 @@ pub struct StackChild {
     /// только ребёнку без элементов ряда (`render::parallel_items_inside`):
     /// баланс подобрал бы высоту ниже монолита, а у ряда flex/сетки/таблицы в
     /// переполнение ушли бы соседи по ряду.
-    pub overflow_top: bool,
+    pub(crate) overflow_top: bool,
     /// В поддереве ребёнка есть многоколоночник (`render::multicol_inside`). Внешними
     /// колонками он у нас не фрагментируется (нет Blink
     /// `is_constrained_by_outer_fragmentation_context_`,
@@ -142,12 +143,12 @@ pub struct StackChild {
     /// собственного баланса, и её боковой вылет выдуман. Маска такого ребёнка
     /// режет вбок по колонке, как до вылета (`multicol-nested-013/014/021`,
     /// `multicol-fill-balance-nested-000`).
-    pub nested_cols: bool,
+    pub(crate) nested_cols: bool,
     /// Повторяемые шапка/подвал таблицы (css-tables-3 §repeated-headers; Blink
     /// `table_layout_algorithm.cc:1082-1150`). `None` — повтора нет.
     pub repeat: Option<Repeat>,
     /// Параллельный поток строки flex (`Par`).
-    pub par: Par,
+    pub(crate) par: Par,
     /// Позиционированный ребёнок (или контекст наложения с `z-index: auto`):
     /// красится ПОСЛЕ всех непозиционированных фрагментов стопки (CSS 2.1
     /// Appendix E, шаг 8 после шагов 4–7).
@@ -157,9 +158,9 @@ pub struct StackChild {
     /// §box-splitting; Blink `table_layout_algorithm.cc` — фрагмент таблицы
     /// занимает остаток, `fragmentation_utils.cc:563` «Consumed block-size …
     /// is always stretched to the fragmentainers»). Хвост красится цветом фона по ширине разложенной копии.
-    pub slack: Option<gpui::Hsla>,
+    pub(crate) slack: Option<gpui::Hsla>,
     /// Ширина разложенной копии (для `slack`), ставится в `prepaint`.
-    pub laid_w: std::cell::Cell<f32>,
+    pub(crate) laid_w: std::cell::Cell<f32>,
     /// Куски рисует запись главной копии (`stack_child::replay::replayable`).
     pub(crate) replay: bool,
     /// В поддереве есть художники, читающие границы фрагмента (тени, плоские
@@ -201,7 +202,8 @@ pub(crate) type CloneGeom =
 
 impl StackChild {
     /// Геометрия ребёнка для укладки (`Kid`).
-    pub fn kid(&self) -> super::rows::Kid {
+    #[test_pub]
+    pub(crate) fn kid(&self) -> super::rows::Kid {
         super::rows::Kid {
             h: self.h,
             mt: self.mt,

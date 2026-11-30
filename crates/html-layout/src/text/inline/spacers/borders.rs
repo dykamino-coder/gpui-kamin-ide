@@ -53,7 +53,7 @@ pub(super) fn border_px(
 }
 
 // A CSS edge index selects the corresponding width, color and style entries.
-pub fn sided_border(
+pub(crate) fn sided_border(
     c: &Computed,
     font_px: f32,
     vcx: crate::values::ValueCx<'_>,
@@ -113,7 +113,7 @@ pub(crate) fn sided_border_with_colors(
     Some((color?, sides))
 }
 
-pub fn uniform_border(
+pub(crate) fn uniform_border(
     c: &Computed,
     font_px: f32,
     vcx: crate::values::ValueCx<'_>,

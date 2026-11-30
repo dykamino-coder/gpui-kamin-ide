@@ -7,7 +7,8 @@ use crate::layout::fragment::types::{Kid, StackAxis, StackChild};
 use crate::tolerance::COORD_EPS;
 use gpui::{Window, point, px, size};
 
-pub struct Lines {
+#[test_pub]
+pub(super) struct Lines {
     flow: FlowGeometry,
     pub(super) pushes: Vec<LinePush>,
     pub(super) extra: Vec<f32>,

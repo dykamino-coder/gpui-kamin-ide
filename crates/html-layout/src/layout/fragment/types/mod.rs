@@ -3,13 +3,15 @@
 use crate::layout::float::shapes::FloatShape;
 use gpui::AnyElement;
 mod scope;
-pub use scope::FragCx;
+pub(crate) use scope::FragCx;
 pub use scope::StackAxis;
 pub(crate) use scope::axis_box;
 mod rows;
-pub use rows::Frag;
+#[test_pub]
+pub(crate) use rows::Frag;
 pub use rows::Intrinsic;
-pub use rows::Kid;
+#[test_pub]
+pub(crate) use rows::Kid;
 pub(crate) use rows::Par;
 pub use rows::Rows;
 mod repeat_bands;
@@ -21,19 +23,20 @@ pub(crate) use lazy::{FragmentHandle, FragmentMeasurement};
 pub(crate) use stack_child::{BreaksAt, CloneDeco, CloneGeom, ResumeChild};
 mod repeat;
 pub use repeat::Repeat;
+#[test_pub]
 pub(crate) use repeat::RepeatGeom;
 mod row_keep;
 pub(crate) use row_keep::RowKeep;
 pub(crate) use stack_child::StackChild;
 
 /// Ребёнок потока: элемент и его известный размер.
-pub struct FlowChild {
+pub(crate) struct FlowChild {
     pub el: AnyElement,
     pub w: f32,
     pub h: f32,
 }
 
-pub struct FlowRow {
+pub(crate) struct FlowRow {
     pub(crate) children: Vec<FlowChild>,
     pub(crate) shapes: std::sync::Arc<(Vec<FloatShape>, Vec<FloatShape>)>,
     /// Направление письма: rtl кладёт коробки от правого края.
@@ -76,17 +79,17 @@ impl FlowRow {
         self
     }
 
-    pub fn inline_up(mut self) -> Self {
+    pub(crate) fn inline_up(mut self) -> Self {
         self.inline_up = true;
         self
     }
 
-    pub fn block_lr(mut self) -> Self {
+    pub(crate) fn block_lr(mut self) -> Self {
         self.block_lr = true;
         self
     }
 
-    pub fn inline_limit(mut self, v: f32) -> Self {
+    pub(crate) fn inline_limit(mut self, v: f32) -> Self {
         self.inline_limit = Some(v);
         self
     }

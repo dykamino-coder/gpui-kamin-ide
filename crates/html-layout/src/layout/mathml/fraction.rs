@@ -6,13 +6,13 @@ use super::geometry::Metrics;
 pub(super) struct Parameters {
     pub axis: f32,
     pub thickness: f32,
-    pub numerator_shift: f32,
-    pub denominator_shift: f32,
-    pub numerator_gap: f32,
-    pub denominator_gap: f32,
-    pub stack_top_shift: f32,
-    pub stack_bottom_shift: f32,
-    pub stack_gap: f32,
+    pub(crate) numerator_shift: f32,
+    pub(crate) denominator_shift: f32,
+    pub(crate) numerator_gap: f32,
+    pub(crate) denominator_gap: f32,
+    pub(crate) stack_top_shift: f32,
+    pub(crate) stack_bottom_shift: f32,
+    pub(crate) stack_gap: f32,
 }
 
 pub(super) struct Layout {

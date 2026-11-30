@@ -7,8 +7,13 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+// Readers of the kept state that only the facade tests use.
+#[cfg(feature = "engine-test-support")]
+mod probes;
+
 /// Записи блоков одного документа между кадрами; переживают `update`.
 #[derive(Default)]
+#[test_pub(fields(paragraphs, child_plans, band_plans))]
 pub struct Store {
     /// Записи под ключом `last`: другой ключ их не принимает, поэтому смена
     /// ключа их сбрасывает, а не держит устаревшие стили.
@@ -20,11 +25,11 @@ pub struct Store {
     /// Inputs shared by the keys of the content records (`KeyInputs`).
     pub(super) inputs: super::content::shared::KeyInputs,
     /// Paragraphs kept across frames (`paragraph`), by container and nodes.
-    pub paragraphs: super::paragraph::Records,
+    pub(crate) paragraphs: super::paragraph::Records,
     /// Prepared child lists of block containers (`child_plan`), by container box.
-    pub child_plans: super::child_plan::ChildPlans,
+    pub(crate) child_plans: super::child_plan::ChildPlans,
     /// Plans of float band hosts (`band_plan`), by host node.
-    pub band_plans: super::band_plan::BandPlans,
+    pub(crate) band_plans: super::band_plan::BandPlans,
     /// Records of far blocks laid out from their kept layout subtree (`far`), with the storage
     /// of the build that claims them; allocated while there are any, held by a running build.
     pub(super) far: Cell<Option<Box<FrameFar>>>,
@@ -109,7 +114,8 @@ impl Store {
     /// (`Computed::same_layout`, Blink paint invalidation without layout) keeps
     /// its record for its layout: the answer is then `Damage::Paint`, and only
     /// the recorded layout leaf, not the recorded paint, holds.
-    pub fn same_tree(&self, e: &Element) -> Option<(Rc<Record>, Damage)> {
+    #[test_pub]
+    pub(crate) fn same_tree(&self, e: &Element) -> Option<(Rc<Record>, Damage)> {
         let record = self.records.borrow().get(&e.node_id).cloned()?;
         let damage = match record.repaint.get() {
             true => Damage::Paint,
@@ -142,21 +148,6 @@ impl Store {
         records.remove(&e.node_id);
         self.records.replace(records);
         None
-    }
-
-    /// The last flow key holds `html`/`body` boxes, for tests.
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn key_holds_boxes(&self) -> Option<bool> {
-        let last = self.last.borrow();
-        last.as_ref().map(|key| key.body.is_some())
-    }
-
-    /// Build inputs of the kept records, for tests.
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn recorded(&self) -> Vec<Element> {
-        let records = self.records.borrow();
-        let sources = records.values().filter_map(|r| r.source.element());
-        sources.collect()
     }
 
     /// Ширина потока сменилась: годны только записи, чья раскладка от неё

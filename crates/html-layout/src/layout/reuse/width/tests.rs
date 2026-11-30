@@ -94,3 +94,29 @@ fn percentage_margins_or_viewport_lengths_inside_make_a_block_width_dependent() 
         "a descendant sized by the viewport"
     );
 }
+
+#[test]
+fn auto_inline_margins_are_independent_only_for_a_floor_held_block() {
+    let doc = DocumentValues::detached(Default::default());
+    let vcx = doc.values();
+    let centered = |mut e: Element| {
+        let m = &mut e.style.used_mut().reset_box_layout.margin;
+        (m.left, m.right) = (Some(Len::Auto), Some(Len::Auto));
+        e
+    };
+    // Held wider than the flow, its auto margins are zero (§10.3.3).
+    assert_eq!(
+        independent(&centered(el("table", vec![])), vcx),
+        Width::Floor
+    );
+    // A fixed width or a one-line stretch block is placed by the flow width.
+    assert_eq!(
+        independent(&centered(fixed("div", 300.0, vec![])), vcx),
+        Width::Dependent
+    );
+    let text = Node::Text(crate::dom::Text::from_source("row".into(), None));
+    assert_eq!(
+        independent(&centered(el("div", vec![text])), vcx),
+        Width::Dependent
+    );
+}

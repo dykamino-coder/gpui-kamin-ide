@@ -26,7 +26,7 @@ fn is_cjk(c: char) -> bool {
 
 /// One decoration line in device px (Blink `DecorationGeometry`).
 #[derive(Clone, Debug)]
-pub struct DecorLine {
+pub(crate) struct DecorLine {
     style: DecorStyle,
     x0: f32,
     x1: f32,

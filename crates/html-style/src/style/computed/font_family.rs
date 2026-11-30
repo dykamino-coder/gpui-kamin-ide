@@ -100,14 +100,13 @@ pub(super) fn apply(style: &mut Computed, v: &str, vcx: crate::values::ValueCx<'
         style.inh.font.font_family = Some(found.to_string());
         return;
     }
-    // Ни одно имя не доступно. Первое родовое имя списка — его
-    // подстановка; `monospace` своего имени не даёт (семейство под
-    // него берёт `metrics::mono_family` по признаку). Родового нет —
-    // шрифт ДОКУМЕНТА (CSS 2.1 §15.3, «the user agent's default
-    // font»), а не неизвестное имя: DirectWrite заменял его
-    // системным UI-шрифтом (`select_font`, Segoe UI), тогда как
-    // эталон без `font-family` набирается базой документа
-    // (`font-family-name-017/018/022`, `standard-font-family`).
+    // No name is available. The first generic name of the list stands in;
+    // `monospace` gives no name of its own (its family comes later from
+    // `FontRegistrySnapshot::mono_family` by the flag). Without a generic name it is
+    // the DOCUMENT font (CSS 2.1 §15.3, "the user agent's default font"), not
+    // an unknown name: DirectWrite replaced that with the system UI font
+    // (`select_font`, Segoe UI), while the reference without `font-family` is
+    // set in the document base (`font-family-name-017/018/022`, `standard-font-family`).
     // Метка «шрифт документа» — ПУСТОЕ имя: оно задано (родителя
     // не наследует, `-017`), а меряется и набирается как `None`.
     // Пока список установленных не снят (`fonts_known`), о

@@ -3,7 +3,8 @@
 use crate::layout::fragment::token;
 use crate::layout::fragment::types::Kid;
 mod result;
-pub use result::{Completion, Plan};
+#[test_pub]
+pub(crate) use result::{Completion, Plan};
 mod piece;
 mod pieces;
 use piece::fill_pieces;

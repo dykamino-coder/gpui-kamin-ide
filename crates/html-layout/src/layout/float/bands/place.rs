@@ -11,7 +11,7 @@ impl FloatBands {
     /// Правила 1, 4, 8, 9 — прямо здесь; 3 и 7 — в `fits`; 5 и 6 — через
     /// потолок; правило 2 (лесенка) своего кода не имеет: его исполняет сама
     /// модель полос.
-    pub fn add_float(&mut self, side: i8, w: f32, h: f32, clear: Option<i8>) -> (f32, f32) {
+    pub(crate) fn add_float(&mut self, side: i8, w: f32, h: f32, clear: Option<i8>) -> (f32, f32) {
         // Отрицательные размеры в ЗАНЯТОСТЬ не идут (спека объявляет такую
         // позицию неопределённой), но в проверку места и в позицию — идут:
         // Blink ищет возможность с `minimum_inline_size = inline_size +
@@ -125,7 +125,7 @@ impl FloatBands {
     /// (css-shapes-1 §2), measured from the float's own side of its margin
     /// box and from its top. Later floats and boxes that establish a
     /// formatting context keep avoiding the margin box (§1, CSS 2.1 §9.5).
-    pub fn shape_last(&mut self, shape: FloatShape) {
+    pub(crate) fn shape_last(&mut self, shape: FloatShape) {
         if let Some(e) = self.exclusions.last_mut() {
             e.shape = Some(shape);
         }
@@ -140,7 +140,7 @@ impl FloatBands {
     /// от позиции строки, «after floats» — за флоатами той же строки).
     /// Потолков флоатов и посадки флоатов с `clear` она не меняет; её низ
     /// входит только в `bottom` (`clear` блоков и высота нового контекста).
-    pub fn add_initial_letter(&mut self, side: i8, w: f32, h: f32, top: f32) -> (f32, f32) {
+    pub(crate) fn add_initial_letter(&mut self, side: i8, w: f32, h: f32, top: f32) -> (f32, f32) {
         let (w, h) = (w.max(0.0), h.max(0.0));
         let mut y = top;
         loop {

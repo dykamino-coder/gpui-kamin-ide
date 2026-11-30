@@ -128,6 +128,12 @@ fn built_div(
     let dimensions = dimensions.unwrap_or_else(|| BoxDimensions::for_element(e, paint));
     let memo = cx.layout().conversions.active();
     let mut d = converted_div(paint, dimensions, vcx, memo);
+    // The element's own kind and flow, not its container's mark, decide
+    // whether a block container stretches its automatic inline size
+    // (`box_kind::keeps_inline_size`).
+    if crate::layout::box_kind::keeps_inline_size(e, style) {
+        d.style().fit_content_inline = Some(true);
+    }
     if native_intrinsic::eligible(e) {
         d.style().sizing_keywords =
             Some(crate::paint::apply::intrinsic_size::keywords_with_dimensions(c, &dimensions));

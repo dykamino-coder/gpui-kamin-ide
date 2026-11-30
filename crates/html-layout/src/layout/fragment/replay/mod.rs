@@ -56,11 +56,11 @@ pub(crate) trait PieceGeometry {
 /// рисуется только в нём (колонки); листы печати продолжают его переполнение на следующих
 /// листах (`PageStack::spill_overflow`), как копии.
 pub(crate) struct Source<'a> {
-    pub monoliths: bool,
-    pub regrow: Option<&'a crate::layout::fragment::push::Regrow>,
+    pub(crate) monoliths: bool,
+    pub(crate) regrow: Option<&'a crate::layout::fragment::push::Regrow>,
     pub watched: Option<&'a Rc<Watched>>,
     pub effects: bool,
-    pub clone_root: Option<u64>,
+    pub(crate) clone_root: Option<u64>,
 }
 
 /// Размещения кусков одного ребёнка и их срезы в координатах главной копии.

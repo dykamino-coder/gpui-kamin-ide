@@ -6,8 +6,11 @@ import subprocess
 import tempfile
 import unittest
 
-from check_engine_test_support import check, graph_errors, manifest_errors, test_only_pub
+from check_engine_test_support import (base_errors, bypass_errors, check, graph_errors,
+                                       manifest_errors, marks_errors,
+                                       test_only_pub, test_pub_marks)
 from html_source_inventory import inventory
+from rust_layer_paths import tokens
 
 
 def document(owner, **entries):
@@ -45,6 +48,19 @@ class ManifestContract(unittest.TestCase):
                 invalid = {'upper': document(owner, **{kind: {
                     'kamin-layout': {'optional': True, 'features': ['engine-test-support']}}})}
                 self.assertTrue(manifest_errors(invalid))
+
+    def test_only_lower_support_feature_opens_test_pub(self):
+        self.assertEqual(manifest_errors({'lower': document('kamin-layout', features={
+            'engine-test-support': ['kamin-test-pub/enabled']})}), [])
+        for owner, name in [('kamin-layout', 'default'), ('kamin-html', 'engine-test-support'),
+                            ('engine-bench', 'engine-bench')]:
+            with self.subTest(owner=owner, name=name):
+                self.assertTrue(manifest_errors({'crate': document(owner, features={
+                    name: ['kamin-test-pub/enabled']})}))
+        self.assertTrue(manifest_errors({'crate': document('kamin-layout', dependencies={
+            'kamin-test-pub': {'path': '../test-pub', 'features': ['enabled']}})}))
+        self.assertTrue(graph_errors('kamin-test-pub v1.0.0 (C:\\x)|enabled\n'))
+        self.assertEqual(graph_errors('kamin-test-pub v1.0.0 (C:\\x)|\n'), [])
 
     def test_default_aliases_and_feature_forwarding_are_rejected(self):
         for expression in ('engine-test-support', 'kamin-layout/engine-test-support',
@@ -111,24 +127,170 @@ kamin-layout = { path = "../lower", features = ["engine-test-support"] }
                 'path = "../lower", features = ["engine-test-support"] }'), encoding='utf-8')
             self.assertTrue(any('normal Cargo graph' in error for error in check(root)))
 
-class TestOnlyVisibility(unittest.TestCase):
-    def sources(self, lower, upper):
-        return inventory({'crates/html-layout/src/layout/x.rs': lower,
-                          'crates/html/src/render.rs': upper})
+class TestPubMarks(unittest.TestCase):
+    LOWER = 'crates/html-layout/src/layout/x.rs'
+    X = 'crates/html/src/layout/x.rs'
 
-    def test_lists_pub_names_product_code_does_not_spell(self):
-        lower = ('pub fn used() {}\npub fn only_tests() {}\npub(crate) fn inner() {}\n'
-                 'pub struct S { pub field: u8, pub(crate) hidden: u8 }\npub const fn make() {}\n'
-                 'pub const LIMIT: u8 = 1;\npub use a::b;\n')
-        upper = 'fn f() { used(); }\n#[cfg(test)]\nmod tests { fn t() { only_tests(); field; } }\n'
-        self.assertEqual(test_only_pub(self.sources(lower, upper)), [
-            'crates/html/src/layout/x.rs::LIMIT', 'crates/html/src/layout/x.rs::S',
-            'crates/html/src/layout/x.rs::field', 'crates/html/src/layout/x.rs::make',
-            'crates/html/src/layout/x.rs::only_tests'])
+    def sources(self, lower, upper=''):
+        return inventory({self.LOWER: lower, 'crates/html/src/render.rs': upper,
+                          'crates/html-layout/src/lib.rs':
+                              'macro_rules! test_pub_mod { () => {} }\n'})
 
-    def test_examples_count_as_product_and_lower_tests_are_not_declarations(self):
-        lower = 'pub fn shown() {}\n#[cfg(test)]\nmod tests { pub fn helper() {} }\n'
-        self.assertEqual(test_only_pub(self.sources(lower, ''), ['fn main() { shown(); }']), [])
+    def test_names_every_opened_item_and_field(self):
+        lower = ('#[test_pub]\npub(crate) fn only_tests() {}\n'
+                 '#[test_pub(fields(field, new))]\npub struct S { pub(crate) field: u8, new: u8 }\n'
+                 '#[derive(Clone)]\n#[test_pub(item, fields(a))]\npub(crate) struct T { pub(crate) a: u8 }\n'
+                 'impl<K: Clone> Tr for Vec<K> {}\n'
+                 "impl<'a> S {\n    #[test_pub]\n    pub(crate) fn new() -> Self { todo!() }\n}\n"
+                 '#[test_pub]\npub(crate) use inner::{Leaf, Other as Renamed};\n'
+                 'test_pub_mod! { pub(crate) mod inner; }\n'
+                 '// #[test_pub] in a comment\nconst NAME: &str = "#[test_pub]";\n'
+                 '#[cfg(any(test, feature = "engine-test-support"))]\n#[test_pub]\nfn helper() {}\n')
+        # The facade spelling a name does not matter: the compiler proves the marks.
+        upper = 'fn f() { only_tests(); new(); }\n'
+        found = test_pub_marks(self.sources(lower, upper))
+        self.assertEqual(found, {self.X: sorted([
+            'only_tests', 'S.field', 'S.new', 'T', 'T.a', 'S::new', 'use Leaf', 'use Renamed',
+            'mod inner', 'helper'])})
+
+    def test_marked_module_stays_a_module_level_declaration(self):
+        words = [word for word, _ in tokens('test_pub_mod! { #[cfg(test)] mod inner; }\nmod next;')]
+        self.assertEqual(words, ['#', '[', 'test_pub_mod', ']', '#', '[', 'cfg', '(', 'test', ')',
+                                 ']', 'mod', 'inner', ';', 'mod', 'next', ';'])
+
+    def test_plain_pub_without_a_product_name_is_found(self):
+        lower = ('pub fn bypass() {}\npub fn shown() {}\npub(crate) fn narrow() {}\n'
+                 'pub struct P { pub hidden: u8, pub seen: u8 }\n')
+        upper = 'fn f() { shown(); let p: P = todo!(); p.seen; }\n#[cfg(test)]\nmod tests { fn t() { bypass(); } }\n'
+        self.assertEqual(test_only_pub(self.sources(lower, upper)),
+                         [f'{self.X}::bypass', f'{self.X}::hidden'])
+
+    def test_ratchet_is_by_name_and_plain_pub_has_no_allowance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/layout_test_pub.json').write_text(
+                '{"required_pub": {"x::Iface": "private_interfaces"}, "test_pub": {"x": ["a", "b"], "y": ["c"]}}',
+                encoding='utf-8')
+            # Swapping one opening for another in the same file is growth, not a wash.
+            errors = marks_errors(root, {'x': ['a', 'z'], 'y': ['c']}, ['x::Iface'])
+            self.assertEqual(len(errors), 2)
+            self.assertIn('new test-only opening z', errors[0])
+            self.assertIn('b is no longer opened', errors[1])
+            errors = marks_errors(root, {'x': ['a', 'b'], 'y': ['c']}, ['x::Iface', 'x::bypass'])
+            self.assertEqual(len(errors), 1)
+            self.assertIn('no product code names: x::bypass', errors[0])
+            self.assertIn('no longer a plain pub: x::Iface',
+                          marks_errors(root, {'x': ['a', 'b'], 'y': ['c']}, [])[0])
+            self.assertEqual(marks_errors(root, {'x': ['b', 'a'], 'y': ['c']}, ['x::Iface']), [])
+
+
+class BypassRules(unittest.TestCase):
+    ROOT = 'crates/html-layout/src/lib.rs'
+    LOWER = 'crates/html-layout/src/layout/x.rs'
+
+    def errors(self, lower, root='#[macro_use]\nextern crate kamin_test_pub;\n', manifests=()):
+        return bypass_errors(inventory({self.ROOT: root + 'macro_rules! test_pub_mod { () => {} }\n',
+                                        self.LOWER: lower}), manifests)
+
+    def test_counted_marks_pass(self):
+        self.assertEqual(self.errors('#[test_pub]\npub(crate) fn a() {}\n'
+                                     '#[test_pub(item, fields(x))]\npub(crate) struct S { pub(crate) x: u8 }\n'
+                                     'test_pub_mod! { mod inner; }\n#[test_pub]\npub(crate) use inner::Leaf;\n'), [])
+
+    def test_each_other_spelling_of_the_mark_is_an_error(self):
+        for lower in ('#[kamin_test_pub::test_pub]\npub(crate) fn a() {}\n',
+                      '#[::kamin_test_pub::test_pub]\npub(crate) fn a() {}\n',
+                      '#[cfg_attr(feature = "engine-test-support", test_pub)]\npub(crate) fn a() {}\n',
+                      'use kamin_test_pub::test_pub as open;\n#[open]\npub(crate) fn a() {}\n',
+                      'crate::test_pub_mod! { mod inner; }\n'):
+            with self.subTest(lower=lower):
+                self.assertTrue(self.errors(lower))
+
+    def test_crate_name_only_in_the_root_extern_crate(self):
+        self.assertTrue(self.errors('', root='#[macro_use]\nextern crate kamin_test_pub as other;\n'))
+        self.assertTrue(self.errors('extern crate kamin_test_pub;\n'))
+
+    def test_glob_under_a_mark_is_an_error(self):
+        self.assertTrue(self.errors('#[test_pub]\npub(crate) use inner::*;\n'))
+
+    def test_mark_in_a_macro_rules_body_is_an_error(self):
+        for lower in ('macro_rules! open { ($name:ident) => { #[test_pub]\npub(crate) fn $name() {} }; }\n',
+                      'macro_rules! open { ($v:vis) => { #[test_pub]\n$v fn a() {} }; }\n',
+                      'macro_rules! open { () => { test_pub_mod! { mod inner; } }; }\n'):
+            with self.subTest(lower=lower):
+                self.assertTrue(any('macro_rules' in error for error in self.errors(lower)))
+
+    def test_renamed_macro_dependency_is_an_error(self):
+        manifest = ('crates/html-layout/Cargo.toml',
+                    '[dependencies]\nopen = { package = "kamin-test-pub", path = "../test-pub" }\n')
+        self.assertTrue(self.errors('', manifests=[manifest]))
+
+
+class RecordedLists(unittest.TestCase):
+    def test_helper_file_counts_by_its_declaring_attribute_not_its_name(self):
+        support = '#[cfg(any(test, feature = "engine-test-support"))]\n'
+        sources = inventory({
+            'crates/html-layout/src/lib.rs': 'macro_rules! test_pub_mod { () => {} }\nmod layout;\n',
+            'crates/html-layout/src/layout/mod.rs': f'{support}mod probe;\n{support}mod probe_tests;\n'
+                                             f'{support}mod tests;\n{support}mod latest;\n'
+                                             '#[cfg(test)]\nmod helper;\n'
+                                             f'{support}pub fn helper() {{}}\n',
+            'crates/html-layout/src/layout/probe.rs': 'pub fn reach() {}\n',
+            'crates/html-layout/src/layout/probe_tests.rs': 'pub fn named_test() {}\n',
+            'crates/html-layout/src/layout/tests/mod.rs': '#[test_pub]\npub(crate) fn in_tests_dir() {}\n',
+            'crates/html-layout/src/layout/latest.rs': '#[test_pub]\npub(crate) fn latest() {}\n',
+            'crates/html-layout/src/layout/helper.rs': 'pub fn only_tests() {}\n'
+                                                '#[test_pub]\npub(crate) fn unseen() {}\n',
+            'crates/html/src/render.rs': ''})
+        found = test_only_pub(sources)
+        self.assertIn('crates/html/src/layout/probe.rs::reach', found)
+        self.assertIn('crates/html/src/layout/probe_tests.rs::named_test', found)
+        self.assertTrue(any(entry.endswith('::helper') for entry in found))
+        # Under `cfg(test)` alone the file is not compiled for the facade tests.
+        self.assertFalse(any('only_tests' in entry for entry in found))
+        marks = test_pub_marks(sources)
+        self.assertEqual(marks.get('crates/html/src/layout/tests/mod.rs'), ['in_tests_dir'])
+        self.assertEqual(marks.get('crates/html/src/layout/latest.rs'), ['latest'])
+        self.assertNotIn('crates/html/src/layout/helper.rs', marks)
+
+    def test_required_entry_needs_a_category(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'scripts').mkdir()
+            (root / 'scripts/layout_test_pub.json').write_text(
+                '{"required_pub": {"x::A": "private_interfaces", "x::B": "feature:work-counters", '
+                '"x::C": ""}, "test_pub": {}}', encoding='utf-8')
+            errors = marks_errors(root, {}, ['x::A', 'x::B', 'x::C'])
+            self.assertEqual(len(errors), 1)
+            self.assertIn('x::C has no category', errors[0])
+
+    def test_lists_may_not_grow_against_the_base(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = lambda *args: subprocess.run(['git', *args], cwd=root, check=True, capture_output=True)
+            run('init', '-q')
+            (root / 'scripts').mkdir()
+            marks = root / 'scripts/layout_test_pub.json'
+            marks.write_text('{"required_pub": {"x::A": "struct_update"}, "test_pub": {"x": ["a", "b"]}}',
+                             encoding='utf-8')
+            run('add', '.')
+            run('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'base')
+            self.assertEqual(base_errors(root, 'HEAD'), [])
+            marks.write_text('{"required_pub": {"x::A": "struct_update", "x::B": "struct_update"}, '
+                             '"test_pub": {"x": ["a", "c"]}}', encoding='utf-8')
+            errors = base_errors(root, 'HEAD')
+            self.assertEqual(len(errors), 2)
+            self.assertIn('c is opened, not opened at HEAD', errors[0])
+            self.assertIn('required_pub x::B', errors[1])
+            # A base that is no commit fails; a commit without the file has no list yet.
+            self.assertIn('no such commit', base_errors(root, 'no-such-ref')[0])
+            marks.unlink()
+            (root / 'other').write_text('', encoding='utf-8')
+            run('add', '-A')
+            run('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'without')
+            marks.write_text('{"required_pub": {}, "test_pub": {"x": ["a"]}}', encoding='utf-8')
+            self.assertEqual(base_errors(root, 'HEAD'), [])
 
 
 if __name__ == '__main__':

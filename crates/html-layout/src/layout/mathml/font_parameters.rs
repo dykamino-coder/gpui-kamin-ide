@@ -7,9 +7,9 @@ use crate::{dom::Element, layout::options::RenderOpts};
 
 pub(super) struct FontParameters {
     pub fraction: fraction::Parameters,
-    pub scripts: scripts::Parameters,
+    pub(crate) scripts: scripts::Parameters,
     pub limits: limits::Parameters,
-    pub radical: super::radical::Parameters,
+    pub(crate) radical: super::radical::Parameters,
 }
 impl FontParameters {
     pub fn new(e: &Element, style: &BoxStyle, opts: &RenderOpts) -> Self {

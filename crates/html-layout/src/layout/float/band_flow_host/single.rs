@@ -102,7 +102,8 @@ pub(super) async fn build(
     ))
 }
 
-pub fn frame(side: i8, child: AnyElement) -> gpui::Div {
+#[test_pub]
+fn frame(side: i8, child: AnyElement) -> gpui::Div {
     let mut frame = gpui::div().flex().flex_col().child(child);
     // Физические стороны Computed: -1 — left, +1 — right.
     frame = if side < 0 {

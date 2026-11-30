@@ -22,7 +22,7 @@ type Entry = (&'static str, u8, u8, u8, u8);
 pub(super) struct Operator {
     pub left: f32,
     pub right: f32,
-    pub flags: u8,
+    pub(crate) flags: u8,
 }
 pub(super) fn text(e: &Element) -> String {
     e.children

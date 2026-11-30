@@ -46,6 +46,9 @@ pub(super) const SOURCES: &[&str] = &[
     include_str!("../../../../html-style/src/resources/svg_document/serialize/attributes.rs"),
     include_str!("../../../../html-style/src/resources/svg_document/serialize/filters.rs"),
     include_str!("../../../../html-style/src/resources/svg_document/serialize/geometry.rs"),
+    include_str!("../../../../html-style/src/resources/svg_document/serialize/presentation.rs"),
+    // The computed value of each SVG presentation property is read by its row.
+    include_str!("../../../../html-style/src/dom/presentational_hints/svg.rs"),
     include_str!("../../../../html-style/src/resources/svg_document/serialize/sizing.rs"),
     include_str!("../../../../html-style/src/resources/svg_document/serialize/transform.rs"),
     include_str!("../../../../html-style/src/resources/svg_document/clip.rs"),

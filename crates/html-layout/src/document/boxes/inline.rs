@@ -19,9 +19,11 @@ use crate::style::computed::{Display, RubyRole};
 use std::string::String;
 
 mod content;
+#[test_pub]
+pub(crate) use content::InlineContent;
 pub(super) use content::len as offset;
 use content::{Closed, append, len};
-pub use content::{InlineContent, Item, ItemKind};
+pub use content::{Item, ItemKind};
 
 /// Text and items being collected for one open flow.
 #[derive(Default)]

@@ -87,7 +87,8 @@ pub(crate) fn vertical_fragment_box(
 }
 
 /// Поля отдельной копии: нерешённая длина требует содержащего блока.
-pub fn fragment_margins(c: &crate::dom::Element) -> Option<(f32, f32)> {
+#[test_pub]
+pub(crate) fn fragment_margins(c: &crate::dom::Element) -> Option<(f32, f32)> {
     let m = |l: &Option<Len>| match l {
         Some(Len::Px(v)) => Some(*v),
         None | Some(Len::Auto) => Some(0.0),
@@ -110,7 +111,8 @@ pub fn fragment_margins(c: &crate::dom::Element) -> Option<(f32, f32)> {
 /// высотой ноль» (§10.6.3) к его детям не применяется. `cb` — ширина
 /// содержащего блока в точках (`BoxConstraints::cb_width`): по ней цепочка решает,
 /// влезает ли коробка своего контекста рядом с флоатами (`bfc_no_fit`).
-pub fn collapse_margins(
+#[test_pub]
+pub(crate) fn collapse_margins(
     nodes: &[Node],
     abs_parent: bool,
     cb: Option<f32>,

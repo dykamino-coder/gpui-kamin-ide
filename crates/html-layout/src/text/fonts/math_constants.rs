@@ -2,10 +2,10 @@
 
 #[derive(Clone, Debug)]
 pub(crate) struct Constants {
-    pub script_scale: f32,
-    pub script_script_scale: f32,
+    pub(crate) script_scale: f32,
+    pub(crate) script_script_scale: f32,
     pub values: [f32; 51],
-    pub degree_raise: f32,
+    pub(crate) degree_raise: f32,
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {

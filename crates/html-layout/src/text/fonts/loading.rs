@@ -10,7 +10,9 @@ use crate::values::ValueCx;
 
 /// Покрытие U+0020 объединёнными unicode-range семейства, без проверки глифа.
 /// Имена без зарегистрированного дескриптора покрывают весь набор знаков.
-pub fn covers_space(family: &str, vcx: ValueCx<'_>) -> bool {
+#[cfg(feature = "engine-test-support")]
+#[test_pub]
+pub(crate) fn covers_space(family: &str, vcx: ValueCx<'_>) -> bool {
     vcx.doc.font_snapshot().covers_space(family)
 }
 
@@ -22,7 +24,8 @@ pub(super) fn range_has_space(value: Option<&str>) -> bool {
 
 /// Разобрать правила `@font-face` из таблицы стилей и загрузить шрифты.
 #[cfg(any(test, feature = "engine-test-support"))]
-pub fn load_faces(
+#[test_pub]
+pub(crate) fn load_faces(
     css: &str,
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: ValueCx<'_>,
@@ -205,6 +208,8 @@ pub(super) fn load_faces_into(
 /// курсивное лицо не падает (csswg#9389, `italic-oblique-fallback`). Среди
 /// лиц одного наклона вес и ширину мы не выбираем: расходятся их множители —
 /// 1.0 (`oblique-last-resort-weight-selection`: два oblique-лица, 100% и 50%).
-pub fn size_adjust(family: &str, want: u8, vcx: ValueCx<'_>) -> f32 {
+#[cfg(feature = "engine-test-support")]
+#[test_pub]
+pub(crate) fn size_adjust(family: &str, want: u8, vcx: ValueCx<'_>) -> f32 {
     vcx.doc.font_snapshot().size_adjust(family, want)
 }

@@ -21,7 +21,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// The part of a host's plane its kids must be built in, host-local.
-pub struct Cull {
+#[test_pub]
+pub(super) struct Cull {
     keep: Bounds<Pixels>,
     origin: Point<Pixels>,
     /// Union of the skipped kids' rects, window coordinates.
@@ -92,12 +93,13 @@ impl Cull {
 /// The kid work of one document's band hosts (`reuse::band_plan::BandPlans`):
 /// the switch of a test's reference document and counters (not speed).
 #[derive(Default)]
-pub struct BandWork {
+#[test_pub(item, fields(build_all, probes, culled))]
+pub(crate) struct BandWork {
     /// Every kid of a kept host is built.
-    pub build_all: Cell<bool>,
+    pub(crate) build_all: Cell<bool>,
     /// Plans and min/max-content pairs made for kept hosts.
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub probes: Cell<u64>,
+    pub(crate) probes: Cell<u64>,
     #[cfg(any(test, feature = "engine-test-support"))]
-    pub culled: Cell<u64>,
+    pub(crate) culled: Cell<u64>,
 }

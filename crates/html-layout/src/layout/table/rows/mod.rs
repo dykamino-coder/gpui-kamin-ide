@@ -30,6 +30,21 @@ pub(super) async fn table_rows(
     opts: &RenderOpts,
 ) -> AnyElement {
     let vcx = opts.cx.vcx();
+    // A positioned table is the containing block of the absolute boxes in
+    // its cells, anonymous ones included: anonymous table boxes are never
+    // positioned (CSS 2.1 §17.2.1, §10.1; Blink `LayoutTable::AddChild` keeps
+    // them in the anonymous cell). The layer opens before the first cell and
+    // takes only boxes whose nearest containing block is the table (a strict
+    // layer: a positioned cell keeps its own), and `table_finish` makes them
+    // children of the table box.
+    let cb_layer = crate::text::inline::establishes_cb(geom.inherited).then(|| {
+        crate::layout::positioned::layer_scope::LayerScope::strict(
+            &opts.cx.position.state,
+            geom.inherited,
+            crate::style::computed::stacking::fixed_cb_layer_box(geom.inherited),
+            opts.cx.scroll.node.clone(),
+        )
+    });
     // Буфер полосы группы рядов — общий для всех её рядов (`RowRects`).
     for record in rows {
         let row = record.element;
@@ -105,5 +120,5 @@ pub(super) async fn table_rows(
     // Порядок слоёв сетки: полосы дорожек/рядов → фоны ячеек → сросшиеся
     // кромки → коробки ячеек с содержимым (см. `under`, `cell_bgs`). Прежде
     // слой кромок шёл ПОСЛЕДНИМ и накрывал всё содержимое ячеек.
-    table_finish(stk, geom, layers, out, opts).await
+    table_finish(stk, geom, layers, out, cb_layer, opts).await
 }

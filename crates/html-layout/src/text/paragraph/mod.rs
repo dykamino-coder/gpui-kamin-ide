@@ -203,10 +203,10 @@ use crate::text::paragraph::line_types::SOFT_HYPHEN;
 pub use crate::text::paragraph::line_types::Wrap;
 pub use crate::text::paragraph::model::Paragraph;
 
-pub mod tabs;
+pub(crate) mod tabs;
 pub mod text_id;
 
-pub mod atom_fit;
+test_pub_mod! { mod atom_fit; }
 mod atom_placement;
 mod content_baselines;
 mod controlled_shape;
@@ -230,7 +230,7 @@ pub use crate::text::paragraph::probes::*;
 pub(super) mod measure;
 pub(crate) use crate::text::paragraph::measure::*;
 pub(super) mod breaking;
-pub use crate::text::paragraph::breaking::*;
+pub(crate) use crate::text::paragraph::breaking::*;
 pub(crate) mod justify;
 pub(crate) use crate::text::paragraph::justify::*;
 pub(super) mod runs;
@@ -239,8 +239,10 @@ pub(super) mod geometry;
 pub use crate::text::paragraph::geometry::*;
 mod atoms;
 mod kept;
-pub use kept::{AtomFn, KeptAtoms, KeptSlot};
+pub use kept::AtomFn;
 pub(crate) use kept::{AtomSource, LazyBuild};
+#[test_pub]
+pub(crate) use kept::{KeptAtoms, KeptSlot};
 mod clamp;
 mod first_line;
 mod fit;

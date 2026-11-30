@@ -61,9 +61,12 @@ impl super::super::FlowReuse {
         let mut replays = self.next_replays.take();
         let mut reads = self.store.reads_widths.take();
         let pending = self.pending_replays.take();
-        let mut stats = self.store.stats.get();
-        stats.replay_tracked += pending.len() as u64;
-        self.store.stats.set(stats);
+        #[cfg(feature = "engine-test-support")]
+        {
+            let mut stats = self.store.stats.get();
+            stats.replay_tracked += pending.len() as u64;
+            self.store.stats.set(stats);
+        }
         for (pending, source) in pending {
             let node = source.id();
             if pending.widths.get() {

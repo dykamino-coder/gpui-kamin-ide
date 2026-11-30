@@ -8,13 +8,15 @@ use crate::layout::fragment::{
 };
 use gpui::Window;
 
-pub enum Model {
+#[test_pub]
+pub(super) enum Model {
     Lines(Box<Lines>),
     Serial(Serial),
 }
 
 impl Model {
-    pub fn measure(c: &StackChild, axis: StackAxis, window: &mut Window) -> Option<Self> {
+    #[test_pub]
+    pub(super) fn measure(c: &StackChild, axis: StackAxis, window: &mut Window) -> Option<Self> {
         Lines::measure(c, axis, window)
             .map(Box::new)
             .map(Self::Lines)
@@ -28,14 +30,16 @@ impl Model {
         }
     }
 
-    pub fn state(&self) -> Vec<u32> {
+    #[test_pub]
+    pub(super) fn state(&self) -> Vec<u32> {
         match self {
             Self::Lines(l) => l.extra.iter().map(|v| v.to_bits()).collect(),
             Self::Serial(s) => s.state(),
         }
     }
 
-    pub fn accepts(&self, grows: &[Growth]) -> bool {
+    #[test_pub]
+    pub(super) fn accepts(&self, grows: &[Growth]) -> bool {
         match self {
             Self::Lines(l) => l.accepts(grows),
             Self::Serial(s) => s.accepts(grows),
@@ -56,8 +60,9 @@ impl Model {
         }
     }
 
-    #[cfg(any(test, feature = "engine-test-support"))]
-    pub fn uncommitted(&self) -> bool {
+    #[cfg(feature = "engine-test-support")]
+    #[test_pub]
+    pub(super) fn uncommitted(&self) -> bool {
         match self {
             Self::Lines(l) => l.pushes.iter().all(|p| p.growth.borrow().is_empty()),
             Self::Serial(s) => s.uncommitted(),

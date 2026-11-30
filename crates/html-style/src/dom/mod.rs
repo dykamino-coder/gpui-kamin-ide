@@ -97,6 +97,7 @@ mod grid_static_position;
 mod initial_pseudos;
 pub(super) mod language;
 mod presentational_hints;
+pub(crate) use presentational_hints::SVG_PRESENTED;
 mod presentational_hr;
 mod presentational_legacy;
 mod replaced_display;

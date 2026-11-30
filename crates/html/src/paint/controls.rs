@@ -20,6 +20,7 @@ use crate::style::ua::forms as metrics;
 mod textarea;
 use textarea::textarea;
 mod options;
+mod text_value;
 use choice::select;
 use choice::toggle;
 
@@ -89,7 +90,7 @@ fn text_field(e: &Element, style: &BoxStyle, vcx: ValueCx<'_>) -> AnyElement {
     let used = metrics::text_style(style, vcx);
     let style = &used;
     let (text, muted) = match (e.attr("value"), e.attr("placeholder")) {
-        (Some(v), _) if !v.is_empty() => (v.to_string(), false),
+        (Some(v), _) if !v.is_empty() => (text_value::displayed(&kind(e), v), false),
         (_, Some(p)) => (p.to_string(), true),
         _ => (String::new(), true),
     };

@@ -9,7 +9,7 @@ use gpui::{AnimatedOpacity, App, Hitbox, HitboxBehavior, ScrollHandle, Window};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 #[derive(Clone)]
-pub struct Interaction(Rc<RefCell<State>>);
+pub(crate) struct Interaction(Rc<RefCell<State>>);
 impl Default for Interaction {
     fn default() -> Self {
         Self(Rc::new(RefCell::new(State::new())))

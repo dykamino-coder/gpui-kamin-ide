@@ -23,7 +23,7 @@ use crate::style::values::basic_shape::{ShapeBox, shape_params};
 /// Экстенты обтекания по строкам margin-box; None — форма нераспознана
 /// (вызывающий откатывается к прямоугольнику коробки). Пустая форма —
 /// нули: «empty float area», НЕ фоллбек.
-pub fn shape_profile(
+pub(crate) fn shape_profile(
     (raw, image): (&str, Option<&ImageSource>),
     b: &ShapeBox,
     sm: f32,
@@ -68,7 +68,7 @@ pub fn shape_profile(
 /// Раздутие `shape-margin` — тот же диск Минковского (css-shapes-1 §2.2),
 /// что и у строчного профиля: `dilate` не знает, какая ось «длинная», ей
 /// достаточно поменять местами два размера.
-pub fn shape_profile_block(
+pub(crate) fn shape_profile_block(
     (raw, image): (&str, Option<&ImageSource>),
     b: &ShapeBox,
     sm: f32,

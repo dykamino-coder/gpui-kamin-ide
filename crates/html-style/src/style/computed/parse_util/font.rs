@@ -58,9 +58,9 @@ pub fn font_lengths_to_px(v: &str, em: f32, rem: f32, ex: f32, ch: f32) -> Strin
 /// же семейства, что берёт Chrome на Windows, иначе разметка набирается
 /// умолчанием движка и шире эталона.
 ///
-/// `monospace` в таблицу не входит: за него отвечает признак `monospace`, и
-/// семейство под него выбирается позже — из тех, что на машине есть
-/// (см. `metrics::mono_family`). Здесь он только не считается именем шрифта.
+/// `monospace` is not in the table: the `monospace` flag answers for it, and
+/// its family is chosen later from those installed on the machine
+/// (`FontRegistrySnapshot::mono_family`). Here it only does not count as a font name.
 pub use {
     kamin_font_facts::font_facts::GENERIC_SANS, kamin_font_facts::font_facts::generic_family,
 };

@@ -10,9 +10,10 @@ use std::rc::Rc;
 
 /// Paragraph and vertical-text measurements belonging to one document.
 #[derive(Default)]
+#[test_pub(fields(vertical))]
 pub struct ParagraphState {
     /// Previous-frame sizes and per-frame occurrence keys of rotated subtrees.
-    pub vertical: Rc<VerticalMeasures>,
+    pub(crate) vertical: Rc<VerticalMeasures>,
     /// Shaped paragraphs and fit results shared only inside this document.
     pub paragraphs: Rc<MeasureCache>,
 }

@@ -21,6 +21,7 @@ pub(crate) async fn measure(
     luid: &work::Adapter,
 ) -> Result<(serde_json::Map<String, serde_json::Value>, Frames)> {
     super::super::animation::prepare(cx, window, args, 0)?;
+    super::super::animation::place_pointer(cx, window, args)?;
     let mut modes = serde_json::Map::new();
     // Work samples of each mode stay numbers until the report is printed.
     let mut work_samples = Vec::with_capacity(3);

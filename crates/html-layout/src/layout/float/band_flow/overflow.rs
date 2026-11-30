@@ -7,12 +7,13 @@ use std::cell::Cell;
 type MeasuredExtent = (Option<bool>, bool, Size<Pixels>);
 
 #[derive(Clone, Debug, Default)]
-pub struct Plan {
-    pub width: f32,
-    pub height: f32,
-    pub slots: Vec<Slot>,
+#[test_pub(item, fields(width, height, slots, measured_extent))]
+pub(super) struct Plan {
+    pub(super) width: f32,
+    pub(super) height: f32,
+    pub(super) slots: Vec<Slot>,
     // Plans are immutable once retained; cache the derived physical extent too.
-    pub measured_extent: Cell<Option<MeasuredExtent>>,
+    pub(super) measured_extent: Cell<Option<MeasuredExtent>>,
 }
 
 impl Plan {
@@ -46,7 +47,8 @@ impl Plan {
         }
     }
 
-    pub fn measured(&self, vert: Option<bool>, inline_up: bool) -> MeasuredContent {
+    #[test_pub]
+    pub(super) fn measured(&self, vert: Option<bool>, inline_up: bool) -> MeasuredContent {
         let mut measured = MeasuredContent::new(match vert {
             None => size(px(self.width), px(self.height)),
             Some(_) => size(px(self.height), px(self.width)),

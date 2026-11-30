@@ -20,7 +20,7 @@
 //! и стили с деревом кадра, а лист — несколько чисел.
 
 pub(crate) mod band_plan;
-pub mod child_plan;
+test_pub_mod! { pub(crate) mod child_plan; }
 mod content;
 mod deferred;
 mod lifted;
@@ -40,7 +40,7 @@ mod plain;
 mod rebase;
 mod record;
 mod recorder;
-pub mod replay;
+test_pub_mod! { mod replay; }
 mod source;
 mod stats;
 mod store;

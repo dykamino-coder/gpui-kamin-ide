@@ -36,7 +36,8 @@ pub(super) fn cont_indent(e: &mut Element, inherited: &Computed) {
 /// гейт, что у блока потока (`band_flow_block`), кроме чистоты содержимого,
 /// плюс то, что коробка рисуется отдельно от детей — значит ни сдвига, ни
 /// эффектов группы, ни ограничителей высоты; рамка и отступ разрешимы.
-pub fn band_nest_block(c: &Element, em: f32, wm: WritingMode) -> bool {
+#[test_pub]
+pub(super) fn band_nest_block(c: &Element, em: f32, wm: WritingMode) -> bool {
     let sizes = BoxDimensions::for_element(c, &c.style.used());
     // Рамка, поля и высота коробки `Kind::Nest` — физические.
     !wm.vertical()
@@ -75,13 +76,13 @@ fn band_inset(c: &Element, em: f32) -> Option<[crate::layout::float::band_flow::
         let pe = band_edge(p, em)?;
         let be = match band_edge(b, em)? {
             Edge::Px(v) => v,
-            // Рамка долей не бывает (css-backgrounds-3 §4.3).
-            Edge::Pct(_) => return None,
+            // A border is never a percentage or `auto` (css-backgrounds-3 §4.3).
+            Edge::Pct(_) | Edge::Auto => return None,
         };
         Some(match pe {
             Edge::Px(v) => Edge::Px(v + be),
             Edge::Pct(k) if be == 0.0 => Edge::Pct(k),
-            Edge::Pct(_) => return None,
+            Edge::Pct(_) | Edge::Auto => return None,
         })
     };
     Some([
@@ -94,7 +95,8 @@ fn band_inset(c: &Element, em: f32) -> Option<[crate::layout::float::band_flow::
 
 /// Содержимое `Kind::Nest`: дети блока, разложенные тем же разбором, что
 /// хвост хоста (`band_seq`), со своим наследованием и кеглем.
-pub fn band_nest(
+#[test_pub]
+pub(super) fn band_nest(
     c: &Element,
     inherited: &BoxStyle,
     opts: &RenderOpts,
@@ -164,7 +166,8 @@ pub fn band_nest(
 /// между блоками на своём месте (правило 5/6 §9.5.1 — потолок от низа
 /// предыдущего блока). Внутри абзаца тот же LeadProbe, что у хоста,
 /// передаёт правилу 6 верх текущей строки, не разрывая сам абзац.
-pub fn band_seq(
+#[test_pub]
+pub(super) fn band_seq(
     nodes: Vec<Node>,
     em: f32,
     wm: WritingMode,
@@ -221,7 +224,7 @@ pub fn band_seq(
     Some(out)
 }
 
-pub mod group;
+test_pub_mod! { mod group; }
 mod trim;
 use crate::style::cascade::materialize::box_style;
 pub(crate) use group::{group_shell, paint_group};

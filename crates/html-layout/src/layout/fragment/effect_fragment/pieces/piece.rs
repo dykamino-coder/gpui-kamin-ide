@@ -19,7 +19,7 @@ pub struct Piece {
     /// Срез узла со своим допуском (`Pieces::current`), а не кусок ребёнка.
     pub admitted: bool,
     /// Собственное окно узла обрезает низ исходного среза фрагмента.
-    pub end_clipped: bool,
+    pub(crate) end_clipped: bool,
 }
 
 impl Piece {
