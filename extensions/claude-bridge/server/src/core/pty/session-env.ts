@@ -59,12 +59,8 @@ export const DISALLOWED_BUILTIN_TOOLS = new Proxy([] as string[], {
   },
 })
 
-/**
- * Compute the env block handed to the CLI process. Heavy on hard-coded
- * Anthropic / Claude-Code feature flags — see inline comments for why
- * each one is set / unset.
- */
-export function buildSessionEnv(sessionId: string, userName: string): Record<string, string> {
+/** Общая среда интерактивных CLI: настройки сетевого прокси, без флагов движка. */
+export function buildInteractiveEnv(): Record<string, string> {
   const env = { ...process.env } as Record<string, string>
 
   // Remove Claude Code session markers (avoid nesting)
@@ -73,6 +69,12 @@ export function buildSessionEnv(sessionId: string, userName: string): Record<str
 
   // Inject proxy settings
   injectProxyEnv(env)
+  return env
+}
+
+/** Флаги Claude остаются в его фабрике окружения. */
+export function buildSessionEnv(sessionId: string, userName: string): Record<string, string> {
+  const env = buildInteractiveEnv()
 
   env[BASH_HOME_ENV] = os.homedir()
 
