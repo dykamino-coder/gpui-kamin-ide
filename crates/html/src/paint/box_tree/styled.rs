@@ -137,16 +137,18 @@ fn built_div(
     // as it paints, and the host gives the element the query finds the user
     // action states and its cursor (`host::pointer`). A box with
     // `pointer-events: none` or `visibility: hidden` is no target (css-ui-4
-    // §5.2, CSS 2.1 §11.2): the pointer goes to the box behind it.
-    if e.node_id != 0 && c.inh.ui.pointer_events_none != Some(true) && c.inh.ui.hidden != Some(true)
-    {
+    // §5.2, CSS 2.1 §11.2): the pointer goes to the box behind it. The
+    // entry names the DOM node the box paints for (a fragment's node; none
+    // for a strut), not its layout label.
+    let source = e.source_key();
+    if source != 0 && c.inh.ui.pointer_events_none != Some(true) && c.inh.ui.hidden != Some(true) {
         let cursor = c
             .inh
             .ui
             .cursor
             .as_deref()
             .and_then(crate::interactive::hitbox::css_cursor);
-        d = d.hit_key(e.node_id, cursor);
+        d = d.hit_key(source, cursor);
         if e.tag == "html" {
             d = d.hit_root();
         }

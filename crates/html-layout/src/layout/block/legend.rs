@@ -71,7 +71,7 @@ fn band(legend: Node, border: f32, pad: f32) -> Element {
         _ => 0,
     };
     let mut band = Element::anonymous("div", style, vec![legend], false, Default::default());
-    band.node_id = node_id;
+    band.label_unsourced(node_id);
     band
 }
 

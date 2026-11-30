@@ -54,7 +54,12 @@ pub(super) fn column_flow_children(cell: &Element) -> Option<Vec<Node>> {
         ..Computed::default()
     };
     let flow = Element {
-        marks: Default::default(),
+        // The cell's column flow paints for no node of its own: over it the
+        // pointer is over the cell.
+        marks: crate::dom::Marks {
+            source: Some(0),
+            ..Default::default()
+        },
         list_item: None,
         node_id: cell.node_id ^ 0x0CE1_1C01_0000_0001,
         anim: None,

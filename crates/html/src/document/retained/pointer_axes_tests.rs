@@ -13,6 +13,7 @@ use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
 
 mod frame;
 mod inline;
+mod source;
 
 const STYLE: &str = "<!doctype html><style>body{margin:0;line-height:20px} p,figure{margin:0} \
     a:hover,*:hover{outline-color:red}</style>";
