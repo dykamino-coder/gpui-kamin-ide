@@ -21,6 +21,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { MANIFEST_FILE, readManifest, type ConversationManifest } from '../conversation/manifest'
+import { warnLog } from '../logging'
 
 export const CONVERSATION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 const AGENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
@@ -170,8 +171,10 @@ export function resolveScope(ctx: CallerContext): ProjectScope {
         let m: ReturnType<typeof readManifest> = null
         try {
           m = readManifest(settingsDir)
-        } catch {
-          // A conversation of an engine this server does not run is not offered.
+        } catch (err) {
+          // A conversation of an engine this server does not run is not
+          // offered to the tools; say so instead of hiding it silently.
+          warnLog('Project sessions: conversation skipped', { settingsDir, error: String(err) })
         }
         if (m && CONVERSATION_ID_RE.test(m.id)) manifests.push(m)
       }

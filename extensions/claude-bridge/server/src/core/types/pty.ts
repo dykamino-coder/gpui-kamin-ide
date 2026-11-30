@@ -67,7 +67,8 @@ export interface ConversationBinding {
 
 export interface PtySession {
   id: string
-  /** Agent engine; absent = 'claude' (the PTY-hosted Claude CLI). */
+  /** Agent engine; the core sets it when it registers the session
+   *  (session-core.ts). Optional only for sessions built by tests. */
   engine?: AgentEngineId
   /** Present when the engine is not a PTY CLI (see SessionAgentInput). */
   agentInput?: SessionAgentInput
