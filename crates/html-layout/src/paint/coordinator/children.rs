@@ -54,16 +54,27 @@ fn paint(
         for child in children {
             child.paint(window, cx);
         }
-        if let Some(guard) = guard {
-            if stacking {
-                pass.drain(guard.depth(), window, cx);
-            } else {
-                pass.finish_atomic(guard.depth(), window, cx);
-            }
+        match guard {
+            Some(guard) if stacking => drain(&pass, guard.depth(), window, cx),
+            Some(guard) => finish_atomic(&pass, guard.depth(), window, cx),
+            None => {}
         }
     } else {
         fallback(children, window, cx);
     }
+}
+
+// Out of line: draining the collector moves whole positioned jobs through
+// locals, which inlined here would stay in the frame of every box's child
+// paint for the depth of the box tree.
+#[inline(never)]
+fn drain(pass: &CssPaintPass, depth: usize, window: &mut Window, cx: &mut App) {
+    pass.drain(depth, window, cx);
+}
+
+#[inline(never)]
+fn finish_atomic(pass: &CssPaintPass, depth: usize, window: &mut Window, cx: &mut App) {
+    pass.finish_atomic(depth, window, cx);
 }
 
 // Список fallback не занимает стек каждого открытого CSS collector.
