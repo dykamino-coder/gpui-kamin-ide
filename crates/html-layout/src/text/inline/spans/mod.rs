@@ -215,6 +215,7 @@ pub fn decor_spans(
 /// Blink: `NGBoxFragmentPainter::HitTestLineBoxFragment`.
 pub fn pointer_spans(
     pieces: &[Piece],
+    mut cursor: impl FnMut(&BoxStyle) -> gpui::CursorStyle,
 ) -> Vec<(std::ops::Range<usize>, u64, Option<gpui::CursorStyle>)> {
     let mut out: Vec<(std::ops::Range<usize>, u64, Option<gpui::CursorStyle>)> = Vec::new();
     for (range, text, style) in text_ranges(pieces) {
@@ -226,13 +227,7 @@ pub fn pointer_spans(
         }
         match out.last_mut() {
             Some((at, o, _)) if *o == owner && at.end == range.start => at.end = range.end,
-            _ => out.push((
-                range,
-                owner,
-                ui.cursor
-                    .as_deref()
-                    .and_then(crate::interactive::hitbox::css_cursor),
-            )),
+            _ => out.push((range, owner, Some(cursor(style)))),
         }
     }
     out

@@ -141,14 +141,10 @@ pub fn paint_pointer_target<V: 'static>(
     window.with_hit_space(space, |window| paint(window, cx));
     let under = target(window, space, hitbox, window.mouse_position());
     if let (Some(hitbox), Some(Some(under))) = (hitbox, under) {
-        // The target's own `cursor`, else the I-beam over text, else the
-        // arrow: a control's cursor (a resize corner) painted under the
-        // document still wins (`gpui::CursorClass`). Whether the point is
-        // over text is the query's answer, so it takes the class of text,
-        // painted after the paragraphs' own requests.
+        // Текстовая цель уже содержит разрешённый cursor, включая auto.
+        // Курсор управления (угол изменения размера) остаётся сильнее.
         let (cursor, class) = match under.cursor {
             Some(cursor) => (cursor, gpui::CursorClass::Element),
-            None if under.text => (CursorStyle::IBeam, gpui::CursorClass::Text),
             None => (CursorStyle::Arrow, gpui::CursorClass::Text),
         };
         window.set_cursor_style_of(cursor, hitbox, class);

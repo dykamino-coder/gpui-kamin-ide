@@ -12,9 +12,8 @@ pub(crate) fn prepaint_hitbox(
     window.insert_hitbox(bounds, HitboxBehavior::Normal)
 }
 
-/// The cursor a CSS `cursor` value asks for (css-ui-4 §6.1); `None` for
-/// `auto` (the host decides: text over text) and an unknown name, which
-/// keeps what the box behind asks for.
+/// Явный CSS cursor (CSS UI 4 §5.1.1); auto разрешает владелец цели
+/// по контексту текста. Неизвестное имя также не задаёт явного курсора.
 pub fn css_cursor(name: &str) -> Option<gpui::CursorStyle> {
     use gpui::CursorStyle as C;
     Some(match name {
