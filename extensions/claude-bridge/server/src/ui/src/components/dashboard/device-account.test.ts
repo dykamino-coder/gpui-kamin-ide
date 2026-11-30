@@ -1,0 +1,36 @@
+import { afterEach, expect, it, vi } from 'vitest'
+
+vi.mock('preact/compat', () => ({
+  useState: (value: unknown) => [value, vi.fn()],
+  useRef: (value: unknown) => ({ current: value }),
+  useEffect: vi.fn(),
+}))
+import { useDeviceAccount } from './CodexAccountCard'
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('uses only the selected device-code engine API for status, login, cancel and logout', async () => {
+  const status = { loggedIn: true, email: null, planType: null, accountType: null, pendingLogin: null, error: null }
+  const fetch = vi.fn(
+    async (path: string) =>
+      new Response(
+        JSON.stringify(path.includes('/status') ? status : path.includes('/limits') ? { limits: null } : { ok: true }),
+      ),
+  )
+  vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('localStorage', { getItem: () => null })
+  vi.stubGlobal('confirm', () => true)
+  const account = useDeviceAccount(true, { id: 'fixture-device', displayName: 'Fixture' })
+  await account.refresh(true)
+  await account.signIn()
+  await account.cancel()
+  account.signOut()
+  await vi.waitFor(() => expect(fetch.mock.calls.some(([path]) => path.endsWith('/logout'))).toBe(true))
+  const paths = fetch.mock.calls.map(([path]) => path)
+  expect(paths).toContain('/api/engines/fixture-device/account/status?force=true')
+  expect(paths).toContain('/api/engines/fixture-device/account/limits?force=true')
+  for (const command of ['login', 'cancel', 'logout']) {
+    expect(paths).toContain(`/api/engines/fixture-device/account/${command}`)
+  }
+  expect(paths.every((path) => path.startsWith('/api/engines/fixture-device/account/'))).toBe(true)
+})

@@ -19,12 +19,11 @@ export interface EngineCliStatus {
   reason: string | null
 }
 
-export type CodexTerminalCommand = 'interactive' | 'resume' | 'status' | 'usage'
 export type EngineConsoleCommand = {
   label: string
   icon: string
   notice?: string
-} & ({ cmd: string } | { codex: CodexTerminalCommand } | { account: 'login' | 'logout' } | { exit: true })
+} & ({ launch: string } | { account: 'login' | 'logout' })
 
 export interface EnginePresentation {
   /** Собственные векторные начертания в координатах 0–24, без внешних ресурсов. */

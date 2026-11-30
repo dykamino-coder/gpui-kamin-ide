@@ -43,6 +43,17 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         error: failed ? 'Account check failed; try refreshing' : null,
       }),
     })
+    app.get('/api/engines/:id/account/status', (c) =>
+      c.json({
+        loggedIn: signedIn,
+        email: null,
+        planType: null,
+        accountType: null,
+        pendingLogin: null,
+        error: failed ? { kind: 'other', message: 'Account check failed; try refreshing', detail: '' } : null,
+      }),
+    )
+    app.get('/api/engines/:id/account/limits', (c) => c.json({ limits: null }))
     app.get('/api/dashboard/*', (c) => {
       const route = c.req.path.replace('/api/dashboard/', '')
       const fixtures: Record<string, unknown> = {
@@ -181,7 +192,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
               await page.$$eval('[aria-label="Terminal actions"] > button', (buttons) =>
                 buttons.map((b) => b.textContent?.trim()),
               ),
-            ).toEqual(engine.console.commands.map((command) => command.label))
+            ).toEqual([...engine.console.commands.map((command) => command.label), 'Exit'])
             if (engine.id === 'antigravity') {
               await page.focus('[aria-label="Terminal engine"] button:first-child')
               await page.keyboard.press('Tab')
@@ -263,6 +274,22 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
             ).toBe(true)
           if (artifacts)
             await page.screenshot({ path: path.join(artifacts, `dashboard-${state}-390.png`), fullPage: true })
+          if (missing) {
+            await page.goto(origin + '/ui/console')
+            await page.waitForSelector('[aria-label="Terminal actions"] > button')
+            expect(
+              await page.$$eval('[aria-label="Terminal actions"] > button', (buttons) =>
+                buttons.map((button) => ({
+                  label: button.textContent?.trim(),
+                  disabled: (button as unknown as { disabled: boolean }).disabled,
+                })),
+              ),
+            ).toEqual(
+              engines[0]!.console.commands
+                .map((command) => ({ label: command.label, disabled: true }))
+                .concat({ label: 'Exit', disabled: false }),
+            )
+          }
         }
       }
       expect(errors).toEqual([])

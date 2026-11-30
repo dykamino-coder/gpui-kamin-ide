@@ -11,10 +11,9 @@ import {
   quickCommands,
   terminalEngines,
   terminalTitleBanner,
-  codexAccountAction,
+  engineAccountAction,
   type TerminalEngine,
   type QuickCommand,
-  type CodexTerminalCommand,
 } from './quick-commands'
 
 export function Terminal() {
@@ -27,8 +26,7 @@ export function Terminal() {
   const [hasOutput, setHasOutput] = useState(false)
   const [terminalReady, setTerminalReady] = useState(false)
   const suppressOutputRef = useRef(false)
-  const pendingCmdRef = useRef<string | null>(null)
-  const launchRef = useRef<CodexTerminalCommand | null>(null)
+  const launchRef = useRef<string | null>(null)
   const engines = terminalEngines(dashboardEngines.value)
   const [engine, setEngine] = useState<TerminalEngine | null>(null)
   const selected = engines.find((entry) => entry.id === engine) ?? engines[0]
@@ -81,8 +79,12 @@ export function Terminal() {
     setErrorMsg('')
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const codexCommand = launchRef.current
-    const suffix = codexCommand ? `?engine=${engineRef.current}&command=${codexCommand}` : ''
+    if (!engineRef.current || !launchRef.current) {
+      setStatus('error')
+      setErrorMsg('Choose an engine command before connecting')
+      return
+    }
+    const suffix = `?engine=${encodeURIComponent(engineRef.current)}&command=${encodeURIComponent(launchRef.current)}`
     const ws = new WebSocket(`${proto}//${location.host}/ws/terminal${suffix}`)
     wsRef.current = ws
 
@@ -98,23 +100,6 @@ export function Terminal() {
             rows: termRef.current.rows,
           }),
         )
-        // Clear shell banner, then run pending command if any
-        if (codexCommand) return // The server launches Codex directly, without shell input.
-        suppressOutputRef.current = true
-        setTimeout(() => {
-          if (ws.readyState !== WebSocket.OPEN) return
-          ws.send(JSON.stringify({ type: 'input', data: 'cls\r' }))
-          setTimeout(() => {
-            termRef.current?.clear()
-            suppressOutputRef.current = false
-            if (ws.readyState !== WebSocket.OPEN) return
-            const cmd = pendingCmdRef.current
-            if (cmd) {
-              pendingCmdRef.current = null
-              ws.send(JSON.stringify({ type: 'input', data: cmd + '\r' }))
-            }
-          }, 200)
-        }, 200)
       }
     }
 
@@ -315,14 +300,13 @@ export function Terminal() {
   }
 
   function sendCommand(cmd: string) {
-    launchRef.current = null
+    launchRef.current = cmd
     setUsageHint(null)
     // Always kill old session and start fresh (like Exit + run)
     wsRef.current?.close()
     wsRef.current = null
     termRef.current?.reset()
     setHasOutput(false)
-    pendingCmdRef.current = cmd
     setStatus('connecting')
     connect()
   }
@@ -332,16 +316,13 @@ export function Terminal() {
       sendExit()
       return
     }
-    if ('cmd' in command) {
-      sendCommand(command.cmd)
-      return
-    }
     if ('account' in command) {
       setAccountBusy(true)
       setAccountError('')
       setShowAccount(true)
       try {
-        await codexAccountAction(command.account, api)
+        if (!engineRef.current) throw new Error('Choose an engine before running an account command')
+        await engineAccountAction(engineRef.current, command.account, api)
       } catch (error) {
         setAccountError((error as Error).message)
       } finally {
@@ -351,14 +332,13 @@ export function Terminal() {
       return
     }
     sendExit()
-    launchRef.current = command.codex
+    launchRef.current = command.launch
     setUsageHint(command.notice ?? null)
     connect()
   }
 
   function sendExit() {
     // Kill terminal session — close WS which kills PTY on server
-    pendingCmdRef.current = null
     launchRef.current = null
     suppressOutputRef.current = false
     wsRef.current?.close()
@@ -417,7 +397,7 @@ export function Terminal() {
         </div>
       </div>
 
-      {status !== 'connecting' && (
+      {
         <div class={styles.quickActions} role="group" aria-label="Terminal actions">
           {engines.length > 0 && (
             <div role="group" aria-label="Terminal engine" class={styles.engineSwitch}>
@@ -439,7 +419,7 @@ export function Terminal() {
             <button
               key={qc.label}
               class={styles.quickBtn}
-              disabled={accountBusy || !selected?.cli.available}
+              disabled={!('exit' in qc) && (accountBusy || status === 'connecting' || !selected?.cli.available)}
               onClick={() => void runQuickCommand(qc)}
               title={qc.label}
             >
@@ -448,7 +428,7 @@ export function Terminal() {
             </button>
           ))}
         </div>
-      )}
+      }
 
       {usageHint && <div class={styles.notice}>{usageHint}</div>}
       {showAccount && selected && (

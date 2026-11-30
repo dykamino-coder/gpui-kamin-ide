@@ -27,16 +27,18 @@ describe('admin terminal CODEX_HOME', () => {
 
 describe('admin terminal Antigravity sign-in', () => {
   const none = () => {}
-  it('signs the shared server home in, not the shell HOME', () => {
+  it('signs the shared server home in, not the shell HOME', async () => {
     const env = terminalEnv({ HOME: '/home/bridge', BRIDGE_ANTIGRAVITY_HOME: '/home/bridge/.antigravity' }, '/c', none)
     expect(env.BRIDGE_ANTIGRAVITY_HOME).toBe('/home/bridge/.antigravity')
     expect(env.HOME).toBe('/home/bridge')
-    const command = engineDescriptor('antigravity').loginCommand!
+    const engine = engineDescriptor('antigravity')
+    const launch = await engine.terminal[engine.loginCommand!]!()
+    const command = launch.args.at(-1)!
     expect(command).toContain('HOME="$BRIDGE_ANTIGRAVITY_HOME"')
     expect(command).toContain('ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli"')
     expect(command).toMatch(/AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=1 agy$/)
   })
-  it.skipIf(process.platform === 'win32')('runs agy in the shared home from the dashboard console', () => {
+  it.skipIf(process.platform === 'win32')('runs agy in the shared home from the dashboard console', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-login-'))
     try {
       const bin = path.join(root, 'bin')
@@ -53,7 +55,9 @@ describe('admin terminal Antigravity sign-in', () => {
         '/c',
         none,
       )
-      const out = execFileSync('sh', ['-c', engineDescriptor('antigravity').loginCommand!], { env, encoding: 'utf8' })
+      const engine = engineDescriptor('antigravity')
+      const launch = await engine.terminal[engine.loginCommand!]!()
+      const out = execFileSync(launch.file, launch.args, { env, encoding: 'utf8' })
       const app = path.join(home, '.gemini', 'antigravity-cli')
       expect(out.trim()).toBe(`${home}|${app}|1|1`)
       expect(fs.statSync(app).isDirectory()).toBe(true)

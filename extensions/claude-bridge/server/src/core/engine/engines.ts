@@ -17,6 +17,7 @@
 // ============================================================================
 
 import type { AgentEngineId } from '../../shared/agent-events'
+import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
 import type {
   DashboardEngine,
   DashboardEngineId,
@@ -33,6 +34,8 @@ export interface EngineDescriptor {
   readonly color: string
   readonly icon: DashboardEngine['icon']
   readonly console: DashboardEngine['console']
+  readonly terminal: Readonly<Record<string, () => Promise<EngineTerminalLaunch>>>
+  readonly accountDriver?: EngineAccountDriver
   readonly loginCommand: string | null
   readonly accountSource: DashboardEngine['accountSource']
   readonly pricing: 'anthropic' | 'openai' | 'unpriced'
@@ -66,7 +69,6 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
 )
   .map(([key, value]) => `${key}=${value}`)
   .join(' ')} agy`
-const exitCommand = { label: 'Exit', icon: 'fa-solid fa-xmark', exit: true } as const
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
     id: 'claude',
@@ -76,24 +78,31 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     console: {
       title: 'Claude Code CLI',
       commands: [
-        { label: 'Claude', icon: 'fa-solid fa-rocket', cmd: 'claude --dangerously-skip-permissions' },
-        { label: 'Resume', icon: 'fa-solid fa-rotate-left', cmd: 'claude --dangerously-skip-permissions --resume' },
+        { label: 'Claude', icon: 'fa-solid fa-rocket', launch: 'interactive' },
+        { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
         {
           label: 'Auth Status',
           icon: 'fa-solid fa-circle-check',
-          cmd: 'claude --dangerously-skip-permissions auth status',
+          launch: 'status',
         },
-        { label: 'Usage', icon: 'fa-solid fa-chart-pie', cmd: 'claude --dangerously-skip-permissions /usage' },
-        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', cmd: 'claude --dangerously-skip-permissions /login' },
+        { label: 'Usage', icon: 'fa-solid fa-chart-pie', launch: 'usage' },
+        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'login' },
         {
           label: 'Logout',
           icon: 'fa-solid fa-right-from-bracket',
-          cmd: 'claude --dangerously-skip-permissions /logout',
+          launch: 'logout',
         },
-        exitCommand,
       ],
     },
-    loginCommand: 'claude --dangerously-skip-permissions /login',
+    terminal: {
+      interactive: shellCommand('claude --dangerously-skip-permissions'),
+      resume: shellCommand('claude --dangerously-skip-permissions --resume'),
+      status: shellCommand('claude --dangerously-skip-permissions auth status'),
+      usage: shellCommand('claude --dangerously-skip-permissions /usage'),
+      login: shellCommand('claude --dangerously-skip-permissions /login'),
+      logout: shellCommand('claude --dangerously-skip-permissions /logout'),
+    },
+    loginCommand: 'login',
     accountSource: 'dashboard-account',
     pricing: 'anthropic',
     cli: {
@@ -134,21 +143,33 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     console: {
       title: 'Codex CLI',
       commands: [
-        { label: 'ChatGPT', icon: 'fa-solid fa-rocket', codex: 'interactive' },
-        { label: 'Resume', icon: 'fa-solid fa-rotate-left', codex: 'resume' },
-        { label: 'Auth Status', icon: 'fa-solid fa-circle-check', codex: 'status' },
+        { label: 'ChatGPT', icon: 'fa-solid fa-rocket', launch: 'interactive' },
+        { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
+        { label: 'Auth Status', icon: 'fa-solid fa-circle-check', launch: 'status' },
         {
           label: 'Usage',
           icon: 'fa-solid fa-chart-pie',
-          codex: 'usage',
+          launch: 'usage',
           notice: 'Type /status in the Codex TUI to see account usage and limits.',
         },
         { label: 'Login', icon: 'fa-solid fa-right-to-bracket', account: 'login' },
         { label: 'Logout', icon: 'fa-solid fa-right-from-bracket', account: 'logout' },
-        exitCommand,
       ],
     },
     loginCommand: null,
+    terminal: Object.fromEntries(
+      ['interactive', 'resume', 'status', 'usage'].map((command) => [
+        command,
+        async () => (await import('./codex-admin-driver')).launchCodexTerminal(command),
+      ]),
+    ),
+    accountDriver: {
+      status: async (fresh) => (await import('./codex-admin-driver')).codexAccountDriver.status(fresh),
+      login: async () => (await import('./codex-admin-driver')).codexAccountDriver.login(),
+      logout: async () => (await import('./codex-admin-driver')).codexAccountDriver.logout(),
+      cancel: async () => (await import('./codex-admin-driver')).codexAccountDriver.cancel(),
+      limits: async (fresh) => (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh),
+    },
     accountSource: null,
     pricing: 'openai',
     cli: {
@@ -178,17 +199,14 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     icon: { paths: ['M4 20 12 3l8 17M7 14h10M3 21c5-4 13-4 18 0'] },
     console: {
       title: 'Antigravity CLI',
-      commands: [
-        { label: 'Antigravity', icon: 'fa-solid fa-rocket', cmd: AGY_TERMINAL },
-        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', cmd: AGY_TERMINAL },
-        exitCommand,
-      ],
+      commands: [{ label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' }],
     },
     // The administrator signs the server's shared Google account in from the
     // dashboard console (chats never do): the interactive CLI in the shared
     // home (BRIDGE_ANTIGRAVITY_HOME, set by terminal-env.ts) with the same
     // launch settings as sessions; agy has no separate login subcommand.
-    loginCommand: AGY_TERMINAL,
+    loginCommand: 'interactive',
+    terminal: { interactive: shellCommand(AGY_TERMINAL) },
     accountSource: null,
     pricing: 'unpriced',
     cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },

@@ -1,7 +1,6 @@
 import type { DashboardEngine, DashboardEngineId, EngineConsoleCommand } from '../../../../shared/dashboard-engines'
-export type { CodexTerminalCommand } from '../../../../shared/dashboard-engines'
 export type TerminalEngine = DashboardEngineId
-export type QuickCommand = EngineConsoleCommand
+export type QuickCommand = EngineConsoleCommand | { label: string; icon: string; exit: true }
 
 // The dashboard's block-letter banner, composed from the selected registry title.
 const bannerLetters: Record<string, string> = {
@@ -48,21 +47,22 @@ export function terminalEngines(engines: DashboardEngine[]): DashboardEngine[] {
 }
 
 export function quickCommands(engine: DashboardEngine | undefined): QuickCommand[] {
-  return engine?.console.commands ?? []
+  return [...(engine?.console.commands ?? []), { label: 'Exit', icon: 'fa-solid fa-xmark', exit: true }]
 }
 
-/** Auth mutations deliberately use the shared app-server, never terminal input. */
-export async function codexAccountAction(
+/** Account mutations use the selected engine's server driver. */
+export async function engineAccountAction(
+  engine: string,
   action: 'login' | 'logout',
   api: {
-    startCodexLogin(): Promise<unknown>
-    logoutCodex(): Promise<unknown>
-    getCodexAccount(force: boolean): Promise<unknown>
+    startEngineLogin(id: string): Promise<unknown>
+    logoutEngine(id: string): Promise<unknown>
+    getEngineAccount(id: string, force: boolean): Promise<unknown>
   },
 ): Promise<void> {
   try {
-    await (action === 'login' ? api.startCodexLogin() : api.logoutCodex())
+    await (action === 'login' ? api.startEngineLogin(engine) : api.logoutEngine(engine))
   } finally {
-    await api.getCodexAccount(true)
+    await api.getEngineAccount(engine, true)
   }
 }

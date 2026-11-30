@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { codexAccountAction, quickCommands, terminalEngines, terminalTitleBanner } from './quick-commands'
+import { engineAccountAction, quickCommands, terminalEngines, terminalTitleBanner } from './quick-commands'
 import { codexTerminalArgs } from '../../../../core/server/terminal-codex'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 
@@ -30,7 +30,8 @@ describe('terminal engine actions', () => {
       terminalEngines(engines.map((engine) => ({ ...engine, cli: { ...engine.cli, available: false } }))),
     ).toHaveLength(3)
     for (const engine of engines) {
-      expect(quickCommands(engine)).toBe(engine.console.commands)
+      expect(quickCommands(engine).slice(0, -1)).toEqual(engine.console.commands)
+      expect(quickCommands(engine).at(-1)).toMatchObject({ exit: true })
       expect(engine.console.title).toMatch(/CLI$/)
       expect(quickCommands(engine).every((command) => command.icon)).toBe(true)
     }
@@ -39,24 +40,17 @@ describe('terminal engine actions', () => {
       displayName: 'Future engine',
       console: {
         title: 'Future CLI',
-        commands: [{ label: 'Launch', icon: 'fa-solid fa-rocket', cmd: 'future' }],
+        commands: [{ label: 'Launch', icon: 'fa-solid fa-rocket', launch: 'interactive' }],
       },
     }
     expect(terminalEngines([future])[0].console.title).toBe('Future CLI')
-    expect(quickCommands(future)).toEqual(future.console.commands)
-    expect(quickCommands(engines[2]).map((command) => command.label)).toEqual(['Antigravity', 'Login', 'Exit'])
+    expect(quickCommands(future).slice(0, -1)).toEqual(future.console.commands)
+    expect(quickCommands(engines[2]).map((command) => command.label)).toEqual(['Antigravity', 'Exit'])
     expect(
       quickCommands(engines[0])
-        .filter((q) => 'cmd' in q)
-        .map((q) => q.cmd),
-    ).toEqual([
-      'claude --dangerously-skip-permissions',
-      'claude --dangerously-skip-permissions --resume',
-      'claude --dangerously-skip-permissions auth status',
-      'claude --dangerously-skip-permissions /usage',
-      'claude --dangerously-skip-permissions /login',
-      'claude --dangerously-skip-permissions /logout',
-    ])
+        .filter((q) => 'launch' in q)
+        .map((q) => q.launch),
+    ).toEqual(['interactive', 'resume', 'status', 'usage', 'login', 'logout'])
   })
 
   it('starts Codex, resumes the last thread and reads status; never launches CLI login/logout writers', () => {
@@ -70,7 +64,7 @@ describe('terminal engine actions', () => {
       'Logout',
       'Exit',
     ])
-    expect(commands.filter((q) => 'codex' in q).map((q) => codexTerminalArgs(q.codex))).toEqual([
+    expect(commands.filter((q) => 'launch' in q).map((q) => codexTerminalArgs(q.launch))).toEqual([
       ['--no-daemon'],
       ['--no-daemon', 'resume', '--last'],
       ['login', 'status'],
@@ -86,22 +80,23 @@ describe('terminal engine actions', () => {
     async (action) => {
       const events: string[] = []
       const api = {
-        startCodexLogin: vi.fn(async () => {
+        startEngineLogin: vi.fn(async () => {
           events.push('login')
         }),
-        logoutCodex: vi.fn(async () => {
+        logoutEngine: vi.fn(async () => {
           events.push('logout')
         }),
-        getCodexAccount: vi.fn(async () => {
+        getEngineAccount: vi.fn(async () => {
           events.push('read')
         }),
       }
-      await codexAccountAction(action, api)
+      await engineAccountAction('fixture', action, api)
       expect(events).toEqual([action, 'read'])
-      expect(api.getCodexAccount).toHaveBeenCalledWith(true)
-      api.startCodexLogin.mockRejectedValueOnce(new Error('busy'))
-      await expect(codexAccountAction('login', api)).rejects.toThrow('busy')
-      expect(api.getCodexAccount).toHaveBeenCalledTimes(2)
+      expect(api.getEngineAccount).toHaveBeenCalledWith('fixture', true)
+      expect(action === 'login' ? api.startEngineLogin : api.logoutEngine).toHaveBeenCalledWith('fixture')
+      api.startEngineLogin.mockRejectedValueOnce(new Error('busy'))
+      await expect(engineAccountAction('fixture', 'login', api)).rejects.toThrow('busy')
+      expect(api.getEngineAccount).toHaveBeenCalledTimes(2)
     },
   )
 })

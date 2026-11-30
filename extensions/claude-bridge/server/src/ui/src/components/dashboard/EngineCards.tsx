@@ -65,7 +65,7 @@ export function EngineCard({
   accountDetails?: EngineAccountDetails
 }) {
   const deviceLogin = engine.capabilities.login === 'device-code'
-  const device = useDeviceAccount(deviceLogin && engine.cli.available && engine.runnable)
+  const device = useDeviceAccount(deviceLogin && engine.cli.available && engine.runnable, engine)
   const [saving, setSaving] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)

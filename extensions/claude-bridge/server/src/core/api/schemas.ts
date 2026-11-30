@@ -17,12 +17,7 @@ export const dashboardEngine = z.object({
     commands: z.array(
       z.intersection(
         z.object({ label: str, icon: str, notice: str.optional() }),
-        z.union([
-          z.object({ cmd: str }),
-          z.object({ codex: z.enum(['interactive', 'resume', 'status', 'usage']) }),
-          z.object({ account: z.enum(['login', 'logout']) }),
-          z.object({ exit: z.literal(true) }),
-        ]),
+        z.union([z.object({ launch: str }), z.object({ account: z.enum(['login', 'logout']) })]),
       ),
     ),
   }),
