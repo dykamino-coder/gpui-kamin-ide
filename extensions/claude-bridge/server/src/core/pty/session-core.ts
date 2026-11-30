@@ -277,6 +277,9 @@ async function createAdmittedSession(
     signal,
     host: {
       register: (session) => {
+        // The core names the engine of every session it registers: a driver
+        // never leaves it unset to be read as Claude later.
+        session.engine = driver.id
         sessions.set(session.id, session)
         startMcpTaskDelivery(() => [...sessions.values()])
         registered(session)
@@ -905,7 +908,8 @@ export async function switchSessionEngine(
   const old = sessions.get(sessionId)
   if (!old) throw new Error('Session not found')
   const t0 = performance.now()
-  const fromEngine = old.engine ?? 'claude'
+  const fromEngine = old.engine
+  if (!fromEngine) throw new Error('Session has no engine')
   const known = old.conversation ? loadManifest(old.conversation.dir) : null
   debugLog('Switching engine', { sessionId, from: fromEngine, to: target.engine, model: target.model })
 

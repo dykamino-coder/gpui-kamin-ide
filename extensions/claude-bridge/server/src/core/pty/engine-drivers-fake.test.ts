@@ -7,9 +7,11 @@ import path from 'node:path'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
 
-// A third engine runs through the driver registry with no change to the
-// session core: only the registry and the engine id reader learn of "fake".
-// It has no native resume, so continuing its conversation is refused.
+// A third engine "fake", known only to the registry and the engine id reader
+// (mocks), is created, registered (with its engine named by the core) and
+// stopped through the session core; it declares no native resume, so a
+// resume is refused before its driver is called. Other paths (switch,
+// restart, hibernation, WS handling) are not exercised here.
 const h = vi.hoisted(() => ({ root: '', launches: [] as EngineLaunch[], killed: [] as string[] }))
 
 vi.mock('os', async (original) => {
@@ -41,8 +43,8 @@ vi.mock('./engine-drivers', async (original) => {
         userName: launch.userName,
         tokenId: launch.tokenId,
         settingsDir: launch.settingsDir,
+        // No `engine` here: the core names it on registration.
         cwd: launch.config.cwd ?? '',
-        engine: 'fake',
         state: 'running',
         createdAt: new Date(),
         lastActivityAt: new Date(),
@@ -91,7 +93,7 @@ afterEach(() => {
 })
 
 describe('a third engine through the driver registry', () => {
-  it('starts, registers and stops through the core without engine branches', async () => {
+  it('is created, registered and stopped through the core', async () => {
     const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' })
     expect(h.launches).toHaveLength(1)
     const launch = h.launches[0]!
@@ -99,6 +101,7 @@ describe('a third engine through the driver registry', () => {
     expect(launch.settingsDir.startsWith(path.join(h.root, 'sessions', 'tid-a-'))).toBe(true)
     expect(launch.settingsDirSource).toBe('fresh')
     expect(core.sessions.get(session.id)).toBe(session)
+    expect(session.engine).toBe('fake')
     expect(core.countUserSessions('tid-a')).toBe(1)
     core.destroySession(session.id, 'explicit_end')
     expect(h.killed).toEqual([session.id])
@@ -106,7 +109,7 @@ describe('a third engine through the driver registry', () => {
     expect(core.sessions.has(session.id)).toBe(false)
   })
 
-  it('refuses to resume honestly instead of starting an empty chat', async () => {
+  it('refuses a resume before calling the driver', async () => {
     const settingsDir = path.join(h.root, 'sessions', 'tid-a', 'chat')
     fs.mkdirSync(settingsDir, { recursive: true })
     await expect(

@@ -1,14 +1,15 @@
 // ============================================================================
 // What the session core asks of an agent engine's driver.
 //
-// The core (session-core.ts) owns what every chat has whatever runs it: the
-// settings directory and its compact chain, the conversation manifest, the
-// choice of engine, admission, the sessions map, teardown and the engine
-// switch. How an engine is started — Claude CLI in a PTY, the codex
-// app-server behind a virtual PTY — is the driver's: it returns a PtySession
-// whose `pty` owns the process, so attach, stop and teardown stay one path.
-// Drivers are operations, not kinds to branch on: the core never asks which
-// engine it holds, only what the engine's driver does.
+// The core (session-core.ts) owns the settings directory and its compact
+// chain, the conversation manifest, the choice of engine, admission, the
+// sessions map, teardown and the engine switch. How an engine is started —
+// Claude CLI in a PTY, the codex app-server behind a virtual PTY — is the
+// driver's: it returns a PtySession whose `pty` owns the process.
+//
+// Not yet engine-neutral (later steps): the core still repairs a resumed
+// transcript as Claude JSONL while it places the settings directory, and
+// restarts a session for a model/effort change the Claude way (`--resume`).
 // ============================================================================
 
 import type { WebSocket as WS } from 'ws'
@@ -52,6 +53,16 @@ export interface EngineDriver {
   readonly id: AgentEngineId
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
+  /** Start the session. The driver must, as both current drivers do:
+   *  - call `host.register(session)` once the session exists (the core then
+   *    names its engine, maps it and releases admission); a start that fails
+   *    after that is torn down by the core;
+   *  - give it a `pty` whose `kill()` stops the engine politely, a second
+   *    `kill('SIGKILL')` hard, and whose exit calls `host.finalizeExit`;
+   *  - emit `session:created` on the event bus;
+   *  - write the native transcript where `nativeTranscriptPath` of its
+   *    settings directory and native id points (the segment pump and resume
+   *    read it there), and set `attachTranscript` when the config defers it. */
   launch(launch: EngineLaunch): Promise<PtySession>
   /** Ready a segment's native transcript before it is resumed. False: it is
    *  gone, the segment continues in a new session with the conversation. */
