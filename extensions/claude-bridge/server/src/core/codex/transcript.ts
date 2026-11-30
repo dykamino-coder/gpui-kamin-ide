@@ -24,8 +24,10 @@ export interface CodexUsage {
   reasoning_output_tokens: number
 }
 
+/** Same entry shape for every engine projected from AgentEvent (codex, ACP agents). */
 export type CodexTranscriptEntry = JsonlEntry & {
-  engine: 'codex'
+  /** The engine's registry id. */
+  engine: string
   /** System entry kind, as in Claude transcripts (`compact_boundary`, …). */
   subtype?: string
   level?: 'info' | 'warning' | 'error'
@@ -59,10 +61,13 @@ export class CodexTranscriptProjector {
   private parent: string | null
   private model: string | undefined
 
-  /** `parentUuid` continues an existing transcript (resume). */
+  /** `parentUuid` continues an existing transcript (resume). `engine` is the
+   *  id written on every line: the projector serves any engine whose events
+   *  are normalized to AgentEvent (codex; ACP agents via acp/normalize.ts). */
   constructor(
     private readonly cwd?: string,
     parentUuid: string | null = null,
+    private readonly engine: string = 'codex',
   ) {
     this.parent = parentUuid
   }
@@ -142,7 +147,24 @@ export class CodexTranscriptProjector {
         // Retried errors are transient; the final outcome arrives as turn.completed.
         return event.level === 'error' && event.willRetry ? [] : [this.system(event, event.message, event.level)]
       case 'item.unsupported':
-        return [this.system(event, `Unsupported codex item: ${event.itemType}`, 'warning')]
+        return [this.system(event, `Unsupported ${this.engine} item: ${event.itemType}`, 'warning')]
+      case 'plan': {
+        // The viewer and the todo panel already draw Claude's TodoWrite card.
+        const todos = event.entries.map((e) => ({
+          content: e.content,
+          activeForm: e.content,
+          status: e.status === 'in_progress' || e.status === 'completed' ? e.status : 'pending',
+        }))
+        return [
+          this.assistant(event, `${event.id}:tool_use`, [
+            { type: 'tool_use', id: event.id, name: 'TodoWrite', input: { todos } },
+          ]),
+          this.entry(event, `${event.id}:tool_result`, 'user', {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: event.id, content: 'Plan updated' }],
+          }),
+        ]
+      }
       default:
         return []
     }
@@ -160,7 +182,7 @@ export class CodexTranscriptProjector {
       parentUuid: this.parent,
       timestamp: new Date(event.at).toISOString(),
       sessionId: event.threadId,
-      engine: 'codex',
+      engine: this.engine,
       ...(this.cwd ? { cwd: this.cwd } : {}),
       ...(message ? { message } : {}),
     }

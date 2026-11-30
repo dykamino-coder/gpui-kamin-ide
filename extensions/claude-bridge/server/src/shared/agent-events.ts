@@ -80,6 +80,8 @@ export type AgentEvent = Base &
         durationMs?: number
       }
     | { kind: 'context.compaction'; turnId: string; id?: string }
+    /** The agent's current plan, replacing the previous one (status: pending | in_progress | completed). */
+    | { kind: 'plan'; id: string; turnId: string; entries: Array<{ content: string; status: string }> }
     | {
         kind: 'usage'
         turnId: string
