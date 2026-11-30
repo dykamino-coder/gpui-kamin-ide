@@ -110,17 +110,19 @@ impl Element for Resizable {
         let axis = self.axis;
         let size = (f32::from(bounds.size.width), f32::from(bounds.size.height));
 
-        // Курсор над уголком показывает, что его можно тянуть.
-        if grip.is_hovered(window) {
-            window.set_cursor_style(
-                match axis {
-                    ResizeAxis::Horizontal => gpui::CursorStyle::ResizeLeftRight,
-                    ResizeAxis::Vertical => gpui::CursorStyle::ResizeUpDown,
-                    ResizeAxis::Both => gpui::CursorStyle::ResizeUpLeftDownRight,
-                },
-                grip,
-            );
-        }
+        // The corner's cursor shows it can be dragged: a control's cursor,
+        // above the box's own `cursor`. It is asked for wherever the pointer
+        // is at paint: the frame takes it by the hovered hitbox
+        // (`gpui::Frame::cursor_style`).
+        window.set_cursor_style_of(
+            match axis {
+                ResizeAxis::Horizontal => gpui::CursorStyle::ResizeLeftRight,
+                ResizeAxis::Vertical => gpui::CursorStyle::ResizeUpDown,
+                ResizeAxis::Both => gpui::CursorStyle::ResizeUpLeftDownRight,
+            },
+            grip,
+            gpui::CursorClass::Control,
+        );
 
         let hovered = grip.is_hovered(window);
         window.with_element_state::<State, _>(global_id, |state, window| {

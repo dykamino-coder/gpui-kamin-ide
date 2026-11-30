@@ -4,5 +4,8 @@
 pub mod easing;
 mod interpolation;
 mod sampling;
+pub mod transition;
+pub mod transition_properties;
 
+pub use interpolation::frame_at;
 pub use sampling::sample_at;

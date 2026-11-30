@@ -13,10 +13,23 @@ pub(super) fn supported(args: &str) -> bool {
         return false;
     }
     let name = unescape(raw).to_ascii_lowercase();
-    // Keep this registry aligned with sheet/rules, keyframes, font-face and
-    // font-feature-values. @charset is an encoding declaration, never an at-rule.
+    top_level(&name)
+        || matches!(
+            name.as_str(),
+            "stylistic" | "styleset" | "character-variant" | "swash" | "ornaments" | "annotation"
+        )
+        || MARGIN_BOXES.contains(&name.as_str())
+}
+
+/// The at-rules the parser reads in a style sheet's rule list, by their
+/// ASCII-lowercase name without `@`; the descriptor blocks of
+/// `@font-feature-values` and the margin boxes of `@page` are read only
+/// inside their rules. Keep this registry aligned with sheet/rules, keyframes,
+/// font-face and font-feature-values. `@charset` is an encoding
+/// declaration, never an at-rule.
+pub(in crate::style::css) fn top_level(name: &str) -> bool {
     matches!(
-        name.as_str(),
+        name,
         "supports"
             | "media"
             | "layer"
@@ -30,13 +43,7 @@ pub(super) fn supported(args: &str) -> bool {
             | "counter-style"
             | "position-try"
             | "font-feature-values"
-            | "stylistic"
-            | "styleset"
-            | "character-variant"
-            | "swash"
-            | "ornaments"
-            | "annotation"
-    ) || MARGIN_BOXES.contains(&name.as_str())
+    )
 }
 
 #[cfg(test)]

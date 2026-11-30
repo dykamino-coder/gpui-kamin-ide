@@ -8,7 +8,7 @@ use super::{Element, SharedStyle, layers};
 #[derive(Clone)]
 pub struct BoxStyles {
     pub(super) style: SharedStyle,
-    pub(super) layers: Option<Box<[Option<SharedStyle>; 3]>>,
+    pub(super) layers: Option<Box<[Option<SharedStyle>; 2]>>,
 }
 
 impl BoxStyles {
@@ -21,10 +21,9 @@ impl BoxStyles {
 
     /// The element `shell` with these style stages.
     pub fn apply(&self, shell: &Element) -> Element {
-        let [hover, first_letter, first_line] = self.layers.as_deref().cloned().unwrap_or_default();
+        let [first_letter, first_line] = self.layers.as_deref().cloned().unwrap_or_default();
         Element {
             style: self.style.clone(),
-            hover,
             first_letter,
             first_line,
             ..shell.clone()
@@ -41,7 +40,7 @@ impl BoxStyles {
 
     pub(super) fn same_as(
         style: &SharedStyle,
-        own: [Option<&SharedStyle>; 3],
+        own: [Option<&SharedStyle>; 2],
         b: &Element,
     ) -> bool {
         let layer = |x: Option<&SharedStyle>, y: Option<&SharedStyle>| match (x, y) {
@@ -67,7 +66,7 @@ impl BoxStyles {
 
     pub(super) fn same_stages_as(
         style: &SharedStyle,
-        own: [Option<&SharedStyle>; 3],
+        own: [Option<&SharedStyle>; 2],
         b: &Element,
         same: fn(&SharedStyle, &SharedStyle) -> bool,
     ) -> bool {

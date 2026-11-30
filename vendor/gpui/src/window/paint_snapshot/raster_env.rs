@@ -104,6 +104,11 @@ impl RasterEnv {
             && b.ink.iter().zip(&window.next_frame.scene.ink).all(|(a, b)| Rc::ptr_eq(&a.0, &b.0) && a.1 == b.1)
             && b.ink_scope == super::capture_scope(window)
             && b.scroll_node == window.next_frame.scroll_paint.open.last().copied()
+            && b.hit_space == window.hit_space
+            && match (&b.hit_clip, &window.hit_clip) {
+                (Some(a), Some(c)) => Rc::ptr_eq(a, c),
+                (a, c) => a.is_none() && c.is_none(),
+            }
             && self.contexts == window.raster_frame.contexts
     }
 }
@@ -156,6 +161,8 @@ impl ReplayBuffers {
             scroll_node: b.scroll_node,
             scroll_reentry: None,
             scroll_swapped: false,
+            hit_space: b.hit_space,
+            hit_clip: b.hit_clip.clone(),
         }
     }
 

@@ -13,4 +13,3 @@ pub mod frames;
 mod keyframe;
 mod keyframe_time;
 pub(crate) mod motion;
-mod transition;

@@ -2,14 +2,40 @@
 
 use super::super::Record;
 use crate::dom::{Element, Node};
-use std::{collections::HashMap, rc::Rc};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-/// The flow blocks that hold the elements `ids`; `None` if one is in none
-/// (a root box, or an element out of the flow).
-pub(super) fn holders(flow: &[Node], ids: &[u64]) -> Option<std::collections::HashSet<u64>> {
-    ids.iter()
-        .map(|&id| block(&flow[holder(flow, id)?]).map(|e| e.node_id))
-        .collect()
+/// The flow blocks that hold the elements `ids` (each the first that holds
+/// it); `None` if one is in none (a root box, or an element out of the flow).
+/// One walk of the blocks up to the last holder, whatever the number of ids.
+pub(super) fn holders(flow: &[Node], ids: &[u64]) -> Option<HashSet<u64>> {
+    let mut left: HashSet<u64> = ids.iter().copied().collect();
+    let mut found = HashSet::new();
+    for e in flow.iter().filter_map(block) {
+        if left.is_empty() {
+            break;
+        }
+        if take_held(e, &mut left) {
+            found.insert(e.node_id);
+        }
+    }
+    left.is_empty().then_some(found)
+}
+
+/// Remove from `left` the elements the subtree of `e` has; whether it had one.
+fn take_held(e: &Element, left: &mut HashSet<u64>) -> bool {
+    let before = left.len();
+    let mut pending = vec![e];
+    while let Some(e) = pending.pop() {
+        if left.remove(&e.node_id) && left.is_empty() {
+            break;
+        }
+        pending.extend(e.children.iter().filter_map(|n| match n {
+            Node::Element(c) => Some(c),
+            Node::Text(_) => None,
+        }));
+    }
+    left.len() != before
 }
 
 /// The position of the block holding a key: NodeKey has no numeric order.

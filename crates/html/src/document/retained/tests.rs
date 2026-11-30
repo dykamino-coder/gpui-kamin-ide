@@ -28,9 +28,10 @@ impl View {
 }
 
 impl Render for View {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.doc.set_viewport(self.viewport).unwrap();
-        self.doc.render_viewport(&self.opts())
+        let root = self.doc.render_viewport(&self.opts());
+        crate::host::pointer::with_pointer(root, cx, |view| &mut view.doc)
     }
 }
 

@@ -95,45 +95,8 @@ fn paint_values(mut d: Div, c: &BoxStyle, vcx: ValueCx<'_>) -> Div {
     if c.inh.ui.hidden == Some(true) && c.paints_decorations() {
         d.style().visibility = Some(gpui::Visibility::Hidden);
     }
-    // Элемент, не ловящий курсор, не меняет и его форму.
-    if let Some(name) = c
-        .inh
-        .ui
-        .cursor
-        .as_ref()
-        .filter(|_| c.inh.ui.pointer_events_none != Some(true))
-    {
-        // Набор GPUI совпадает с CSS почти буква в букву; неизвестное имя
-        // оставляем без изменений, а не подменяем стрелкой.
-        let style = match name.as_str() {
-            "pointer" => Some(gpui::CursorStyle::PointingHand),
-            "text" | "vertical-text" => Some(gpui::CursorStyle::IBeam),
-            "crosshair" => Some(gpui::CursorStyle::Crosshair),
-            "grab" => Some(gpui::CursorStyle::OpenHand),
-            "grabbing" | "move" | "all-scroll" => Some(gpui::CursorStyle::ClosedHand),
-            "default" | "auto" => Some(gpui::CursorStyle::Arrow),
-            "not-allowed" | "no-drop" => Some(gpui::CursorStyle::OperationNotAllowed),
-            "context-menu" => Some(gpui::CursorStyle::ContextualMenu),
-            "copy" => Some(gpui::CursorStyle::DragCopy),
-            "alias" => Some(gpui::CursorStyle::DragLink),
-            "ew-resize" | "col-resize" => Some(gpui::CursorStyle::ResizeLeftRight),
-            "ns-resize" | "row-resize" => Some(gpui::CursorStyle::ResizeUpDown),
-            "e-resize" => Some(gpui::CursorStyle::ResizeRight),
-            "w-resize" => Some(gpui::CursorStyle::ResizeLeft),
-            "n-resize" => Some(gpui::CursorStyle::ResizeUp),
-            "s-resize" => Some(gpui::CursorStyle::ResizeDown),
-            "nwse-resize" | "nw-resize" | "se-resize" => {
-                Some(gpui::CursorStyle::ResizeUpLeftDownRight)
-            }
-            "nesw-resize" | "ne-resize" | "sw-resize" => {
-                Some(gpui::CursorStyle::ResizeUpRightDownLeft)
-            }
-            _ => None,
-        };
-        if let Some(st) = style {
-            d.style().mouse_cursor = Some(st);
-        }
-    }
+    // The cursor is no box's hitbox: the host sets the cursor of the
+    // element under the pointer (`css_cursor`, `host::pointer`).
     d = paint_shadows(d, c);
     d
 }

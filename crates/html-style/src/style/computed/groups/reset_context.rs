@@ -36,8 +36,8 @@ pub struct ResetContext {
     pub animation: Option<AnimSpec>,
     /// Easing also applies when declared on a keyframe.
     pub animation_easing: Option<crate::style::animation::easing::Easing>,
-    /// `transition` — длительность перехода в секундах.
-    pub transition: Option<f32>,
+    /// `transition`: the timing of a style change's animation.
+    pub transition: Option<crate::style::computed::TransitionTiming>,
     /// Unemitted adjoining margin at the float's source position (CSS 2.1 §9.5.1).
     pub float_margin_offset: Option<f32>,
     /// The box is a float whose `float` a float row/host cleared for layout:

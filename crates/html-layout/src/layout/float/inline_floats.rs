@@ -51,7 +51,6 @@ fn transparent_box(e: &Element, clearance_possible: bool, with_margins: bool) ->
         && s.reset_box_layout.float.is_none_or(|f| f == 0)
         && (!clearance_possible || s.reset_box_layout.clear.is_none())
         && s.reset_positioned.position.is_none()
-        && e.hover.is_none()
         && e.first_letter.is_none()
         && e.first_line.is_none()
         && undecorated

@@ -52,6 +52,14 @@ impl Document {
             return why::refuse(&why::REFUSED_PLAN_STATE);
         }
         let root = why::why(values.source_dom(), &why::REFUSED_PLAN_STATE)?;
+        // A changed element state is read only by selectors: the rules that
+        // read it restyle their subjects (`repaint_plan`), as a class does.
+        if !batch.states.changes.is_empty() {
+            let Some(changed) = changed else {
+                return fall_back_document("a state change the index does not address");
+            };
+            return self.repaint_plan(batch, changed, theme_css);
+        }
         let mut targets = HashMap::new();
         if !batch.elements.is_empty() {
             // The names the sheets mention, indexed once for the document.

@@ -504,15 +504,16 @@ impl Window {
         // Groups come from the rendered frame (`plan_scrolled_replay` refuses a layer's).
         let labels = self.rendered_frame.scene.group_labels(scenes.clone(), record.groups());
         let groups = self.replay_groups(record.groups(), Some((&labels, &node)));
-        self.replay_scenes_scrolled(scenes, plan);
+        self.replay_scenes_scrolled(scenes, range.start.hit_edge()..range.end.hit_edge(), plan);
         self.next_frame.scene.relabel = 0;
         self.allow_replayed(record);
         RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups)
     }
 
     /// The scene commands `scenes` of the record's scene replayed with the
-    /// plan's shifts, with the copied nodes' ranges and dependents in them.
-    pub(super) fn replay_scenes_scrolled(&mut self, scenes: Range<usize>, plan: &ScrollReplay) {
+    /// plan's shifts, with the copied nodes' ranges and dependents in them,
+    /// and the hit entries between the record's edges `hits`.
+    pub(super) fn replay_scenes_scrolled(&mut self, scenes: Range<usize>, hits: Range<crate::scene::hits::Edge>, plan: &ScrollReplay) {
         let scale = self.scale_factor();
         // The record's scene: the source layer's while one records
         // (`plan_scrolled_replay` with a layer), else the rendered frame's.
@@ -540,7 +541,7 @@ impl Window {
         let node = |id: ScrollNodeId| plan.scaled(id, scale);
         let source = layer.as_deref().map_or(&self.rendered_frame.scene, |layer| layer.scene());
         let from = self.next_frame.scene.paint_operations.len();
-        self.next_frame.scene.replay_scrolled(scenes.clone(), source, node, &mut edges);
+        self.next_frame.scene.replay_boxes_scrolled(scenes.clone(), hits, source, node, &mut edges);
         let land = |old: usize| edges[edges.partition_point(|edge| edge.0 < old)].1;
         self.land_local_deferred(&scenes, space, here, land);
         let landed: Vec<_> = dependents.iter().map(|&(id, at)| (id, land(at), here)).collect();

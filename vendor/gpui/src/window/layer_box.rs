@@ -37,6 +37,7 @@ impl Window {
             layer: None,
             painter,
             hover,
+            node: self.next_frame.scene_node(self.scale_factor()),
         };
         let area = self.box_area(&env);
         if !self.next_frame.scene.open_box(owner, area, env) {
@@ -142,10 +143,10 @@ impl Window {
             env.hover = env.hover.map(|(id, _)| (id, self.hover_shown(id, cx)));
             // A run in a stacking layer keeps the layer's order
             // (`SceneLayer::plan_layer_run`): only band pieces are there.
-            let (scene, bindings) = self.paint_box_run(owner, area, env, cx, &mut paint);
+            let (scene, bindings) = self.paint_box_run(owner, area, env, placed.is_none(), cx, &mut paint)?;
             // A run placed from a paint record: the new commands are placed the same way.
             let (scene, bindings) = match placed {
-                Some(placed) => crate::scene::place_run(scene, bindings, placed)?,
+                Some(placed) => crate::scene::place_run(scene, bindings, placed, env.node)?,
                 None => (scene, bindings),
             };
             let mut current = layer.0.content.borrow_mut();
@@ -214,15 +215,21 @@ impl Window {
         owners
     }
 
-    /// Paint one run of box `owner` into a scratch scene, in `env`.
+    /// Paint one run of box `owner` into a scratch scene, in `env`; `landed`:
+    /// the commands land in the layer as painted (no paint record placed
+    /// them, `place_run`), under the node the run's recording landed under
+    /// (`BoxEnv::node`), as a fresh paint marks them. `None` when that node
+    /// cannot take them as the fresh paint would: a command it could not
+    /// keep, or a matrix without the pivot a scrolled replay moves it by.
     pub(super) fn paint_box_run(
         &mut self,
         owner: u32,
         area: Bounds<ScaledPixels>,
         env: BoxEnv,
+        landed: bool,
         cx: &mut App,
         paint: &mut impl FnMut(&mut Self, &mut App, &BoxEnv),
-    ) -> (Scene, Vec<crate::scene::Binding>) {
+    ) -> Option<(Scene, Vec<crate::scene::Binding>)> {
         let recording = Box::new(LayerRecording {
             bindings: Vec::new(),
             boxes: Vec::new(),
@@ -243,11 +250,13 @@ impl Window {
         self.box_fill = env.fill;
         // The unrounded box its border snapping read when it was recorded.
         let exact = mem::replace(&mut self.raster_frame.exact_bounds, env.exact.map(|exact| (env.bounds, exact)));
+        self.next_frame.scene.scroll.run_node = env.node.filter(|_| landed);
         self.next_frame.scene.open_box(owner, area, env);
         self.with_rem_size(Some(env.rem_size), |window| {
             window.with_paint_owner(owner, |window| paint(window, cx, &env))
         });
         self.next_frame.scene.close_box();
+        self.next_frame.scene.scroll.run_node = None;
         self.raster_frame.exact_bounds = exact;
         self.box_fill = None;
         self.transformation_stack = transforms;
@@ -257,6 +266,7 @@ impl Window {
         mem::swap(&mut self.next_frame.scene, &mut state.0);
         mem::swap(&mut self.layer_recording, &mut state.1);
         let bindings = state.1.map_or_else(Vec::new, |r| r.bindings);
-        (state.0, bindings)
+        let scroll = &state.0.scroll;
+        (!scroll.lost && !scroll.unpivoted).then_some((state.0, bindings))
     }
 }

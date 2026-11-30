@@ -36,7 +36,7 @@ pub struct InlineBoxInfo {
     /// `visibility: hidden` (§position-visibility: anchors-visible).
     pub hidden: bool,
     /// Собственный шрифт коробки, независимо от шрифтов её потомков.
-    pub font_style: crate::style::computed::Computed,
+    pub(crate) font_style: crate::style::computed::Computed,
 }
 
 fn px4(t: Option<Len>, r: Option<Len>, b: Option<Len>, l: Option<Len>) -> [f32; 4] {

@@ -11,6 +11,7 @@
 
 use super::order::{Plan, plain_kind};
 use super::{Binding, SceneLayer, layer_counters};
+use crate::scene::scroll_marks::ScrollMark;
 use crate::scene::{DrawOrder, PaintOperation, Primitive, Scene};
 use crate::{Bounds, ScaledPixels};
 use std::sync::atomic::Ordering::Relaxed;
@@ -109,6 +110,7 @@ impl SceneLayer {
         let (op_start, op_end) = (b.ops.start, b.ops.end);
         let old: Vec<PaintOperation> =
             self.scene.paint_operations[op_start as usize..op_end as usize].to_vec();
+        let new_marks = new.scroll.marks;
         let mut fresh = new.paint_operations;
         for (operation, &order) in fresh.iter_mut().zip(&plan.orders) {
             if let PaintOperation::Primitive(p) = operation {
@@ -154,6 +156,16 @@ impl SceneLayer {
         self.scene.compact_gradients();
         // Boxes are kept in paint order: the later ones' commands follow.
         let shift = |index: u32| (index as i64 + op_shift) as u32;
+        // The run's scroll marks go with its commands (the new ones landed
+        // under the node the old ones did, `BoxEnv::node`); later ones follow.
+        let marks = &mut self.scene.scroll.marks;
+        let from = marks.partition_point(|m| m.op < op_start);
+        let to = marks.partition_point(|m| m.op < op_end);
+        let added = new_marks.len();
+        marks.splice(from..to, new_marks.into_iter().map(|m| ScrollMark { op: op_start + m.op, ..m }));
+        for mark in &mut marks[from + added..] {
+            mark.op = shift(mark.op);
+        }
         // Runs in the layer's groups index their group's scene.
         for other in self.boxes[at + 1..].iter_mut().filter(|other| other.group == b.group) {
             other.ops = shift(other.ops.start)..shift(other.ops.end);

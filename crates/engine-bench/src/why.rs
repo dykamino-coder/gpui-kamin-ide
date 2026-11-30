@@ -105,6 +105,27 @@ impl Watch {
     }
 }
 
+impl Watch {
+    /// End the watch of one input dispatched without a frame (a pointer move
+    /// of `--mode pointer`): its entry holds what the input did (journal
+    /// notes, restyle and damage counters, document root phases) and `fields`.
+    pub(super) fn end_input(
+        self,
+        cx: &mut AsyncApp,
+        window: WindowHandle<View>,
+        fields: serde_json::Value,
+    ) -> Result<()> {
+        window.update(cx, |view, _, _| {
+            REPORT.with(|report| {
+                let mut report = report.borrow_mut();
+                let report = report.as_mut().expect("input watch began a report");
+                report.record(self.0, &view.doc, false, fields).map(|_| ())
+            })
+        })??;
+        Ok(())
+    }
+}
+
 pub(super) fn finish(
     args: &super::args::Args,
     cx: &mut AsyncApp,

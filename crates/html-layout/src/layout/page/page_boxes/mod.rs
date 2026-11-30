@@ -206,7 +206,6 @@ fn page_margin_boxes(
                     ..Computed::default()
                 }
                 .into(),
-                hover: None,
                 first_letter: None,
                 first_line: None,
                 children: (children.clone()).into(),

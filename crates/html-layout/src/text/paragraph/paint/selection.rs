@@ -28,7 +28,8 @@ impl Paragraph {
         // The frame takes the caret over text by the hitbox hovered at its end
         // (`gpui::Frame::cursor_style`): the request does not depend on where
         // the pointer is at paint, so the paint replays (`track_selection`).
-        window.set_cursor_style(gpui::CursorStyle::IBeam, &hitbox);
+        // The I-beam of text: under an element's own `cursor`.
+        window.set_cursor_style_of(gpui::CursorStyle::IBeam, &hitbox, gpui::CursorClass::Text);
         // Замыкания живут дольше кадра, поэтому берут СВОЙ снимок раскладки.
         let probe = Paragraph {
             prepared: Default::default(),
@@ -40,6 +41,7 @@ impl Paragraph {
             fragment: None,
             kept: Default::default(),
             fragments: None,
+            pointer_targets: None,
             scroll_owner: None,
             plaintext: self.plaintext,
             lines_reversed: self.lines_reversed,

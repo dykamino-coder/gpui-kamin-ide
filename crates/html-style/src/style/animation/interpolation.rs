@@ -48,6 +48,16 @@ pub fn frame_at(frames: &[(f32, Computed)], t: f32, vcx: ValueCx<'_>) -> Compute
     if let (Some(a), Some(b)) = (prev.1.inh.ui.color, next.1.inh.ui.color) {
         out.inh.ui.color = Some(mix(a, b));
     }
+    // Border colours mix as used colours, `currentcolor` the colour of each
+    // frame (css-color-4 §6.4); a side equal in both follows `color`.
+    let (a, b) = (
+        &prev.1.reset_border.border_colors,
+        &next.1.reset_border.border_colors,
+    );
+    for side in (0..4).filter(|&side| a[side] != b[side]) {
+        let used = |frame: &Computed| frame.used_border_color(side);
+        out.reset_border.border_colors[side] = mix(used(&prev.1), used(&next.1)).into();
+    }
     let len = |a: Option<Len>, b: Option<Len>| -> Option<Len> {
         match (a?, b?) {
             (Len::Px(x), Len::Px(y)) => Some(Len::Px(lerp(x, y))),
@@ -66,26 +76,15 @@ pub fn frame_at(frames: &[(f32, Computed)], t: f32, vcx: ValueCx<'_>) -> Compute
     .or(out.reset_box_layout.height);
     out.inh.font.font_size =
         len(prev.1.inh.font.font_size, next.1.inh.font.font_size).or(out.inh.font.font_size);
-    out.reset_box_layout.margin.top = len(
-        prev.1.reset_box_layout.margin.top,
-        next.1.reset_box_layout.margin.top,
-    )
-    .or(out.reset_box_layout.margin.top);
-    out.reset_box_layout.margin.right = len(
-        prev.1.reset_box_layout.margin.right,
-        next.1.reset_box_layout.margin.right,
-    )
-    .or(out.reset_box_layout.margin.right);
-    out.reset_box_layout.margin.bottom = len(
-        prev.1.reset_box_layout.margin.bottom,
-        next.1.reset_box_layout.margin.bottom,
-    )
-    .or(out.reset_box_layout.margin.bottom);
-    out.reset_box_layout.margin.left = len(
-        prev.1.reset_box_layout.margin.left,
-        next.1.reset_box_layout.margin.left,
-    )
-    .or(out.reset_box_layout.margin.left);
+    let (a, b) = (
+        &prev.1.reset_box_layout.margin,
+        &next.1.reset_box_layout.margin,
+    );
+    let margin = &mut out.reset_box_layout.margin;
+    margin.top = len(a.top, b.top).or(margin.top);
+    margin.right = len(a.right, b.right).or(margin.right);
+    margin.bottom = len(a.bottom, b.bottom).or(margin.bottom);
+    margin.left = len(a.left, b.left).or(margin.left);
     // Фильтры интерполируются покомпонентно; `none` = нейтральный
     // (filter-effects-1 §Interpolation, css-filters-animation-*).
     if prev.1.reset_effects.filter.is_some() || next.1.reset_effects.filter.is_some() {

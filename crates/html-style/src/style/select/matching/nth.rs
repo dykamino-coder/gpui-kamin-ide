@@ -13,8 +13,14 @@ pub(super) fn nth_of_holds(
     sibs: Sibs,
 ) -> Option<bool> {
     match sel.pseudo_of(pseudo) {
-        (prepared, PseudoKind::NthOf(backwards)) => Some(nth_of_holds_prepared(
-            sel, pseudo, prepared, backwards, me, path, sibs,
+        (prepared, PseudoKind::NthOf(_)) => Some(nth_of_holds_prepared(
+            sel,
+            pseudo,
+            prepared,
+            me,
+            path,
+            sibs,
+            MatchCx::default(),
         )),
         _ => None,
     }
@@ -27,19 +33,20 @@ pub(super) fn nth_of_holds_prepared(
     sel: &Selector,
     pseudo: &str,
     prepared: Option<&Prepared>,
-    backwards: bool,
     me: &Ancestor,
     path: &[Ancestor],
     sibs: Sibs,
+    cx: MatchCx<'_>,
 ) -> bool {
     let Some(prepared) = prepared else {
         return false;
     };
+    let backwards = prepared.kind == PseudoKind::NthOf(true);
     let Some(anb) = prepared.anb else {
         return false;
     };
     let list = &prepared.list;
-    let hit = |a: &Ancestor, s: Sibs| list.iter().any(|sel| matches(sel, a, path, s));
+    let hit = |a: &Ancestor, s: Sibs| list.iter().any(|sel| matches_in(sel, a, path, s, cx));
     if !sibs.is_elem || list.is_empty() {
         return false;
     }
@@ -176,7 +183,14 @@ mod tests {
             let sel = Selector::parse(text).unwrap();
             let pseudo = sel.pseudo.as_deref().unwrap();
             assert_eq!(nth_of_holds(&sel, pseudo, &all[0], &[], sibs), Some(false));
-            assert!(!pseudo_holds(&sel, pseudo, &all[0], &[], sibs));
+            assert!(!pseudo_holds(
+                &sel,
+                pseudo,
+                &all[0],
+                &[],
+                sibs,
+                MatchCx::default()
+            ));
         }
         assert!(revision.failure().is_some());
     }

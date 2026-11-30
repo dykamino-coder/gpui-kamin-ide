@@ -135,7 +135,6 @@ pub fn anon_element(tag: &str, children: Vec<Node>) -> Element {
         anim: None,
         tag: tag.into(),
         style: Computed::default().into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: children.into(),

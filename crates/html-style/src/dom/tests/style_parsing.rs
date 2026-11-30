@@ -97,36 +97,18 @@ pub(super) fn variable_fallback_is_used_when_undefined() {
 }
 
 #[test]
-pub(super) fn hover_rules_form_a_separate_layer() {
+pub(super) fn hover_rules_hold_only_on_hovered_elements() {
     let nodes = parse(
-        "<style>.b { color: #ffffff } .b:hover { color: #ff0000 }</style>             <div class=\"b\">кнопка</div>",
+        "<style>.b { color: #ffffff } .b:hover { color: #ff0000 }</style><div class=\"b\">x</div>",
         "",
     );
     let d = first_element(&nodes);
     assert_eq!(
-        d.style.cascaded().inh.ui.color.map(|c| c.r),
-        Some(1.0),
-        "базовый цвет белый"
-    );
-    assert_eq!(
-        d.style.cascaded().inh.ui.color.map(|c| c.g),
-        Some(1.0),
-        "и не покрашен наведением"
-    );
-    let hover = d.hover.as_ref().expect("слой наведения собран");
-    assert_eq!(
-        hover.cascaded().inh.ui.color.map(|c| c.g),
-        Some(0.0),
-        "в наведении — красный"
+        d.style.cascaded().inh.ui.color.map(|c| (c.r, c.g)),
+        Some((1.0, 1.0)),
+        "no element is hovered: white, no layer to switch to"
     );
 }
-
-#[test]
-pub(super) fn no_hover_rules_means_no_layer() {
-    let nodes = parse("<div class=\"b\">без наведения</div>", "");
-    assert!(first_element(&nodes).hover.is_none());
-}
-
 #[test]
 pub(super) fn script_and_style_content_is_dropped() {
     let nodes = parse(

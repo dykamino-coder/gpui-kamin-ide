@@ -80,6 +80,8 @@ impl RetainedPaint {
         let (mut range, layer) = (self.range(), inner.range());
         range.start.scene_index = layer.start.scene_index;
         range.end.scene_index = layer.end.scene_index;
+        (range.start.hit_at, range.end.hit_at) = (layer.start.hit_at, layer.end.hit_at);
+        (range.start.hit_index, range.end.hit_index) = (layer.start.hit_index, layer.end.hit_index);
         RetainedPaint { groups: self.groups, ..RetainedPaint::of(range, self.replayable && inner.replayable, self.allowed) }
     }
 
@@ -128,6 +130,17 @@ impl Window {
         self.interaction_epoch
     }
 
+    /// KaminIDE patch: run `f`, which feeds an input to a retained subtree
+    /// that tracks what the input changes itself (a document restyling the
+    /// element under the pointer): the redraws it asks for are no input that
+    /// changed element state without the subtree's knowledge (`interaction_epoch`).
+    pub fn tracked_refresh<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.invalidator.update_count();
+        let out = f(self);
+        let made = self.invalidator.update_count().wrapping_sub(before);
+        self.host_refreshes = self.host_refreshes.wrapping_add(made);
+        out
+    }
     /// Counter of redraws hover styles asked for (`notify_hover`): a retained
     /// subtree that cannot repaint its hover boxes itself compares it.
     pub fn hover_epoch(&self) -> usize {
@@ -318,16 +331,18 @@ impl Window {
         let offset = point(ScaledPixels(offset.x.0 * scale), ScaledPixels(offset.y.0 * scale));
         let clip = self.content_mask().scale(scale).bounds;
         let range = record.range();
-        self.text_system
-            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+        // The record owns the hit entries between its edges, as on a plain replay.
+        let hits = range.start.hit_edge()..range.end.hit_edge();
         // A range recorded inside a scene layer is in its scene (`reuse_paint`).
         let scenes = range.start.scene_index..range.end.scene_index;
+        self.text_system
+            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
         // KaminIDE patch: a copy under a scroll node is marked under it.
         match self.replay_source() {
-            Some(source) => self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, source.scene(), offset, clip)),
+            Some(source) => self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, source.scene(), offset, clip)),
             None => {
                 let prev = &self.rendered_frame.scene;
-                self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, prev, offset, clip))
+                self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, prev, offset, clip))
             }
         }
         // A movable record has no listener or state read to allow.

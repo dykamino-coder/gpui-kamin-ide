@@ -44,8 +44,10 @@ fn state(doc: &Document) -> String {
 
 mod damage;
 mod differential;
+mod focus;
 mod invalidation;
 mod media;
+mod quirks;
 mod rebox;
 mod records;
 mod repaint;
@@ -59,7 +61,10 @@ mod repaint_shadow;
 mod repaint_values;
 mod revision_budget;
 mod stable_keys;
+mod states;
 mod text_edits;
+mod transition_events;
+mod transitions;
 
 const PAGE: &str = "<!doctype html><html><head><style>p{color:#123}td{padding:1px}\
     .on{font-weight:bold}</style></head><body><p>a</p><div><p id=x>b<span>c</span></p>\

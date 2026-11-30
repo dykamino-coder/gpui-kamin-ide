@@ -208,18 +208,14 @@ impl Paragraph {
         self.spacers = spacers;
         self
     }
-}
 
-impl Paragraph {
     /// Edge spacers with their inline boxes.
     pub fn spacer_edges(mut self, edges: Vec<(usize, u32, bool, bool)>) -> Self {
         self.invalidate_prepared();
         self.spacer_edges = edges;
         self
     }
-}
 
-impl Paragraph {
     /// Where the paint writes the line fragments of the inline boxes.
     pub fn fragments_to(mut self, target: Option<crate::layout::retained::FragmentTarget>) -> Self {
         self.fragments = target.map(std::rc::Rc::new);
@@ -232,9 +228,7 @@ impl Paragraph {
         self.box_extents = extents;
         self
     }
-}
 
-impl Paragraph {
     /// Вырезы обтекания (`shape-outside`).
     pub fn flow_shapes(
         mut self,

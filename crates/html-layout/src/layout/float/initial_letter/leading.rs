@@ -55,7 +55,6 @@ pub(crate) fn split_leading_float(e: &Element) -> Option<(Element, Element)> {
                 .float
                 .is_some_and(|f| f != 0)
             || current.style.used().reset_positioned.position.is_some()
-            || current.hover.is_some()
             || current.style.used().reset_effects.opacity.is_some()
             || current.style.used().reset_effects.filter.is_some()
             || current.style.used().reset_transforms.transform.is_some()
@@ -128,7 +127,6 @@ pub(crate) fn inline_float_host(e: &Element) -> Option<Element> {
         || e.style.used().reset_box_layout.float.is_some_and(|f| f != 0)
         || e.style.used().reset_box_layout.clear.is_some()
         || e.style.used().reset_positioned.position.is_some()
-        || e.hover.is_some()
         || e.first_letter.is_some()
         || e.first_line.is_some()
         // Обёртка КРАСИТ: фон, картинка и градиент ушли бы вместе с ней.

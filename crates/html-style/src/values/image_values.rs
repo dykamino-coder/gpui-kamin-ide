@@ -30,7 +30,6 @@ fn collect(nodes: &[Node], urls: &mut HashSet<String>) {
         let Node::Element(e) = node else { continue };
         style(e.style.cascaded(), urls);
         for c in [
-            e.hover.as_ref().map(crate::dom::SharedStyle::cascaded),
             e.first_line.as_ref().map(crate::dom::SharedStyle::cascaded),
             e.first_letter
                 .as_ref()
@@ -171,7 +170,6 @@ pub mod inventory_cases {
         own.reset_text_box.first_letter_own = Some(Box::new(with_url(3)));
         own.reset_generated.marker_layer = Some(Box::new(with_url(9)));
         let mut node = crate::dom::Element::synthetic("div", own, Default::default(), vec![]);
-        node.hover = Some(with_url(4).into());
         node.first_line = Some(with_url(5).into());
         node.anim = Some(Rc::new(vec![(0.0, with_url(6))]));
         let nested = Computed {
@@ -207,7 +205,7 @@ pub mod inventory_cases {
             )));
         prepare(&[Node::Element(node)], vcx);
         let facts = vcx.background_images();
-        for n in 1..=9 {
+        for n in (1..=9).filter(|&n| n != 4) {
             assert_eq!(
                 facts.image_available(&ImageSource::Url(raw(n)), true),
                 ImageAvailability::Failed,

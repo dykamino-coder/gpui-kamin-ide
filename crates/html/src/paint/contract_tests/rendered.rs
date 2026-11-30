@@ -7,6 +7,9 @@ use gpui::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+/// The key space the probed document records its hit entries in.
+const SPACE: u64 = 1;
+
 /// Visible quads with the paint group holding each (0: no group).
 type Quads = Rc<RefCell<Vec<(Bounds<Pixels>, Hsla, usize)>>>;
 
@@ -32,13 +35,17 @@ impl Render for Frame {
                     window,
                     cx,
                 );
-                root.prepaint_at(point(px(0.), px(0.)), window, cx);
+                window.with_hit_space(SPACE, |window| {
+                    root.prepaint_at(point(px(0.), px(0.)), window, cx)
+                });
                 root
             },
             move |_, mut root, window, cx| {
                 let extent = Bounds::new(point(px(0.), px(0.)), size(px(w), px(h)));
                 let (_, record) = window
-                    .record_paint(extent, cx, |window, cx| root.paint(window, cx))
+                    .with_hit_space(SPACE, |window| {
+                        window.record_paint(extent, cx, |window, cx| root.paint(window, cx))
+                    })
                     .expect("document paint");
                 let mut sink = sink.borrow_mut();
                 sink.clear();
@@ -80,7 +87,8 @@ pub(crate) fn printed(html: &str, w: f32, h: f32) -> Vec<(Bounds<Pixels>, Hsla)>
     plain(open(html, true, w, h, |_, sink| sink.take()))
 }
 
-/// The cursor chosen by the frame's hit test at each window point.
+/// The cursor of the element the frame's hit entries name at each window
+/// point (`host::pointer`: its `cursor`, the I-beam over text, else the arrow).
 pub(crate) fn cursors(
     html: &str,
     print: bool,
@@ -92,10 +100,31 @@ pub(crate) fn cursors(
         points
             .iter()
             .map(|&(x, y)| {
-                vcx.simulate_mouse_move(point(px(x), px(y)), None, Default::default());
-                vcx.update(|window, _| window.hit_test_cursor_style())
+                vcx.update(
+                    |window, _| match window.element_at(point(px(x), px(y)), SPACE) {
+                        Some(target) => target.cursor.unwrap_or(if target.text {
+                            gpui::CursorStyle::IBeam
+                        } else {
+                            gpui::CursorStyle::Arrow
+                        }),
+                        None => gpui::CursorStyle::Arrow,
+                    },
+                )
             })
             .collect()
+    })
+}
+
+/// Every entry the frame's query tests at `(x, y)` (`Window::hit_trace`).
+pub(crate) fn hit_trace(
+    html: &str,
+    print: bool,
+    w: f32,
+    h: f32,
+    (x, y): (f32, f32),
+) -> Vec<String> {
+    open(html, print, w, h, |vcx, _| {
+        vcx.update(|window, _| window.hit_trace(point(px(x), px(y)), SPACE))
     })
 }
 

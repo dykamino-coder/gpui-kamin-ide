@@ -99,29 +99,20 @@ impl Selector {
                     Some(arg) => !list.is_empty() && split_selector_list(arg).len() == list.len(),
                     None => list.len() == 1,
                 };
-                let maximum = list
-                    .iter()
-                    .map(Selector::specificity)
-                    .max()
-                    .unwrap_or_default();
                 let name = raw.split_once('(').map_or(raw.as_str(), |(name, _)| name);
-                let specificity = match name {
-                    "where" => (0, 0, 0),
-                    "is" | "matches" | "any" | "has" => maximum,
-                    "slotted" => (maximum.0, maximum.1, maximum.2 + 1),
-                    "nth-child" | "nth-last-child" if nth.is_some() => {
-                        (maximum.0, maximum.1 + 1, maximum.2)
-                    }
-                    _ => (0, 1, 0),
-                };
                 let lower = raw.to_ascii_lowercase();
-                let nth_cacheable = !["link", "visited", "target", "host", "slotted"]
-                    .iter()
-                    .any(|name| lower.contains(name));
+                // The ranks hold for one walk: link, state and scope matches vary within it.
+                let nth_cacheable = ![
+                    "link", "visited", "target", "host", "slotted", "hover", "active", "focus",
+                    "scope",
+                ]
+                .iter()
+                .any(|name| lower.contains(name));
                 let kind = match PseudoKind::of(raw, nth.is_some()) {
                     PseudoKind::Has(id) => PseudoKind::Has(namespace_id(id, &list)),
                     kind => kind,
                 };
+                let specificity = kind.specificity(name, &list);
                 Rc::new(Prepared {
                     kind,
                     raw: raw.clone(),

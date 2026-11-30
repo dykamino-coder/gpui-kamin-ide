@@ -73,10 +73,80 @@ pub static DAMAGE_REBOX: AtomicU64 = AtomicU64::new(0);
 pub static HAS_MARKED: AtomicU64 = AtomicU64::new(0);
 /// Subtrees whose boxes the box executor built again (`repaint::rebox`).
 pub static REBOX_UNITS: AtomicU64 = AtomicU64::new(0);
+/// Time of the stages of a revision's restyle, in nanoseconds: the
+/// invalidation of the changed elements, the probe of their old and new
+/// styles (`restyles`), the box executor (`rebox`), the commit of a plan and
+/// the build of the document when no plan holds.
+pub static INVALIDATION_NS: AtomicU64 = AtomicU64::new(0);
+pub static PROBE_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBOX_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_NS: AtomicU64 = AtomicU64::new(0);
+pub static REBUILD_NS: AtomicU64 = AtomicU64::new(0);
+/// Time of a pointer move in its document (`Document::sync_pointer`): the
+/// lookup of the element by its node key, and the state change of the hover.
+pub static POINTER_KEYED_NS: AtomicU64 = AtomicU64::new(0);
+pub static POINTER_HOVER_NS: AtomicU64 = AtomicU64::new(0);
+/// Parts of a state restyle: the index of the traversal's elements the
+/// probe reads (`probe_index_ns`, apart from `probe_ns`), the boxes of the
+/// document the plan reads (`boxes_ns`), the marking of the elements whose
+/// states change (`mark_ns`: the flat chains, the old holders) and their
+/// number (`state_changes`).
+pub static PROBE_INDEX_NS: AtomicU64 = AtomicU64::new(0);
+pub static BOXES_NS: AtomicU64 = AtomicU64::new(0);
+pub static MARK_NS: AtomicU64 = AtomicU64::new(0);
+pub static STATE_CHANGES: AtomicU64 = AtomicU64::new(0);
+/// Parts of the commit of a plan that adopts a new tree
+/// (`revision::commit`): the new document state, the publication of its
+/// box tree, the restyle of the layout records, the drop of the old revision.
+pub static COMMIT_STATE_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_PUBLISH_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_REUSE_NS: AtomicU64 = AtomicU64::new(0);
+pub static COMMIT_DROP_NS: AtomicU64 = AtomicU64::new(0);
+/// Restyles of known elements whose records were compared over the whole
+/// document (`layout::reuse::rebase`: a restyled block changed what follows
+/// it in document order, or an element lay in no flow block).
+pub(crate) static REBASE_ALL: AtomicU64 = AtomicU64::new(0);
+/// Parts of the rebase of the records over a restyle of known elements:
+/// finding the flow blocks that hold them, comparing those blocks in the two
+/// trees, and deciding the records.
+pub(crate) static REBASE_LOCATE_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_COMPARE_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RETAIN_NS: AtomicU64 = AtomicU64::new(0);
+/// The rest of the restyle of the records: the release of their sources,
+/// the reset of the replays and frame-local plans, the keys and the store's
+/// state after the decision.
+pub(crate) static REBASE_RELEASE_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RESET_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_TAIL_NS: AtomicU64 = AtomicU64::new(0);
+/// Parts of the reset of the replays (`Store::reset_replays`): the kept
+/// paragraphs, the child-list plans, the float-band plans.
+pub(crate) static REBASE_RESET_PARAGRAPHS_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RESET_PLANS_NS: AtomicU64 = AtomicU64::new(0);
+pub(crate) static REBASE_RESET_BANDS_NS: AtomicU64 = AtomicU64::new(0);
+
+/// Adds the time since `since` to `counter` (one of the `*_NS` counters).
+pub fn add_since(counter: &AtomicU64, since: std::time::Instant) {
+    counter.fetch_add(since.elapsed().as_nanos() as u64, Relaxed);
+}
 
 #[track_caller]
 pub fn note_plan(counter: &AtomicU64) {
     add(counter, 1);
+}
+
+/// Adds its lifetime to a `*_NS` counter when dropped.
+pub(crate) struct Since(&'static AtomicU64, std::time::Instant);
+
+impl Since {
+    pub(crate) fn new(counter: &'static AtomicU64) -> Self {
+        Self(counter, std::time::Instant::now())
+    }
+}
+
+impl Drop for Since {
+    fn drop(&mut self) {
+        add_since(self.0, self.1);
+    }
 }
 
 /// Adds its lifetime to `WRITE_NS`.
@@ -127,92 +197,6 @@ pub fn refuse<T>(reason: &AtomicU64) -> Option<T> {
 
 pub mod not_own;
 
-/// Counters before the reasons of `REFUSED_NOT_OWN` (`not_own`) in `NAMES`.
-const PATH: usize = 28;
-
-/// The counters in the order of the names `NAMES`.
-pub fn read() -> [u64; NAMES.len()] {
-    let path = counters().map(|c| c.load(Relaxed));
-    let reasons = not_own::read();
-    std::array::from_fn(|i| if i < PATH { path[i] } else { reasons[i - PATH] })
-}
-
-/// The path's counters in the order of `NAMES`.
-fn counters() -> [&'static AtomicU64; PATH] {
-    [
-        &VALUES,
-        &RECORDS,
-        &UNSEEN,
-        &SVG_UNPAINTED,
-        &DEFERRED,
-        &REFUSED_NOT_PAINT,
-        &REFUSED_NOT_OWN,
-        &REFUSED_NO_LAYER,
-        &REFUSED_BY_LAYER,
-        &REFUSED_SHAPE,
-        &REFUSED_REBUILT,
-        &REFUSED_PLAN_STATE,
-        &REFUSED_PLAN_TEXT,
-        &REFUSED_DOCUMENT,
-        &PLAN_CLEAN,
-        &PLAN_PATCHED,
-        &PLAN_RESTYLED,
-        &DEFERRED_INLINE,
-        &DEFERRED_DECORATION,
-        &ARRIVED_INLINE,
-        &ARRIVED_DECORATION,
-        &WRITE_NS,
-        &RESTYLED_ELEMENTS,
-        &DAMAGE_PAINT,
-        &DAMAGE_LAYOUT,
-        &DAMAGE_REBOX,
-        &HAS_MARKED,
-        &REBOX_UNITS,
-    ]
-}
-
-/// Names of `read`'s counters: the path's, then `not_own_<reason>` for each
-/// of `not_own::REASONS`.
-pub const NAMES: [&str; PATH + not_own::REASONS.len()] = [
-    "values",
-    "records",
-    "unseen",
-    "svg_unpainted",
-    "deferred",
-    "refused_not_paint",
-    "refused_not_own",
-    "refused_no_layer",
-    "refused_by_layer",
-    "refused_shape",
-    "refused_rebuilt",
-    "refused_plan_state",
-    "refused_plan_text",
-    "refused_document",
-    "plan_clean",
-    "plan_patched",
-    "plan_restyled",
-    "deferred_inline",
-    "deferred_decoration",
-    "arrived_inline",
-    "arrived_decoration",
-    "write_ns",
-    "restyled_elements",
-    "damage_paint",
-    "damage_layout",
-    "damage_rebox",
-    "has_marked",
-    "rebox_units",
-    "not_own_root_canvas",
-    "not_own_inline",
-    "not_own_hidden",
-    "not_own_clone",
-    "not_own_filter",
-    "not_own_transform",
-    "not_own_decoration",
-    "not_own_band_effect",
-    "not_own_band_paint",
-    "not_own_band_nested",
-    "not_own_band_geometry",
-    "not_own_kind",
-    "not_own_other",
-];
+mod names;
+pub use names::{NAMES, read};
+use names::{PATH, counters};

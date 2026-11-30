@@ -194,12 +194,10 @@ mod tests {
         assert_eq!(f32::from(para.indent_of(true, true, None)), 0.);
     }
 }
-pub use crate::text::paragraph::line_types::Align;
-use crate::text::paragraph::line_types::ELLIPSIS;
-pub use crate::text::paragraph::line_types::Indent;
+pub use crate::text::paragraph::element::PointerTargets;
 pub(crate) use crate::text::paragraph::line_types::Line;
-use crate::text::paragraph::line_types::SOFT_HYPHEN;
-pub use crate::text::paragraph::line_types::Wrap;
+pub use crate::text::paragraph::line_types::{Align, Indent, Wrap};
+use crate::text::paragraph::line_types::{ELLIPSIS, SOFT_HYPHEN};
 pub use crate::text::paragraph::model::Paragraph;
 
 pub(crate) mod tabs;

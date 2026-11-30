@@ -1,7 +1,6 @@
 //! Пространство имён по умолчанию из `@namespace url(…)` без префикса (css-namespaces-3 §2.2):
 //! действует на селекторы типа во время разбора таблицы.
 
-use super::SelectorCx;
 use crate::style::css::TypeNamespace;
 
 /// Ограничение пространства и имя проверяются независимо, без декодирования имени.
@@ -21,21 +20,6 @@ pub fn tag_matches(want: &str, ns: TypeNamespace, tag: &str, foreign: bool) -> b
 /// here; all-lower-case names keep the exact comparison.
 fn same_name(want: &str, tag: &str) -> bool {
     want == tag || (tag.bytes().any(|b| b.is_ascii_uppercase()) && want.eq_ignore_ascii_case(tag))
-}
-
-/// Годные селекторы списка `:is()` с отдельным контекстом namespace.
-pub fn is_args(arg: &str, namespace: TypeNamespace) -> Vec<crate::style::css::Selector> {
-    let ns = match namespace {
-        TypeNamespace::Any => None,
-        TypeNamespace::Xhtml => Some(true),
-        TypeNamespace::Foreign => Some(false),
-    };
-    let cx = SelectorCx::with_default_ns(ns);
-    crate::style::css::split_selector_list(arg)
-        .into_iter()
-        .filter_map(|one| crate::style::css::Selector::parse_in(one.trim(), &cx))
-        .filter(|s| !s.has_pseudo_element())
-        .collect()
 }
 
 #[cfg(test)]
@@ -87,7 +71,7 @@ mod tests {
             (Some(true), TypeNamespace::Xhtml),
             (Some(false), TypeNamespace::Foreign),
         ] {
-            let cx = super::SelectorCx::with_default_ns(default);
+            let cx = crate::style::css::SelectorCx::with_default_ns(default);
             for (source, name) in [
                 (r"\1", "\u{1}"),
                 (r"\1 é", "\u{1}é"),
@@ -121,19 +105,19 @@ mod tests {
             (Some(true), TypeNamespace::Xhtml),
             (Some(false), TypeNamespace::Foreign),
         ] {
-            let cx = super::SelectorCx::with_default_ns(default);
+            let cx = crate::style::css::SelectorCx::with_default_ns(default);
             let outer = Selector::parse_in(r":is(\1 é, DIV):where(:is(div))", &cx).unwrap();
             assert_eq!(outer.argument_namespace, expected);
             assert_eq!(outer.also[0], r"is(\1 é, DIV)");
-            let parsed = super::is_args(r"\1 é, DIV", outer.argument_namespace);
+            let parsed = &outer.prepared(r"is(\1 é, DIV)").unwrap().list;
             assert_eq!(parsed.len(), 2);
             assert_eq!(parsed[0].tag.as_deref(), Some("\u{1}é"));
             assert_eq!(parsed[1].tag.as_deref(), Some("div"));
             assert!(parsed.iter().all(|s| s.tag_namespace == expected));
-            let nested = super::is_args(":is(div)", outer.argument_namespace);
+            let nested = &outer.prepared("where(:is(div))").unwrap().list;
             assert_eq!(nested[0].argument_namespace, expected);
             for arg in ["\u{1}", "\u{1}é", "\u{1}h", "\u{1}o", "\u{1}💡"] {
-                let _ = super::is_args(arg, expected);
+                let _ = Selector::parse_in(&format!(":is({arg})"), &cx);
             }
         }
     }

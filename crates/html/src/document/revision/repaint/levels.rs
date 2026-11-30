@@ -66,9 +66,7 @@ impl Document {
         let Ok(probe) = cache.probe(input, theme_css, media, values) else {
             return Levels::document(document, "probe");
         };
-        let (mutated, after): (Vec<_>, Vec<&[_]>) = (batch.elements.iter())
-            .map(|c| (c.element.clone(), &c.new[..]))
-            .unzip();
+        let (mutated, after) = batch.mutated();
         let mut targets = cache.targets(&probe, changed, (&mutated, &after));
         // `attr()` reads an attribute of the element its declaration applies
         // to (css-values-5 §7.7): a changed name the sheets or a mutated
@@ -138,6 +136,7 @@ impl Document {
             },
             None => None,
         };
+        let quirks = values.quirks();
         let entries = (targets.iter())
             .zip(before.into_iter().zip(after))
             .enumerate();
@@ -154,24 +153,25 @@ impl Document {
                     continue;
                 }
             };
+            // The style change event comes first: a restyle that also
+            // changes a box of the element transitions as well.
+            let restyled = *old.style != *new.style;
+            if restyled
+                && let Some(why) =
+                    self.start_transition(&mut batch.states, target, &old.style, &new.style)
+            {
+                levels.deeper(target, why);
+                continue;
+            }
             if let Some(why) = rest_change(&old.rest, &new.rest) {
                 levels.deeper(target, why);
                 continue;
             }
-            // The hover layer of the box is a cascaded stage of its own
-            // (`walk::pseudo_styles`): a paint change of it is written in
-            // place with the box's, any other change rebuilds the box.
-            let hover = match (&old.rest.hover, &new.rest.hover) {
-                (a, b) if a == b => None,
-                (Some(a), Some(b)) if parent.is_none() && a.damage(b, false).0 <= Damage::Paint => {
-                    Some(b.clone())
-                }
-                _ => {
-                    levels.deeper(target, "hover");
-                    continue;
-                }
-            };
-            if *old.style == *new.style && hover.is_none() {
+            if !restyled {
+                continue;
+            }
+            if let Some(why) = super::quirks::reach(quirks, target, &old.style, &new.style) {
+                levels.deeper(target, why);
                 continue;
             }
             // A restyled unwrapped wrapper: its values reach every top-level
@@ -193,7 +193,8 @@ impl Document {
             };
             let borders = painted_borders(&old) && painted_borders(&new);
             let damage = match old.damage(&new, borders) {
-                (Damage::None, _) => (Damage::Paint, "hover"),
+                // Values no stage reads: written in place, nothing redrawn.
+                (Damage::None, _) => (Damage::Paint, "value"),
                 (Damage::Rebox, why) => {
                     super::why_value::note(why, &old, &new);
                     levels.deeper(target, why);
@@ -209,7 +210,6 @@ impl Document {
                 tag: super::super::adopt::tag_of(target),
                 handle: target.clone(),
                 damage,
-                hover,
                 old,
                 new,
             };
@@ -227,7 +227,7 @@ impl Document {
     }
 }
 
-/// The first output of the walk's entry beside the style and the hover layer
+/// The first output of the walk's entry beside the style
 /// that differs: each is a box of the element (pseudo-elements, a list marker, a shadow tree)
 /// or reaches its descendants' cascades (custom properties).
 fn rest_change(a: &ProbedRest, b: &ProbedRest) -> Option<&'static str> {

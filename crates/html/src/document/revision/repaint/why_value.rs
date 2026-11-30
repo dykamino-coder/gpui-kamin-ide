@@ -35,8 +35,9 @@ fn debug(c: &Computed, group: &str) -> String {
     }
 }
 
-/// About 60 characters of each side from just before their first difference.
-fn first_difference(a: &str, b: &str) -> String {
+/// About 60 characters of each side from just before their first difference
+/// (also the journal of an isolated walk, `rebox::why_isolated`).
+pub(super) fn first_difference(a: &str, b: &str) -> String {
     let at = a
         .char_indices()
         .zip(b.chars())

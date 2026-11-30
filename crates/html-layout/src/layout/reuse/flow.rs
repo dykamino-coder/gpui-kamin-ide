@@ -133,7 +133,7 @@ impl FlowReuse {
                 self.store.reset();
             }
             if !keep_replays {
-                self.store.reset_replays();
+                self.store.reset_replays(true);
             }
             let warm = self.store.settled.replace(settled) && settled;
             self.store.warm.set(warm);

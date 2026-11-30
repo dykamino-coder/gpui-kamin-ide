@@ -8,7 +8,11 @@ impl Scene {
     pub(crate) fn transform_vector(mut self, transform: VectorTransform) -> Self {
         let matrix = transform.matrix();
         let groups = mem::take(&mut self.groups);
+        // KaminIDE patch: the presented copy names the record's hit entries.
+        let hits = mem::take(&mut self.hits);
         let mut scene = self.transform_commands(transform, matrix);
+        scene.hits.present(&hits, &transform.inverse_matrix());
+        scene.hits.seal();
         scene.groups = groups.into_iter().map(|mut group| {
             group.bounds = map_bounds(group.bounds, matrix);
             group.blur_radius *= transform.scale();

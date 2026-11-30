@@ -48,6 +48,10 @@ mod input_replay_tests;
 #[cfg(test)]
 mod painted_rects;
 #[cfg(test)]
+mod pointer_axes_tests;
+#[cfg(test)]
+mod pointer_target_tests;
+#[cfg(test)]
 mod scrollbar_track_tests;
 mod snapshot;
 #[cfg(test)]

@@ -124,6 +124,17 @@ impl Window {
                 a.debug_bounds_index = bounds.start[0];
                 b.debug_bounds_index = bounds.end[0];
             }
+            // The record lies in the copy only when its hit entries do: equal
+            // empty command and state ranges of neighbours do not tell them apart.
+            let hits = &self.rendered_frame.scene.hits;
+            let edge = |x: [u32; 2]| (x[0], x[1]);
+            if !hits.holds(edge(start.hits)..edge(end.hits), edge(a.hits)..edge(b.hits)) {
+                continue;
+            }
+            // The copy's entries all stand before its first command, after
+            // what stood there, in their order: an edge lies as far into them.
+            let stand = |x: [u32; 2]| [here.hits[0], here.hits[1] + hits.between(edge(start.hits), edge(x))];
+            (a.hits, b.hits) = (stand(a.hits), stand(b.hits));
             a.words = words.start;
             b.words = words.end;
             a.line = lines.start;
@@ -133,6 +144,9 @@ impl Window {
         }
     }
 }
+
+#[cfg(test)]
+mod hits_tests;
 
 #[cfg(test)]
 mod tests {

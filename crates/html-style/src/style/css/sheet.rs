@@ -6,6 +6,7 @@ use crate::values::ValueCx;
 pub mod default_ns;
 mod nesting;
 mod parse_cx;
+mod prologue;
 pub use parse_cx::LayerRegistry;
 pub use parse_cx::{CustomMedia, SelectorCx, SheetCx};
 mod rules;
@@ -20,45 +21,27 @@ pub fn parse_stylesheet(css: &str) -> Result<Vec<Rule>, crate::dom::outcome::Doc
     parse_stylesheet_media(css, Media::default())
 }
 
-/// Префиксы действительных `@namespace` (css-namespaces-3 §2): «must follow
-/// all @charset and @import rules and precede all other non-ignored at-rules
-/// and style rules … Otherwise the @namespace rule is invalid». Даже пустой
-/// `@media {}` или `@supports (…) {}` закрывает пролог (`at-media-003`,
-/// `at-supports-045`).
-/// Возвращает префиксы и пространство по умолчанию (`url(…)` без префикса).
-fn declared_prefixes(css: &str) -> (std::collections::HashMap<String, String>, Option<bool>) {
-    let mut set = std::collections::HashMap::new();
-    let mut default_ns = None;
-    let cleaned = strip_comments(css);
-    let mut rest = cleaned.as_str();
-    loop {
-        rest = stylesheet_tokens::start(rest);
-        let Some((piece, tail)) = next_piece(rest) else {
-            break;
-        };
-        rest = tail;
-        let Piece::Statement { head } = piece else {
-            break;
-        };
-        let low = head.trim().to_ascii_lowercase();
-        if low.starts_with("@charset") || low.starts_with("@import") || low.starts_with("@layer") {
-            continue;
+/// A `@namespace` statement of the sheet's prologue (css-namespaces-3 §2):
+/// «must follow all @charset and @import rules and precede all other
+/// non-ignored at-rules and style rules … Otherwise the @namespace rule is
+/// invalid». The parser of the sheet reads it in place (`sheet_rules`), so a
+/// prefix exists for the selectors after it; even an empty `@media {}` or
+/// `@supports (…) {}` closes the prologue (`at-media-003`, `at-supports-045`),
+/// an ignored rule does not (`prologue`). Whether it declared a namespace:
+/// a malformed rule is ignored.
+pub(super) fn declare_namespace(head: &str, cx: &mut SelectorCx) -> bool {
+    let Some((prefix, uri)) = namespace_declaration(&head.trim()["@namespace".len()..]) else {
+        return false;
+    };
+    match prefix {
+        Some(prefix) => {
+            let prefixes = cx.prefixes.get_or_insert_with(Default::default);
+            std::rc::Rc::make_mut(prefixes).insert(prefix, uri);
         }
-        let Some(_) = low.strip_prefix("@namespace") else {
-            break;
-        };
-        if let Some((prefix, uri)) = namespace_declaration(&head.trim()["@namespace".len()..]) {
-            match prefix {
-                Some(prefix) => {
-                    set.insert(prefix, uri);
-                }
-                None => default_ns = Some(uri == "http://www.w3.org/1999/xhtml"),
-            }
-        }
+        None => cx.default_ns = Some(uri == "http://www.w3.org/1999/xhtml"),
     }
-    (set, default_ns)
+    true
 }
-
 /// CSS Namespaces 3: an optional identifier followed by a string or URL.
 fn namespace_declaration(raw: &str) -> Option<(Option<String>, String)> {
     let raw = raw.trim();
@@ -173,16 +156,17 @@ pub fn parse_document_sheet(
     vcx: ValueCx<'_>,
 ) -> Result<Vec<Rule>, crate::budget::admission::Error> {
     crate::count_work!(SheetsParsed, 1);
-    let (prefixes, default_ns) = declared_prefixes(css);
     let mut cx = SheetCx {
         doc: vcx.doc,
         layers,
         layer_now: (String::new(), Vec::new()),
+        // The prefixes are declared as the parser meets the prologue.
         selectors: SelectorCx {
-            prefixes: Some(std::rc::Rc::new(prefixes)),
-            default_ns,
+            prefixes: Some(Default::default()),
+            default_ns: None,
         },
         custom_media: resolve_custom_media(custom_media_of(css), media, vcx)?,
+        prologue: Default::default(),
     };
     sheet_rules(css, media, true, &mut cx)
 }

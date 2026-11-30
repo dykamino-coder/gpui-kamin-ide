@@ -18,9 +18,11 @@
 //!   они пишутся в слой (`layer_write`), а ревизия сохраняет кадр, как
 //!   `Clean`; иначе — новый сохраняемый кадр, как `Patched`.
 
-use crate::document::{Document, bound_contract, state::DocState};
+use crate::document::{Document, bound_contract};
 use crate::{dom::Node, paint::box_tree::styled, style::computed::Damage};
 use std::rc::Rc;
+
+mod adopt;
 
 /// COW paths changed by attribute writes. A paint restyle can also copy
 /// paths to boxes whose attributes did not change.
@@ -88,7 +90,7 @@ impl Document {
                 );
             }
             Plan::Patched(nodes) => {
-                *self = self.adopted(
+                let next = self.adopted(
                     nodes,
                     None,
                     key,
@@ -96,9 +98,10 @@ impl Document {
                     #[cfg(feature = "engine-bench")]
                     timings,
                 );
+                self.replace_with(next);
             }
             Plan::Restyled(edited, restyled, ..) => {
-                *self = self.adopted(
+                let next = self.adopted(
                     edited.nodes,
                     Some(&restyled),
                     key,
@@ -106,6 +109,7 @@ impl Document {
                     #[cfg(feature = "engine-bench")]
                     timings,
                 );
+                self.replace_with(next);
             }
         }
     }
@@ -198,52 +202,5 @@ impl Document {
         self.reuse.defer_repaints(taken.deferred);
         self.reuse.defer_frames(frames);
         true
-    }
-
-    /// Следующая ревизия с деревом `nodes` и прежними значениями документа;
-    /// `restyled` — элементы с новыми каскадными значениями (`Plan::Restyled`).
-    fn adopted(
-        &self,
-        nodes: Vec<Node>,
-        restyled: Option<&[u64]>,
-        key: u64,
-        revision: &crate::budget::RevisionBudget,
-        #[cfg(feature = "engine-bench")] timings: crate::document::BuildTimings,
-    ) -> Document {
-        let state = DocState::adopting(&self.state);
-        let base = state.values.images.borrow().base().cloned();
-        state.values.admit_revision(revision.clone(), base.as_ref());
-        // Документ отпускает выведенные группы стиля в Drop.
-        state.values.hold_document();
-        crate::document::boxes::BoxTree::edit(&state.boxes).publish_document(
-            &nodes,
-            Some(&self.nodes),
-            &state.values,
-        );
-        match restyled {
-            // A restyle reaches the records as a rebuild's does.
-            Some(ids) => self.reuse.restyle(&self.nodes, &nodes, ids),
-            // The records hold for the patched tree only by the next build's
-            // comparison (`layout::reuse::Store::patch`).
-            None => self.reuse.patch(),
-        }
-        Document {
-            state,
-            nodes: Rc::new(nodes),
-            tree: crate::document::scope::next_tree(),
-            retained: Default::default(),
-            root_phases: self.root_phases.clone(),
-            reuse: self.reuse.clone(),
-            restyle: self.restyle.clone(),
-            root: self.root.clone(),
-            key,
-            theme_css: self.theme_css.clone(),
-            base_url: self.base_url.clone(),
-            xml: self.xml,
-            last_failure: None,
-            media_reads: self.media_reads.clone(),
-            #[cfg(feature = "engine-bench")]
-            timings,
-        }
     }
 }

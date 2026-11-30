@@ -164,10 +164,6 @@ pub(super) fn subtree(nodes: &[Node], opts: &RenderOpts) -> Result<bool, super::
             });
             return Err(super::Refusal::Subtree);
         }
-        // A kept paragraph keeps no note of the hover it paints.
-        if !super::super::plain::all_elements(e, super::super::plain::hover_free) {
-            return Err(super::Refusal::Hover);
-        }
         // A style that folded a viewport length at the cascade (`font-size: 1vw` is pixels by
         // now) changes at a new window width without a build epoch: it reads the width too.
         reads = reads

@@ -109,6 +109,7 @@ mod tests {
             fill: 0,
             iterations: 1.0,
             reverse: false,
+            timeline: false,
         }
     }
 

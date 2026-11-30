@@ -9,10 +9,12 @@
 mod attributes;
 mod children;
 mod source;
+mod states;
 pub(super) use attributes::attribute_records;
 pub use source::SourceNode;
 pub(super) use source::open;
-use source::parent;
+pub(super) use source::parent;
+pub(super) use states::States;
 
 use super::apply::ApplyError;
 use html5ever::{Attribute, QualName};
@@ -60,6 +62,8 @@ pub(super) struct Batch {
     children: children::Changes,
     pub(super) texts: Vec<TextChange>,
     pub(super) elements: Vec<AttrChange>,
+    /// Element states (`:hover`, …) the batch changes (`states`).
+    pub(super) states: States,
 }
 
 type Address = *const markup5ever_rcdom::Node;
@@ -182,17 +186,40 @@ impl Batch {
         Ok(batch)
     }
 
+    /// A batch of element state changes only.
+    pub(super) fn of_states(states: States) -> Self {
+        Self {
+            states,
+            ..Self::default()
+        }
+    }
+
+    /// The mutated elements, attribute changes first with their attributes
+    /// after the batch, then the elements whose states change, which keep
+    /// their attributes (past the end of the second list).
+    pub(super) fn mutated(&self) -> (Vec<Handle>, Vec<&[Attribute]>) {
+        let (mut mutated, after): (Vec<_>, Vec<&[_]>) = (self.elements.iter())
+            .map(|c| (c.element.clone(), &c.new[..]))
+            .unzip();
+        mutated.extend(self.states.changes.iter().map(|c| c.element.clone()));
+        (mutated, after)
+    }
+
     pub(super) fn changes_children(&self) -> bool {
         !self.children.is_empty()
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.texts.is_empty() && self.elements.is_empty() && !self.changes_children()
+        self.texts.is_empty()
+            && self.elements.is_empty()
+            && self.states.changes.is_empty()
+            && !self.changes_children()
     }
 
     /// Записать итоговые значения в исходный DOM.
     pub(super) fn write(&mut self) {
         self.store(|t| &t.new, |e| &e.new);
+        self.states.store(true);
         self.children.exchange(true);
     }
 
@@ -200,6 +227,7 @@ impl Batch {
     pub(super) fn undo(&mut self) {
         self.children.exchange(false);
         self.store(|t| &t.old, |e| &e.old);
+        self.states.store(false);
     }
 
     fn store(

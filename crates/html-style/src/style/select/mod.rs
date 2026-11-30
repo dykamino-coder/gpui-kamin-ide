@@ -72,6 +72,9 @@ pub struct Ancestor {
     /// The control is checked or the option selected (`:checked`,
     /// `dom::form_state`).
     pub checked: bool,
+    /// Dynamic states of the element (:hover, :focus, …) the document
+    /// keeps for it (ElementState).
+    pub state: crate::style::css::ElementState,
     /// Нет детей-элементов и текста (`:empty`, selectors-4 §14.2).
     pub empty: bool,
     /// Элемент вне пространства имён XHTML (SVG, MathML): для `@namespace`

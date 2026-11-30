@@ -13,7 +13,6 @@ fn element(style: Computed, children: Vec<Element>) -> Element {
         anim: None,
         tag: "div".into(),
         style: style.into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: (children.into_iter().map(Node::Element).collect::<Vec<_>>()).into(),
