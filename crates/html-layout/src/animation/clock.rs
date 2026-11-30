@@ -154,6 +154,7 @@ impl Clock {
 
     /// The frame `sample` gives at `cx`'s time, for a composited effect
     /// sampled after recording, where no window is at hand (`gpui::LiveEffect`).
+    /// Its window and serial are 0: a local time reads only source and elapsed.
     pub fn peek(&self, cx: &App) -> AnimationFrame {
         let state = self.state.borrow();
         let (source, elapsed) = state

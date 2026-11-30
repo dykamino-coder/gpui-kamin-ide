@@ -12,13 +12,22 @@
 //! frame itself, outside any recording, so the record stays publishable.
 
 use super::{App, Window};
-use crate::{Corners, Point, ScaledPixels, TransformationMatrix};
+use crate::{Bounds, Corners, Point, Scene, ScaledPixels, TransformationMatrix, point, size};
 use std::rc::Rc;
 
 /// A live composite effect: what the group shows at the frame's time.
 pub trait LiveEffect {
     /// The effect at the current frame.
     fn sample(&self, cx: &App) -> LiveSample;
+
+    /// Every place the effect shows ink (device pixels, as painted) at:
+    /// the group covers it, so that its buffer is no larger than what
+    /// it shows (cc sizes a layer by its content, not by its clip).
+    /// None: anywhere in the clip.
+    fn reach(&self, ink: Bounds<ScaledPixels>) -> Option<Bounds<ScaledPixels>> {
+        let _ = ink;
+        None
+    }
 }
 
 /// One sample of a live effect.
@@ -42,12 +51,23 @@ pub struct LiveGroup {
     /// content with it, and the transform moves along.
     anchor: Point<ScaledPixels>,
     opacity: f32,
+    /// Names the group's hit entries (Place::live); copies share it.
+    id: u64,
+    /// The sampled transform's inverse about the painted content, which
+    /// the frame's hit queries map points through (FrameNodes::live).
+    hit: Option<[f32; 9]>,
 }
 
 impl LiveGroup {
     /// The sampled opacity the composite multiplies its label's by.
     pub fn opacity(&self) -> f32 {
         self.opacity
+    }
+
+    /// The group's hit name and the inverse its entries are seen through
+    /// this frame, if its transform is not the identity.
+    pub(crate) fn hit(&self) -> Option<(u64, [f32; 9])> {
+        self.hit.map(|map| (self.id, map))
     }
 }
 
@@ -71,15 +91,41 @@ fn projection(m: TransformationMatrix, shift: Point<ScaledPixels>) -> Option<[f3
     Some([ia, ib, -(ia * tx + ib * ty), ic, id, -(ic * tx + id * ty), 0., 0., 1.])
 }
 
+/// The area of a live group painted as `scene` within `clip`: its ink (with
+/// nested groups) where its effect moves it, within the clip, on whole
+/// pixels; the clip if nothing bounds it.
+pub(super) fn reach(scene: &Scene, effect: &dyn LiveEffect, clip: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
+    let corners = |b: &Bounds<ScaledPixels>| (b.origin.x.0, b.origin.y.0, b.origin.x.0 + b.size.width.0, b.origin.y.0 + b.size.height.0);
+    let ink = scene.surfaces.iter().map(|s| corners(&s.bounds)).chain(super::plane3d::ink_bounds(scene, TransformationMatrix::unit()));
+    let Some((x0, y0, x1, y1)) = ink.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))) else {
+        return clip;
+    };
+    let ink = Bounds { origin: point(ScaledPixels(x0), ScaledPixels(y0)), size: size(ScaledPixels(x1 - x0), ScaledPixels(y1 - y0)) };
+    let Some(reach) = effect.reach(ink) else { return clip };
+    let (x0, y0, x1, y1) = corners(&reach.intersect(&clip));
+    let (x0, y0, x1, y1) = (x0.floor(), y0.floor(), x1.ceil(), y1.ceil());
+    if !(x1 > x0 && y1 > y0) {
+        return clip;
+    }
+    Bounds { origin: point(ScaledPixels(x0), ScaledPixels(y0)), size: size(ScaledPixels(x1 - x0), ScaledPixels(y1 - y0)) }
+}
+
 impl Window {
     /// Paint `f` into a composition group whose transform and opacity
-    /// `effect` gives on every frame. The group covers the current clip, so
-    /// content moved by the effect stays covered while the record replays.
+    /// `effect` gives on every frame. The group covers its ink wherever the
+    /// effect moves it within the current clip (`reach`), so content moved
+    /// by the effect stays covered while the record replays.
     pub fn paint_live_group<R>(&mut self, effect: Rc<dyn LiveEffect>, f: impl FnOnce(&mut Self) -> R) -> R {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let area = self.content_mask().bounds;
+        let before = self.next_frame.scene.hits.pending();
+        self.live_reach = Some(effect.clone());
         let result = self.paint_group(area, Corners::default(), 0., 1., 0, &[], None, None, f);
+        // Its entries are hit where the composite shows them.
+        self.next_frame.scene.hits.mark_live(before, id);
         let group = self.next_frame.scene.groups.last_mut().expect("live group");
-        group.live = Some(LiveGroup { effect, anchor: group.bounds.origin, opacity: 1. });
+        group.live = Some(LiveGroup { effect, anchor: group.bounds.origin, opacity: 1., id, hit: None });
         result
     }
 
@@ -93,6 +139,7 @@ impl Window {
             live.opacity = sample.opacity;
             let shift = group.bounds.origin - live.anchor;
             group.projection = projection(sample.transform, shift);
+            live.hit = projection(sample.transform, Point::default());
         }
         if running {
             // Like a host property: no element of the record changed.

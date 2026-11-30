@@ -11,7 +11,7 @@
 //! it landed before — the order a frame draws in (Blink hit-tests its
 //! layers in paint order too, `paint_layer.cc` `HitTestChildren`).
 
-use super::{ChunkSource, HitLeaf, HitList, HitNode, Place, SIDE, class_of, cursor_of, hit_counters, in_rounded, key_of};
+use super::{ChunkSource, HitLeaf, HitList, HitNode, Place, PlaneMap, SIDE, class_of, cursor_of, hit_counters, in_rounded, key_of};
 use crate::{Bounds, CursorStyle, Pixels, Point, ScaledPixels, ScrollNodeId, point, px};
 use smallvec::SmallVec;
 
@@ -31,9 +31,17 @@ pub struct HitTarget {
 #[derive(Default)]
 pub(crate) struct FrameNodes {
     pub(crate) nodes: Vec<(ScrollNodeId, Point<Pixels>, Bounds<ScaledPixels>)>,
+    /// KaminIDE patch: each live group's sampled transform this frame, as
+    /// the inverse about where its content was painted (`Place::live`); a
+    /// group shown untransformed has none.
+    pub(crate) live: Vec<(u64, PlaneMap)>,
 }
 
 impl FrameNodes {
+    fn live(&self, id: u64) -> Option<PlaneMap> {
+        self.live.iter().find(|(n, _)| *n == id).map(|&(_, map)| map)
+    }
+
     fn of(&self, id: ScrollNodeId) -> Option<(Point<Pixels>, Bounds<ScaledPixels>)> {
         self.nodes.iter().find(|(n, _, _)| *n == id).map(|&(_, at, clip)| (at, clip))
     }
@@ -60,7 +68,7 @@ struct Search<'a> {
 pub(crate) fn trace_at<'a>(sources: impl IntoIterator<Item = (Path, &'a HitList)>, nodes: &FrameNodes, space: u64, p: Point<ScaledPixels>) -> Vec<String> {
     let mut search = Search { nodes, space, frame_point: p, best: None, scratch: Vec::new(), trace: Some(Vec::new()) };
     for (path, list) in sources {
-        search.list(list, &path, p, Place::default(), Point::default());
+        search.list(list, &path, p, Place::default(), Point::default(), None);
     }
     search.trace.unwrap_or_default()
 }
@@ -76,7 +84,7 @@ pub(crate) fn element_at<'a>(
     let started = std::time::Instant::now();
     let mut search = Search { nodes, space, frame_point: p, best: None, scratch: Vec::new(), trace: None };
     for (path, list) in sources {
-        search.list(list, &path, p, Place::default(), Point::default());
+        search.list(list, &path, p, Place::default(), Point::default(), None);
     }
     hit_counters::add(&hit_counters::QUERIES, 1);
     hit_counters::add(&hit_counters::QUERY_NS, started.elapsed().as_nanos() as u64);
@@ -85,9 +93,20 @@ pub(crate) fn element_at<'a>(
 
 impl Search<'_> {
     /// `moved`: how far the copies around `list` moved it (device pixels).
-    fn list(&mut self, list: &HitList, path: &Path, p: Point<ScaledPixels>, outer: Place, moved: Point<ScaledPixels>) {
+    /// `live`: the inverse of the live group around `list`, which its
+    /// leaves apply about where their entries lie now (`leaf`).
+    fn list(&mut self, list: &HitList, path: &Path, p: Point<ScaledPixels>, outer: Place, moved: Point<ScaledPixels>, live: Option<PlaneMap>) {
         for chunk in &list.chunks {
             let place = chunk.place;
+            // A chunk that moves, projects or animates again inside the live
+            // group takes the group's inverse here, before its own place.
+            let (p, live) = match live {
+                Some(map) if place.offset != Point::default() || place.projection.is_some() || place.live.is_some() => {
+                    let Some(q) = map.apply(p) else { continue };
+                    (q, None)
+                }
+                live => (p, live),
+            };
             if place.clip.is_some_and(|clip| !clip.contains(&p)) {
                 continue;
             }
@@ -113,13 +132,14 @@ impl Search<'_> {
                 }
             }
             let moved = moved + place.offset;
+            let live = place.live.and_then(|id| self.nodes.live(id)).or(live);
             match &chunk.source {
-                ChunkSource::List(list) => self.list(list, &path, inner, here, moved),
+                ChunkSource::List(list) => self.list(list, &path, inner, here, moved, live),
                 ChunkSource::Leaf(leaf, range) if leaf.space == self.space => {
                     // A fresh leaf's entries are numbered on from the chunk's;
                     // a copied leaf's keep their own order.
                     let first = if chunk.fresh { i64::from(chunk.seq) - i64::from(range.start) } else { 0 };
-                    self.leaf(leaf, range.clone(), &path, inner, here, moved, first)
+                    self.leaf(leaf, range.clone(), &path, inner, here, moved, first, live)
                 }
                 ChunkSource::Leaf(..) => {}
             }
@@ -142,7 +162,14 @@ impl Search<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn leaf(&mut self, leaf: &HitLeaf, range: std::ops::Range<u32>, path: &Path, p: Point<ScaledPixels>, place: Place, moved: Point<ScaledPixels>, first: i64) {
+    fn leaf(&mut self, leaf: &HitLeaf, range: std::ops::Range<u32>, path: &Path, p: Point<ScaledPixels>, place: Place, moved: Point<ScaledPixels>, first: i64, live: Option<PlaneMap>) {
+        // The point where entries moved by `shift` lie: under a live group
+        // the group's inverse about where they lie now (the composite moves
+        // the transform with the box, `live_group::projection`).
+        let at = |shift: Point<ScaledPixels>| match live {
+            Some(map) => map.apply(p - shift),
+            None => Some(p - shift),
+        };
         // Entries under different scroll nodes move apart: each distinct
         // shift maps the point for the entries that move by it (unmarked
         // entries by the node their copy landed under).
@@ -156,7 +183,7 @@ impl Search<'_> {
         }
         // A leaf none of whose shifts brings the point into its bounds is
         // culled before its index is built.
-        if !shifts.iter().any(|shift| leaf.may_hold(p - *shift)) {
+        if !shifts.iter().any(|shift| at(*shift).is_some_and(|q| leaf.may_hold(q))) {
             return;
         }
         let mut candidates = std::mem::take(&mut self.scratch);
@@ -165,14 +192,16 @@ impl Search<'_> {
         // is scanned: its index would cost more than it saves.
         if leaf.entries.len() <= SCAN {
             for (i, entry) in leaf.entries.iter().enumerate() {
-                if shifts.iter().any(|shift| entry.rect.contains(&(p - *shift))) {
+                if shifts.iter().any(|shift| at(*shift).is_some_and(|q| entry.rect.contains(&q))) {
                     candidates.push(i as u32);
                 }
             }
         } else {
             let index = leaf.index();
             for shift in &shifts {
-                index.containing(&leaf.entries, p - *shift, &mut candidates);
+                if let Some(q) = at(*shift) {
+                    index.containing(&leaf.entries, q, &mut candidates);
+                }
             }
         }
         candidates.retain(|&i| range.contains(&i));
@@ -191,7 +220,7 @@ impl Search<'_> {
             if self.trace.is_none() && self.best.as_ref().is_some_and(|(best, _)| *best >= key) {
                 break;
             }
-            let found = self.test(leaf, i, p, &place, moved);
+            let found = self.test(leaf, i, &at, &place, moved);
             if let Some(trace) = &mut self.trace {
                 let e = &leaf.entries[i as usize];
                 trace.push(format!("{:?} owner={} rect={:?} hit={:?}", key, e.owner, e.rect, found.map(|t| t.key)));
@@ -205,14 +234,14 @@ impl Search<'_> {
         self.scratch = candidates;
     }
 
-    /// Entry `i` of `leaf` holds `p` exactly: its target.
-    fn test(&self, leaf: &HitLeaf, i: u32, p: Point<ScaledPixels>, place: &Place, moved: Point<ScaledPixels>) -> Option<HitTarget> {
+    /// Entry `i` of `leaf` holds the point `at` gives for its shift exactly: its target.
+    fn test(&self, leaf: &HitLeaf, i: u32, at: &dyn Fn(Point<ScaledPixels>) -> Option<Point<ScaledPixels>>, place: &Place, moved: Point<ScaledPixels>) -> Option<HitTarget> {
         let entry = &leaf.entries[i as usize];
         let (shift, clip) = match leaf.node(entry.aux) {
             Some(node) => self.shift(Some(node), leaf.scale, moved),
             None => self.shift(place.node.as_ref(), leaf.scale, Point::default()),
         };
-        let q = p - shift;
+        let q = at(shift)?;
         if !entry.rect.contains(&q) || clip.is_some_and(|c| !c.contains(&self.frame_point) && place.projection.is_none()) {
             return None;
         }

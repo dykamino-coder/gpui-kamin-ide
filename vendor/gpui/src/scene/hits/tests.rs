@@ -133,3 +133,32 @@ fn the_frontmost_entry_wins_and_the_root_lies_under_the_bottom_layer() {
     assert_eq!(at(90., 90.), Some(1));
     assert_eq!(query::element_at([(Default::default(), &*list)], &nodes, 2, p(10., 10.)), None);
 }
+
+/// A live group is hit where its composite shows it: through the inverse
+/// of its sampled transform, about where its entries lie after their scroll
+/// shift (`live_group::projection` moves the transform with the box).
+#[test]
+fn a_live_group_is_hit_where_its_transform_shows_it() {
+    let node = HitNode { id: crate::ScrollNodeId(1, 0), at: crate::point(crate::px(0.), crate::px(0.)) };
+    let mut group = SceneHits::default();
+    group.push(1, 1., entry(5, rect(10., 10., 10., 10.), 0), None, Some(node));
+    let mut scene = SceneHits::default();
+    let before = scene.pending();
+    scene.append_list(&group.take(), 0, Place::default());
+    scene.mark_live(before, 7);
+    let list = scene.seal();
+    // Scaled twice about the painted origin: the box shows at 20..40.
+    let scaled = PlaneMap([0.5, 0., 0., 0., 0.5, 0., 0., 0., 1.]);
+    let still = |y: f32| query::FrameNodes { nodes: vec![(node.id, crate::point(crate::px(0.), crate::px(y)), rect(0., 0., 1000., 1000.))], live: vec![(7, scaled)] };
+    let at = |nodes: &FrameNodes, x, y| query::element_at([(Path::default(), &*list)], nodes, 1, p(x, y)).map(|t| t.key);
+    let nodes = still(0.);
+    assert_eq!(at(&nodes, 35., 35.), Some(5), "inside the shown box");
+    assert_eq!(at(&nodes, 12., 12.), None, "where the box was painted");
+    // Scrolled 30 px up: the scaled box moved with it, to 20..40 × -10..10.
+    let nodes = still(-30.);
+    assert_eq!(at(&nodes, 30., 0.), Some(5), "the scaled box, scrolled");
+    assert_eq!(at(&nodes, 30., 30.), None, "the scale is about the scrolled box");
+    // Shown untransformed (no map this frame): hit where painted.
+    let plain = query::FrameNodes { live: Vec::new(), ..still(0.) };
+    assert_eq!(at(&plain, 12., 12.), Some(5));
+}

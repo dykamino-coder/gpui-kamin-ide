@@ -16,6 +16,8 @@
 #[cfg(test)]
 mod animation_tests;
 #[cfg(test)]
+mod composite_tests;
+#[cfg(test)]
 mod auto_margin_center_tests;
 #[cfg(test)]
 mod auto_margin_context_tests;

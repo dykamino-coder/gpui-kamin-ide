@@ -17,9 +17,11 @@ use super::{
 use crate::{document::state::DocState, style::computed::AnimSpec};
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, LiveEffect, LiveSample, Pixels, TransformationMatrix, Window,
+    LayoutId, LiveEffect, LiveSample, Pixels, ScaledPixels, TransformationMatrix, Window, point,
 };
+mod matrix;
 mod plan;
+use matrix::{image, within};
 pub(super) use plan::plan;
 
 use std::{
@@ -226,23 +228,22 @@ impl LiveEffect for Effect {
             running: running || last,
         }
     }
-}
 
-/// `m`, which acts in the space `outer` maps to the device, acting on the device:
-/// `outer·m·outer⁻¹`; `m` itself when `outer` is the unit or singular.
-fn within(outer: TransformationMatrix, m: TransformationMatrix) -> TransformationMatrix {
-    let [[a, b], [c, d]] = outer.rotation_scale;
-    let det = a * d - b * c;
-    if outer == TransformationMatrix::unit() || det.abs() < 1e-12 {
-        return m;
+    /// The ink at every sampled time of one iteration (both directions),
+    /// and before the delay: an easing that overshoots shows there too.
+    /// Between two samples a turn bulges past their hull by at most
+    /// `1 - cos(π/32)` of its radius, which the margin covers.
+    fn reach(&self, ink: Bounds<ScaledPixels>) -> Option<Bounds<ScaledPixels>> {
+        let (delay, iteration) = (f64::from(self.spec.delay.max(0.)), f64::from(self.spec.seconds));
+        let times = std::iter::once(0.).chain((0..=32).map(|k| delay + iteration * f64::from(k) / 16.));
+        let mut hull = ink;
+        for elapsed in times {
+            let m = within(self.outer, (self.values)(elapsed).matrix(self.bounds, self.scale));
+            hull = hull.union(&image(m, ink));
+        }
+        let (w, h) = (hull.size.width.0, hull.size.height.0);
+        Some(hull.dilate(ScaledPixels(2. + 0.01 * (w * w + h * h).sqrt())))
     }
-    let [tx, ty] = outer.translation;
-    let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
-    let inverse = TransformationMatrix {
-        rotation_scale: [[ia, ib], [ic, id]],
-        translation: [-(ia * tx + ib * ty), -(ic * tx + id * ty)],
-    };
-    outer.compose(m).compose(inverse)
 }
 
 #[cfg(test)]
