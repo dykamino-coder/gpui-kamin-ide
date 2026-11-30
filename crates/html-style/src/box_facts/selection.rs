@@ -1,11 +1,11 @@
-//! Контекст выделения и курсора в прежнем однобайтном поле `no_select`.
+//! Selection and cursor context reuse the former one-byte `no_select` field.
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct SelectionFlags(u8);
 
 impl SelectionFlags {
-    /// Снятые html/body оставляют детям свой контекст в том же байте.
+    /// Folded html/body wrappers seed their children through the same byte.
     pub fn set_unwrapped_parent(&mut self, parent: Self) {
         self.0 = (self.0 & 3) | (parent.0 & 12) | 16;
     }

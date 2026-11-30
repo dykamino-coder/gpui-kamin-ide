@@ -1,4 +1,4 @@
-//! Контекст auto вычисляется сверху вниз один раз, без поиска предков.
+//! Auto context is computed top-down once, without ancestor walks.
 
 use crate::box_facts::SelectionFlags;
 use crate::values::ValueCx;

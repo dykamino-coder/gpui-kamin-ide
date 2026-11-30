@@ -1,4 +1,4 @@
-//! Явный курсор либо каретка готового редактируемого контекста auto.
+//! Explicit cursor or the caret of the precomputed editable auto context.
 
 use crate::style::computed::BoxStyle;
 use gpui::CursorStyle;

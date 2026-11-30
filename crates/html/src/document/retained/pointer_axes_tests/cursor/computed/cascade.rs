@@ -1,4 +1,4 @@
-//! Контекст auto проходит снятые обёртки и обычный рестайл поддерева.
+//! Auto context crosses folded wrappers and ordinary subtree restyling.
 
 use super::context::mutate;
 use super::*;

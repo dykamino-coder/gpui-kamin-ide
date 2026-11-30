@@ -25,9 +25,18 @@ pub enum FlatParent {
 /// first walk up out of a shadow tree and kept while they still hold.
 /// Weak, so a removed subtree is freed.
 #[derive(Default)]
-pub struct ShadowHosts(RefCell<HashMap<*const Node, Weak<Node>>>);
+pub struct ShadowHosts(
+    RefCell<HashMap<*const Node, Weak<Node>>>,
+    #[cfg(any(test, feature = "engine-test-support"))] std::cell::Cell<usize>,
+);
 
 impl ShadowHosts {
+    /// Parent reads in this document; resetting separates parsing from rendering.
+    #[cfg(any(test, feature = "engine-test-support"))]
+    pub fn take_parent_reads(&self) -> usize {
+        self.1.replace(0)
+    }
+
     fn host_of(&self, root: &Handle, document: &Handle) -> Option<Handle> {
         let holds =
             |host: &Handle| declarative_shadow(host).is_some_and(|(_, r)| Rc::ptr_eq(&r, root));
@@ -65,7 +74,7 @@ pub fn dom_parent(node: &Handle) -> Option<Handle> {
 /// The flat-tree parent of `node` in `document`.
 pub fn flat_parent(node: &Handle, document: &Handle, hosts: &ShadowHosts) -> FlatParent {
     #[cfg(any(test, feature = "engine-test-support"))]
-    PARENT_READS.with(|reads| reads.set(reads.get() + 1));
+    hosts.1.set(hosts.1.get() + 1);
     let Some(parent) = dom_parent(node) else {
         return FlatParent::Outside;
     };
@@ -85,17 +94,6 @@ pub fn flat_parent(node: &Handle, document: &Handle, hosts: &ShadowHosts) -> Fla
         },
         _ => FlatParent::Outside,
     }
-}
-
-#[cfg(any(test, feature = "engine-test-support"))]
-thread_local! {
-    static PARENT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// Число обращений к предкам на текущем потоке; сброс отделяет разбор от сборки.
-#[cfg(any(test, feature = "engine-test-support"))]
-pub fn take_parent_reads() -> usize {
-    PARENT_READS.with(|reads| reads.replace(0))
 }
 
 /// `node` and its flat-tree ancestor elements, nearest first; `None`: it is

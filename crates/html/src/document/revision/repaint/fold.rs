@@ -94,7 +94,7 @@ impl Unwrapped {
 }
 
 impl Parent {
-    /// Перенести контекст снятого родителя без записи в Computed.
+    /// Carry folded parent context without storing it in Computed.
     pub fn seed_cursor(&self, target: &Handle, style: &mut crate::dom::SharedStyle) {
         if under(target, &self.handle) {
             style.edit_tree(|tree| {

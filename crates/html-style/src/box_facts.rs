@@ -53,7 +53,7 @@ pub struct TreeFacts<C> {
     /// The nearest ancestor scrollport's axes, physical width then height,
     /// including an indefinite nearest scroller (css-writing-modes-4 §7.3.1).
     pub orthogonal_scrollport: Option<[AxisSizes; 2]>,
-    /// Использованный `user-select`, редактируемость и контекст button/select.
+    /// Used `user-select`, editability and button/select context.
     pub selection: SelectionFlags,
     /// The used `line-clamp` of the nearest clamp container, handed to the
     /// block containers and text inside it (css-overflow-4 §5.1).

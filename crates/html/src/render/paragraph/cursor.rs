@@ -1,4 +1,4 @@
-//! Курсор текста читает готовый контекст каскада; геометрия сохраняет результат.
+//! Text reads the precomputed cascade context; geometry retains the result.
 
 use crate::style::computed::BoxStyle;
 use gpui::CursorStyle;

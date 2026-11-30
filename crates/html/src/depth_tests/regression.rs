@@ -47,11 +47,15 @@ fn computed_cursor_builds_2000_levels_without_ancestor_reads() {
         );
         let document = Document::builder(&markup, "").build().unwrap();
         assert!(document.traversal_limit().is_none());
-        let reads = kamin_style::dom::shadow::flat::take_parent_reads;
-        reads();
+        let hosts = &document.values().doc.element_states.hosts;
+        hosts.take_parent_reads();
         let boxes = document.render(&options());
         assert!(!boxes.is_empty());
-        assert_eq!(reads(), 0, "построение не должно искать контекст у предков");
+        assert_eq!(
+            hosts.take_parent_reads(),
+            0,
+            "construction must not walk ancestors"
+        );
     });
 }
 
