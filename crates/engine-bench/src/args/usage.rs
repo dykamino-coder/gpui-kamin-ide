@@ -8,7 +8,7 @@ pub(crate) const USAGE: &str = "engine_bench <file.html> [--viewport WxH] [--run
     Relayout alternates the CSS viewport width by one pixel on the same Document; capture stays fixed.\n\
 Scroll dispatches one wheel step of 120 px down beside the root bar, in its visible content (viewport centre if unavailable).\n\
     Smooth-scroll runs whole live-vsync trajectories of --scroll-step px; --why reports animation frames/builds.\n\
-    Hover-scroll turns the wheel (120 px) every --wheel-interval-ms (default 50) at the still --pointer,\n\
+    Hover-scroll turns a mouse wheel (a three-line notch) every --wheel-interval-ms (default 50) at the still --pointer,\n\
     on the live clock: latency from each step's arrival to the first frame showing it, frames, CPU per frame.\n\
     Edit alternates the input and a local edit (--edit, default text) through Document::update,\n\
     then checks every captured edit frame against a fresh document; missing captures cannot pass.\n\

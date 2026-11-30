@@ -1,5 +1,6 @@
-//! `--mode hover-scroll`: wheel steps of `WHEEL_STEP` px at a fixed cadence
-//! (`--wheel-interval-ms`) under a still pointer (`--pointer`), on the live
+//! `--mode hover-scroll`: mouse wheel notches (three lines each, a smooth
+//! trajectory like a mouse's) at a fixed cadence (`--wheel-interval-ms`)
+//! under a still pointer (`--pointer`), on the live
 //! clock. The content moving under the pointer changes the hovered element,
 //! and its transitions run between the steps, as a mouse resting on a page
 //! whose wheel turns. Each step has an arrival time on the cadence; when the
@@ -20,6 +21,8 @@ const FRAME: Duration = Duration::from_micros(16_667);
 const QUIET: Duration = Duration::from_millis(300);
 /// Bound of the whole run after the last step.
 const TAIL_LIMIT: Duration = Duration::from_secs(5);
+/// Notches of room the series keeps below the drawn offset.
+const AHEAD: f32 = 8.0;
 
 struct Wheel {
     arrival: Instant,
@@ -91,7 +94,6 @@ pub(super) async fn run(
         frames: Vec::new(),
         missed: 0,
     };
-    let mut goal = window.read_with(cx, |view, _| view.doc.root_scroll_offset())?;
     let mut wheels: Vec<Wheel> = Vec::with_capacity(args.runs);
     let mut intervals = Vec::with_capacity(args.runs);
     let mut watch: Option<(crate::why::Watch, usize)> = None;
@@ -108,11 +110,12 @@ pub(super) async fn run(
             let wait = (arrival - now).min(Duration::from_millis(1));
             cx.background_executor().timer(wait).await;
         }
-        // The step goes where the earlier ones aimed, one step further; the
-        // series ends before the document would clamp it.
-        let max = window.read_with(cx, |view, _| view.doc.root_scroll_max())?;
-        goal = goal.map(|(gx, gy)| (gx, gy + WHEEL_STEP));
-        if !matches!((goal, max), (Some(g), Some(m)) if g.1 <= m.1 + 0.5) {
+        // The trajectory runs ahead of the drawn offset by a few notches: the
+        // series ends before the document's end could clamp it.
+        let (at, max) = window.read_with(cx, |view, _| {
+            (view.doc.root_scroll_offset(), view.doc.root_scroll_max())
+        })?;
+        if !matches!((at, max), (Some(a), Some(m)) if m.1 - a.1 >= AHEAD * WHEEL_STEP) {
             break;
         }
         let late = arrival.elapsed();
@@ -122,7 +125,8 @@ pub(super) async fn run(
             let started = Instant::now();
             let wheel = gpui::ScrollWheelEvent {
                 position: gpui::point(gpui::px(x), gpui::px(y)),
-                delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-WHEEL_STEP))),
+                // A mouse wheel notch: discrete lines, a smooth trajectory.
+                delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -3.0)),
                 modifiers: gpui::Modifiers::default(),
                 touch_phase: gpui::TouchPhase::Moved,
             };
