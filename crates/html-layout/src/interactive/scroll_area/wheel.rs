@@ -58,7 +58,6 @@ pub(super) fn listen(
         );
         handle.set_offset(next);
         if next != before.get() {
-            animation.moved(cx);
             cx.stop_propagation();
         }
     });

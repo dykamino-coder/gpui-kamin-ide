@@ -5,7 +5,6 @@ mod driver;
 mod motion;
 use coverage::Coverage;
 pub(crate) use coverage::Tracker;
-pub use coverage::{SCROLL_SETTLE, Settle};
 use gpui::{App, Pixels, Point, ScrollHandle, Window, point, px};
 use motion::Motion;
 pub use motion::Source;
@@ -70,12 +69,6 @@ impl Scroll {
             .map_or_else(|| self.0.handle.offset(), |m| pixels(m.target))
     }
 
-    /// Input moved the scrollport outside a trajectory (a precise wheel):
-    /// scroll activity, as the trajectory's frames are (`Tracker::settle`).
-    pub(crate) fn moved(&self, cx: &App) {
-        self.0.tracker.moved(self.now(cx));
-    }
-
     pub(crate) fn cancel(&self) {
         self.0.motion.replace(None);
         self.0.waiting.set(None);
@@ -107,7 +100,6 @@ impl Scroll {
             self.0.handle.set_offset(target);
             self.0.last.set(target);
             if moved {
-                self.0.tracker.moved(self.now(cx));
                 window.refresh();
             }
             return changed || moved;
@@ -137,8 +129,6 @@ impl Scroll {
             window.refresh();
         }
         self.0.motion.replace(Some(motion));
-        // A started trajectory is scroll activity before its first frame moves.
-        self.0.tracker.moved(self.now(cx));
         self.schedule(window);
         true
     }

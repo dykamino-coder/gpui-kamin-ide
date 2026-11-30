@@ -49,7 +49,6 @@ impl Scroll {
         };
         if offset != self.0.last.get() {
             self.0.tracker.frame();
-            self.0.tracker.moved(now);
         }
         self.0.handle.set_offset(offset);
         self.0.last.set(offset);
