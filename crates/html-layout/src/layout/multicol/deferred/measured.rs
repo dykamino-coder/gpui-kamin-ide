@@ -15,7 +15,7 @@ use crate::layout::positioned::containing_block::metrics::Snapshot;
 use gpui::{App, ElementLayoutContext, Pixels, RetainedLayout, Window};
 use std::rc::Rc;
 
-type Extent = (f32, Option<Pixels>, Option<Pixels>, f32);
+type Extent = (f32, Option<Pixels>, Option<Pixels>, (f32, f32));
 
 /// Колонки, подготовленные мерой при ширине контейнера `width`.
 pub(crate) struct Measured {

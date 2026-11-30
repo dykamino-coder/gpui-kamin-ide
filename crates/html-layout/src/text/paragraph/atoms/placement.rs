@@ -132,6 +132,16 @@ impl Paragraph {
                     info.clone(),
                 ));
             }
+            // What the atom's root reaches past its border box (CSS Overflow 3
+            // §2.2), under the clipping and containment of its own boxes.
+            let reach = slot.root.get().and_then(|id| {
+                let r = window.layout_overflow_contribution(id);
+                let inside = r.origin.x >= px(-COORD_EPS)
+                    && r.origin.y >= px(-COORD_EPS)
+                    && f32::from(r.right()) <= w + COORD_EPS
+                    && f32::from(r.bottom()) <= f32::from(s.height) + COORD_EPS;
+                (!inside).then_some(r)
+            });
             self.atom_boxes.push(AtomBox {
                 at: slot.at,
                 h,
@@ -141,6 +151,7 @@ impl Paragraph {
                 over,
                 under,
                 shift: 0.0,
+                reach,
             });
             // Пакет получит тот же приоритет, что последовательные вставки
             // в начало: последнее продвижение атома должно побеждать первым.

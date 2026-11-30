@@ -5,9 +5,10 @@ use gpui::Pixels;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The height of a row, its first and last baselines and the inline reach of
-/// its columns, the overflow columns included (`Recipe::measure`).
-pub(crate) type RowExtent = (f32, Option<Pixels>, Option<Pixels>, f32);
+/// The height of a row, its first and last baselines and how far its column
+/// fragments reach (inline, block) from the stack's start, the overflow columns
+/// and monolithic pieces taller than a column included (`ColumnStack::reach`).
+pub(crate) type RowExtent = (f32, Option<Pixels>, Option<Pixels>, (f32, f32));
 
 /// Resolved space of one `SpannerFlow` build: width and definite height bits.
 pub(crate) type BuildSpace = (u32, Option<u32>);

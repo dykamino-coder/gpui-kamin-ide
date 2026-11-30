@@ -241,7 +241,7 @@ impl ColumnStack {
                 let (first, last) = baselines.as_mut().map_or((None, None), |baselines| {
                     baselines.measure(&probe, &heights, w, &lines, &plan, &spans, window, cx)
                 });
-                content::horizontal(w, (height, first, last, probe.inline_reach(&plan)))
+                content::horizontal(w, (height, first, last, probe.reach(&plan)))
             },
         );
         (id, id)

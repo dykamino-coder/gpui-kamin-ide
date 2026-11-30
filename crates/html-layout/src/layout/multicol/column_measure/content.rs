@@ -1,25 +1,30 @@
 //! The answer of a column stack's measure: its size, its baselines and the
-//! scrollable overflow of its columns.
+//! scrollable overflow of its column fragments.
 
 use crate::layout::multicol::spanner::RowExtent;
 use gpui::{Bounds, MeasuredContent, Pixels, Size, point, px, size};
 
-/// A horizontal stack `width` wide: its columns run along x.
-pub(super) fn horizontal(width: f32, (height, first, last, reach): RowExtent) -> MeasuredContent {
-    content(size(px(width), px(height)), first, last, (reach, height))
+/// A horizontal stack `width` wide: its columns run along x, its lines and
+/// pieces along y.
+pub(super) fn horizontal(
+    width: f32,
+    (height, first, last, (inline, block)): RowExtent,
+) -> MeasuredContent {
+    content(size(px(width), px(height)), first, last, (inline, block))
 }
 
 /// A vertical stack `inline` tall: its columns run along y, its block
 /// extent is its width.
-pub(super) fn vertical(inline: f32, (block, _, _, reach): RowExtent) -> MeasuredContent {
-    content(size(px(block), px(inline)), None, None, (block, reach))
+pub(super) fn vertical(inline: f32, (block, _, _, (along, across)): RowExtent) -> MeasuredContent {
+    content(size(px(block), px(inline)), None, None, (across, along))
 }
 
 /// The measured stack of `measured` with its baselines and its scrollable
-/// overflow: the physical extent `(width, height)` its columns reach from its
-/// origin, the overflow columns included (css-multicol-1 §8.2: they overflow
-/// the multi-column container in the inline direction, so a scroller around it
-/// reaches them).
+/// overflow: the physical extent `(width, height)` its fragments reach from
+/// its origin (css-multicol-1 §8.2: the overflow columns overflow the
+/// multi-column container in the inline direction, so a scroller around it
+/// reaches them; a monolithic piece taller than its column overflows it in
+/// the block direction).
 fn content(
     measured: Size<Pixels>,
     first_y: Option<Pixels>,

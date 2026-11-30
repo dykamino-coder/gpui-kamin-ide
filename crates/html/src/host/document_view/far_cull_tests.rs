@@ -121,6 +121,16 @@ fn absolute_boxes_of_a_positioned_row_keep_to_it(cx: &mut TestAppContext) {
     same_as_drawn(cx, &page("", "position:relative", link), &[-3000.]);
 }
 
+/// Review 1319 rev18, point 2: an absolute box in a row's line placed far
+/// from its row (3000px below) keeps to the row's containing block, yet is
+/// drawn where it lies when the row itself is far from the window.
+#[gpui::test]
+fn an_absolute_box_placed_far_from_its_row_is_drawn(cx: &mut TestAppContext) {
+    let link = "<a style='position:absolute;top:3000px;left:0;width:40px;height:40px;\
+                background:#f00'></a>";
+    same_as_drawn(cx, &page("", "position:relative", link), &[-3000.]);
+}
+
 /// The window's one cull policy (`gpui::cull_distance_for`): one viewport
 /// along the larger side and a pixel, the same on both axes whatever the
 /// window's shape; the window takes it from its viewport.

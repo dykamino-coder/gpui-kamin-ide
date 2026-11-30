@@ -151,4 +151,9 @@ pub(crate) struct AtomBox {
     /// Ruby annotation overhang onto the preceding content (css-ruby-1 §4.4):
     /// the atom is placed this far left of its spacer.
     pub(crate) shift: f32,
+    /// The atom's own scrollable overflow with its border box, relative to
+    /// its border box, when it reaches past that box: an atom is laid out as
+    /// its own root, and its line carries only its width, so the paragraph
+    /// adds it to its own overflow (`atoms_overflow`).
+    pub(crate) reach: Option<gpui::Bounds<gpui::Pixels>>,
 }

@@ -220,7 +220,16 @@ pub(crate) fn measured_layout(
         // Layout decides the bars of the scrollport around from them
         // (`scroll_extent::classic`), and a subtree skipped far from the
         // window reaches as far (`layout::far_cull`).
-        overflow: probe.line_boxes_overflow(boxed.width, step, &pads, boxed),
+        overflow: match (
+            probe.line_boxes_overflow(boxed.width, step, &pads, boxed),
+            probe.atoms_overflow(boxed, window),
+        ) {
+            (Some(lines), Some(atoms)) => Some(lines.union(&atoms)),
+            (lines, None) => lines,
+            (None, Some(atoms)) => {
+                Some(atoms.union(&gpui::Bounds::new(gpui::Point::default(), boxed)))
+            }
+        },
         // How the lines fit, the only source a record of the block learns
         // them from (`reuse::lines::report_laid_out`).
         line_fit: Some(match lines.as_slice() {

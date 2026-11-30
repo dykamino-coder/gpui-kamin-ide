@@ -197,6 +197,6 @@ impl Recipe {
                 super::column_baselines::Measurements::new(&mut stack.children, window, cx);
             baselines.measure(stack, &kids, width, &lines, &plan, &spans, window, cx)
         };
-        (height, first, last, stack.inline_reach(&plan))
+        (height, first, last, stack.reach(&plan))
     }
 }

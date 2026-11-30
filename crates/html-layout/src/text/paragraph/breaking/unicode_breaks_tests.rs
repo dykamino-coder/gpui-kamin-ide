@@ -42,6 +42,7 @@ fn paragraph(text: &str, atoms: &[AtomAt]) -> Paragraph {
             over: 0.,
             under: 0.,
             shift: 0.,
+            reach: None,
         })
         .collect();
     p

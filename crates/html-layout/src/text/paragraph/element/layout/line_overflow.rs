@@ -51,6 +51,29 @@ impl Paragraph {
         (reach != boxed).then_some(reach)
     }
 
+    /// The atoms' own scrollable overflow at their places in the lines, in a
+    /// horizontal paragraph's content box of size `content` (CSS Overflow 3
+    /// §2.2): an atom is its own layout root, its line carries only its width,
+    /// so what its boxes reach past it (`AtomBox::reach`) is added here, at
+    /// the place prepaint gives the atom (`atom_origins_in`). `None` when no
+    /// atom reaches past its box.
+    pub(super) fn atoms_overflow(
+        &self,
+        content: Size<Pixels>,
+        window: &mut gpui::Window,
+    ) -> Option<Bounds<Pixels>> {
+        if self.vertical || !self.atom_boxes.iter().any(|b| b.reach.is_some()) {
+            return None;
+        }
+        let frame = Bounds::new(point(px(0.), px(0.)), content);
+        let origins = self.atom_origins_in(frame, self.atom_boxes.len(), window);
+        self.atom_boxes
+            .iter()
+            .zip(origins)
+            .filter_map(|(b, at)| Some(Bounds::new(at? + b.reach?.origin, b.reach?.size)))
+            .reduce(|a, b| a.union(&b))
+    }
+
     /// The physical image of `flat`, a rectangle in a vertical paragraph's
     /// flat frame (inline along x, lines stacking along y), in the box
     /// `boxed`: the quarter turn paint gives the lines (`vertical_transform`
