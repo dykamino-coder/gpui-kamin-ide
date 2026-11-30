@@ -82,9 +82,9 @@ export class JsonRpcConnection {
   private readonly listeners = new Set<NotificationListener>()
   private readonly closeListeners = new Set<(error: Error) => void>()
   private handler: ServerRequestHandler | undefined
-  private buffer = ''
-  /** Where the next newline search starts: everything before it holds none. */
-  private scanFrom = 0
+  /** Pieces of the frame still waiting for its newline, and their length. */
+  private pieces: string[] = []
+  private piecesLength = 0
   private readonly decoder = new StringDecoder('utf8')
   private closedWith: Error | undefined
   private readonly defaultTimeoutMs: number
@@ -195,25 +195,37 @@ export class JsonRpcConnection {
   }
 
   private readonly onData = (chunk: Buffer | string) => {
-    this.buffer += typeof chunk === 'string' ? chunk : this.decoder.write(chunk)
-    // Scan only what arrived since the last chunk and cut the buffer once per
-    // chunk: a frame torn into many chunks, or a chunk of many frames, stays
-    // linear in its size.
+    const text = typeof chunk === 'string' ? chunk : this.decoder.write(chunk)
+    // Newlines are searched in the new chunk only, and the pieces of a torn
+    // frame are kept apart and joined once, at its end: a frame torn into
+    // many chunks costs its size, not size × chunks (a growing string would be
+    // flattened and rescanned on every chunk).
     let start = 0
-    let newline = this.buffer.indexOf('\n', this.scanFrom)
+    let newline = text.indexOf('\n')
     while (newline >= 0) {
-      const line = this.buffer.slice(start, newline).trim()
+      let line = text.slice(start, newline)
+      if (this.pieces.length) {
+        this.pieces.push(line)
+        line = this.pieces.join('')
+        this.pieces = []
+        this.piecesLength = 0
+      }
       start = newline + 1
+      line = line.trim()
       if (line) this.dispatch(line)
       if (this.closedWith) return
-      newline = this.buffer.indexOf('\n', start)
+      newline = text.indexOf('\n', start)
     }
-    if (start > 0) this.buffer = this.buffer.slice(start)
-    this.scanFrom = this.buffer.length
+    if (start < text.length) {
+      const rest = start === 0 ? text : text.slice(start)
+      this.pieces.push(rest)
+      this.piecesLength += rest.length
+    }
     // Character count never exceeds the UTF-8 byte count, so a line within the
     // byte limit is never cut.
-    if (this.buffer.length > this.maxLineBytes) {
-      this.buffer = ''
+    if (this.piecesLength > this.maxLineBytes) {
+      this.pieces = []
+      this.piecesLength = 0
       this.close(new JsonRpcClosedError(`line exceeds ${this.maxLineBytes} bytes`))
     }
   }

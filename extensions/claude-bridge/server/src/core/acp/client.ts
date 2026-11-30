@@ -7,8 +7,12 @@
 // Lifecycle: spawn (no PTY) → `initialize` → [`session/new` | `session/load`]
 // → `session/prompt` turns streaming `session/update` → close. Every wait has
 // a deadline. The process is owned for its whole life: a failed start, a
-// cancel the agent does not answer, a turn past its deadline and close all
-// end in the same tree kill, so no failure leaves an orphan behind.
+// cancel the agent does not answer, a turn past its deadline, a broken
+// connection and close end in a tree kill, and every exit of the agent —
+// including one it chose — is followed by ending its process group (POSIX).
+// Windows limit: only a living agent's tree can be found (taskkill /T), so a
+// child of an agent that quits on its own survives until a Job Object owns
+// the tree; close() kills the tree before the agent can quit (see there).
 //
 // Signing in is not done here: `auth_required` becomes AcpAuthRequiredError
 // with the methods the agent offered, for the caller's own login flow.
@@ -17,6 +21,7 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { killProcessTree, type SpawnFn } from '../codex/app-server'
 import { JsonRpcClosedError, JsonRpcConnection, JsonRpcError } from '../codex/jsonrpc'
+import { reapProcessGroup } from './process-group'
 import { clientCapabilities, createClientRequestHandler, refusePermission } from './client-requests'
 import type { AcpClientHost, AcpPermissionPolicy } from './client-requests'
 import { AcpAuthRequiredError, AcpStartError, AcpTurnTimeoutError, AcpUnsupportedError } from './errors'
@@ -70,8 +75,15 @@ export interface AcpAgentOptions {
   turnTimeoutMs?: number
   /** How long a cancelled turn may take to end before the agent is stopped. */
   cancelGraceMs?: number
-  /** EOF on stdin to forced kill on close. */
+  /** EOF on stdin to forced kill on close (POSIX; see close()). */
   closeGraceMs?: number
+  /** SIGTERM to SIGKILL for what the agent left in its process group (POSIX). */
+  groupGraceMs?: number
+  /** Longest frame accepted from the agent; a longer line closes the
+   *  connection and stops the agent. The agent is not trusted with the
+   *  codex connection's 64 MB: default 8 MiB, above legal session/load
+   *  replays and tool outputs, which arrive as many updates, not one line. */
+  maxLineBytes?: number
   stderrLimitBytes?: number
   spawn?: SpawnFn
   killTree?: (child: ChildProcessWithoutNullStreams) => void
@@ -104,6 +116,8 @@ export class AcpAgent {
   private readonly stderrLimit: number
   private closing: Promise<AcpAgentExit> | undefined
   private killing: Promise<AcpAgentExit> | undefined
+  private reaping: Promise<void> | undefined
+  private closeRequested = false
   private initialized: InitializeResponse | undefined
   private caps: AcpAgentCapabilities = {
     loadSession: false,
@@ -122,10 +136,16 @@ export class AcpAgent {
     this.rpc = new JsonRpcConnection(child.stdout, child.stdin, {
       defaultTimeoutMs: options.requestTimeoutMs ?? 30_000,
       jsonrpc2: true,
+      maxLineBytes: options.maxLineBytes ?? 8 * 1024 * 1024,
       onProtocolError: options.onProtocolError,
       onTrace: options.onTrace,
     })
-    this.rpc.onClose(() => this.abortAll())
+    this.rpc.onClose(() => {
+      this.abortAll()
+      // The connection broke under a live agent (an oversized frame, stdout
+      // closed): it can no longer be spoken to, so it is stopped, not left.
+      if (!this.exit && !this.closeRequested) void this.close(0)
+    })
     this.rpc.onNotification((method, params) => this.onNotification(method, params))
     this.rpc.setServerRequestHandler(
       createClientRequestHandler({
@@ -148,6 +168,8 @@ export class AcpAgent {
     })
     child.on('exit', (code, signal) => {
       this.recordExit({ code, signal })
+      // Whatever ended the agent, what it started goes with it.
+      void this.reapGroup()
       // A grandchild holding stdout open must not keep the connection alive.
       setTimeout(() => this.rpc.close(this.exitError()), 1_000).unref()
     })
@@ -344,18 +366,36 @@ export class AcpAgent {
     await this.kill()
   }
 
-  /** Idempotent: EOF on stdin, then a tree kill after `graceMs`. */
+  /** Idempotent. Resolves once the agent and everything it started are gone.
+   *  POSIX: EOF on stdin, `graceMs` for the agent to quit, a group kill if it
+   *  does not, then the group is reaped either way. Windows: `taskkill /T`
+   *  finds the tree only while its root lives, and an agent that quits on EOF
+   *  would leave its children unreachable — so the tree is killed at once,
+   *  without the graceful EOF (a Job Object would allow both; next step). */
   close(graceMs = this.options.closeGraceMs ?? 3_000): Promise<AcpAgentExit> {
     if (!this.closing) {
+      this.closeRequested = true
       this.closing = (async () => {
         this.rpc.close(new JsonRpcClosedError('Bridge closed the ACP agent'))
-        if (!this.exit) this.child.stdin.end()
-        const graceful = await this.waitExit(graceMs)
-        if (graceful) return graceful
-        return this.kill()
+        let exit = this.exit
+        if (!exit && process.platform !== 'win32') {
+          this.child.stdin.end()
+          exit = await this.waitExit(graceMs)
+        }
+        exit ??= await this.kill()
+        await this.reapGroup()
+        return exit
       })()
     }
     return this.closing
+  }
+
+  /** See process-group.ts; memoized so close() and the exit handler share it. */
+  private reapGroup(): Promise<void> {
+    const pid = this.child.pid
+    if (pid === undefined) return Promise.resolve()
+    this.reaping ??= reapProcessGroup(pid, this.options.groupGraceMs ?? 1_000)
+    return this.reaping
   }
 
   /** Idempotent: kills the process tree and waits for the exit. */
