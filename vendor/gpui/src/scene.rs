@@ -156,6 +156,9 @@ pub struct PaintGroup {
     pub label_dropped: bool,
     /// Live host property sampled after document recording.
     pub host_quad: Option<crate::HostQuad>,
+    /// KaminIDE patch: live composite transform and opacity, sampled after
+    /// recording (`Window::paint_live_group`).
+    pub live: Option<crate::LiveGroup>,
 }
 
 impl PaintGroup {

@@ -106,6 +106,8 @@ mod host_quad;
 pub use animated_opacity::AnimatedOpacity;
 #[doc(hidden)]
 pub use host_quad::HostQuad;
+mod live_group;
+pub use live_group::{LiveEffect, LiveGroup, LiveSample};
 pub use retained_continuity::RetainedContinuity;
 mod hit_transform;
 pub use hit_transform::PaintHitScope;
@@ -4101,6 +4103,7 @@ impl Window {
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
         self.sample_host_quads(cx);
+        self.sample_live_groups(cx);
         self.next_frame.finish(&mut self.rendered_frame);
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
@@ -6678,6 +6681,7 @@ impl Window {
             fragments: Vec::new(),
             label_dropped: false,
             host_quad: None,
+            live: None,
         });
         self.adopt_group_runs(runs, index, base);
         // Поднятые подложки ложатся ПЕРЕД меткой группы: проход подложки

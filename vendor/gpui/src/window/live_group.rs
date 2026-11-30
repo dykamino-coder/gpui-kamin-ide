@@ -1,0 +1,129 @@
+//! KaminIDE patch: a composition group whose composite transform and opacity
+//! the host samples on every frame after document recording has closed.
+//!
+//! An animation of only `transform` and `opacity` changes neither layout nor
+//! the content's own paint: as cc animates a transform or effect node and
+//! WebRender a property binding, the group's buffer keeps its content and
+//! only its composite moves. The record that holds the group replays, and the
+//! window samples the effect at the frame's time before the frame finishes
+//! (`sample_live_groups`): the composite maps each frame pixel back into the
+//! buffer (`PaintGroup::projection`) and the label's opacity is multiplied by
+//! the sampled one (`LiveGroup::opacity`). A running effect asks for the next
+//! frame itself, outside any recording, so the record stays publishable.
+
+use super::{App, Window};
+use crate::{Corners, Point, ScaledPixels, TransformationMatrix};
+use std::rc::Rc;
+
+/// A live composite effect: what the group shows at the frame's time.
+pub trait LiveEffect {
+    /// The effect at the current frame.
+    fn sample(&self, cx: &App) -> LiveSample;
+}
+
+/// One sample of a live effect.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveSample {
+    /// Multiplies the group label's opacity.
+    pub opacity: f32,
+    /// Maps the content's device pixels, as painted, to where they show.
+    pub transform: TransformationMatrix,
+    /// The effect asks for another frame.
+    pub running: bool,
+}
+
+/// The live effect of a composition group (`PaintGroup::live`).
+#[derive(Clone)]
+#[doc(hidden)]
+pub struct LiveGroup {
+    effect: Rc<dyn LiveEffect>,
+    /// The group's source origin when its content was painted: a replay
+    /// that moved the group (a copy at an offset, a scrolled node) moved its
+    /// content with it, and the transform moves along.
+    anchor: Point<ScaledPixels>,
+    opacity: f32,
+}
+
+impl LiveGroup {
+    /// The sampled opacity the composite multiplies its label's by.
+    pub fn opacity(&self) -> f32 {
+        self.opacity
+    }
+}
+
+/// The inverse of `m` moved by `shift` (`T(shift)·m·T(-shift)`), as the
+/// row-major 3×3 the composite maps a frame pixel into its buffer with;
+/// `None` for the identity, which composites as a plain group.
+fn projection(m: TransformationMatrix, shift: Point<ScaledPixels>) -> Option<[f32; 9]> {
+    let [[a, b], [c, d]] = m.rotation_scale;
+    let (sx, sy) = (shift.x.0, shift.y.0);
+    let tx = m.translation[0] + sx - (a * sx + b * sy);
+    let ty = m.translation[1] + sy - (c * sx + d * sy);
+    if [a, b, c, d, tx, ty] == [1., 0., 0., 1., 0., 0.] {
+        return None;
+    }
+    let det = a * d - b * c;
+    if !det.is_finite() || det.abs() < 1e-12 {
+        // A degenerate transform shows nothing (css-transforms-1 §6).
+        return Some([0., 0., -1., 0., 0., -1., 0., 0., 1.]);
+    }
+    let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
+    Some([ia, ib, -(ia * tx + ib * ty), ic, id, -(ic * tx + id * ty), 0., 0., 1.])
+}
+
+impl Window {
+    /// Paint `f` into a composition group whose transform and opacity
+    /// `effect` gives on every frame. The group covers the current clip, so
+    /// content moved by the effect stays covered while the record replays.
+    pub fn paint_live_group<R>(&mut self, effect: Rc<dyn LiveEffect>, f: impl FnOnce(&mut Self) -> R) -> R {
+        let area = self.content_mask().bounds;
+        let result = self.paint_group(area, Corners::default(), 0., 1., 0, &[], None, None, f);
+        let group = self.next_frame.scene.groups.last_mut().expect("live group");
+        group.live = Some(LiveGroup { effect, anchor: group.bounds.origin, opacity: 1. });
+        result
+    }
+
+    /// Sample every live group of the frame, which recording has closed.
+    pub(super) fn sample_live_groups(&mut self, cx: &App) {
+        let mut running = false;
+        for group in &mut self.next_frame.scene.groups {
+            let Some(live) = group.live.as_mut() else { continue };
+            let sample = live.effect.sample(cx);
+            running |= sample.running;
+            live.opacity = sample.opacity;
+            let shift = group.bounds.origin - live.anchor;
+            group.projection = projection(sample.transform, shift);
+        }
+        if running {
+            // Like a host property: no element of the record changed.
+            self.on_next_frame(|window, _| window.refresh_host_properties());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::point;
+
+    fn apply(h: [f32; 9], p: [f32; 2]) -> [f32; 2] {
+        let w = h[6] * p[0] + h[7] * p[1] + h[8];
+        [(h[0] * p[0] + h[1] * p[1] + h[2]) / w, (h[3] * p[0] + h[4] * p[1] + h[5]) / w]
+    }
+
+    /// The projection takes a shown pixel back to the painted one, also
+    /// after the group moved; the identity composites as a plain group.
+    #[test]
+    fn projection_inverts_the_transform_moved_with_the_group() {
+        let scale_about_10 = TransformationMatrix { rotation_scale: [[2., 0.], [0., 2.]], translation: [-10., -10.] };
+        assert_eq!(projection(TransformationMatrix::unit(), point(ScaledPixels(5.), ScaledPixels(7.))), None);
+        let h = projection(scale_about_10, point(ScaledPixels(0.), ScaledPixels(0.))).unwrap();
+        assert_eq!(apply(h, [30., 10.]), [20., 10.]);
+        // Moved by 100 px down: the centre of the scale moved too.
+        let h = projection(scale_about_10, point(ScaledPixels(0.), ScaledPixels(100.))).unwrap();
+        assert_eq!(apply(h, [30., 110.]), [20., 110.]);
+        let flat = TransformationMatrix { rotation_scale: [[0., 0.], [0., 1.]], translation: [0., 0.] };
+        let h = projection(flat, point(ScaledPixels(0.), ScaledPixels(0.))).unwrap();
+        assert!(apply(h, [3., 4.]).iter().all(|v| *v < 0.));
+    }
+}

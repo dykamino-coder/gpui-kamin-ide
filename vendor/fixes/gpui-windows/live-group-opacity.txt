@@ -1,0 +1,1 @@
+Live group opacity: the composite of a group multiplies its label's opacity by the group's sampled live opacity (`PaintGroup::live`), kept per group beside its blend mode, so an opacity animation composites without painting its content again.
