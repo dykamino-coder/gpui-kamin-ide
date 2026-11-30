@@ -9,6 +9,10 @@ use crate::svg::path_commands::Geometry;
 use crate::svg::path_scene::{FillRule, Scene, coverage};
 use gpui::{Bounds, Pixels, Point, point, px};
 
+/// What `outer` gives: the clip polygon, the replacing mask, whether the
+/// own mask stays, the polyline for pointer hits.
+pub(super) type Outer = (Vec<Point<Pixels>>, Option<Scene>, bool, Vec<Point<Pixels>>);
+
 /// The clip polygon, the mask replacing the group's own, whether the
 /// group's own mask stays and, when a raster cuts the contour, its polyline
 /// for pointer hits (`Window::with_hit_polygon`). An explicit
@@ -17,7 +21,7 @@ pub(super) fn outer(
     group: &Grouped,
     shape_box: Bounds<Pixels>,
     polygon: Vec<Point<Pixels>>,
-) -> (Vec<Point<Pixels>>, Option<Scene>, bool, Vec<Point<Pixels>>) {
+) -> Outer {
     if !polygon.is_empty() {
         return (polygon, None, true, Vec::new());
     }
