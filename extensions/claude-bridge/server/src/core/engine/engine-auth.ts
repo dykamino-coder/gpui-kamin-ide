@@ -16,7 +16,7 @@ import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
-import { AGENT_ENGINES, engineDisplayName } from './engines'
+import { AGENT_ENGINES, engineDisplayName, engineEnabled } from './engines'
 
 export interface EngineAuth {
   loggedIn: boolean | null
@@ -24,7 +24,7 @@ export interface EngineAuth {
   reason: string | null
 }
 
-export type EngineAuthState = Record<AgentEngineId, EngineAuth>
+export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
 
 export interface ClaudeAuthResult {
   loggedIn: boolean
@@ -241,16 +241,30 @@ export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitM
     claude.loggedInWithin(waitMs),
     codexEngineAuth(deps.runtime, probe).catch(() => ({ loggedIn: null, reason: null }) as EngineAuth),
   ])
-  return { claude: claudeEngineAuth(claudeLoggedIn), codex }
+  const states: Record<AgentEngineId, EngineAuth> = {
+    claude: claudeEngineAuth(claudeLoggedIn),
+    codex,
+    antigravity: { loggedIn: null, reason: null },
+  }
+  return Object.fromEntries(
+    AGENT_ENGINES.filter(engineEnabled).map((engine) => [engine, states[engine]]),
+  ) as EngineAuthState
 }
 
 /** Each engine's sign-in probe, waiting at most `waitMs` where it can. */
 const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number) => Promise<EngineAuth>> = {
   claude: async (deps, waitMs) => claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs)),
   codex: (deps) => codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null })),
+  // Вход делает владелец в интерактивном CLI. Проба не запускает agy.
+  antigravity: async () => ({ loggedIn: null, reason: null }),
 }
 
 function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {
+  if (!engineEnabled(engine))
+    return Promise.resolve({
+      loggedIn: false,
+      reason: `${engineDisplayName(engine)} is disabled on this Bridge server.`,
+    })
   return ENGINE_STATE[engine](deps, waitMs)
 }
 

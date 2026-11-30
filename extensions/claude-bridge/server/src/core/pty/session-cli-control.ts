@@ -106,6 +106,11 @@ export class SessionCliControl {
     })
   }
 
+  /** Авторитетное состояние из хуков/строки состояния родного CLI. */
+  nativeStatus(state: ProgramStatus): void {
+    this.onProgramStatus(state)
+  }
+
   private onProgramStatus(state: ProgramStatus): void {
     // Pair a main PTY working/done cycle with the mod turn that was active
     // when it started. A delayed done cannot release a newer mod turn.

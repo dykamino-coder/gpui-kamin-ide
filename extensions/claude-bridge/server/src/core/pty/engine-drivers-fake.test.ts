@@ -27,7 +27,11 @@ vi.mock('./session-settings', async (original) => ({
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../engine/engines', async (original) => {
   const real = await original<typeof import('../engine/engines')>()
-  return { ...real, engineOrLegacy: (v: unknown) => (v === 'fake' ? 'fake' : real.engineOrLegacy(v)) }
+  return {
+    ...real,
+    engineOrLegacy: (v: unknown) => (v === 'fake' ? 'fake' : real.engineOrLegacy(v)),
+    engineEnabled: (v: Parameters<typeof real.engineEnabled>[0]) => (v as string) === 'fake' || real.engineEnabled(v),
+  }
 })
 vi.mock('./engine-drivers', async (original) => {
   const real = await original<typeof import('./engine-drivers')>()
@@ -93,6 +97,18 @@ afterEach(() => {
 })
 
 describe('a third engine through the driver registry', () => {
+  it('refuses a disabled experimental engine before spawning its CLI', async () => {
+    vi.stubEnv('BRIDGE_ANTIGRAVITY_ENABLED', undefined)
+    try {
+      await expect(core.createSession(socket, 'alice', 'tid-a', { engine: 'antigravity' })).rejects.toThrow(
+        'Requested engine is disabled',
+      )
+      expect(core.sessions.size).toBe(0)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('is created, registered and stopped through the core', async () => {
     const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' })
     expect(h.launches).toHaveLength(1)
@@ -121,5 +137,16 @@ describe('a third engine through the driver registry', () => {
     ).rejects.toThrow('The fake engine cannot resume a conversation')
     expect(h.launches).toHaveLength(0)
     expect(core.sessions.size).toBe(0)
+  })
+
+  it('keeps an unsupported native session alive when a restart is requested', async () => {
+    const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never })
+    session.cliConversationId = '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59'
+    await expect(core.restartWithModel(session.id, 'another-model', socket, 'alice', 'tid-a')).rejects.toThrow(
+      'cannot resume',
+    )
+    await expect(core.restartWithEffort(session.id, 'high', socket, 'alice', 'tid-a')).rejects.toThrow('cannot resume')
+    expect(h.killed).toHaveLength(0)
+    expect(core.sessions.get(session.id)).toBe(session)
   })
 })

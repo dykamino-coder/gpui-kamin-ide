@@ -29,7 +29,7 @@ import {
   restartSegmentFresh,
 } from '../conversation/conversation'
 import type { AgentEngineId } from '../../shared/agent-events'
-import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
+import { engineOrLegacy, engineEnabled, UnknownEngineError } from '../engine/engines'
 import {
   sendToClient,
   writeInputToSession,
@@ -45,12 +45,7 @@ import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
 import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
 import { forgetModelSelection } from './model-selection'
 import { forgetEffortSelection, rememberEffortSelection } from './effort-selection'
-import {
-  findOrRecreateSettingsDir,
-  xbasename,
-  repairTranscriptForResume,
-  resolveNewestInChain,
-} from './session-resume-helpers'
+import { findOrRecreateSettingsDir, xbasename, resolveNewestInChain } from './session-resume-helpers'
 import {
   pendingMcpCalls,
   sendMcpCall as sendMcpCallToSession,
@@ -158,11 +153,6 @@ async function createAdmittedSession(
   if (config.reuseSettingsDir) {
     settingsDir = config.reuseSettingsDir
     settingsDirSource = 'reuse'
-    // Same repair as the find-path below — the restart path used to skip it,
-    // so a transcript corrupted mid-turn kept 400-ing after model/effort change.
-    if (config.resumeConversationId) {
-      await repairTranscriptForResume(settingsDir, config.resumeConversationId)
-    }
   } else if (config.resumeConversationId) {
     // Resume from UI: find or recreate the settingsDir whose slug matches
     // the one in ~/.claude/projects/ containing <conversationId>.jsonl.
@@ -211,7 +201,6 @@ async function createAdmittedSession(
       infoLog('Resume: newer file in chain — resuming tip', { requested: config.resumeConversationId, tip: newest })
       recordCompactLink(config.resumeConversationId, newest) // самолечение карты
       config.resumeConversationId = newest
-      await repairTranscriptForResume(settingsDir, newest) // ремонт по ФИНАЛЬНОМУ id
     }
   }
 
@@ -259,9 +248,12 @@ async function createAdmittedSession(
     (config.resumeConversationId ? resumedEngine(settingsDir, config.resumeConversationId) : null) ??
     engineOrLegacy(config.engine)
   const driver = engineDriver(engine)
+  if (!engineEnabled(engine)) throw new Error('Requested engine is disabled on this Bridge server')
   // An engine without native resume is never handed a native id to continue:
   // an empty chat under the old id would look like a lost conversation.
   if (config.resumeConversationId && driver.resume === 'unsupported') throw new EngineResumeUnsupportedError(engine)
+  if (config.resumeConversationId && !manifest)
+    await driver.prepareNativeResume?.(settingsDir, config.resumeConversationId)
 
   return driver.launch({
     ws,
@@ -698,6 +690,8 @@ export async function restartWithEffort(
   const session = sessions.get(sessionId)
   if (!session) throw new Error('Session not found')
   if (!session.cliConversationId) throw new Error('No conversationId — cannot resume')
+  if (engineDriver(engineOrLegacy(session.engine)).resume === 'unsupported')
+    throw new EngineResumeUnsupportedError(engineOrLegacy(session.engine))
 
   const conversationId = session.cliConversationId
   const cwd = session.cwd
@@ -744,6 +738,8 @@ export async function restartWithEffort(
 
   // Create new session with resume + effort, reusing settingsDir so CLI finds JSONL
   return createSession(ws, userName, tokenId, {
+    ...session.launchConfig,
+    engine: session.engine,
     cwd,
     cols: 120,
     rows: 40,
@@ -774,6 +770,8 @@ export async function restartWithModel(
   const session = sessions.get(sessionId)
   if (!session) throw new Error('Session not found')
   if (!session.cliConversationId) throw new Error('No conversationId — cannot resume')
+  if (engineDriver(engineOrLegacy(session.engine)).resume === 'unsupported')
+    throw new EngineResumeUnsupportedError(engineOrLegacy(session.engine))
 
   const conversationId = session.cliConversationId
   const cwd = session.cwd
@@ -822,6 +820,8 @@ export async function restartWithModel(
 
   // Create new session with resume + model, reusing settingsDir so CLI finds JSONL
   return createSession(ws, userName, tokenId, {
+    ...session.launchConfig,
+    engine: session.engine,
     cwd,
     cols: 120,
     rows: 40,

@@ -14,7 +14,12 @@
 // Shared by the server and the webview.
 // ============================================================================
 
-export type AccountingEngine = 'claude' | 'codex'
+import type { AgentEngineId } from './agent-events'
+
+export type AccountingEngine = AgentEngineId
+
+// У agy пока нет подтверждённой схемы usage: текст не тарифицируется как Claude.
+const ITEM_ACCOUNTING: Record<AccountingEngine, boolean> = { claude: false, codex: true, antigravity: true }
 
 /** System subtype of a codex line with one model response's usage. */
 export const ENGINE_USAGE_SUBTYPE = 'api_usage'
@@ -34,15 +39,16 @@ interface Line {
 }
 
 export function lineEngine(line: Line | null | undefined): AccountingEngine {
-  return line?.engine === 'codex' ? 'codex' : 'claude'
+  const engine = line?.engine
+  return typeof engine === 'string' && Object.hasOwn(ITEM_ACCOUNTING, engine) ? (engine as AccountingEngine) : 'claude'
 }
 
 /** A codex `system/api_usage` line: one model response with its tokens. */
 export function isEngineUsageLine(line: Line | null | undefined): boolean {
-  return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && lineEngine(line) === 'codex'
+  return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && ITEM_ACCOUNTING[lineEngine(line)]
 }
 
 /** A codex item line (`assistant`, no usage): content only, never a response. */
 export function isUsagelessItemLine(line: Line | null | undefined): boolean {
-  return line?.type === 'assistant' && lineEngine(line) === 'codex'
+  return line?.type === 'assistant' && ITEM_ACCOUNTING[lineEngine(line)]
 }
