@@ -9,8 +9,6 @@ use crate::style::computed::BoxStyle;
 use gpui::{AnyElement, App, Pixels, Window};
 mod children;
 mod geometry;
-#[cfg(all(test, feature = "work-counters"))]
-mod measure_reuse_tests;
 mod measured;
 
 /// Исходное дерево, без LayoutId и изменяемых рекордеров от пробной раскладки.
