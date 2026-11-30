@@ -5,6 +5,9 @@ use crate::values::ValueCx;
 use markup5ever_rcdom::NodeData;
 
 pub(super) fn inherit(mut flags: SelectionFlags, node_id: u64, vcx: ValueCx<'_>) -> SelectionFlags {
+    if node_id == 0 {
+        return flags;
+    }
     let Some(node) = vcx.doc.traversal.element(node_id) else {
         return flags;
     };
