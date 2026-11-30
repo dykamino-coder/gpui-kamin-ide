@@ -2,7 +2,7 @@
 
 use super::Document;
 pub use crate::interactive::scroll_animation::ScrollBehavior;
-use crate::interactive::scroll_animation::Source;
+use crate::interactive::scroll_animation::{Settle, Source};
 use gpui::{App, Window, point, px};
 
 impl Document {
@@ -24,6 +24,20 @@ impl Document {
     /// ancestors that affect bounding rectangles.
     pub fn synchronize_scrolling(&self, window: &mut Window, cx: &App) {
         self.state.scrolling.synchronize(window, cx);
+    }
+
+    /// Whether this document's scrolling has settled, so content that moved
+    /// under a still pointer may take the hover (`host::pointer`); when not,
+    /// the first caller waits for it (`Tracker::settle`) until
+    /// `scroll_settle_woke`. Every scroll source counts: wheel, keyboard,
+    /// scrollbar keys and script requests share the controller.
+    pub fn scroll_settle(&self, cx: &App) -> Settle {
+        self.state.scrolling.settle(cx)
+    }
+
+    /// The waiter `scroll_settle` armed woke.
+    pub fn scroll_settle_woke(&self) {
+        self.state.scrolling.woke()
     }
 
     /// CSSOM View scroll request. `Auto` resolves the root's computed

@@ -8,6 +8,7 @@
 
 use crate::Document;
 use crate::hooks::{IntoHooked, Wrap};
+use crate::interactive::scroll_animation::Settle;
 use gpui::{
     AnyElement, App, Bounds, Context, CursorStyle, DispatchPhase, Hitbox, HitboxBehavior,
     IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
@@ -120,6 +121,81 @@ fn sync_key(target: Option<Option<gpui::HitTarget>>) -> Option<u64> {
     target.map(|t| t.map_or(0, |t| t.key))
 }
 
+/// Feed `input` to the document of `view`. The document restyles what the
+/// input changes and its retained frame sees the new revision: the redraw is
+/// no unknown change of element state.
+fn on<V: 'static>(
+    view: &WeakEntity<V>,
+    doc: fn(&mut V) -> &mut Document,
+    input: Input,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.tracked_refresh(|window| {
+        let changed = view.update(cx, |view, cx| {
+            let changed = feed(doc(view), input);
+            if changed {
+                cx.notify();
+            }
+            changed
+        });
+        if changed.unwrap_or(false) {
+            window.refresh();
+        }
+    });
+}
+
+/// The waiter for the end of scrolling woke: if the scrolling settled, the
+/// still pointer hovers what is under it now in the drawn frame, as a move
+/// there would. A scroll since then drew frames whose paint arms the next
+/// waiter (`paint_pointer_target`).
+fn settled<V: 'static>(
+    view: &WeakEntity<V>,
+    doc: fn(&mut V) -> &mut Document,
+    space: u64,
+    reach: Option<Hitbox>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let settle = view.update(cx, |view, cx| {
+        let doc = doc(view);
+        doc.scroll_settle_woke();
+        doc.scroll_settle(cx)
+    });
+    match settle {
+        Ok(Settle::Settled) => {
+            let key = sync_key(target(
+                window,
+                space,
+                reach.as_ref(),
+                window.mouse_position(),
+            ));
+            on(view, doc, Input::Move(key), window, cx);
+        }
+        // Scrolled again since: this one waits for the new end.
+        Ok(Settle::Wait(wait)) => wait_settle(view.clone(), doc, space, reach, wait, window, cx),
+        Ok(Settle::Waiting) | Err(_) => {}
+    }
+}
+
+/// Wake `settled` after `wait`, the time left until the scrolling settles.
+fn wait_settle<V: 'static>(
+    view: WeakEntity<V>,
+    doc: fn(&mut V) -> &mut Document,
+    space: u64,
+    reach: Option<Hitbox>,
+    wait: std::time::Duration,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = cx.update(|window, cx| settled(&view, doc, space, reach, window, cx));
+        })
+        .detach();
+}
+
 /// Paint the document of `view` (`paint`) as a pointer target and register
 /// the listeners that feed it the pointer for this frame: its boxes record
 /// their entries in the document's key space; after they painted, the
@@ -153,36 +229,28 @@ pub fn paint_pointer_target<V: 'static>(
         };
         window.set_cursor_style_of(cursor, hitbox, class);
     }
-    // The document restyles what the input changes and its retained frame
-    // sees the new revision: the redraw is no unknown change of element state.
-    fn on<V: 'static>(
-        view: &WeakEntity<V>,
-        doc: fn(&mut V) -> &mut Document,
-        input: Input,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        window.tracked_refresh(|window| {
-            let changed = view.update(cx, |view, cx| {
-                let changed = feed(doc(view), input);
-                if changed {
-                    cx.notify();
-                }
-                changed
-            });
-            if changed.unwrap_or(false) {
-                window.refresh();
-            }
-        });
-    }
     let key = sync_key(under);
-    let stale = view.update(cx, |view, _| doc(view).pointer_stale(key));
-    if stale.unwrap_or(false) {
-        let view = view.clone();
-        window.on_next_frame(move |window, cx| on(&view, doc, Input::Move(key), window, cx));
+    let reach = hitbox.cloned();
+    // Content that a scroll moved under a still pointer takes the hover once
+    // the scrolling settled (`Document::scroll_settle`), as Gecko and Blink
+    // do: a wheel turning over hover boxes restyles none of them, so their
+    // transitions start no animation frames between its notches. A pointer
+    // move still hovers at once (the listener below).
+    let stale = view.update(cx, |view, cx| {
+        let doc = doc(view);
+        doc.pointer_stale(key).then(|| doc.scroll_settle(cx))
+    });
+    match stale.ok().flatten() {
+        Some(Settle::Settled) => {
+            let view = view.clone();
+            window.on_next_frame(move |window, cx| on(&view, doc, Input::Move(key), window, cx));
+        }
+        Some(Settle::Wait(wait)) => {
+            wait_settle(view.clone(), doc, space, reach.clone(), wait, window, cx)
+        }
+        Some(Settle::Waiting) | None => {}
     }
     let moved = view.clone();
-    let reach = hitbox.cloned();
     window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble {
             let key = sync_key(target(window, space, reach.as_ref(), e.position));
