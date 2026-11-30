@@ -57,14 +57,16 @@ beforeEach(() => {
     accountSource: engine.accountSource,
     runnable: engine.runnable,
     capabilities: engine.admin,
-    enabled: engine.runnable,
+    enabled: engine.runnable && engine.defaultEnabled !== false,
     cli: { available: true, version: 'fixture', reason: null },
     account: { loggedIn: engine.account ? false : null, error: null },
   }))
   dashboardEngines.value = engines
 })
 
-it('uses the same terminal card for Claude and Antigravity, with unknown and inactive staged sign-in', () => {
+it('uses the same terminal card for Claude and Antigravity, with unknown sign-in and Antigravity off by default', () => {
+  // Antigravity reports its last observed sign-in; none observed yet is unknown.
+  engines[2].account = { loggedIn: null, error: null }
   const tree = view()
   expect(text(tree)).toContain('Claude')
   expect(text(tree)).toContain('ChatGPT')
@@ -76,7 +78,9 @@ it('uses the same terminal card for Claude and Antigravity, with unknown and ina
   expect(login.props.disabled).toBe(true)
   expect(engineInventoryItems(engines[2])).toContainEqual({ label: 'Sign-in', value: 'Unknown' })
   expect(text(tree)).toContain('Sign in with Claude')
-  expect(text(tree)).toContain('terminal driver is not connected yet')
+  // The driver is connected: no "not connected" hint; the engine stays off until enabled.
+  expect(text(tree)).not.toContain('terminal driver is not connected yet')
+  expect(engines[2].enabled).toBe(false)
   expect(text(tree)).not.toMatch(/ACP|AG-7|AG-8/)
   expect(nodes(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')).toHaveLength(3)
 })

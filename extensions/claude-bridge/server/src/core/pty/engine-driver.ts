@@ -7,9 +7,8 @@
 // Claude CLI in a PTY, the codex app-server behind a virtual PTY — is the
 // driver's: it returns a PtySession whose `pty` owns the process.
 //
-// Not yet engine-neutral (later steps): the core still repairs a resumed
-// transcript as Claude JSONL while it places the settings directory, and
-// restarts a session for a model/effort change the Claude way (`--resume`).
+// Ремонт родного журнала и параметры возобновления принадлежат драйверу;
+// ядро перезапускает сеанс с прежним движком и его конфигурацией.
 // ============================================================================
 
 import type { WebSocket as WS } from 'ws'
@@ -53,6 +52,10 @@ export interface EngineDriver {
   readonly id: AgentEngineId
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
+  /** Источник живого потока выбирает драйвер; журнал остаётся историей. */
+  readonly liveSource?: 'proxy' | 'transcript'
+  /** Подготовка родного сеанса без манифеста; ремонт формата принадлежит движку. */
+  prepareNativeResume?(settingsDir: string, nativeId: string): Promise<unknown>
   /** Start the session. The driver must, as both current drivers do:
    *  - call `host.register(session)` once the session exists (the core then
    *    names its engine, maps it and releases admission); a start that fails

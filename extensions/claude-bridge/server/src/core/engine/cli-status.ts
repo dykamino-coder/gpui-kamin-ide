@@ -15,6 +15,7 @@ export async function engineCliStatus(id: DashboardEngineId, fresh = false): Pro
   const value = promisify(execFile)(cli.command, cli.args, {
     timeout: 5000,
     maxBuffer: 64 * 1024,
+    ...(probe.env ? { env: { ...process.env, ...probe.env } } : {}),
     ...('shell' in cli && cli.shell ? { shell: true } : {}),
   })
     .then(({ stdout }) => ({ available: true, version: stdout.trim().split('\n')[0]?.trim() || null, reason: null }))

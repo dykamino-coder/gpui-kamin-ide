@@ -17,8 +17,14 @@ function preferences(): Partial<Record<DashboardEngineId, boolean>> {
   return {}
 }
 
+/** Before an administrator chooses: runnable engines, except one awaiting live verification. */
+function enabledByDefault(engine: DashboardEngineId): boolean {
+  const descriptor = engineDescriptor(engine)
+  return descriptor.runnable && descriptor.defaultEnabled !== false
+}
+
 export function engineEnabled(engine: DashboardEngineId): boolean {
-  return preferences()[engine] ?? engineDescriptor(engine).runnable
+  return preferences()[engine] ?? enabledByDefault(engine)
 }
 
 export class LastEnabledEngineError extends Error {
@@ -44,7 +50,7 @@ export function setEngineEnabled(engine: DashboardEngineId, enabled: boolean): P
   const write = writes.then(async () => {
     const values = preferences()
     values[engine] = enabled
-    if (!ADMIN_ENGINES.some((e) => e.runnable && (values[e.id] ?? e.runnable))) {
+    if (!ADMIN_ENGINES.some((e) => e.runnable && (values[e.id] ?? enabledByDefault(e.id)))) {
       throw new LastEnabledEngineError(engine)
     }
     await setSetting('engineEnablement', JSON.stringify(values))

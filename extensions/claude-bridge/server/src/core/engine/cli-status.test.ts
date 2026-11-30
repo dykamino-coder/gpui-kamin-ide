@@ -43,7 +43,16 @@ it('uses only a bounded version probe, shares its cache and supports an explicit
   expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: 'fixture 1.2', reason: null })
   await engineCliStatus('antigravity')
   expect(probes.exec).toHaveBeenCalledTimes(1)
-  expect(probes.exec.mock.calls[0]!.slice(0, 3)).toEqual(['agy', ['--version'], { timeout: 5000, maxBuffer: 65536 }])
+  expect(probes.exec.mock.calls[0]!.slice(0, 3)).toEqual([
+    'agy',
+    ['--version'],
+    {
+      timeout: 5000,
+      maxBuffer: 65536,
+      // The probe runs with the engine's launch settings: it never updates the CLI.
+      env: expect.objectContaining({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' }),
+    },
+  ])
   await engineCliStatus('antigravity', true)
   expect(probes.exec).toHaveBeenCalledTimes(2)
 })

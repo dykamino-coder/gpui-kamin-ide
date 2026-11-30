@@ -39,14 +39,25 @@ export interface EngineDescriptor {
     readonly args: readonly string[]
     readonly invocation?: () => Promise<{ command: string; args: string[]; shell?: boolean }>
     readonly status?: (fresh: boolean) => Promise<EngineCliStatus>
+    /** Launch settings of every process of this CLI (version probe and sessions). */
+    readonly env?: Readonly<Record<string, string>>
   }
   readonly account?: (fresh: boolean) => Promise<DashboardEngine['account']>
   /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
   readonly mcpToolPrefix: string
+  /** Whether a runnable engine starts enabled before an administrator chooses
+   *  (engine-enablement.ts). Default true; a runnable engine still awaiting
+   *  live verification starts disabled. */
+  readonly defaultEnabled?: boolean
 }
 
+// Names found in the official 1.5.20 binary, meaning inferred from the name
+// until the owner's live run: the container has no keyring/D-Bus, so sign-in
+// is kept in files on the Antigravity volume; the operator, not the CLI,
+// decides when its version changes.
+const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' } as const
 const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
@@ -111,12 +122,28 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     id: 'antigravity',
     displayName: 'Antigravity',
     color: 'var(--accent-blue)',
-    loginCommand: null,
+    // The administrator signs the server's shared Google account in from the
+    // dashboard console (chats never do): the interactive CLI in the shared
+    // home (BRIDGE_ANTIGRAVITY_HOME, set by terminal-env.ts) with the same
+    // launch settings as sessions; agy has no separate login subcommand.
+    loginCommand: `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" && HOME="$BRIDGE_ANTIGRAVITY_HOME" ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" ${Object.entries(
+      AGY_LAUNCH_ENV,
+    )
+      .map(([key, value]) => `${key}=${value}`)
+      .join(' ')} agy`,
     accountSource: null,
     pricing: 'unpriced',
-    cli: { command: 'agy', args: ['--version'] },
-    mcpToolPrefix: '',
-    runnable: false,
+    cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },
+    account: async (fresh) => {
+      const { antigravityAccount } = await import('../pty/antigravity-home')
+      return antigravityAccount(fresh)
+    },
+    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts).
+    mcpToolPrefix: 'mcp__bridge__',
+    runnable: true,
+    // Off until the owner's live verification of the real CLI (PR "Live
+    // verification" list); an administrator enables it on the dashboard.
+    defaultEnabled: false,
     admin: {
       ...COMMON_ADMIN,
       login: 'terminal',
