@@ -15,6 +15,7 @@ on:
       - '*rustfmt.toml'
       - 'scripts/check_vendor_gpui.py'
       - 'scripts/ci/cargo-cache-size.mjs'
+      - 'scripts/ci/age-unchanged-sources.ps1'
       - '.github/workflows/cargo-cache.yml'
       - '.github/workflows/pr-checks.yml'
 
@@ -54,7 +55,7 @@ jobs:
               workspace) pattern='^(Cargo\.(toml|lock)$|rust-toolchain(\.toml)?$|\.cargo/|crates/|vendor/|(clippy|rustfmt)\.toml$)' ;;
               standalone) pattern='^(vendor/(gpui|gpui-windows|gpui-base|gpui-component|taffy|resvg|usvg|tendril|xml-rs)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/check_vendor_gpui\.py$)' ;;
             esac
-            if grep -Eq "$pattern|^\.github/workflows/(cargo-cache|pr-checks)\.yml$|^scripts/ci/cargo-cache-size\.mjs$" "$files"; then
+            if grep -Eq "$pattern|^\.github/workflows/(cargo-cache|pr-checks)\.yml$|^scripts/ci/(cargo-cache-size\.mjs|age-unchanged-sources\.ps1)$" "$files"; then
               echo "$name=true" >> "$GITHUB_OUTPUT"
             else
               echo "$name=false" >> "$GITHUB_OUTPUT"
@@ -78,8 +79,11 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "4"
     steps:
+      # Full history: the next step compares the tree with the commit the
+      # restored build was made from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Restore previous trusted build
@@ -94,6 +98,14 @@ jobs:
           restore-keys: |
             windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
             windows-cargo-v2-
+
+      # The same rule as in the pull request jobs, so the build saved here and
+      # the builds that restore it see the same times for the same content.
+      - name: Mark sources unchanged since the restored build
+        shell: pwsh
+        env:
+          CACHE_KEY: ${{ steps.build-cache.outputs.cache-matched-key }}
+        run: ./scripts/ci/age-unchanged-sources.ps1 -CacheKey "$env:CACHE_KEY"
 
       - name: Look up the baseline source cache
         id: source-cache
