@@ -1,4 +1,4 @@
-//! Which live effects composite (composite_only), and the element and the
+//! Which live effects composite (`composite_only`), and the element and the
 //! values a composited effect is built from.
 
 use super::{Composited, Values};
@@ -8,9 +8,9 @@ use crate::layout::options::RenderOpts;
 use crate::style::computed::{AnimSpec, BoxStyle, Computed};
 use std::rc::Rc;
 
-/// Whether `sample` changes nothing of `e` but its `transform` (with
-/// `rotate`/`scale`) and `opacity` at any of `frames`: each field above that
-/// reaches layout or the element's own paint is unset or `e`'s own value (a
+/// Whether `animation_frame::sample` changes nothing of `e` but its `transform` (with
+/// `rotate`/`scale`) and `opacity` at any of `frames`: each field it sets that reaches
+/// layout or the element's own paint is unset or `e`'s own value (a
 /// transition's frames are whole computed styles). Then a sample is a
 /// composite of the element painted once (`animation::composited`).
 fn composite_only(e: &Element, frames: &[(f32, Computed)]) -> bool {
@@ -49,32 +49,17 @@ fn composite_only(e: &Element, frames: &[(f32, Computed)]) -> bool {
                 || f.reset_effects.filter == own.reset_effects.filter)
     })
 }
-/// `e` without its `transform`/`rotate`/`scale` (`transform`) and its
-/// `opacity` (`opacity`), keeping what they make of the box: a containing
-/// block and a stacking context (css-transforms-1 §2, css-color-4 §opacity),
-/// as `will-change` names them. The composite applies the values instead.
+/// `e` without its composited values (`style::animation::without_composited`).
 fn without_composited(
     e: &Element,
     transform: bool,
     opacity: bool,
     vcx: crate::values::ValueCx<'_>,
 ) -> Element {
-    use crate::style::computed::wc;
     let mut inner = e.clone();
-    let style = inner.style.cascaded_mut();
-    if transform {
-        style.reset_transforms.transform = None;
-        style.reset_transforms.rotate_prop = None;
-        style.reset_transforms.scale_prop = None;
-        style.reset_effects.will_change |= wc::CB_ABS | wc::CB_FIXED | wc::STACK;
-    }
-    if opacity {
-        style.reset_effects.opacity = None;
-        style.reset_effects.will_change |= wc::STACK;
-    }
+    crate::style::animation::without_composited(inner.style.cascaded_mut(), transform, opacity);
     crate::style::cascade::materialize::rematerialize(&e.style, inner, vcx)
 }
-
 /// The composited values of the sampled element `e` (`composited::Values`).
 fn values_of(e: &Element, transform: bool, opacity: bool) -> Values {
     let c = e.style.used();
@@ -92,7 +77,7 @@ fn values_of(e: &Element, transform: bool, opacity: bool) -> Values {
         values.origin_px = c.reset_transforms.transform_origin_px;
     }
     if opacity {
-        values.opacity = c.reset_effects.opacity.unwrap_or(1.0);
+        values.alpha = c.reset_effects.opacity.unwrap_or(1.0);
     }
     values
 }

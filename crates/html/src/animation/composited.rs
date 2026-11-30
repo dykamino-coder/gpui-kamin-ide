@@ -4,7 +4,7 @@
 //! Blink runs such an animation on the compositor (cc transform and effect
 //! nodes) and WebRender as a property binding: the content is painted once,
 //! and only its composite moves. Here the element is built once without the
-//! animated values (`animation_frame::without_composited`) and painted into
+//! animated values (`style::animation::without_composited`) and painted into
 //! a live group (`gpui::Window::paint_live_group`); the window samples the
 //! effect at each frame after recording, so the document's record replays
 //! and a wheel step or any other frame does not wait for a build. When the
@@ -37,7 +37,7 @@ pub(super) struct Values {
     /// `transform-origin`: fraction of the size, then pixels added.
     pub origin: (f32, f32),
     pub origin_px: (Option<f32>, Option<f32>),
-    pub opacity: f32,
+    pub alpha: f32,
 }
 
 impl Values {
@@ -47,7 +47,7 @@ impl Values {
         tr: [[0.; 3]; 2],
         origin: (0.5, 0.5),
         origin_px: (None, None),
-        opacity: 1.,
+        alpha: 1.,
     };
 
     /// The transform of a box at `bounds` in device pixels at `scale`
@@ -112,7 +112,7 @@ impl Element for Composited {
             let state = state.unwrap_or_default();
             (state.clone(), state)
         });
-        let mut elapsed = local.borrow_mut().sample(&self.spec, frame);
+        let mut elapsed = sample_local(&local, &self.spec, frame);
         if reduced && frame.source == AnimationTimeSource::Live {
             elapsed = if self.spec.infinite {
                 0.0
@@ -180,6 +180,18 @@ impl IntoElement for Composited {
     }
 }
 
+/// The local time of an effect shared by its element and its composite.
+fn sample_local(
+    local: &RefCell<LocalTime>,
+    spec: &AnimSpec,
+    frame: super::clock::AnimationFrame,
+) -> f64 {
+    let mut time = local.take();
+    let elapsed = time.sample(spec, frame);
+    local.replace(time);
+    elapsed
+}
+
 /// The running effect of one painted element, sampled by the window.
 struct Effect {
     spec: AnimSpec,
@@ -199,7 +211,7 @@ impl LiveEffect for Effect {
     fn sample(&self, cx: &App) -> LiveSample {
         let frame = self.doc.animation.peek(cx);
         let reduced = cx.reduce_motion();
-        let elapsed = self.local.borrow_mut().sample(&self.spec, frame);
+        let elapsed = sample_local(&self.local, &self.spec, frame);
         let running = keyframe_time::needs_frame(&self.spec, frame, elapsed, reduced);
         // The first frame past the end asks for one more: the document then
         // builds the final style, the composite goes with the record.
@@ -209,7 +221,7 @@ impl LiveEffect for Effect {
         }
         let values = (self.values)(elapsed);
         LiveSample {
-            opacity: values.opacity,
+            opacity: values.alpha,
             transform: within(self.outer, values.matrix(self.bounds, self.scale)),
             running: running || last,
         }
