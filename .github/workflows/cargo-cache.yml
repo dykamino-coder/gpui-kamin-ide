@@ -129,6 +129,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy -p kamin-layout -p kamin-html --lib -j 4 -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --workspace --no-run
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
