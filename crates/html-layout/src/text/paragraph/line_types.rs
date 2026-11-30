@@ -162,7 +162,6 @@ mod tests {
         let indent = Indent::default().nonlinear(expression, doc.frame_values());
         assert_eq!(size_of::<Indent>(), 12);
         assert_eq!(size_of::<crate::text::paragraph::Paragraph>(), 1600);
-        println!("size_of: Indent=12 Paragraph=1600");
         assert_eq!(indent.resolve(0.0, Some(doc.values())), 24.0);
         assert_eq!(indent.resolve(2000.0, Some(doc.values())), 370.0);
         assert_eq!(indent.resolve(1000.0, Some(doc.values())), 24.0);

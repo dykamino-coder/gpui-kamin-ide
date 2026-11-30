@@ -24,12 +24,6 @@ fn native(c: &BoxStyle, vcx: ValueCx<'_>) -> Style {
 fn math_length_percentages_keep_comparisons_until_layout() {
     let doc = crate::document::state::DocState::new(Media::default());
     let vcx = doc.values();
-    println!(
-        "size_of Len={} Computed={} BoxStyle={}",
-        std::mem::size_of::<Len>(),
-        std::mem::size_of::<Computed>(),
-        std::mem::size_of::<BoxStyle>()
-    );
     for (raw, basis, expected) in [
         ("max(24px, calc(50% - 630px))", 2000.0, 370.0),
         ("max(24px, 18.5%)", 2000.0, 370.0),
