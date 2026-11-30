@@ -127,7 +127,11 @@ impl Document {
         let address = |h: &markup5ever_rcdom::Handle| std::rc::Rc::as_ptr(h) as usize;
         let restyled = levels.restyles.values().map(|r| address(&r.handle));
         let restyled = restyled.chain(levels.deeper.iter().map(|d| address(&d.handle)));
-        let mutated: Vec<Handle> = batch.elements.iter().map(|c| c.element.clone()).collect();
+        // Every element the batch changes, its states included: a kept
+        // entry context holds their records (attributes and states) in one
+        // state of the DOM only, the side of the probe that captured it, and
+        // the two walks of a root are taken on both sides (`unit`).
+        let (mutated, _) = batch.mutated();
         let walks = Walks {
             probe: &probe,
             input,
@@ -185,6 +189,15 @@ impl Document {
                         }
                     }
                 }
+            }
+        }
+        if crate::why::enabled() {
+            for u in &units {
+                let tag = super::super::adopt::tag_of(&u.handle);
+                let n = u.node.node_id;
+                crate::why::note("paint_path.rebox_unit", || {
+                    format!("<{tag} {n}> ids {}", u.ids.len())
+                });
             }
         }
         Ok(Reboxed(units))

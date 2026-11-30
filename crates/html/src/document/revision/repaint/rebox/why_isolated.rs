@@ -16,6 +16,25 @@ pub(super) fn note(walked: &Element, built: &Element) {
     });
 }
 
+/// The first frame of two plays of an effect that differs, and the value
+/// that differs in it.
+fn frames(
+    a: &[(f32, crate::style::computed::Computed)],
+    b: &[(f32, crate::style::computed::Computed)],
+) -> String {
+    if a.len() != b.len() {
+        return format!("anim: frames {} -> {}", a.len(), b.len());
+    }
+    let mut pairs = a.iter().zip(b).enumerate();
+    let found = pairs
+        .find(|(_, (x, y))| x != y)
+        .map(|(i, ((s, x), (t, y)))| {
+            let value = difference(&format!("{x:?}"), &format!("{y:?}"));
+            format!("anim: frame {i} at {s} -> {t}: {value}")
+        });
+    found.unwrap_or_else(|| "anim: other frames".into())
+}
+
 /// The first differing box, depth first, and what differs.
 fn first(a: &Element, b: &Element) -> Option<String> {
     let mut stack = vec![(a, b)];
@@ -32,7 +51,7 @@ fn first(a: &Element, b: &Element) -> Option<String> {
             && !std::rc::Rc::ptr_eq(x, y)
             && x != y
         {
-            Some("anim: other frames".into())
+            Some(frames(x, y))
         } else if a.list_item != b.list_item || a.inline != b.inline {
             Some("list_item or inline".into())
         } else if a.attrs != b.attrs {
