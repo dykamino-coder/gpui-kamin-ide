@@ -167,7 +167,12 @@ export function resolveScope(ctx: CallerContext): ProjectScope {
       if (!isPlainDir(settingsDir)) continue
       slugs.add(slugOf(settingsDir))
       if (isPlainFile(path.join(settingsDir, MANIFEST_FILE))) {
-        const m = readManifest(settingsDir)
+        let m: ReturnType<typeof readManifest> = null
+        try {
+          m = readManifest(settingsDir)
+        } catch {
+          // A conversation of an engine this server does not run is not offered.
+        }
         if (m && CONVERSATION_ID_RE.test(m.id)) manifests.push(m)
       }
     }

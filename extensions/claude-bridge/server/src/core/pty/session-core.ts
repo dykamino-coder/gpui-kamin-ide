@@ -280,10 +280,10 @@ async function createAdmittedSession(
 
   // A chat keeps its engine for life: an existing transcript decides, the
   // client's hint only applies to a conversation this server does not have.
-  // A multi-engine conversation runs the engine of its active segment; an
-  // engine this server does not run is refused, not run as Claude.
+  // A multi-engine conversation runs the engine of its active segment (the
+  // manifest refused an engine this server does not run when it was read).
   const engine: AgentEngineId =
-    (manifest ? engineOrLegacy(activeSegment(manifest).engine) : null) ??
+    (manifest ? activeSegment(manifest).engine : null) ??
     (config.resumeConversationId ? resumedEngine(settingsDir, config.resumeConversationId) : null) ??
     engineOrLegacy(config.engine)
   if (engine === 'codex') {

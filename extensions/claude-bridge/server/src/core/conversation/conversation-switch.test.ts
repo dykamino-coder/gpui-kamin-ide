@@ -29,6 +29,7 @@ import {
 } from './conversation'
 import { activeSegment, loadManifest, resetManifestCacheForTests } from './manifest'
 import { UnifiedLog } from './unified-log'
+import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
@@ -136,6 +137,35 @@ describe('engine switch: plan and commit', () => {
     expect(back.segment.pendingContext).toContain('FALCON')
     expect(back.segment.pendingContext).toContain('teal')
     expect(back.segment.pendingContext).toContain('with\nClaude and ChatGPT')
+  })
+
+  it('refuses a manifest with an unknown engine in any segment as it is read, and still deletes it', async () => {
+    const { plan } = await planFirst()
+    commitSwitch(plan)
+    const file = path.join(plan.ref.dir, 'conversation.json')
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
+    // The inactive first segment names an engine this server does not run.
+    stored.segments[0].engine = 'antigravity'
+    fs.writeFileSync(file, JSON.stringify(stored))
+    const before = fs.readFileSync(file, 'utf8')
+    resetManifestCacheForTests()
+    expect(() => loadManifest(plan.ref.dir)).toThrow(UnknownEngineError)
+    expect(() => loadManifest(plan.ref.dir)).toThrow('Unknown agent engine "antigravity"')
+    expect(fs.readFileSync(file, 'utf8')).toBe(before)
+    // Deleting needs no engine: the conversation's files still go.
+    deleteConversationFiles(plan.ref.dir, () => true)
+    expect(fs.existsSync(unifiedLogPath(plan.ref))).toBe(false)
+  })
+
+  it('reads a segment stored without an engine as legacy Claude', async () => {
+    const { plan } = await planFirst()
+    commitSwitch(plan)
+    const file = path.join(plan.ref.dir, 'conversation.json')
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
+    delete stored.segments[0].engine
+    fs.writeFileSync(file, JSON.stringify(stored))
+    resetManifestCacheForTests()
+    expect(loadManifest(plan.ref.dir)!.segments.map((s) => s.engine)).toEqual(['claude', 'codex'])
   })
 })
 

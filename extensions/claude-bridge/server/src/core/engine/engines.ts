@@ -1,10 +1,12 @@
 // ============================================================================
 // Registry of the agent engines this Bridge server can run.
 //
-// Every engine-specific table (names, tool prefixes, ...) is keyed by
-// AgentEngineId and built from here, so registering an engine makes the
-// compiler point at every table that still lacks it instead of letting it fall
-// through to another engine's branch.
+// Engine tables built here (names, tool prefixes) are keyed by AgentEngineId,
+// so the compiler reports a registered engine missing from them. That holds
+// only for such tables: a branch like `engine === 'codex' ? … : …` elsewhere
+// still sends a newly registered engine down the other branch unnoticed.
+// Engine ids are read where data comes in (conversation manifest, transcript
+// line, client message), so code past that point holds a registered engine.
 //
 // Reading a stored or received engine id has three outcomes, kept apart:
 //   - absent: data written before engines were recorded (old Claude chats and

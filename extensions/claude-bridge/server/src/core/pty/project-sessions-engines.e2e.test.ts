@@ -480,3 +480,33 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
   }, 180_000)
 })
+
+// ── An engine this server does not run: refused like any failed start ───────
+describe('unknown engine from the client', () => {
+  async function refused(msg: Frame) {
+    const client = await Client.open(port)
+    const closed = new Promise<number>((resolve) => client.ws.once('close', (code) => resolve(code)))
+    client.send(msg)
+    const frame = await client.next((f) => f.type === 'session:error' || f.type === 'session:created')
+    // session:error is terminal for the binding (session-error.ts): the reason
+    // first, then the socket closes; no session was started.
+    expect(await closed).toBe(1011)
+    expect(client.frames.some((f) => f.type === 'session:created')).toBe(false)
+    return frame
+  }
+
+  it('refuses create and resume with a readable reason', async () => {
+    const created = await refused({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine: 'antigravity' })
+    expect(created).toMatchObject({ type: 'session:error', fatal: true })
+    expect(String(created.error)).toContain('Failed to create session: Unknown agent engine "antigravity"')
+    const resumed = await refused({
+      type: 'session:resume',
+      token: 'tok-a',
+      protocolVersion: 1,
+      cwd: '/work/project',
+      conversationId: '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59',
+      engine: 'antigravity',
+    })
+    expect(String(resumed.error)).toContain('Failed to resume session: Unknown agent engine "antigravity"')
+  }, 30_000)
+})
