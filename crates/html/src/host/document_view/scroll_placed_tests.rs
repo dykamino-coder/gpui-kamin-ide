@@ -27,10 +27,7 @@ fn end_padding(
     Ok(if reversed { start } else { BOX - end })
 }
 
-fn expect_end_padding(
-    cx: &mut TestAppContext,
-    cases: &[(&str, String, usize, f32, bool)],
-) {
+fn expect_end_padding(cx: &mut TestAppContext, cases: &[(&str, String, usize, f32, bool)]) {
     let failures: Vec<String> = cases
         .iter()
         .filter_map(|(case, html, axis, length, reversed)| {
@@ -43,7 +40,6 @@ fn expect_end_padding(
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
-
 
 /// Review 1319 rev18, point 2: an inline-block is laid out as its own root,
 /// and its line carries only its width; its own overflow (a 500px child of
@@ -117,8 +113,20 @@ fn overflow_columns_of_a_vertical_stack_scroll_to_their_end(cx: &mut TestAppCont
 #[should_panic(expected = "the green box is not painted")]
 fn overflow_columns_run_along_a_reversed_inline_axis(cx: &mut TestAppContext) {
     let cases = [
-        ("horizontal-tb rtl", scroller("horizontal-tb", "rtl", "block", &columns()), 0, 100., true),
-        ("sideways-lr ltr", scroller("sideways-lr", "ltr", "block", &columns()), 1, 100., true),
+        (
+            "horizontal-tb rtl",
+            scroller("horizontal-tb", "rtl", "block", &columns()),
+            0,
+            100.,
+            true,
+        ),
+        (
+            "sideways-lr ltr",
+            scroller("sideways-lr", "ltr", "block", &columns()),
+            1,
+            100.,
+            true,
+        ),
     ];
     expect_end_padding(cx, &cases);
 }

@@ -4,9 +4,7 @@
 //! box, which lies its start border inside the border box layout places, on
 //! whichever physical side the start of each axis is.
 
-use super::scroll_axes_tests::{
-    BOX, MODES, PAD, SQUARE, green, scroller, wheel_to_far_end,
-};
+use super::scroll_axes_tests::{BOX, MODES, PAD, SQUARE, green, scroller, wheel_to_far_end};
 use super::tests::{frame, open};
 use gpui::TestAppContext;
 
