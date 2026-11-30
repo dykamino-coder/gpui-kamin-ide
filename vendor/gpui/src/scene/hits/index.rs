@@ -84,8 +84,10 @@ impl Index {
         self.order.capacity() * 4 + self.levels.iter().map(|l| l.capacity() * size_of::<Node>()).sum::<usize>()
     }
 
-    /// The entries whose rectangle holds `p`, in no order.
-    pub(crate) fn containing(&self, p: Point<ScaledPixels>, out: &mut Vec<u32>) {
+    /// The entries of `entries` (those it was built from) whose rectangle
+    /// holds `p`, in no order: a lowest node whose bounds hold the point
+    /// gives only those of its entries that hold it too.
+    pub(crate) fn containing(&self, entries: &[HitEntry], p: Point<ScaledPixels>, out: &mut Vec<u32>) {
         let (x, y) = (p.x.0, p.y.0);
         let Some(top) = self.levels.len().checked_sub(1) else { return };
         let mut stack: Vec<(usize, u32)> = Vec::new();
@@ -98,7 +100,8 @@ impl Index {
             let node = self.levels[level][i as usize];
             let children = node.first..node.first + node.count;
             if level == 0 {
-                out.extend(children.map(|c| self.order[c as usize]));
+                let held = children.map(|c| self.order[c as usize]).filter(|&e| entries[e as usize].rect.contains(&p));
+                out.extend(held);
                 continue;
             }
             for c in children {

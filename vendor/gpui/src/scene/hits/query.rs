@@ -172,7 +172,7 @@ impl Search<'_> {
         } else {
             let index = leaf.index();
             for shift in &shifts {
-                index.containing(p - *shift, &mut candidates);
+                index.containing(&leaf.entries, p - *shift, &mut candidates);
             }
         }
         candidates.retain(|&i| range.contains(&i));

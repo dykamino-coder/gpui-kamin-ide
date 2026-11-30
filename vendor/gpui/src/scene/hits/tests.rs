@@ -20,7 +20,7 @@ fn the_index_finds_every_entry_holding_a_point_and_no_other() {
     let index = index::Index::build(&entries);
     for q in [p(0., 0.), p(12., 12.), p(395., 245.), p(1000., 1000.)] {
         let mut found = Vec::new();
-        index.containing(q, &mut found);
+        index.containing(&entries, q, &mut found);
         found.sort_unstable();
         let want: Vec<u32> = entries.iter().enumerate().filter(|(_, e)| e.rect.contains(&q)).map(|(i, _)| i as u32).collect();
         assert_eq!(found, want, "at {q:?}");
