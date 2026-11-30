@@ -82,6 +82,10 @@ pub static PROBE_NS: AtomicU64 = AtomicU64::new(0);
 pub static REBOX_NS: AtomicU64 = AtomicU64::new(0);
 pub static COMMIT_NS: AtomicU64 = AtomicU64::new(0);
 pub static REBUILD_NS: AtomicU64 = AtomicU64::new(0);
+/// Time of a pointer move in its document (`Document::sync_pointer`): the
+/// lookup of the element by its node key, and the state change of the hover.
+pub static POINTER_KEYED_NS: AtomicU64 = AtomicU64::new(0);
+pub static POINTER_HOVER_NS: AtomicU64 = AtomicU64::new(0);
 
 /// Adds the time since `since` to `counter` (one of the `*_NS` counters).
 pub fn add_since(counter: &AtomicU64, since: std::time::Instant) {
@@ -142,7 +146,7 @@ pub fn refuse<T>(reason: &AtomicU64) -> Option<T> {
 pub mod not_own;
 
 /// Counters before the reasons of `REFUSED_NOT_OWN` (`not_own`) in `NAMES`.
-const PATH: usize = 33;
+const PATH: usize = 35;
 
 /// The counters in the order of the names `NAMES`.
 pub fn read() -> [u64; NAMES.len()] {
@@ -187,6 +191,8 @@ fn counters() -> [&'static AtomicU64; PATH] {
         &REBOX_NS,
         &COMMIT_NS,
         &REBUILD_NS,
+        &POINTER_KEYED_NS,
+        &POINTER_HOVER_NS,
     ]
 }
 
@@ -226,6 +232,8 @@ pub const NAMES: [&str; PATH + not_own::REASONS.len()] = [
     "rebox_ns",
     "commit_ns",
     "rebuild_ns",
+    "pointer_keyed_ns",
+    "pointer_hover_ns",
     "not_own_root_canvas",
     "not_own_inline",
     "not_own_hidden",

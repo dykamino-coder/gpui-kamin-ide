@@ -23,15 +23,21 @@ impl Document {
         if !self.pointer_stale(key) {
             return Ok(false);
         }
+        use crate::paint_path::{POINTER_HOVER_NS, POINTER_KEYED_NS, add_since};
+        let at = std::time::Instant::now();
         let key = self.pointer_key(key);
         let store = &self.state.values.element_states;
         let target = key.and_then(|id| store.keyed(id, &self.source_dom(), self.key));
+        add_since(&POINTER_KEYED_NS, at);
         store.hovered_key.set(key.unwrap_or(0));
         let was = store.hovered.replace(target.as_ref().map(Rc::downgrade));
         if was.as_ref().map(std::rc::Weak::as_ptr) == target.as_ref().map(Rc::as_ptr) {
             return Ok(false);
         }
-        self.set_hovered(target.as_ref())?;
+        let at = std::time::Instant::now();
+        let hovered = self.set_hovered(target.as_ref());
+        add_since(&POINTER_HOVER_NS, at);
+        hovered?;
         Ok(true)
     }
 

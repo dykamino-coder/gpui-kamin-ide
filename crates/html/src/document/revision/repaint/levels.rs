@@ -159,7 +159,9 @@ impl Document {
             if *old.style == *new.style {
                 continue;
             }
-            if let Some(why) = self.start_transition(target, &old.style, &new.style) {
+            if let Some(why) =
+                self.start_transition(&mut batch.states, target, &old.style, &new.style)
+            {
                 levels.deeper(target, why);
                 continue;
             }

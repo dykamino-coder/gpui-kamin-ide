@@ -4,6 +4,7 @@
 //! writes the new states for the probe after it and for the commit, and puts
 //! the old ones back when it is undone.
 
+use crate::style::animation::transition::Transition;
 use crate::style::css::ElementState;
 use markup5ever_rcdom::Handle;
 use std::rc::Rc;
@@ -20,6 +21,9 @@ pub(in crate::document::revision) struct StateChange {
 pub(in crate::document::revision) struct States {
     pub(in crate::document::revision) changes: Vec<StateChange>,
     store: Option<Rc<crate::values::DocumentValues>>,
+    /// The transitions the batch's restyle starts, by node key, with the
+    /// one each element had before (css-transitions-1 §3).
+    transitions: Vec<(u64, Option<Rc<Transition>>, Rc<Transition>)>,
 }
 
 impl States {
@@ -41,7 +45,22 @@ impl States {
         Self {
             changes,
             store: Some(store.clone()),
+            transitions: Vec::new(),
         }
+    }
+
+    /// The restyle of the batch starts `transition` on the element of node
+    /// key `key`: written with the new states, undone with them. The batch
+    /// is undone when its restyle starts one.
+    pub(in crate::document::revision) fn start_transition(
+        &mut self,
+        values: &crate::values::DocumentValues,
+        key: u64,
+        transition: Transition,
+    ) {
+        let old = values.element_states.transition(key);
+        self.transitions.retain(|(k, _, _)| *k != key);
+        self.transitions.push((key, old, Rc::new(transition)));
     }
 
     /// The states that change on any element of the batch.
@@ -58,6 +77,14 @@ impl States {
             store
                 .element_states
                 .set(&c.element, if new { c.new } else { c.old });
+        }
+        for (key, old, started) in &self.transitions {
+            let put = if new {
+                Some(started.clone())
+            } else {
+                old.clone()
+            };
+            store.element_states.put_transition(*key, put);
         }
     }
 }

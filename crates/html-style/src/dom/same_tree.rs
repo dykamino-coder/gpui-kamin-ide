@@ -27,9 +27,11 @@ fn same_shape(a: &Element, b: &Element) -> bool {
 
 /// `same_shape` without the attributes.
 fn same_kind(a: &Element, b: &Element) -> bool {
+    // Each walk plays a running transition or animation into new frames: two
+    // walks of one effect give equal frames in two allocations.
     let anim = match (&a.anim, &b.anim) {
         (None, None) => true,
-        (Some(x), Some(y)) => Rc::ptr_eq(x, y),
+        (Some(x), Some(y)) => Rc::ptr_eq(x, y) || x == y,
         _ => false,
     };
     anim && a.list_item == b.list_item && a.inline == b.inline && a.tag == b.tag

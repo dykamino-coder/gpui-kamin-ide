@@ -9,15 +9,18 @@
 //! a state, a class or an attribute change alike.
 
 use crate::document::Document;
+use crate::document::revision::mutation::States;
 use crate::style::animation::transition::Transition;
 use crate::style::computed::Computed;
 use markup5ever_rcdom::Handle;
 
 impl Document {
-    /// Start the transition of `target` restyled from `old` to `new`;
+    /// Start the transition of `target` restyled from `old` to `new` in the
+    /// batch's `states` (it holds once the batch is written);
     /// `Some(why)` when one started, so its boxes must be built again.
     pub(super) fn start_transition(
         &self,
+        states: &mut States,
         target: &Handle,
         old: &Computed,
         new: &Computed,
@@ -48,7 +51,8 @@ impl Document {
             _ => old.clone(),
         };
         let from = Box::new(from);
-        store.start_transition(
+        states.start_transition(
+            &self.state.values,
             key,
             Transition {
                 from,
@@ -57,7 +61,6 @@ impl Document {
                 easing: timing.easing,
                 properties: timing.properties,
             },
-            now,
         );
         Some("transition")
     }

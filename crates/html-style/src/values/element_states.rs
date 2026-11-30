@@ -153,13 +153,22 @@ impl ElementStates {
         found
     }
 
-    /// Start (or replace) the transition of the element of node key `key`;
-    /// transitions ended by `now` are dropped.
-    pub fn start_transition(&self, key: u64, transition: Transition, now: f64) {
-        on(&self.transitions, |map| {
-            map.retain(|_, t| t.start + f64::from(t.seconds) > now);
-            map.insert(key, Rc::new(transition));
-        });
+    /// Give the element of node key `key` the transition `transition`
+    /// (`None`: none) and return the one it had. A revision batch writes the
+    /// transitions its restyle starts and puts the old ones back when it is
+    /// undone, as it does the states: a walk of the document before the
+    /// batch builds the boxes its build built. An ended transition stays
+    /// until the element's next one: it plays its end, the after-change
+    /// values, and dropping it would change boxes no batch rebuilds.
+    pub fn put_transition(
+        &self,
+        key: u64,
+        transition: Option<Rc<Transition>>,
+    ) -> Option<Rc<Transition>> {
+        on(&self.transitions, |map| match transition {
+            Some(t) => map.insert(key, t),
+            None => map.remove(&key),
+        })
     }
 
     /// The transition of the element of node key `key`, if one was started.

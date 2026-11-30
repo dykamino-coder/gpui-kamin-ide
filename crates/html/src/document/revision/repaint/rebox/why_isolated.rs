@@ -29,8 +29,9 @@ fn first(a: &Element, b: &Element) -> Option<String> {
             Some(format!("anim {} -> {}", a.anim.is_some(), b.anim.is_some()))
         } else if let (Some(x), Some(y)) = (&a.anim, &b.anim)
             && !std::rc::Rc::ptr_eq(x, y)
+            && x != y
         {
-            Some("anim: another allocation of the frames".into())
+            Some("anim: other frames".into())
         } else if a.list_item != b.list_item || a.inline != b.inline {
             Some("list_item or inline".into())
         } else if a.attrs != b.attrs {
