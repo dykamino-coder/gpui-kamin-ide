@@ -244,8 +244,8 @@ impl Window {
 
     /// Open a follower: a node whose children move by `at(change)` as
     /// another node's offset changes by `change` since now — of `on`, a
-    /// scroller's handle (its scrollbar thumb), or else of the innermost open
-    /// node (a sticky box under its scroller). Unlike an anchor its mask
+    /// scroller's handle (its scrollbar thumb), or else of the content frame
+    /// inside the nearest scroller (a sticky box). Unlike an anchor its mask
     /// moves with the enclosing node. The geometry `at` reads is the
     /// host's, recorded now: a scrolled replay moves the children by its
     /// change, as cc's compositor places sticky boxes and scrollbar thumbs
@@ -281,8 +281,8 @@ impl Window {
     ) -> R {
         let on = match on {
             Some(handle) => NodeSource::Handle(handle.clone()),
-            None => match self.next_frame.scroll_node_stack.last() {
-                Some(&top) => self.next_frame.scroll_nodes[top as usize].source.clone(),
+            None => match self.scroll_content_source() {
+                Some(source) => source,
                 None => return f(self),
             },
         };
