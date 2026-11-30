@@ -20,15 +20,14 @@ import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
 import type { UsageData, AccountInfo } from './services/api-client'
 import { UsageBars } from './components/dashboard/UsageBars'
-import { CodexAccountCard } from './components/dashboard/CodexAccountCard'
-import { codexStatusRow, type CodexStatus } from './components/dashboard/codex-account-model'
+import { EngineCards, TerminalAccountCard } from './components/dashboard/EngineCards'
+import { dashboardEngines } from './signals/engines'
 import { UsageChart } from './components/dashboard/UsageChart'
 import { ApiErrorsCard } from './components/dashboard/ApiErrorsCard'
 import { McpUsageReport } from './components/dashboard/McpUsageReport'
 import { ActivePtySessions } from './components/dashboard/ActivePtySessions'
 import { engineBreakdown, ptyUserKey } from './components/dashboard/pty-groups'
 
-import { navigateToConsole } from './router'
 import styles from './SingleDashboard.module.css'
 
 const showHealthModal = signal(false)
@@ -106,16 +105,6 @@ function handleAccountRefresh(force = true) {
     .finally(() => {
       usageLoading.value = false
     })
-}
-
-function handleLogin() {
-  navigateToConsole()
-  setTimeout(() => {
-    const termEvent = new CustomEvent('terminal:command', {
-      detail: { command: 'claude --dangerously-skip-permissions /login' },
-    })
-    window.dispatchEvent(termEvent)
-  }, 500)
 }
 
 export function SingleDashboard() {
@@ -262,7 +251,7 @@ export function SingleDashboard() {
     }
   }, [])
 
-  const isLoggedIn = authStatus.value?.loggedIn !== false
+  const isLoggedIn = authStatus.value?.loggedIn === true
 
   const timeAgo = (date: Date | null) => {
     if (!date) return ''
@@ -368,33 +357,28 @@ export function SingleDashboard() {
           status={sessionsStatus}
           items={sessionsItems}
         />
-        <StatusCard
-          icon="fa-solid fa-user"
-          iconColor="var(--accent-purple)"
-          title="Claude (Claude Code)"
-          status={!isLoggedIn ? 'error' : acct ? 'ok' : 'warning'}
-          items={accountItems}
-          action={
-            isLoggedIn
-              ? {
-                  icon: 'fa-solid fa-rotate',
-                  label: 'Refresh Account',
-                  onClick: () => handleAccountRefresh(true),
-                  loading: accountRefreshing.value || usageLoading.value,
-                  hint: accountAgo,
-                }
-              : { icon: 'fa-solid fa-right-to-bracket', label: 'Login', onClick: handleLogin }
-          }
-        >
-          {isLoggedIn && <UsageBars usage={usageData.value} loading={usageLoading.value} />}
-          {!isLoggedIn && (
-            <div style={{ padding: '12px 0 4px', textAlign: 'center' }}>
-              <button onClick={handleLogin} class={styles.loginBtn}>
-                <i class="fa-solid fa-right-to-bracket" /> Login with Claude
-              </button>
-            </div>
-          )}
-        </StatusCard>
+        <EngineCards
+          renderTerminal={(engine, controls, refresh) => {
+            const usesDashboardAccount = engine.accountSource === 'dashboard-account'
+            return (
+              <TerminalAccountCard
+                engine={engine}
+                controls={controls}
+                items={usesDashboardAccount && engine.account.loggedIn ? accountItems : []}
+                refresh={async () => {
+                  if (usesDashboardAccount) handleAccountRefresh(true)
+                  await refresh()
+                }}
+                loading={usesDashboardAccount && (accountRefreshing.value || usageLoading.value)}
+                hint={usesDashboardAccount ? accountAgo : undefined}
+              >
+                {usesDashboardAccount && engine.account.loggedIn && (
+                  <UsageBars usage={usageData.value} loading={usageLoading.value} />
+                )}
+              </TerminalAccountCard>
+            )
+          }}
+        />
         <StatusCard
           icon="fa-solid fa-server"
           iconColor="var(--accent-green)"
@@ -431,19 +415,16 @@ export function SingleDashboard() {
                 })(),
               },
               { label: 'Node', value: status?.nodeVersion || '—' },
-              (() => {
-                const row = codexStatusRow(status?.codex as CodexStatus | undefined)
-                return { label: 'Codex', value: row.text, color: row.ok ? undefined : 'var(--accent-red)' }
-              })(),
+              ...dashboardEngines.value.map((engine) => ({
+                label: engine.displayName,
+                value: engine.cli.available
+                  ? (engine.cli.version ?? 'Installed')
+                  : (engine.cli.reason ?? 'Unavailable'),
+                color: engine.cli.available ? undefined : 'var(--accent-red)',
+              })),
             ]
           })()}
         />
-        {serverStatus.value?.codex?.available && (
-          <CodexAccountCard
-            version={serverStatus.value.codex.version}
-            activeSessions={sessions.filter((s) => s.engine === 'codex').length}
-          />
-        )}
       </div>
 
       <ActivePtySessions sessions={sessions} />

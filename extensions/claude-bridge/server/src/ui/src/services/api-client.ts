@@ -2,6 +2,7 @@ import type { RequestLogEntry, ServerConfig, ExtendedStats, UserTimeSeriesEntry 
 import { getSessionToken, isAuthenticated } from '../signals/auth'
 import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
 import type { McpUsageReport } from '../../../shared/mcp-report'
+import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
 import {
   toCodexError,
   type CodexAccountStatus,
@@ -61,6 +62,20 @@ async function deleteJson<T>(path: string): Promise<T> {
 }
 
 export const api = {
+  getEngines: (force = false) =>
+    fetchJson<{ engines: DashboardEngine[] }>(`/api/dashboard/engines${force ? '?force=true' : ''}`),
+  setEngineEnabled: async (id: DashboardEngineId, enabled: boolean) => {
+    const res = await fetch(`/api/dashboard/engines/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    })
+    handle401(res)
+    if (!res.ok) {
+      const body = await res.json().catch(() => null)
+      throw new Error(typeof body?.error === 'string' ? body.error : `Could not save engine state (HTTP ${res.status})`)
+    }
+  },
   getMcpReport: () => fetchJson<McpUsageReport>('/api/dashboard/mcp-report'),
   getSessions: () =>
     fetchJson<{
@@ -126,11 +141,9 @@ export const api = {
   },
   getUserTimeSeries: (period: string = 'day', days: number = 30) =>
     fetchJson<UserTimeSeriesEntry[]>(`/api/dashboard/stats/timeseries?period=${period}&days=${days}`),
-  getUsers: (engine: 'all' | 'claude' | 'codex' = 'all') =>
+  getUsers: (engine: string = 'all') =>
     fetchJson<UserSummary[]>(`/api/dashboard/users${engine === 'all' ? '' : `?engine=${engine}`}`),
-  getUsersWithBuild: async (
-    engine: 'all' | 'claude' | 'codex' = 'all',
-  ): Promise<{ list: UserSummary[]; building: number | null }> => {
+  getUsersWithBuild: async (engine: string = 'all'): Promise<{ list: UserSummary[]; building: number | null }> => {
     const res = await fetch(`/api/dashboard/users${engine === 'all' ? '' : `?engine=${engine}`}`, {
       headers: authHeaders(),
     })
@@ -222,7 +235,7 @@ export interface UserSummary {
   /** ChatGPT (codex): billed by the ChatGPT plan; API-equivalent list price. */
   codex?: { apiEquivalentUsd: number; unpricedTokens: number; unpricedModels: string[]; pricesAsOf: string }
   /** The same totals per engine (absent on older servers). */
-  engines?: Partial<Record<'claude' | 'codex', UserEngineSummary>>
+  engines?: Record<string, UserEngineSummary>
   firstSeen: string | null
   lastSeen: string | null
   /** Token flow (in + out + cache) over the last 7 / 30 days. */

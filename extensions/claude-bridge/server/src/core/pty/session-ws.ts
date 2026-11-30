@@ -97,6 +97,7 @@ export const SWITCH_RETURNED_WARNING =
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
 import { sendSessionError as sendError } from './session-error'
+import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
 import { noteSegmentModel } from '../conversation/conversation'
@@ -1159,6 +1160,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               const errMsg = err instanceof Error ? err.message : String(err)
               if (err instanceof ResumeNotFoundError) {
                 ws.send(JSON.stringify({ type: 'session:resume-not-found' }))
+                return
+              }
+              if (err instanceof EngineDisabledError) {
+                sendError(ws, err.message)
                 return
               }
               errorLog('Failed to resume session', { error: errMsg })

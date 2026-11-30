@@ -1,7 +1,7 @@
 // ============================================================================
-// Registry of the agent engines this Bridge server can run.
+// Registry of runnable and staged engines administered by this Bridge server.
 //
-// Engine tables built here (names, tool prefixes) are keyed by AgentEngineId,
+// Engine tables built here (names, capabilities, tool prefixes) are keyed by DashboardEngineId,
 // so the compiler reports a registered engine missing from them. That holds
 // only for such tables: a branch like `engine === 'codex' ? … : …` elsewhere
 // still sends a newly registered engine down the other branch unnoticed.
@@ -17,51 +17,160 @@
 // ============================================================================
 
 import type { AgentEngineId } from '../../shared/agent-events'
+import type {
+  DashboardEngine,
+  DashboardEngineId,
+  EngineAdminCapabilities,
+  EngineCliStatus,
+} from '../../shared/dashboard-engines'
 
 export interface EngineDescriptor {
-  readonly id: AgentEngineId
+  readonly id: DashboardEngineId
+  readonly runnable: boolean
+  readonly admin: EngineAdminCapabilities
   /** The product name users know the engine by. */
   readonly displayName: string
+  readonly color: string
+  readonly loginCommand: string | null
+  readonly accountSource: DashboardEngine['accountSource']
+  readonly pricing: 'anthropic' | 'openai' | 'unpriced'
+  readonly cli: {
+    readonly command: string
+    readonly args: readonly string[]
+    readonly invocation?: () => Promise<{ command: string; args: string[]; shell?: boolean }>
+    readonly status?: (fresh: boolean) => Promise<EngineCliStatus>
+    /** Launch settings of every process of this CLI (version probe and sessions). */
+    readonly env?: Readonly<Record<string, string>>
+  }
+  readonly account?: (fresh: boolean) => Promise<DashboardEngine['account']>
   /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
   readonly mcpToolPrefix: string
-  /** Экспериментальные движки доступны только после явного включения владельцем. */
-  readonly enabled?: () => boolean
+  /** Whether a runnable engine starts enabled before an administrator chooses
+   *  (engine-enablement.ts). Default true; a runnable engine still awaiting
+   *  live verification starts disabled. */
+  readonly defaultEnabled?: boolean
 }
 
-const DESCRIPTORS: { readonly [K in AgentEngineId]: EngineDescriptor & { readonly id: K } } = {
-  claude: { id: 'claude', displayName: 'Claude', mcpToolPrefix: 'mcp__user-tools__' },
-  codex: { id: 'codex', displayName: 'ChatGPT', mcpToolPrefix: 'mcp__bridge__' },
+const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
+const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
+  claude: {
+    id: 'claude',
+    displayName: 'Claude',
+    color: 'var(--accent-orange)',
+    loginCommand: 'claude --dangerously-skip-permissions /login',
+    accountSource: 'dashboard-account',
+    pricing: 'anthropic',
+    cli: {
+      command: 'claude',
+      args: ['--version'],
+      invocation: async () => {
+        const { claudeInvocation } = await import('../pty/dev-cli')
+        const cli = claudeInvocation(['--version'])
+        return { ...cli, shell: process.platform === 'win32' && cli.command === 'claude.cmd' }
+      },
+    },
+    account: async (fresh) => {
+      const { claudeAuth } = await import('./engine-auth')
+      return { loggedIn: (await claudeAuth().status({ fresh })).loggedIn, error: null }
+    },
+    mcpToolPrefix: 'mcp__user-tools__',
+    runnable: true,
+    admin: {
+      ...COMMON_ADMIN,
+      login: 'terminal',
+      models: 'history',
+      quotas: 'available',
+      usage: 'available',
+      settings: 'shared',
+    },
+  },
+  codex: {
+    id: 'codex',
+    displayName: 'ChatGPT',
+    color: 'var(--accent-green)',
+    loginCommand: null,
+    accountSource: null,
+    pricing: 'openai',
+    cli: {
+      command: 'codex',
+      args: ['--version'],
+      status: async (fresh) => (await import('../codex/codex-runtime')).codexRuntime().availability({ fresh }),
+    },
+    account: async (fresh) => {
+      const status = await (await import('../codex/codex-runtime')).codexRuntime().accountStatus({ fresh })
+      return { loggedIn: status.checkFailed ? null : status.loggedIn, error: status.error?.message ?? null }
+    },
+    mcpToolPrefix: 'mcp__bridge__',
+    runnable: true,
+    admin: {
+      ...COMMON_ADMIN,
+      login: 'device-code',
+      models: 'catalog',
+      quotas: 'available',
+      usage: 'available',
+      settings: 'shared',
+    },
+  },
   antigravity: {
     id: 'antigravity',
     displayName: 'Antigravity',
+    color: 'var(--accent-blue)',
+    loginCommand: null,
+    accountSource: null,
+    pricing: 'unpriced',
+    cli: {
+      command: 'agy',
+      args: ['--version'],
+      // Names found in the official 1.5.20 binary, meaning inferred from the
+      // name until the owner's live run: the container has no keyring/D-Bus,
+      // so sign-in is kept in files on the Antigravity volume; the operator,
+      // not the CLI, decides when its version changes.
+      env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' },
+    },
+    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts).
     mcpToolPrefix: 'mcp__bridge__',
-    enabled: () => process.env.BRIDGE_ANTIGRAVITY_ENABLED === '1',
+    runnable: true,
+    // Off until the owner's live verification of the real CLI (PR "Live
+    // verification" list); an administrator enables it on the dashboard.
+    defaultEnabled: false,
+    admin: {
+      ...COMMON_ADMIN,
+      login: 'terminal',
+      models: 'pending',
+      quotas: 'pending',
+      usage: 'pending',
+      settings: 'pending',
+    },
   },
 }
 
+/** One inventory for admin cards and accounting filters, including staged engines. */
+export const ADMIN_ENGINES: readonly EngineDescriptor[] = Object.freeze(Object.values(DESCRIPTORS))
 /** Registered engines, in the order fallbacks consider them. */
-export const AGENT_ENGINES: readonly AgentEngineId[] = Object.freeze(Object.keys(DESCRIPTORS) as AgentEngineId[])
+export const AGENT_ENGINES: readonly AgentEngineId[] = Object.freeze(
+  ADMIN_ENGINES.filter((engine) => engine.runnable).map((engine) => engine.id as AgentEngineId),
+)
 /** Engine of data that records none (written before engines were recorded). */
 export const LEGACY_AGENT_ENGINE: AgentEngineId = 'claude'
 /** Main agent of a user who has not chosen one. */
 export const DEFAULT_AGENT_ENGINE: AgentEngineId = 'claude'
 
 export function isAgentEngineId(value: unknown): value is AgentEngineId {
+  return isDashboardEngineId(value) && DESCRIPTORS[value].runnable
+}
+
+export function isDashboardEngineId(value: unknown): value is DashboardEngineId {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(DESCRIPTORS, value)
 }
 
-export function engineDescriptor(engine: AgentEngineId): EngineDescriptor {
+export function engineDescriptor(engine: DashboardEngineId): EngineDescriptor {
   return DESCRIPTORS[engine]
 }
 
 export function engineDisplayName(engine: AgentEngineId): string {
   return DESCRIPTORS[engine].displayName
-}
-
-export function engineEnabled(engine: AgentEngineId): boolean {
-  return DESCRIPTORS[engine].enabled?.() ?? true
 }
 
 export type ParsedEngineId =

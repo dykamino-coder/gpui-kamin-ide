@@ -1,8 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   AGENT_ENGINES,
   engineDescriptor,
-  engineEnabled,
   engineDisplayName,
   engineOrLegacy,
   isAgentEngineId,
@@ -14,22 +13,12 @@ import { storedDefaultEngine } from './agent-preferences'
 import { parseEngineFilter } from '../stats/engine-filter'
 
 describe('engine registry', () => {
-  it('requires the owner to explicitly enable Antigravity', () => {
-    try {
-      vi.stubEnv('BRIDGE_ANTIGRAVITY_ENABLED', undefined)
-      expect(engineEnabled('antigravity')).toBe(false)
-      vi.stubEnv('BRIDGE_ANTIGRAVITY_ENABLED', 'true')
-      expect(engineEnabled('antigravity')).toBe(false)
-      vi.stubEnv('BRIDGE_ANTIGRAVITY_ENABLED', '1')
-      expect(engineEnabled('antigravity')).toBe(true)
-      expect(engineEnabled('claude')).toBe(true)
-    } finally {
-      vi.unstubAllEnvs()
-    }
+  it('registers Antigravity as runnable but off until an administrator enables it', () => {
+    expect(engineDescriptor('antigravity')).toMatchObject({ runnable: true, defaultEnabled: false })
+    expect(engineDescriptor('antigravity').mcpToolPrefix).toBe('mcp__bridge__')
   })
   it('lists the registered engines with their names and tool prefixes', () => {
     expect(AGENT_ENGINES).toEqual(['claude', 'codex', 'antigravity'])
-    expect(engineEnabled('antigravity')).toBe(process.env.BRIDGE_ANTIGRAVITY_ENABLED === '1')
     expect(engineDisplayName('claude')).toBe('Claude')
     expect(engineDisplayName('codex')).toBe('ChatGPT')
     expect(engineDescriptor('claude').mcpToolPrefix).toBe('mcp__user-tools__')

@@ -70,8 +70,9 @@ ENV BRIDGE_CODEX_VERSION=${CODEX_VERSION}
 
 # Non-root user (Claude Code refuses --dangerously-skip-permissions as root).
 RUN groupadd -r bridge && useradd -r -g bridge -m -d /home/bridge -s /bin/bash bridge \
-    && mkdir -p /app/data /app/logs/lifecycle /home/bridge/.claude /home/bridge/.codex \
-    && chown -R bridge:bridge /app /home/bridge
+    && mkdir -p /app/data /app/logs/lifecycle /home/bridge/.claude /home/bridge/.codex /home/bridge/.antigravity \
+    && chown -R bridge:bridge /app /home/bridge \
+    && chmod 700 /home/bridge/.antigravity
 
 WORKDIR /app
 
@@ -114,7 +115,10 @@ EXPOSE 3456
 # The ChatGPT account of this server (codex-home.ts); its own volume, not inside ~/.claude.
 ENV BRIDGE_CONTAINER=1
 ENV BRIDGE_CODEX_HOME=/home/bridge/.codex
-VOLUME ["/app/data", "/home/bridge/.claude", "/home/bridge/.codex", "/app/logs"]
+# The Google account of this server (pty/antigravity-home.ts): the agy CLI home,
+# owned by the bridge user (the CLI checks its data dir owner), on its own volume.
+ENV BRIDGE_ANTIGRAVITY_HOME=/home/bridge/.antigravity
+VOLUME ["/app/data", "/home/bridge/.claude", "/home/bridge/.codex", "/home/bridge/.antigravity", "/app/logs"]
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["npx", "tsx", "bin/claude-bridge.ts"]

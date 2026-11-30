@@ -43,6 +43,7 @@ services:
       - server-home:/home/bridge
       - server-auth:/home/bridge/.claude
       - server-codex:/home/bridge/.codex
+      - server-antigravity:/home/bridge/.antigravity
     environment:
       CLAUDE_PROXY_HOST: 0.0.0.0
       CLAUDE_PROXY_PORT: '3456'
@@ -65,4 +66,5 @@ volumes:
   server-logs:
   server-auth:
   server-codex:
+  server-antigravity:
   server-home:

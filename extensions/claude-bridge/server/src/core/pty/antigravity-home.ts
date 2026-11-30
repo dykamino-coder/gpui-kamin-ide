@@ -57,15 +57,10 @@ const UNAVAILABLE_DENY = JSON.stringify({ decision: 'deny', reason: 'Bridge hook
  *  other event print nothing and exit 0, so a down Bridge never blocks or
  *  loops a turn (docs/hooks: only Stop decision "continue" keeps it going). */
 export function agyRelayScript(event: AgyHookEvent): string {
-  return buildHookCommandRelay(
-    `/${event}/native`,
-    { event, type: 'command', host: 'server' },
-    false,
-    {
-      baseUrlEnv: AGY_HOOK_BASE_ENV,
-      failure: event === 'PreToolUse' ? { stdout: UNAVAILABLE_DENY, exitCode: 0 } : { stdout: '', exitCode: 0 },
-    },
-  )
+  return buildHookCommandRelay(`/${event}/native`, { event, type: 'command', host: 'server' }, false, {
+    baseUrlEnv: AGY_HOOK_BASE_ENV,
+    failure: event === 'PreToolUse' ? { stdout: UNAVAILABLE_DENY, exitCode: 0 } : { stdout: '', exitCode: 0 },
+  })
 }
 
 /** Bridge's keys of the CLI settings; the rest of the file stays the CLI's. */

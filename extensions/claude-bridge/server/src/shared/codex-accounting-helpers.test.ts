@@ -50,6 +50,10 @@ describe('engine of a transcript line', () => {
   it('tells usage lines, codex item lines and Claude lines apart', () => {
     expect(lineEngine({ type: 'assistant' })).toBe('claude')
     expect(lineEngine({ engine: 'codex' })).toBe('codex')
+    expect(lineEngine({ engine: 'antigravity' })).toBe('antigravity')
+    expect(lineEngine({ engine: 'future-engine' })).toBe('future-engine')
+    expect(lineEngine({ engine: '' })).toBe('unknown')
+    expect(lineEngine({ engine: null })).toBe('claude')
     expect(isEngineUsageLine(usage)).toBe(true)
     expect(isEngineUsageLine({ ...usage, engine: undefined })).toBe(false)
     expect(isEngineUsageLine({ type: 'system', subtype: 'compact_boundary', engine: 'codex' })).toBe(false)
@@ -70,6 +74,7 @@ describe('engine of a transcript line', () => {
 
   it('whitelists the engine filter before it reaches SQL', () => {
     expect(parseEngineFilter('codex')).toBe('codex')
+    expect(parseEngineFilter('antigravity')).toBe('antigravity')
     expect(parseEngineFilter("codex' OR 1=1 --")).toBeNull()
     expect(parseEngineFilter(undefined)).toBeNull()
     expect(engineClause('e.engine', 'claude')).toBe(" AND e.engine = 'claude'")

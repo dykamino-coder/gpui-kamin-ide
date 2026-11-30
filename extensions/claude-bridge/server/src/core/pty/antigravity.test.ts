@@ -42,23 +42,41 @@ beforeEach(() => {
   vi.stubEnv('NODE_ENV', 'test')
   vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
   vi.stubEnv('BRIDGE_FAKE_CLI_HOME', root)
+  // Общий дом сервера (в образе — отдельный том /home/bridge/.antigravity).
+  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(root, 'antigravity-home'))
 })
 afterEach(async () => {
+  const core = await import('./session-core')
   for (const session of sessions.splice(0)) {
     session.outputDebounce?.dispose()
+    core.sessions.delete(session.id)
     if (session.state !== 'exited') {
       const exit = new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
       session.pty.kill()
       await exit
     }
   }
+  await closeServers()
+  ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+  vi.unstubAllEnvs()
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+})
+
+async function closeServers() {
   for (const server of servers.splice(0)) {
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
-  vi.unstubAllEnvs()
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-})
+}
+
+/** Every file under `dir`, for leak checks. */
+const files = (dir: string): string[] =>
+  fs.existsSync(dir)
+    ? fs.readdirSync(dir, { withFileTypes: true, recursive: true }).flatMap((entry) => {
+        const file = path.join(entry.parentPath, entry.name)
+        return entry.isFile() ? [file] : []
+      })
+    : []
 
 const rows = (file: string) =>
   fs
@@ -129,9 +147,62 @@ describe('Antigravity incremental transcript projection (unverified native schem
   })
 })
 
-async function start(resume?: PtySession, deferred = false) {
+interface StartOptions {
+  resume?: PtySession
+  deferred?: boolean
+  dir?: string
+}
+
+/** The test server plays Bridge on config.port: the MCP gateway and the
+ *  shared hook route (hooks/routes.ts) that agy hooks reach through the relay. */
+async function bridgeServer() {
+  if (servers.length) return
+  const gateway = await import('./session-mcp-call')
+  const hooksApp = (await import('../hooks/routes')).createHooksRoutes()
+  const server = http.createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    if (req.url?.startsWith('/api/hooks/')) {
+      const response = await hooksApp.fetch(
+        new Request(`http://127.0.0.1${req.url}`, {
+          method: req.method,
+          headers: req.headers as Record<string, string>,
+          body: raw,
+        }),
+      )
+      res.writeHead(response.status, { 'content-type': 'application/json' })
+      res.end(await response.text())
+      return
+    }
+    const body = JSON.parse(raw)
+    expect(req.headers.authorization).toBe('Bearer fake-local-secret')
+    let result
+    try {
+      if (body.method === 'initialize')
+        result = {
+          protocolVersion: body.params.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: 'fake-bridge', version: '0' },
+        }
+      else if (body.method === 'tools/list') result = { tools: gatewaySession.registeredTools }
+      else result = await gateway.sendMcpCall(gatewaySession, body.params.name, body.params.arguments)
+    } catch (error) {
+      result = { isError: true, content: [{ type: 'text', text: (error as Error).message }] }
+    }
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  servers.push(server)
+  h.port = (server.address() as { port: number }).port
+}
+
+async function start(options: StartOptions = {}) {
+  const { resume, deferred = false } = options
   const { antigravityDriver } = await import('./antigravity-launch')
   const gateway = await import('./session-mcp-call')
+  const core = await import('./session-core')
+  await bridgeServer()
   const messages: Record<string, any>[] = []
   let session!: PtySession
   const ws = {
@@ -148,39 +219,13 @@ async function start(resume?: PtySession, deferred = false) {
         })
     },
   }
-  if (!resume) {
-    const server = http.createServer(async (req, res) => {
-      let raw = ''
-      for await (const chunk of req) raw += chunk
-      const body = JSON.parse(raw)
-      expect(req.headers.authorization).toBe('Bearer fake-local-secret')
-      let result
-      try {
-        if (body.method === 'initialize')
-          result = {
-            protocolVersion: body.params.protocolVersion,
-            capabilities: { tools: {} },
-            serverInfo: { name: 'fake-bridge', version: '0' },
-          }
-        else if (body.method === 'tools/list') result = { tools: gatewaySession.registeredTools }
-        else result = await gateway.sendMcpCall(gatewaySession, body.params.name, body.params.arguments)
-      } catch (error) {
-        result = { isError: true, content: [{ type: 'text', text: (error as Error).message }] }
-      }
-      res.setHeader('content-type', 'application/json')
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
-    })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-    servers.push(server)
-    h.port = (server.address() as { port: number }).port
-  }
   let output = ''
   const launch: EngineLaunch = {
     ws: ws as never,
     userName: 'fixture',
     tokenId: 'fixture',
-    sessionId: `fake-${sessions.length}`,
-    settingsDir: resume?.settingsDir ?? path.join(root, 'session'),
+    sessionId: `fake-${sessions.length}-${Math.random().toString(36).slice(2)}`,
+    settingsDir: resume?.settingsDir ?? options.dir ?? path.join(root, 'session'),
     settingsDirSource: resume ? 'reuse' : 'fresh',
     config: {
       engine: 'antigravity',
@@ -202,6 +247,7 @@ async function start(resume?: PtySession, deferred = false) {
         session = s
         gatewaySession = s
         s.engine = 'antigravity'
+        core.sessions.set(s.id, s)
       },
       finalizeExit: () => {},
       recordCompactLink: () => {},
@@ -218,6 +264,8 @@ async function start(resume?: PtySession, deferred = false) {
   return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }
 }
 
+const exited = (session: PtySession) => new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
+
 describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
     const cli = await start()
@@ -227,11 +275,11 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       .poll(() => fs.existsSync(cli.projection()) && rows(cli.projection()).length, { timeout: 15000 })
       .toBe(2)
     await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
-    const app = path.join(cli.session.settingsDir, '.bridge-antigravity-home', '.gemini', 'antigravity-cli')
+    const dir = cli.session.settingsDir
     cli.session.pty.write('wait for Stop\r')
-    await expect.poll(() => fs.existsSync(path.join(app, 'fake-stop.pending')), { timeout: 15000 }).toBe(true)
+    await expect.poll(() => fs.existsSync(path.join(dir, 'fake-stop.pending')), { timeout: 15000 }).toBe(true)
     expect(sessionCliControl(cli.session)?.liveWork()).not.toBeNull()
-    fs.writeFileSync(path.join(app, 'fake-stop.release'), '')
+    fs.writeFileSync(path.join(dir, 'fake-stop.release'), '')
     await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
     for (const command of ['tool allow', 'tool deny', 'native']) {
       cli.session.pty.write(command + '\r')
@@ -245,10 +293,10 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(JSON.stringify(saved)).toContain('Client file content')
     expect(JSON.stringify(saved)).toContain('Denied on client')
     expect(JSON.stringify(saved)).toContain('Native tool denied')
-    const exit = new Promise<void>((resolve) => cli.session.pty.onExit(() => resolve()))
+    const exit = exited(cli.session)
     cli.session.pty.write('/exit\r')
     await exit
-    const resumed = await start(cli.session)
+    const resumed = await start({ resume: cli.session })
     expect(rows(resumed.projection())).toEqual(saved)
     resumed.session.pty.write('after resume\r')
     await expect.poll(() => rows(resumed.projection()).length, { timeout: 15000 }).toBe(saved.length + 2)
@@ -259,8 +307,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(JSON.stringify(rows(resumed.projection()).slice(saved.length + 2))).toContain('Denied on client')
   }, 60000)
 
-  it('reports remote sign-in and closes the hook relay and child process on stop', async () => {
-    const cli = await start(undefined, true)
+  it('reports remote sign-in and stops its hooks and child process on stop', async () => {
+    const cli = await start({ deferred: true })
     expect(h.watches).toHaveLength(0)
     cli.session.attachTranscript?.()
     expect(h.watches).toHaveLength(1)
@@ -269,21 +317,14 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       .poll(() => cli.messages.find((m) => m.type === 'session:engine-auth' && m.url), { timeout: 15000 })
       .toMatchObject({ engine: 'antigravity', required: true, url: 'https://accounts.google.com/fake-bridge-login' })
     cli.session.pty.write('/child\r')
-    const pidFile = path.join(
-      cli.session.settingsDir,
-      '.bridge-antigravity-home',
-      '.gemini',
-      'antigravity-cli',
-      'fake-child.pid',
-    )
+    const pidFile = path.join(cli.session.settingsDir, 'fake-child.pid')
     await expect.poll(() => fs.existsSync(pidFile)).toBe(true)
     const pid = Number(fs.readFileSync(pidFile, 'utf8'))
-    const relay = fs.readFileSync(path.join(path.dirname(pidFile), 'fake-relay-address'), 'utf8')
-    expect((await fetch(relay)).status).toBe(403)
-    const exit = new Promise<void>((resolve) => cli.session.pty.onExit(() => resolve()))
+    expect(cli.session.nativeHooks).toBeTypeOf('function')
+    const exit = exited(cli.session)
     cli.session.pty.kill()
     await exit
-    await expect(fetch(relay)).rejects.toThrow()
+    expect(cli.session.nativeHooks).toBeUndefined()
     await expect
       .poll(
         () => {
@@ -298,4 +339,69 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       )
       .toBe(false)
   }, 40000)
+
+  it('ends the turn without looping and still refuses tools when the Bridge hook route is down', async () => {
+    const cli = await start()
+    cli.session.pty.write('/relay-down\r')
+    cli.session.pty.write('native\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end native')
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-stop-loops'), 'utf8')).toBe('0')
+    await expect
+      .poll(() => JSON.stringify(rows(cli.projection())), { timeout: 15000 })
+      .toContain('Native tool denied by Bridge hook')
+  }, 40000)
+
+  it('keeps one sign-in for every session and across a server restart, never inside session data', async () => {
+    const home = path.join(root, 'antigravity-home')
+    const marker = `FAKE-AGY-CREDENTIAL-${Math.random().toString(36).slice(2)}`
+    const first = await start({ dir: path.join(root, 'session-a') })
+    expect(first.output()).toContain('signed-out')
+    first.session.pty.write(`/login ${marker}\r`)
+    await expect.poll(() => first.output(), { timeout: 15000 }).toContain('\r\nsigned-in')
+    // A concurrent second chat sees the same account without signing in.
+    const second = await start({ dir: path.join(root, 'session-b') })
+    expect(second.output()).toContain('signed-in')
+    first.session.pty.write('first text\r')
+    second.session.pty.write('second text\r')
+    await expect.poll(() => first.output(), { timeout: 15000 }).toContain('turn-end first text')
+    await expect.poll(() => second.output(), { timeout: 15000 }).toContain('turn-end second text')
+    for (const cli of [first, second]) {
+      const exit = exited(cli.session)
+      cli.session.pty.kill()
+      await exit
+    }
+    // Container recreation: a new server process, the same volume directory.
+    await closeServers()
+    ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+    vi.resetModules()
+    const third = await start({ dir: path.join(root, 'session-c') })
+    expect(third.output()).toContain('signed-in')
+    const sessionFiles = ['session-a', 'session-b', 'session-c'].flatMap((dir) => files(path.join(root, dir)))
+    expect(sessionFiles.length).toBeGreaterThan(0)
+    for (const file of sessionFiles) expect(fs.readFileSync(file, 'utf8')).not.toContain(marker)
+    // Per-session data stays out of the shared home.
+    for (const file of files(home)) expect(fs.readFileSync(file, 'utf8')).not.toContain('fake-local-secret')
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(home).mode & 0o777).toBe(0o700)
+      expect(fs.statSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json')).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(path.join(root, 'session-a', '.agents', 'mcp_config.json')).mode & 0o777).toBe(0o600)
+    }
+  }, 60000)
+
+  it('refuses a second server on the same Antigravity home and the operator home', async () => {
+    const { prepareAntigravityHome, assertBridgeOwnedAntigravityHome } = await import('./antigravity-home')
+    const home = path.join(root, 'antigravity-home')
+    prepareAntigravityHome(home)
+    const lock = JSON.parse(fs.readFileSync(path.join(home, 'bridge-antigravity.lock'), 'utf8'))
+    ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+    // A live server in another container: its heartbeat is fresh.
+    fs.writeFileSync(
+      path.join(home, 'bridge-antigravity.lock'),
+      JSON.stringify({ ...lock, host: 'another-container', pid: 1 }),
+    )
+    expect(() => prepareAntigravityHome(home)).toThrow('Another Bridge server already uses this Antigravity home')
+    expect(() => assertBridgeOwnedAntigravityHome(root, root)).toThrow('operator home')
+    expect(() => assertBridgeOwnedAntigravityHome(path.dirname(root), root)).toThrow('operator home')
+    expect(() => assertBridgeOwnedAntigravityHome(path.join(root, '.kamin-bridge', 'antigravity'), root)).not.toThrow()
+  })
 })

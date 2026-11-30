@@ -213,13 +213,17 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }),
       { mode: 0o600 },
     )
-    const env = buildInteractiveEnv()
-    // Общий дом сервера: вход один раз на сервер. Поддержку HOME реальным agy проверит владелец.
+    const env = { ...buildInteractiveEnv(), ...engineDescriptor('antigravity').cli.env }
+    // Общий дом сервера: вход один раз на сервер. Поддержку HOME и
+    // ANTIGRAVITY_APP_DATA_DIR (имя из бинарника) реальным agy проверит владелец.
     env.HOME = home
     env.USERPROFILE = home
+    env.ANTIGRAVITY_APP_DATA_DIR = appDir
+    // agy — Go, а не Node: доверенный CA Bridge передаём и под его именем
+    // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
+    if (env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
-    env[AGY_HOOK_BASE_ENV] =
-      `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
+    env[AGY_HOOK_BASE_ENV] = `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
     const args: string[] = []
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)

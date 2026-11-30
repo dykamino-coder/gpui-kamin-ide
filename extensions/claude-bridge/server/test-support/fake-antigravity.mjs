@@ -21,15 +21,24 @@ if (
 }
 const args = process.argv.slice(2)
 if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Error('Interactive fixture only')
+// Настройки запуска из описания движка (смысл имён подтверждает только живой запуск).
+if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== '1')
+  throw new Error('Fake Antigravity expects the engine launch settings')
 const value = (flag) => args[args.indexOf(flag) + 1]
 const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
 if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid fake native id')
 const model = args.includes('--model') ? value('--model') : 'fake-google-model'
-const app = path.join(home, '.gemini', 'antigravity-cli')
+// Общий дом сервера: настройки, хуки, вход и журналы. Каталог сессии (cwd) — workspace.
+const app = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
 const globalConfig = path.join(home, '.gemini', 'config')
+const workspace = process.cwd()
 const hooks = JSON.parse(fs.readFileSync(path.join(globalConfig, 'hooks.json'), 'utf8')).bridge
 const settings = JSON.parse(fs.readFileSync(path.join(app, 'settings.json'), 'utf8'))
-const mcp = JSON.parse(fs.readFileSync(path.join(globalConfig, 'mcp_config.json'), 'utf8')).mcpServers.bridge
+const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_config.json'), 'utf8')).mcpServers.bridge
+// Поддельная учётная запись: файловое хранение в общем доме, как ожидается от
+// AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
+const credentials = path.join(app, 'fake-oauth-token.json')
+const state = (name) => path.join(workspace, name)
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })
@@ -77,7 +86,6 @@ async function rpc(method, params) {
   if (!response.ok) throw new Error('Fake MCP gateway rejected request')
   return response.json()
 }
-fs.writeFileSync(path.join(app, 'fake-relay-address'), process.env.BRIDGE_AGY_RELAY)
 await hook('SessionStart')
 await rpc('initialize', {
   protocolVersion: '2025-03-26',
@@ -86,7 +94,8 @@ await rpc('initialize', {
 })
 await rpc('tools/list', {})
 await status('idle')
-process.stdout.write(`Fake agy interactive console (${id})\r\nagy> `)
+const signedIn = () => fs.existsSync(credentials)
+process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
 process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
@@ -100,9 +109,24 @@ async function turn(text) {
     process.stdout.write('\r\nSign in on another device: https://accounts.google.com/fake-bridge-login\r\nPaste code: ')
     return
   }
+  if (text.startsWith('/login ')) {
+    fs.writeFileSync(credentials, JSON.stringify({ refresh_token: text.slice(7) }), { mode: 0o600 })
+    process.stdout.write('\r\nsigned-in\r\nagy> ')
+    return
+  }
+  if (text === '/whoami') {
+    process.stdout.write(`\r\n${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
+    return
+  }
+  if (text === '/relay-down') {
+    // Хуки дальше идут в закрытый порт: Bridge недоступен.
+    process.env.BRIDGE_AGY_HOOK_BASE = 'http://127.0.0.1:1/api/hooks/down'
+    process.stdout.write('\r\nagy> ')
+    return
+  }
   if (text === '/child') {
     child = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore', windowsHide: true })
-    fs.writeFileSync(path.join(app, 'fake-child.pid'), String(child.pid))
+    fs.writeFileSync(state('fake-child.pid'), String(child.pid))
     return
   }
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
@@ -123,12 +147,19 @@ async function turn(text) {
   await status('idle')
   await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: false })
   if (text === 'wait for Stop') {
-    fs.writeFileSync(path.join(app, 'fake-stop.pending'), '')
-    while (!fs.existsSync(path.join(app, 'fake-stop.release'))) await new Promise((resolve) => setTimeout(resolve, 20))
+    fs.writeFileSync(state('fake-stop.pending'), '')
+    while (!fs.existsSync(state('fake-stop.release'))) await new Promise((resolve) => setTimeout(resolve, 20))
   }
   await new Promise((resolve) => setTimeout(resolve, 40))
-  await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: true })
-  process.stdout.write('\r\nagy> ')
+  // Пессимистично (как у Claude): любой блокирующий ответ Stop продолжает цикл.
+  // По docs/hooks продолжает только decision "continue"; предел — против зацикливания теста.
+  let loops = 0
+  for (;;) {
+    const answer = await hook('Stop', { executionNum: loops + 1, terminationReason: 'completed', fullyIdle: true })
+    if (!['continue', 'deny', 'block'].includes(answer?.decision) || ++loops >= 3) break
+  }
+  fs.writeFileSync(state('fake-stop-loops'), String(loops))
+  process.stdout.write(`\r\nturn-end ${text}\r\nagy> `)
 }
 let line = ''
 let queue = Promise.resolve()

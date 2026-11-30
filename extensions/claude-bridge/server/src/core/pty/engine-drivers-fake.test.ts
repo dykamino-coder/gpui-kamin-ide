@@ -30,7 +30,8 @@ vi.mock('../engine/engines', async (original) => {
   return {
     ...real,
     engineOrLegacy: (v: unknown) => (v === 'fake' ? 'fake' : real.engineOrLegacy(v)),
-    engineEnabled: (v: Parameters<typeof real.engineEnabled>[0]) => (v as string) === 'fake' || real.engineEnabled(v),
+    engineDescriptor: (v: Parameters<typeof real.engineDescriptor>[0]) =>
+      v === ('fake' as never) ? { ...real.engineDescriptor('claude'), id: 'fake' } : real.engineDescriptor(v),
   }
 })
 vi.mock('./engine-drivers', async (original) => {
@@ -97,15 +98,24 @@ afterEach(() => {
 })
 
 describe('a third engine through the driver registry', () => {
-  it('refuses a disabled experimental engine before spawning its CLI', async () => {
-    vi.stubEnv('BRIDGE_ANTIGRAVITY_ENABLED', undefined)
+  it('starts Antigravity disabled until an administrator enables it, before spawning its CLI', async () => {
+    await expect(core.createSession(socket, 'alice', 'tid-a', { engine: 'antigravity' })).rejects.toThrow(
+      'disabled by the administrator',
+    )
+    expect(core.sessions.size).toBe(0)
+  })
+
+  it('refuses a disabled engine before calling its driver', async () => {
+    const enablement = await import('../engine/engine-enablement')
+    const enabled = vi.spyOn(enablement, 'engineEnabled').mockReturnValueOnce(false)
     try {
-      await expect(core.createSession(socket, 'alice', 'tid-a', { engine: 'antigravity' })).rejects.toThrow(
-        'Requested engine is disabled',
-      )
+      await expect(
+        core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' }),
+      ).rejects.toThrow('disabled by the administrator')
+      expect(h.launches).toHaveLength(0)
       expect(core.sessions.size).toBe(0)
     } finally {
-      vi.unstubAllEnvs()
+      enabled.mockRestore()
     }
   })
 
