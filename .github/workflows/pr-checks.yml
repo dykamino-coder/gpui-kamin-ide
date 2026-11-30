@@ -453,6 +453,12 @@ jobs:
             windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
             windows-cargo-v2-
 
+      - name: Mark sources unchanged since the cached build
+        shell: pwsh
+        env:
+          CACHE_KEY: ${{ steps.cargo-cache.outputs.cache-matched-key }}
+        run: ./scripts/ci/age-unchanged-sources.ps1 -CacheKey "$env:CACHE_KEY"
+
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -j 4 -- -D warnings
       - run: cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 -- -D warnings
@@ -518,6 +524,12 @@ jobs:
           restore-keys: |
             windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
             windows-cargo-v2-
+
+      - name: Mark sources unchanged since the cached build
+        shell: pwsh
+        env:
+          CACHE_KEY: ${{ steps.cargo-cache.outputs.cache-matched-key }}
+        run: ./scripts/ci/age-unchanged-sources.ps1 -CacheKey "$env:CACHE_KEY"
 
       # crates/html tests read the html5lib and WPT parsing corpora from
       # vendor/ (gitignored locally). Pinned to the commits the local runs use.
