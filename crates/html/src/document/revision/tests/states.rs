@@ -51,6 +51,26 @@ pub(super) fn look(doc: &Document, id: &str) -> (f32, f32, Option<f32>) {
 }
 
 #[test]
+fn the_pointer_finds_its_element_in_the_index_of_the_build() {
+    // The build indexes the elements it builds by node key: a pointer key
+    // names one without a walk of the document; a key it did not index
+    // (a removed node) names none.
+    use kamin_style::values::traversal::KEYED_MISSES;
+    use std::sync::atomic::Ordering::Relaxed;
+    let mut doc = Document::builder(PAGE, "").build().unwrap();
+    let key = |doc: &Document, id| source(&doc.source_dom(), id).unwrap().key().packed();
+    let misses = KEYED_MISSES.load(Relaxed);
+    for (id, red) in [("c", "i"), ("d", "j")] {
+        assert!(doc.sync_pointer(Some(key(&doc, id))).unwrap(), "{id}");
+        assert_eq!(look(&doc, red).0, 1.0, "{id} is hovered");
+    }
+    assert_eq!(KEYED_MISSES.load(Relaxed), misses, "an indexed key missed");
+    let gone = doc.source_dom().key().packed() + 1_000_000;
+    assert!(doc.sync_pointer(Some(gone)).unwrap(), "the hover ends");
+    assert_eq!(look(&doc, "j").0, 0.0);
+}
+
+#[test]
 fn hovering_an_ancestor_restyles_its_descendants_layout_included() {
     let mut doc = Document::builder(PAGE, "").build().unwrap();
     let values = doc.state.values.clone();

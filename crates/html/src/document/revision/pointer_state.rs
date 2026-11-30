@@ -27,7 +27,7 @@ impl Document {
         let at = std::time::Instant::now();
         let key = self.pointer_key(key);
         let store = &self.state.values.element_states;
-        let target = key.and_then(|id| store.keyed(id, &self.source_dom(), self.key));
+        let target = key.and_then(|id| self.state.values.traversal.element(id));
         add_since(&POINTER_KEYED_NS, at);
         store.hovered_key.set(key.unwrap_or(0));
         let was = store.hovered.replace(target.as_ref().map(Rc::downgrade));

@@ -17,10 +17,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-/// Walks of a document the lookup of an element by its node key made
-/// (`ElementStates::keyed`): the DevTools journal's `keyed_walks`.
-pub static KEYED_WALKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// Element states of one document; an element absent from the map has none.
 /// The maps hold their elements weakly: a removed subtree is freed, and its
 /// entries go on the next look at the map (`with`).
@@ -37,11 +33,6 @@ pub struct ElementStates {
     /// The node key of `hovered` (0: none): a frame compares the key under
     /// the pointer with it, resolving no element (`Document::pointer_stale`).
     pub hovered_key: Cell<u64>,
-    /// Source elements by node key, for the box the pointer is over, and the
-    /// revision they were collected at: a key missing there is no element
-    /// of that revision, and the next walk waits for another revision.
-    keyed: Cell<HashMap<u64, Weak<Node>>>,
-    keyed_at: Cell<Option<u64>>,
     /// The key space of the document's node keys among the documents of a
     /// process (`space`); 0 until first asked.
     space: Cell<u64>,
@@ -126,37 +117,6 @@ impl ElementStates {
             self.space.set(next);
         }
         self.space.get()
-    }
-
-    /// The live source element of node key `key` under `document` at the
-    /// revision `revision`; the map is built on a miss, at most once per
-    /// revision, and kept while its entries hold (each build counts
-    /// `KEYED_WALKS`).
-    pub fn keyed(&self, key: u64, document: &Handle, revision: u64) -> Option<Handle> {
-        let hit = on(&self.keyed, |map| map.get(&key).and_then(Weak::upgrade));
-        if let Some(node) = hit.filter(|n| n.key().packed() == key) {
-            return Some(node);
-        }
-        if self.keyed_at.replace(Some(revision)) == Some(revision) {
-            return None;
-        }
-        KEYED_WALKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut map = HashMap::new();
-        let mut stack = vec![document.clone()];
-        while let Some(node) = stack.pop() {
-            map.insert(node.key().packed(), Rc::downgrade(&node));
-            stack.extend(node.children.borrow().iter().cloned());
-            if let markup5ever_rcdom::NodeData::Element {
-                template_contents, ..
-            } = &node.data
-                && let Some(contents) = &*template_contents.borrow()
-            {
-                stack.push(contents.clone());
-            }
-        }
-        let found = map.get(&key).and_then(Weak::upgrade);
-        self.keyed.set(map);
-        found
     }
 
     /// Give the element of node key `key` the transition `transition`
