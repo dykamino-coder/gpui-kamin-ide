@@ -1,0 +1,23 @@
+// ============================================================================
+// The driver of every registered engine (engine-driver.ts). The only module
+// of the session core that names engine modules: keyed by AgentEngineId, so a
+// registered engine without a driver does not compile.
+// ============================================================================
+
+import type { AgentEngineId } from '../../shared/agent-events'
+import { claudeDriver } from './claude-launch'
+import { codexDriver } from './codex-launch'
+import type { EngineDriver } from './engine-driver'
+
+const DRIVERS: { readonly [K in AgentEngineId]: EngineDriver } = {
+  claude: claudeDriver,
+  codex: codexDriver,
+}
+
+export function engineDriver(engine: AgentEngineId): EngineDriver {
+  return DRIVERS[engine]
+}
+
+export function engineDrivers(): readonly EngineDriver[] {
+  return Object.values(DRIVERS)
+}
