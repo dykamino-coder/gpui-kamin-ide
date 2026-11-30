@@ -46,7 +46,8 @@ fn scroll(cx: &mut VisualTestContext, dy: f32) {
 }
 
 /// 300 rows of a block with a paragraph, `row` styling each, inside `wrap`;
-/// a hover rule keeps the rows out of the root flow's records.
+/// list items keep the rows out of the root flow's records (their marker
+/// number comes from siblings).
 fn page(wrap: &str, row: &str, inner: &str) -> String {
     let text = "alpha beta gamma delta ".repeat(6);
     let rows: String = (0..300)
@@ -58,7 +59,7 @@ fn page(wrap: &str, row: &str, inner: &str) -> String {
         })
         .collect();
     format!(
-        "<style>.r:hover{{background:#ddd}}</style><body style='margin:0'>\
+        "<style>.r{{display:list-item;list-style:none}}</style><body style='margin:0'>\
          <div style='{wrap}'>{rows}</div></body>"
     )
 }
