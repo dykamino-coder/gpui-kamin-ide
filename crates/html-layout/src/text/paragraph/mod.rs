@@ -195,12 +195,9 @@ mod tests {
     }
 }
 pub use crate::text::paragraph::element::PointerTargets;
-pub use crate::text::paragraph::line_types::Align;
-use crate::text::paragraph::line_types::ELLIPSIS;
-pub use crate::text::paragraph::line_types::Indent;
 pub(crate) use crate::text::paragraph::line_types::Line;
-use crate::text::paragraph::line_types::SOFT_HYPHEN;
-pub use crate::text::paragraph::line_types::Wrap;
+pub use crate::text::paragraph::line_types::{Align, Indent, Wrap};
+use crate::text::paragraph::line_types::{ELLIPSIS, SOFT_HYPHEN};
 pub use crate::text::paragraph::model::Paragraph;
 
 pub(crate) mod tabs;
