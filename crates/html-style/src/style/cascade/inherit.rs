@@ -156,7 +156,7 @@ pub(crate) fn box_stage_from(
     let mut c = BoxStyle::shared(computed);
     c.element_style = element;
     c.context = f.layout.context.clone();
-    context::inherit_context(f, own, &mut c);
+    context::inherit_context(f, own, &mut c, vcx);
     inherit_containing(f, own, &mut c);
     quirks::percentage_height(&f.layout, own, &mut c, vcx);
     let applicability = c.context.applicability;

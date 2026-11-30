@@ -1,6 +1,9 @@
 //! Данные контекста сборки коробки без зависимостей от style и layout.
 //! Параметры сохраняют типы письма и выравнивания владельца без обратного импорта.
 
+mod selection;
+pub use selection::SelectionFlags;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoxContext<W, A> {
     /// Ориентация сетки: horizontal = 1, vertical-lr = 2, vertical-rl = 3.
@@ -50,9 +53,8 @@ pub struct TreeFacts<C> {
     /// The nearest ancestor scrollport's axes, physical width then height,
     /// including an indefinite nearest scroller (css-writing-modes-4 §7.3.1).
     pub orthogonal_scrollport: Option<[AxisSizes; 2]>,
-    /// The used `user-select` makes the text unselectable (`Some(true)`);
-    /// `auto` resolves against the parent box (css-ui-4 §6.1).
-    pub no_select: Option<bool>,
+    /// Использованный `user-select`, редактируемость и контекст button/select.
+    pub selection: SelectionFlags,
     /// The used `line-clamp` of the nearest clamp container, handed to the
     /// block containers and text inside it (css-overflow-4 §5.1).
     pub line_clamp: Option<u32>,

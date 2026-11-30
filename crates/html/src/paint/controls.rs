@@ -146,7 +146,7 @@ fn field_box(e: &Element, style: &BoxStyle, vcx: ValueCx<'_>) -> gpui::Div {
     {
         base = base.hit_key(
             e.source_key(),
-            crate::interactive::hitbox::box_cursor(style, vcx),
+            crate::interactive::hitbox::box_cursor(style),
         );
     }
     if style.reset_context.appearance == Some(crate::style::computed::Appearance::Base) {

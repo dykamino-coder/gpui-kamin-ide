@@ -5,6 +5,7 @@ use crate::document::retained::tests::{frame, open};
 use gpui::CursorStyle::{Arrow, IBeam, PointingHand};
 use gpui::{Modifiers, TestAppContext, point, px};
 
+mod cascade;
 mod context;
 mod review;
 

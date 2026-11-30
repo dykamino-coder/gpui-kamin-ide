@@ -64,6 +64,8 @@ pub fn dom_parent(node: &Handle) -> Option<Handle> {
 
 /// The flat-tree parent of `node` in `document`.
 pub fn flat_parent(node: &Handle, document: &Handle, hosts: &ShadowHosts) -> FlatParent {
+    #[cfg(any(test, feature = "engine-test-support"))]
+    PARENT_READS.with(|reads| reads.set(reads.get() + 1));
     let Some(parent) = dom_parent(node) else {
         return FlatParent::Outside;
     };
@@ -83,6 +85,17 @@ pub fn flat_parent(node: &Handle, document: &Handle, hosts: &ShadowHosts) -> Fla
         },
         _ => FlatParent::Outside,
     }
+}
+
+#[cfg(any(test, feature = "engine-test-support"))]
+thread_local! {
+    static PARENT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Число обращений к предкам на текущем потоке; сброс отделяет разбор от сборки.
+#[cfg(any(test, feature = "engine-test-support"))]
+pub fn take_parent_reads() -> usize {
+    PARENT_READS.with(|reads| reads.replace(0))
 }
 
 /// `node` and its flat-tree ancestor elements, nearest first; `None`: it is

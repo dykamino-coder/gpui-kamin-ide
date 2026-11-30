@@ -94,6 +94,16 @@ impl Unwrapped {
 }
 
 impl Parent {
+    /// Перенести контекст снятого родителя без записи в Computed.
+    pub fn seed_cursor(&self, target: &Handle, style: &mut crate::dom::SharedStyle) {
+        if under(target, &self.handle) {
+            style.edit_tree(|tree| {
+                tree.selection
+                    .set_unwrapped_parent(self.wrapper.tree.selection)
+            });
+        }
+    }
+
     /// Каскад коробки цели `target` с каскадом элемента `own`.
     pub fn fold(&self, target: &Handle, own: Box<Computed>, vcx: ValueCx<'_>) -> Box<Computed> {
         if under(target, &self.handle) {
@@ -152,9 +162,14 @@ fn under(handle: &Handle, wrapper: &Handle) -> bool {
 /// Последняя снятая обёртка и значения, которые получают каскады её детей:
 /// `unwrap_document` снимает `html`, затем `body` (тот — со значениями `html`).
 fn parent(folded: Folded, html: &Computed, body: &Computed, vcx: ValueCx<'_>) -> BoxStyle {
-    let html = BoxStyle::from(html.clone());
+    let html = crate::style::cascade::inherit::inherit_unpainted(&BoxStyle::default(), html, vcx);
     if folded.body {
-        BoxStyle::from(inherit_unwrapped(&html, body, vcx))
+        let selection = crate::style::cascade::inherit::inherit_unpainted(&html, body, vcx)
+            .tree
+            .selection;
+        let mut wrapper = BoxStyle::from(inherit_unwrapped(&html, body, vcx));
+        wrapper.tree.selection = selection;
+        wrapper
     } else {
         html
     }
