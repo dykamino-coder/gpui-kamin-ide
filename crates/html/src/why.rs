@@ -78,6 +78,7 @@ pub const CODES: &[&str] = &[
     "scroll_extent.layout_bars",
     "scroll_extent.relayout",
     "scroll_animation.prepare",
+    "sticky.geometry",
     "paint_path.rebase_all",
 ];
 

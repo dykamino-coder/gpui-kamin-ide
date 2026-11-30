@@ -34,7 +34,9 @@ pub fn projection(
         return None;
     }
     if c.is_some_and(|c| {
-        c.reset_positioned.position == Some(Position::Fixed) && !c.tree.transform_ancestor
+        // The native scrollport owns this frame; only its contents follow the projection.
+        c.reset_context.scroller
+            || c.reset_positioned.position == Some(Position::Fixed) && !c.tree.transform_ancestor
             || c.reset_positioned.position == Some(Position::Absolute) && c.cb_node != parent
     }) {
         return None;
@@ -160,6 +162,9 @@ mod tests {
                 vcx,
             );
             assert!(projection(Some(&frame), 7, Some(&absolute), None).is_some());
+            let mut owner = absolute.clone();
+            owner.reset_context.scroller = true;
+            assert!(projection(Some(&frame), 7, Some(&owner), None).is_none());
             let fixed = crate::style::cascade::inherit::inherit(
                 &parent,
                 &Computed {
