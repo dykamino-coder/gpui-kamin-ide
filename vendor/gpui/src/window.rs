@@ -119,6 +119,7 @@ pub use paint_scope::{PaintError, PaintPassId, PaintScopeId};
 pub use paint_snapshot::{PaintCtx, PaintState, RasterCaptures, RasterPaintCtx};
 pub use raster_frame::RasterFrame;
 mod line_baselines;
+mod prepaint_receiver;
 mod text_rendering;
 mod plane3d;
 mod render_context;
@@ -1446,6 +1447,9 @@ pub struct Window {
     paint_scope: PaintScopeId,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
+    /// KaminIDE patch: the receivers a host opens around a prepaint range
+    /// ([`Window::with_prepaint_receiver`]), innermost last.
+    pub(crate) prepaint_receivers: Vec<Rc<dyn Any>>,
     /// KaminIDE patch: nesting depth of [`Window::with_exact_element_offset`];
     /// while non-zero, `layout_bounds` adds the element offset unsnapped.
     pub(crate) exact_element_offset_depth: u32,
@@ -2466,6 +2470,7 @@ impl Window {
             paint_scope: PaintScopeId::default(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
+            prepaint_receivers: Vec::new(),
             exact_element_offset_depth: 0,
             raster_frame: RasterFrame::default(),
             transformation_stack: Vec::new(),

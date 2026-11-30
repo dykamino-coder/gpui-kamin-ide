@@ -8,35 +8,47 @@
 //! holds them and this entry goes away.
 
 use super::Frame;
-use gpui::{Bounds, Pixels, Point};
-use std::cell::RefCell;
+use gpui::{Bounds, Pixels, Point, Window};
+use std::{cell::Cell, rc::Rc};
 
-thread_local! {
-    /// The scrollports whose content is being prepainted, innermost last.
-    static PREPAINTING: RefCell<Vec<(Frame, Point<Pixels>)>> = const { RefCell::new(Vec::new()) };
+/// The receiver a scrollport opens around its content's prepaint
+/// (`Window::with_prepaint_receiver`): its frame, and how far the scroll offset shifts
+/// the content being prepainted.
+struct Receiver {
+    frame: Frame,
+    scrolled: Cell<Point<Pixels>>,
 }
 
 /// Prepaint a scrollport's content with `frame` receiving the boxes placed in it, the
 /// content shifted by `scrolled` (the scroll offset as its prepaint applies it, physical).
-pub(crate) fn within<R>(frame: &Frame, scrolled: Point<Pixels>, f: impl FnOnce() -> R) -> R {
-    PREPAINTING.with(|s| s.borrow_mut().push((frame.clone(), scrolled)));
-    let result = f();
-    PREPAINTING.with(|s| s.borrow_mut().pop());
-    result
+pub(crate) fn within<R>(
+    frame: &Frame,
+    scrolled: Point<Pixels>,
+    window: &mut Window,
+    f: impl FnOnce(&mut Window) -> R,
+) -> R {
+    let receiver = Rc::new(Receiver {
+        frame: frame.clone(),
+        scrolled: Cell::new(scrolled),
+    });
+    window.with_prepaint_receiver(receiver, f)
 }
 
 /// Prepaint content its scrollport's offset reaches shifted by `delta` more (a projected
 /// child of a reversed scrollport, `projection::Projected`).
-pub(crate) fn shifted<R>(delta: Point<Pixels>, f: impl FnOnce() -> R) -> R {
+pub(crate) fn shifted<R>(
+    delta: Point<Pixels>,
+    window: &mut Window,
+    f: impl FnOnce(&mut Window) -> R,
+) -> R {
+    let receiver = window.prepaint_receiver::<Receiver>();
     let by = |d: Point<Pixels>| {
-        PREPAINTING.with(|s| {
-            if let Some((_, scrolled)) = s.borrow_mut().last_mut() {
-                *scrolled += d;
-            }
-        })
+        if let Some(r) = &receiver {
+            r.scrolled.set(r.scrolled.get() + d);
+        }
     };
     by(delta);
-    let result = f();
+    let result = f(window);
     by(-delta);
     result
 }
@@ -46,16 +58,16 @@ pub(crate) fn shifted<R>(delta: Point<Pixels>, f: impl FnOnce() -> R) -> R {
 /// it reaches (its border box with the overflow it shows, `layout_overflow_contribution`)
 /// where its prepaint puts it; it is kept unscrolled, so the range does not follow the
 /// scroll offset.
-pub(crate) fn report(key: u64, rect: Bounds<Pixels>) {
-    PREPAINTING.with(|s| {
-        if let Some((frame, scrolled)) = s.borrow().last() {
-            let rect = Bounds {
-                origin: rect.origin - *scrolled,
-                size: rect.size,
-            };
-            frame.placed.borrow_mut().insert(key, rect);
-        }
-    });
+pub(crate) fn report(window: &Window, key: u64, rect: Bounds<Pixels>) {
+    if let Some(r) = window.prepaint_receiver::<Receiver>() {
+        let rect = Bounds {
+            origin: rect.origin - r.scrolled.get(),
+            size: rect.size,
+        };
+        let placed: &std::cell::RefCell<std::collections::HashMap<u64, Bounds<Pixels>>> =
+            &r.frame.placed;
+        placed.borrow_mut().insert(key, rect);
+    }
 }
 
 impl Frame {

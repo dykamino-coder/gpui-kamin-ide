@@ -155,7 +155,8 @@ pub(crate) fn static_overlay(
     } else {
         inner
     };
-    let (inner, placed) = inline::placed_overlay(inner, e.node_id, hang);
+    let (inner, placed): (_, Option<inline::PlacedOverlay>) =
+        inline::placed_overlay(inner, e.node_id, hang);
     Some(inline::Piece::Overlay(
         inner,
         inline::OverlayAt {

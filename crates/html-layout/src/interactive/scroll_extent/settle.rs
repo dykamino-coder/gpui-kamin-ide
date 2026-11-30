@@ -11,19 +11,20 @@ use gpui::ScrollHandle;
 
 impl Frame {
     /// Settle the range of the scrollport of `tree` (style `c`, border box
-    /// `bounds`) from `overflow`, its layout's scrollable overflow rectangle
-    /// relative to its padding box origin. Whether the scrollport must be
-    /// laid out again (its bars changed, or the offset lies past the range).
+    /// `bounds`) from `laid_out`: its layout's scrollable overflow rectangle
+    /// relative to its padding box origin, and the layout origin of its
+    /// border box. Whether the scrollport must be laid out again (its bars
+    /// changed, or the offset lies past the range).
     pub(crate) fn settle(
         &self,
         tree: &Element,
         c: &Computed,
         handle: &ScrollHandle,
         bounds: Bounds<Pixels>,
-        overflow: Option<Bounds<Pixels>>,
-        layout_origin: gpui::Point<Pixels>,
+        laid_out: (Option<Bounds<Pixels>>, gpui::Point<Pixels>),
         vcx: ValueCx<'_>,
     ) -> bool {
+        let (overflow, layout_origin) = laid_out;
         if self.marker.borrow().is_empty() {
             // No proxy: the range the prepaint recorded is its content's.
             return handle.clamp_to_range();

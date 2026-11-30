@@ -125,12 +125,17 @@ impl Element for ScrollArea {
             // Boxes placed while the content prepaints join this range
             // (`scroll_extent::placed`).
             let scrolled = child.1.painted_offset(window.scale_factor());
-            crate::interactive::scroll_extent::placed::within(&child.2, scrolled, || {
-                window.with_exact_element_offset(
-                    gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                    |window| child.0.prepaint(window, cx),
-                )
-            });
+            crate::interactive::scroll_extent::placed::within(
+                &child.2,
+                scrolled,
+                window,
+                |window| {
+                    window.with_exact_element_offset(
+                        gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                        |window| child.0.prepaint(window, cx),
+                    )
+                },
+            );
         }
         let layout_origin = window.layout_origin_unrounded(child.3);
         if let Some(tree) = self.tree.as_deref()
@@ -139,8 +144,7 @@ impl Element for ScrollArea {
                 &self.style,
                 &child.1,
                 paint_bounds,
-                window.layout_scrollable_overflow(child.3),
-                layout_origin,
+                (window.layout_scrollable_overflow(child.3), layout_origin),
                 self.values.vcx(),
             )
         {

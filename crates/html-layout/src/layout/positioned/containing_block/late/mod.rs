@@ -46,6 +46,7 @@ impl Hooks for LatePlace {
         if !now.viewport_fixed {
             let reach = window.layout_overflow_contribution(*layout_id);
             crate::interactive::scroll_extent::placed::report(
+                window,
                 std::rc::Rc::as_ptr(&self.spot) as usize as u64,
                 Bounds {
                     origin: placed.origin + reach.origin,

@@ -71,7 +71,7 @@ impl Wrap for Projected {
         let id = gpui::ScrollNodeId::of_token(&self.projection.token);
         window.with_scroll_follower_prepaint(id, Some(&self.projection.handle), along, |window| {
             // The boxes placed in it give their range unshifted (`placed`).
-            super::placed::shifted(shift, || {
+            super::placed::shifted(shift, window, |window| {
                 window.with_exact_element_offset(shift, |window| child.prepaint(window, cx))
             })
         });
