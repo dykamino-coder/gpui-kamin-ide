@@ -34,7 +34,7 @@ function fixture(kind?: 'api') {
 }
 
 describe('registry-driven administrative inventory', () => {
-  it('returns every descriptor, account state and capabilities without making a staged engine runnable', async () => {
+  it('returns every descriptor, account state and capabilities; Antigravity runs only once enabled', async () => {
     const { app } = fixture()
     const res = await app.request('/api/dashboard/engines')
     expect(res.status).toBe(200)
@@ -49,12 +49,12 @@ describe('registry-driven administrative inventory', () => {
     expect(engines[2]).toMatchObject({
       id: 'antigravity',
       enabled: false,
-      runnable: false,
+      runnable: true,
       capabilities: { login: 'terminal', models: 'pending', quotas: 'pending' },
       cli: { available: true, version: 'fixture-1' },
       account: { loggedIn: null },
     })
-    expect(isAgentEngineId('antigravity')).toBe(false)
+    expect(isAgentEngineId('antigravity')).toBe(true)
   })
   it('retains missing CLI and account errors as distinct states; refresh reaches the probes', async () => {
     const { app, deps } = fixture()
@@ -65,12 +65,12 @@ describe('registry-driven administrative inventory', () => {
     expect(engines[1].account).toEqual({ loggedIn: null, error: 'Account check failed; try refreshing' })
     expect(deps.cli).toHaveBeenCalledWith('antigravity', true)
   })
-  it('awaits state writes, validates input and keeps staged execution unavailable even when enabled', async () => {
+  it('awaits state writes and validates input', async () => {
     const { app, put } = fixture()
     expect((await put('antigravity', { enabled: true })).status).toBe(200)
     expect(((await (await app.request('/api/dashboard/engines')).json()) as any).engines[2]).toMatchObject({
       enabled: true,
-      runnable: false,
+      runnable: true,
     })
     expect((await put('constructor', { enabled: true })).status).toBe(404)
     expect((await put('codex', { enabled: 'false' })).status).toBe(400)
