@@ -269,6 +269,17 @@ const exited = (session: PtySession) => new Promise<void>((resolve) => session.p
 describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
     const cli = await start()
+    // The shared home is prepared once: hooks, statuses, a resume and another
+    // launch never rewrite the files that running agy processes read.
+    const home = path.join(root, 'antigravity-home')
+    const shared = () =>
+      Object.fromEntries(
+        files(home)
+          .filter((file) => !file.includes(`${path.sep}brain${path.sep}`) && !file.endsWith('.lock'))
+          .map((file) => [file, fs.statSync(file).mtimeMs]),
+      )
+    const before = shared()
+    expect(Object.keys(before).length).toBeGreaterThanOrEqual(7)
     const { sessionCliControl } = await import('./session-cli-control')
     cli.session.pty.write('first text\r')
     await expect
@@ -305,25 +316,35 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     await expect.poll(() => resumed.messages.filter((m) => m.type === 'mcp:call').length, { timeout: 15000 }).toBe(1)
     await expect.poll(() => sessionCliControl(resumed.session)?.liveWork()).toBeNull()
     expect(JSON.stringify(rows(resumed.projection()).slice(saved.length + 2))).toContain('Denied on client')
+    expect(shared()).toEqual(before)
+    // Completed turns are the observed proof of the shared sign-in.
+    expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
   }, 60000)
 
-  it('reports remote sign-in and stops its hooks and child process on stop', async () => {
+  it('never hands a chat the sign-in link: it tells the user to ask an administrator and stops the CLI', async () => {
+    const home = await import('./antigravity-home')
     const cli = await start({ deferred: true })
     expect(h.watches).toHaveLength(0)
     cli.session.attachTranscript?.()
     expect(h.watches).toHaveLength(1)
-    cli.session.pty.write('/auth\r')
-    await expect
-      .poll(() => cli.messages.find((m) => m.type === 'session:engine-auth' && m.url), { timeout: 15000 })
-      .toMatchObject({ engine: 'antigravity', required: true, url: 'https://accounts.google.com/fake-bridge-login' })
     cli.session.pty.write('/child\r')
     const pidFile = path.join(cli.session.settingsDir, 'fake-child.pid')
     await expect.poll(() => fs.existsSync(pidFile)).toBe(true)
     const pid = Number(fs.readFileSync(pidFile, 'utf8'))
     expect(cli.session.nativeHooks).toBeTypeOf('function')
     const exit = exited(cli.session)
-    cli.session.pty.kill()
+    cli.session.pty.write('/auth\r')
     await exit
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+    )
+    // No message carries the link (or any Google sign-in URL) to the chat.
+    expect(JSON.stringify(cli.messages)).not.toMatch(/accounts\.google\.com|antigravity\.google\//)
+    expect(cli.messages.some((m) => m.type === 'session:engine-auth')).toBe(false)
+    // The dashboard sees an honest "signed out"; a refresh after the
+    // administrator's sign-in forgets it until a chat shows otherwise.
+    expect(home.antigravityAccount()).toEqual({ loggedIn: false, error: home.ANTIGRAVITY_SIGN_IN_REQUIRED })
+    expect(home.antigravityAccount(true)).toEqual({ loggedIn: null, error: null })
     expect(cli.session.nativeHooks).toBeUndefined()
     await expect
       .poll(

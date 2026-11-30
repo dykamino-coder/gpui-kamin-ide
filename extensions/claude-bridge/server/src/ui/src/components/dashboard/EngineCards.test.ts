@@ -65,6 +65,8 @@ beforeEach(() => {
 })
 
 it('uses the same terminal card for Claude and Antigravity, with unknown sign-in and Antigravity off by default', () => {
+  // Antigravity reports its last observed sign-in; none observed yet is unknown.
+  engines[2].account = { loggedIn: null, error: null }
   const tree = view()
   expect(text(tree)).toContain('Claude')
   expect(text(tree)).toContain('ChatGPT')

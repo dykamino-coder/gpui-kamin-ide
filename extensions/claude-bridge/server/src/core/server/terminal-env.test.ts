@@ -1,6 +1,11 @@
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { terminalEnv } from './terminal-env'
 import { defaultCodexHome } from '../codex/codex-home'
+import { engineDescriptor } from '../engine/engines'
 
 describe('admin terminal CODEX_HOME', () => {
   it('overrides inherited personal CODEX_HOME with the Bridge default without changing the shell HOME', () => {
@@ -17,6 +22,44 @@ describe('admin terminal CODEX_HOME', () => {
     const base = { BRIDGE_CODEX_HOME: '/home/bridge/.codex', CODEX_HOME: '/wrong', BRIDGE_CONTAINER: '1' }
     expect(terminalEnv(base).CODEX_HOME).toBe('/home/bridge/.codex')
     expect(terminalEnv(base, '/bridge/runtime-home').CODEX_HOME).toBe('/bridge/runtime-home')
+  })
+})
+
+describe('admin terminal Antigravity sign-in', () => {
+  const none = () => {}
+  it('signs the shared server home in, not the shell HOME', () => {
+    const env = terminalEnv({ HOME: '/home/bridge', BRIDGE_ANTIGRAVITY_HOME: '/home/bridge/.antigravity' }, '/c', none)
+    expect(env.BRIDGE_ANTIGRAVITY_HOME).toBe('/home/bridge/.antigravity')
+    expect(env.HOME).toBe('/home/bridge')
+    const command = engineDescriptor('antigravity').loginCommand!
+    expect(command).toContain('HOME="$BRIDGE_ANTIGRAVITY_HOME"')
+    expect(command).toContain('ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli"')
+    expect(command).toMatch(/AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=1 agy$/)
+  })
+  it.skipIf(process.platform === 'win32')('runs agy in the shared home from the dashboard console', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-login-'))
+    try {
+      const bin = path.join(root, 'bin')
+      fs.mkdirSync(bin)
+      // Fake agy: reports the environment it was started with.
+      fs.writeFileSync(
+        path.join(bin, 'agy'),
+        '#!/bin/sh\necho "$HOME|$ANTIGRAVITY_APP_DATA_DIR|$AGY_CLI_FORCE_FILE_TOKEN_STORAGE|$AGY_CLI_DISABLE_AUTO_UPDATE"\n',
+        { mode: 0o755 },
+      )
+      const home = path.join(root, 'antigravity')
+      const env = terminalEnv(
+        { HOME: path.join(root, 'shell-home'), PATH: `${bin}:/usr/bin:/bin`, BRIDGE_ANTIGRAVITY_HOME: home },
+        '/c',
+        none,
+      )
+      const out = execFileSync('sh', ['-c', engineDescriptor('antigravity').loginCommand!], { env, encoding: 'utf8' })
+      const app = path.join(home, '.gemini', 'antigravity-cli')
+      expect(out.trim()).toBe(`${home}|${app}|1|1`)
+      expect(fs.statSync(app).isDirectory()).toBe(true)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

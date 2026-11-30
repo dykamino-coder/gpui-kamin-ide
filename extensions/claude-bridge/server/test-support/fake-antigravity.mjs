@@ -105,8 +105,9 @@ async function turn(text) {
     process.exit(0)
   }
   if (text === '/auth') {
-    await status('authenticating')
+    // Сначала ссылка в консоли (худший порядок для Bridge), затем состояние.
     process.stdout.write('\r\nSign in on another device: https://accounts.google.com/fake-bridge-login\r\nPaste code: ')
+    await status('authenticating')
     return
   }
   if (text.startsWith('/login ')) {

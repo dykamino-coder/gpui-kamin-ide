@@ -16,7 +16,7 @@ import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
-import { AGENT_ENGINES, engineDisplayName } from './engines'
+import { AGENT_ENGINES, engineDescriptor, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
 
 export interface EngineAuth {
@@ -244,15 +244,15 @@ function disabledEngine(engine: AgentEngineId): EngineAuth | null {
 /** Both engines; `probe` asks codex (see codexEngineAuth), Claude is waited for briefly. */
 export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitMs = 2000): Promise<EngineAuthState> {
   const claude = deps.claude ?? claudeAuth()
-  const [claudeLoggedIn, codex] = await Promise.all([
+  const [claudeLoggedIn, codex, antigravity] = await Promise.all([
     claude.loggedInWithin(waitMs),
     codexEngineAuth(deps.runtime, probe).catch(() => ({ loggedIn: null, reason: null }) as EngineAuth),
+    ENGINE_STATE.antigravity(deps, waitMs),
   ])
   const states: Record<AgentEngineId, EngineAuth> = {
     claude: claudeEngineAuth(claudeLoggedIn),
     codex,
-    // Вход делает владелец в интерактивном CLI. Проба не запускает agy.
-    antigravity: { loggedIn: null, reason: null },
+    antigravity,
   }
   return Object.fromEntries(
     AGENT_ENGINES.map((engine) => [engine, disabledEngine(engine) ?? states[engine]]),
@@ -263,8 +263,13 @@ export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitM
 const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number) => Promise<EngineAuth>> = {
   claude: async (deps, waitMs) => claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs)),
   codex: (deps) => codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null })),
-  // Вход делает владелец в интерактивном CLI. Проба не запускает agy.
-  antigravity: async () => ({ loggedIn: null, reason: null }),
+  // The account state of the engine descriptor (last observed sign-in of the
+  // shared account; the probe never starts agy). Signed out → new chats fall
+  // back like Claude's, with the administrator hint.
+  antigravity: async () => {
+    const account = await engineDescriptor('antigravity').account?.(false)
+    return { loggedIn: account?.loggedIn ?? null, reason: account?.error ?? null }
+  },
 }
 
 function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {

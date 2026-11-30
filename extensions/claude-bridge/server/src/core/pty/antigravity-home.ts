@@ -107,10 +107,15 @@ function relayCommand(relayFile: string): string {
   return `"${process.execPath}" "${relayFile}"`
 }
 
-/** Creates the server home (0700), takes its lock once per server process and
- *  (re)writes Bridge's session-independent files atomically. */
+let prepared: PreparedAntigravityHome | undefined
+
+/** Creates the server home (0700), takes its lock and writes Bridge's
+ *  session-independent files atomically — once per server process. Later
+ *  calls (every session launch) return the same paths and write nothing, so
+ *  running agy processes never see these files change under them. */
 export function prepareAntigravityHome(home: string = defaultAntigravityHome()): PreparedAntigravityHome {
   const resolved = path.resolve(home)
+  if (prepared?.home === resolved) return prepared
   assertBridgeOwnedAntigravityHome(resolved)
   mkdirPrivate(resolved)
   if (held?.home !== resolved) {
@@ -145,23 +150,59 @@ export function prepareAntigravityHome(home: string = defaultAntigravityHome()):
     },
   })
   mergeJson(path.join(appDir, 'settings.json'), bridgeSettings(command('Status')))
-  return { home: resolved, appDir }
+  prepared = { home: resolved, appDir }
+  return prepared
 }
 
-/** Sets Bridge's top-level keys of a CLI JSON file and keeps the CLI's own. */
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+
+/** Sets Bridge's top-level keys of a CLI JSON file and keeps the CLI's own.
+ *  `permissions` lists are united: an administrator's own rules stay, and
+ *  Bridge's deny rules are always present (Deny wins over Allow in agy). */
 function mergeJson(file: string, keys: Record<string, unknown>): void {
   let current: Record<string, unknown> = {}
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) current = parsed as Record<string, unknown>
+    if (record(parsed)) current = parsed
   } catch {
     // Missing or unreadable: Bridge's keys alone.
   }
-  writeAtomic(file, JSON.stringify({ ...current, ...keys }))
+  const merged = { ...current, ...keys }
+  if (record(keys.permissions) && record(current.permissions)) {
+    const ours = keys.permissions
+    const theirs = current.permissions
+    merged.permissions = Object.fromEntries(
+      ['allow', 'deny', 'ask'].map((k) => [k, [...new Set([...list(theirs[k]), ...list(ours[k])])]]),
+    )
+  }
+  writeAtomic(file, JSON.stringify(merged))
 }
 
-/** Test seam: a new server process starts without the previous one's lock. */
+// Sign-in of the shared Google account, as last observed by a session: false
+// after the CLI asked for a sign-in, true after a turn completed, null (unknown)
+// before either. Reported on the dashboard and used to refuse new chats.
+let signedIn: boolean | null = null
+
+export function observeAntigravitySignIn(value: boolean): void {
+  signedIn = value
+}
+
+/** Dashboard account state. A refresh after the administrator signed in
+ *  forgets a stale "signed out": unknown until the next chat shows it. */
+export function antigravityAccount(fresh = false): { loggedIn: boolean | null; error: string | null } {
+  if (fresh && signedIn === false) signedIn = null
+  return { loggedIn: signedIn, error: signedIn === false ? ANTIGRAVITY_SIGN_IN_REQUIRED : null }
+}
+
+/** What a chat is told; no link or code — the administrator signs in. */
+export const ANTIGRAVITY_SIGN_IN_REQUIRED =
+  'Antigravity is not signed in on this Bridge server. Ask an administrator to sign in from the dashboard.'
+
+/** Test seam: a new server process starts without the previous one's lock or state. */
 export function releaseAntigravityHomeForTests(): void {
   held?.lock.release()
   held = undefined
+  prepared = undefined
+  signedIn = null
 }

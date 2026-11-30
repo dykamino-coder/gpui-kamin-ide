@@ -17,7 +17,12 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { AGY_HOOK_BASE_ENV, prepareAntigravityHome } from './antigravity-home'
+import {
+  AGY_HOOK_BASE_ENV,
+  ANTIGRAVITY_SIGN_IN_REQUIRED,
+  observeAntigravitySignIn,
+  prepareAntigravityHome,
+} from './antigravity-home'
 import { engineDescriptor } from '../engine/engines'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
@@ -39,9 +44,9 @@ function checkedTranscript(appDir: string, id: string, input: unknown): string {
   return resolved
 }
 
-function savedTranscript(dir: string, id: string): string | undefined {
+/** Только чтение указателя сессии; общий дом не трогает (каталог — параметром). */
+function savedTranscript(appDir: string, dir: string, id: string): string | undefined {
   try {
-    const { appDir } = prepareAntigravityHome()
     return checkedTranscript(appDir, id, JSON.parse(fs.readFileSync(pointer(dir, id), 'utf8')).path)
   } catch {
     return undefined
@@ -54,12 +59,16 @@ export const antigravityDriver: EngineDriver = {
   liveSource: 'transcript',
   switchEffort: () => undefined,
   async prepareSegmentResume(segment) {
+    const { appDir } = prepareAntigravityHome()
     const input =
-      segment.nativeId && validId(segment.nativeId) ? savedTranscript(segment.settingsDir, segment.nativeId) : undefined
+      segment.nativeId && validId(segment.nativeId)
+        ? savedTranscript(appDir, segment.settingsDir, segment.nativeId)
+        : undefined
     return !!input && fs.existsSync(input)
   },
   async prepareNativeResume(dir, id) {
-    const input = validId(id) ? savedTranscript(dir, id) : undefined
+    const { appDir } = prepareAntigravityHome()
+    const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     if (!input || !fs.existsSync(input)) throw new Error('Antigravity native transcript is unavailable')
   },
   launch: launchAntigravity,
@@ -121,7 +130,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!validId(id)) throw new Error('Invalid native id')
     if (nativeId && nativeId !== id) throw new Error('Unexpected native conversation change')
     const supplied = payload.transcriptPath ?? payload.transcript_path
-    const input = supplied ? checkedTranscript(appDir, id, supplied) : savedTranscript(settingsDir, id)
+    const input = supplied ? checkedTranscript(appDir, id, supplied) : savedTranscript(appDir, settingsDir, id)
     if (!input) return
     if (transcript) {
       if (input !== transcript.input) throw new Error('Unexpected native transcript path change')
@@ -168,19 +177,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (payload.fullyIdle === true) {
           inTurn = false
           control?.nativeStatus('done')
+          // Завершённый ход — доказательство входа общего аккаунта.
+          observeAntigravitySignIn(true)
         }
         return undefined
       case 'Status': {
         const state = payload.agent_state
-        if (state === 'authenticating') {
-          control?.nativeStatus('blocked')
-          sendToClient(session.ws, {
-            type: 'session:engine-auth',
-            sessionId: session.id,
-            engine: 'antigravity',
-            required: true,
-          })
-        } else if (state === 'error') control?.nativeStatus('error')
+        if (state === 'authenticating') signInRequired()
+        else if (state === 'error') control?.nativeStatus('error')
         else if (!inTurn && state === 'idle') control?.nativeStatus('idle')
         else if (state === 'working' || state === 'tool_use' || state === 'reviewing') control?.nativeStatus('working')
         drain()
@@ -189,6 +193,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       default:
         return undefined
     }
+  }
+  // Общий аккаунт сервера не входит из чата: иначе первый пользователь привязал
+  // бы серверу свой Google. Чату — понятный отказ без ссылки и кода; процесс,
+  // ждущий код, завершается. Вход — администратор в консоли дашборда (loginCommand).
+  let refused = false
+  const signInRequired = () => {
+    if (refused || !session) return
+    refused = true
+    // Неотправленный вывод консоли (с запросом входа) отбрасывается.
+    session.outputDebounce?.dispose()
+    observeAntigravitySignIn(false)
+    control?.nativeStatus('blocked')
+    sendToClient(session.ws, { type: 'session:error', sessionId: session.id, error: ANTIGRAVITY_SIGN_IN_REQUIRED })
+    session.pty.kill()
   }
   let timer: NodeJS.Timeout | undefined
   const stop = () => {
@@ -245,26 +263,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         session!.attachTranscript = undefined
         watch()
       }
-    attachOutputDebounce(session)
-    wireInteractiveLifecycle(launch, session)
-    // Ссылку передаём наверх, вход и пересылка кода — следующее изменение.
-    // Только домен Google; фрагменты вывода/URL не пишутся в диагностику.
+    // Запрос входа: ссылку не извлекаем и не передаём. Признак — домен Google
+    // в выводе. Слушатель стоит ДО пересылки вывода клиенту: на признаке
+    // пересылка закрывается раньше, чем этот фрагмент консоли уйдёт в чат.
     let authTail = ''
     pty.onData((data) => {
       authTail = (authTail + data).slice(-8192)
-      const match = authTail.match(/https:\/\/(?:accounts\.google\.com|antigravity\.google)\/[^\s\x1b<>"']+/)
-      if (match && /[\s\r\n]/.test(authTail.slice(match.index! + match[0].length))) {
-        sendToClient(session!.ws, {
-          type: 'session:engine-auth',
-          sessionId: session!.id,
-          engine: 'antigravity',
-          required: true,
-          url: match[0],
-        })
-        control?.nativeStatus('blocked')
+      if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''
+        signInRequired()
       }
     })
+    attachOutputDebounce(session)
+    wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })
     timer = setInterval(drain, 100)
     timer.unref()
