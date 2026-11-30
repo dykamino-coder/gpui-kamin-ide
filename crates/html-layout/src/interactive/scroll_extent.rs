@@ -10,7 +10,7 @@ mod snap;
 use crate::dom::Element;
 use crate::layout::probe::Sink;
 use crate::style::computed::Computed;
-use gpui::{Bounds, Pixels, Size, px, size};
+use gpui::{Bounds, Pixels, Point, Size, px, size};
 use std::{cell::Cell, rc::Rc};
 
 /// What layouts learned of a scrollport's bars: whether one measured its
@@ -46,7 +46,7 @@ pub struct Frame {
     decoration_clip: Rc<Cell<Option<gpui::ContentMask<Pixels>>>>,
     settling: Rc<Settling>,
     /// Boxes placed after layout in this scrollport (`placed`), by key.
-    placed: Rc<std::cell::RefCell<std::collections::HashMap<u64, Bounds<Pixels>>>>,
+    placed: Rc<std::cell::RefCell<placed::Set>>,
 }
 impl Default for Frame {
     fn default() -> Self {
@@ -119,3 +119,78 @@ pub use projection::{project, projection};
 
 #[cfg(test)]
 mod tests;
+
+impl Frame {
+    /// The placed boxes as a scroll container's scrollable overflow rectangle, physical and
+    /// relative to its padding box:
+    /// each measured from the scroll origin (`contribution_from_origin`), with the end
+    /// padding past it (`with_end_padding`), physical again (`mirrored`), as Taffy's
+    /// producers give layout's rectangle.
+    fn placed_overflow(
+        &self,
+        _origin: Point<Pixels>,
+        padding_box: [f32; 2],
+        padding: [f32; 4],
+        reversed: [bool; 2],
+    ) -> Option<taffy::Rect<f32>> {
+        let area = taffy::Size {
+            width: padding_box[0],
+            height: padding_box[1],
+        };
+        let reversed = taffy::Size {
+            width: reversed[0],
+            height: reversed[1],
+        };
+        let padding = taffy::Rect {
+            left: padding[0],
+            top: padding[1],
+            right: padding[2],
+            bottom: padding[3],
+        };
+        let visible = taffy::Point {
+            x: taffy::Overflow::Visible,
+            y: taffy::Overflow::Visible,
+        };
+        self.placed.borrow().rects.values().fold(None, |acc, rect| {
+            let size = taffy::Size {
+                width: f32::from(rect.size.width),
+                height: f32::from(rect.size.height),
+            };
+            let location = taffy::Point {
+                x: f32::from(rect.origin.x),
+                y: f32::from(rect.origin.y),
+            };
+            let own = taffy::Rect {
+                left: 0.0,
+                top: 0.0,
+                right: size.width,
+                bottom: size.height,
+            };
+            let from_origin = taffy::contribution_from_origin(
+                location,
+                size,
+                taffy::Rect::ZERO,
+                own,
+                area,
+                reversed,
+                visible,
+                taffy::style::Contain::default(),
+                true,
+            );
+            if from_origin == taffy::Rect::ZERO {
+                return acc;
+            }
+            let rect = taffy::mirrored(
+                taffy::with_end_padding(from_origin, padding, reversed),
+                area,
+                reversed,
+            );
+            Some(acc.map_or(rect, |a: taffy::Rect<f32>| taffy::Rect {
+                left: a.left.min(rect.left),
+                top: a.top.min(rect.top),
+                right: a.right.max(rect.right),
+                bottom: a.bottom.max(rect.bottom),
+            }))
+        })
+    }
+}

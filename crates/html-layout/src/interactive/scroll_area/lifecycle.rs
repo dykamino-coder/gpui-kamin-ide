@@ -128,6 +128,15 @@ impl Element for ScrollArea {
             crate::interactive::scroll_extent::placed::within(
                 &child.2,
                 scrolled,
+                window.layout_origin_unrounded(child.3)
+                    + gpui::point(
+                        gpui::px(crate::style::values::value::px_lossy_zero(
+                            self.style.borders().left,
+                        )),
+                        gpui::px(crate::style::values::value::px_lossy_zero(
+                            self.style.borders().top,
+                        )),
+                    ),
                 window,
                 |window| {
                     window.with_exact_element_offset(

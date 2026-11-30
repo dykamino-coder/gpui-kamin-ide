@@ -9,14 +9,25 @@
 
 use super::Frame;
 use gpui::{Bounds, Pixels, Point, Window};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, collections::HashMap, rc::Rc};
+
+#[derive(Default)]
+pub(crate) struct Set {
+    pub rects: HashMap<(u64, u32), Bounds<Pixels>>,
+    next: HashMap<u64, u32>,
+    pub previous: Vec<Rc<crate::layout::far_cull::Placed>>,
+    pub far: Vec<Rc<crate::layout::far_cull::Placed>>,
+    pub pending: Vec<(crate::dom::Element, Bounds<Pixels>)>,
+}
 
 /// The receiver a scrollport opens around its content's prepaint
 /// (`Window::with_prepaint_receiver`): its frame, and how far the scroll offset shifts
 /// the content being prepainted.
-struct Receiver {
+pub(crate) struct Receiver {
     frame: Frame,
     scrolled: Cell<Point<Pixels>>,
+    origin: Point<Pixels>,
+    visual: Point<Pixels>,
 }
 
 /// Prepaint a scrollport's content with `frame` receiving the boxes placed in it, the
@@ -24,14 +35,39 @@ struct Receiver {
 pub(crate) fn within<R>(
     frame: &Frame,
     scrolled: Point<Pixels>,
+    origin: Point<Pixels>,
     window: &mut Window,
     f: impl FnOnce(&mut Window) -> R,
 ) -> R {
     let receiver = Rc::new(Receiver {
         frame: frame.clone(),
         scrolled: Cell::new(scrolled),
+        origin,
+        visual: window.prepaint_visual_offset(),
     });
-    window.with_prepaint_receiver(receiver, f)
+    let set = frame.placed.clone();
+    window.record_prepaint_effect(Rc::new(move |_| {
+        let old = std::mem::take(&mut *set.borrow_mut());
+        set.borrow_mut().previous = old.far.clone();
+        let set = set.clone();
+        Box::new(move || *set.borrow_mut() = old)
+    }));
+    let result = window.with_prepaint_receiver(receiver.clone(), f);
+    let far = crate::layout::far_cull::placed_finish(&receiver, window);
+    let set = frame.placed.clone();
+    window.record_prepaint_effect(Rc::new(move |_| {
+        let old = std::mem::replace(&mut set.borrow_mut().far, far.clone());
+        let previous = std::mem::take(&mut set.borrow_mut().previous);
+        let pending = std::mem::take(&mut set.borrow_mut().pending);
+        let set = set.clone();
+        Box::new(move || {
+            let mut set = set.borrow_mut();
+            set.far = old;
+            set.previous = previous;
+            set.pending = pending;
+        })
+    }));
+    result
 }
 
 /// Prepaint content its scrollport's offset reaches shifted by `delta` more (a projected
@@ -53,94 +89,99 @@ pub(crate) fn shifted<R>(
     result
 }
 
-/// A box placed after layout: `key` names it for the life of its frame tree (a box
-/// prepainted again replaces its rectangle, one not prepainted keeps it), `rect` is what
-/// it reaches (its border box with the overflow it shows, `layout_overflow_contribution`)
-/// where its prepaint puts it; it is kept unscrolled, so the range does not follow the
-/// scroll offset.
-pub(crate) fn report(window: &Window, key: u64, rect: Bounds<Pixels>) {
-    if let Some(r) = window.prepaint_receiver::<Receiver>() {
-        let rect = Bounds {
-            origin: rect.origin - r.scrolled.get(),
-            size: rect.size,
-        };
-        let placed: &std::cell::RefCell<std::collections::HashMap<u64, Bounds<Pixels>>> =
-            &r.frame.placed;
-        placed.borrow_mut().insert(key, rect);
+impl Receiver {
+    pub(crate) fn set(&self) -> Rc<std::cell::RefCell<Set>> {
+        self.frame.placed.clone()
+    }
+    pub(crate) fn local(&self, mut rect: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
+        rect.origin -=
+            self.origin + self.scrolled.get() + window.prepaint_visual_offset() - self.visual;
+        rect
+    }
+    pub(crate) fn carry(&self, node: u64, rect: Bounds<Pixels>, window: &mut Window) {
+        let fallback = self.set();
+        let root = self.frame.root.get();
+        window.record_prepaint_effect(Rc::new(move |window| {
+            let set = window
+                .prepaint_receiver::<Receiver>()
+                .filter(|r| r.frame.root.get() == root)
+                .map_or_else(|| fallback.clone(), |r| r.set());
+            let mut state = set.borrow_mut();
+            let previous = state.next.get(&node).copied();
+            let fragment = previous.unwrap_or(0);
+            state.next.insert(node, fragment + 1);
+            let old = state.rects.insert((node, fragment), rect);
+            let set = set.clone();
+            Box::new(move || {
+                let mut state = set.borrow_mut();
+                if let Some(previous) = previous {
+                    state.next.insert(node, previous);
+                } else {
+                    state.next.remove(&node);
+                }
+                match old {
+                    Some(old) => {
+                        state.rects.insert((node, fragment), old);
+                    }
+                    None => {
+                        state.rects.remove(&(node, fragment));
+                    }
+                }
+            })
+        }));
     }
 }
 
-impl Frame {
-    /// The placed boxes as a scroll container's scrollable overflow rectangle, physical and
-    /// relative to its padding box, whose origin lies at `origin` in layout coordinates:
-    /// each measured from the scroll origin (`contribution_from_origin`), with the end
-    /// padding past it (`with_end_padding`), physical again (`mirrored`), as Taffy's
-    /// producers give layout's rectangle.
-    pub(super) fn placed_overflow(
-        &self,
-        origin: Point<Pixels>,
-        padding_box: [f32; 2],
-        padding: [f32; 4],
-        reversed: [bool; 2],
-    ) -> Option<taffy::Rect<f32>> {
-        let area = taffy::Size {
-            width: padding_box[0],
-            height: padding_box[1],
-        };
-        let reversed = taffy::Size {
-            width: reversed[0],
-            height: reversed[1],
-        };
-        let padding = taffy::Rect {
-            left: padding[0],
-            top: padding[1],
-            right: padding[2],
-            bottom: padding[3],
-        };
-        let visible = taffy::Point {
-            x: taffy::Overflow::Visible,
-            y: taffy::Overflow::Visible,
-        };
-        self.placed.borrow().values().fold(None, |acc, rect| {
-            let size = taffy::Size {
-                width: f32::from(rect.size.width),
-                height: f32::from(rect.size.height),
-            };
-            let location = taffy::Point {
-                x: f32::from(rect.origin.x - origin.x),
-                y: f32::from(rect.origin.y - origin.y),
-            };
-            let own = taffy::Rect {
-                left: 0.0,
-                top: 0.0,
-                right: size.width,
-                bottom: size.height,
-            };
-            let from_origin = taffy::contribution_from_origin(
-                location,
-                size,
-                taffy::Rect::ZERO,
-                own,
-                area,
-                reversed,
-                visible,
-                taffy::style::Contain::default(),
-                true,
-            );
-            if from_origin == taffy::Rect::ZERO {
-                return acc;
-            }
-            let rect = taffy::mirrored(
-                taffy::with_end_padding(from_origin, padding, reversed),
-                area,
-                reversed,
-            );
-            Some(acc.map_or(rect, |a: taffy::Rect<f32>| taffy::Rect {
-                left: a.left.min(rect.left),
-                top: a.top.min(rect.top),
-                right: a.right.max(rect.right),
-                bottom: a.bottom.max(rect.bottom),
-            }))
-        })
+/// Publish this pass's fragment, measured from the receiver's padding box in
+/// layout coordinates. Retained prepaint replays the same local rectangle.
+pub(crate) fn report(window: &mut Window, node: u64, rect: Bounds<Pixels>) {
+    if let Some(receiver) = window.prepaint_receiver::<Receiver>() {
+        receiver.carry(node, receiver.local(rect, window), window);
     }
 }
+
+pub(crate) fn far(e: &crate::dom::Element, id: gpui::LayoutId, window: &mut gpui::Window) -> bool {
+    let Some(receiver) = window.prepaint_receiver::<Receiver>() else {
+        return true;
+    };
+    let root = receiver.local(
+        gpui::Bounds {
+            origin: window.layout_origin_unrounded(id),
+            size: window.layout_size_unrounded(id),
+        },
+        window,
+    );
+    let set = receiver.set();
+    let old = set
+        .borrow()
+        .previous
+        .iter()
+        .find(|old| {
+            old.source.node_id == e.node_id
+                && old.root == root
+                && old.viewport == window.viewport_size()
+                && crate::dom::same_tree(&old.source, e)
+        })
+        .cloned();
+    let source = e.clone();
+    let owner = receiver.frame.root.get();
+    window.record_prepaint_effect(std::rc::Rc::new(move |window| {
+        let set = window
+            .prepaint_receiver::<Receiver>()
+            .filter(|r| r.frame.root.get() == owner)
+            .map_or_else(|| set.clone(), |r| r.set());
+        set.borrow_mut().pending.push((source.clone(), root));
+        let set = set.clone();
+        Box::new(move || {
+            set.borrow_mut().pending.pop();
+        })
+    }));
+    let Some(old) = old else { return false };
+    for &(node, rect) in &old.rects {
+        receiver.carry(node, rect, window);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests;

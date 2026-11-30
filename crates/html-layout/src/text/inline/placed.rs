@@ -45,7 +45,7 @@ impl PlacedOverlay {
         &self,
         origin: Point<Pixels>,
         turn: Option<&crate::text::vertical::VerticalPaint>,
-        window: &Window,
+        window: &mut Window,
     ) {
         let Some(id) = self.slot.get() else { return };
         let reach = window.layout_overflow_contribution(id);
@@ -63,6 +63,6 @@ impl PlacedOverlay {
             },
             None => rect,
         };
-        crate::interactive::scroll_extent::placed::report(window, self.node | 1 << 63, rect);
+        crate::interactive::scroll_extent::placed::report(window, self.node, rect);
     }
 }

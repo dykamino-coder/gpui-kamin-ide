@@ -35,6 +35,7 @@ pub(in crate::layout::multicol) fn insert_static_probes(
     for (i, (at, oof)) in oof_static.iter().enumerate().rev() {
         // Щуп правит только пустую ось; заданную считает CB (CSS 2.1 §10.3.7), как fixed_axes.
         oof_spots[i].set(crate::layout::positioned::containing_block::Spot {
+            node: oof.node_id,
             fixed_axes: (
                 edge_set(oof.style.used().reset_positioned.inset.left)
                     || edge_set(oof.style.used().reset_positioned.inset.right),

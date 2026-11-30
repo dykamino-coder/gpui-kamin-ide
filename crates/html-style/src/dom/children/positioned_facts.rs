@@ -26,6 +26,8 @@ pub enum PositionedQuery {
     /// A fixed box whose containing block is not in the subtrees of the
     /// list: it is placed against a box above them.
     FixedAbove = 5,
+    /// Any absolute or fixed descendant, including one contained within the list.
+    PlacedWithin = 6,
 }
 
 /// Known answers: bit `q` of `known` marks that bit `q` of `value` is set.

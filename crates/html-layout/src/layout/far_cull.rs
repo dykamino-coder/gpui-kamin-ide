@@ -2,23 +2,8 @@
 //! (`gpui::Window::far_subtree`): those whose subtree draws and registers
 //! nothing outside the overflow layout gives it.
 //!
-//! One rule: every box of the subtree is placed by layout inside the
-//! subtree's scrollable overflow, and its prepaint publishes nothing another
-//! box reads. An absolutely positioned box is placed against its containing
-//! block, so it keeps to the subtree when that block lies in the subtree (the
-//! root included; CSS 2.1 §10.1, css-transforms, css-contain barriers,
-//! `establishes_cb`), as a fixed box does under a block that contains fixed
-//! boxes; one placed against a block above is not. A sticky box moves only
-//! within its containing block (css-position-3 §3.4), which is its parent in
-//! the subtree. What layout does not place breaks the rule wherever it is:
-//! a sticky root (it moves with the scroll beyond its own place), anchored
-//! boxes (placed against an anchor anywhere), anchors (other boxes read
-//! their geometry), snap areas (the scroller reads them: the snap area is
-//! the box's border box where paint places it, CSS Scroll Snap 1 §5.1),
-//! transforms and motion paths (layout's overflow does not carry them yet)
-//! and animations (they change the style frame by frame). The answers live in
-//! the children snapshot (`Children::positioned_fact`), so each list is
-//! walked once per change.
+//! A skipped subtree explicitly carries its placed-box contributions into the
+//! current prepaint; layout alone cannot account for late placement.
 
 use crate::dom::{Children, Element, Node, PositionedQuery};
 use crate::style::computed::box_predicates::{contains_fixed, establishes_cb};
@@ -128,10 +113,9 @@ fn note_skipped(far: &FarSkips) {
 
 /// The owner that lets the box `e` skip its subtree far from
 /// the window (`gpui::Div::cull_far`), or `None` when it draws it whole.
-/// A scrollport's range comes from layout, so a skipped subtree, a scroll
-/// container's own included, leaves it as it is (its offset keeps the range
-/// its last prepaint measured); a paragraph admitting lines into fragments
-/// is drawn.
+/// Layout supplies the ordinary range. A skipped subtree explicitly carries
+/// its late placements into this pass; a paragraph admitting lines into
+/// fragments is drawn.
 pub fn owner(e: &Element, cx: &super::cx::LayoutCx) -> Option<gpui::FarCull> {
     let far = cx.values.doc.get().far.clone();
     if far.draw_all.get() {
@@ -145,11 +129,17 @@ pub fn owner(e: &Element, cx: &super::cx::LayoutCx) -> Option<gpui::FarCull> {
     if cx.position.geometry_record.is_some() || !may_skip(e) {
         return refusal(cx.position.geometry_record.is_some());
     }
+    let source = placed_within(&e.children).then(|| e.clone());
     let id = e.node_id;
     Some(Box::new(move |_, layout, window| {
         use super::fragment::line_admission::Lines;
         if window.render_context::<Lines>().is_some() {
             crate::work::add!(FarRefusedLines, 1);
+            return None;
+        }
+        if source.as_ref().is_some_and(|source| {
+            !crate::interactive::scroll_extent::placed::far(source, layout, window)
+        }) {
             return None;
         }
         // A block record in the making learns the subtree's lines from layout.
@@ -175,6 +165,66 @@ fn refusal(record: bool) -> Option<gpui::FarCull> {
         let _ = record;
         None
     }
+}
+
+/// Pure layout subtrees can be culled immediately. Only late descendants
+/// need a first prepaint and an explicit snapshot; cache the tree question.
+fn placed_within(children: &Children) -> bool {
+    children.positioned_fact(PositionedQuery::PlacedWithin, |nodes| {
+        nodes.iter().any(|n| {
+            let Node::Element(e) = n else { return false };
+            matches!(
+                e.style.used().reset_positioned.position,
+                Some(Position::Absolute | Position::Fixed)
+            ) || placed_within(&e.children)
+        })
+    })
+}
+
+/// A far subtree's explicit contributions, valid only for the same source and
+/// layout box. A changed width or source requires a real prepaint first.
+pub(crate) struct Placed {
+    pub(crate) source: crate::dom::Element,
+    pub(crate) root: gpui::Bounds<gpui::Pixels>,
+    pub(crate) viewport: gpui::Size<gpui::Pixels>,
+    pub(crate) rects: Vec<(u64, gpui::Bounds<gpui::Pixels>)>,
+}
+
+pub(crate) fn placed_finish(
+    receiver: &crate::interactive::scroll_extent::placed::Receiver,
+    window: &gpui::Window,
+) -> Vec<std::rc::Rc<Placed>> {
+    let set = receiver.set();
+    let set = set.borrow();
+    set.pending
+        .iter()
+        .map(|(source, root)| {
+            let mut nodes = std::collections::HashSet::new();
+            let mut open = vec![source];
+            while let Some(e) = open.pop() {
+                nodes.insert(e.node_id);
+                open.extend(e.children.iter().filter_map(|n| match n {
+                    crate::dom::Node::Element(e) => Some(e),
+                    _ => None,
+                }));
+            }
+            let mut rects: Vec<_> = set
+                .rects
+                .iter()
+                .filter(|((node, _), _)| nodes.contains(node))
+                .collect();
+            rects.sort_unstable_by_key(|(key, _)| **key);
+            std::rc::Rc::new(Placed {
+                source: source.clone(),
+                root: *root,
+                viewport: window.viewport_size(),
+                rects: rects
+                    .into_iter()
+                    .map(|(&(node, _), &rect)| (node, rect))
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

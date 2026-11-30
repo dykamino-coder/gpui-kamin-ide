@@ -54,6 +54,7 @@ pub(super) fn defer(
     let anchor = anchor_of(fixed && to_icb, &opts.cx.position.state);
     let spot: SpotCell = Default::default();
     spot.set(Spot {
+        node: e.node_id,
         fixed_axes: axes,
         preserve_cb_geometry: !to_icb,
         viewport_static: to_icb,

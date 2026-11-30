@@ -110,6 +110,7 @@ pub(super) fn absolute_atom(
             && !inherited.turned_line()
             && !inherited.wm().rtl();
         spot.set(crate::layout::positioned::containing_block::Spot {
+            node: e.node_id,
             hole: None,
             next_line: block_level.then(|| line_height_px(inherited, opts)),
             self_align: if block_level {

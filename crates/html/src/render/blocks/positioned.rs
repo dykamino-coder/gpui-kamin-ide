@@ -61,6 +61,7 @@ pub(crate) fn static_position_layer(
         wm.rtl()
     };
     spot.set(crate::layout::positioned::containing_block::Spot {
+        node: e.node_id,
         rtl,
         vertical: wm.vertical(),
         vertical_rl: wm.block_rl(),

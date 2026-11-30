@@ -274,6 +274,7 @@ impl Window {
             && hitboxes
                 .iter()
                 .all(|h| h.content_mask.bounds.intersect(&h.bounds) == h.bounds)
+            && p.prepaint_effects_index == q.prepaint_effects_index
             && p.tooltips_index == q.tooltips_index
             && p.deferred_draws_index == q.deferred_draws_index
             && p.accessed_element_states_index == q.accessed_element_states_index

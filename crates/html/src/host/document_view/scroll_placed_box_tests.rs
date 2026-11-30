@@ -110,3 +110,5 @@ fn holds(cx: &mut TestAppContext, mode: &str) {
     }
     assert_eq!(builds(vcx), built, "an idle frame built the document");
 }
+
+mod prepaint;

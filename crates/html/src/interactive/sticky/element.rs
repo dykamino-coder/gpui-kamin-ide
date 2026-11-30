@@ -133,7 +133,9 @@ impl Wrap for Sticky {
         let id = gpui::ScrollNodeId::of_token(&self.frame);
         let child = &mut self.child;
         window.with_scroll_follower_prepaint(id, None, std::rc::Rc::new(moved), |window| {
-            window.with_exact_element_offset(shift, |window| child.prepaint(window, cx))
+            window.with_prepaint_visual_offset(shift, |window| {
+                window.with_exact_element_offset(shift, |window| child.prepaint(window, cx))
+            })
         });
     }
 

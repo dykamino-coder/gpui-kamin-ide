@@ -4,6 +4,8 @@ use gpui::{Bounds, Pixels};
 
 #[derive(Clone, Copy, Default)]
 pub struct Spot {
+    /// Source DOM node; fragments are numbered by their receiving prepaint.
+    pub node: u64,
     pub normal_node: Option<crate::layout::fragment::geometry::Node>,
     pub hole: Option<Bounds<Pixels>>,
     /// Высота строки, если элемент блочный: его статическая позиция — начало
