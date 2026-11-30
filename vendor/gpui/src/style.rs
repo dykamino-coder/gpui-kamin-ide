@@ -205,10 +205,38 @@ pub struct KaminScrollbars {
     /// The vertical bar's gutter is on the left (`overflow_clip_offset`).
     pub bar_left: bool,
 }
+/// KaminIDE patch: Own a deferred resolver without borrowing document state.
+#[derive(Clone)]
+pub struct Calculation(std::sync::Arc<dyn Fn(f32) -> f32 + Send + Sync>);
+impl Calculation {
+    /// Create an owned layout calculation.
+    pub fn new(resolve: impl Fn(f32) -> f32 + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(resolve))
+    }
+    /// Resolve against the percentage basis in logical pixels.
+    pub fn resolve(&self, basis: f32) -> f32 { (self.0)(basis) }
+}
+impl std::fmt::Debug for Calculation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Calculation") }
+}
+impl PartialEq for Calculation {
+    fn eq(&self, other: &Self) -> bool { std::sync::Arc::ptr_eq(&self.0, &other.0) }
+}
+
+/// KaminIDE patch: Sparse calculations preserve the representation of ordinary lengths.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayoutCalculations {
+    /// Property slots, applied by the native layout style conversion.
+    #[serde(skip)]
+    pub values: Option<std::sync::Arc<Vec<(usize, Calculation)>>>,
+}
+
 /// The CSS styling that can be applied to an element via the `Styled` trait
 #[derive(Clone, Refineable, Debug)]
 #[refineable(Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Style {
+    /// Deferred length-percentages whose basis is supplied by layout.
+    pub layout_calculations: LayoutCalculations,
     /// What layout strategy should be used?
     pub display: Display,
 
@@ -1213,6 +1241,7 @@ impl EllipseRadii {
 impl Default for Style {
     fn default() -> Self {
         Style {
+            layout_calculations: LayoutCalculations::default(),
             safe_alignment: (false, false, false, false),
             safe_justify_alignment: (false, false),
             display: Display::Block,

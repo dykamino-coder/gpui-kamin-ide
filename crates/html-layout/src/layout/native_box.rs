@@ -35,7 +35,9 @@ pub fn native_content_box_with(
             ]
             .into_iter()
             .zip(style.reset_box_layout.stretch_size)
-            .any(|(size, stretch)| !stretch && matches!(size, Some(Len::Pct(_))))
+            .any(|(size, stretch)| {
+                !stretch && matches!(size, Some(Len::Pct(_) | Len::Calc(_) | Len::Math(_)))
+            })
             || [
                 style.reset_box_layout.padding.left,
                 style.reset_box_layout.padding.right,
@@ -43,5 +45,5 @@ pub fn native_content_box_with(
                 style.reset_box_layout.padding.bottom,
             ]
             .into_iter()
-            .any(|side| matches!(side, Some(Len::Pct(_)))))
+            .any(|side| matches!(side, Some(Len::Pct(_) | Len::Calc(_) | Len::Math(_)))))
 }

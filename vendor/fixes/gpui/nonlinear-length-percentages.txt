@@ -1,0 +1,5 @@
+Preserve nonlinear length-percentage calculations in a sparse, shared Style payload.
+Convert each payload entry to a tree-owned taffy calc handle when registering the style.
+The existing compact Copy length types and their px/percentage conversion remain unchanged.
+Scale both the percentage basis and the result at the device-pixel boundary.
+Covered by the HTML math_length_percentages native-layout regressions.

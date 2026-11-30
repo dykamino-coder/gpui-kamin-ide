@@ -84,11 +84,12 @@ pub(crate) struct Line {
 
 /// `text-indent`: отступ первой строки блока.
 ///
-/// Значение хранится ДВУМЯ частями. Абсолютную (`px`) считает разбор стилей,
-/// а доля (`pct`) берётся от ширины содержащего блока и известна только там,
-/// где ширина уже решена, — в раскладке строк.
-#[derive(Default, Clone, Copy, PartialEq, Debug)]
+/// Linear values retain their pixel and percentage terms; rare comparisons own
+/// the shared computed tree. Both resolve at the containing block's inline size.
+#[derive(Default, Clone, PartialEq, Debug)]
 pub struct Indent {
+    /// Shared length-percentage tree for the rare nonlinear case.
+    pub expression: Option<crate::style::values::value::LengthExpression>,
     /// Абсолютная часть в точках; отрицательная выводит строку за край.
     pub px: f32,
     /// Доля ширины строки: `10%` — это `0.1`.
@@ -113,5 +114,36 @@ impl Line {
             hyphen: false,
             indent: gpui::px(0.0),
         }
+    }
+}
+
+impl Indent {
+    pub(super) fn resolve(&self, basis: f32) -> f32 {
+        match &self.expression {
+            Some(expression) => expression.evaluate(basis).unwrap_or(0.0),
+            None => self.px + self.pct * basis,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn math_length_percentages_text_indent_waits_for_inline_size() {
+        let doc = crate::values::DocumentValues::detached(crate::style::css::Media::default());
+        let expression = crate::style::values::value::LengthExpression::parse(
+            "max(24px, calc(50% - 630px))",
+            doc.values(),
+        )
+        .unwrap();
+        let indent = Indent {
+            expression: Some(expression),
+            ..Default::default()
+        };
+        assert_eq!(indent.resolve(0.0), 24.0);
+        assert_eq!(indent.resolve(2000.0), 370.0);
+        assert_eq!(indent.resolve(1000.0), 24.0);
     }
 }

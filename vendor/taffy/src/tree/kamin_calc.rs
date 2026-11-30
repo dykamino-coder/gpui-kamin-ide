@@ -1,7 +1,7 @@
 //! KaminIDE patch: registered opaque calc handles owned by a `TaffyTree`; no
 //! supplied pointer is dereferenced.
 //!
-//! A handle is the 1-based index of a `(px, fraction)` pair times 8 (the low
+//! A handle is the 1-based index of a linear pair or owned expression times 8 (the low
 //! three bits of a `CompactLength` calc pointer are tag bits). Upstream taffy
 //! leaves the calc value to the tree (`LayoutPartialTree::resolve_calc_value`),
 //! so the registry belongs to the tree: `TaffyTree::clear` drops it with the
@@ -13,12 +13,23 @@
 #[cfg(feature = "std")]
 use std::sync::{Arc, Mutex};
 
+#[cfg(feature = "std")]
+#[derive(Clone)]
+struct Expression(Arc<dyn Fn(f32) -> f32 + Send + Sync>);
+#[cfg(feature = "std")]
+impl core::fmt::Debug for Expression {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { f.write_str("Expression") }
+}
+#[cfg(feature = "std")]
+#[derive(Debug)]
+enum Entry { Linear(f32, f32), Expression(Expression) }
+
 /// The `(px, fraction)` pairs of one tree, deduplicated by bit pattern.
 #[cfg(feature = "std")]
 #[derive(Debug, Default)]
 pub(crate) struct CalcRegistry {
     /// KaminIDE patch: Registered pixel and percentage coefficient pairs.
-    pairs: std::vec::Vec<(f32, f32)>,
+    pairs: std::vec::Vec<Entry>,
     /// KaminIDE patch: Deduplicated handles indexed by coefficient bit patterns.
     index: std::collections::HashMap<(u32, u32), usize>,
 }
@@ -32,19 +43,22 @@ impl CalcRegistry {
             .index
             .entry((px.to_bits(), fraction.to_bits()))
             .or_insert_with(|| {
-                pairs.push((px, fraction));
+                pairs.push(Entry::Linear(px, fraction));
                 pairs.len()
             });
         at.checked_mul(8).expect("calc handle registry overflow") as *const ()
     }
 
     /// KaminIDE patch: Read coefficients associated with an opaque calc handle.
-    fn pair(&self, handle: *const ()) -> Option<(f32, f32)> {
+    fn value(&self, handle: *const (), basis: f32) -> Option<f32> {
         let address = handle as usize;
         if address == 0 || address & 7 != 0 {
             return None;
         }
-        self.pairs.get((address >> 3) - 1).copied()
+        Some(match self.pairs.get((address >> 3) - 1)? {
+            Entry::Linear(px, fraction) => if *fraction == 0.0 { *px } else { px + fraction * basis },
+            Entry::Expression(expression) => (expression.0)(basis),
+        })
     }
 
     /// KaminIDE patch: Remove all registered coefficients and handles.
@@ -117,30 +131,36 @@ pub fn calc_handle(px: f32, fraction: f32) -> *const () {
 }
 
 #[cfg(feature = "std")]
+impl CalcScope {
+    /// KaminIDE patch: Register an owned expression in the current tree, like linear calc handles.
+    pub fn expression_handle(resolve: impl Fn(f32) -> f32 + Send + Sync + 'static) -> *const () {
+        with_current(|r| {
+            r.pairs.push(Entry::Expression(Expression(Arc::new(resolve))));
+            r.pairs.len().checked_mul(8).expect("calc handle registry overflow") as *const ()
+        }).expect("expression registered outside TaffyTree::calc_scope")
+    }
+}
+
+#[cfg(feature = "std")]
 /// KaminIDE patch: Read coefficients associated with an opaque calc handle.
-fn pair(handle: *const ()) -> (f32, f32) {
-    let found = with_current(|r| r.pair(handle)).flatten();
+fn value(handle: *const (), basis: f32) -> f32 {
+    let found = with_current(|r| r.value(handle, basis)).flatten();
     debug_assert!(
         found.is_some() || handle.is_null(),
         "calc handle unknown to the current tree: {handle:?}"
     );
-    found.unwrap_or((0.0, 0.0))
+    found.unwrap_or(0.0)
 }
 
 #[cfg(not(feature = "std"))]
-fn pair(_handle: *const ()) -> (f32, f32) {
-    (0.0, 0.0)
+fn value(_handle: *const (), _basis: f32) -> f32 {
+    0.0
 }
 
 /// Resolve an opaque registered handle without dereferencing it. An unknown
 /// handle is a broken link (debug assertion); it resolves to 0 explicitly.
 pub fn calc_value(handle: *const (), basis: f32) -> f32 {
-    let (px, fraction) = pair(handle);
-    if fraction == 0.0 {
-        px
-    } else {
-        px + fraction * basis
-    }
+    value(handle, basis)
 }
 
 #[cfg(all(test, feature = "std"))]
@@ -199,7 +219,14 @@ mod tests {
         let tree = registry();
         let _scope = enter(&tree);
         calc_handle(1.0, 0.5);
+        let owned = Arc::new(24.0_f32);
+        let weak = Arc::downgrade(&owned);
+        let handle = CalcScope::expression_handle(move |basis| (*owned).max(basis * 0.5 - 630.0));
+        assert_eq!(calc_value(handle, 2000.0), 370.0);
+        assert_eq!(calc_value(handle, 0.0), 24.0);
+        assert_eq!(calc_value(calc_handle(1.0, 0.5), 100.0), 51.0);
         tree.lock().unwrap().clear();
+        assert!(weak.upgrade().is_none());
         assert!(tree.lock().unwrap().pairs.is_empty());
     }
 

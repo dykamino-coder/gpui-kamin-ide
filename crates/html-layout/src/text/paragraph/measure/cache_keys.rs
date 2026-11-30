@@ -173,6 +173,9 @@ impl Paragraph {
         // laid out under `normal` (`white-space-applies-to-text-001`).
         self.spans.hash(&mut h);
         self.indent.px.to_bits().hash(&mut h);
+        if let Some(expression) = &self.indent.expression {
+            expression.hash(&mut h);
+        }
         for side in [&self.flow.0, &self.flow.1] {
             side.len().hash(&mut h);
             for f in side {

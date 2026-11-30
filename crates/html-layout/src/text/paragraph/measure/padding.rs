@@ -196,10 +196,7 @@ impl Paragraph {
             .collect()
     }
     /// Отступ ЭТОЙ строки в точках.
-    ///
-    /// Доля считается от ширины строки (css-text-3 §7.1: процент берётся от
-    /// ширины содержащего блока), поэтому предел приходит сюда: при замере по
-    /// содержимому его нет, и доля обращается в ноль — как в браузере.
+    /// The percentage basis is the containing block's inline size; intrinsic sizing uses zero.
     pub(crate) fn indent_of(
         &self,
         head_of_part: bool,
@@ -215,8 +212,7 @@ impl Paragraph {
             return px(0.);
         }
         let basis = limit.map(|l| self.indent_basis.unwrap_or(l));
-        let pct = self.indent.pct * f32::from(basis.unwrap_or(px(0.)));
-        px(self.indent.px + pct)
+        px(self.indent.resolve(f32::from(basis.unwrap_or(px(0.)))))
     }
     /// Сколько байт в начале строки свисает за левый край.
     ///
