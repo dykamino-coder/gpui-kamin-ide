@@ -1,10 +1,10 @@
-//! Свёртка сохраняет некурсорные факты main и не добавляет вычислений каскада.
+//! Folding preserves main's non-cursor facts without extra cascade computations.
 
 use super::*;
 use crate::style::cascade::inherit::{BoxParents, ParentFacts};
 
 fn baseline(folded: Folded, html: &Computed, body: &Computed, vcx: ValueCx<'_>) -> BoxStyle {
-    // Алгоритм origin/main: только каскад html, затем одна свёртка body.
+    // The origin/main algorithm: html's cascade, then one body fold.
     let html = BoxStyle::from(html.clone());
     if folded.body {
         BoxStyle::from(inherit_unwrapped(&html, body, vcx))

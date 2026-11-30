@@ -1,4 +1,4 @@
-//! Первичная сборка детей снятого body сохраняет собственный контекст курсора.
+//! Initial children of a removed body retain their own cursor context.
 
 use super::*;
 
