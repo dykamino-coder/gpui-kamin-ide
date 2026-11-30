@@ -15,7 +15,12 @@ const user = (content: unknown) => ({ type: 'user', message: { role: 'user', con
 const assistant = (content: unknown) =>
   ({ type: 'assistant', message: { role: 'assistant', content } }) as unknown as JsonlEntry
 
-const source = { conversationId: '11111111-1111-4111-8111-111111111111', engine: 'claude' as const, model: 'sonnet' }
+const source = {
+  conversationId: '11111111-1111-4111-8111-111111111111',
+  engine: 'claude' as const,
+  model: 'sonnet',
+  target: 'codex' as const,
+}
 
 describe('transcriptTurns', () => {
   it('keeps user and assistant text, tool calls and short results in order', () => {

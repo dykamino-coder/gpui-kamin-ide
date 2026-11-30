@@ -44,6 +44,9 @@ vi.mock('../pty/dev-cli', () => ({
     throw new Error('Synthetic CLI unavailable')
   },
 }))
+vi.mock('../engine/cli-status', () => ({
+  engineCliStatus: async () => ({ available: false, version: null, reason: 'Synthetic CLI unavailable' }),
+}))
 vi.mock('../dashboard/system-stats', () => ({
   startSystemStatsSampler: vi.fn(),
   getSystemStats: () => ({ cpuPercent: 1 }),
@@ -163,6 +166,7 @@ describe('admin API discovery', () => {
       '/api/bridge-version',
       '/api/download/check',
       '/api/dashboard/status',
+      '/api/dashboard/engines',
       '/api/dashboard/config',
       '/api/dashboard/proxy-settings',
       '/api/dashboard/account',

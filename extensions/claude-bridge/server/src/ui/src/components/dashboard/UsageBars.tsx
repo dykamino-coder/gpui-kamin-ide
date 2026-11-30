@@ -5,6 +5,7 @@ import styles from './UsageBars.module.css'
 interface UsageBarsProps {
   usage: UsageData | null
   loading?: boolean
+  emptyLabel?: string
 }
 function UsageBar({ window }: { window: UsageWindow }) {
   const expired = !!window.resetsAt && Date.parse(window.resetsAt) <= Date.now()
@@ -37,8 +38,9 @@ function UsageBar({ window }: { window: UsageWindow }) {
     </div>
   )
 }
-export function UsageBars({ usage, loading }: UsageBarsProps) {
-  if (!usage) return loading ? <div class={styles.container}>Loading usage…</div> : null
+export function UsageBars({ usage, loading, emptyLabel }: UsageBarsProps) {
+  if (!usage)
+    return loading || emptyLabel ? <div class={styles.container}>{loading ? 'Loading usage…' : emptyLabel}</div> : null
   return (
     <div class={styles.container}>
       {loading && <div class={styles.loading}>Refreshing usage…</div>}

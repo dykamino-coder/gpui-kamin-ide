@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/compat'
+import type { ComponentChildren } from 'preact'
 import { StatusCard } from './StatusCard'
 import { api, CodexApiError, type CodexRateLimits } from '../../services/api-client'
 import { CodexLimitBars } from './CodexLimitBars'
@@ -22,9 +23,15 @@ function actionError(error: unknown): CodexErrorInfo {
 export function CodexAccountCard({
   version,
   activeSessions = 0,
+  title = 'ChatGPT (Codex)',
+  enabled = true,
+  footer,
 }: {
   version?: string | null
   activeSessions?: number
+  title?: string
+  enabled?: boolean
+  footer?: ComponentChildren
 }) {
   const [status, setStatus] = useState<CodexAccountStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -132,10 +139,11 @@ export function CodexAccountCard({
     <StatusCard
       icon="fa-solid fa-robot"
       iconColor="var(--accent-green)"
-      title="ChatGPT (Codex)"
-      status={view.status}
+      title={title}
+      status={!enabled && view.status === 'ok' ? 'warning' : view.status}
       items={[
         ...view.items,
+        { label: 'CLI', value: 'Installed' },
         { label: 'Version', value: version || '—' },
         { label: 'Active Sessions', value: String(activeSessions) },
       ]}
@@ -190,7 +198,7 @@ export function CodexAccountCard({
 
       {(view.mode === 'signed-out' || (view.mode === 'loading' && !loading)) && (
         <div class={styles.center}>
-          <button type="button" class={styles.loginBtn} onClick={signIn} disabled={!view.canSignIn}>
+          <button type="button" class={styles.loginBtn} onClick={signIn} disabled={!view.canSignIn || !enabled}>
             <i class={busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'} /> Sign in with ChatGPT
           </button>
         </div>
@@ -205,6 +213,7 @@ export function CodexAccountCard({
           </button>
         </div>
       )}
+      {footer}
     </StatusCard>
   )
 }

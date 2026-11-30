@@ -282,6 +282,78 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     JSON.parse(t.slice(t.lastIndexOf('\n{') + 1)) as { results: number; transcripts: number }
   const hitIds = (t: string) => [...t.matchAll(/^([0-9a-f-]{36}) #\d+/gm)].map((m) => m[1])
 
+  it('reports the saved engine by product name on cold resume after restart without changing the chat', async () => {
+    const { setEngineEnabled } = await import('../engine/engine-enablement')
+    const { shutdownAll } = await import('./session-core')
+    const { getAllSessions } = await import('./session-manager')
+    const { loadManifest, resetManifestCacheForTests } = await import('../conversation/manifest')
+    const { unifiedLogPath } = await import('../conversation/conversation')
+    const client = await chat('claude', { cwd: '/work/disabled-resume' })
+    await say(client, '/fake-note 13579', 'disabled-resume-initial')
+    await client.entry((e) => text(e) === 'noted: 13579')
+    const firstId = await conversationOf(client)
+    const from = client.frames.length
+    client.send({ type: 'session:switch-engine', engine: 'codex', model: 'gpt-fake' })
+    await client.next((f) => f.type === 'session:restarted', 15_000, from)
+    await say(client, 'saved before restart', 'disabled-resume-1')
+    await client.entry((e) => text(e).startsWith('echo: saved before restart'))
+    const conversationId = (
+      await client.next((f) => f.type === 'session:conversation-id' && f.conversationId !== firstId, 15_000, from)
+    ).conversationId
+    const session = await sessionOf(conversationId)
+    const dir = session.conversation!.dir
+    await setEngineEnabled('codex', false)
+
+    // Cold server boundary: no sessions or provider process survive. Rebind the
+    // real WebSocket listener and reload the manifest from disk.
+    shutdownAll()
+    await runtimeMod.shutdownCodexRuntime()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    runtimeMod.setCodexRuntimeForTests(newRuntime())
+    resetManifestCacheForTests()
+    const { serve } = await import('@hono/node-server')
+    const { attachSessionWebSocket } = await import('./session-ws')
+    const { installUpgradeHandler } = await import('../server/ws')
+    server = await new Promise((resolve) => {
+      const s = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s as never))
+    })
+    port = (server.address() as AddressInfo).port
+    configMod.config.port = port
+    attachSessionWebSocket(server as never)
+    installUpgradeHandler(server as never)
+    expect(getAllSessions()).toHaveLength(0)
+    const saved = JSON.stringify(loadManifest(dir))
+    const logPath = unifiedLogPath({ id: conversationId, dir })
+    const savedLog = fs.readFileSync(logPath, 'utf8')
+    const resumed = await Client.open(port)
+    const closed = new Promise<number>((resolve) => resumed.ws.once('close', resolve))
+    resumed.send({
+      type: 'session:resume',
+      token: 'tok-a',
+      protocolVersion: 1,
+      conversationId,
+      cwd: '/work/disabled-resume',
+      engine: 'claude',
+      noSpawnOnNotFound: true,
+    })
+    try {
+      const reply = await resumed.next((f) => f.type === 'session:error' || f.type === 'session:created')
+      expect(reply).toMatchObject({ type: 'session:error', fatal: true })
+      expect(reply.error).toBe(
+        'ChatGPT is disabled by the administrator. Ask an administrator to enable ChatGPT and retry. Your chat is saved.',
+      )
+      expect(await closed).toBe(1011)
+      expect(getAllSessions()).toHaveLength(0)
+      expect(JSON.stringify(loadManifest(dir))).toBe(saved)
+      expect(fs.readFileSync(logPath, 'utf8')).toBe(savedLog)
+      expect(savedLog).toContain('saved before restart')
+      expect(savedLog).toContain('noted: 13579')
+    } finally {
+      resumed.close()
+      await setEngineEnabled('codex', true)
+    }
+  }, 30_000)
+
   it('both engines see the same chats of their token and folder, a mixed chat once', async () => {
     const c = await chat('claude')
     await say(c, '/fake-note 4217', 'c1')
@@ -479,4 +551,34 @@ describe('project session tools for Claude and ChatGPT chats', () => {
       cl.close()
     }
   }, 180_000)
+})
+
+// ── An engine this server does not run: refused like any failed start ───────
+describe('unknown engine from the client', () => {
+  async function refused(msg: Frame) {
+    const client = await Client.open(port)
+    const closed = new Promise<number>((resolve) => client.ws.once('close', (code) => resolve(code)))
+    client.send(msg)
+    const frame = await client.next((f) => f.type === 'session:error' || f.type === 'session:created')
+    // session:error is terminal for the binding (session-error.ts): the reason
+    // first, then the socket closes; no session was started.
+    expect(await closed).toBe(1011)
+    expect(client.frames.some((f) => f.type === 'session:created')).toBe(false)
+    return frame
+  }
+
+  it('refuses create and resume with a readable reason', async () => {
+    const created = await refused({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine: 'antigravity' })
+    expect(created).toMatchObject({ type: 'session:error', fatal: true })
+    expect(String(created.error)).toContain('Failed to create session: Unknown agent engine "antigravity"')
+    const resumed = await refused({
+      type: 'session:resume',
+      token: 'tok-a',
+      protocolVersion: 1,
+      cwd: '/work/project',
+      conversationId: '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59',
+      engine: 'antigravity',
+    })
+    expect(String(resumed.error)).toContain('Failed to resume session: Unknown agent engine "antigravity"')
+  }, 30_000)
 })

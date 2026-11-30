@@ -1,0 +1,143 @@
+// Same polyfill the entry point loads (the real drivers pull in the proxy).
+import 'reflect-metadata'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { EngineDriver, EngineLaunch } from './engine-driver'
+import type { PtySession } from './types'
+
+// A third engine "fake", known only to the registry and the engine id reader
+// (mocks), is created, registered (with its engine named by the core) and
+// stopped through the session core; it declares no native resume, so a
+// resume is refused before its driver is called. Other paths (switch,
+// restart, hibernation, WS handling) are not exercised here.
+const h = vi.hoisted(() => ({ root: '', launches: [] as EngineLaunch[], killed: [] as string[] }))
+
+vi.mock('os', async (original) => {
+  const real = await original<typeof import('os')>()
+  return { ...real, default: { ...real, homedir: () => h.root }, homedir: () => h.root }
+})
+vi.mock('./session-settings', async (original) => ({
+  ...(await original<typeof import('./session-settings')>()),
+  get SESSIONS_BASE() {
+    return path.join(h.root, 'sessions')
+  },
+}))
+vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
+vi.mock('../engine/engines', async (original) => {
+  const real = await original<typeof import('../engine/engines')>()
+  return {
+    ...real,
+    engineOrLegacy: (v: unknown) => (v === 'fake' ? 'fake' : real.engineOrLegacy(v)),
+    engineDescriptor: (v: Parameters<typeof real.engineDescriptor>[0]) =>
+      v === ('fake' as never) ? { ...real.engineDescriptor('claude'), id: 'fake' } : real.engineDescriptor(v),
+  }
+})
+vi.mock('./engine-drivers', async (original) => {
+  const real = await original<typeof import('./engine-drivers')>()
+  const fake: EngineDriver = {
+    id: 'fake' as never,
+    resume: 'unsupported',
+    switchEffort: () => undefined,
+    async launch(launch) {
+      h.launches.push(launch)
+      const session = {
+        id: launch.sessionId,
+        ws: launch.ws,
+        userName: launch.userName,
+        tokenId: launch.tokenId,
+        settingsDir: launch.settingsDir,
+        // No `engine` here: the core names it on registration.
+        cwd: launch.config.cwd ?? '',
+        state: 'running',
+        createdAt: new Date(),
+        lastActivityAt: new Date(),
+        childSessions: [],
+        pendingElicitations: new Map(),
+        mcpLog: [],
+        registeredTools: [],
+        registeredResources: [],
+        registeredResourceTemplates: [],
+        registeredPrompts: [],
+        cliConversationId: null,
+        pty: {
+          pid: 0,
+          kill: () => {
+            h.killed.push(launch.sessionId)
+            queueMicrotask(() => launch.host.finalizeExit(launch.sessionId, 0))
+          },
+          onExit: () => ({ dispose() {} }),
+          write() {},
+          resize() {},
+        },
+      } as unknown as PtySession
+      launch.host.register(session)
+      return session
+    },
+  }
+  return {
+    engineDriver: (engine: string) => (engine === 'fake' ? fake : real.engineDriver(engine as never)),
+    engineDrivers: () => [...real.engineDrivers(), fake],
+  }
+})
+
+let core: typeof import('./session-core')
+const socket = { readyState: 1, send: vi.fn(), close: vi.fn() } as any
+
+beforeEach(async () => {
+  h.root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-engine-'))
+  h.launches.length = 0
+  h.killed.length = 0
+  core = await import('./session-core')
+})
+
+afterEach(() => {
+  core.sessions.clear()
+  fs.rmSync(h.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+describe('a third engine through the driver registry', () => {
+  it('refuses a disabled engine before calling its driver', async () => {
+    const enablement = await import('../engine/engine-enablement')
+    const enabled = vi.spyOn(enablement, 'engineEnabled').mockReturnValueOnce(false)
+    try {
+      await expect(
+        core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' }),
+      ).rejects.toThrow('disabled by the administrator')
+      expect(h.launches).toHaveLength(0)
+      expect(core.sessions.size).toBe(0)
+    } finally {
+      enabled.mockRestore()
+    }
+  })
+  it('is created, registered and stopped through the core', async () => {
+    const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' })
+    expect(h.launches).toHaveLength(1)
+    const launch = h.launches[0]!
+    expect(launch.config.resumeConversationId).toBeUndefined()
+    expect(launch.settingsDir.startsWith(path.join(h.root, 'sessions', 'tid-a-'))).toBe(true)
+    expect(launch.settingsDirSource).toBe('fresh')
+    expect(core.sessions.get(session.id)).toBe(session)
+    expect(session.engine).toBe('fake')
+    expect(core.countUserSessions('tid-a')).toBe(1)
+    core.destroySession(session.id, 'explicit_end')
+    expect(h.killed).toEqual([session.id])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(core.sessions.has(session.id)).toBe(false)
+  })
+
+  it('refuses a resume before calling the driver', async () => {
+    const settingsDir = path.join(h.root, 'sessions', 'tid-a', 'chat')
+    fs.mkdirSync(settingsDir, { recursive: true })
+    await expect(
+      core.createSession(socket, 'alice', 'tid-a', {
+        engine: 'fake' as never,
+        reuseSettingsDir: settingsDir,
+        resumeConversationId: '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59',
+      }),
+    ).rejects.toThrow('The fake engine cannot resume a conversation')
+    expect(h.launches).toHaveLength(0)
+    expect(core.sessions.size).toBe(0)
+  })
+})

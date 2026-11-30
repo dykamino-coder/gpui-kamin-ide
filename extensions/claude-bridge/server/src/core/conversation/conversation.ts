@@ -14,6 +14,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
+import { engineDisplayName } from '../engine/engines'
 import type { HandoffSource } from '../engine/handoff'
 import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-digest'
 import { computeProjectSlug } from '../pty/jsonl-watcher'
@@ -23,6 +24,7 @@ import {
   activeSegment,
   forgetManifest,
   loadManifest,
+  manifestLayout,
   saveManifest,
   type ConversationManifest,
   type ConversationSegment,
@@ -50,14 +52,12 @@ export function unifiedLogPath(ref: ConversationRef): string {
 }
 
 /** Native transcript of a segment (Claude JSONL or Bridge's codex projection). */
-export function nativeTranscriptPath(segment: ConversationSegment): string | null {
+export function nativeTranscriptPath(segment: Pick<ConversationSegment, 'nativeId' | 'settingsDir'>): string | null {
   return segment.nativeId ? path.join(slugDirOf(segment.settingsDir), `${segment.nativeId}.jsonl`) : null
 }
 
-const ENGINE_NAME: Record<AgentEngineId, string> = { claude: 'Claude', codex: 'ChatGPT' }
-
 export function engineLabel(engine: AgentEngineId, model: string | null): string {
-  return model ? model : ENGINE_NAME[engine]
+  return model ? model : engineDisplayName(engine)
 }
 
 /** The chat the switch leaves: its engine and native session. */
@@ -204,7 +204,7 @@ export async function ensureSegmentTranscript(segment: ConversationSegment): Pro
  *  segment's native transcript (INC-2026-0054 for multi-engine chats). */
 export async function archiveConversation(ref: ConversationRef): Promise<void> {
   await archiveTranscript(unifiedLogPath(ref), ref.id)
-  const manifest = loadManifest(ref.dir)
+  const manifest = manifestLayout(ref.dir)
   for (const segment of manifest?.segments ?? []) {
     const file = nativeTranscriptPath(segment)
     if (file) await archiveTranscript(file, segment.nativeId!)
@@ -214,7 +214,7 @@ export async function archiveConversation(ref: ConversationRef): Promise<void> {
 /** Explicit deletion: every segment's directory, native transcript and
  *  archive go with the conversation. `owned` guards what may be removed. */
 export function deleteConversationFiles(dir: string, owned: (settingsDir: string) => boolean): void {
-  const manifest = loadManifest(dir)
+  const manifest = manifestLayout(dir)
   if (!manifest) return
   for (const segment of manifest.segments) {
     if (segment.nativeId) dropArchivedTranscript(segment.nativeId)
