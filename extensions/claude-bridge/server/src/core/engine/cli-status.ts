@@ -12,7 +12,13 @@ export async function engineCliStatus(id: DashboardEngineId, fresh = false): Pro
   const previous = cache.get(id)
   if (!fresh && previous && Date.now() - previous.at < 60_000) return previous.value
   const cli = id === 'claude' ? claudeInvocation(['--version']) : { command: 'agy', args: ['--version'] }
-  const value = promisify(execFile)(cli.command, cli.args, { timeout: 5000, maxBuffer: 64 * 1024 })
+  const value = promisify(execFile)(cli.command, cli.args, {
+    timeout: 5000,
+    maxBuffer: 64 * 1024,
+    // Windows cannot execute the fixed Claude .cmd shim without a shell.
+    // Both the shim name and --version argument come from this module.
+    ...(process.platform === 'win32' && cli.command === 'claude.cmd' ? { shell: true } : {}),
+  })
     .then(({ stdout }) => ({ available: true, version: stdout.trim().split('\n')[0]?.trim() || null, reason: null }))
     .catch((error: NodeJS.ErrnoException) => ({
       available: false,

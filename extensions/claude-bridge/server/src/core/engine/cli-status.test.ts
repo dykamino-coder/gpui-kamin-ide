@@ -1,13 +1,31 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
-const probes = vi.hoisted(() => ({ exec: vi.fn(), codex: vi.fn() }))
+const probes = vi.hoisted(() => ({ exec: vi.fn(), codex: vi.fn(), claudeCommand: 'fixture-claude' }))
 vi.mock('node:child_process', () => ({ execFile: probes.exec }))
-vi.mock('../pty/dev-cli', () => ({ claudeInvocation: (args: string[]) => ({ command: 'fixture-claude', args }) }))
+vi.mock('../pty/dev-cli', () => ({ claudeInvocation: (args: string[]) => ({ command: probes.claudeCommand, args }) }))
 vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ availability: probes.codex }) }))
 import { engineCliStatus } from './cli-status'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  probes.claudeCommand = 'fixture-claude'
+})
+
+it('supports the fixed Windows Claude shim without using a shell for other probes', async () => {
+  probes.claudeCommand = 'claude.cmd'
+  const { promisify } = await import('node:util')
+  Object.assign(probes.exec, {
+    [promisify.custom]: async (...args: unknown[]) => {
+      probes.exec(...args)
+      return { stdout: 'fixture 1.2\n', stderr: '' }
+    },
+  })
+  await engineCliStatus('claude', true)
+  expect(probes.exec.mock.calls[0]!.slice(0, 3)).toEqual([
+    'claude.cmd',
+    ['--version'],
+    { timeout: 5000, maxBuffer: 65536, ...(process.platform === 'win32' ? { shell: true } : {}) },
+  ])
 })
 
 it('uses only a bounded version probe, shares its cache and supports an explicit refresh', async () => {
