@@ -19,6 +19,7 @@
 mod fold;
 mod levels;
 mod paths;
+mod quirks;
 mod rebox;
 pub(in crate::document) mod roots;
 mod shadow_scope;
@@ -81,9 +82,6 @@ impl Document {
         let values = &self.state.values;
         if !batch.texts.is_empty() {
             return refuse(&why::REFUSED_PLAN_TEXT);
-        }
-        if values.quirks() {
-            return roots::fall_back_document("quirks");
         }
         let input = why::why(values.traversal.take_source(), &why::REFUSED_PLAN_STATE)?;
         // The probes leave the cache in the state of the DOM after the

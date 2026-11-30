@@ -59,6 +59,7 @@ mod repaint_sequence;
 mod repaint_shadow;
 mod repaint_values;
 mod revision_budget;
+mod quirks;
 mod stable_keys;
 mod states;
 mod text_edits;

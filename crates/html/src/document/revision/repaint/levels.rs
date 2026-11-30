@@ -136,6 +136,7 @@ impl Document {
             },
             None => None,
         };
+        let quirks = values.quirks();
         let entries = (targets.iter())
             .zip(before.into_iter().zip(after))
             .enumerate();
@@ -162,6 +163,10 @@ impl Document {
             if let Some(why) =
                 self.start_transition(&mut batch.states, target, &old.style, &new.style)
             {
+                levels.deeper(target, why);
+                continue;
+            }
+            if let Some(why) = super::quirks::reach(quirks, target, &old.style, &new.style) {
                 levels.deeper(target, why);
                 continue;
             }
