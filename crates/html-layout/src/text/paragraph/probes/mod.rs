@@ -2,7 +2,7 @@
 
 mod layout_tap;
 mod ruby_extents;
-pub(super) use crate::text::paragraph::probes::layout_tap::LayoutTap;
+pub(crate) use crate::text::paragraph::probes::layout_tap::LayoutTap;
 pub(crate) use crate::text::paragraph::probes::ruby_extents::RubyBaseOffer;
 pub use crate::text::paragraph::probes::ruby_extents::RubyExtents;
 pub(crate) use crate::text::paragraph::probes::ruby_extents::RubyOverhangInfo;

@@ -54,20 +54,46 @@ fn the_own_overflow_of_an_inline_block_counts(cx: &mut TestAppContext) {
 const ATOM: &str = "x <span style='display:inline-block;width:50px;height:20px'>\
                     <div style='width:500px;height:20px;background:#0f0'></div></span>";
 
-/// Known defect, a regression of this change (main scrolls this case to its
-/// end): in a vertical-rl scroller an atom's own overflow in a line does not
-/// reach the range (the green box stays at -280 under the wheel). A vertical
-/// line with an atom is flat content turned by `VerticalText`, laid out as
-/// its own root under a childless leaf, and the atom is measured physically
-/// by `PhysicalAtomic`, whose measured content carries no overflow: neither
-/// reports what the turned line holds. The test fails until both do; then
-/// drop `should_panic`.
+/// Review 1319 rev18, point 2: a vertical line with an atom is flat content
+/// turned by `VerticalText`, laid out as its own root. The atom, measured
+/// physically by `PhysicalAtomic`, reports its own overflow in the flat
+/// frame; the turned line reports its flat content's overflow turned about
+/// its right edge at the claimed width, so the range reaches the atom's
+/// overflow in the line thickness the text or `line-height` gives it.
 #[gpui::test]
-#[should_panic(expected = "vertical-rl in a block: end padding")]
 fn the_own_overflow_of_an_inline_block_in_a_vertical_line(cx: &mut TestAppContext) {
-    let in_block = format!("<div>{ATOM}</div>");
-    let html = scroller("vertical-rl", "ltr", "block", &in_block);
-    expect_end_padding(cx, &[("vertical-rl in a block", html, 0, 500., true)]);
+    let page = |content: &str| {
+        scroller(
+            "vertical-rl",
+            "ltr",
+            "block",
+            &format!("<div>{content}</div>"),
+        )
+    };
+    let tall = "<span style='line-height:100px'>x</span> <span style='display:inline-block;\
+                width:50px;height:20px'><div style='width:500px;height:20px;\
+                background:#0f0'></div></span>";
+    let after = "<span style='display:inline-block;width:50px;height:20px'>\
+                 <div style='width:500px;height:20px;background:#0f0'></div></span> x";
+    expect_end_padding(
+        cx,
+        &[
+            ("vertical-rl in a block", page(ATOM), 0, 500., true),
+            ("a thicker line", page(tall), 0, 500., true),
+            ("text after the atom", page(after), 0, 500., true),
+        ],
+    );
+}
+
+/// Known defect, also on main: a vertical line with an atom as the
+/// scroller's own inline content is not painted once the wheel scrolls it to
+/// its far end (measured on main and here; the cause is not established).
+/// The test fails until it is; then drop `should_panic`.
+#[gpui::test]
+#[should_panic(expected = "vertical-rl: the green box is not painted")]
+fn the_own_overflow_of_an_inline_block_in_a_vertical_scroller_line(cx: &mut TestAppContext) {
+    let html = scroller("vertical-rl", "ltr", "block", ATOM);
+    expect_end_padding(cx, &[("vertical-rl", html, 0, 500., true)]);
 }
 
 /// Review 1319 rev18, point 2: a right-to-left line with an atom
