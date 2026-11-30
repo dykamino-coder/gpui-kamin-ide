@@ -1,4 +1,4 @@
-//! Контекст auto во вложенном/плоском дереве, изменения DOM и изоляция документов.
+//! Auto context in nested/flat trees, DOM mutations and document isolation.
 
 use super::*;
 use crate::document::retained::tests::View;

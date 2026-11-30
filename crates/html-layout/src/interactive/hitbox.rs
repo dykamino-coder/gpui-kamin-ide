@@ -12,8 +12,8 @@ pub(crate) fn prepaint_hitbox(
     window.insert_hitbox(bounds, HitboxBehavior::Normal)
 }
 
-/// Явный CSS cursor (CSS UI 4 §5.1.1); auto разрешает владелец цели
-/// по контексту текста. Неизвестное имя также не задаёт явного курсора.
+/// An explicit CSS cursor (CSS UI 4 §5.1.1); the target owner resolves auto
+/// from its text context. An unknown name also supplies no explicit cursor.
 pub fn css_cursor(name: &str) -> Option<gpui::CursorStyle> {
     use gpui::CursorStyle as C;
     Some(match name {

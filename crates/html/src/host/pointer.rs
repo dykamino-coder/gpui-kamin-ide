@@ -141,8 +141,8 @@ pub fn paint_pointer_target<V: 'static>(
     window.with_hit_space(space, |window| paint(window, cx));
     let under = target(window, space, hitbox, window.mouse_position());
     if let (Some(hitbox), Some(Some(under))) = (hitbox, under) {
-        // Текстовая цель уже содержит разрешённый cursor, включая auto.
-        // Курсор управления (угол изменения размера) остаётся сильнее.
+        // A text target already carries its resolved cursor, including auto.
+        // Control cursors (resize corners) retain their higher priority.
         let (cursor, class) = match under.cursor {
             Some(cursor) => (cursor, gpui::CursorClass::Element),
             None => (CursorStyle::Arrow, gpui::CursorClass::Text),

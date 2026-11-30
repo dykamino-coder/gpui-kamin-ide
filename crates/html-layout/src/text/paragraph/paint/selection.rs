@@ -25,8 +25,8 @@ impl Paragraph {
         hitbox: Hitbox,
         window: &mut Window,
     ) {
-        // Документ уже разрешил cursor каждого владельца текста в pointer_targets.
-        // Самостоятельный Paragraph сохраняет собственный запрос каретки.
+        // Document pointer_targets already resolve each text owner's cursor.
+        // A standalone Paragraph keeps its own caret request.
         if self.pointer_targets.is_none() {
             window.set_cursor_style_of(gpui::CursorStyle::IBeam, &hitbox, gpui::CursorClass::Text);
         }

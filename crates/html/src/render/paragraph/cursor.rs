@@ -1,12 +1,12 @@
-//! Курсор текстовой цели: вычисленный cursor владельца, затем контекст auto.
+//! Text target cursor: its owner's computed cursor, then the auto context.
 
 use crate::style::computed::BoxStyle;
 use crate::values::ValueCx;
 use gpui::CursorStyle;
 use markup5ever_rcdom::NodeData;
 
-/// Вычисляется при построении прогона и сохраняется с его геометрией:
-/// повтор краски не ищет DOM и не выбирает каретку заново (CSS UI 4 §5.1.1).
+/// Resolve while building the run and retain the result with its geometry:
+/// paint replay neither searches the DOM nor reselects a caret (CSS UI 4 §5.1.1).
 pub(super) fn of_text(style: &BoxStyle, vcx: ValueCx<'_>) -> CursorStyle {
     if let Some(cursor) = style
         .inh
@@ -17,8 +17,8 @@ pub(super) fn of_text(style: &BoxStyle, vcx: ValueCx<'_>) -> CursorStyle {
     {
         return cursor;
     }
-    // Контекст относится и к тексту вложенных span, а не только к самой ссылке
-    // или контролу. Индекс даёт владельца без поиска по документу.
+    // Nested spans share the context of their link/control. The index finds
+    // the text owner without searching the document.
     let mut at = vcx.doc.traversal.element(style.self_node);
     let document = vcx.doc.source_dom();
     while let Some(node) = at {
@@ -31,7 +31,7 @@ pub(super) fn of_text(style: &BoxStyle, vcx: ValueCx<'_>) -> CursorStyle {
             {
                 return CursorStyle::PointingHand;
             }
-            // HTML-контролы, в которых не начинается выделение текста:
+            // HTML controls that do not start text selection:
             // Blink HTMLButtonElement/HTMLSelectElement::CanStartSelection.
             if matches!(tag, "button" | "select") {
                 return CursorStyle::Arrow;

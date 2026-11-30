@@ -1,5 +1,5 @@
-//! Вычисленный cursor владельца текста побеждает выбор auto (CSS UI 4 §5.1.1).
-//! Проверяется видимый курсор после попадания в текст и после повтора кадра.
+//! The text owner's computed cursor precedes auto selection (CSS UI 4 §5.1.1).
+//! Check the rendered cursor after a text hit and after frame replay.
 
 use crate::document::retained::tests::{frame, open};
 use gpui::CursorStyle::{Arrow, IBeam, PointingHand};
