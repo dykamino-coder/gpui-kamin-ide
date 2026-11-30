@@ -681,12 +681,19 @@ impl Scene {
         let landed = self.paint_operations.len();
         self.scroll.raise = 0;
         let place = self.hit_place();
-        match hits {
-            Some(hits) => self.hits.append_boxes(&prev_scene.hits, hits, landed, place),
-            None => self.hits.append_range(&prev_scene.hits, range.clone(), landed, place),
-        }
+        let hits = hits.unwrap_or_else(|| prev_scene.command_edges(&range));
+        self.hits.append_boxes(&prev_scene.hits, hits, landed, place);
         self.replay_unmarked(range.clone(), prev_scene);
         self.copy_scroll_marks(prev_scene, range, landed);
+    }
+
+    /// KaminIDE patch: the edges (`hits::Edge`) of the hit entries commands
+    /// `range` of this finished scene own when no box edges are known: a
+    /// range to the scene's end owns the entries standing after its last
+    /// command too (a whole scene copied owns all of its entries).
+    pub(crate) fn command_edges(&self, range: &Range<usize>) -> Range<hits::Edge> {
+        let tail = if range.end >= self.paint_operations.len() { u32::MAX } else { 0 };
+        (range.start as u32, 0)..(range.end as u32, tail)
     }
 
     fn replay_unmarked(&mut self, range: Range<usize>, prev_scene: &Scene) {
@@ -735,15 +742,17 @@ impl Scene {
     /// by `offset` and clipped by `clip` (`Window::replay_retained_paint_moved`):
     /// commands are placed as `replay_placed` places a record's, and indexed
     /// by a tree packed from their new places.
+    /// The range owns the hit entries between its edges `hits`.
     pub(crate) fn replay_moved(
         &mut self,
         range: Range<usize>,
+        hits: Range<hits::Edge>,
         prev_scene: &Scene,
         offset: Point<ScaledPixels>,
         clip: Bounds<ScaledPixels>,
     ) {
         let place = hits::Place { offset, clip: Some(clip), ..self.hit_place() };
-        self.hits.append_range(&prev_scene.hits, range.clone(), self.paint_operations.len(), place);
+        self.hits.append_boxes(&prev_scene.hits, hits, self.paint_operations.len(), place);
         // KaminIDE patch: what a scroll node kept, with its own masks.
         let mut operations = prev_scene.unscrolled(range);
         operations.retain_mut(|operation| match operation {

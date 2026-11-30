@@ -50,41 +50,36 @@ impl HitList {
         before + ahead.min(there)
     }
 
-    /// Entries `range` (in order) as sources, each with its place in this
-    /// list; a list cut by the range gives its parts.
-    fn parts(&self, range: Range<u32>, out: &mut Vec<(ChunkSource, Place)>) {
+    /// Entries `range` (in order) as a list of this list's chunks cut by the
+    /// range: each part keeps its place, its command and its number in this
+    /// list's order (`HitChunk::seq`), a cut list is cut the same way. The
+    /// part orders its entries exactly as they ordered here: the planes of a
+    /// 3D context still share their number and meet by depth, a nested copy
+    /// stays nested.
+    fn slice(&self, range: Range<u32>) -> HitList {
+        let mut chunks = Vec::new();
         let mut first = 0;
         for chunk in &self.chunks {
             let n = chunk.entries();
             let (lo, hi) = (range.start.max(first) - first, range.end.min(first + n).saturating_sub(first));
             if lo < hi {
-                match &chunk.source {
-                    source if hi - lo == n => out.push((source.clone(), chunk.place)),
-                    ChunkSource::Leaf(leaf, r) => out.push((ChunkSource::Leaf(leaf.clone(), r.start + lo..r.start + hi), chunk.place)),
-                    ChunkSource::List(list) => {
-                        let mut inner = Vec::new();
-                        list.parts(lo..hi, &mut inner);
-                        out.extend(inner.into_iter().map(|(source, place)| nest(chunk.place, source, place)));
+                let (source, seq) = match &chunk.source {
+                    source if hi - lo == n => (source.clone(), chunk.seq),
+                    // A fresh leaf numbers its entries on from the chunk's.
+                    ChunkSource::Leaf(leaf, r) => {
+                        let seq = if chunk.fresh { chunk.seq + lo } else { chunk.seq };
+                        (ChunkSource::Leaf(leaf.clone(), r.start + lo..r.start + hi), seq)
                     }
-                }
+                    ChunkSource::List(list) => (ChunkSource::List(Rc::new(list.slice(lo..hi))), chunk.seq),
+                };
+                chunks.push(HitChunk { source, at: chunk.at, fresh: chunk.fresh, place: chunk.place, seq });
             }
             first += n;
             if first >= range.end {
                 break;
             }
         }
-    }
-}
-
-/// `source` placed by `inner` inside a copy placed by `outer`: one place,
-/// or the source kept nested when the two compose no single one.
-fn nest(outer: Place, source: ChunkSource, inner: Place) -> (ChunkSource, Place) {
-    match outer.then(inner) {
-        Some(place) => (source, place),
-        None => {
-            let chunk = HitChunk { source, at: 0, fresh: false, place: inner, seq: 0 };
-            (ChunkSource::List(Rc::new(HitList::new(vec![chunk]))), outer)
-        }
+        HitList::new(chunks)
     }
 }
 
@@ -101,10 +96,22 @@ impl SceneHits {
         self.sealed().map_or(0, |list| list.rank(to).saturating_sub(list.rank(from)))
     }
 
+    /// Whether the entries between edges `inner` lie between edges `outer`
+    /// of the finished scene (a record inside a copied range): entries that
+    /// stand before one command are told apart by their order, not by the
+    /// commands, listeners or states around them.
+    pub(crate) fn holds(&self, outer: Range<Edge>, inner: Range<Edge>) -> bool {
+        let Some(list) = self.sealed() else { return true };
+        let [a, b, c, d] = [outer.start, inner.start, inner.end, outer.end].map(|edge| list.rank(edge));
+        a <= b && b <= c && c <= d
+    }
+
     /// The entries of the finished `source` between edges `edges` (what a
-    /// range of boxes recorded), landed at command `at` with `place`: the
-    /// source's whole list when they are all of it. No entry is copied; the
-    /// copy's entries all stand before `at`.
+    /// range of boxes recorded), landed at command `at` with `place`, as one
+    /// copy: the source's whole list when they are all of it, else the part
+    /// of its list they are (`HitList::slice`), which orders them as the
+    /// source did. No entry is copied; the copy's entries all stand before
+    /// `at`.
     pub(crate) fn append_boxes(&mut self, source: &SceneHits, edges: Range<Edge>, at: usize, place: Place) {
         let Some(list) = source.sealed.clone() else { return };
         let (from, to) = (list.rank(edges.start), list.rank(edges.end));
@@ -114,14 +121,16 @@ impl SceneHits {
         if from == 0 && to == list.entries() {
             return self.append_list(&list, at, place);
         }
-        self.seal_open();
-        let mut place = place;
-        place.node = place.node.or(self.landing);
-        let mut parts = Vec::new();
-        list.parts(from..to, &mut parts);
-        for (source, inner) in parts {
-            let (source, place) = nest(place, source, inner);
-            self.push_chunk(HitChunk { source, at: at as u32, fresh: false, place, seq: 0 });
+        let part = list.slice(from..to);
+        let landed = Place { node: place.node.or(self.landing), ..place };
+        // A run of one leaf: name it, as a copy of one list names the inner one.
+        if let [only] = &part.chunks[..]
+            && let ChunkSource::Leaf(..) = only.source
+            && let Some(place) = landed.then(only.place)
+        {
+            self.seal_open();
+            return self.push_chunk(HitChunk { source: only.source.clone(), at: at as u32, fresh: false, place, seq: 0 });
         }
+        self.append_list(&Rc::new(part), at, place);
     }
 }

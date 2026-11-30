@@ -1249,6 +1249,12 @@ pub(crate) struct PackedPaintIndex {
 }
 
 impl PaintIndex {
+    /// KaminIDE patch: its edge in the order of hit entries: a range of
+    /// boxes owns the entries between its edges on every replay path.
+    pub(crate) fn hit_edge(&self) -> crate::scene::hits::Edge {
+        (self.hit_at as u32, self.hit_index as u32)
+    }
+
     pub(crate) fn pack(&self) -> PackedPaintIndex {
         PackedPaintIndex {
             words: [
@@ -4832,8 +4838,7 @@ impl Window {
         self.reuse_paint_state(&range);
         // KaminIDE patch: a range recorded inside a scene layer is in its scene.
         let scenes = range.start.scene_index..range.end.scene_index;
-        let edge = |index: &PaintIndex| (index.hit_at as u32, index.hit_index as u32);
-        let hits = Some(edge(&range.start)..edge(&range.end));
+        let hits = Some(range.start.hit_edge()..range.end.hit_edge());
         let landed = self.next_frame.scene.paint_operations.len();
         let from = match self.replay_source() {
             Some(source) => {

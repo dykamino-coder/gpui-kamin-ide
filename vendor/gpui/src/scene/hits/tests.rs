@@ -45,16 +45,78 @@ fn a_copy_shares_the_list_and_writes_no_entry() {
     }
     let list = painted.seal();
     let mut copy = SceneHits::default();
-    copy.append_range(&painted, 0..8, 3, Place::default());
+    copy.append_boxes(&painted, (0, 0)..(8, 0), 3, Place::default());
     let shared = copy.seal();
     let [chunk] = &shared.chunks[..] else { panic!("one chunk") };
     assert!(matches!(&chunk.source, ChunkSource::List(l) if Rc::ptr_eq(l, &list)));
     // Part of the commands: a range of the same leaf, still no entry copied.
     let mut part = SceneHits::default();
-    part.append_range(&painted, 2..6, 0, Place::default());
+    part.append_boxes(&painted, (2, 0)..(6, 0), 0, Place::default());
     let part = part.seal();
     let [chunk] = &part.chunks[..] else { panic!("one chunk") };
     assert!(matches!(&chunk.source, ChunkSource::Leaf(_, r) if *r == (1..3)));
+}
+
+/// A scene of an entry of one box (key 9) and then the planes of one 3D
+/// rendering context: key 1 with depth `z = a.0·x + a.1`, key 2 with `b`,
+/// both over 0..100², both before command 1.
+fn context(a: (f32, f32), b: (f32, f32)) -> SceneHits {
+    let mut scene = SceneHits::default();
+    scene.push(1, 1., entry(9, rect(0., 0., 100., 100.), 0), None, None);
+    let seq = scene.next_seq();
+    for (owner, (slope, z0)) in [(1, a), (2, b)] {
+        let mut plane = SceneHits::default();
+        plane.push(1, 1., entry(owner, rect(0., 0., 100., 100.), 0), None, None);
+        let z = |x: f32| slope * x + z0;
+        let corners = [[0., 0., z(0.)], [100., 0., z(100.)], [100., 100., z(100.)], [0., 100., z(0.)]];
+        let mut depth = Depth::through(&corners).expect("a plane facing the viewer");
+        depth.order = owner as u32;
+        scene.append_plane(&plane.take(), 1, Place { depth: Some(depth), ..Place::default() }, seq);
+    }
+    scene.seal();
+    scene
+}
+
+/// The key at `(x, 50)` of `scene`'s entries.
+fn key_at(scene: &mut SceneHits, x: f32) -> Option<u64> {
+    let list = scene.seal();
+    query::element_at([(Path::default(), &*list)], &FrameNodes::default(), 1, p(x, 50.)).map(|t| t.key)
+}
+
+/// The planes of `source` without the entry before them, copied into a new
+/// scene; then that copy after another entry (8), and its planes again
+/// without the entries before them (a copy of a copy).
+fn copies(source: &SceneHits) -> [SceneHits; 2] {
+    let mut part = SceneHits::default();
+    part.append_boxes(source, (1, 0)..(2, 0), 0, Place::default());
+    let mut whole = SceneHits::default();
+    whole.push(1, 1., entry(8, rect(0., 0., 100., 100.), 0), None, None);
+    whole.append_boxes(source, (0, 0)..(2, 0), 1, Place::default());
+    whole.seal();
+    let mut again = SceneHits::default();
+    again.append_boxes(&whole, (1, 1)..(2, 0), 0, Place::default());
+    [part, again]
+}
+
+/// A part of a list keeps the order of its 3D context: the plane nearest at
+/// the point wins, not the one copied last (rev19 1).
+#[test]
+fn a_partial_copy_keeps_the_depth_order_of_a_3d_context() {
+    let mut source = context((0., 10.), (0., 5.));
+    assert_eq!(key_at(&mut source, 50.), Some(1), "the source: the nearer plane");
+    for (i, mut copy) in copies(&source).into_iter().enumerate() {
+        assert_eq!(key_at(&mut copy, 50.), Some(1), "copy {i}: the nearer plane, not the later one");
+    }
+}
+
+/// Planes that cross: each point keeps its own winner in every copy.
+#[test]
+fn crossing_planes_keep_both_winners_in_a_partial_copy() {
+    let mut source = context((0.1, 0.), (-0.1, 10.));
+    assert_eq!([key_at(&mut source, 20.), key_at(&mut source, 80.)], [Some(2), Some(1)], "the source");
+    for (i, mut copy) in copies(&source).into_iter().enumerate() {
+        assert_eq!([key_at(&mut copy, 20.), key_at(&mut copy, 80.)], [Some(2), Some(1)], "copy {i}");
+    }
 }
 
 #[test]

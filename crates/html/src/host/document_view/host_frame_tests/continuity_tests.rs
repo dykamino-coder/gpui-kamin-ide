@@ -118,6 +118,52 @@ fn a_record_replayed_from_a_cached_copy_keeps_its_pointer_targets(cx: &mut TestA
     replay_from_a_copy(cx, false);
 }
 
+/// A wheel step replays the document's record scrolled, from its scene layer
+/// and without one: the last box, which paints no command, keeps its entry
+/// and its `cursor` in the scrolled copy.
+#[gpui::test]
+fn a_scrolled_replay_keeps_the_entry_of_a_last_box_without_commands(cx: &mut TestAppContext) {
+    scrolled_tail(cx, true);
+    scrolled_tail(cx, false);
+}
+
+fn scrolled_tail(cx: &mut TestAppContext, layers: bool) {
+    let html = "<style>body{margin:0;height:2000px}p{margin:0;height:40px;background:#eee}</style>\
+        <p>row</p><p>row</p>\
+        <div style='position:absolute;top:200px;left:0;width:100px;height:40px;cursor:pointer'></div>";
+    let (panel, cx) = cx.add_window_view(move |window, cx| {
+        window.set_scene_layers(layers);
+        Panel(
+            DocumentView::open(
+                &mut Document::builder(html, ""),
+                size(px(400.), px(300.)),
+                window,
+                cx,
+            )
+            .unwrap(),
+        )
+    });
+    frame(cx);
+    frame(cx);
+    let page = cx.update(|_, cx| panel.read(cx).0.clone());
+    let space = cx.update(|_, cx| page.read(cx).document.pointer_space());
+    let cursor = |cx: &mut VisualTestContext, y: f32| {
+        let at = gpui::point(px(10.), px(y));
+        cx.update(|window, _| window.element_at(at, space).map(|t| t.cursor))
+    };
+    let pointer = Some(Some(gpui::CursorStyle::PointingHand));
+    assert_eq!(cursor(cx, 220.), pointer, "fresh, layers {layers}");
+    let builds = cx.update(|_, cx| page.read(cx).document.retained_frames().0);
+    super::super::fixed_tests::wheel(cx);
+    draw(cx);
+    assert_eq!(
+        cx.update(|_, cx| page.read(cx).document.retained_frames().0),
+        builds,
+        "a scrolled replay, layers {layers}"
+    );
+    assert_eq!(cursor(cx, 100.), pointer, "scrolled, layers {layers}");
+}
+
 fn replay_from_a_copy(cx: &mut TestAppContext, layers: bool) {
     let html = "<style>body{margin:0}p{margin:0;height:40px}</style><p>row</p><p>row</p>\
         <div style='cursor:pointer;height:40px;background:blue'></div><p>row</p>";

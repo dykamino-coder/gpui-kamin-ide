@@ -331,16 +331,18 @@ impl Window {
         let offset = point(ScaledPixels(offset.x.0 * scale), ScaledPixels(offset.y.0 * scale));
         let clip = self.content_mask().scale(scale).bounds;
         let range = record.range();
-        self.text_system
-            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
+        // The record owns the hit entries between its edges, as on a plain replay.
+        let hits = range.start.hit_edge()..range.end.hit_edge();
         // A range recorded inside a scene layer is in its scene (`reuse_paint`).
         let scenes = range.start.scene_index..range.end.scene_index;
+        self.text_system
+            .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
         // KaminIDE patch: a copy under a scroll node is marked under it.
         match self.replay_source() {
-            Some(source) => self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, source.scene(), offset, clip)),
+            Some(source) => self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, source.scene(), offset, clip)),
             None => {
                 let prev = &self.rendered_frame.scene;
-                self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, prev, offset, clip))
+                self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, prev, offset, clip))
             }
         }
         // A movable record has no listener or state read to allow.

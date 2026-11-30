@@ -335,13 +335,6 @@ impl SceneHits {
         self.append_list(&list, 0, Place { projection: Some(map), ..Place::default() });
     }
 
-    /// The entries of commands `ops` of the finished `source`, landed at
-    /// command `at` with `place`: the source's whole list when the range
-    /// holds all of it, else its chunks in the range — no entry is copied.
-    pub(crate) fn append_range(&mut self, source: &SceneHits, ops: Range<usize>, at: usize, place: Place) {
-        self.append_boxes(source, (ops.start as u32, 0)..(ops.end as u32, 0), at, place);
-    }
-
     /// Bytes this scene's own leaves hold (shared lists are counted once,
     /// by the scene that painted them).
     pub(crate) fn bytes(&self) -> usize {

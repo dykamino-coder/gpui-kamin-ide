@@ -49,7 +49,7 @@ impl Scene {
                     // Flat runs elsewhere in the same frame keep their spatial
                     // index; they cannot hold any depth metadata themselves.
                     let end = at + 1 + reservoir.drawn as usize;
-                    self.replay_scrolled(at..end, prev, node, &mut []);
+                    self.replay_scrolled_ops(at..end, prev, node, &mut []);
                     at = end - 1;
                 }
                 _ => self.replay_image_operation(op.clone(), &prev.book.images),

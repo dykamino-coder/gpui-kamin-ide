@@ -306,9 +306,35 @@ impl Scene {
         node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
         edges: &mut [(usize, usize)],
     ) {
+        let hits = prev.command_edges(&range);
+        self.replay_boxes_scrolled(range, hits, prev, node, edges);
+    }
+
+    /// `replay_scrolled` of the paint of a range of boxes, which owns the
+    /// hit entries between its edges `hits` (`Scene::replay_boxes`).
+    pub(crate) fn replay_boxes_scrolled(
+        &mut self,
+        range: Range<usize>,
+        hits: Range<super::hits::Edge>,
+        prev: &Scene,
+        node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        edges: &mut [(usize, usize)],
+    ) {
         // KaminIDE patch: entries keep their nodes; the query moves them by
         // the nodes' offsets now (`hits`), so the copy names them unmoved.
-        self.hits.append_range(&prev.hits, range.clone(), self.paint_operations.len(), super::hits::Place::default());
+        self.hits.append_boxes(&prev.hits, hits, self.paint_operations.len(), super::hits::Place::default());
+        self.replay_scrolled_ops(range, prev, node, edges);
+    }
+
+    /// The commands of `replay_scrolled`, without their hit entries (a run
+    /// inside a range whose entries were copied).
+    pub(crate) fn replay_scrolled_ops(
+        &mut self,
+        range: Range<usize>,
+        prev: &Scene,
+        node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        edges: &mut [(usize, usize)],
+    ) {
         if prev.has_depth(&range) {
             return self.replay_depth_scrolled(range, prev, &node, edges);
         }
