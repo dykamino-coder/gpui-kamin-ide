@@ -692,11 +692,12 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(JSON.stringify(saved)).toContain('Client file content')
     expect(JSON.stringify(saved)).toContain('Denied on client')
     expect(JSON.stringify(saved)).toContain('Native tool denied')
-    // Both names agy 1.5.20 gives an MCP call pass the hook; a native tool does not.
+    // Every gateway tool, the client's too, is declared to the model up front
+    // (alwaysLoad), so it is called by its own name; a native tool is denied.
     const calls = saved.flatMap((r) => r.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
     expect(calls.map((b: any) => b.name)).toEqual([
-      'call_mcp_tool',
-      'call_mcp_tool',
+      'mcp_bridge_Read',
+      'mcp_bridge_Read',
       'mcp_bridge_ClientLookup',
       'run_command',
     ])
@@ -878,9 +879,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
   }, 40000)
 
   it("gives each agy Bridge's settings with --settings and clears an older Bridge's keys from the shared file", async () => {
-    const { prepareAntigravityHome, releaseAntigravityHomeForTests, writeAntigravitySessionSettings } = await import(
-      './antigravity-home'
-    )
+    const { prepareAntigravityHome, releaseAntigravityHomeForTests, writeAntigravitySessionSettings } =
+      await import('./antigravity-home')
     const home = path.join(root, 'sandbox-home')
     const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json')
     fs.mkdirSync(path.dirname(settings), { recursive: true })
@@ -1303,7 +1303,7 @@ describe('Antigravity model and effort through its driver', () => {
     )
   }, 40000)
 
-  it("keeps a chat whose default model has no variant for an effort picked before agy named it", async () => {
+  it('keeps a chat whose default model has no variant for an effort picked before agy named it', async () => {
     // fake-google-model, the fake's default, has no effort variants.
     const cli = await start({ model: null, effort: 'low' })
     await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-google-model')

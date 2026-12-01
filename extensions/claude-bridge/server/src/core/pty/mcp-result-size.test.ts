@@ -69,6 +69,11 @@ describe('result size of forwarded tools', () => {
     })
   })
 
+  it("adds the session driver's own keys without losing the tool's or the limit", () => {
+    const meta = withResultSize({ name: 'a', _meta: { other: 1 } }, { 'engine/hint': true })._meta
+    expect(meta).toEqual({ other: 1, 'engine/hint': true, 'anthropic/maxResultSizeChars': 500_000 })
+  })
+
   it('cuts a result below the declared limit and says so', () => {
     const cut = truncateMcpResult({ content: [{ type: 'text', text: 'x'.repeat(700_000) }] }, 'Bash')
     const text = (cut.content as Array<{ text: string }>).map((block) => block.text).join('')
