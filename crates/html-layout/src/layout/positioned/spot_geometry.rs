@@ -47,17 +47,19 @@ impl Hooks for Probe {
         let id = self.child.request_layout(window, cx);
         let mut spot = self.spot.get();
         spot.normal_node = Some(crate::layout::fragment::geometry::Node::capture(id, window));
+        spot.block_strut = self.full;
+        spot.line_source = None;
+        self.spot.set(spot);
         if let Some(line) = &self.line {
             // Ряд владеет native щупом; Paragraph публикует свою измеренную
             // строку в request_layout после запроса строчных атомов.
-            line.normal.set(Some(
+            line.link(&self.spot);
+            line.set_normal(
                 crate::layout::positioned::containing_block::metrics::static_rect::LineGeometry::Row(
                     spot.normal_node.unwrap(),
                 ),
-            ));
+            );
         }
-        spot.block_strut = self.full;
-        self.spot.set(spot);
         (id, id)
     }
 

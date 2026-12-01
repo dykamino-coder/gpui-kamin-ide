@@ -301,6 +301,10 @@ pub struct TaffyTree<NodeContext = ()> {
     /// The flag is whether the last positioning pass of the box's containing block read it.
     kamin_static_sources: SecondaryMap<DefaultKey, (super::KaminStaticSource, bool)>,
 
+    /// KaminIDE patch: reads the static-position rectangles a leaf's measurement published
+    /// (`KaminStaticSource::measured`); set by the host that owns the node contexts.
+    kamin_measured_static: Option<super::KaminMeasuredStaticReader<NodeContext>>,
+
     /// KaminIDE patch: tests switch the grid contribution memos (contribution_memo) off and read their
     /// use; a build keeps them on and holds nothing for them in the tree.
     #[cfg(all(test, feature = "grid"))]
@@ -904,7 +908,7 @@ where
         containing_block: NodeId,
     ) -> Option<crate::geometry::Point<crate::tree::AxisStaticPosition>> {
         let (source, _) = *self.taffy.kamin_static_sources.get(node_id.into())?;
-        let resolved = self.taffy.kamin_source_box(source.source, containing_block);
+        let resolved = self.taffy.kamin_static_rect(&source, containing_block);
         if let Some((_, applied)) = self.taffy.kamin_static_sources.get_mut(node_id.into()) {
             *applied = resolved.is_some();
         }
@@ -1179,6 +1183,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
             swept: Vec::new(),
             kamin_root_gutter: None,
             kamin_static_sources: SecondaryMap::new(),
+            kamin_measured_static: None,
             #[cfg(all(test, feature = "grid"))]
             contribution_memo_use: ContributionMemoStats::default(),
         }
@@ -1475,6 +1480,33 @@ impl<NodeContext> TaffyTree<NodeContext> {
             node = parent;
         }
         Some((origin, layout.size))
+    }
+
+    /// KaminIDE patch: sets how measured static-position rectangles are read from node contexts.
+    pub fn kamin_set_measured_static_reader(&mut self, reader: Option<super::KaminMeasuredStaticReader<NodeContext>>) {
+        self.kamin_measured_static = reader;
+    }
+
+    /// KaminIDE patch: the static-position rectangle of `source` in `containing_block`: its
+    /// border box, or the rectangle its measurement published inside its content box.
+    fn kamin_static_rect(
+        &self,
+        source: &super::KaminStaticSource,
+        containing_block: NodeId,
+    ) -> Option<(crate::geometry::Point<f32>, Size<f32>)> {
+        let (origin, size) = self.kamin_source_box(source.source, containing_block)?;
+        let Some(measured) = source.measured else { return Some((origin, size)) };
+        let context = self.node_context_data.get(source.source.into())?;
+        let [x, y, w, h] = (self.kamin_measured_static?)(context, measured.key)?;
+        let layout = &self.nodes[source.source.into()].unrounded_layout;
+        let s = measured.scale;
+        Some((
+            crate::geometry::Point {
+                x: origin.x + layout.border.left + layout.padding.left + x * s,
+                y: origin.y + layout.border.top + layout.padding.top + y * s,
+            },
+            Size { width: w * s, height: h * s },
+        ))
     }
 
     /// Sets the context data associated with the node

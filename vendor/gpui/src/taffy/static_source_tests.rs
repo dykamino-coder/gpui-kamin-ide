@@ -41,6 +41,7 @@ fn out_of_flow_node_is_placed_at_its_source_in_layout(cx: &mut gpui::TestAppCont
                 abs,
                 Some(StaticSource {
                     source,
+                    measured: None,
                     x: StaticAxis::point(1., StaticEdge::End),
                     y: StaticAxis::point(0., StaticEdge::Start),
                 }),

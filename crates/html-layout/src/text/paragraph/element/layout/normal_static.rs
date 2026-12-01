@@ -36,10 +36,10 @@ impl NormalStatic {
         for (key, (_, how)) in self.overlays.iter().enumerate() {
             let geometry = LineGeometry::Paragraph { node, key };
             if let Some(slot) = &how.line_probe {
-                slot.normal.set(Some(geometry));
+                slot.set_normal(geometry);
             }
             if let Some(slot) = &how.normal_probe {
-                slot.normal.set(Some(geometry));
+                slot.set_normal(geometry);
             }
         }
     }

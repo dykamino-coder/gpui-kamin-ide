@@ -37,11 +37,27 @@ impl KaminStaticAxis {
     }
 }
 
+/// A static-position rectangle that the source's own measurement published (a text leaf
+/// knows where in its lines an out-of-flow box would have been).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct KaminMeasuredStatic {
+    /// Which of the source's published rectangles.
+    pub key: usize,
+    /// Layout units per unit of the published rectangle.
+    pub scale: f32,
+}
+
+/// Reads rectangle `key` that a leaf's measurement published, relative to its content box, as
+/// `(x, y, width, height)` in the leaf's own units (see [`KaminMeasuredStatic::scale`]).
+pub type KaminMeasuredStaticReader<NodeContext> = fn(&NodeContext, usize) -> Option<[f32; 4]>;
+
 /// Where an out-of-flow box takes its static position from.
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct KaminStaticSource {
     /// The in-flow node whose border box is the static-position rectangle.
     pub source: NodeId,
+    /// The rectangle inside the source its measurement published, instead of its border box.
+    pub measured: Option<KaminMeasuredStatic>,
     /// The horizontal axis.
     pub x: KaminStaticAxis,
     /// The vertical axis.

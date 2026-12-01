@@ -267,6 +267,8 @@ impl TaffyLayoutEngine {
 
     fn with_capacity(capacity: usize) -> Self {
         let mut taffy = TaffyTree::with_capacity(capacity);
+        // KaminIDE patch: static-position rectangles a text leaf published (`StaticSource::measured`).
+        taffy.kamin_set_measured_static_reader(Some(static_source::measured_rect));
         // KaminIDE patch: округление считаем сами (см. `layout_bounds`).
         // Штатное округляет позицию КАЖДОГО узла отдельно относительно
         // родителя, поэтому на дробном масштабе дисплея одна и та же длина

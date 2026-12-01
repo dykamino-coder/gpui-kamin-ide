@@ -45,7 +45,7 @@ mod kamin_output;
 #[cfg(feature = "taffy_tree")]
 mod kamin_static_source;
 #[cfg(feature = "taffy_tree")]
-pub use kamin_static_source::{KaminStaticAxis, KaminStaticSource};
+pub use kamin_static_source::{KaminMeasuredStatic, KaminMeasuredStaticReader, KaminStaticAxis, KaminStaticSource};
 #[cfg(feature = "taffy_tree")]
 pub use kamin_calc::calc_value;
 #[cfg(all(feature = "taffy_tree", feature = "std"))]

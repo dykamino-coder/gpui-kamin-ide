@@ -8,7 +8,8 @@ impl Window {
     /// final and the box adds its overflow to the containing block's scrollable overflow there.
     /// Call it in request_layout, after both nodes were requested.
     pub fn set_layout_static_source(&mut self, layout_id: LayoutId, source: Option<crate::StaticSource>) {
-        self.layout_engine.as_mut().unwrap().set_static_source(layout_id, source);
+        let scale = self.scale_factor();
+        self.layout_engine.as_mut().unwrap().set_static_source(layout_id, source, scale);
     }
 
     /// Whether the last layout placed `layout_id` at its static source.

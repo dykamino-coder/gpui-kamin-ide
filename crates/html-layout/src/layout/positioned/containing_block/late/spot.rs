@@ -4,7 +4,7 @@ use super::super::SpotCell;
 use super::LatePlace;
 use crate::hooks::IntoHooked;
 use crate::layout::positioned::spot_geometry;
-use gpui::{AnyElement, IntoElement, ParentElement, Styled};
+use gpui::{AnyElement, IntoElement, Styled};
 
 /// Нулевая распорка на месте элемента: занимает его место в потоке и
 /// запоминает, где это место оказалось. `full` — распорка в потоке блоков (во
@@ -55,61 +55,11 @@ pub fn spot_probe(
 }
 
 /// Заместитель в конце списка: рисуется последним, но встаёт туда, где стояла
-/// распорка. Сдвиг считается прямо в подготовке кадра — распорка идёт раньше
-/// по списку детей, поэтому её место к этому моменту уже известно.
+/// распорка. The box is a direct child of the layer's owner: that box's padding box is the
+/// containing block the insets, percentages and the static-position rectangle resolve against
+/// (css-position-3 §2.1), and no wrapper of its own may stand in for it. Layout places it at
+/// its probe (`source::static_source`); `LatePlace` shifts it in prepaint only where the
+/// probe's geometry is not in the containing block's layout.
 pub(crate) fn spot_place(spot: SpotCell, child: AnyElement) -> AnyElement {
-    // Ряд, а не столбец: у абсолютного элемента ширина «по содержимому»
-    // (CSS 2.1 §10.3.7), а ребёнок столбца растягивался бы во всю ширину
-    // родителя — при письме справа налево содержимое такой коробки уезжало за
-    // её край на всю эту ширину.
-    let now = spot.get();
-    // A block-level box placed by layout at its block strut (`source::static_source`) is a
-    // direct child of the layer's owner: that box's padding box is the containing block the
-    // insets, percentages and the static-position rectangle resolve against (css-position-3
-    // §2.1), and no wrapper of its own may stand in for it.
-    // A point probe in a line is a source too (`source::static_source`).
-    if now.next_line.is_none() {
-        return LatePlace { child, spot }.hooked();
-    }
-    // Below: a block-level box in a line (`next_line`), still shifted in prepaint.
-    let mut wrap = if now.vertical {
-        // Распорка НУЛЕВАЯ и по строчной оси тоже: при вертикальном письме
-        // `h_full` отдавал контейнеру ДО-ПОВОРОТНУЮ высоту, равную
-        // собственной ширине абсолюта, и коробка контейнера росла ровно на
-        // неё (на голой пробе: рамка 122.4 CSS против 42.4 у
-        // эталона, излишек 80 = ширина абсолюта). Место абсолюта считает
-        // сдвиг (`LatePlace`), распорке размер не нужен.
-        gpui::div().h_0().w_0().flex_shrink_0().flex().flex_col()
-    } else {
-        gpui::div().w_full().h_0().flex_shrink_0().flex().flex_row()
-    };
-    wrap = wrap.items_start();
-    // The carrier holds an out-of-flow box: it is not a line box and must not
-    // give its block container a baseline (CSS 2.1 §10.8.1: an inline-block
-    // without in-flow line boxes aligns by its bottom margin edge; Blink
-    // never propagates baselines from OOF children). As a flex row it would
-    // synthesize one from its item (`align-self-static-position-001-ref`:
-    // the first inline-block dropped a whole line).
-    wrap.style().no_inline_block_baseline = Some(true);
-    // Начало строчной оси — правый край: при письме справа налево в
-    // горизонтальном режиме и при vertical-rl (блочный поток идёт от правого
-    // края, css-writing-modes §block-flow). У vertical-lr `direction`
-    // строчную ось держит вертикальной, горизонталь остаётся левой.
-    // Проверено: якорь по `direction` и в вертикальном письме
-    // (css-writing-modes-4 §7.1: `direction` ведёт строчную ось) плюс
-    // rtl-ветки `LatePlace` с отражением по y для вертикального контейнера
-    // ничего не меняют — класс «rtl в вертикальном письме» держится не на
-    // якоре, а на статической точке rtl-строки.
-    let anchor_end = if now.vertical {
-        now.vertical_rl
-    } else {
-        now.rtl
-    };
-    wrap = if anchor_end {
-        wrap.justify_end()
-    } else {
-        wrap.justify_start()
-    };
-    wrap.child(LatePlace { child, spot }.into_hooked())
-        .into_any_element()
+    LatePlace { child, spot }.hooked()
 }

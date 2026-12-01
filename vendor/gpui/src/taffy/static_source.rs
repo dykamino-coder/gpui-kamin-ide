@@ -39,6 +39,9 @@ impl StaticAxis {
 pub struct StaticSource {
     /// The in-flow node marking where the box would have been.
     pub source: LayoutId,
+    /// The key of the `MeasuredStaticPosition` the source leaf's measurement published: its
+    /// `rect` is the static-position rectangle instead of the source's border box.
+    pub measured: Option<usize>,
     /// The horizontal axis.
     pub x: StaticAxis,
     /// The vertical axis.
@@ -69,13 +72,25 @@ fn axis(axis: StaticAxis) -> taffy::KaminStaticAxis {
     }
 }
 
+/// The published static-position rectangle `key` of a leaf, in logical pixels of its content box.
+pub(super) fn measured_rect(context: &NodeContext, key: usize) -> Option<[f32; 4]> {
+    let rect = context.static_positions.iter().find(|p| p.key == key)?.rect;
+    Some([rect.origin.x.0, rect.origin.y.0, rect.size.width.0, rect.size.height.0])
+}
+
 impl TaffyLayoutEngine {
     /// Give `id` the static position of `source` (or its own with `None`); a change dirties
-    /// the node so its containing block positions it again.
-    pub fn set_static_source(&mut self, id: LayoutId, source: Option<StaticSource>) {
+    /// the node so its containing block positions it again. `scale` converts a measured
+    /// rectangle's logical pixels to layout units.
+    pub fn set_static_source(&mut self, id: LayoutId, source: Option<StaticSource>, scale: f32) {
         self.taffy.kamin_set_static_source(
             id.into(),
-            source.map(|s| taffy::KaminStaticSource { source: s.source.into(), x: axis(s.x), y: axis(s.y) }),
+            source.map(|s| taffy::KaminStaticSource {
+                source: s.source.into(),
+                measured: s.measured.map(|key| taffy::KaminMeasuredStatic { key, scale }),
+                x: axis(s.x),
+                y: axis(s.y),
+            }),
         );
     }
 

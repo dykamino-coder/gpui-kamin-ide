@@ -99,4 +99,7 @@ pub struct Spot {
     /// The line box `(top, height, start x)` of a probe that a text paragraph
     /// placed as an overlay in its line (`LineBoxSlot`).
     pub line_box: Option<(Pixels, Pixels, Pixels)>,
+    /// Where the probe's line lies in layout (`LineBox::set_normal`): a text paragraph's
+    /// published static-position rectangle is the box's static-position source.
+    pub line_source: Option<super::metrics::static_rect::LineGeometry>,
 }

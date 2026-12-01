@@ -56,6 +56,7 @@ fn nested_source_gives_the_static_position_in_layout() {
     let (mut tree, [root, _, _, source, abs]) = tree(200.0);
     let start = KaminStaticSource {
         source,
+        measured: None,
         x: axis(0.0, false, AxisStaticEdge::Start),
         y: axis(0.0, false, AxisStaticEdge::Start),
     };
@@ -76,6 +77,7 @@ fn relayout_follows_the_containing_block_and_the_source() {
     let (mut tree, [root, _, spacer, source, abs]) = tree(200.0);
     let end = KaminStaticSource {
         source,
+        measured: None,
         x: axis(1.0, false, AxisStaticEdge::End),
         y: axis(0.0, false, AxisStaticEdge::Start),
     };
@@ -104,6 +106,7 @@ fn removed_source_falls_back_to_the_candidate() {
         abs,
         Some(KaminStaticSource {
             source,
+            measured: None,
             x: axis(0.0, false, AxisStaticEdge::Start),
             y: axis(0.0, false, AxisStaticEdge::Start),
         }),
@@ -118,4 +121,22 @@ fn removed_source_falls_back_to_the_candidate() {
     // Removing the box drops its entry.
     tree.remove(abs).unwrap();
     assert!(tree.kamin_static_source(abs).is_none());
+}
+
+#[test]
+fn a_measured_rectangle_inside_the_source_is_the_static_position() {
+    let (mut tree, [root, _, _, source, abs]) = tree(200.0);
+    // The source's measurement published rectangle 3 at (12, 4) in units of half a layout unit.
+    tree.set_node_context(source, Some(())).unwrap();
+    tree.kamin_set_measured_static_reader(Some(|_: &(), key| (key == 3).then_some([12.0, 4.0, 0.0, 8.0])));
+    let measured = Some(crate::KaminMeasuredStatic { key: 3, scale: 0.5 });
+    let start = axis(0.0, false, AxisStaticEdge::Start);
+    tree.kamin_set_static_source(abs, Some(KaminStaticSource { source, measured, x: start, y: start }));
+    assert_eq!(place(&mut tree, root, abs), Point { x: 15.0 + 6.0, y: 45.0 + 2.0 });
+    assert!(tree.kamin_static_source_applied(abs));
+    // A rectangle the measurement did not publish leaves the box at its own candidate.
+    let measured = Some(crate::KaminMeasuredStatic { key: 4, scale: 0.5 });
+    tree.kamin_set_static_source(abs, Some(KaminStaticSource { source, measured, x: start, y: start }));
+    assert_eq!(place(&mut tree, root, abs).x, 5.0);
+    assert!(!tree.kamin_static_source_applied(abs));
 }
