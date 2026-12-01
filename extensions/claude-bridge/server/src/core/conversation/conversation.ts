@@ -21,13 +21,17 @@ import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-d
 import type { SessionConfig } from '../types/pty'
 import {
   hasTurns,
+  heldBy,
   lastNativeSegment,
+  nativeSerialized,
+  prepareDelivery,
   seedNative,
   serialized,
   syncNative,
   syncedEnd,
   type ContinuationFallback,
   type ConversationContinuation,
+  type NativeSession,
 } from './continuation'
 import { computeProjectSlug } from '../pty/jsonl-watcher'
 import { archiveTranscript, dropArchivedTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
@@ -251,62 +255,87 @@ async function resumeSegment(
   driver: SwitchDriver | undefined,
 ): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation } | { reason: ContinuationFallback }> {
   const prior = manifest.segments[index]!
-  if (driver?.prepareSegmentResume && !(await driver.prepareSegmentResume({ ...prior }, {})))
-    return { reason: 'native_session_gone' }
+  const native = {
+    engine: prior.engine,
+    nativeId: prior.nativeId!,
+    settingsDir: prior.settingsDir,
+    model: prior.model,
+  }
   const log = unifiedLogPath(manifest)
-  return serialized(manifest.id, async () => {
-    const size = UnifiedLog.of(log).size()
-    const start = syncedEnd(manifest, index, size)
-    const items = readLogEntries(log, start)
-    // Everything the native transcript holds is in the log already: the
-    // session's own pump copied it before it stopped, and what Bridge writes
-    // into it carries log uuids. Its copy goes on from the file's end as it is
-    // NOW — readying it for resume may have rewritten earlier lines (a repair),
-    // which makes a byte position saved before meaningless.
-    const file = prior.pump.file ?? nativeTranscriptPath(prior)
-    const segment: ConversationSegment = {
-      engine: target.engine,
-      nativeId: prior.nativeId,
-      settingsDir: prior.settingsDir,
-      model: target.model ?? prior.model,
-      startedAt: new Date().toISOString(),
-      pump: { file, pos: file ? fileSize(file) : 0 },
-      pendingContext: null,
-      contextBytes: 0,
-    }
-    if (!hasTurns(items)) return { segment, continuation: { session: 'resume', delivery: 'none' } }
-    const native = {
-      engine: prior.engine,
-      nativeId: prior.nativeId!,
-      settingsDir: prior.settingsDir,
-      model: prior.model,
-    }
-    const outcome = await syncNative(driver?.continuation, native, items, { conversationId: manifest.id, log })
-    if (outcome.kind === 'delivered') {
-      // A fact about the native session, kept even if the start then fails.
-      prior.syncedTo = items[items.length - 1]!.end
-      prior.syncFallback = null
-      saveManifest(manifest)
-      // What the driver wrote is in the log already.
-      if (file) segment.pump.pos = fileSize(file)
-      return { segment, continuation: { session: 'resume', delivery: 'native' } }
-    }
-    if (outcome.detail)
-      warnLog('Conversation: native sync failed, the delta goes as a hidden block', {
-        id: manifest.id,
-        engine: prior.engine,
-        error: outcome.detail,
-      })
-    prior.syncFallback = outcome.reason
-    const handoff = await readHandoff(
-      log,
-      { ...handoffSource(manifest.id, manifest, from, target.engine), delta: true },
-      { from: start, firstLine: lineCountBefore(log, start) },
-    )
-    segment.pendingContext = handoff?.text ?? null
-    segment.contextBytes = handoff ? Buffer.byteLength(handoff.text) : 0
-    return { segment, continuation: { session: 'resume', delivery: 'block', reason: outcome.reason } }
+  // The conversation's queue (the background sync of its sessions), then the
+  // session's own: readying its file for resume rewrites its tail, so no write
+  // into it may run meanwhile.
+  return serialized(manifest.id, () =>
+    nativeSerialized(native, async () => {
+      if (driver?.prepareSegmentResume && !(await driver.prepareSegmentResume({ ...prior }, {})))
+        return { reason: 'native_session_gone' as const }
+      return resumeHeld(manifest, index, native, from, target, driver)
+    }),
+  )
+}
+
+async function resumeHeld(
+  manifest: ConversationManifest,
+  index: number,
+  native: NativeSession,
+  from: SwitchFrom,
+  target: { engine: AgentEngineId; model: string | null },
+  driver: SwitchDriver | undefined,
+): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation }> {
+  const prior = manifest.segments[index]!
+  const log = unifiedLogPath(manifest)
+  const size = UnifiedLog.of(log).size()
+  const start = syncedEnd(manifest, index, size)
+  const all = readLogEntries(log, start)
+  const source = handoffSource(manifest.id, manifest, from, target.engine)
+  const delivery = prepareDelivery(native, all, source)
+  // Everything the native transcript holds is in the log already: the
+  // session's own pump copied it before it stopped, and what Bridge writes
+  // into it carries log uuids. Its copy goes on from the file's end as it is
+  // NOW — readying it for resume may have rewritten earlier lines (a repair),
+  // which makes a byte position saved before meaningless.
+  const file = prior.pump.file ?? nativeTranscriptPath(prior)
+  const segment: ConversationSegment = {
+    engine: target.engine,
+    nativeId: prior.nativeId,
+    settingsDir: prior.settingsDir,
+    model: target.model ?? prior.model,
+    startedAt: new Date().toISOString(),
+    pump: { file, pos: file ? fileSize(file) : 0 },
+    pendingContext: null,
+    contextBytes: 0,
+  }
+  if (!hasTurns(delivery.items) && !delivery.earlier)
+    return { segment, continuation: { session: 'resume', delivery: 'none' } }
+  const outcome = await syncNative(driver?.continuation, native, delivery.items, {
+    conversationId: manifest.id,
+    log,
+    ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
   })
+  if (outcome.kind === 'delivered') {
+    // A fact about the native session, kept even if the start then fails.
+    prior.syncedTo = all[all.length - 1]!.end
+    prior.syncFallback = null
+    saveManifest(manifest)
+    // What the driver wrote is in the log already.
+    if (file) segment.pump.pos = fileSize(file)
+    return { segment, continuation: { session: 'resume', delivery: 'native' } }
+  }
+  if (outcome.detail)
+    warnLog('Conversation: native sync failed, the delta goes as a hidden block', {
+      id: manifest.id,
+      engine: prior.engine,
+      error: outcome.detail,
+    })
+  prior.syncFallback = outcome.reason
+  const handoff = await readHandoff(
+    log,
+    { ...source, delta: true },
+    { from: start, firstLine: lineCountBefore(log, start), skip: heldBy(native) },
+  )
+  segment.pendingContext = handoff?.text ?? null
+  segment.contextBytes = handoff ? Buffer.byteLength(handoff.text) : 0
+  return { segment, continuation: { session: 'resume', delivery: 'block', reason: outcome.reason } }
 }
 
 /** The joining engine's earlier native session did not come back when it
