@@ -577,9 +577,23 @@ jobs:
         shell: pwsh
         run: |
           $zip = Join-Path $env:RUNNER_TEMP 'ripgrep-15.2.0.zip'
-          Invoke-WebRequest -Uri 'https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip' -OutFile $zip
+          # A release download fails now and then (reset, 5xx, truncated body);
+          # one such failure used to cost the whole 20-minute job. Retry the
+          # transfer; a wrong digest of a complete file is still fatal at once.
+          $url = 'https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-x86_64-pc-windows-msvc.zip'
+          $want = '71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5'
+          foreach ($attempt in 1..4) {
+            try {
+              Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 0 -TimeoutSec 60
+              break
+            } catch {
+              if ($attempt -eq 4) { throw }
+              Write-Host "ripgrep download attempt $attempt failed: $($_.Exception.Message)"
+              Start-Sleep -Seconds (5 * $attempt)
+            }
+          }
           $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
-          if ($hash -ne '71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5') { throw "ripgrep archive digest $hash" }
+          if ($hash -ne $want) { throw "ripgrep archive digest $hash" }
           Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP
           "KAMIN_RG_PATH=$(Join-Path $env:RUNNER_TEMP 'ripgrep-15.2.0-x86_64-pc-windows-msvc\rg.exe')" >> $env:GITHUB_ENV
 
