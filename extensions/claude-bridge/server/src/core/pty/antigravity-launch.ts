@@ -28,10 +28,12 @@ import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
   ANTIGRAVITY_SIGN_IN_REQUIRED,
+  antigravityAccount,
   observeAntigravitySignIn,
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
+import { AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -63,6 +65,21 @@ function savedTranscript(appDir: string, dir: string, id: string): string | unde
   } catch {
     return undefined
   }
+}
+
+// agy 1.5.20 maps its UI state to the status line's agent_state. By its
+// binary, the zero value and the next two states read `authenticating`, so a
+// CLI still loading a valid token at start, or refreshing it, reports it too.
+// Without a token file it is a sign-in request; with one, only that state
+// lasting past the CLI's start limit refuses the chat, as an unfinished start.
+let signInGraceMs: number | undefined
+
+/** What a chat is told when agy, with a token, never got past authenticating. */
+export const ANTIGRAVITY_START_UNFINISHED =
+  'Antigravity did not finish starting (it stayed authenticating). Try again in a moment; ' +
+  'if it repeats, ask an administrator to check the Antigravity sign-in on this Bridge server.'
+export function setAntigravitySignInGraceForTests(ms: number | undefined): void {
+  signInGraceMs = ms
 }
 
 export const antigravityDriver: EngineDriver = {
@@ -252,8 +269,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       case 'Status': {
         learnModel(payload)
         const state = payload.agent_state
-        if (state === 'authenticating') signInRequired()
-        else if (state === 'error') control?.nativeStatus('error')
+        if (state === 'authenticating') authenticating()
+        else if (typeof state === 'string' && state) started()
+        if (state === 'error') control?.nativeStatus('error')
         else if (!inTurn && state === 'idle') control?.nativeStatus('idle')
         else if (state === 'working' || state === 'tool_use' || state === 'reviewing') control?.nativeStatus('working')
         drain()
@@ -267,6 +285,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // бы серверу свой Google. Чату — понятный отказ без ссылки и кода; процесс,
   // ждущий код, завершается. Вход — администратор в консоли дашборда (loginCommand).
   let refused = false
+  let cliExited = false
   // A CLI held in a question may not exit on the polite signal: the same
   // escalation as the core's destroySession.
   const stopCli = () => {
@@ -274,7 +293,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const running = session
     running.pty.kill()
     setTimeout(() => {
-      if (running.state === 'exited') return
+      // This CLI's own exit, not the session state another owner may not have set
+      // yet: a second kill of an ended Windows console can reach another process.
+      if (cliExited) return
       try {
         running.pty.kill('SIGKILL')
       } catch {
@@ -282,14 +303,30 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
     }, 3000).unref()
   }
-  const signInRequired = () => {
+  // Why a chat is refused before its start:
+  // - `output`: agy printed a Google sign-in link, which only a CLI without a
+  //   usable token does;
+  // - `token`: agy reports `authenticating` and the shared home holds no token
+  //   file (agy runs with file token storage, AGY_CLI_FORCE_FILE_TOKEN_STORAGE);
+  // both mean the shared account is signed out, and later chats are refused too.
+  // - `start`: a token exists, but agy stayed `authenticating` past its start
+  //   limit. That does not prove a signed-out account: this chat is told it
+  //   did not finish starting, and the account state stays.
+  const refuseStart = (trigger: 'output' | 'token' | 'start') => {
     if (refused || !session) return
     refused = true
+    started()
+    diagnostic(trigger === 'start' ? 'start refusal' : 'sign-in refusal', { trigger })
+    warnLog('Antigravity chat refused before its start', { sessionId: launch.sessionId, trigger })
     // Неотправленный вывод консоли (с запросом входа) отбрасывается.
     session.outputDebounce?.dispose()
-    observeAntigravitySignIn(false)
+    if (trigger !== 'start') observeAntigravitySignIn(false)
     control?.nativeStatus('blocked')
-    sendToClient(session.ws, { type: 'session:error', sessionId: session.id, error: ANTIGRAVITY_SIGN_IN_REQUIRED })
+    sendToClient(session.ws, {
+      type: 'session:error',
+      sessionId: session.id,
+      error: trigger === 'start' ? ANTIGRAVITY_START_UNFINISHED : ANTIGRAVITY_SIGN_IN_REQUIRED,
+    })
     stopCli()
   }
   // agy reports its own questions (the folder trust dialog, a permission) as
@@ -400,9 +437,29 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       inPlace: true,
     })
   }
+  // agy 1.5.20 reports `authenticating` while it loads a valid token at start
+  // (seen live: "not signed in … Signing in…", then the prompt) and while it
+  // refreshes one later. Only the start is watched: once agy reported any
+  // other state, a later `authenticating` is a refresh — or a stale status
+  // run arriving late — and a failed refresh shows the sign-in link (`output`).
+  let past = false
+  let authTimer: NodeJS.Timeout | undefined
+  const authenticating = () => {
+    if (refused || past || authTimer) return
+    if (antigravityAccount(true).loggedIn === false) return refuseStart('token')
+    authTimer = setTimeout(() => refuseStart('start'), signInGraceMs ?? AGY_STARTUP_TIMEOUT_MS)
+    authTimer.unref()
+  }
+  const started = () => {
+    past = true
+    clearTimeout(authTimer)
+    authTimer = undefined
+  }
   let timer: NodeJS.Timeout | undefined
   const stop = () => {
+    cliExited = true
     if (timer) clearInterval(timer)
+    clearTimeout(authTimer)
     drain()
     if (session) session.nativeHooks = undefined
   }
@@ -471,7 +528,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       authTail = (authTail + data).slice(-8192)
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''
-        signInRequired()
+        refuseStart('output')
       }
     })
     attachOutputDebounce(session)
