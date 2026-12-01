@@ -192,11 +192,11 @@ impl Document {
             }
         }
         if crate::why::enabled() {
+            use kamin_style::journal::{Work::Build, rebuild};
             for u in &units {
                 let tag = super::super::adopt::tag_of(&u.handle);
                 let n = u.node.node_id;
                 let ids = u.ids.len() as u64;
-                use kamin_style::journal::{Work::Build, rebuild};
                 rebuild(Build, n, ids, "rebox", || format!("<{tag}>"));
                 crate::why::note("paint_path.rebox_unit", || {
                     format!("<{tag} {n}> ids {}", u.ids.len())

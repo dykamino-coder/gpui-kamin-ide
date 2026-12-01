@@ -3,7 +3,7 @@
 
 use super::states::source;
 use crate::document::Document;
-use kamin_style::journal::take_rebuilds;
+use kamin_style::journal::{Work, take_rebuilds};
 
 const LINK: &str = "<!doctype html><style>a{color:#00f;text-decoration:none}\
     a:hover{color:#f00;text-decoration:underline}</style>\
@@ -25,12 +25,15 @@ fn a_hover_records_what_it_rebuilt_and_why() {
             "{what}"
         );
         assert!(r.entries.iter().all(|e| !e.reason.is_empty()), "{what}");
-        assert!(r.nodes.iter().sum::<u64>() >= 1, "{what}");
-        let ((_, source, _), nodes) = r.top().expect("a main reason");
+        assert!(r.counts.nodes.iter().sum::<u64>() >= 1, "{what}");
+        let ((_, source, _), nodes) = r.counts.top().expect("a main reason");
         assert_eq!(source, "state:hover", "{what}");
         assert!(nodes >= 1, "{what}");
+        // The style column counts the elements whose style was computed again.
+        assert!(r.counts.nodes[Work::Style as usize] >= 1, "{what}");
     }
-    // A state no rule reads restyles nothing and records nothing.
+    // A state no rule reads changes no value: its probe is the only work.
     doc.set_active(Some(&link)).unwrap();
-    assert!(take_rebuilds().entries.is_empty());
+    let r = take_rebuilds();
+    assert_eq!(r.counts.records, [r.counts.records[0], 0, 0, 0], "{r:#?}");
 }

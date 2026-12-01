@@ -1,7 +1,8 @@
 //! Frame geometry by node, on request (`request_geometry`): sticky boxes
 //! with their containing block, scrollport and shift, scrollers with their
 //! offsets. Recorded only while the journal is on and a reader asked for
-//! geometry; at most `KEPT` rows between two takes, then counted.
+//! geometry. Each row names its draw; at most `KEPT` rows of one draw, then
+//! counted, except the root scroller's, which every draw keeps.
 
 use super::{Shared, enabled, kept_here};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -9,7 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 const KEPT: usize = 64;
 
 static REQUESTS: AtomicUsize = AtomicUsize::new(0);
-static ROWS: Shared<(Vec<Row>, u64)> = Shared::new((Vec::new(), 0));
+/// Rows, rows past the bound, and the draw and row count the bound reads.
+static ROWS: Shared<(Vec<Row>, u64, u64, usize)> = Shared::new((Vec::new(), 0, 0, 0));
 
 /// A rectangle as `[x, y, width, height]` in window pixels.
 pub type Rect = [f32; 4];
@@ -17,6 +19,8 @@ pub type Rect = [f32; 4];
 /// One node's geometry in a frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
+    /// The draw it belongs to (`Draw::draw`); set when recorded.
+    pub draw: u64,
     pub node: u64,
     /// `sticky`, `scroll` or `root_scroll`.
     pub kind: &'static str,
@@ -63,16 +67,23 @@ pub fn geometry_requested() -> bool {
 #[inline]
 pub fn geometry(row: impl FnOnce() -> Row) {
     if geometry_requested() && kept_here() {
-        let row = row();
+        let mut row = row();
+        row.draw = super::rebuild::current_draw();
         let mut rows = ROWS.lock();
-        match rows.0.len() < KEPT {
-            true => rows.0.push(row),
-            false => rows.1 += 1,
+        if rows.2 != row.draw {
+            (rows.2, rows.3) = (row.draw, 0);
+        }
+        if row.kind == "root_scroll" || rows.3 < KEPT {
+            rows.3 += usize::from(row.kind != "root_scroll");
+            rows.0.push(row);
+        } else {
+            rows.1 += 1;
         }
     }
 }
 
 /// Rows since the last take and how many were past the bound.
 pub fn take_geometry() -> (Vec<Row>, u64) {
-    std::mem::take(&mut *ROWS.lock())
+    let mut rows = ROWS.lock();
+    (std::mem::take(&mut rows.0), std::mem::take(&mut rows.1))
 }

@@ -1,29 +1,23 @@
-//! The rebuild ledger of a restyle (`kamin_style::journal::rebuild`): each
-//! element whose style a batch changed, by what its damage makes the frame
-//! do — paint values written in place, a layout, or (a `deeper` element) a
-//! rebuild of its boxes, whose units `rebox` records — with the style group
-//! or structural cause that decided it.
+//! The rebuild ledger of a restyle plan that holds
+//! (`kamin_style::journal::rebuild`): the elements whose style the plan
+//! computed again, and the paint values it writes in place. Boxes it builds
+//! again are recorded where `rebox` builds them and dropped layout records
+//! where the rebase drops them; a refused plan records nothing (`Pending`).
 
-use super::levels::Levels;
+use super::Restyle;
 use crate::style::computed::Damage;
 use kamin_style::journal::{Work, rebuild};
+use std::collections::HashMap;
 
-/// Record the decisions of `levels`; nothing while the journal is off.
-pub(super) fn levels(levels: &Levels) {
-    if !crate::why::enabled() {
+/// Record the work of an accepted plan; nothing while the journal is off.
+pub(super) fn applied(restyled: u64, restyles: &HashMap<u64, Restyle>) {
+    if !crate::why::enabled() || restyled == 0 {
         return;
     }
-    for (&id, r) in &levels.restyles {
-        let work = match r.damage.0 {
-            Damage::Layout | Damage::Rebox => Work::Layout,
-            _ => Work::Paint,
-        };
-        rebuild(work, id, 1, r.damage.1, || format!("<{}>", r.tag));
-    }
-    for d in &levels.deeper {
-        let tag = super::super::adopt::tag_of(&d.handle);
-        rebuild(Work::Style, 0, 1, d.why, || {
-            format!("<{tag}> rebuilds its boxes")
-        });
+    rebuild(Work::Style, 0, restyled, "restyle", || {
+        format!("{restyled} elements' style computed again")
+    });
+    for (&id, r) in restyles.iter().filter(|(_, r)| r.damage.0 == Damage::Paint) {
+        rebuild(Work::Paint, id, 1, r.damage.1, || format!("<{}>", r.tag));
     }
 }

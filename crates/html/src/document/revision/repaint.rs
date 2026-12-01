@@ -103,7 +103,8 @@ impl Document {
             values.traversal.retain(input);
             return roots::fall_back_document("index");
         };
-        why_rebuild::levels(&levels);
+        // DevTools `why`: records of this plan are kept only if it holds.
+        let ledger = kamin_style::journal::Pending::start();
         let at = std::time::Instant::now();
         let boxes = kept.boxes(&self.nodes);
         why::add_since(&why::BOXES_NS, at);
@@ -116,6 +117,8 @@ impl Document {
             values.traversal.retain(input);
             let plan = self.restyled(batch, &changed.elements, &boxes, &levels.restyles, None)?;
             why::add(&why::DAMAGE_PAINT, levels.restyles.len() as u64);
+            why_rebuild::applied(levels.restyled, &levels.restyles);
+            ledger.commit();
             self.restyle.set(Some(kept));
             return Some(plan);
         }
@@ -138,6 +141,7 @@ impl Document {
             }
         };
         // Paint restyles outside the rebuilt subtrees are written in place.
+        let restyled = levels.restyled;
         let restyles: HashMap<u64, Restyle> = levels
             .restyles
             .into_iter()
@@ -150,6 +154,8 @@ impl Document {
         };
         why::add(&why::DAMAGE_PAINT, restyles.len() as u64);
         why::add(&why::REBOX_UNITS, reboxed.0.len() as u64);
+        why_rebuild::applied(restyled, &restyles);
+        ledger.commit();
         reboxed.commit(values);
         kept.reshaped();
         self.restyle.set(Some(kept));

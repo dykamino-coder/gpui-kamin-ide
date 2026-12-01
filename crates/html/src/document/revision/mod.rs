@@ -31,7 +31,7 @@ pub use mutation::{Mutation, SourceNode};
 pub(super) use repaint::Kept;
 
 use super::{BuildReport, Document, DocumentFailure, RevisionStatus, base_url};
-use kamin_style::journal::Work::Build;
+use kamin_style::journal::Work::{Build, Style};
 
 impl Document {
     /// Ledger сохраняется при update и разделяется всеми views документа.
@@ -126,8 +126,8 @@ impl Document {
             #[cfg(feature = "engine-bench")]
             let parse = source.parse;
             drop(source);
-            kamin_style::journal::rebuild(Build, 0, 1, "plan_refused", || "the document".into());
-            let report = self.rebuild(&mut batch, invalidation, theme_css, key, revision)?;
+            let why = (invalidation, "plan_refused");
+            let report = self.rebuild(&mut batch, why, theme_css, key, revision)?;
             #[cfg(feature = "engine-bench")]
             {
                 self.timings.parse = parse;
@@ -136,7 +136,6 @@ impl Document {
             return Ok(report);
         }
         crate::paint_path::add(&crate::paint_path::REFUSED_SHAPE, 1);
-        kamin_style::journal::rebuild(Build, 0, 1, "shape", || "a new document".into());
         let media = self.state.media();
         let fonts = self.state.text.metrics.font_context();
         let state = super::state::DocState::continuing(media, &self.state);
@@ -159,6 +158,12 @@ impl Document {
             .replace(&candidate.nodes, &candidate.state.values);
         candidate.root_phases = self.root_phases.clone();
         *self = candidate;
+        // DevTools `why`: markup of another shape is parsed, styled and built anew.
+        if crate::why::enabled() {
+            let n = self.state.values.traversal.elements().len() as u64;
+            kamin_style::journal::rebuild(Style, 0, n, "shape", || format!("{n} elements"));
+            kamin_style::journal::rebuild(Build, 0, n, "shape", || format!("{n} elements"));
+        }
         Ok(self.report())
     }
 

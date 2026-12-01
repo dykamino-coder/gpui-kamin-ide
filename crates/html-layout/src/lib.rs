@@ -93,7 +93,5 @@ pub(crate) use kamin_style::css_syntax;
 
 /// The write points of the DevTools `why` journal (the protocol is `kamin_html::why`).
 pub(crate) mod why {
-    pub(crate) use kamin_style::journal::{
-        Row, Work, enabled, geometry, layout_input, note, rebuild,
-    };
+    pub(crate) use kamin_style::journal::{Row, Work, enabled, geometry, note, rebuild};
 }
