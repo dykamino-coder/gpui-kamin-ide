@@ -1,5 +1,5 @@
 // ============================================================================
-// Terminal WebSocket — browser-based Claude and Codex PTYs
+// Terminal WebSocket — browser-based PTYs of the registered engines' console commands
 // ============================================================================
 
 import { WebSocketServer, WebSocket as WS } from 'ws'
@@ -9,21 +9,12 @@ import { registerWsRoute } from './ws'
 import { eventBus } from '../events/bus'
 import { terminalEnv } from './terminal-env'
 import { launchEngineCommand } from '../engine/admin-commands'
-import type { EngineTerminalLaunch } from '../engine/admin-driver'
 import { warnLog } from '../logging'
 
 const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
 
 function broadcastSessionCount(): void {
   eventBus.emit('terminal:sessions', { count: sessions.size })
-}
-
-function getShell(): EngineTerminalLaunch {
-  if (process.platform === 'win32') {
-    return { file: 'cmd.exe', args: [] }
-  }
-  const shell = process.env.SHELL || '/bin/bash'
-  return { file: shell, args: [] }
 }
 
 /**
@@ -44,11 +35,10 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       disconnected = true
     })
     try {
+      // Every terminal is a registered engine's declared command: a connection
+      // without one is refused like an unknown pair, never a bare server shell.
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
-      const engine = params.get('engine')
-      const command = params.get('command')
-      const launch =
-        engine !== null || command !== null ? await launchEngineCommand(engine ?? '', command ?? '') : getShell()
+      const launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
       release = launch.release
       if (disconnected) {
         await release?.()

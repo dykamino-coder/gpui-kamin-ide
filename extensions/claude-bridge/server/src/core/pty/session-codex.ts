@@ -26,7 +26,7 @@ import { collaborationModes, isCollaborationMode, type CollaborationMode } from 
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
 import { classifyCodexError, describeCodexError, loginRequired } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
-import { limitWindowLabel, type CodexRateLimits } from '../../shared/codex-rate-limits'
+import { limitWindowLabel, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
@@ -34,22 +34,20 @@ import { recentConsoleMessages } from '../codex/console-history'
 import { CodexTranscriptProjector, type CodexTranscriptEntry } from '../codex/transcript'
 import { VirtualPty } from '../codex/virtual-pty'
 import { eventBus } from '../events/bus'
-import { codexErrorType, recordApiError } from '../stats/api-errors'
+import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { isEngineUsageLine } from '../../shared/engine-accounting'
 import { debugLog, warnLog } from '../logging'
 import { noteAppended } from '../engine/transcript-digest'
 import { lifecycleLog } from '../logging/lifecycle'
-import { bridgeClaudeMd } from './bridge-default-claude-md'
 import { computeProjectSlug } from './jsonl-watcher'
 import { holdMcpEndpoint, mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { attachOutputDebounce, sendToClient } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import type { SessionUsage, SessionUsageWindow } from './session-statusline'
-import { buildSystemPrompt } from './system-prompt'
+import { sessionInstructions } from './session-instructions'
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { clearSession as clearHooks } from '../hooks/registry'
-import { syncedInstructions } from './synced-instructions'
 import type { PtySession, SessionConfig } from './types'
 
 export interface CodexSessionDeps {
@@ -280,7 +278,7 @@ export function codexModel(model: string | null | undefined): string | undefined
  *  `session:usage` snapshot tagged `engine: 'codex'`. 5-hour and weekly
  *  windows take the ids the Claude status line uses, so the row labels them
  *  alike; context fields stay null (codex reports its window per response). */
-export function codexPlanUsage(limits: CodexRateLimits, model: string | null, effort: string | null): SessionUsage {
+export function codexPlanUsage(limits: EngineRateLimits, model: string | null, effort: string | null): SessionUsage {
   const account = limits.buckets.find((b) => b.id === 'codex') ?? limits.buckets.find((b) => b.id === null)
   const windows: SessionUsageWindow[] = []
   for (const [slot, w] of [
@@ -327,20 +325,17 @@ export function codexEffort(effort: unknown, supported?: readonly string[]): str
 }
 
 function developerInstructions(config: SessionConfig): string {
-  // Same session context the Claude CLI receives, with Bridge tool names as
-  // codex sees them (server `bridge` instead of Claude's `user-tools`).
-  // The synced CLAUDE.md / AGENTS.md come last, where a Claude session's CLAUDE.md
-  // has them; a resumed thread that was not given them gets them with its next turn.
-  const text = [
-    buildSystemPrompt(config.cwd, config.basePrompt, config.transcriptMirrorDir, config.host),
-    bridgeClaudeMd(config.host),
-    hasWorkspaceSkills('codex', config.host) &&
-      'At the start of a task, use mcp__bridge__ListWorkspaceSkills to discover current user, project and enabled plugin skills on the client. For a matching skill, use mcp__bridge__Read on its file_path and follow the applicable instructions. Resolve references from that file on the client. All ordinary tool permissions continue to apply.',
-    syncedInstructions(config.bearerHash, config.cwd),
-  ]
-    .filter(Boolean)
-    .join('\n\n')
-  return text.replaceAll('mcp__user-tools__', 'mcp__bridge__')
+  // Same session context every engine receives (session-instructions.ts); a
+  // resumed thread that was not given the synced files gets them with its next turn.
+  return sessionInstructions(
+    config,
+    'codex',
+    hasWorkspaceSkills('codex', config.host)
+      ? [
+          'At the start of a task, use mcp__bridge__ListWorkspaceSkills to discover current user, project and enabled plugin skills on the client. For a matching skill, use mcp__bridge__Read on its file_path and follow the applicable instructions. Resolve references from that file on the client. All ordinary tool permissions continue to apply.',
+        ]
+      : [],
+  )
 }
 
 export async function createCodexSession(
@@ -957,7 +952,7 @@ export class CodexSessionBinding {
       sessionId: this.agent.conversationId(),
       userName: this.session.userName,
       engine: 'codex',
-      errorType: codexErrorType(message),
+      errorType: providerErrorType(message),
       raw: `${kind}: ${message}`,
     })
   }

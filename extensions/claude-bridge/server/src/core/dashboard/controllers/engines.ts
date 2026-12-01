@@ -5,6 +5,8 @@ import { engineCliStatus } from '../../engine/cli-status'
 import { engineEnabled, LastEnabledEngineError, setEngineEnabled } from '../../engine/engine-enablement'
 import { denyApiToken } from '../authz'
 import { getUserTimeSeries } from '../../stats/database/aggregates'
+import { getDb } from '../../stats/database/lifecycle'
+import { engineRollupStats } from '../../stats/database/stats-queries'
 
 export const engineAdminDeps = {
   cli: engineCliStatus,
@@ -15,6 +17,13 @@ export const engineAdminDeps = {
     return descriptor.driver.account(fresh)
   },
   details: async (id: DashboardEngineId, fresh: boolean) => engineDescriptor(id).driver.details(fresh),
+  /** Models an engine with `models: 'history'` is known to have answered with:
+   *  the distinct models of its accounted responses. */
+  historyModels: async (id: DashboardEngineId) => {
+    const db = await getDb()
+    const stats = await engineRollupStats(db, { subject: '*', engine: id })
+    return new Set(stats['*']?.models.map((model) => model.name)).size
+  },
   usage: async (id: DashboardEngineId, start: string, end: string) => {
     const points = await getUserTimeSeries('hour', 0, id, { start, end })
     return points.reduce(
@@ -57,9 +66,12 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             account = { loggedIn: null, error: 'Account check failed; try refreshing' }
           }
         }
-        const [details, usage] = await Promise.all([
+        const [details, usage, models] = await Promise.all([
           cli.available ? deps.details(descriptor.id, fresh).catch(() => ({})) : Promise.resolve({}),
           deps.usage(descriptor.id, start, end).catch(() => undefined),
+          descriptor.admin.models === 'history'
+            ? deps.historyModels(descriptor.id).catch(() => undefined)
+            : Promise.resolve(undefined),
         ])
         return {
           id: descriptor.id,
@@ -74,7 +86,7 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
           capabilities: descriptor.admin,
           cli,
           account,
-          details: { ...details, ...(usage ? { usage } : {}) },
+          details: { ...(models === undefined ? {} : { models }), ...details, ...(usage ? { usage } : {}) },
         }
       }),
     )

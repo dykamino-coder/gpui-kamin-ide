@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { codexErrorType } from '../core/stats/api-errors'
+import { providerErrorType } from '../core/stats/api-errors'
 import { engineClause, nullableEngineClause, parseEngineFilter } from '../core/stats/engine-filter'
-import { limitWindowLabel, parseCodexRateLimits } from './codex-rate-limits'
+import { parseCodexRateLimits } from '../core/codex/codex-rate-limits'
+import { limitWindowLabel } from './engine-rate-limits'
 import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from './engine-accounting'
 import { isLongOpenAiRequest, openAiCost, openAiRateFor, openAiRequestCost } from './openai-pricing'
 
@@ -85,10 +86,10 @@ describe('engine of a transcript line', () => {
 
 describe('codex errors and plan limits', () => {
   it('classifies codex turn errors for the errors chart', () => {
-    expect(codexErrorType('unexpected status 429 Too Many Requests')).toBe('429')
-    expect(codexErrorType('stream disconnected: request timed out')).toBe('timeout')
-    expect(codexErrorType("You've hit your usage limit")).toBe('rate_limit')
-    expect(codexErrorType('')).toBe('error')
+    expect(providerErrorType('unexpected status 429 Too Many Requests')).toBe('429')
+    expect(providerErrorType('stream disconnected: request timed out')).toBe('timeout')
+    expect(providerErrorType("You've hit your usage limit")).toBe('rate_limit')
+    expect(providerErrorType('')).toBe('error')
   })
 
   it('normalizes account/rateLimits/read windows and labels them', () => {

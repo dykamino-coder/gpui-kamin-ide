@@ -10,9 +10,10 @@ import {
   sessionContextFor,
   startedContext,
 } from './session-codex'
-import { parseCodexRateLimits, type CodexRateLimits } from '../../shared/codex-rate-limits'
+import { parseCodexRateLimits } from '../codex/codex-rate-limits'
+import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 
-const limits = (primary: number | null, secondary: number | null): CodexRateLimits => ({
+const limits = (primary: number | null, secondary: number | null): EngineRateLimits => ({
   buckets: [
     {
       id: 'codex',

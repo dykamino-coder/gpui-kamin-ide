@@ -24,6 +24,8 @@ import {
   prepareAntigravityHome,
 } from './antigravity-home'
 import { engineDescriptor } from '../engine/engines'
+import { providerErrorType, recordApiError } from '../stats/api-errors'
+import { sessionInstructions } from './session-instructions'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
 
@@ -144,6 +146,32 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     watch()
     drain()
   }
+  // Заметка хода в истории чата (тот же вид system-записи, что у ChatGPT);
+  // без журнала — сообщением сессии, чтобы ошибка не терялась.
+  const noteTurn = (kind: string, level: 'info' | 'error', text: string, interrupted = false) => {
+    try {
+      if (transcript && !failed) {
+        transcript.note(kind, level, text, interrupted)
+        return
+      }
+    } catch {
+      diagnostic('turn note not projected')
+    }
+    if (level === 'error' && session)
+      sendToClient(session.ws, { type: 'session:error', sessionId: session.id, error: text })
+  }
+  const turnFailed = (error: unknown) => {
+    const message = typeof error === 'string' && error.trim() ? error.trim().slice(0, 2000) : 'Antigravity turn failed'
+    noteTurn('error', 'error', message)
+    if (!session) return
+    void recordApiError({
+      sessionId: nativeId ?? null,
+      userName: session.userName,
+      engine: 'antigravity',
+      errorType: providerErrorType(message),
+      raw: `Stop ERROR: ${message}`,
+    })
+  }
   // Адаптер событий agy для общего маршрута хуков Bridge (hooks/routes.ts).
   // Ответ — stdout хука; undefined — ничего (не блокирует Stop и прочие).
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
@@ -172,15 +200,21 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         inTurn = true
         control?.nativeStatus('working')
         return undefined
-      case 'Stop':
+      case 'Stop': {
         drain()
-        if (payload.fullyIdle === true) {
+        // docs/hooks: terminationReason ERROR (с полем error) и USER_CANCELED
+        // завершают ход независимо от fullyIdle; остальные — по fullyIdle.
+        const reason = payload.terminationReason
+        if (reason === 'ERROR') turnFailed(payload.error)
+        else if (reason === 'USER_CANCELED') noteTurn('canceled', 'info', 'Interrupted by user', true)
+        if (payload.fullyIdle === true || reason === 'ERROR' || reason === 'USER_CANCELED') {
           inTurn = false
-          control?.nativeStatus('done')
+          control?.nativeStatus(reason === 'ERROR' ? 'error' : 'done')
           // Завершённый ход — доказательство входа общего аккаунта.
-          observeAntigravitySignIn(true)
+          if (reason !== 'ERROR' && reason !== 'USER_CANCELED') observeAntigravitySignIn(true)
         }
         return undefined
+      }
       case 'Status': {
         const state = payload.agent_state
         if (state === 'authenticating') signInRequired()
@@ -217,6 +251,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   try {
     signal?.throwIfAborted()
     // Сессионный MCP-шлюз — документированный файл workspace (cwd agy = каталог сессии).
+    // Контекст сессии (реальный путь пользователя, шлюз, синхронизированные
+    // правила) — тот же текст, что у остальных движков; agy читает GEMINI.md
+    // рабочего каталога (встроенная документация правил CLI).
+    fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
     const workspace = path.join(settingsDir, '.agents')
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 })
     fs.writeFileSync(

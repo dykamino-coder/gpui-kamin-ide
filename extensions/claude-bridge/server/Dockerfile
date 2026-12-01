@@ -67,6 +67,25 @@ RUN mkdir -p /root/.codex-build-check \
     && rm -rf /root/.codex-build-check
 # Shown on the dashboard status page next to the version codex reports.
 ENV BRIDGE_CODEX_VERSION=${CODEX_VERSION}
+# Antigravity CLI (agy) — PINNED like the CLIs above; the driver relies on its
+# hooks, settings and transcript layout. URL and SHA-512 are the linux_amd64
+# release manifest of Google's official installer (install.sh →
+# <auto-updater>/manifests/linux_amd64.json) for this version; the URL names
+# the exact build, so a rebuild cannot drift. Only amd64 is published by this
+# image (docker.yml), and no pinned arm64 digest is recorded: other
+# architectures fail here instead of installing an unverified binary. The
+# in-CLI updater stays off (AGY_CLI_DISABLE_AUTO_UPDATE, engine/engines.ts).
+ARG AGY_VERSION=1.5.20
+ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.20-6722198040346624/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_SHA512=18f3e9fde2aa605762b1b0950915fa6675ec19c2fbc207119ef20b1e8ff02ff6a85e5c7b90e3db44004127dc32bd0b5da717284624d339b7c559a143a30f2f4c
+RUN test "$(dpkg --print-architecture)" = amd64 \
+    && mkdir -p /tmp/agy \
+    && node -e 'const [url, file] = process.argv.slice(1); fetch(url).then(async (r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); require("node:fs").writeFileSync(file, Buffer.from(await r.arrayBuffer())) }).catch((e) => { console.error(e); process.exit(1) })' "${AGY_URL}" /tmp/agy/agy.tar.gz \
+    && echo "${AGY_SHA512}  /tmp/agy/agy.tar.gz" | sha512sum -c - \
+    && tar -xzf /tmp/agy/agy.tar.gz -C /tmp/agy antigravity \
+    && install -m 0755 /tmp/agy/antigravity /usr/local/bin/agy \
+    && rm -rf /tmp/agy \
+    && agy --version | grep -Fx "${AGY_VERSION}"
 
 # Non-root user (Claude Code refuses --dangerously-skip-permissions as root).
 RUN groupadd -r bridge && useradd -r -g bridge -m -d /home/bridge -s /bin/bash bridge \
