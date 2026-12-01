@@ -25,6 +25,10 @@
 // FAKE_CODEX_LOGIN_FAIL=<error>, FAKE_CODEX_INIT_FAIL=<error> (stderr + exit 2),
 // FAKE_CODEX_START_DELAY_MS (app-server answers nothing for that long),
 // FAKE_CODEX_THREAD_START_FAIL=<error> (thread/start answers with that error),
+// FAKE_CODEX_THREAD_WRITER_BUSY=1 (thread/resume of a stored thread answers
+// codex's "already has an active writer", as while the Codex terminal has it),
+// FAKE_CODEX_RESUME_FAIL=<error> (thread/resume of a stored thread fails with it),
+// FAKE_CODEX_NO_INJECT=1 (no thread/inject_items, like an app-server before 0.170),
 // FAKE_CODEX_CONFIG_EFFORT=<level> (the effort its config sets, like
 // model_reasoning_effort; unset: the model's default `medium`). The model and
 // FAKE_CODEX_UNREPORTED_EFFORT=<level> (like a real app-server: thread/start and\n// thread/resume answer reasoningEffort: null, and a turn without effort runs on\n// this hidden level). The model and\n// effort fields of every thread/turn request go to $CODEX_HOME/fake-state/rpc.jsonl,
@@ -230,7 +234,13 @@ const handlers = {
   'thread/resume': async (p) => {
     const loaded = threads.get(p?.threadId)
     const t = loaded ?? loadThread(p?.threadId)
-    if (!t) throw new RpcError(-32600, `thread not found: ${p?.threadId}`)
+    // codex 0.170.0 app-server thread_store_resume_read_error.
+    if (!t) throw new RpcError(-32600, `no rollout found for thread id ${p?.threadId}`)
+    // Test option: any other resume failure (sign-in, a transient app-server error).
+    if (process.env.FAKE_CODEX_RESUME_FAIL) throw new RpcError(-32603, process.env.FAKE_CODEX_RESUME_FAIL)
+    // codex 0.170.0 writer lock: another process (the Codex terminal) writes it.
+    if (process.env.FAKE_CODEX_THREAD_WRITER_BUSY)
+      throw new RpcError(-32600, `thread ${t.id} already has an active writer`)
     // A turn of a previous (dead) process is gone with it.
     if (!loaded) t.active = null
     // The Bearer is per Bridge session: a resume brings a new one.
@@ -248,6 +258,32 @@ const handlers = {
       reasoningEffort: reportedEffort(t),
     }
   },
+  // Like codex rust-v0.170.0: history items recorded into a loaded thread
+  // without a turn; they persist with it. FAKE_CODEX_NO_INJECT=1: an older
+  // app-server without the method.
+  ...(process.env.FAKE_CODEX_NO_INJECT
+    ? {}
+    : {
+        'thread/inject_items': (p) => {
+          const t = threads.get(p?.threadId)
+          if (!t) throw new RpcError(-32600, 'thread not loaded')
+          const told = (p.items ?? []).map((i) =>
+            i.type === 'message'
+              ? (i.content ?? []).map((c) => c.text ?? '').join('\n')
+              : i.type === 'function_call'
+                ? `[${i.namespace ? `${i.namespace}__` : ''}${i.name}] ${i.arguments}`
+                : i.type === 'function_call_output'
+                  ? Array.isArray(i.output)
+                    ? i.output.map((o) => o.text ?? `[image]`).join('\n')
+                    : String(i.output ?? '')
+                  : '',
+          )
+          ;(t.inputs ??= []).push(...told)
+          ;(t.injected ??= []).push(...(p.items ?? []))
+          saveThread(t)
+          return {}
+        },
+      }),
   'thread/unsubscribe': (p) => {
     threads.delete(p?.threadId)
     return { status: 'unsubscribed' }

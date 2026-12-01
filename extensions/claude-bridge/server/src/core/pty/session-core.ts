@@ -19,15 +19,20 @@ import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
 import { EngineResumeUnsupportedError } from './engine-driver'
-import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
+import { activeSegment, loadManifest, saveManifest, type ConversationManifest } from '../conversation/manifest'
+import { nativeSerialized } from '../conversation/continuation'
 import {
   archiveConversation,
   commitSwitch,
   deleteConversationFiles,
+  discardSeeded,
   nativeTranscriptPath,
   planSwitch,
   restartSegmentFresh,
+  resumeLostInPlan,
+  deliverOpened,
 } from '../conversation/conversation'
+import { holdConversationSync, nativeStoreFree, noteRetiring } from './conversation-sync'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { engineOrLegacy, UnknownEngineError } from '../engine/engines'
 import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
@@ -44,7 +49,7 @@ import { resendSessionUsage } from './session-statusline'
 import { forgetEffortChange } from './effort-note'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
 import { archiveTranscriptForSession, dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
-import { forgetModelSelection } from './model-selection'
+import { forgetModelSelection, rememberModelSelection } from './model-selection'
 import { forgetEffortSelection, rememberEffortSelection } from './effort-selection'
 import { findOrRecreateSettingsDir, xbasename, resolveNewestInChain } from './session-resume-helpers'
 import {
@@ -220,9 +225,9 @@ async function createAdmittedSession(
   if (config.segmentStart) {
     settingsDir = config.segmentStart.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
-    config.resumeConversationId = undefined
+    config.resumeConversationId = config.segmentStart.resume
     resumeNotFound = false
-    settingsDirSource = 'fresh'
+    settingsDirSource = config.segmentStart.resume ? 'reuse' : 'fresh'
   }
   if (manifest) {
     let segment = activeSegment(manifest)
@@ -230,8 +235,11 @@ async function createAdmittedSession(
     config.conversation = { id: manifest.id, dir: manifest.dir }
     // The segment's engine readies its native transcript; one that is gone
     // continues in a new session that gets the whole conversation.
+    // Through the session's write queue: a write into it never meets the repair.
     const prepare = engineDriver(segment.engine).prepareSegmentResume
-    if (segment.nativeId && prepare && !(await prepare(segment, config))) segment = await restartSegmentFresh(manifest)
+    const ready = (nativeId: string) =>
+      nativeSerialized({ engine: segment.engine, nativeId }, () => prepare!(segment, config))
+    if (segment.nativeId && prepare && !(await ready(segment.nativeId))) segment = await restartSegmentFresh(manifest)
     settingsDir = segment.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
     config.resumeConversationId = segment.nativeId ?? undefined
@@ -677,14 +685,88 @@ function finalizeTeardownFor(
   })
 }
 
+/** The model and effort a restart launches with (an engine driver's
+ *  `changeSettings` outcome); null: the engine's own default. */
+export interface RestartSettings {
+  model: string | null
+  effort: string | null
+}
+
 /**
- * Restart a session with a new effort level.
- * Kills the current PTY (suppressing exit events) and creates a new session
- * that resumes the same conversation with --resume + --effort.
+ * Restart a session with new launch settings. A chat whose native
+ * conversation exists resumes it (restartResumed); an empty chat — no
+ * conversation yet, or one its engine never wrote — starts afresh on the same
+ * engine with the new settings.
  */
+export async function restartWithSettings(
+  sessionId: string,
+  settings: RestartSettings,
+  ws: WS,
+  userName: string,
+  tokenId: string,
+): Promise<PtySession> {
+  const session = sessions.get(sessionId)
+  if (!session) throw new Error('Session not found')
+  const driver = engineDriver(engineOrLegacy(session.engine))
+  const id = session.cliConversationId
+  if (id && (session.conversation || driver.hasNativeConversation?.(session.settingsDir, id) !== false))
+    return restartResumed(sessionId, settings, ws, userName, tokenId)
+  // The client registered its tools and sent the chat's context once, at
+  // create: the fresh start keeps them (a copy, the old session is torn down).
+  const carried = {
+    registeredTools: [...session.registeredTools],
+    registeredResources: [...session.registeredResources],
+    registeredResourceTemplates: [...session.registeredResourceTemplates],
+    registeredPrompts: [...session.registeredPrompts],
+  }
+  session.isRestarting = true
+  destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
+  return createSession(ws, userName, tokenId, {
+    ...engineSwitchLaunchContext(session.launchConfig),
+    engine: session.engine,
+    cwd: session.cwd,
+    cols: 120,
+    rows: 40,
+    model: settings.model || undefined,
+    effort: settings.effort || undefined,
+    protocolVersion: session.streamProtocol ?? 0,
+    host: session.host,
+    bearerHash: session.bearerHash,
+    carryRegistrations: carried,
+  })
+}
+
+/** Restart a session with a new effort level, resuming its conversation. */
 export async function restartWithEffort(
   sessionId: string,
   effort: string,
+  ws: WS,
+  userName: string,
+  tokenId: string,
+): Promise<PtySession> {
+  const model = sessions.get(sessionId)?.model ?? null
+  return restartResumed(sessionId, { model, effort }, ws, userName, tokenId)
+}
+
+/** Restart a session with a new model, resuming its conversation. */
+export async function restartWithModel(
+  sessionId: string,
+  model: string,
+  ws: WS,
+  userName: string,
+  tokenId: string,
+): Promise<PtySession> {
+  const effort = sessions.get(sessionId)?.effort ?? null
+  return restartResumed(sessionId, { model, effort }, ws, userName, tokenId)
+}
+
+/**
+ * Kills the current PTY (suppressing exit events) and creates a new session
+ * that resumes the same conversation with the new model and effort flags.
+ */
+async function restartResumed(
+  sessionId: string,
+  settings: RestartSettings,
   ws: WS,
   userName: string,
   tokenId: string,
@@ -697,12 +779,15 @@ export async function restartWithEffort(
 
   const conversationId = session.cliConversationId
   const cwd = session.cwd
-  const preservedModel = session.model
   const oldSettingsDir = session.settingsDir
+  const { model, effort } = settings
+  const modelChanged = !!model && model !== session.model
 
-  debugLog('Restarting session with new effort', { sessionId, effort, conversationId })
-  // Later respawns would otherwise fall back to the older transcript level.
-  rememberEffortSelection(conversationId, effort)
+  debugLog('Restarting session with new settings', { sessionId, model, effort, conversationId })
+  // Later respawns would otherwise fall back to the older transcript level or
+  // model (a wake, a server restart).
+  if (effort && effort !== session.effort) rememberEffortSelection(conversationId, effort)
+  if (modelChanged && model) rememberModelSelection(conversationId, model)
 
   // Mark as restarting so onExit handler doesn't send session:exit
   session.isRestarting = true
@@ -737,90 +822,14 @@ export async function restartWithEffort(
   closeToolNotificationStream(sessionId)
   // Remove from sessions map (without broadcasting exit events)
   sessions.delete(sessionId)
-
-  // Create new session with resume + effort, reusing settingsDir so CLI finds JSONL
-  return createSession(ws, userName, tokenId, {
-    ...session.launchConfig,
-    engine: session.engine,
-    cwd,
-    cols: 120,
-    rows: 40,
-    resumeConversationId: conversationId,
-    effort,
-    model: preservedModel || undefined,
-    reuseSettingsDir: oldSettingsDir,
-    // A conversation's segment restarts as itself (resolved from the manifest).
-    ...(session.conversation ? { conversation: session.conversation } : {}),
-    bearerHash: session.bearerHash,
-    host: session.host,
-    // The client registered its MCP tools once, at create; a respawn keeps them.
-    carryRegistrations: session,
-  })
-}
-
-/**
- * Restart a session with a new model.
- * Same pattern as restartWithEffort: kills PTY, creates new session with --resume + --model.
- */
-export async function restartWithModel(
-  sessionId: string,
-  model: string,
-  ws: WS,
-  userName: string,
-  tokenId: string,
-): Promise<PtySession> {
-  const session = sessions.get(sessionId)
-  if (!session) throw new Error('Session not found')
-  if (!session.cliConversationId) throw new Error('No conversationId — cannot resume')
-  if (engineDriver(engineOrLegacy(session.engine)).resume === 'unsupported')
-    throw new EngineResumeUnsupportedError(engineOrLegacy(session.engine))
-
-  const conversationId = session.cliConversationId
-  const cwd = session.cwd
-  const preservedEffort = session.effort
-  const oldSettingsDir = session.settingsDir
-
-  debugLog('Restarting session with new model', { sessionId, model, conversationId })
-
-  // Mark as restarting so onExit handler doesn't send session:exit
-  session.isRestarting = true
-  // The respawned CLI's system prompt names the current effort.
-  forgetEffortChange(session)
-  session.outputDebounce?.dispose()
-
-  // Stop JSONL watcher before killing PTY
-  session.jsonlWatcher?.stop()
-  session.statusLineWatcher?.stop()
-
-  // Tear down streaming proxy before respawn — new session will start its own.
-  if (session.streamingProxy) {
-    void session.streamingProxy.stop().catch(() => {})
-    session.streamingProxy = undefined
-  }
-
-  // Kill current PTY and WAIT for it to exit — same double-writer guard as
-  // restartWithEffort.
-  await killPtyAndWait(session)
-  // The CLI flushed its transcript on the way out: copy the rest (conversations).
-  session.segmentPump?.stop()
-
-  // Reject the OLD session's in-flight MCP calls before we drop it — the restart
-  // path skips cleanupSession() (isRestarting suppresses onExit), so without this
-  // an interactive tool call pending at model/effort-change time would leak in the
-  // shared pendingMcpCalls map forever.
-  rejectPendingForSession(sessionId, 'Session restarting')
-  // Same as restartWithEffort: the old id's MCP stream and pending flag end here.
-  closeToolNotificationStream(sessionId)
-  // Remove from sessions map (without broadcasting exit events)
-  sessions.delete(sessionId)
   // The segment runs the new model from now on (resume and later switches).
-  const manifest = session.conversation ? loadManifest(session.conversation.dir) : null
-  if (manifest) {
+  const manifest = modelChanged && session.conversation ? loadManifest(session.conversation.dir) : null
+  if (manifest && model) {
     activeSegment(manifest).model = model
     saveManifest(manifest)
   }
 
-  // Create new session with resume + model, reusing settingsDir so CLI finds JSONL
+  // Create new session with resume + settings, reusing settingsDir so CLI finds JSONL
   return createSession(ws, userName, tokenId, {
     ...session.launchConfig,
     engine: session.engine,
@@ -828,8 +837,8 @@ export async function restartWithModel(
     cols: 120,
     rows: 40,
     resumeConversationId: conversationId,
-    model,
-    effort: preservedEffort || undefined,
+    model: model || undefined,
+    effort: effort || undefined,
     reuseSettingsDir: oldSettingsDir,
     // A conversation's segment restarts as itself (resolved from the manifest).
     ...(session.conversation ? { conversation: session.conversation } : {}),
@@ -920,6 +929,31 @@ export async function switchSessionEngine(
   old.segmentPump?.flush()
   const folderSuffix = old.cwd ? '-' + sanitizeDirName(old.cwd) : ''
   const sessionsDir = path.join(SESSIONS_BASE, tokenId + folderSuffix)
+  // Until the switch commits, the session it starts is not the running
+  // segment: the background sync stays off this conversation meanwhile.
+  const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
+  try {
+    return await switchEngineHeld({ old, sessionId, known, fromEngine, sessionsDir, target, ws, userName, tokenId, t0 })
+  } finally {
+    releaseSync()
+  }
+}
+
+interface EngineSwitchStep {
+  old: PtySession
+  sessionId: string
+  known: ConversationManifest | null
+  fromEngine: AgentEngineId
+  sessionsDir: string
+  target: { engine: AgentEngineId; model: string | null }
+  ws: WS
+  userName: string
+  tokenId: string
+  t0: number
+}
+
+async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchResult> {
+  const { old, sessionId, known, fromEngine, sessionsDir, target, ws, userName, tokenId, t0 } = step
   const plan = await planSwitch({
     manifest: known,
     sessionsDir,
@@ -930,6 +964,10 @@ export async function switchSessionEngine(
       model: old.model ?? null,
     },
     target,
+    driver: engineDriver(target.engine),
+    // The joining engine's own earlier session may still be stopping (a
+    // quick switch back): one writer at a time.
+    storeFree: nativeStoreFree,
   })
   // The first engine switch assigns a new logical chat id: what the leaving
   // engine keeps per conversation moves to it.
@@ -937,6 +975,12 @@ export async function switchSessionEngine(
   const t1 = performance.now()
 
   const effort = switchedEffort(old.effort, target.engine)
+  const continuation = engineDriver(target.engine).continuation
+  // A native session made for this switch goes with it when the switch fails.
+  const unused = async (err: unknown) => {
+    if (plan) await discardSeeded(plan, continuation)
+    throw err
+  }
   const session = await createSession(ws, userName, tokenId, {
     // The chat's launch context (the user's standing instructions, thinking
     // display, transcript mirror, sub-agent placement) belongs to the chat, not
@@ -951,13 +995,30 @@ export async function switchSessionEngine(
     // The chat keeps the effort the user sees: the joining engine runs on it.
     ...(effort ? { effort } : {}),
     ...(plan
-      ? { conversation: plan.ref, segmentStart: { settingsDir: plan.segment.settingsDir }, deferTranscript: true }
+      ? {
+          conversation: plan.ref,
+          segmentStart: {
+            settingsDir: plan.segment.settingsDir,
+            ...(plan.segment.nativeId ? { resume: plan.segment.nativeId } : {}),
+          },
+          deferTranscript: true,
+        }
       : {}),
     bearerHash: old.bearerHash,
     protocolVersion: old.streamProtocol ?? 0,
     host: old.host,
-  })
+  }).catch(unused)
   const t2 = performance.now()
+  // The engine could not resume its earlier session and started a new one
+  // (a codex thread it no longer has): that one gets the whole conversation.
+  if (plan?.segment.nativeId && (session.resumeNotFound || session.resumedOnFreshThread)) {
+    await discardSeeded(plan, continuation)
+    await resumeLostInPlan(plan, 'native_session_lost', continuation)
+    session.resumeNotFound = false
+    session.resumedOnFreshThread = false
+  }
+  // Its native session is open now: the turns left to this moment go in.
+  if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
 
   // Commit: the conversation moves to the new segment; should that fail, the
   // new session goes and the leaving engine keeps the chat.
@@ -967,7 +1028,7 @@ export async function switchSessionEngine(
     committed = plan ? commitSwitch(plan) : null
   } catch (err) {
     destroySession(session.id, 'engine_switch')
-    throw err
+    return unused(err)
   }
   // The leaving engine stops talking to the client; the client replays the
   // unified log. Its queue goes with it: what it never got moves on, what it
@@ -991,9 +1052,10 @@ export async function switchSessionEngine(
     sendToClient(ws, { type: 'jsonl:status', status: 'watching', compacted: true })
   }
   session.attachTranscript?.()
-  void retireSwitchedSession(old).catch((err) =>
-    warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }),
-  )
+  const stopped = retireSwitchedSession(old)
+  // Its native store is not synced until the process is gone.
+  noteRetiring(old.settingsDir, stopped)
+  void stopped.catch((err) => warnLog('Switched-away engine did not stop cleanly', { sessionId, error: String(err) }))
 
   const timings = { prepareMs: Math.round(t1 - t0), startMs: Math.round(t2 - t1) }
   const contextBytes = plan?.segment.contextBytes ?? 0
@@ -1002,8 +1064,18 @@ export async function switchSessionEngine(
     to: target.engine,
     conversation: plan?.ref.id ?? null,
     contextBytes,
+    ...(plan ? { continuation: plan.continuation } : {}),
     ...timings,
   })
+  if (plan)
+    lifecycleLog('engine_continue', {
+      conversationId: plan.ref.id,
+      engine: target.engine,
+      continuation: plan.continuation.session,
+      delivery: plan.continuation.delivery,
+      ...(plan.continuation.reason ? { fallback: plan.continuation.reason } : {}),
+      bytes: contextBytes,
+    })
   return { session, timings, contextBytes, carried }
 }
 /**

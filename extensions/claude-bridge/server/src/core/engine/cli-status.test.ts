@@ -2,7 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const probes = vi.hoisted(() => ({ exec: vi.fn(), codex: vi.fn(), claudeCommand: 'fixture-claude' }))
 vi.mock('node:child_process', () => ({ execFile: probes.exec }))
-vi.mock('../pty/dev-cli', () => ({ claudeInvocation: (args: string[]) => ({ command: probes.claudeCommand, args }) }))
+vi.mock('../pty/dev-cli', () => ({
+  claudeInvocation: (args: string[]) => ({ command: probes.claudeCommand, args }),
+  devCli: () => undefined,
+}))
 vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ availability: probes.codex }) }))
 import { engineCliStatus } from './cli-status'
 
@@ -43,14 +46,16 @@ it('uses only a bounded version probe, shares its cache and supports an explicit
   expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: '1.2', reason: null })
   await engineCliStatus('antigravity')
   expect(probes.exec).toHaveBeenCalledTimes(1)
+  const windows = process.platform === 'win32'
   expect(probes.exec.mock.calls[0]!.slice(0, 3)).toEqual([
-    'agy',
+    windows ? 'agy.cmd' : 'agy',
     ['--version'],
     {
       timeout: 5000,
       maxBuffer: 65536,
       // The probe runs with the engine's launch settings: it never updates the CLI.
-      env: expect.objectContaining({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' }),
+      env: expect.objectContaining({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }),
+      ...(windows ? { shell: true } : {}),
     },
   ])
   await engineCliStatus('antigravity', true)
@@ -72,4 +77,21 @@ it('retains Codex binary selection and reports missing CLI without raw diagnosti
     version: null,
     reason: 'CLI is not installed',
   })
+})
+
+it('probes the pinned agy that chats run, not the first agy on PATH', async () => {
+  vi.stubEnv('BRIDGE_AGY_CLI', '/usr/local/bin/agy')
+  try {
+    const { promisify } = await import('node:util')
+    Object.assign(probes.exec, {
+      [promisify.custom]: async (...args: unknown[]) => {
+        probes.exec(...args, () => {})
+        return { stdout: '1.5.20\n', stderr: '' }
+      },
+    })
+    expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: '1.5.20', reason: null })
+    expect(probes.exec.mock.calls[0]!.slice(0, 2)).toEqual(['/usr/local/bin/agy', ['--version']])
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

@@ -69,18 +69,32 @@ export interface EngineDescriptor {
 // until the owner's live run: the container has no keyring/D-Bus, so sign-in
 // is kept in files on the Antigravity volume; the operator, not the CLI,
 // decides when its version changes.
-const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' } as const
+// Значения сверены с кодом agy 1.5.20: файловое хранение включает ровно "1",
+// отключение автообновления — ровно "true" ("1" agy игнорирует).
+const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } as const
 const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
+/** The agy binary every Bridge process of this engine runs (chats, `agy models`,
+ *  `-p` answers, the card's version probe and the console). The image sets it to
+ *  the pinned install (Dockerfile): agy's own updater installs a newer agy into
+ *  `~/.antigravity/bin`, and which one `agy` finds then depends on PATH order
+ *  (the container's PATH has `~/.antigravity/bin` first, the server's npm start
+ *  puts /usr/local/bin first). Unset: `agy` from PATH. */
+export const AGY_CLI_ENV = 'BRIDGE_AGY_CLI'
+export function agyCommand(env: NodeJS.ProcessEnv = process.env): string {
+  return env[AGY_CLI_ENV]?.trim() || 'agy'
+}
 const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" && HOME="$BRIDGE_ANTIGRAVITY_HOME" ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" ${Object.entries(
   AGY_LAUNCH_ENV,
 )
   .map(([key, value]) => `${key}=${value}`)
-  .join(' ')} agy`
+  .join(' ')} "\${${AGY_CLI_ENV}:-agy}"`
 // Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
-const AGY_PROMPT_READY = 'for shortcuts'
+export const AGY_PROMPT_READY = 'for shortcuts'
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
-const agyTypes = (text: string) => ({ ready: AGY_PROMPT_READY, text, timeoutMs: 15_000 })
+// The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
+export const AGY_STARTUP_TIMEOUT_MS = 15_000
+const agyTypes = (text: string) => ({ ready: AGY_PROMPT_READY, text, timeoutMs: AGY_STARTUP_TIMEOUT_MS })
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
     id: 'claude',
@@ -232,10 +246,21 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     },
     accountSource: null,
     pricing: 'unpriced',
-    cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },
+    cli: {
+      command: 'agy',
+      args: ['--version'],
+      env: AGY_LAUNCH_ENV,
+      // The agy chats run — the pinned binary (BRIDGE_AGY_CLI), not whichever
+      // `agy` PATH finds first; the dev harness's fake agy, as Claude's probe.
+      invocation: async () => {
+        const cli = (await import('../pty/antigravity-catalog')).antigravityCli()
+        return { command: cli.command, args: [...cli.prefix, '--version'], shell: cli.command === 'agy.cmd' }
+      },
+    },
     driver: antigravityCardDriver,
-    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts).
-    mcpToolPrefix: 'mcp__bridge__',
+    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts):
+    // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
+    mcpToolPrefix: 'mcp_bridge_',
     runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
     runnable: true,
     // Off until the owner's live verification of the real CLI (PR "Live
@@ -244,8 +269,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     admin: {
       ...COMMON_ADMIN,
       login: 'terminal',
-      models: 'pending',
-      quotas: 'pending',
+      models: 'catalog',
+      quotas: 'available',
       usage: 'pending',
       settings: 'pending',
     },
@@ -277,6 +302,18 @@ export function engineDescriptor(engine: DashboardEngineId): EngineDescriptor {
 
 export function engineDisplayName(engine: AgentEngineId): string {
   return DESCRIPTORS[engine].displayName
+}
+
+/** A Bridge gateway tool as `target` calls it, from the name any engine's
+ *  transcript recorded (every engine calls the same gateway, only the MCP
+ *  prefix differs); null when `name` is not a gateway tool. */
+export function gatewayToolFor(name: string, target: AgentEngineId): string | null {
+  for (const engine of ADMIN_ENGINES) {
+    const prefix = engine.mcpToolPrefix
+    if (prefix && name.startsWith(prefix) && name.length > prefix.length)
+      return `${DESCRIPTORS[target].mcpToolPrefix}${name.slice(prefix.length)}`
+  }
+  return null
 }
 
 export type ParsedEngineId =

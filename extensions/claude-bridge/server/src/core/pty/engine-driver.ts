@@ -13,6 +13,7 @@
 
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
+import type { ConversationContinuation } from '../conversation/continuation'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
 
@@ -48,6 +49,18 @@ export interface EngineLaunch {
   signal?: AbortSignal
 }
 
+/** A model or effort the user picked in a running chat. `typed`: the user
+ *  typed the CLI's own command into it; only Bridge's state follows. */
+export type SettingsChange = { model: string; typed?: false } | { effort: string; typed?: boolean }
+
+export type SettingsOutcome =
+  /** Applied in place: `session.model` and `session.effort` hold the new values. */
+  | { kind: 'applied' }
+  /** The engine takes these only at launch: the core restarts it with them. */
+  | { kind: 'restart'; model: string | null; effort: string | null }
+  /** Not applied; the reason is shown to the user. */
+  | { kind: 'refused'; reason: string }
+
 export interface EngineDriver {
   readonly id: AgentEngineId
   /** Whether `launch` continues a native conversation id. */
@@ -70,9 +83,27 @@ export interface EngineDriver {
   /** Ready a segment's native transcript before it is resumed. False: it is
    *  gone, the segment continues in a new session with the conversation. */
   prepareSegmentResume?(segment: ConversationSegment, config: SessionConfig): Promise<boolean>
+  /** How the engine's idle native session of a conversation is brought up to
+   *  the unified log (conversation/continuation.ts). Absent: what it missed
+   *  reaches it as a hidden block with the next user turn. */
+  readonly continuation?: ConversationContinuation
+  /** The native session a started session has open (its own new one
+   *  included), for a continuation that writes it then (syncOpen). */
+  openedNativeId?(session: PtySession): string | null
   /** The chat's effort as this engine takes it after a switch; undefined: the
    *  engine's own default. */
   switchEffort(effort: string): string | undefined
+  /** Change the running chat's model or effort. The driver decides how: in
+   *  place (a live CLI command, a per-turn setting) or by a restart with launch
+   *  flags; the core does the bookkeeping and the restart. */
+  changeSettings(
+    session: PtySession,
+    change: SettingsChange,
+    write: (text: string) => boolean,
+  ): Promise<SettingsOutcome>
+  /** False: the native conversation `nativeId` cannot be resumed (it was never
+   *  written), so a restart starts the chat afresh. Absent: assumed resumable. */
+  hasNativeConversation?(settingsDir: string, nativeId: string): boolean
   /** The leaving session's chat got a logical id on its first switch. */
   conversationAssigned?(session: PtySession, conversationId: string): void
   /** The conversation was deleted: drop what the engine kept for it. */

@@ -42,6 +42,8 @@ import { notifyTaskChanged, openToolNotificationStream } from './mcp-tool-notify
 import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { runForSession } from '../project-sessions/session-glue'
 import { observeMcpCatalog, observeMcpCall } from '../stats/mcp-catalog'
+import { noteMcpToolsListed } from './mcp-tools-listed'
+import { sessionToolCatalog } from './mcp-session-catalog'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
 
@@ -620,25 +622,15 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
     }
 
     case 'tools/list': {
-      // Merge built-in MCP_TOOLS, the server-side project session tools
+      // Built-in MCP_TOOLS, the server-side project session tools
       // (INC-2026-0072) and any external tools registered via WS.
-      const serverTools = projectSessionToolsEnabled() ? PROJECT_SESSION_TOOLS : []
-      const builtinNames = new Set<string>([...MCP_TOOLS, ...serverTools, WORKSPACE_SKILLS_TOOL].map((t) => t.name))
-      const externalTools = session.registeredTools
-        .filter((t) => !builtinNames.has(t.name))
-        .map((t) => ({
-          name: t.name,
-          description: t.description,
-          inputSchema: t.inputSchema,
-        }))
-      // Built-in tools are the ones the client host declared it can execute
-      // (INC-2026-0097); a session without a declaration gets the full list.
-      const builtinTools = mcpToolsFor(session.host)
-      const skillTools = hasWorkspaceSkills(session.engine, session.host) ? [WORKSPACE_SKILLS_TOOL] : []
-      const toolList = [...builtinTools, ...skillTools, ...serverTools, ...externalTools].map(withResultSize)
+      const catalog = sessionToolCatalog(session)
+      const { builtinTools, externalTools } = catalog
+      const toolList = catalog.tools.map(withResultSize)
       observeMcpCatalog(session, toolList)
 
       logMcpRequest(session, 'tools/list', 'ok', undefined, Date.now() - reqStart)
+      noteMcpToolsListed(session)
       debugLog('tools/list response', {
         builtinCount: builtinTools.length,
         externalCount: externalTools.length,

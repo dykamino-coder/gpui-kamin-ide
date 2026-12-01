@@ -52,7 +52,8 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         error: failed ? 'Account check failed; try refreshing' : null,
       }),
       details: async (id) => ({
-        ...(id !== 'antigravity' ? { models: 4, defaultModel: 'fixture-default-model' } : {}),
+        models: 4,
+        defaultModel: 'fixture-default-model',
         ...(id === 'claude' ? { quotas: [{ label: '5-hour', remaining: 75, limit: 100, unit: '%' }] } : {}),
         network: { proxy: false, tlsVerify: true },
       }),
@@ -147,13 +148,30 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           expect(await page.$eval('[data-engine-card="antigravity"]', (card) => card.textContent)).toContain(
             'Not signed in',
           )
-          expect(await page.$eval('[data-engine-card="codex"]', (card) => card.textContent)).not.toContain('Quotas')
-          expect(await page.$eval('[data-engine-card="claude"]', (card) => card.textContent)).toContain(
-            '75 / 100% remaining',
+          // One row set on every card: an engine without quota data shows a dash.
+          expect(await page.$eval('[data-engine-card="codex"] dl', (list) => list.textContent)).toContain('Quotas—')
+          expect(await page.$eval('[data-engine-card="claude"] dl', (list) => list.textContent)).toContain('Quotas75%')
+          const layout = await page.$$eval('[data-engine-card]', (cards) =>
+            cards.map((card) => ({
+              labels: [...card.querySelector('dl')!.querySelectorAll('dt')].map((dt) => dt.textContent).join('|'),
+              // The account button and the Enabled row sit at the same height on every card.
+              slot: Math.round(
+                card.querySelector('[data-engine-sign-in],[data-engine-sign-out]')!.getBoundingClientRect().top -
+                  card.getBoundingClientRect().top,
+              ),
+              enabled: Math.round(
+                card.querySelector('[role=switch]')!.getBoundingClientRect().top - card.getBoundingClientRect().top,
+              ),
+              // Every data row starts at the same height on every card.
+              rows: [...card.querySelector('dl')!.querySelectorAll('dt')]
+                .map((dt) => Math.round(dt.getBoundingClientRect().top - card.getBoundingClientRect().top))
+                .join(','),
+            })),
           )
-          expect(
-            await page.$$eval('[data-engine-card] dd', (cells) => cells.some((cell) => cell.textContent === '—')),
-          ).toBe(false)
+          expect(new Set(layout.map((card) => card.labels)).size).toBe(1)
+          expect(new Set(layout.map((card) => card.slot)).size).toBe(1)
+          expect(new Set(layout.map((card) => card.enabled)).size).toBe(1)
+          expect(new Set(layout.map((card) => card.rows)).size).toBe(1)
           const sizes = await page.$$eval('[data-engine-card]', (cards) =>
             cards.map((card) => {
               const box = card.getBoundingClientRect()
@@ -311,6 +329,18 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
                 buttons.every((b) => (b as unknown as { disabled: boolean }).disabled),
               ),
             ).toBe(true)
+          if (signedIn) {
+            // Signed-in cards swap Sign in for Sign out in the same slot: rows stay aligned.
+            expect(await page.$$eval('[data-engine-sign-out]', (buttons) => buttons.length)).toBe(2)
+            const tops = await page.$$eval('[data-engine-card]', (cards) =>
+              cards.map((card) =>
+                [card.querySelector('[data-engine-sign-in],[data-engine-sign-out]')!, card.querySelector('dl')!].map(
+                  (node) => Math.round(node.getBoundingClientRect().top - card.getBoundingClientRect().top),
+                ),
+              ),
+            )
+            expect(new Set(tops.map((top) => top.join(','))).size).toBe(1)
+          }
           if (artifacts)
             await page.screenshot({ path: path.join(artifacts, `dashboard-${state}-390.png`), fullPage: true })
           if (missing) {

@@ -15,7 +15,9 @@ pub(in crate::style::computed) fn box_shadow_valid(v: &str, vcx: ValueCx<'_>) ->
         let (mut lens, mut colours, mut insets) = (0, 0, 0);
         for token in tokenize_shadow(s) {
             match Len::parse(&token, vcx) {
-                Some(Len::Pct(_)) => return false,
+                // Shadow lengths are `<length>`: a percentage anywhere in the
+                // value, a math function's leaf included, invalidates it.
+                Some(l) if l.has_percentage(vcx) => return false,
                 Some(_) => lens += 1,
                 None if token.eq_ignore_ascii_case("inset") => insets += 1,
                 None if StyleColor::parse_value(&token, vcx).is_some() => colours += 1,
@@ -69,12 +71,7 @@ pub(in crate::style::computed) fn shadow_values(v: &str, vcx: ValueCx<'_>) -> Ve
         let mut color = None;
         for token in tokenize_shadow(s) {
             match Len::parse(&token, vcx) {
-                Some(Len::Pct(_)) => return vec![],
-                Some(Len::Calc(id))
-                    if crate::style::values::value::calc_get(id, vcx).pct != 0.0 =>
-                {
-                    return vec![];
-                }
+                Some(l) if l.has_percentage(vcx) => return vec![],
                 Some(length) => lengths.push(length),
                 None => {
                     if let Some(c) = StyleColor::parse_value(&token, vcx) {

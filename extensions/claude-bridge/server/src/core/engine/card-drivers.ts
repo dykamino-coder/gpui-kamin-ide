@@ -81,7 +81,42 @@ export const antigravityCardDriver: EngineAdminDriver = {
   async account(fresh) {
     return (await import('../pty/antigravity-home')).antigravityAccount(fresh)
   },
-  async details() {
-    return { network: await network() }
+  // The model list of the shared account (`agy models`), the model agy runs
+  // when a chat names none (agy's `/model`, the source chats use too) and the
+  // account's quota (agy's `/usage`). A poll never waits for agy: it shows the
+  // last read and refreshes a stale one in the background (failures are
+  // cached); only an explicit refresh waits for fresh reads.
+  async details(fresh) {
+    const [catalog, defaults, home, usage] = await Promise.all([
+      import('../pty/antigravity-catalog'),
+      import('../pty/antigravity-default-model'),
+      import('../pty/antigravity-home'),
+      import('../pty/antigravity-usage'),
+    ])
+    const signedOut = home.antigravityAccount().loggedIn === false
+    // Quotas belong to the signed-in account: none once it is signed out.
+    if (signedOut) usage.forgetAntigravityUsage()
+    let models = catalog.lastAntigravityModels()
+    if (fresh) {
+      const [list] = await Promise.all([
+        catalog.loadAntigravityModels(true).catch(() => null),
+        signedOut ? null : usage.loadAntigravityUsage(true).catch(() => null),
+        signedOut ? null : defaults.loadAntigravityDefaultModel(true).catch(() => null),
+      ])
+      models = list ?? models
+    } else {
+      if (!catalog.cachedAntigravityModels()) void catalog.loadAntigravityModels().catch(() => {})
+      if (!signedOut && !usage.cachedAntigravityUsage()) void usage.loadAntigravityUsage().catch(() => {})
+      // Answers from its cache while fresh; a failure is not retried for 30 s.
+      if (!signedOut) void defaults.loadAntigravityDefaultModel().catch(() => {})
+    }
+    const defaultModel = defaults.antigravityDefaultModel()?.id
+    const quota = usage.lastAntigravityUsage()
+    return {
+      ...(models ? { models: models.length } : {}),
+      ...(defaultModel ? { defaultModel } : {}),
+      ...(quota ? { quotas: quota.buckets, quotasAt: quota.at } : {}),
+      network: await network(),
+    }
   },
 }

@@ -124,6 +124,11 @@
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+.summary dd {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .error {
   font-size: 12px;
   line-height: 1.5;
