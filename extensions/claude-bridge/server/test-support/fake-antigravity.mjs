@@ -7,9 +7,14 @@ import { exec, spawn } from 'node:child_process'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
+const harness = process.env.BRIDGE_DEV_FAKE_CLI === '1' && ['test', 'development'].includes(process.env.NODE_ENV)
+// The card's version probe runs in the server's own home and touches no file.
+if (harness && process.argv[2] === '--version') {
+  process.stdout.write('agy 0.0.0-fake\n')
+  process.exit(0)
+}
 if (
-  process.env.BRIDGE_DEV_FAKE_CLI !== '1' ||
-  !['test', 'development'].includes(process.env.NODE_ENV) ||
+  !harness ||
   !home ||
   !isolated ||
   !path.isAbsolute(isolated) ||
@@ -20,6 +25,45 @@ if (
   throw new Error('Fake Antigravity requires an isolated session home')
 }
 const args = process.argv.slice(2)
+// agy's `/usage` in print mode with JSON output: no model turn (agy 1.5.21
+// answers num_turns 0). The one print-mode command Bridge runs.
+if (args.join(' ') === '--output-format json -p /usage') {
+  if (process.env.FAKE_AGY_SIGNED_OUT === '1') {
+    process.stderr.write('Error: Please sign in\n')
+    process.exit(1)
+  }
+  const bucket = (id, name, description, window, remaining_fraction) => ({
+    id,
+    name,
+    description,
+    window,
+    remaining_fraction,
+    reset_time: '2026-01-01T00:00:00Z',
+  })
+  process.stdout.write(
+    `${JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      num_turns: 0,
+      command: {
+        name: 'usage',
+        data: {
+          description: 'Invented quota',
+          groups: [
+            {
+              name: 'Fake models',
+              buckets: [
+                bucket('fake_weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
+                bucket('fake_5h', 'Fake hourly', '', '5h', 0.5),
+              ],
+            },
+          ],
+        },
+      },
+    })}\n`,
+  )
+  process.exit(0)
+}
 // Настройки запуска из описания движка (смысл имён подтверждает только живой запуск).
 if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true')
   throw new Error('Fake Antigravity expects the engine launch settings')
@@ -27,14 +71,28 @@ const value = (flag) => args[args.indexOf(flag) + 1]
 // The model agy runs without --model (test option: a default with effort variants).
 const DEFAULT_MODEL = process.env.FAKE_AGY_DEFAULT_MODEL || 'fake-google-model'
 // `agy --output-format json -p /model`: a command, not a model turn (agy 1.5.21 shape).
+// A model picked with agy's `/model` (here: `model` of its settings.json) is
+// the one it reports; a signed-out account fails like its `/usage`.
 if (args.join(' ') === '--output-format json -p /model') {
+  if (process.env.FAKE_AGY_SIGNED_OUT === '1') {
+    process.stderr.write('Error: Please sign in\n')
+    process.exit(1)
+  }
+  let picked
+  try {
+    const appDir = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
+    picked = JSON.parse(fs.readFileSync(path.join(appDir, 'settings.json'), 'utf8')).model || undefined
+  } catch {
+    picked = undefined
+  }
+  const id = picked ?? DEFAULT_MODEL
   process.stdout.write(
     JSON.stringify({
       conversation_id: '',
       status: 'SUCCESS',
-      response: `${DEFAULT_MODEL}\t${DEFAULT_MODEL}\n`,
+      response: `${id}\t${id}\n`,
       num_turns: 0,
-      command: { name: 'model', data: { id: DEFAULT_MODEL, label: DEFAULT_MODEL, effort: '', is_default: true } },
+      command: { name: 'model', data: { id, label: id, effort: '', is_default: !picked } },
     }) + '\n',
   )
   process.exit(0)
@@ -57,6 +115,8 @@ const fail = (message) => {
   process.stderr.write(`Error: ${message}\n`)
   process.exit(1)
 }
+// Test option: a signed-out account, as `agy models` answers then.
+if (args[0] === 'models' && process.env.FAKE_AGY_SIGNED_OUT === '1') fail('Please sign in')
 if (args[0] === 'models') {
   process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
   process.exit(0)
@@ -189,6 +249,12 @@ const status = (agent_state) =>
     transcript_path: reported,
     agent_state,
     model: ranTurn ? { id: model, display_name: model, effort: null } : null,
+    // Invented buckets in agy's StatusLineData.quota shape; one disabled.
+    quota: {
+      fake_pool_weekly: { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
+      fake_pool_hourly: { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
+      fake_pool_off: { remaining_fraction: 1, disabled: true },
+    },
   })
 let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
 // Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
