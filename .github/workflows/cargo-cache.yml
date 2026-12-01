@@ -128,6 +128,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 $format -- -D warnings >> $live
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy -p kamin-html --example kamin-browser --features why-profiler --profile test -j 4 $format -- -D warnings >> $live
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo check -p engine-bench --all-targets --features engine-bench -j 4 $format >> $live
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4 $format >> $live
@@ -213,6 +215,8 @@ jobs:
         run: |
           $live = Join-Path $env:RUNNER_TEMP 'live-test.jsonl'
           cargo test --workspace --no-run --message-format=json-render-diagnostics > $live
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test -p kamin-html --example kamin-browser --features why-profiler --no-run --message-format=json-render-diagnostics >> $live
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Drop build units the test job does not read

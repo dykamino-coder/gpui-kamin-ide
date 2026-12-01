@@ -6,20 +6,34 @@
 //!   `draw` the engine draw its work joins (as Blink's `frame_index`), `input`
 //!   gpui's dispatch of it, `response` the frame that presented that draw:
 //!   input delay, handling, presentation delay (DevTools' interaction parts)
-//!   and the draw's wall time by root phase; or `no_response` and why;
-//! - `frame`: a presented frame, the engine draws it painted, what first
-//!   invalidated it (`input`, `panel`: the profiler panel's own tick, `other`);
+//!   and the draw's wall time by root phase; `draw_shared_by`: actions whose
+//!   work joined that draw (its phases are theirs together, `handling_ms`
+//!   each one's own); or `no_response` and why;
+//! - `frame`: a presented frame, the engine draws it painted, `invalidated_by`
+//!   everything that asked for it (input dispatches with the actions joined
+//!   to its draws, the profiler panel's own ticks, `other`), `cause` the
+//!   first of input, panel, other present;
 //! - `rebuild`: a draw that did work: nodes by kind, `top` (most nodes),
 //!   `cause`, its phases; `load`: process and GPU once a second;
-//! - `cut`: an older part was deleted at the size bound (`writer`); `end`.
+//! - `cut`: an older part was deleted at the size bound; `queue_dropped`:
+//!   lines dropped while the disk was behind (`writer`); `end`.
 //!
-//! Actions are held until the panel's tick and written joined; everything is
-//! written on the writer's thread. Nothing listens or writes while off.
+//! Phases (`phases_ms`) are the document root's wall time from its attempt's
+//! start, `phases_from_t`, to the close of its draw. gpui runs the document's
+//! layout (`update_rendering`) in `Window::draw` before the window draw that
+//! `draw_start_t`/`draw_ms` measure begins, so phases may exceed `draw_ms`.
+//!
+//! Actions are held until the panel's tick and written joined, after that
+//! tick's frames, so `t` is not monotonic in the file: sort by it. Everything
+//! is written on the writer's thread. Nothing listens or writes while off.
 
 #[path = "record/input.rs"]
 pub mod input;
 #[path = "record/join.rs"]
 mod join;
+#[cfg(test)]
+#[path = "record/join_tests.rs"]
+mod join_tests;
 #[path = "record/system.rs"]
 mod system;
 #[cfg(test)]
@@ -90,11 +104,12 @@ impl Recorder {
         let mut line = json!({"t": 0.0, "kind": "header", "format": FORMAT, "unix": unix,
             "limit_bytes": limit, "engine_journal": true});
         merge(&mut line, header);
+        let started = Instant::now();
         Ok(Self {
-            writer: writer::Writer::start(path.clone(), line, limit)?,
+            writer: writer::Writer::start(path.clone(), line, limit, started)?,
             path,
             actions: 0,
-            started: Instant::now(),
+            started,
             last_move: None,
             under: None,
             pending: Vec::new(),
@@ -158,7 +173,11 @@ impl Recorder {
         self.line(line);
         let mb = self.writer.bytes.load(Ordering::Relaxed) as f64 / (1024. * 1024.);
         let (s, n, at) = (self.seconds(), self.actions, self.path.display());
-        format!("RECORD  {s} s   {n} actions   {mb:.1} MB   {at}")
+        let lost = match self.writer.queue_dropped.load(Ordering::Relaxed) {
+            0 => String::new(),
+            lost => format!("   {lost} lines LOST (disk behind)"),
+        };
+        format!("RECORD  {s} s   {n} actions   {mb:.1} MB{lost}   {at}")
     }
 
     /// Write the waiting actions and the `end` line once; the last part.

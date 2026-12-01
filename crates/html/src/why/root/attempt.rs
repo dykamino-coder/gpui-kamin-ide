@@ -1,7 +1,6 @@
 //! Exclusive nesting and callback gaps for one observed root attempt.
 
 use super::{Attempt, Data, Phase, Scope};
-use serde_json::json;
 use std::{
     cell::{RefCell, RefMut},
     time::Instant,
@@ -59,7 +58,7 @@ impl Attempt {
             let cell: &RefCell<Data> = stored;
             let mut data: RefMut<'_, Data> = cell.borrow_mut();
             if data.live {
-                data.identity["scale_factor"] = json!(scale);
+                data.identity.scale_factor = Some(scale);
                 data.gap = Some(Instant::now());
             }
         }
@@ -86,16 +85,17 @@ impl Attempt {
         self.enter_at(Phase::Prepaint, now)
     }
 
-    /// Wall time by phase so far, the active phase charged until now
-    /// (exclusive: the phases partition the work); `None` when unobserved.
-    pub(crate) fn exclusive_now(&self) -> Option<[std::time::Duration; 6]> {
+    /// When the attempt began and its wall time by phase so far, the active
+    /// phase charged until now (exclusive: the phases partition the work);
+    /// `None` when unobserved.
+    pub(crate) fn exclusive_now(&self) -> Option<kamin_style::journal::RootPhases> {
         if !self.observed() {
             return None;
         }
         let cell: &RefCell<Data> = self.0.as_deref()?;
         let mut data = cell.borrow_mut();
         data.charge(Instant::now());
-        Some(data.exclusive)
+        Some((data.began, data.exclusive))
     }
 
     pub(crate) fn painted(&self) {

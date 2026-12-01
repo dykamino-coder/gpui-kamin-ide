@@ -23,7 +23,7 @@ fn the_ledger_and_geometry_have_their_protocol_form_by_draw() {
     });
     let mut phases = [std::time::Duration::ZERO; 6];
     phases[2] = std::time::Duration::from_micros(1500);
-    journal::window_frame(false, Some(phases));
+    journal::window_frame(false, Some((std::time::Instant::now(), phases)));
     let mut f = serde_json::json!({});
     f["rebuilds"] = super::to_json(&journal::take_rebuilds());
     f["geometry"] = super::geometry_json(&journal::take_geometry());

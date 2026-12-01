@@ -99,7 +99,8 @@ fn every_built_draw_names_its_work_and_draws_do_not_mix() {
     // Draw A: built with no record of its work.
     frame_miss("frame_miss.key");
     let phases = [std::time::Duration::from_micros(7); 6];
-    window_frame(true, Some(phases));
+    let began = std::time::Instant::now();
+    window_frame(true, Some((began, phases)));
     // Draw B: replayed after a paint written in place.
     rebuild(Work::Paint, 4, 1, "background", String::new);
     window_frame(false, None);
@@ -110,6 +111,9 @@ fn every_built_draw_names_its_work_and_draws_do_not_mix() {
         panic!("{r:#?}")
     };
     assert_eq!(a.phases, Some(phases));
+    // The phases lie between the attempt's start and the draw's close.
+    assert_eq!(a.phases_from, Some(began));
+    assert!(a.at.unwrap() >= began);
     assert_eq!(b.draw, a.draw + 1);
     assert!(a.built && !b.built);
     assert_eq!(a.miss, Some("frame_miss.key"));

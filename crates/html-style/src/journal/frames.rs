@@ -6,7 +6,7 @@ use super::{enabled, kept_here, with};
 /// rebuild ledger's draw closes (`rebuild::roll`) with the root's wall time
 /// by phase (`ROOT_PHASES`), when the root was observed.
 #[track_caller]
-pub fn window_frame(built: bool, phases: Option<[std::time::Duration; 6]>) {
+pub fn window_frame(built: bool, phases: Option<super::RootPhases>) {
     if enabled() && kept_here() {
         with(|journal| journal.window_frames += 1);
         super::rebuild::roll(built, phases);

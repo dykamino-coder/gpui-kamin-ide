@@ -24,7 +24,9 @@ const KEPT: usize = 64;
 mod draws;
 mod marks;
 pub(super) use draws::roll;
-pub use draws::{Draw, Pending, ROOT_PHASES, frame_miss, open_draw, take_frame_summaries};
+pub use draws::{
+    Draw, Pending, ROOT_PHASES, RootPhases, frame_miss, open_draw, take_frame_summaries,
+};
 pub use marks::{LayoutCall, Source, draw_request, layout_call, source};
 
 /// The kinds of work, in the order of `Rebuilds::nodes`.

@@ -54,7 +54,14 @@ pub struct Draw {
     /// (`ROOT_PHASES`; work before the draw for it, such as a layout outside
     /// the draw, included); `None` when the root was not observed.
     pub phases: Option<[Duration; 6]>,
+    /// When the root's attempt began: `phases` lie in `[phases_from, at]`.
+    /// gpui runs `update_rendering` (the document's layout outside the draw)
+    /// before the window draw begins, so this precedes the window draw.
+    pub phases_from: Option<Instant>,
 }
+
+/// A root attempt's start and its wall time by phase (`Draw::phases`).
+pub type RootPhases = (Instant, [Duration; 6]);
 
 /// What one recording thread holds in the ledger: the source of its marks,
 /// the records of its plan not yet known to hold, the mark of its last
@@ -153,7 +160,7 @@ pub fn frame_miss(code: &'static str) {
 /// A document frame was painted (`built`, or replayed): the draw closes
 /// with the root's `phases` so far.
 #[track_caller]
-pub(in crate::journal) fn roll(built: bool, phases: Option<[Duration; 6]>) {
+pub(in crate::journal) fn roll(built: bool, phases: Option<RootPhases>) {
     let site = Location::caller();
     let mut l = LEDGER.lock();
     let draw = l.draw;
@@ -187,7 +194,8 @@ pub(in crate::journal) fn roll(built: bool, phases: Option<[Duration; 6]>) {
         layout_calls: open.calls,
         miss: open.miss,
         at: Some(Instant::now()),
-        phases,
+        phases: phases.map(|p| p.1),
+        phases_from: phases.map(|p| p.0),
     };
     l.draw += 1;
     // A draw that kept one draw request: the next draw has none of its own.

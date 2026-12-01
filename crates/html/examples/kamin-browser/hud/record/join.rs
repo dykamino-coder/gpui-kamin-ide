@@ -83,22 +83,64 @@ impl Recorder {
         inputs: &[Input],
         panel: &[(Instant, Instant)],
     ) -> Value {
-        let by = row.dirty_at.map(|at| {
-            if panel.iter().any(|span| within(at, *span)) {
-                "panel"
-            } else if inputs.iter().any(|i| within(at, (i.start, i.end))) {
-                "input"
-            } else {
-                "other"
-            }
-        });
+        let by = self.invalidated_by(row, own, inputs, panel);
+        let cause = ["input", "panel", "other"]
+            .into_iter()
+            .find(|k| by.iter().any(|b| b["by"] == *k));
         json!({"t": self.ms(row.end), "kind": "frame",
             "draws": own.iter().map(|d| d.draw).collect::<Vec<_>>(),
-            "first_invalidation": by,
+            "cause": cause, "invalidated_by": by,
+            "draw_start_t": self.ms(row.draw_start),
             "draw_ms": ms(row.draw_end - row.draw_start),
             "present_ms": ms(row.end - row.present_start),
             "dirty_to_present_ms": row.dirty_at.map(|at| ms(row.end - at)),
+            "phases_from_t": self.phases_from_t(own),
             "phases_ms": draw_phases_ms(phases(own))})
+    }
+
+    /// Everything that invalidated the window for this frame, from its first
+    /// invalidation to the start of its draw: the input dispatches that asked
+    /// for a frame (and the actions joined to its draws), the panel's ticks,
+    /// and `other` when the first invalidation was neither.
+    fn invalidated_by(
+        &self,
+        row: &Row,
+        own: &[&Draw],
+        inputs: &[Input],
+        panel: &[(Instant, Instant)],
+    ) -> Vec<Value> {
+        let Some(dirty) = row.dirty_at else {
+            return Vec::new();
+        };
+        let until = (dirty, row.draw_start);
+        let overlaps = |(start, end): (Instant, Instant)| start <= until.1 && end >= until.0;
+        let input = (inputs.iter())
+            .filter(|i| i.invalidated && overlaps((i.start, i.end)))
+            .count();
+        let actions = (self.pending.iter())
+            .filter(|p| own.iter().any(|d| d.draw == p.draw))
+            .count();
+        let ticks = panel.iter().filter(|span| overlaps(**span)).count();
+        let first_known = (panel.iter().any(|span| within(dirty, *span)))
+            || inputs.iter().any(|i| within(dirty, (i.start, i.end)));
+        let mut by = Vec::new();
+        if input > 0 {
+            by.push(json!({"by": "input", "inputs": input, "actions": actions}));
+        }
+        if ticks > 0 {
+            by.push(json!({"by": "panel", "ticks": ticks}));
+        }
+        if !first_known {
+            by.push(json!({"by": "other"}));
+        }
+        by
+    }
+
+    /// The earliest start of the root attempts whose phases a frame's draws
+    /// report: the phases lie between it and the draws' close.
+    fn phases_from_t(&self, draws: &[&Draw]) -> Option<f64> {
+        let from = draws.iter().filter_map(|d| d.phases_from).min()?;
+        Some(self.ms(from))
     }
 
     fn rebuild_line(&self, d: &Draw) -> Value {
@@ -114,12 +156,17 @@ impl Recorder {
         let t = d.at.map_or(0., |at| self.ms(at));
         json!({"t": t, "kind": "rebuild", "draw": d.draw, "built": d.built, "miss": d.miss,
             "nodes": nodes, "top": group(d.top), "cause": group(d.cause),
-            "layout_calls": d.layout_calls, "phases_ms": draw_phases_ms(d.phases)})
+            "layout_calls": d.layout_calls, "phases_from_t": self.phases_from_t(&[d]),
+            "phases_ms": draw_phases_ms(d.phases)})
     }
 
     /// Write the actions whose frame is known; all of them when `last`.
     pub(super) fn answer(&mut self, inputs: &[Input], frames: &[Frame<'_>], last: bool) {
-        for mut p in std::mem::take(&mut self.pending) {
+        let pending = std::mem::take(&mut self.pending);
+        // Actions whose work joins one draw share its phases; each keeps
+        // its own dispatch (`handling_ms`).
+        let draws: Vec<u64> = pending.iter().map(|p| p.draw).collect();
+        for mut p in pending {
             if p.input.is_none() {
                 p.input = inputs
                     .iter()
@@ -140,7 +187,11 @@ impl Recorder {
                     continue;
                 }
             };
-            let line = self.action_line(p, frame.filter(|_| missing.is_none()), missing);
+            let shared = draws.iter().filter(|d| **d == p.draw).count();
+            let mut line = self.action_line(p, frame.filter(|_| missing.is_none()), missing);
+            if line["response"].is_object() {
+                line["response"]["draw_shared_by"] = json!(shared);
+            }
             self.line(line);
         }
     }
@@ -167,6 +218,7 @@ impl Recorder {
                 "total_ms": ms(row.end.saturating_duration_since(began)),
                 "draw_ms": ms(row.draw_end - row.draw_start),
                 "present_ms": ms(row.end - row.present_start),
+                "phases_from_t": draw.and_then(|d| self.phases_from_t(&[d])),
                 "phases_ms": draw_phases_ms(draw.and_then(|d| d.phases))})
         });
         line["no_response"] = json!(missing);

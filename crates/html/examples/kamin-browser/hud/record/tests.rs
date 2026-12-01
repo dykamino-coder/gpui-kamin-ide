@@ -10,14 +10,14 @@ use std::sync::Mutex;
 /// The engine journal is one per process: its tests take turns.
 pub static JOURNAL: Mutex<()> = Mutex::new(());
 
-fn temp(name: &str) -> PathBuf {
+pub(super) fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("kamin-record-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("session.jsonl")
 }
 
-fn lines(path: &std::path::Path) -> Vec<Value> {
+pub(super) fn lines(path: &std::path::Path) -> Vec<Value> {
     let text = std::fs::read_to_string(path).unwrap();
     text.lines()
         .map(|l| serde_json::from_str(l).unwrap())
@@ -106,6 +106,35 @@ fn lines_reach_the_disk_within_a_second_without_a_stop() {
 }
 
 #[test]
+fn a_stalled_writer_drops_lines_past_the_queue_and_writes_their_count() {
+    let path = temp("queue");
+    let started = Instant::now();
+    let (mut w, parts, rx) =
+        writer::Writer::open(path.clone(), json!({"kind": "header"}), LIMIT, started, 2).unwrap();
+    // Nothing drains the channel yet, as when the disk stalls.
+    for n in 0..5 {
+        w.line(json!({"t": 0., "kind": "load", "n": n}));
+    }
+    assert_eq!(w.queue_dropped.load(Ordering::Relaxed), 3);
+    w.spawn(parts, rx).unwrap();
+    let l = lines(&w.finish(json!({})));
+    assert_eq!(
+        kinds(&l),
+        ["header", "queue_dropped", "load", "load", "end"],
+        "{l:#?}"
+    );
+    assert_eq!(
+        (l[1]["lines"].as_u64(), l[3]["n"].as_u64()),
+        (Some(3), Some(1))
+    );
+    assert_eq!(l[4]["queue_dropped"], 3);
+    // The panel shows the loss.
+    let mut r = Recorder::create(temp("queue-panel"), 1, json!({}), LIMIT, never).unwrap();
+    r.writer.queue_dropped.store(7, Ordering::Relaxed);
+    assert!(r.load(json!({})).contains("7 lines LOST"));
+}
+
+#[test]
 fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let _sub = journal::subscribe_thread();
@@ -131,7 +160,7 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     let phases = [ms(1), ms(0), ms(3), ms(0), ms(0), ms(2)];
     std::thread::sleep(ms(25));
     let start = Instant::now();
-    journal::window_frame(true, Some(phases));
+    journal::window_frame(true, Some((before, phases)));
     let end = Instant::now();
     // An action whose draw no frame has presented yet waits.
     r.action("key", end, json!({}));
@@ -164,10 +193,10 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
             .unwrap_or_else(|| panic!("{k}: {l:#?}"))
     };
     let f = find("frame", &|x| x["draws"] == json!([draw]));
-    assert_eq!(f["first_invalidation"], "input");
+    assert_eq!(f["cause"], "input");
     assert_eq!(f["phases_ms"]["layout_as_root"], 3.);
     assert_eq!(
-        find("frame", &|x| x["draws"] == json!([]))["first_invalidation"],
+        find("frame", &|x| x["draws"] == json!([]))["cause"],
         "panel"
     );
     let rebuild = find("rebuild", &|x| x["draw"] == draw);

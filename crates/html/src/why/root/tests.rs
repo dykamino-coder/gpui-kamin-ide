@@ -109,12 +109,46 @@ fn revisions_share_the_bounded_owner_and_report_dropped_attempts() {
     // closes with its phases in the rebuild ledger.
     let past = revision.begin(1, 99, false, &opts(), true);
     drop(past.enter(Phase::Paint));
-    assert!(past.exclusive_now().is_some());
+    let (began, _) = past.exclusive_now().unwrap();
+    assert!(began <= Instant::now());
     let out = revision.take();
     assert_eq!(out["attempts"].as_array().unwrap().len(), LIMIT);
     assert_eq!(out["dropped"], 2);
     assert_eq!(out["attempts"][0]["painted"], true);
     assert!(journal.take()["attempts"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn attempts_past_the_bound_reuse_storage_no_frame_holds() {
+    let (_one, _reader) = crate::why::test_reader();
+    let journal = Journal::default();
+    for tree in 0..LIMIT as u64 {
+        journal.begin(1, tree, false, &opts(), true);
+    }
+    let ptr = |a: &Attempt| Rc::as_ptr(a.0.as_ref().unwrap());
+    // A frame still holds its attempt while the next begins.
+    let held = journal.begin(1, 100, false, &opts(), true);
+    let next = journal.begin(1, 101, false, &opts(), true);
+    assert_ne!(ptr(&held), ptr(&next));
+    let (held_at, next_at) = (ptr(&held), ptr(&next));
+    drop((held, next));
+    // Every later frame takes a released one: no allocation per frame.
+    for tree in 102..200 {
+        let a = journal.begin(1, tree, false, &opts(), true);
+        assert!(
+            [held_at, next_at].contains(&ptr(&a)),
+            "frame {tree} allocated"
+        );
+        drop(a.enter(Phase::Paint));
+        // Reused storage starts clean: only this frame's call is counted.
+        assert_eq!(
+            a.0.as_ref().unwrap().borrow().calls[Phase::Paint as usize],
+            1
+        );
+    }
+    let out = journal.take();
+    assert_eq!(out["attempts"][0]["viewport"], json!([1200., 824.]));
+    assert_eq!(out["dropped"], 100);
 }
 
 #[test]
