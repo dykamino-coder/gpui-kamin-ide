@@ -9,8 +9,7 @@
 //! decoration changed (`computed_style.cc:855`); the glyphs stay as recorded.
 use super::*;
 use crate::text::inline::{DecorPiece, decor_spans};
-use crate::text::paragraph::prepared::paint_runs::PaintRuns;
-use gpui::{App, Bounds, HostRun, Pixels, Point, Window, point};
+use gpui::{Bounds, HostRun, Pixels, Point, Window, point};
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -29,18 +28,18 @@ pub(crate) struct DecorSource {
 #[derive(Default)]
 pub(crate) struct PaintPlaces {
     /// The lines of that paint whose decoration places are runs.
-    lines: RefCell<Vec<LinePaint>>,
+    pub(super) lines: RefCell<Vec<LinePaint>>,
     /// The number of that paint (`HostRun[2]`), unique among paragraphs.
-    number: Cell<u32>,
+    pub(super) number: Cell<u32>,
     /// The paint selected text: its runs are not the paragraph's own.
     pub(super) selected: Cell<bool>,
     /// The line being painted and its next decoration place; its band.
-    at: Cell<(u32, u32)>,
+    pub(super) at: Cell<(u32, u32)>,
     band: Cell<Bounds<Pixels>>,
     /// The bounds of the paragraph in that paint.
     bounds: Cell<Bounds<Pixels>>,
     /// Paint only the decoration of place (line, place) (`repaint_decor`).
-    only: Cell<Option<(u32, u32)>>,
+    pub(super) only: Cell<Option<(u32, u32)>>,
 }
 
 impl DecorHost {
@@ -73,7 +72,7 @@ impl DecorHost {
 /// The input of a painted line, for its decorations painted again without
 /// the paragraph's lines (a kept paragraph drops them, `keep_painted`).
 #[derive(Clone)]
-enum LinePaint {
+pub(super) enum LinePaint {
     /// `paint_line(range, own runs, at, suffix)`.
     Flat {
         range: Range<usize>,
@@ -107,7 +106,7 @@ static PAINTS: AtomicU32 = AtomicU32::new(0);
 
 impl Paragraph {
     /// The places of this paint.
-    fn places(&self) -> Option<&PaintPlaces> {
+    pub(super) fn places(&self) -> Option<&PaintPlaces> {
         self.decor_host.source.as_ref().map(|s| &s.paint)
     }
 
@@ -224,59 +223,5 @@ impl Paragraph {
     /// The owner of the paragraph's decoration runs (`0`: none).
     pub fn decor_owner(&self) -> u32 {
         self.decor_host.source.as_ref().map_or(0, |s| s.owner)
-    }
-
-    /// Whether run `key` of this paragraph's last paint is painted again by
-    /// `repaint_decor`: a run of that paint, without a selection.
-    pub fn decor_run_known(&self, key: &HostRun) -> bool {
-        self.places().is_some_and(|p| {
-            key[2] == p.number.get()
-                && !p.selected.get()
-                && (key[0] as usize) < p.lines.borrow().len()
-        })
-    }
-
-    /// Whether run `key` lies on a line that holds bytes of `range`.
-    pub fn decor_run_touches(&self, key: &HostRun, range: &Range<usize>) -> bool {
-        self.places().is_some_and(|p| {
-            p.lines.borrow().get(key[0] as usize).is_some_and(|line| {
-                let r = match line {
-                    LinePaint::Flat { range, .. } | LinePaint::Justified { range, .. } => range,
-                };
-                r.start < range.end && range.start < r.end.max(r.start + 1)
-            })
-        })
-    }
-
-    /// Paint the decorations of run `key` again, as the paint of its line
-    /// placed them (`decor_run_known`).
-    pub fn repaint_decor(&self, key: HostRun, window: &mut Window, cx: &mut App) {
-        let Some(places) = self.places() else {
-            return;
-        };
-        let Some(line) = places.lines.borrow().get(key[0] as usize).cloned() else {
-            return;
-        };
-        places.only.set(Some((key[0], key[1])));
-        places.at.set((key[0], 0));
-        match line {
-            LinePaint::Flat { range, at, suffix } => {
-                let runs = PaintRuns::borrowed(&self.runs, &self.prepared().run_ends);
-                self.paint_line(&range, &runs, at, &suffix, window, cx);
-            }
-            LinePaint::Justified {
-                range,
-                free,
-                width,
-                bounds,
-                y,
-                pad,
-                dx,
-            } => {
-                let segs = self.measure(window);
-                self.paint_justified(&range, &segs, free, width, bounds, y, pad, dx, window, cx);
-            }
-        }
-        places.only.set(None);
     }
 }

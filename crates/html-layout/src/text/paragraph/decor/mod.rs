@@ -9,6 +9,7 @@
 use crate::tolerance::COORD_EPS;
 mod host;
 mod ink;
+mod replay;
 mod restyle;
 pub(crate) use host::DecorHost;
 mod paint_decor;
