@@ -10,7 +10,7 @@ import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
-import { sessionOffersTool } from './mcp-session-catalog'
+import { sessionOffersTool, sessionToolCatalog } from './mcp-session-catalog'
 import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
 import { AGY_EFFORTS, agyEffortOf, agyVariant, changeAntigravitySettings } from './antigravity-models'
 import {
@@ -44,11 +44,6 @@ const validId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)
 /** The Bridge gateway's name in mcp_config.json; agy names its tools after it. */
 const AGY_MCP_SERVER = 'bridge'
-/** agy's own tools/list hint (changelog of the 1.5.20 and 1.5.21 binaries): a
- *  tool marked so is declared to the model directly instead of being
- *  discovered on demand (`call_mcp_tool` plus schema files in agy's shared
- *  home). Unmarked, the model on the image's agy 1.5.20 reported no Bridge tools. */
-const AGY_TOOL_META = Object.freeze({ 'antigravity/alwaysLoad': true })
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
@@ -482,6 +477,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
     const workspace = path.join(settingsDir, '.agents')
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 })
+    // agy declares to the model only the tools mcp_config.json marks eager
+    // (McpServer.tools: name → {eager, background}); the rest are loaded on
+    // demand and the model saw none of them (live turns 6–8). Marked: every
+    // tool the gateway offers at launch, the carried client tools included.
+    const eager = sessionToolCatalog({
+      registeredTools: config.carryRegistrations?.registeredTools ?? [],
+      host: config.host,
+      engine: 'antigravity',
+    }).tools.map((tool) => [tool.name, { eager: true }])
     fs.writeFileSync(
       path.join(workspace, 'mcp_config.json'),
       JSON.stringify({
@@ -489,6 +493,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           [AGY_MCP_SERVER]: {
             serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${mcpEndpoint.id}`,
             headers: { Authorization: `Bearer ${mcpEndpoint.token}` },
+            tools: Object.fromEntries(eager),
           },
         },
       }),
@@ -519,7 +524,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     pty.onExit(stop)
-    session = { ...interactiveSession(launch, pty, mcpToken, mcpEndpoint), nativeHooks, mcpToolMeta: AGY_TOOL_META }
+    session = { ...interactiveSession(launch, pty, mcpToken, mcpEndpoint), nativeHooks }
     control = new SessionCliControl(session)
     control.parser.report = questionBeforePrompt
     host.register(session)

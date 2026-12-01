@@ -691,8 +691,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(JSON.stringify(saved)).toContain('Client file content')
     expect(JSON.stringify(saved)).toContain('Denied on client')
     expect(JSON.stringify(saved)).toContain('Native tool denied')
-    // Every gateway tool, the client's too, is declared to the model up front
-    // (alwaysLoad), so it is called by its own name; a native tool is denied.
+    // Every gateway tool known at launch, the client's too, is marked eager in
+    // mcp_config.json and called by its own name; a native tool is denied.
     const calls = saved.flatMap((r) => r.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
     expect(calls.map((b: any) => b.name)).toEqual([
       'mcp_bridge_Read',
