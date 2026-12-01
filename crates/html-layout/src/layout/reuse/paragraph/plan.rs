@@ -134,6 +134,7 @@ impl Sealed {
             seen: Cell::new(plan.flow.store.epoch.get()),
         };
         records.with(|map| map.insert(plan.id, Rc::new(record)));
+        records.index(plan.id, para.decorated_nodes());
         records.count(|s| s.recorded += 1);
         crate::work::add!(ParagraphsKept, 1);
     }

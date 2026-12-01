@@ -2,11 +2,13 @@
 
 mod autospace;
 mod bidi_spacing;
+pub(crate) mod decor;
 mod position;
 mod spacing;
 pub use crate::text::inline::spans::autospace::autospace_spans;
 pub(super) use crate::text::inline::spans::autospace::ideographic;
 pub use crate::text::inline::spans::bidi_spacing::{bidi_letter_spans, block_letter_spacing};
+pub use crate::text::inline::spans::decor::{DecorInk, DecorPiece, decor_pieces, decor_spans};
 pub use crate::text::inline::spans::position::rel_spans;
 pub use crate::text::inline::spans::position::shift_spans;
 pub use crate::text::inline::spans::spacing::letter_spans;
@@ -15,7 +17,6 @@ pub use crate::text::inline::spans::spacing::word_spans;
 use crate::style::computed::Computed;
 use crate::style::values::value::Len;
 use crate::text::inline::*;
-use gpui::TextStyle;
 
 /// Text coordinates shared by all span collectors; atoms occupy no text bytes.
 fn text_ranges(
@@ -107,99 +108,6 @@ pub fn line_height_spans(
                         fonts,
                     )),
                 )),
-            }
-        }
-    }
-    out
-}
-
-/// Куски с украшениями (css-text-decor-3 §2.1) и их украшенные прогоны:
-/// смежные куски с тем же украшением на том же месте списка (Blink
-/// `ContinuesDecoratedRun`); атом прогон рвёт. Скрытый кусок не украшается.
-pub fn decor_spans(
-    pieces: &[Piece],
-    base: &TextStyle,
-    vcx: crate::values::ValueCx<'_>,
-) -> Vec<crate::text::paragraph::DecorSpan> {
-    use crate::text::paragraph::{DecorItem, DecorSpan};
-    let mut out: Vec<DecorSpan> = Vec::new();
-    let mut shadow_inks = Vec::new();
-    let mut at = 0usize;
-    let mut broken = true;
-    for p in pieces {
-        match p {
-            Piece::Text { text, style } => {
-                let end = at + text.len();
-                if !style.decors.is_empty() && style.inh.ui.hidden != Some(true) && !text.is_empty()
-                {
-                    let mut items: Vec<DecorItem> = style
-                        .decors
-                        .iter()
-                        .map(|d| {
-                            let probe = {
-                                let mut with_inherited = Computed {
-                                    ..Computed::default()
-                                };
-                                with_inherited.inh.font.font_family = d.font.family.clone();
-                                with_inherited.inh.font.monospace = d.font.monospace;
-                                with_inherited.inh.font.font_weight = d.font.weight;
-                                with_inherited.inh.font.italic = d.font.italic;
-                                with_inherited.inh.font.font_stretch = d.font.stretch;
-                                with_inherited
-                            };
-                            DecorItem {
-                                decor: d.clone(),
-                                font: super::runs::strut_font(&probe, base, vcx, None),
-                                group: at..end,
-                            }
-                        })
-                        .collect();
-                    if !broken
-                        && let Some(prev) = out.last()
-                        && prev.range.end == at
-                    {
-                        for (k, item) in items.iter_mut().enumerate() {
-                            if let Some(pi) = prev.items.get(k)
-                                && pi.decor == item.decor
-                            {
-                                item.group.start = pi.group.start;
-                            }
-                        }
-                    }
-                    shadow_inks.push(style.tree.text_shadow_ink);
-                    out.push(DecorSpan {
-                        range: at..end,
-                        items,
-                        skip_ink: style.inh.text_ink.skip_ink != Some(0),
-                        skip_spaces: style.inh.text_ink.skip_spaces.unwrap_or(3),
-                    });
-                }
-                if !text.is_empty() {
-                    broken = false;
-                }
-                at = end;
-            }
-            Piece::Atom(_) => broken = true,
-            Piece::Overlay(..) => {}
-        }
-    }
-    for i in (0..out.len().saturating_sub(1)).rev() {
-        let (head, tail) = out.split_at_mut(i + 1);
-        let (cur, next) = (&mut head[i], &tail[0]);
-        for (k, item) in cur.items.iter_mut().enumerate() {
-            if let Some(ni) = next.items.get(k)
-                && ni.group.start == item.group.start
-            {
-                item.group.end = ni.group.end;
-            }
-        }
-    }
-    // Resolve mask ink after decorated groups are identified: a shadow must
-    // preserve the decorating box's geometry across differently colored runs.
-    for (span, ink) in out.iter_mut().zip(shadow_inks) {
-        if let Some(ink) = ink {
-            for item in &mut span.items {
-                item.decor.color = ink;
             }
         }
     }

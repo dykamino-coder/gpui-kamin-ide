@@ -1,6 +1,6 @@
 //! The paint-only delta of a restyle as a unit: the two style groups whose
 //! values `Computed::same_layout` lets differ, the inherited UI group
-//! (`color`) and the box's own background, the colours of its borders
+//! (`color`), the text decorations of the box and its own background, the colours of its borders
 //! (`Computed::same_layout_but_border_colors`) and the SVG paints `fill`,
 //! `stroke` and `stroke-width`.
 //!
@@ -24,6 +24,7 @@ impl Computed {
             self.with_inherited_ui(new.inh.ui.clone())
         };
         out.reset_background = new.reset_background.clone();
+        out.take_decoration(&new.reset_text_box);
         if out.reset_border.border_colors != new.reset_border.border_colors {
             out.reset_border.border_colors = new.reset_border.border_colors.clone();
             out.reset_cascade.side_order.border[2] = new.reset_cascade.side_order.border[2];
@@ -35,6 +36,20 @@ impl Computed {
             out.reset_svg_math.svg_stroke_width = new.reset_svg_math.svg_stroke_width.clone();
         }
         out
+    }
+
+    /// Take the text-decoration values of `new` (`text-decoration-line`,
+    /// `-style`, `-color`, `-thickness`, `-inset`); the group is copied only
+    /// when they differ.
+    pub fn take_decoration(&mut self, new: &super::ResetTextBox) {
+        if !super::damage::same_decoration(&self.reset_text_box, new) {
+            let text = &mut *self.reset_text_box;
+            text.td_lines = new.td_lines;
+            text.td_style = new.td_style;
+            text.td_color = new.td_color.clone();
+            text.td_thickness = new.td_thickness;
+            text.td_inset = new.td_inset;
+        }
     }
 
     /// This style (the cascaded stage of a box) with each group that differs
@@ -89,9 +104,15 @@ impl Computed {
         Some(out)
     }
 
+    /// The text-decoration values of the box are the same in both styles.
+    pub fn same_decoration(&self, other: &Computed) -> bool {
+        super::damage::same_decoration(&self.reset_text_box, &other.reset_text_box)
+    }
+
     /// The paint-only groups hold the same values in both styles.
     pub fn same_paint_groups(&self, other: &Computed) -> bool {
         self.inh.ui == other.inh.ui
+            && super::damage::same_decoration(&self.reset_text_box, &other.reset_text_box)
             && self.reset_background == other.reset_background
             && self.reset_border.border_colors == other.reset_border.border_colors
             && self.reset_svg_math.same_paint(&other.reset_svg_math)
@@ -138,5 +159,18 @@ mod tests {
         let patched = boxed.with_paint_of(&new);
         assert!(patched.decor_box == 7 && patched.same_paint_groups(&new));
         assert!(patched.reset_box_layout == old.reset_box_layout);
+    }
+
+    #[test]
+    fn a_new_decoration_is_a_paint_group_written_without_the_layout_values() {
+        let old = Computed::default();
+        let mut new = old.clone();
+        new.reset_text_box.td_lines = Some(1);
+        assert!(old.same_layout(&new) && !old.same_paint_groups(&new));
+        let mut boxed = old.clone();
+        boxed.reset_text_box.text_box_trim_end = true;
+        let patched = boxed.with_paint_of(&new);
+        assert_eq!(patched.reset_text_box.td_lines, Some(1));
+        assert!(patched.reset_text_box.text_box_trim_end && patched.same_paint_groups(&new));
     }
 }

@@ -7,7 +7,9 @@
 //! сетке устройства, а концы прогона ложатся на целые точки устройства.
 
 use crate::tolerance::COORD_EPS;
+mod host;
 mod ink;
+pub(crate) use host::{DecorHost, DecorSource};
 mod paint_decor;
 mod shaped;
 mod visual_inset;

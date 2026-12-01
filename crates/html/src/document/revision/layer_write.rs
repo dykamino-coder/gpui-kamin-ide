@@ -21,6 +21,7 @@ use super::paint_damage::{PaintDamage, PaintValue, classify, unpainted_svg};
 use super::patch::Path;
 use crate::dom::{Element, Node};
 use crate::layout::reuse::Wait;
+use crate::layout::reuse::paragraph::DecorRestyle;
 use crate::paint::box_tree::styled::{Own, Refusal};
 use gpui::{Hsla, LayerHandle, LayerPainter};
 
@@ -55,6 +56,7 @@ pub(super) fn write_paint_values(
     unseen: impl Fn(&Path) -> bool,
     off: impl Fn(u64) -> bool,
     waits: impl Fn(Wait, &Path, &Element, &Element) -> Option<super::offscreen::FrameWait>,
+    decorations: impl Fn(u64, &crate::style::computed::ResetTextBox) -> DecorRestyle,
     frames: &mut Vec<super::offscreen::FrameWait>,
 ) -> Option<Taken> {
     if paths.is_empty() {
@@ -65,6 +67,7 @@ pub(super) fn write_paint_values(
     let mut writes = values::Values::default();
     let mut records: Vec<(Path, u64)> = Vec::new();
     let mut deferred: Vec<(Path, u64)> = Vec::new();
+    let mut decor = Vec::new();
     for (path, id) in paths {
         let (a, b) = (at(old, path, *id)?, at(new, path, *id)?);
         // A box in an `svg` subtree: an `svg` element on its path.
@@ -73,10 +76,20 @@ pub(super) fn write_paint_values(
                 .iter()
                 .any(|e| e.tag == "svg")
         };
-        let damage = classify(a, b, in_svg);
+        let mut damage = classify(a, b, in_svg);
         if damage == PaintDamage::Rebuild {
             crate::paint_path::add(&crate::paint_path::REFUSED_NOT_PAINT, 1);
             return None;
+        }
+        // A new text decoration lies on the element's text, which its kept
+        // paragraph paints (`decor`); even off the screen that paragraph
+        // takes it, so a later frame does not show the old one.
+        if damage.changes(PaintValue::TEXT_DECORATION) {
+            let repaint = decor::decoration(b, &decorations)?;
+            if !unseen(path) {
+                decor.push(repaint);
+            }
+            damage = damage.without(PaintValue::TEXT_DECORATION);
         }
         // No painted value of the box changed (a restyle that matched other
         // rules to the same paint): its painter, recorded or not, paints the
@@ -228,9 +241,14 @@ pub(super) fn write_paint_values(
     crate::paint_path::add(&crate::paint_path::VALUES, values as u64);
     crate::paint_path::add(&crate::paint_path::DEFERRED, deferred.len() as u64);
     super::offscreen::count(frames);
-    Some(Taken { records, deferred })
+    Some(Taken {
+        records,
+        deferred,
+        decor,
+    })
 }
 
+mod decor;
 mod fill;
 mod skipped;
 mod taken;

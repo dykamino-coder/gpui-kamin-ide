@@ -26,6 +26,9 @@ pub struct Store {
     pub(super) inputs: super::content::shared::KeyInputs,
     /// Paragraphs kept across frames (`paragraph`), by container and nodes.
     pub(crate) paragraphs: super::paragraph::Records,
+    /// Decoration runs of kept paragraphs to record again before the next
+    /// frame replays (`paragraph::decor`).
+    pub(super) decor_repaints: RefCell<Vec<super::paragraph::DecorRepaint>>,
     /// Prepared child lists of block containers (`child_plan`), by container box.
     pub(crate) child_plans: super::child_plan::ChildPlans,
     /// Plans of float band hosts (`band_plan`), by host node.

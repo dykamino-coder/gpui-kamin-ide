@@ -25,7 +25,13 @@ pub enum LayerPainter {
     DecoratedBox,
     /// Other painters contribute to this owner's output.
     External,
+    /// The host paints the runs itself from its key (`Window::with_host_run`).
+    Host,
 }
+
+/// The host's key of a run it paints, and records again, itself
+/// (`Window::with_host_run`): what the host needs besides the run's bounds.
+pub type HostRun = [u32; 6];
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum BoxContents {
@@ -38,6 +44,7 @@ pub(crate) enum BoxContents {
 pub(crate) enum RunPainter {
     Box(BoxContents),
     Band(Option<crate::text_system::band_piece::BandEdges>),
+    Host(HostRun),
 }
 
 impl RunPainter {
@@ -47,6 +54,7 @@ impl RunPainter {
             Self::Box(BoxContents::DecoratedBox(_)) => LayerPainter::DecoratedBox,
             Self::Box(BoxContents::External) => LayerPainter::External,
             Self::Band(_) => LayerPainter::Band,
+            Self::Host(_) => LayerPainter::Host,
         }
     }
 }
@@ -110,6 +118,9 @@ impl BoxRange {
             && match (self.env.painter, painter) {
                 (RunPainter::Box(BoxContents::Own), LayerPainter::Box) => self.env.layer.is_none(),
                 (RunPainter::Band(Some(_)), LayerPainter::Band) => true,
+                // A host run keeps the order of the stacking layer of its
+                // line, as a band piece does (`SceneLayer::plan_layer_run`).
+                (RunPainter::Host(_), LayerPainter::Host) => true,
                 _ => false,
             }
     }

@@ -35,6 +35,11 @@ impl KeptSlot {
         self.0.take()
     }
 
+    /// Put back a paragraph `take` gave between frames.
+    pub(crate) fn put(&self, para: Box<Paragraph>) {
+        self.0.set(Some(para));
+    }
+
     #[cfg(any(test, feature = "engine-test-support"))]
     #[test_pub]
     pub(crate) fn is_filled(&self) -> bool {

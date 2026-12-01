@@ -231,6 +231,11 @@ pub struct Paragraph {
     pub(super) decor_spans: Vec<DecorSpan>,
     /// Patterned decoration lines waiting to be merged (`decor::flush_decor`).
     pub(super) decor_pending: std::cell::RefCell<Vec<decor::DecorLine>>,
+    /// What `decor_spans` were made of, kept where an inline element's
+    /// decoration may change alone (`decor::host`).
+    pub(super) decor_source: Option<Box<decor::DecorSource>>,
+    /// The decoration places of the last paint as runs of the scene layer.
+    pub(super) decor_host: decor::DecorHost,
     /// Строчные коробки кусков ПОСТРОЧНО (CSS 2.1 §10.8.1): отрезок байт →
     /// `line-height` куска в точках. Непусто — у абзаца куски разного кегля,
     /// гарнитуры или высоты строки, и `line_height` абзаца — это СТРУТ блока,

@@ -4,7 +4,7 @@
 mod analytic_gradient;
 pub use analytic_gradient::{AnalyticGradient, GradientQuad, GradientDescriptor, GradientStop, GradientData};
 mod layer;
-pub use layer::{LayerHandle, LayerPainter, LayerValue, SceneLayer, layer_counters};
+pub use layer::{HostRun, LayerHandle, LayerPainter, LayerValue, SceneLayer, layer_counters};
 pub(crate) use layer::{Binding, BoxContents, BoxEnv, RunPainter, BoxRange, LayerOp, LayerSlot, OpenBox, ink_of, place_run, release_unheld};
 pub(crate) use layer::no_run;
 mod damage;

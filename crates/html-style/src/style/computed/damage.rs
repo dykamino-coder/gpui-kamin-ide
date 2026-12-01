@@ -3,7 +3,8 @@
 //! invalidation, Gecko `nsChangeHint_RepaintFrame`, Servo `REPAINT`).
 //!
 //! The set is closed and small on purpose: `color` (inherited, so a change
-//! reaches every descendant's own style), the background colour and gradients
+//! reaches every descendant's own style), the text decorations of the box
+//! (`same_layout_text_box`), the background colour and gradients
 //! of the box itself (with `bg_explicit`, which only presentational hints at
 //! cascade time and control painting read) and, on request, its border
 //! colours, and the SVG paints `fill` and `stroke` (`svg`). A generated
@@ -13,7 +14,9 @@
 //! other groups included, is layout damage. The destructuring is exhaustive: a
 //! new field of a compared struct must be classified here.
 
-use super::{Computed, InheritedStyle, InheritedUi, ResetBackground, ResetBorder, ResetCascade};
+use super::{
+    Computed, InheritedStyle, InheritedUi, ResetBackground, ResetBorder, ResetCascade, ResetTextBox,
+};
 
 impl Computed {
     /// Whether layout reads the same values from both styles.
@@ -80,7 +83,8 @@ fn same_but_color_and(
     *decor_box == o.decor_box
         && *block_tag == o.block_tag
         && *plain_block_box == o.plain_block_box
-        && *reset_text_box == o.reset_text_box
+        && (reset_text_box.ptr_eq(&o.reset_text_box)
+            || same_layout_text_box(reset_text_box, &o.reset_text_box))
         && (level::same_cascade(reset_cascade, &o.reset_cascade)
             || borders && same_cascade_but_border_colors(reset_cascade, &o.reset_cascade))
         && *reset_box_layout == o.reset_box_layout
@@ -223,6 +227,78 @@ fn same_layout_background(a: &ResetBackground, b: &ResetBackground) -> bool {
         && *bg_position_math == b.bg_position_math
         && *bg_lists == b.bg_lists
         && *bg_repeat == b.bg_repeat
+}
+
+/// The text box groups are equal but for the text decoration values of the
+/// box (`text-decoration-line`, `-style`, `-color`, `-thickness`, `-inset`):
+/// decorations are ink overflow and take no space (css-text-decor-3
+/// "Text Decoration Line Overflow"), so
+/// their change repaints and never lays out, as Gecko's change hint without
+/// reflow (`nsStyleTextReset::CalcDifference`) and Blink's
+/// `text_decoration_or_color_changed` paint invalidation.
+fn same_layout_text_box(a: &ResetTextBox, b: &ResetTextBox) -> bool {
+    let ResetTextBox {
+        text_align_match_parent,
+        ruby_suppress_breaks,
+        text_box_trim_start,
+        text_box_trim_end,
+        ellipsis,
+        overflow_marker,
+        text_overflow_inherit,
+        letter_spacing_after,
+        text_shadow_raw,
+        text_shadow_none,
+        vertical_shift,
+        vertical_shift_pct,
+        vertical_shift_px,
+        vertical_shift_len,
+        vertical_align_text,
+        vertical_align_base,
+        first_letter,
+        first_letter_excluded,
+        first_letter_own,
+        first_line,
+        first_line_own,
+        initial_letter,
+        td_lines: _,
+        td_style: _,
+        td_color: _,
+        td_thickness: _,
+        td_inset: _,
+        ruby_role,
+    } = a;
+    *text_align_match_parent == b.text_align_match_parent
+        && *ruby_suppress_breaks == b.ruby_suppress_breaks
+        && *text_box_trim_start == b.text_box_trim_start
+        && *text_box_trim_end == b.text_box_trim_end
+        && *ellipsis == b.ellipsis
+        && *overflow_marker == b.overflow_marker
+        && *text_overflow_inherit == b.text_overflow_inherit
+        && *letter_spacing_after == b.letter_spacing_after
+        && *text_shadow_raw == b.text_shadow_raw
+        && *text_shadow_none == b.text_shadow_none
+        && *vertical_shift == b.vertical_shift
+        && *vertical_shift_pct == b.vertical_shift_pct
+        && *vertical_shift_px == b.vertical_shift_px
+        && *vertical_shift_len == b.vertical_shift_len
+        && *vertical_align_text == b.vertical_align_text
+        && *vertical_align_base == b.vertical_align_base
+        && *first_letter == b.first_letter
+        && *first_letter_excluded == b.first_letter_excluded
+        && *first_letter_own == b.first_letter_own
+        && *first_line == b.first_line
+        && *first_line_own == b.first_line_own
+        && *initial_letter == b.initial_letter
+        && *ruby_role == b.ruby_role
+}
+
+/// The text decoration values of two text box groups are equal.
+pub(super) fn same_decoration(a: &ResetTextBox, b: &ResetTextBox) -> bool {
+    a.td_lines == b.td_lines
+        && a.td_style == b.td_style
+        && a.td_color == b.td_color
+        && a.td_thickness == b.td_thickness
+        && a.td_inset == b.td_inset
 }
 
 /// No image, or one paint rasterizes without a load (`ImageSource::loads_url`):

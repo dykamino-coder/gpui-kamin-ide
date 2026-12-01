@@ -58,6 +58,8 @@ impl Paragraph {
             };
         let mut line_base: Option<Pixels> = common_base;
         let mut line_exact = false;
+        // Only the decorations of one place are painted again (`decor::host`).
+        let only = self.decor_only();
         let block_mark = self.is_block_mark(suffix);
         let marker_prefix = block_mark && base.is_rtl();
         if marker_prefix {
@@ -116,15 +118,17 @@ impl Paragraph {
                 // Знак обрыва СЛЕВА от куска: рисуется на своём месте, а
                 // кусок сдвигается на его ширину.
                 let ell = self.suffix_width(tail, run.start, window);
-                self.paint_suffix(
-                    tail,
-                    run.start,
-                    point(x, at.y),
-                    Some(common_base.unwrap_or(base)),
-                    line_exact,
-                    window,
-                    cx,
-                );
+                if !only {
+                    self.paint_suffix(
+                        tail,
+                        run.start,
+                        point(x, at.y),
+                        Some(common_base.unwrap_or(base)),
+                        line_exact,
+                        window,
+                        cx,
+                    );
+                }
                 x += ell;
             }
             let at = point(at.x, at.y + common_base.map_or(px(0.), |line| line - base));
@@ -132,44 +136,32 @@ impl Paragraph {
             // вызовом: `paint` кладёт только глифы. Пока его не звали, фон
             // строчного элемента не появлялся вовсе — проверено пробой, где
             // `background: green; color: transparent` давал пустую страницу.
-            self.paint_run_background(&shaped, point(x, at.y), window, cx);
-            let origin = self.text_raster_origin(&shaped, point(x, at.y), window);
+            if !only {
+                self.paint_run_background(&shaped, point(x, at.y), window, cx);
+            }
             // css-text-decor-3 §2.1 «underlines and overlines … are drawn
             // below the text, line-throughs above it» (painting order).
-            let decor = self.decor_on();
-            if decor {
-                self.paint_decor_shaped(
-                    &run,
-                    &shaped,
-                    point(x, at.y),
-                    px(0.),
-                    rtl,
-                    range,
-                    false,
+            let (piece_at, run_ref, shaped_ref) = (point(x, at.y), &run, &shaped);
+            let lines = |through: bool| {
+                move |p: &Self, window: &mut Window| {
+                    let (run, shaped) = (run_ref, shaped_ref);
+                    p.paint_decor_shaped(run, shaped, piece_at, px(0.), rtl, range, through, window)
+                }
+            };
+            self.decor_place(window, lines(false));
+            if !only {
+                let origin = self.text_raster_origin(&shaped, point(x, at.y), window);
+                let _ = shaped.paint(
+                    origin,
+                    self.line_height,
+                    gpui::TextAlign::Left,
+                    None,
                     window,
+                    cx,
                 );
             }
-            let _ = shaped.paint(
-                origin,
-                self.line_height,
-                gpui::TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
-            if decor {
-                self.paint_decor_shaped(
-                    &run,
-                    &shaped,
-                    point(x, at.y),
-                    px(0.),
-                    rtl,
-                    range,
-                    true,
-                    window,
-                );
-            }
-            if !self.emph_spans.is_empty() {
+            self.decor_place(window, lines(true));
+            if !self.emph_spans.is_empty() && !only {
                 self.paint_emphasis(&run, &shaped, point(x, at.y), rtl, window, cx);
             }
             x += width;
@@ -178,6 +170,9 @@ impl Paragraph {
             self.flush_decor(window);
         }
         // Строка-замена — за текстом строки, своим шрифтом и кеглем.
+        if only {
+            return (line_base, line_exact);
+        }
         if block_mark
             || (!self.wrap.rtl
                 && !suffix.is_empty()

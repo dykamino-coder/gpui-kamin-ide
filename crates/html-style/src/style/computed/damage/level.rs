@@ -170,7 +170,7 @@ fn layout_group(a: &Computed, b: &Computed) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::style::computed::Display;
+    use crate::style::computed::{DecorLen, Display};
     use crate::style::values::value::{Color, Len};
 
     fn grey() -> Option<Color> {
@@ -210,6 +210,19 @@ mod tests {
         assert_eq!(
             level(&|b| b.reset_flex.flex_grow = Some(1.0)),
             (Damage::Layout, "flex")
+        );
+        // Decorations are ink overflow: a link's hover underline repaints.
+        assert_eq!(
+            level(&|b| b.reset_text_box.td_lines = Some(1)),
+            (Damage::Paint, "paint")
+        );
+        assert_eq!(
+            level(&|b| b.reset_text_box.td_thickness = Some(DecorLen::Px(3.0))),
+            (Damage::Paint, "paint")
+        );
+        assert_eq!(
+            level(&|b| b.reset_text_box.text_box_trim_start = true),
+            (Damage::Layout, "text_box")
         );
     }
 

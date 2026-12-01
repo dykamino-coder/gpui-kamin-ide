@@ -47,10 +47,22 @@ impl Paragraph {
 }
 
 impl Paragraph {
-    /// Куски с украшениями (см. поле `decor_spans`).
-    pub fn decor_spans(mut self, spans: Vec<DecorSpan>) -> Self {
+    /// The decorated runs of `pieces` (`inline::decor_spans`), the pieces of
+    /// the paragraph of element `owner`; the pieces are kept when an inline
+    /// element's decoration may change alone (`decor::host`).
+    pub fn decorations(
+        mut self,
+        pieces: Vec<crate::text::inline::DecorPiece>,
+        base: &gpui::TextStyle,
+        owner: u64,
+        vcx: crate::values::ValueCx<'_>,
+    ) -> Self {
         self.invalidate_prepared();
-        self.decor_spans = spans;
+        self.decor_spans = crate::text::inline::decor_spans(&pieces, base, vcx);
+        let owner = u32::try_from(owner).unwrap_or(0);
+        let inline = pieces.iter().any(|p| p.style.is_some());
+        self.decor_source = (owner != 0 && inline)
+            .then(|| Box::new(super::decor::DecorSource::new(pieces, base.clone(), owner)));
         self
     }
 }

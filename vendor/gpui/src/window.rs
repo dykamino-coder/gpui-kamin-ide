@@ -77,6 +77,7 @@ mod group_root;
 mod grouped_layer;
 mod layer_box;
 mod layer_band;
+mod layer_host;
 pub use scene_layer::{NoLayer, RecordedLayer};
 mod frame_capture;
 mod paint_scope;

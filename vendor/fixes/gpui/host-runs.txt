@@ -1,0 +1,1 @@
+Host runs: an element records keyed runs of its own commands into the scene layer (`Window::with_host_run`), and records chosen ones again between frames (`Window::rerecord_layer_host_runs`), so a paragraph repaints only the decorations of the lines a paint-only restyle changed while the recorded frame replays.

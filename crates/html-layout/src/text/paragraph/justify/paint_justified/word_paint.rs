@@ -49,6 +49,8 @@ impl Paragraph {
             fixed[i].get_or_insert(x);
         }
         let mut decor_prev: Option<(usize, Pixels, Pixels, Pixels)> = None;
+        // Only the decorations of one place are painted again (`decor::host`).
+        let only = self.decor_only();
         let mut boxes: Vec<(Pixels, Pixels, Pixels)> = Vec::with_capacity(words.len());
         for (wi, word) in words.iter().enumerate() {
             // Один блок под текст слова: `Arc<str>` прямо из среза, без
@@ -148,40 +150,48 @@ impl Paragraph {
             // своего строчного элемента и едет его сдвигом, а не сдвигом
             // относительного потомка (`position-relative-033`).
             let box_at = point(at.x - px(rx - bx), at.y - px(ry - by));
-            self.paint_run_background(&shaped, box_at, window, cx);
-            let origin = self.text_raster_origin(&shaped, at, window);
-            if decor {
-                // Украшения промежутка до слова: от правого края прошлого
-                // слова до левого края этого (растянутый пробел тоже
-                // украшается, css-text-decor-3 §2.1).
-                if let Some((end, right, base, pdy)) = decor_prev
-                    && end < word.range.start
-                    && !self.wrap.rtl
-                {
-                    let left = at.x;
-                    let gap = end..word.range.start;
-                    let x_of = |_: usize, _: usize| (right, left);
-                    self.paint_decor(gap.clone(), &x_of, base, pdy, range, false, window);
-                    self.paint_decor(gap.clone(), &x_of, base, pdy, range, true, window);
+            if !only {
+                self.paint_run_background(&shaped, box_at, window, cx);
+            }
+            // Украшения промежутка до слова: от правого края прошлого
+            // слова до левого края этого (растянутый пробел тоже
+            // украшается, css-text-decor-3 §2.1).
+            if let Some((end, right, base, pdy)) = decor_prev
+                && end < word.range.start
+                && !self.wrap.rtl
+            {
+                let left = at.x;
+                let gap = end..word.range.start;
+                for through in [false, true] {
+                    self.decor_place(window, |p, window| {
+                        let x_of = |_: usize, _: usize| (right, left);
+                        p.paint_decor(gap.clone(), &x_of, base, pdy, range, through, window);
+                    });
                 }
-                self.paint_decor_shaped(&word.range, &shaped, at, dy, false, range, false, window);
             }
-            let _ = shaped.paint(
-                origin,
-                self.line_height,
-                gpui::TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
-            if decor {
-                self.paint_decor_shaped(&word.range, &shaped, at, dy, false, range, true, window);
-                let base = at.y
-                    + (self.line_height - shaped.ascent - shaped.descent) / 2.0
-                    + shaped.ascent;
-                decor_prev = Some((word.range.end, at.x + shaped.width, base, dy));
+            let word_lines = |through: bool| {
+                let (word_range, shaped) = (&word.range, &shaped);
+                move |p: &Self, window: &mut Window| {
+                    p.paint_decor_shaped(word_range, shaped, at, dy, false, range, through, window)
+                }
+            };
+            self.decor_place(window, word_lines(false));
+            if !only {
+                let origin = self.text_raster_origin(&shaped, at, window);
+                let _ = shaped.paint(
+                    origin,
+                    self.line_height,
+                    gpui::TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
             }
-            if !self.emph_spans.is_empty() {
+            self.decor_place(window, word_lines(true));
+            let base =
+                at.y + (self.line_height - shaped.ascent - shaped.descent) / 2.0 + shaped.ascent;
+            decor_prev = Some((word.range.end, at.x + shaped.width, base, dy));
+            if !self.emph_spans.is_empty() && !only {
                 self.paint_emphasis(
                     &word.range,
                     &shaped,
@@ -192,19 +202,21 @@ impl Paragraph {
                 );
             }
             boxes.push((x, shaped.width, dy));
-            self.paint_word_gap(
-                context,
-                word,
-                wi,
-                x,
-                dy,
-                shaped.width,
-                line_base,
-                window,
-                cx,
-            );
+            if !only {
+                self.paint_word_gap(
+                    context,
+                    word,
+                    wi,
+                    x,
+                    dy,
+                    shaped.width,
+                    line_base,
+                    window,
+                    cx,
+                );
+            }
         }
-        if self.wrap.rtl && step > px(0.) {
+        if self.wrap.rtl && step > px(0.) && !only {
             self.paint_rtl_gaps(context, &boxes, window);
         }
         if self.decor_on() {

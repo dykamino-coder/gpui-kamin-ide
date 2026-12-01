@@ -14,9 +14,11 @@
 //! is built and recorded again. The input from outside the nodes is compared
 //! as a whole (`ParaKey`).
 
+mod decor;
 mod key;
 mod plan;
 mod resume;
+pub use decor::{DecorRepaint, DecorRestyle};
 #[cfg(test)]
 mod tests;
 
@@ -56,6 +58,9 @@ pub(crate) struct KeepStats {
 #[test_pub]
 pub(crate) struct Records {
     map: Cell<HashMap<u64, Rc<ParaRecord>>>,
+    /// The record keeping the decorated text of each inline element
+    /// (`decor`): a node of several records names none.
+    by_node: Cell<HashMap<u64, u64>>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
     stats: Cell<KeepStats>,
@@ -71,6 +76,7 @@ impl Records {
     /// No record holds (`Store::reset_replays`).
     pub(super) fn reset(&self) {
         self.map.take();
+        self.by_node.take();
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut HashMap<u64, Rc<ParaRecord>>) -> R) -> R {
@@ -99,7 +105,14 @@ impl Records {
     fn prune(&self, epoch: u64) {
         if self.pruned.replace(epoch) != epoch {
             let live = |r: &Rc<ParaRecord>| r.seen.get().saturating_add(2) >= epoch;
-            self.with(|map| map.retain(|_, r| live(r)));
+            let dropped = self.with(|map| {
+                let before = map.len();
+                map.retain(|_, r| live(r));
+                before != map.len()
+            });
+            if dropped {
+                self.prune_index();
+            }
         }
     }
 }

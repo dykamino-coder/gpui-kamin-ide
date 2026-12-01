@@ -123,6 +123,20 @@ impl Window {
         owner: u32,
         cx: &mut App,
         painter: LayerPainter,
+        paint: impl FnMut(&mut Self, &mut App, &BoxEnv),
+    ) -> Option<bool> {
+        self.rerecord_runs_where(layer, owner, cx, painter, |_| true, paint)
+    }
+
+    /// `rerecord_runs` of the runs whose paint state `keep` takes; the others
+    /// stay as recorded.
+    pub(crate) fn rerecord_runs_where(
+        &mut self,
+        layer: &LayerHandle,
+        owner: u32,
+        cx: &mut App,
+        painter: LayerPainter,
+        keep: impl Fn(&BoxEnv) -> bool,
         mut paint: impl FnMut(&mut Self, &mut App, &BoxEnv),
     ) -> Option<bool> {
         if self.layer_recording.is_some() || !layer.accepts(owner, painter) {
@@ -130,7 +144,7 @@ impl Window {
         }
         let runs: Vec<usize> = {
             let content = layer.0.content.borrow();
-            content.runs_of(owner).collect()
+            content.runs_for(owner, painter).filter(|&at| keep(&content.boxes[at].env)).collect()
         };
         let mut moved = false;
         for at in runs {

@@ -5,8 +5,10 @@ use super::states::source;
 use crate::document::Document;
 use kamin_style::journal::{Work, take_rebuilds};
 
+// The hover changes a layout value: a new text decoration alone is paint
+// (`revision::layer_write::decor`).
 const LINK: &str = "<!doctype html><style>a{color:#00f;text-decoration:none}\
-    a:hover{color:#f00;text-decoration:underline}</style>\
+    a:hover{color:#f00;padding-left:1px}</style>\
     <body><p>before <a id=l href=#x>link</a> after</p><p>other</p></body>";
 
 #[test]

@@ -89,10 +89,30 @@ impl Builder {
                 .queue_repaints(self.store.due_repaints(&layer, shown));
         }
         let ids = self.store.take_repaints();
-        if ids.is_empty() {
+        let decor = self.store.take_decor_repaints();
+        if ids.is_empty() && decor.is_empty() {
             return true;
         }
         let mut moved = false;
+        // Kept paragraphs whose decorations a restyle changed: their
+        // decoration runs on the changed lines (`layer_write::decor`).
+        for repaint in &decor {
+            let Some(layer) = self.store.owner_layer(u64::from(repaint.owner())) else {
+                return false;
+            };
+            match repaint.paint(&layer, window, cx) {
+                Some(shifted) => moved |= shifted,
+                None => {
+                    crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                        format!(
+                            "decoration runs of box {} not recorded again",
+                            repaint.owner()
+                        )
+                    });
+                    return false;
+                }
+            }
+        }
         let mut last = None;
         for (path, id) in &ids {
             let Some(layer) = self.store.owner_layer(*id) else {
@@ -178,6 +198,7 @@ impl Builder {
         f: impl FnOnce(&mut Window),
     ) -> (gpui::RetainedPaint, Option<gpui::RetainedPaint>) {
         self.store.take_repaints();
+        self.store.take_decor_repaints();
         self.store.record_layered(window, true, f)
     }
 

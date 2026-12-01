@@ -42,6 +42,8 @@ mod content_replay_tests;
 mod content_resize_tests;
 mod counters;
 #[cfg(test)]
+mod decor_repaint_tests;
+#[cfg(test)]
 mod hover_repaint_tests;
 #[cfg(test)]
 mod hover_replay_tests;
