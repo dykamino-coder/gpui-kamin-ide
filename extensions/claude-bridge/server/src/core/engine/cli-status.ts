@@ -18,7 +18,11 @@ export async function engineCliStatus(id: DashboardEngineId, fresh = false): Pro
     ...(probe.env ? { env: { ...process.env, ...probe.env } } : {}),
     ...('shell' in cli && cli.shell ? { shell: true } : {}),
   })
-    .then(({ stdout }) => ({ available: true, version: stdout.trim().split('\n')[0]?.trim() || null, reason: null }))
+    .then(({ stdout }) => {
+      // Cards show the bare number for every engine: "2.1.328 (Claude Code)" → "2.1.328".
+      const line = stdout.trim().split('\n')[0]?.trim() ?? ''
+      return { available: true, version: /\d+(?:\.\d+)+[\w.+-]*/.exec(line)?.[0] ?? (line || null), reason: null }
+    })
     .catch((error: NodeJS.ErrnoException) => ({
       available: false,
       version: null,
