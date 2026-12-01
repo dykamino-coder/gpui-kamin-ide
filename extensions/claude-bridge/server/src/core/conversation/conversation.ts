@@ -275,6 +275,22 @@ async function resumeSegment(
       contextBytes: 0,
     }
     if (!hasTurns(items)) return { segment, continuation: { session: 'resume', delivery: 'none' } }
+    const deltaBlock = async () => {
+      const handoff = await readHandoff(
+        log,
+        { ...handoffSource(manifest.id, manifest, from, target.engine), delta: true },
+        { from: start, firstLine: lineCountBefore(log, start) },
+      )
+      segment.pendingContext = handoff?.text ?? null
+      segment.contextBytes = handoff ? Buffer.byteLength(handoff.text) : 0
+    }
+    if (!driver?.continuation?.sync && driver?.continuation?.syncOpen) {
+      // Its engine takes the turns when it opens the session; the block is
+      // ready in case it cannot.
+      await deltaBlock()
+      segment.nativeDelivery = { from: start, to: items[items.length - 1]!.end }
+      return { segment, continuation: { session: 'resume', delivery: 'native' } }
+    }
     const native = {
       engine: prior.engine,
       nativeId: prior.nativeId!,
@@ -298,13 +314,7 @@ async function resumeSegment(
         error: outcome.detail,
       })
     prior.syncFallback = outcome.reason
-    const handoff = await readHandoff(
-      log,
-      { ...handoffSource(manifest.id, manifest, from, target.engine), delta: true },
-      { from: start, firstLine: lineCountBefore(log, start) },
-    )
-    segment.pendingContext = handoff?.text ?? null
-    segment.contextBytes = handoff ? Buffer.byteLength(handoff.text) : 0
+    await deltaBlock()
     return { segment, continuation: { session: 'resume', delivery: 'block', reason: outcome.reason } }
   })
 }
@@ -431,6 +441,49 @@ export function deleteConversationFiles(dir: string, owned: (settingsDir: string
   forgetManifest(dir)
 }
 
+/** The joining session has its engine's native session open: the turns the
+ *  switch left to it (continuation syncOpen) go in before its first turn. On
+ *  failure the plan's block goes with that turn instead. */
+export async function deliverOpened(
+  plan: SwitchPlan,
+  continuation: ConversationContinuation | undefined,
+): Promise<void> {
+  const range = plan.segment.nativeDelivery
+  if (!range) return
+  plan.segment.nativeDelivery = null
+  const nativeId = plan.segment.nativeId
+  // A session that started a new native session instead has the whole history.
+  if (plan.continuation.session !== 'resume' || !nativeId) return
+  const log = unifiedLogPath(plan.ref)
+  const items = readLogEntries(log, range.from).filter((i) => i.end <= range.to)
+  const target = {
+    engine: plan.segment.engine,
+    nativeId,
+    settingsDir: plan.segment.settingsDir,
+    model: plan.segment.model,
+  }
+  const outcome = await syncNative(continuation, target, items, { conversationId: plan.ref.id, log }, 'syncOpen')
+  await serialized(plan.ref.id, async () => {
+    const manifest = loadManifest(plan.ref.dir)
+    const index = manifest ? lastNativeSegment(manifest, target.engine) : null
+    const prior = manifest && index !== null ? manifest.segments[index] : undefined
+    if (outcome.kind === 'delivered') {
+      plan.segment.pendingContext = null
+      plan.segment.contextBytes = 0
+      if (prior) Object.assign(prior, { syncedTo: range.to, syncFallback: null })
+    } else {
+      if (outcome.detail)
+        warnLog('Conversation: native delivery failed, the delta goes as a hidden block', {
+          id: plan.ref.id,
+          engine: target.engine,
+          error: outcome.detail,
+        })
+      if (prior) prior.syncFallback = outcome.reason
+      plan.continuation = { session: 'resume', delivery: 'block', reason: outcome.reason }
+    }
+    if (manifest) saveManifest(manifest)
+  })
+}
 /** Hidden context for the active segment's next user turn (the history a new
  *  native session starts with). Taken once; null when there is none. */
 export function takeTurnContext(ref: ConversationRef): string | null {

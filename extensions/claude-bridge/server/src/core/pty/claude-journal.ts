@@ -24,11 +24,9 @@ import path from 'node:path'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import type { ConversationContinuation } from '../conversation/continuation'
-import { isTurnEntry } from '../conversation/continuation'
 import { nativeTranscriptPath } from '../conversation/conversation'
+import { portableTurns } from '../conversation/portable-turns'
 import { lastUuidIn, type LogItem } from '../conversation/unified-log'
-import { gatewayToolFor } from '../engine/engines'
-import { withoutContextBlocks } from '../engine/handoff'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { repairTranscriptForResume } from './session-resume-helpers'
 
@@ -61,39 +59,30 @@ export interface JournalContext {
   parent: string | null
 }
 
-function text(content: string | ContentBlock[]): string {
-  if (typeof content === 'string') return content
-  return content
-    .map((b) => (b.type === 'text' ? b.text : b.type === 'tool_result' ? text(b.content) : `[${b.type}]`))
-    .join('\n')
-}
-
-/** Claude transcript records for the log items. A tool call whose result the
- *  items do not hold (a turn cut by the switch) is left out. */
+/** Claude transcript records for the log items (conversation/portable-turns.ts
+ *  says what of the conversation they hold). */
 export function claudeRecords(items: readonly LogItem[], ctx: JournalContext): JsonlEntry[] {
-  const answered = new Set<string>()
-  const results = new Set<string>()
-  for (const { entry } of items)
-    if (isTurnEntry(entry) && Array.isArray(entry.message?.content))
-      for (const b of entry.message.content) if (b.type === 'tool_result') results.add(b.tool_use_id)
-  // Calls Claude has no tool for: their result is told as text, like the call.
-  const asText = new Map<string, string>()
   const out: JsonlEntry[] = []
+  const used = new Set<string>()
   let parent = ctx.parent
-  const push = (entry: JsonlEntry, type: 'user' | 'assistant', content: string | ContentBlock[]) => {
-    const uuid = recordUuid(entry.uuid)
-    const record: JsonlEntry = {
+  for (const { entry, role, content } of portableTurns(items, ENGINE, toolUseId)) {
+    // A log entry split in two (a foreign call's result told as text) gets a
+    // second, derived uuid.
+    let uuid = recordUuid(entry.uuid)
+    for (let n = 1; used.has(uuid); n++) uuid = recordUuid(`${entry.uuid}#${n}`)
+    used.add(uuid)
+    out.push({
       parentUuid: parent,
       isSidechain: false,
       userType: 'external',
       cwd: ctx.cwd,
       sessionId: ctx.sessionId,
       ...(ctx.version ? { version: ctx.version } : {}),
-      type,
+      type: role,
       uuid,
       timestamp: entry.timestamp ?? new Date().toISOString(),
       message:
-        type === 'user'
+        role === 'user'
           ? { role: 'user', content }
           : {
               id: `msg_bridge_${digest(uuid).slice(0, 24)}`,
@@ -105,51 +94,8 @@ export function claudeRecords(items: readonly LogItem[], ctx: JournalContext): J
               stop_sequence: null,
               usage: { input_tokens: 0, output_tokens: 0 },
             },
-    }
-    out.push(record)
+    })
     parent = uuid
-  }
-  for (const { entry } of items) {
-    if (!isTurnEntry(entry) || entry.isMeta) continue
-    const content = entry.message?.content
-    if (content === undefined) continue
-    if (typeof content === 'string') {
-      const own = withoutContextBlocks(content).trim()
-      if (own)
-        push(
-          entry,
-          entry.type as 'user' | 'assistant',
-          entry.type === 'assistant' ? [{ type: 'text', text: own }] : own,
-        )
-      continue
-    }
-    const blocks: ContentBlock[] = []
-    for (const b of content) {
-      if (b.type === 'text') {
-        const own = withoutContextBlocks(b.text).trim()
-        if (own) blocks.push({ type: 'text', text: own })
-      } else if (b.type === 'tool_use' && b.id && results.has(b.id)) {
-        const name = gatewayToolFor(b.name, ENGINE)
-        if (name) {
-          answered.add(b.id)
-          blocks.push({ type: 'tool_use', id: toolUseId(b.id), name, input: b.input ?? {} })
-        } else {
-          const call = `[tool ${b.name}] ${JSON.stringify(b.input ?? {})}`
-          asText.set(b.id, b.name)
-          blocks.push({ type: 'text', text: call })
-        }
-      } else if (b.type === 'tool_result') {
-        if (answered.has(b.tool_use_id))
-          blocks.push({ type: 'tool_result', tool_use_id: toolUseId(b.tool_use_id), content: b.content })
-        else if (asText.has(b.tool_use_id))
-          push(entry, 'assistant', [{ type: 'text', text: `[${asText.get(b.tool_use_id)} result] ${text(b.content)}` }])
-      }
-      // Thinking of another engine is not Claude's own signed reasoning.
-    }
-    if (blocks.length === 0) continue
-    // A tool result is the user side of the API exchange; the rest keeps its role.
-    const role = blocks.some((b) => b.type === 'tool_result') ? 'user' : (entry.type as 'user' | 'assistant')
-    push(entry, role, role === 'user' && blocks.every((b) => b.type === 'text') ? text(blocks) : blocks)
   }
   return out
 }

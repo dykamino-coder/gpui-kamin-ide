@@ -173,6 +173,13 @@ export class CodexHost {
     return () => this.detach(threadId, sink)
   }
 
+  /** A thread Bridge opened without a session (a history write, see
+   *  pty/codex-continuation.ts): its frames are not kept for a later session. */
+  forget(threadId: string): void {
+    if (this.sinks.has(threadId)) return
+    this.early.delete(threadId)
+    this.retired.add(threadId)
+  }
   private detach(threadId: string, sink: ThreadSink): void {
     if (this.sinks.get(threadId) !== sink) return
     this.sinks.delete(threadId)

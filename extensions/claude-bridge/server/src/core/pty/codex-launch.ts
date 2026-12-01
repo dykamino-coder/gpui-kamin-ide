@@ -5,6 +5,7 @@
 
 import { codexRuntime } from '../codex/codex-runtime'
 import { restartSegmentFresh } from '../conversation/conversation'
+import { codexContinuation } from './codex-continuation'
 import type { EngineDriver } from './engine-driver'
 import {
   codexBinding,
@@ -18,6 +19,7 @@ import {
 export const codexDriver: EngineDriver = {
   id: 'codex',
   resume: 'native',
+  continuation: codexContinuation,
   async launch({ ws, userName, tokenId, config, settingsDir, resumeNotFound, manifest, host, signal }) {
     // A conversation's codex segment never ends in "not found": its history
     // is in the unified log, so a lost thread continues in a new one.

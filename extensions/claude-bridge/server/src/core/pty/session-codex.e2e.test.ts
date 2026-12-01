@@ -1871,6 +1871,41 @@ describe('engine switch inside one chat', () => {
     }
   }, 60_000)
 
+  it('ChatGPT gets the Claude turns as its own thread history, with no hidden block, joining or returning', async () => {
+    const client = await Client.open(port)
+    try {
+      await createChat(client, { engine: 'claude' })
+      await say(client, '/fake-note HERON-1', 'n1')
+      await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: HERON-1', 15_000)
+      // Joining: a new thread that already holds the Claude turns.
+      const join = await switchTo(client, 'codex', 'gpt-fake')
+      expect(join.restarted.engineSwitch.contextBytes).toBe(0)
+      let mark = client.frames.length
+      await say(client, '/fake-recall HERON-1', 'n2')
+      expect(text(await answerAfter(client, mark, 'recall:'))).toContain('noted: HERON-1')
+
+      await switchTo(client, 'claude', 'claude-sonnet-5-5')
+      await say(client, '/fake-note HERON-2', 'n3')
+      await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: HERON-2', 15_000)
+      // Returning: its own thread, given the turns it missed.
+      const back = await switchTo(client, 'codex', 'gpt-fake')
+      expect(back.restarted.engineSwitch.contextBytes).toBe(0)
+      mark = client.frames.length
+      await say(client, '/fake-recall HERON-2', 'n4')
+      const recall = text(await answerAfter(client, mark, 'recall:'))
+      expect(recall).toContain('noted: HERON-2')
+      expect(recall).not.toContain('bridge-context')
+      const rpc = fs
+        .readFileSync(path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl'), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+      expect(rpc.filter((r) => r.method === 'thread/inject_items').length).toBeGreaterThanOrEqual(2)
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
+  }, 60_000)
   it('REAL120: the effort the chat shows is the one turn/start names and the model line states', async () => {
     const rpcFile = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
     const rpcCount = () =>
