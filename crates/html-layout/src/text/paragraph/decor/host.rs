@@ -8,7 +8,7 @@
 //! (`repaint_decor`). Blink repaints the display items of the text whose
 //! decoration changed (`computed_style.cc:855`); the glyphs stay as recorded.
 use super::*;
-use crate::text::inline::{DecorPiece, decor_spans};
+use crate::text::inline::{DecorPiece, decor_pieces, decor_spans};
 use gpui::{Bounds, HostRun, Pixels, Point, Window, point};
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -48,11 +48,12 @@ impl DecorHost {
     /// change alone (`restyle_decorations`).
     pub(crate) fn keep(
         &mut self,
-        pieces: Vec<DecorPiece>,
+        pieces: &[crate::text::inline::Piece],
         base: &gpui::TextStyle,
         owner: u64,
         vcx: crate::values::ValueCx<'_>,
     ) -> Vec<DecorSpan> {
+        let pieces = decor_pieces(pieces, owner);
         let spans = decor_spans(&pieces, base, vcx);
         let owner = u32::try_from(owner).unwrap_or(0);
         let inline = pieces.iter().any(|p| p.style.is_some());

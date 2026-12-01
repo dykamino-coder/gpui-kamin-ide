@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 /// What the decorated runs read of one piece of a paragraph.
 #[derive(Clone, Debug)]
-pub struct DecorPiece {
+pub(crate) struct DecorPiece {
     /// Bytes of text; 0 for an atom.
     pub(crate) len: usize,
     /// An atom breaks a decorated run.
@@ -65,7 +65,7 @@ pub(crate) fn plain_decor(d: &Decor) -> bool {
 /// What the decorated runs read of `pieces`, the pieces of the paragraph of
 /// element `owner`; overlays take no text. The box style is kept for the
 /// text of an inline element only (whose decoration may change alone).
-pub fn decor_pieces(pieces: &[Piece], owner: u64) -> Vec<DecorPiece> {
+pub(crate) fn decor_pieces(pieces: &[Piece], owner: u64) -> Vec<DecorPiece> {
     let mut out: Vec<DecorPiece> = Vec::with_capacity(pieces.len());
     // The last kept box style of each element.
     let mut last: std::collections::HashMap<u64, Rc<BoxStyle>> = Default::default();

@@ -134,12 +134,7 @@ pub(crate) fn paragraph_spans(
         ))
         // Линии украшений рисует сам абзац (css-text-decor-3 §2); у
         // повёрнутого — прежний путь набора.
-        .decorations(
-            inline::decor_pieces(pieces, inherited.self_node),
-            &opts.text,
-            inherited.self_node,
-            opts.cx.vcx(),
-        )
+        .decorations(pieces, &opts.text, inherited.self_node, opts.cx.vcx())
 }
 
 /// Rotated vertical line set with a central dominant baseline (mixed/upright).

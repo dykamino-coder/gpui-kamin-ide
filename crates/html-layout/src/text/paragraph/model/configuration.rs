@@ -50,7 +50,7 @@ impl Paragraph {
     /// The decorated runs of `pieces`, those of element `owner` (`decor::host`).
     pub fn decorations(
         mut self,
-        pieces: Vec<crate::text::inline::DecorPiece>,
+        pieces: &[crate::text::inline::Piece],
         base: &gpui::TextStyle,
         owner: u64,
         vcx: crate::values::ValueCx<'_>,

@@ -54,7 +54,6 @@
   "crates/html/src/text/content.rs::Content": "private_interfaces",
   "crates/html/src/text/inline/inline_box.rs::InlineBoxInfo": "private_interfaces",
   "crates/html/src/text/inline/mod.rs::InlineCb": "private_interfaces",
-  "crates/html/src/text/inline/spans/decor.rs::DecorPiece": "private_interfaces",
   "crates/html/src/text/inline/mod.rs::box_marker": "struct_update",
   "crates/html/src/text/inline/mod.rs::cb_marker": "struct_update",
   "crates/html/src/text/inline/mod.rs::inline_box": "struct_update",

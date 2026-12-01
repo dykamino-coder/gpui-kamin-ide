@@ -8,8 +8,9 @@ mod spacing;
 pub use crate::text::inline::spans::autospace::autospace_spans;
 pub(super) use crate::text::inline::spans::autospace::ideographic;
 pub use crate::text::inline::spans::bidi_spacing::{bidi_letter_spans, block_letter_spacing};
-pub(crate) use crate::text::inline::spans::decor::{DecorInk, decor_spans};
-pub use crate::text::inline::spans::decor::{DecorPiece, decor_pieces};
+pub(crate) use crate::text::inline::spans::decor::{
+    DecorInk, DecorPiece, decor_pieces, decor_spans,
+};
 pub use crate::text::inline::spans::position::rel_spans;
 pub use crate::text::inline::spans::position::shift_spans;
 pub use crate::text::inline::spans::spacing::letter_spans;
