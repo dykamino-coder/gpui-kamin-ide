@@ -11,6 +11,7 @@ import { terminalEnv } from './terminal-env'
 import { launchEngineCommand } from '../engine/admin-commands'
 import type { EngineTerminalLaunch } from '../engine/admin-driver'
 import { warnLog } from '../logging'
+import { typeWhenReady } from './terminal-type-when-ready'
 
 const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
 
@@ -99,19 +100,23 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       }
     }
     // A launch may name a TUI command to type once the CLI shows its input prompt.
-    let seen = ''
+    const autoType =
+      pendingType &&
+      typeWhenReady({
+        ...pendingType,
+        write: (data) => {
+          if (exited || disconnected) throw new Error('Console closed')
+          pty.write(data)
+        },
+        hint: (message) => {
+          if (exited || disconnected) return
+          outputBuffer += `\r\n\x1b[33m${message}\x1b[0m\r\n`
+          flushOutput()
+        },
+      })
     pty.onData((data: string) => {
       if (exited || disconnected) return
-      if (pendingType) {
-        seen = (seen + data.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')).slice(-4000)
-        if (seen.includes(pendingType.ready)) {
-          const text = pendingType.text
-          pendingType = undefined
-          setTimeout(() => {
-            if (!exited) pty.write(`${text}\r`)
-          }, 300)
-        }
-      }
+      autoType?.output(data)
       outputBuffer += data
       // Reset trailing timer on each chunk — wait for gap in output
       if (trailTimer) clearTimeout(trailTimer)
@@ -126,6 +131,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
     pty.onExit(({ exitCode }: { exitCode: number }) => {
       if (exited) return
       exited = true
+      autoType?.dispose()
       // kill() is asynchronous: keep the lease until the CLI actually exits.
       void release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
       // Flush and cancel both debounce timers before the final frame closes the socket.
@@ -143,6 +149,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       try {
         const msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
         if (msg.type === 'input' && typeof msg.data === 'string') {
+          autoType?.userInput()
           pty.write(msg.data)
         } else if (msg.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
           pty.resize(Math.max(1, msg.cols), Math.max(1, msg.rows))
@@ -157,6 +164,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
 
     function cleanup() {
       disconnected = true
+      autoType?.dispose()
       clearOutputTimers()
       outputBuffer = ''
       if (!exited && !stopping) {
