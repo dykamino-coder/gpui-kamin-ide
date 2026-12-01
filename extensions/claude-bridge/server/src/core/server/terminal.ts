@@ -108,10 +108,10 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
           if (exited || disconnected) throw new Error('Console closed')
           pty.write(data)
         },
+        // Outside the TUI's screen: its next redraw would overwrite text in the stream.
         hint: (message) => {
-          if (exited || disconnected) return
-          outputBuffer += `\r\n\x1b[33m${message}\x1b[0m\r\n`
-          flushOutput()
+          if (!exited && !disconnected && ws.readyState === WS.OPEN)
+            ws.send(JSON.stringify({ type: 'notice', data: message }))
         },
       })
     pty.onData((data: string) => {
@@ -149,7 +149,9 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       try {
         const msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString())
         if (msg.type === 'input' && typeof msg.data === 'string') {
-          autoType?.userInput()
+          // The client marks keyboard and paste input; xterm's automatic replies
+          // to the CLI's queries (device attributes, colours, focus, mouse) are not.
+          if (msg.user === true) autoType?.userInput()
           pty.write(msg.data)
         } else if (msg.type === 'resize' && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
           pty.resize(Math.max(1, msg.cols), Math.max(1, msg.rows))

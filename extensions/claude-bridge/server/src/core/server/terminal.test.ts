@@ -284,11 +284,25 @@ describe('a console action that types a TUI command', () => {
   it('leaves the command to the user who typed first', async () => {
     const cli = await usageConsole()
     try {
-      cli.client.send(JSON.stringify({ type: 'input', data: 'x' }))
+      cli.client.send(JSON.stringify({ type: 'input', data: 'x', user: true }))
       await vi.waitFor(() => expect(cli.write).toHaveBeenCalledWith('x'))
       cli.events.emit('data', '? for shortcuts')
       await pause(800)
       expect(cli.write.mock.calls).toEqual([['x']])
+    } finally {
+      await cli.close()
+    }
+  })
+
+  it("keeps typing after the terminal answers the CLI's queries by itself", async () => {
+    const cli = await usageConsole()
+    try {
+      // xterm.js replies to device-attributes and colour queries and reports focus.
+      for (const data of ['\x1b[?1;2c', '\x1b]11;rgb:0a0a/0c0c/0f0f\x1b\\', '\x1b[I'])
+        cli.client.send(JSON.stringify({ type: 'input', data }))
+      await vi.waitFor(() => expect(cli.write).toHaveBeenCalledTimes(3))
+      cli.events.emit('data', '? for shortcuts')
+      await vi.waitFor(() => expect(cli.write.mock.calls.slice(3)).toEqual([['/usage'], ['\r']]))
     } finally {
       await cli.close()
     }
@@ -301,7 +315,16 @@ describe('a console action that types a TUI command', () => {
     const cli = await usageConsole(write)
     try {
       cli.events.emit('data', '? for shortcuts')
-      await vi.waitFor(() => expect(cli.frames.map((f) => f.data ?? '').join('')).toContain('Type /usage'))
+      // A frame of its own: written into the stream, the TUI's next redraw would erase it.
+      await vi.waitFor(() =>
+        expect(cli.frames.filter((f) => f.type === 'notice')).toEqual([{ type: 'notice', data: 'Type /usage' }]),
+      )
+      expect(
+        cli.frames
+          .filter((f) => f.type === 'output')
+          .map((f) => f.data)
+          .join(''),
+      ).not.toContain('Type /usage')
       expect(write).toHaveBeenCalledOnce()
     } finally {
       await cli.close()

@@ -3,10 +3,12 @@
 // text: TUIs draw it with colours and cursor moves instead of spaces, so every
 // escape sequence and all whitespace are removed before comparing.
 
-/** CSI, OSC (to BEL or ST), charset selection, other two-byte escapes, C0 controls. */
-const CONTROL = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][\s\S]*?(?:\x07|\x1b\\)|\x1b[()*+][0-~]|\x1b[ -~]|[\x00-\x1f\x7f]/g
+/** CSI, OSC (to BEL or ST), DCS/SOS/PM/APC strings (to ST), charset selection,
+ *  other two-byte escapes, C0 controls. */
+const CONTROL =
+  /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][\s\S]*?(?:\x07|\x1b\\)|\x1b[PX^_][\s\S]*?\x1b\\|\x1b[()*+][0-~]|\x1b[ -~]|[\x00-\x1f\x7f]/g
 /** An escape sequence still open at the end of the output seen so far. */
-const OPEN_TAIL = /\x1b(?:\[[0-?]*[ -/]*|\](?:(?!\x07|\x1b\\)[\s\S])*|[()*+])?$/
+const OPEN_TAIL = /\x1b(?:\[[0-?]*[ -/]*|[\]PX^_](?:(?!\x07|\x1b\\)[\s\S])*|[()*+])?$/
 
 export function visibleText(output: string): string {
   return output.replace(OPEN_TAIL, '').replace(CONTROL, '').replace(/\s+/g, '')
@@ -18,20 +20,22 @@ export interface TypeWhenReadyOptions {
   write(data: string): void
   /** Shown in the console when the command could not be typed. */
   hint(message: string): void
-  timeoutMs?: number
+  /** How long the engine's CLI may take to show its prompt (from its launch record). */
+  timeoutMs: number
   /** The pause before the text, and between the text and Enter. */
   delayMs?: number
 }
 
 export interface TypeWhenReady {
   output(data: string): void
-  /** The user typed first: the command is theirs to type. */
+  /** The user typed first (keyboard or paste, not a terminal's automatic
+   *  reply): the command is theirs to type, and a typed text gets no Enter. */
   userInput(): void
   dispose(): void
 }
 
 export function typeWhenReady(options: TypeWhenReadyOptions): TypeWhenReady {
-  const { ready, text, write, hint, timeoutMs = 20000, delayMs = 300 } = options
+  const { ready, text, write, hint, timeoutMs, delayMs = 300 } = options
   const target = ready.replace(/\s+/g, '')
   let seen = ''
   let state: 'waiting' | 'typing' | 'done' = 'waiting'

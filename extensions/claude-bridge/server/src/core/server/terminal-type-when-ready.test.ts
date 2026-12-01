@@ -17,6 +17,8 @@ describe('typing a TUI command when the prompt shows', () => {
   it('reads the visible text through colours, cursor moves, titles and charset switches', () => {
     expect(visibleText('\x1b]0;title\x07\x1b(B\x1b[2m?\x1b[1Cfor\x1b[0m\x1b[5;1Hshortcuts\r\n')).toBe('?forshortcuts')
     expect(visibleText('\x1b]8;;https://x\x1b\\link\x1b]8;;\x1b\\')).toBe('link')
+    // A DCS reply (XTGETTCAP) carries no visible text.
+    expect(visibleText('\x1bP1+r544e=787465726d\x1b\\? for shortcuts')).toBe('?forshortcuts')
     // A sequence cut at the end of a chunk is not read as text.
     expect(visibleText('? for\x1b[1')).toBe('?for')
   })
