@@ -292,13 +292,15 @@ await rpc('initialize', {
   clientInfo: { name: 'fake-agy', version: '0' },
 })
 // Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
-// agy (1.5.20 in the image, 1.5.21 alike) declares to the model directly only the tools a server marks
-// `_meta["antigravity/alwaysLoad"]: true`; the rest are loaded on demand, and
-// on the stand the model then saw no Bridge tool at all (live turn, 01.12).
-const listedTools = (await rpc('tools/list', {})).result?.tools ?? []
-const listed = new Set(listedTools.map((tool) => tool.name))
+const listed = new Set(((await rpc('tools/list', {})).result?.tools ?? []).map((tool) => tool.name))
+// On the stand (agy 1.5.20) the model got no declaration for a Bridge tool that
+// mcp_config.json does not mark `tools.<name>.eager` (agy's McpServer.tools
+// map); the rest are loaded on demand, and the model then answered without
+// calling one (live turns 6–8). Only marked tools are declared here.
 const declared = new Set(
-  listedTools.filter((tool) => tool._meta?.['antigravity/alwaysLoad'] === true).map((tool) => tool.name),
+  Object.entries(mcp.tools ?? {})
+    .filter(([name, options]) => options?.eager === true && listed.has(name))
+    .map(([name]) => name),
 )
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)

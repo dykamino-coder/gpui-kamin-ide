@@ -111,10 +111,6 @@ export interface PtySession {
    *  JSON (undefined: nothing). A throw answers HTTP 500, so the relay applies
    *  its per-event failure answer. */
   nativeHooks?: (event: string, payload: Record<string, unknown>) => object | undefined | Promise<object | undefined>
-  /** Set by an engine driver whose CLI reads its own `_meta` keys on the
-   *  gateway's tools/list entries (an engine-defined loading hint); the gateway
-   *  adds them to every tool it lists for this session. */
-  mcpToolMeta?: Readonly<Record<string, unknown>>
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else

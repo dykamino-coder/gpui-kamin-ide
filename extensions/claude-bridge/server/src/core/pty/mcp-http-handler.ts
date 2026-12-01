@@ -63,14 +63,10 @@ const MCP_PER_RESULT_CEILING = 500_000
 const TRUNCATION_NOTICE_RESERVE = 2_048
 const DEFAULT_TRUNCATION_BUDGET = MCP_PER_RESULT_CEILING - TRUNCATION_NOTICE_RESERVE
 
-/** A tools/list entry that lets the CLI keep results up to the ceiling inline;
- *  `engineMeta` — the session driver's own `_meta` keys (PtySession.mcpToolMeta). */
-export function withResultSize<T extends object>(
-  tool: T,
-  engineMeta?: Readonly<Record<string, unknown>>,
-): T & { _meta: Record<string, unknown> } {
+/** A tools/list entry that lets the CLI keep results up to the ceiling inline. */
+export function withResultSize<T extends object>(tool: T): T & { _meta: Record<string, unknown> } {
   const meta = (tool as { _meta?: Record<string, unknown> })._meta
-  return { ...tool, _meta: { ...meta, ...engineMeta, 'anthropic/maxResultSizeChars': MCP_PER_RESULT_CEILING } }
+  return { ...tool, _meta: { ...meta, 'anthropic/maxResultSizeChars': MCP_PER_RESULT_CEILING } }
 }
 export function truncateMcpResult(result: Record<string, unknown>, toolName: string): Record<string, unknown> {
   const content = result.content as Array<Record<string, unknown>> | undefined
@@ -629,7 +625,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       // (INC-2026-0072) and any external tools registered via WS.
       const catalog = sessionToolCatalog(session)
       const { builtinTools, externalTools } = catalog
-      const toolList = catalog.tools.map((tool) => withResultSize(tool, session.mcpToolMeta))
+      const toolList = catalog.tools.map(withResultSize)
       observeMcpCatalog(session, toolList)
 
       logMcpRequest(session, 'tools/list', 'ok', undefined, Date.now() - reqStart)
