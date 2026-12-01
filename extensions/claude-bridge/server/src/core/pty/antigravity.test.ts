@@ -692,11 +692,12 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(JSON.stringify(saved)).toContain('Client file content')
     expect(JSON.stringify(saved)).toContain('Denied on client')
     expect(JSON.stringify(saved)).toContain('Native tool denied')
-    // Both names agy 1.5.20 gives an MCP call pass the hook; a native tool does not.
+    // Bridge's tools are declared up front (eager): their calls pass the hook;
+    // a native tool does not.
     const calls = saved.flatMap((r) => r.message?.content ?? []).filter((b: any) => b.type === 'tool_use')
     expect(calls.map((b: any) => b.name)).toEqual([
-      'call_mcp_tool',
-      'call_mcp_tool',
+      'mcp_bridge_Read',
+      'mcp_bridge_Read',
       'mcp_bridge_ClientLookup',
       'run_command',
     ])
