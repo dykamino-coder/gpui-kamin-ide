@@ -18,6 +18,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { observeAntigravityStatus } from './antigravity-status'
 import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
@@ -223,6 +224,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return undefined
       }
       case 'Status': {
+        // The shared account's quota and default model, for the engine card.
+        observeAntigravityStatus(payload, !!config.model)
         const state = payload.agent_state
         if (state === 'authenticating') signInRequired()
         else if (state === 'error') control?.nativeStatus('error')

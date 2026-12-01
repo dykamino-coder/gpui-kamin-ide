@@ -52,7 +52,8 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         error: failed ? 'Account check failed; try refreshing' : null,
       }),
       details: async (id) => ({
-        ...(id !== 'antigravity' ? { models: 4, defaultModel: 'fixture-default-model' } : {}),
+        models: 4,
+        defaultModel: 'fixture-default-model',
         ...(id === 'claude' ? { quotas: [{ label: '5-hour', remaining: 75, limit: 100, unit: '%' }] } : {}),
         network: { proxy: false, tlsVerify: true },
       }),

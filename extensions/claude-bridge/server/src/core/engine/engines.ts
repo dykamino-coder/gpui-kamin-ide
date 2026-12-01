@@ -234,7 +234,18 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     },
     accountSource: null,
     pricing: 'unpriced',
-    cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },
+    cli: {
+      command: 'agy',
+      args: ['--version'],
+      env: AGY_LAUNCH_ENV,
+      // The isolated harness (test-support/run.mjs) probes its fake agy, as Claude's probe does.
+      invocation: async () => {
+        const [{ devCli }, { fileURLToPath }] = await Promise.all([import('../pty/dev-cli'), import('node:url')])
+        const fake = devCli()
+        const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
+        return fake ? { command: fake.command, args: [fixture, '--version'] } : { command: 'agy', args: ['--version'] }
+      },
+    },
     driver: antigravityCardDriver,
     // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts):
     // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
@@ -247,8 +258,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     admin: {
       ...COMMON_ADMIN,
       login: 'terminal',
-      models: 'pending',
-      quotas: 'pending',
+      models: 'catalog',
+      quotas: 'available',
       usage: 'pending',
       settings: 'pending',
     },

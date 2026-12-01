@@ -61,6 +61,8 @@ afterEach(async () => {
   }
   await closeServers()
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+  ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
+  ;(await import('./antigravity-status')).resetAntigravityStatusForTests()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
@@ -517,6 +519,8 @@ interface StartOptions {
   deferred?: boolean
   dir?: string
   cwd?: string
+  /** null: no `--model`, as a resume that restores the chat's pick. */
+  model?: string | null
 }
 
 /** The test server is Bridge on config.port: the real MCP gateway
@@ -581,7 +585,7 @@ async function start(options: StartOptions = {}) {
     settingsDirSource: resume ? 'reuse' : 'fresh',
     config: {
       engine: 'antigravity',
-      model: 'fake-google-model',
+      ...(options.model === null ? {} : { model: options.model ?? 'fake-google-model' }),
       ...(options.cwd ? { cwd: options.cwd } : {}),
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
@@ -870,4 +874,38 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(() => assertBridgeOwnedAntigravityHome(path.dirname(root), root)).toThrow('operator home')
     expect(() => assertBridgeOwnedAntigravityHome(path.join(root, '.kamin-bridge', 'antigravity'), root)).not.toThrow()
   })
+})
+
+describe('Antigravity engine card', () => {
+  it('shows the model list, the default model and the quota buckets the status line reported', async () => {
+    const { antigravityCardDriver } = await import('../engine/card-drivers')
+    const { prepareAntigravityHome } = await import('./antigravity-home')
+    // Before any status line: the model list only.
+    const empty = await antigravityCardDriver.details(true)
+    expect(empty).toMatchObject({ models: 5 })
+    expect(empty).not.toHaveProperty('quotas')
+    expect(empty).not.toHaveProperty('defaultModel')
+    const cli = await start({ model: null })
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
+      .toBe(2)
+    const details = await antigravityCardDriver.details(false)
+    expect(details).toMatchObject({
+      models: 5,
+      defaultModel: 'fake-google-model',
+      // A disabled bucket has no share to show.
+      quotas: [
+        { label: 'Fake pool weekly', remaining: 75, limit: 100, unit: '%' },
+        { label: 'Fake pool hourly', remaining: 50, limit: 100, unit: '%' },
+      ],
+    })
+    // The default saved in agy's settings (its `/model`) wins over the observed one.
+    const settings = path.join(prepareAntigravityHome().appDir, 'settings.json')
+    fs.writeFileSync(
+      settings,
+      JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), model: 'fake-flash' }),
+    )
+    expect((await antigravityCardDriver.details(false)).defaultModel).toBe('fake-flash')
+  }, 40000)
 })

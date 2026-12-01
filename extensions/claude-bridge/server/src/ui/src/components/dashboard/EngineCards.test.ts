@@ -139,8 +139,14 @@ it('shows loading, missing CLI, signed-out, signed-in and check errors without h
   expect(engineCardState(engines[1])).toBe('warning')
   engines[1].account.loggedIn = true
   expect(engineCardState(engines[1])).toBe('ok')
-  const signedInButton = nodes(view()).filter((node) => node.props['data-engine-sign-in'])[1]
-  expect(signedInButton.props['data-primary']).toBe(false)
+  // A signed-in engine has no sign-in button; the others keep theirs.
+  const cards = nodes(view()).filter((node) => node.props['data-engine-card'])
+  const signIn = (card: Node) => nodes(card).find((node) => node.props['data-engine-sign-in'])
+  expect(signIn(cards[1])).toBeUndefined()
+  expect(signIn(cards[0])).toBeDefined()
+  expect(signIn(cards[2])).toBeDefined()
+  engines[2].account = { loggedIn: true, error: null }
+  expect(signIn(nodes(view()).filter((node) => node.props['data-engine-card'])[2])).toBeUndefined()
   engines[1].account = { loggedIn: null, error: 'Check failed' }
   expect(engineCardState(engines[1])).toBe('error')
   expect(engineInventoryItems(engines[1])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })

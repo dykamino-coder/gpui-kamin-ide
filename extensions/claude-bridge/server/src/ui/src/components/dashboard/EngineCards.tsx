@@ -163,20 +163,23 @@ export function EngineCard({
         }}
       >
         <div class={styles.actions}>
-          <button
-            class={styles.signIn}
-            data-engine-sign-in
-            data-primary={!!account.error || !account.loggedIn}
-            type="button"
-            disabled={!canLogin || !!account.loggedIn || device.busy || !!device.view.pending}
-            onClick={login}
-          >
-            <i
-              class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'}
-              aria-hidden="true"
-            />
-            Sign in with {engine.displayName}
-          </button>
+          {/* A signed-in account has nothing to sign in to: every engine hides the button. */}
+          {!account.loggedIn && (
+            <button
+              class={styles.signIn}
+              data-engine-sign-in
+              data-primary={!!account.error || !account.loggedIn}
+              type="button"
+              disabled={!canLogin || device.busy || !!device.view.pending}
+              onClick={login}
+            >
+              <i
+                class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'}
+                aria-hidden="true"
+              />
+              Sign in with {engine.displayName}
+            </button>
+          )}
           <div class={styles.enabled}>
             <span>Enabled</span>
             <button

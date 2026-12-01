@@ -81,7 +81,22 @@ export const antigravityCardDriver: EngineAdminDriver = {
   async account(fresh) {
     return (await import('../pty/antigravity-home')).antigravityAccount(fresh)
   },
-  async details() {
-    return { network: await network() }
+  // The model list of the shared account (`agy models`), the model agy runs
+  // when a chat names none, and the quota its status line last reported.
+  async details(fresh) {
+    const [{ loadAntigravityModels }, status, { prepareAntigravityHome }] = await Promise.all([
+      import('../pty/antigravity-catalog'),
+      import('../pty/antigravity-status'),
+      import('../pty/antigravity-home'),
+    ])
+    const models = await loadAntigravityModels(fresh).catch(() => null)
+    const defaultModel = status.antigravityDefaultModel(prepareAntigravityHome().appDir)
+    const quotas = status.antigravityQuotas()
+    return {
+      ...(models ? { models: models.length } : {}),
+      ...(defaultModel ? { defaultModel } : {}),
+      ...(quotas?.length ? { quotas } : {}),
+      network: await network(),
+    }
   },
 }

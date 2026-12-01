@@ -2,7 +2,10 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const probes = vi.hoisted(() => ({ exec: vi.fn(), codex: vi.fn(), claudeCommand: 'fixture-claude' }))
 vi.mock('node:child_process', () => ({ execFile: probes.exec }))
-vi.mock('../pty/dev-cli', () => ({ claudeInvocation: (args: string[]) => ({ command: probes.claudeCommand, args }) }))
+vi.mock('../pty/dev-cli', () => ({
+  claudeInvocation: (args: string[]) => ({ command: probes.claudeCommand, args }),
+  devCli: () => undefined,
+}))
 vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ availability: probes.codex }) }))
 import { engineCliStatus } from './cli-status'
 

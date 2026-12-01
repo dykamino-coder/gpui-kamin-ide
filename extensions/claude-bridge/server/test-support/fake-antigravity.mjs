@@ -7,9 +7,14 @@ import { exec, spawn } from 'node:child_process'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
+const harness = process.env.BRIDGE_DEV_FAKE_CLI === '1' && ['test', 'development'].includes(process.env.NODE_ENV)
+// The card's version probe runs in the server's own home and touches no file.
+if (harness && process.argv[2] === '--version') {
+  process.stdout.write('agy 0.0.0-fake\n')
+  process.exit(0)
+}
 if (
-  process.env.BRIDGE_DEV_FAKE_CLI !== '1' ||
-  !['test', 'development'].includes(process.env.NODE_ENV) ||
+  !harness ||
   !home ||
   !isolated ||
   !path.isAbsolute(isolated) ||
@@ -25,9 +30,40 @@ if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Er
 if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true')
   throw new Error('Fake Antigravity expects the engine launch settings')
 const value = (flag) => args[args.indexOf(flag) + 1]
+// Выдуманный каталог в формате `agy models`: вариант усилия — суффикс id.
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+const CATALOG = [
+  ['fake-pro-low', 'Fake Pro (Low)'],
+  ['fake-pro-medium', 'Fake Pro (Medium)'],
+  ['fake-pro-high', 'Fake Pro (High)'],
+  ['fake-flash', 'Fake Flash'],
+  ['fake-google-model', 'Fake Google Model'],
+]
+const variant = (id, level) => {
+  const family = /^(.+)-(?:low|medium|high|xhigh|max)$/.exec(id)?.[1]
+  return family && CATALOG.some(([m]) => m === `${family}-${level}`) ? `${family}-${level}` : null
+}
+const fail = (message) => {
+  process.stderr.write(`Error: ${message}\n`)
+  process.exit(1)
+}
+if (args[0] === 'models') {
+  process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
+  process.exit(0)
+}
+// Отказы настоящего agy 1.5.20 на флагах запуска (строки его ошибок).
+if (args.includes('--effort')) {
+  const effort = value('--effort')
+  const flagModel = args.includes('--model') ? value('--model') : 'fake-google-model'
+  const own = /-(low|medium|high|xhigh|max)$/.exec(flagModel)?.[1]
+  if (!LEVELS.includes(effort)) fail(`invalid --effort "${effort}" (valid: ${LEVELS.join(', ')})`)
+  if (own && own !== effort) fail(`--model ${flagModel} conflicts with --effort=${effort}`)
+  if (!own) fail(`--effort is not supported for model "${flagModel}"`)
+  if (!variant(flagModel, effort)) fail(`--effort=${effort} is not supported for model "${flagModel}"`)
+}
 const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
 if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid fake native id')
-const model = args.includes('--model') ? value('--model') : 'fake-google-model'
+let model = args.includes('--model') ? value('--model') : 'fake-google-model'
 // Общий дом сервера: настройки, хуки, вход и журналы. Каталог сессии (cwd) — workspace.
 const app = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
 const globalConfig = path.join(home, '.gemini', 'config')
@@ -73,6 +109,12 @@ const status = (agent_state) =>
     transcript_path: transcript,
     agent_state,
     model: { id: model, display_name: model, effort: null },
+    // Invented buckets in agy's StatusLineData.quota shape; one disabled.
+    quota: {
+      fake_pool_weekly: { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
+      fake_pool_hourly: { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
+      fake_pool_off: { remaining_fraction: 1, disabled: true },
+    },
   })
 let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
 // Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
