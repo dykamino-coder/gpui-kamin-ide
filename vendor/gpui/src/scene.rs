@@ -14,6 +14,8 @@ mod record; mod group_replay; pub(crate) use group_replay::GroupLabel;
 #[doc(hidden)]
 pub use damage::{DAMAGE_TILE, FrameShift, SHIFT_KIND_NAMES, SHIFT_KINDS, SHIFT_RECTS, SceneDamage, ShiftStats, set_shift_budget_us};
 mod vector_transform;
+mod corner_clip;
+pub use corner_clip::CornerClip;
 mod projected;
 pub use projected::homography_image;
 pub(crate) mod affine_transform;
@@ -1507,6 +1509,22 @@ impl Primitive {
         }
     }
 
+    /// KaminIDE patch: the rounded clip it is drawn through (`CornerClip`);
+    /// a surface (a backdrop or a group's result) has none.
+    pub(crate) fn corner_clip_mut(&mut self) -> Option<&mut CornerClip> {
+        match self {
+            Primitive::Shadow(p) => Some(&mut p.corner_clip),
+            Primitive::Quad(p) => Some(&mut p.corner_clip),
+            Primitive::Gradient(p) => Some(&mut p.quad.corner_clip),
+            Primitive::Path(p) => Some(&mut p.corner_clip),
+            Primitive::Underline(p) => Some(&mut p.corner_clip),
+            Primitive::MonochromeSprite(p) => Some(&mut p.corner_clip),
+            Primitive::SubpixelSprite(p) => Some(&mut p.corner_clip),
+            Primitive::PolychromeSprite(p) => Some(&mut p.corner_clip),
+            Primitive::Surface(_) => None,
+        }
+    }
+
     pub(crate) fn order_mut(&mut self) -> &mut DrawOrder {
         match self {
             Primitive::Shadow(p) => &mut p.order,
@@ -1856,6 +1874,8 @@ pub struct Quad {
     pub border_widths: Edges<ScaledPixels>,
     /// KaminIDE patch: elliptical corners (`CornerEllipse`); off: circular.
     pub ellipse: CornerEllipse,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CornerClip`).
+    pub corner_clip: CornerClip,
     /// KaminIDE patch: преобразование квада (`transform` в CSS).
     ///
     /// У спрайтов оно было с самого начала, у квадов — нет, поэтому повернуть
@@ -1914,6 +1934,8 @@ pub struct Underline {
     pub color: Hsla,
     pub thickness: ScaledPixels,
     pub wavy: PaddedBool32,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CornerClip`).
+    pub corner_clip: CornerClip,
 }
 
 impl From<Underline> for Primitive {
@@ -1942,6 +1964,8 @@ pub struct Shadow {
     /// 0 = drop shadow (rendered outside the element), 1 = inset shadow (rendered inside).
     pub inset: u32,
     pub pad: u32, // align to 8 bytes
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CornerClip`).
+    pub corner_clip: CornerClip,
 }
 
 impl From<Shadow> for Primitive {
@@ -2091,6 +2115,8 @@ pub struct MonochromeSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub tile: AtlasTile,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CornerClip`).
+    pub corner_clip: CornerClip,
     pub transformation: TransformationMatrix,
 }
 
@@ -2110,6 +2136,8 @@ pub struct SubpixelSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub tile: AtlasTile,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CornerClip`).
+    pub corner_clip: CornerClip,
     pub transformation: TransformationMatrix,
 }
 
@@ -2136,6 +2164,8 @@ pub struct PolychromeSprite {
     /// `bounds`, each cell exactly as a sprite of that cell would draw it.
     /// Zero: one image stretched over `bounds`.
     pub pattern: Size<ScaledPixels>,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CornerClip`).
+    pub corner_clip: CornerClip,
     /// KaminIDE patch: преобразование картинки — см. `Quad::transformation`.
     /// Поле последнее и обязано совпадать с концом структуры в шейдере.
     pub transformation: TransformationMatrix,
@@ -2249,6 +2279,9 @@ pub struct Path<P: Clone + Debug + Default + PartialEq> {
     pub order: DrawOrder,
     pub bounds: Bounds<P>,
     pub content_mask: ContentMask<P>,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through, in
+    /// device pixels (`CornerClip`; set when the scaled path is painted).
+    pub corner_clip: CornerClip,
     pub vertices: Vec<PathVertex<P>>,
     pub color: Background,
     /// Original color coordinates and destination-to-source matrix for vector presentation.
@@ -2272,6 +2305,7 @@ impl Path<Pixels> {
                 size: Default::default(),
             },
             content_mask: Default::default(),
+            corner_clip: CornerClip::default(),
             color: Default::default(),
             color_mapping: None,
             contour_count: 0,
@@ -2285,6 +2319,7 @@ impl Path<Pixels> {
             order: self.order,
             bounds: self.bounds.scale(factor),
             content_mask: self.content_mask.scale(factor),
+            corner_clip: self.corner_clip,
             vertices: self
                 .vertices
                 .iter()

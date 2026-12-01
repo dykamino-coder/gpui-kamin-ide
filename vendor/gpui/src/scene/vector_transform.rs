@@ -85,6 +85,10 @@ fn surface(p: &mut PaintSurface, t: VectorTransform, m: TransformationMatrix) {
 }
 
 fn primitive(p: &mut Primitive, t: VectorTransform, m: TransformationMatrix) {
+    // KaminIDE patch: the rounded clip follows the masks (`corner_mapped`).
+    if let Some(clip) = p.corner_clip_mut() {
+        *clip = super::affine_transform::corner_mapped(*clip, &m);
+    }
     match p {
         Primitive::Gradient(g) => {
             let p = &mut g.quad;

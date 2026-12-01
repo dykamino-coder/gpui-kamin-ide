@@ -127,6 +127,7 @@ mod tests {
             grayscale: false.into(),
             opacity: 1.,
             corner_radii: Default::default(),
+            corner_clip: Default::default(),
         }
     }
 

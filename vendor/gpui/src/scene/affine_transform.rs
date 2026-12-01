@@ -28,6 +28,17 @@ pub(crate) fn placed(b: Bounds<ScaledPixels>, m: &TransformationMatrix) -> Bound
     Bounds::new(point(ScaledPixels(x0), ScaledPixels(y0)), crate::size(ScaledPixels(x1 - x0), ScaledPixels(y1 - y0)))
 }
 
+/// The rounded clip through `m`: a scale and a translation keep its curve
+/// (`CornerClip::mapped`); a rotation by quarter turns or a mirror would move
+/// its radii to other corners, and anything else is not a rounded rectangle
+/// on the device, so those leave only the mask's rectangle.
+pub(crate) fn corner_mapped(clip: CornerClip, m: &TransformationMatrix) -> CornerClip {
+    let r = m.rotation_scale;
+    let scale_only = r[0][1].abs() < 1e-4 && r[1][0].abs() < 1e-4;
+    let mapped = scale_only.then(|| clip.mapped([r[0][0], r[1][1]], m.translation)).flatten();
+    mapped.unwrap_or_default()
+}
+
 fn map(p: Point<ScaledPixels>, m: &TransformationMatrix) -> Point<ScaledPixels> {
     let p = m.apply(point(crate::px(p.x.0), crate::px(p.y.0)));
     point(ScaledPixels(p.x.0), ScaledPixels(p.y.0))
@@ -103,6 +114,14 @@ impl Scene {
                 // Layer bounds are placed like live layers under a matrix.
                 PaintOperation::StartLayer(b, _) => *b = placed(*b, matrix),
                 _ => {}
+            }
+            // KaminIDE patch: the rounded clip goes where the mask goes; a map
+            // that is not axis-aligned leaves the mask's rectangle alone.
+            if masks
+                && let PaintOperation::Primitive(p) = &mut command
+                && let Some(clip) = p.corner_clip_mut()
+            {
+                *clip = corner_mapped(*clip, matrix);
             }
             scene.replay_image_operation(command, &self.book.images);
         }

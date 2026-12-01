@@ -2824,6 +2824,8 @@ struct PathRasterizationSprite {
     bounds: Bounds<ScaledPixels>,
     color_bounds: Bounds<ScaledPixels>,
     color_transform: TransformationMatrix,
+    /// KaminIDE patch: the path's rounded clip (`gpui::CornerClip`).
+    corner_clip: gpui::CornerClip,
 }
 
 #[derive(Clone, Copy)]

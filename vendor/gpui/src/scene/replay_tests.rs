@@ -203,6 +203,7 @@ fn finish_keeps_the_paint_order_of_equal_order_sprites() {
     let sprite = |tile_id: u32, x: f32| MonochromeSprite {
         order: 7,
         pad: 0,
+        corner_clip: Default::default(),
         bounds: rect(x, 0., 10., 10.),
         content_mask: ContentMask { bounds: rect(x, 0., 10., 10.) },
         color: Hsla::default(),

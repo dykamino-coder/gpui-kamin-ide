@@ -77,7 +77,16 @@ pub(in crate::scene) fn scrolled(
     rect.origin += offset;
     *matrix = moved.matrix();
     mask(primitive.content_mask_mut(), offset, None);
+    curve(primitive, offset);
     Some(moved)
+}
+
+/// The rounded clip moves with the primitive: it is the clip of a box the
+/// primitive's content lies in, painted at the same offset.
+fn curve(primitive: &mut Primitive, offset: Point<ScaledPixels>) {
+    if let Some(clip) = primitive.corner_clip_mut() {
+        *clip = clip.moved(offset);
+    }
 }
 
 pub(in crate::scene) fn primitive(
@@ -85,6 +94,7 @@ pub(in crate::scene) fn primitive(
     offset: Point<ScaledPixels>,
     clip: Option<Bounds<ScaledPixels>>,
 ) {
+    curve(primitive, offset);
     match primitive {
         Primitive::Gradient(g) => {
             let p = &mut g.quad;

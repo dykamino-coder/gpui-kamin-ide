@@ -3532,6 +3532,7 @@ impl Window {
             grayscale: false.into(),
             bounds,
             content_mask,
+            corner_clip: crate::CornerClip::default(),
             corner_radii,
             tile: texture.0.clone(),
             opacity,
@@ -3576,6 +3577,7 @@ impl Window {
             grayscale: false.into(),
             bounds,
             content_mask,
+            corner_clip: crate::CornerClip::default(),
             corner_radii,
             tile: texture.0.clone(),
             opacity,
@@ -3858,6 +3860,7 @@ impl Window {
                 .color
                 .unwrap_or_default()
                 .opacity(self.element_opacity()),
+            corner_clip: crate::CornerClip::default(),
             thickness: self.snap_stroke(style.thickness),
             wavy: style.wavy.into(),
         }
@@ -5803,6 +5806,7 @@ impl Window {
                 continue;
             }
             let hole = (bounds + shadow.offset).dilate(-shadow.spread_radius);
+                corner_clip: crate::CornerClip::default(),
             // Clamp at zero so a large spread can't produce negative radii, which would
             // break the SDF in the shader.
             let zero = Pixels::ZERO;
@@ -5848,6 +5852,7 @@ impl Window {
         // Rounded corners need only be excluded on one axis. Either candidate
         // is empty of border pixels, so use the larger interior.
         let horizontal_band = inset_bounds(
+                corner_clip: crate::CornerClip::default(),
             point(widths.left, widths.top.max(edge_radii.top)),
             point(widths.right, widths.bottom.max(edge_radii.bottom)),
         );
@@ -5923,6 +5928,7 @@ impl Window {
 
         // Splitting a border-only quad around its empty interior avoids shading
         // every transparent pixel inside large outlines.
+            corner_clip: crate::CornerClip::default(),
         let outer_bounds = quad.bounds;
         let inner_bounds = Self::largest_border_interior(&quad);
 
@@ -6052,6 +6058,7 @@ impl Window {
         color: Hsla,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
+            corner_clip: crate::CornerClip::default(),
 
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
@@ -6156,6 +6163,7 @@ impl Window {
         &mut self,
         origin: Point<Pixels>,
         font_id: FontId,
+                    corner_clip: crate::CornerClip::default(),
         glyph_id: GlyphId,
         font_size: Pixels,
     ) -> Result<()> {
@@ -6166,6 +6174,7 @@ impl Window {
     /// multiplied into the sprite opacity (a color glyph is painted with the
     /// paint's alpha, like Skia's color-font path).
     pub fn paint_emoji_alpha(
+                    corner_clip: crate::CornerClip::default(),
         &mut self,
         origin: Point<Pixels>,
         font_id: FontId,
@@ -6244,6 +6253,7 @@ impl Window {
         let params = RenderSvgParams {
             path,
             size: bounds.size.map(|pixels| {
+                corner_clip: crate::CornerClip::default(),
                 DevicePixels::from((pixels.0 * SMOOTH_SVG_SCALE_FACTOR).ceil() as i32)
             }),
         };
@@ -6312,6 +6322,7 @@ impl Window {
         if visible_bounds.size.width <= Pixels::ZERO || visible_bounds.size.height <= Pixels::ZERO {
             return Ok(());
         }
+            corner_clip: crate::CornerClip::default(),
         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
             return Ok(());
         }
@@ -6419,6 +6430,7 @@ impl Window {
         region: Bounds<DevicePixels>,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
+            corner_clip: crate::CornerClip::default(),
 
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
@@ -6491,6 +6503,7 @@ impl Window {
     /// KaminIDE patch: то же с заданным радиусом размытия (`blur(N)`).
     pub fn paint_backdrop_blur_radius(
         &mut self,
+            corner_clip: crate::CornerClip::default(),
         bounds: Bounds<Pixels>,
         corner_radii: Corners<Pixels>,
         blur_radius: f32,

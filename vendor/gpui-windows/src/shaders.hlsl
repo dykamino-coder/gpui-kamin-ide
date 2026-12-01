@@ -646,6 +646,16 @@ float quarter_ellipse_sdf(float2 pt, float2 radii) {
 **
 */
 
+// KaminIDE patch: the rounded clip of an `overflow` box the primitive lies in,
+// in device pixels (`CornerClip` in scene/corner_clip.rs, same field order);
+// an empty rectangle clips nothing. Radii: top left, top right, bottom right,
+// bottom left.
+struct CornerClip {
+    Bounds bounds;
+    float4 radii_x;
+    float4 radii_y;
+};
+
 // KaminIDE patch: vertical corner radii (`CornerEllipse` in scene.rs).
 struct CornerEllipse {
     float4 radii_y;
@@ -666,6 +676,7 @@ struct Quad {
     Corners corner_radii;
     Edges border_widths;
     CornerEllipse ellipse;
+    CornerClip corner_clip;
     // KaminIDE patch: преобразование квада. Поле обязано идти последним и
     // совпадать с `Quad` в scene.rs — раскладка структуры не проверяется
     // сборкой, расхождение видно только мусором на экране.
@@ -825,6 +836,19 @@ float ellipse_rect_sdf(float2 p, float2 half_size, float4 rx, float4 ry) {
     precise float distance;
     ellipse_corner(p, half_size, rx, ry, distance);
     return distance;
+}
+
+// KaminIDE patch: the antialiased coverage of the rounded clip at a device
+// pixel centre, the half-pixel edge every quad has (css-overflow-3
+// §corner-clipping; Blink draws an antialiased `ClipRRectOp`, WebRender
+// evaluates the rounded rect per pixel). 1 without a clip.
+float corner_clip_coverage(CornerClip clip, float2 device_position) {
+    if (clip.bounds.size.x <= 0.0 || clip.bounds.size.y <= 0.0) {
+        return 1.0;
+    }
+    float2 half_size = clip.bounds.size * 0.5;
+    float2 p = device_position - (clip.bounds.origin + half_size);
+    return saturate(0.5 - ellipse_rect_sdf(p, half_size, clip.radii_x, clip.radii_y));
 }
 
 // KaminIDE patch: the premultiplied source an elliptical quad hands the
@@ -1249,6 +1273,7 @@ struct Shadow {
     Corners element_corner_radii;
     uint inset;
     uint pad; // align to 8 bytes
+    CornerClip corner_clip;
 };
 
 struct ShadowVertexOutput {
@@ -1348,6 +1373,7 @@ float4 shadow_fragment(ShadowFragmentInput input): SV_TARGET {
                              shadow.element_corner_radii);
         alpha *= saturate(own + 0.5);
     }
+    alpha *= corner_clip_coverage(shadow.corner_clip, input.position.xy);
     return input.color * float4(1., 1., 1., alpha);
 }
 
@@ -1364,6 +1390,7 @@ struct PathRasterizationSprite {
     Bounds bounds;
     Bounds color_bounds;
     TransformationMatrix color_transform;
+    CornerClip corner_clip;
 };
 
 StructuredBuffer<PathRasterizationSprite> path_rasterization_sprites: register(t1);
@@ -1410,6 +1437,7 @@ float4 path_rasterization_fragment(PathFragmentInput input): SV_Target {
         float distance = f / length(gradient);
         alpha = saturate(0.5 - distance);
     }
+    alpha *= corner_clip_coverage(sprite.corner_clip, input.position.xy);
 
     GradientColor gradient = prepare_gradient_color(
         background.tag, background.color_space, background.solid, background.colors);
@@ -1476,6 +1504,7 @@ struct Underline {
     Hsla color;
     float thickness;
     uint wavy;
+    CornerClip corner_clip;
 };
 
 struct UnderlineVertexOutput {
@@ -1516,6 +1545,7 @@ float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
     const float WAVE_HEIGHT_RATIO = 0.8;
 
     Underline underline = underlines[input.underline_id];
+    float clip = corner_clip_coverage(underline.corner_clip, input.position.xy);
     if (underline.wavy) {
         float half_thickness = underline.thickness * 0.5;
         float2 origin = underline.bounds.origin;
@@ -1539,9 +1569,9 @@ float4 underline_fragment(UnderlineFragmentInput input): SV_Target {
         float distance_from_bottom_border = distance_in_pixels + half_thickness;
         float alpha = saturate(
             0.5 - max(-distance_from_bottom_border, distance_from_top_border));
-        return input.color * float4(1., 1., 1., alpha);
+        return input.color * float4(1., 1., 1., alpha * clip);
     } else {
-        return input.color;
+        return input.color * float4(1., 1., 1., clip);
     }
 }
 
@@ -1558,6 +1588,7 @@ struct MonochromeSprite {
     Bounds content_mask;
     Hsla color;
     AtlasTile tile;
+    CornerClip corner_clip;
     TransformationMatrix transformation;
 };
 
@@ -1608,7 +1639,8 @@ float4 monochrome_sprite_fragment(MonochromeSpriteFragmentInput input): SV_Targe
     input.position.xy += global_origin;
     float sample = sprite_texel(input).r;
     float alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, grayscale_enhanced_contrast, gamma_ratios);
-    return float4(input.color.rgb, input.color.a * alpha_corrected);
+    float clip = corner_clip_coverage(mono_sprites[input.sprite_id].corner_clip, input.position.xy);
+    return float4(input.color.rgb, input.color.a * alpha_corrected * clip);
 }
 
 MonochromeSpriteVertexOutput subpixel_sprite_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
@@ -1625,7 +1657,8 @@ SubpixelSpriteFragmentOutput subpixel_sprite_fragment(MonochromeSpriteFragmentIn
 
     SubpixelSpriteFragmentOutput output;
     output.foreground = float4(input.color.rgb, 1.0f);
-    output.alpha = float4(input.color.a * alpha_corrected, 1.0f);
+    float clip = corner_clip_coverage(mono_sprites[input.sprite_id].corner_clip, input.position.xy);
+    output.alpha = float4(input.color.a * alpha_corrected * clip, 1.0f);
     return output;
 }
 
@@ -1646,6 +1679,7 @@ struct PolychromeSprite {
     AtlasTile tile;
     // KaminIDE patch: cell size of a repeated image (`PolychromeSprite::pattern`); zero: none.
     float2 pattern;
+    CornerClip corner_clip;
     // KaminIDE patch: см. `Quad::transformation`.
     TransformationMatrix transformation;
 };
@@ -1720,7 +1754,8 @@ float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Targe
         float3 grayscale = dot(color.rgb, GRAYSCALE_FACTORS);
         color = float4(grayscale, sample.a);
     }
-    color.a *= sprite.opacity * saturate(0.5 - distance);
+    color.a *= sprite.opacity * saturate(0.5 - distance)
+        * corner_clip_coverage(sprite.corner_clip, input.position.xy);
     return color;
 }
 
@@ -2283,6 +2318,17 @@ float4 group_tiles_fragment(BlurFragmentInput input): SV_Target {
     return dst;
 }
 
+// KaminIDE patch: the quad's colour through its rounded clip. Elliptical quads
+// hand the blender premultiplied colour (`blend_source`), the others straight
+// alpha; a quad without a clip keeps its exact bytes.
+float4 quad_clipped(Quad quad, float4 color, float2 device_position) {
+    if (quad.corner_clip.bounds.size.x <= 0.0 || quad.corner_clip.bounds.size.y <= 0.0) {
+        return color;
+    }
+    float clip = corner_clip_coverage(quad.corner_clip, device_position);
+    return quad.ellipse.on != 0u ? color * clip : float4(color.rgb, color.a * clip);
+}
+
 // KaminIDE patch: two programs over one quad instance buffer. Plain quads never
 // carry the analytic stop loop or the t5/t6 gradient buffers; the renderer
 // draws runs of analytic-gradient quads with quad_gradient_fragment only.
@@ -2293,7 +2339,8 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
     float2 local_position = untransform(input.position.xy, quad.transformation);
     float4 background_color = gradient_color(quad.background, local_position, quad.bounds,
     input.background_solid, input.background_color0, input.background_color1);
-    return quad_fragment_impl(quad, local_position, background_color, input.border_color);
+    return quad_clipped(quad, quad_fragment_impl(quad, local_position, background_color, input.border_color),
+        input.position.xy);
 }
 QuadVertexOutput quad_gradient_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID) {
     return quad_vertex(vertex_id, instance_id);
@@ -2304,5 +2351,6 @@ float4 quad_gradient_fragment(QuadFragmentInput input): SV_Target {
     float2 local_position = untransform(input.position.xy, quad.transformation);
     float4 background_color = analytic_gradient(quad.background.stop_count, local_position, quad.bounds);
     background_color.a *= quad.background.solid.a;
-    return quad_fragment_impl(quad, local_position, background_color, input.border_color);
+    return quad_clipped(quad, quad_fragment_impl(quad, local_position, background_color, input.border_color),
+        input.position.xy);
 }
