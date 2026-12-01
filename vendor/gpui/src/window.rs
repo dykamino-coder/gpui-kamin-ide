@@ -1559,6 +1559,10 @@ pub struct Window {
     /// (`insert_scene_primitive`), with the number of paint nodes open when
     /// it was set (`corner_clip_scope`).
     pub(crate) corner_clip: Option<(crate::CornerClip, usize)>,
+    /// KaminIDE patch: the clips the open rounded boxes replaced, innermost
+    /// last (`with_child_style`): kept here, not in the frame each level of a
+    /// deep document paints through.
+    corner_clips_outer: Vec<Option<(crate::CornerClip, usize)>>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -2533,6 +2537,7 @@ impl Window {
             live_reach: None,
             hit_clip: None,
             corner_clip: None,
+            corner_clips_outer: Vec::new(),
             hit_scope: None,
             element_opacity: 1.0,
             corner_ellipse: None,
@@ -4935,8 +4940,7 @@ impl Window {
         // is computed out of line and only a clipping box nests a scope.
         let outer = mask.and_then(|_| self.rounded_overflow_hit_clip(style, bounds)).map(|clip| self.hit_clip.replace(clip));
         // KaminIDE patch: and the pixels of the children by the same curve.
-        let curve = mask.and_then(|mask| self.rounded_overflow_corner_clip(style, bounds, mask.bounds));
-        let outer_curve = curve.map(|curve| self.corner_clip.replace(curve));
+        let curved = mask.is_some_and(|mask| self.enter_corner_clip(style, bounds, mask.bounds));
         let result = self.with_restore(depth, |window, depth| {
             window.text_style_stack = std::mem::take(&mut depth.0);
             window.content_mask_stack.truncate(depth.1);
@@ -4944,10 +4948,30 @@ impl Window {
         if let Some(outer) = outer {
             self.hit_clip = outer;
         }
-        if let Some(outer) = outer_curve {
-            self.corner_clip = outer;
+        if curved {
+            self.leave_corner_clip();
         }
         result
+    }
+
+    /// KaminIDE patch: set the rounded overflow clip of a box's children,
+    /// keeping the one it replaces (`corner_clips_outer`); whether it did.
+    #[inline(never)]
+    fn enter_corner_clip(&mut self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> bool {
+        let Some(curve) = self.rounded_overflow_corner_clip(style, bounds, rect) else {
+            return false;
+        };
+        let outer = self.corner_clip.replace(curve);
+        self.corner_clips_outer.push(outer);
+        true
+    }
+
+    /// KaminIDE patch: restore the clip `enter_corner_clip` replaced.
+    #[inline(never)]
+    fn leave_corner_clip(&mut self) {
+        if let Some(outer) = self.corner_clips_outer.pop() {
+            self.corner_clip = outer;
+        }
     }
 
     /// KaminIDE patch: the rounded overflow clip of the children of a box
