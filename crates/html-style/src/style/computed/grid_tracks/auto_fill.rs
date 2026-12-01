@@ -23,6 +23,22 @@ pub(in crate::style::computed) fn auto_fill_body_tracks(
     })
 }
 
+/// An auto-repeat whose track bound is a `calc()` sum or a math function
+/// (`repeat(auto-fill, minmax(min(100%, 25ch), 1fr))`): the repetition count
+/// needs the grid's size, which only layout knows (css-grid-2 §7.2.3.2), so
+/// the list goes to layout as it is instead of the pixel count path.
+pub(in crate::style::computed) fn auto_repeat_needs_basis(list: &[TrackSize]) -> bool {
+    let len = |t: &Track| matches!(t, Track::Len(_));
+    list.iter().any(|t| match t {
+        TrackSize::AutoRepeat { tracks, .. } => tracks.iter().any(|t| match t {
+            TrackSize::Single(one) => len(one),
+            TrackSize::MinMax(lo, hi) => len(lo) || len(hi),
+            TrackSize::AutoRepeat { .. } => false,
+        }),
+        _ => false,
+    })
+}
+
 /// Длина тела авто-повтора в дорожках (1, если тело не разобралось).
 pub(in crate::style::computed) fn auto_fill_body(v: &str, vcx: ValueCx<'_>) -> usize {
     parse_tracks(v, vcx)

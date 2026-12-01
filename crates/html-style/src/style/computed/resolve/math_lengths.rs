@@ -33,6 +33,15 @@ impl LenCx<'_> {
 }
 
 impl Len {
+    /// The cascade's font step for a tree kept outside the length fields (a
+    /// grid track size): font-relative and `lh` leaves folded by `font`.
+    pub fn fold_font_math(self, font: FontCx<'_>, vcx: ValueCx<'_>) -> Len {
+        self.resolve_math(vcx, |s| {
+            s.fold_font(font.font_px, || glyph_units(font, vcx))
+                | font.line_px.is_some_and(|line| s.fold_line(line))
+        })
+    }
+
     /// A tree with a percentage leaf for layout (`Len::math_evaluator`), the
     /// font-relative leaves folded by `font`.
     pub fn math_layout(self, font: FontCx<'_>, vcx: ValueCx<'_>) -> Option<(u64, MathEval)> {

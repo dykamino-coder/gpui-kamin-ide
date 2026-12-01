@@ -76,6 +76,34 @@ fn min_and_clamp_with_percentages_size_and_place_boxes(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn grid_track_sizes_take_calc_and_math_functions_with_percentages(cx: &mut TestAppContext) {
+    // css-grid-2 §7.2.1: a track size is a `<length-percentage>`, the
+    // percentage of the grid's inline size; the card-grid idiom
+    // `repeat(auto-fill, minmax(min(100%, N), 1fr))` included.
+    let page = |columns: &str| {
+        format!(
+            "{HEAD}<div style='display:grid;grid-template-columns:{columns}'>\
+             <div style='height:10px;background:red'></div>\
+             <div style='height:10px;background:blue'></div>\
+             <div style='height:10px;background:green'></div></div>"
+        )
+    };
+    same(
+        cx,
+        &page("repeat(auto-fill, minmax(min(100%, 100px), 1fr))"),
+        &[
+            (400., &page("repeat(auto-fill, minmax(100px, 1fr))")),
+            (80., &page("repeat(auto-fill, minmax(80px, 1fr))")),
+        ],
+    );
+    same(
+        cx,
+        &page("calc(50% - 10px) 1fr"),
+        &[(400., &page("190px 1fr")), (200., &page("90px 1fr"))],
+    );
+}
+
+#[gpui::test]
 fn a_math_percentage_in_a_vertical_writing_mode_uses_the_inline_size(cx: &mut TestAppContext) {
     // Padding percentages refer to the inline size of the containing block
     // (css-writing-modes-4 §7.1): in `vertical-rl` that is its height.

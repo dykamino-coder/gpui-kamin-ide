@@ -44,6 +44,14 @@ pub(in crate::style::computed) fn parse_tracks(
             // Единицы шрифта откладываются: раньше они роняли разбор, а с
             // ним и ВЕСЬ список дорожек — сетка выходила из равных долей.
             Some(l @ (Len::Em(_) | Len::Ch(_) | Len::Ex(_) | Len::Ic(_))) => Some(Track::Font(l)),
+            // `calc(100% - 2rem)`, `min(100%, 25ch)`: the grid's size is known
+            // only to layout (css-grid-2 §7.2.1 `<length-percentage>`).
+            Some(l @ (Len::Calc(_) | Len::Math(_))) => Some(Track::Len(l)),
+            // A percentage mixed with a length keeps its sum to layout.
+            None => match Len::parse_mixed(t, vcx) {
+                Some(l @ Len::Calc(_)) => Some(Track::Len(l)),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -52,7 +60,9 @@ pub(in crate::style::computed) fn parse_tracks(
     fn one(t: &str, vcx: ValueCx<'_>) -> Option<TrackSize> {
         let t = t.trim();
         if let Some(inner) = t.strip_prefix("minmax(").and_then(|s| s.strip_suffix(')')) {
-            let (lo, hi) = inner.split_once(',')?;
+            // The comma between the bounds is the one outside nested
+            // functions: `minmax(min(100%, 25ch), 1fr)`.
+            let (lo, hi) = split_top_comma(inner)?;
             return Some(TrackSize::MinMax(single(lo, vcx)?, single(hi, vcx)?));
         }
         // `fit-content(N)` — дорожка по содержимому, но НЕ ШИРЕ N: раньше
@@ -133,6 +143,21 @@ pub(in crate::style::computed) fn parse_tracks(
 /// Use the same boundaries for sizes and names so their positions agree.
 pub(super) fn tokenize_tracks(v: &str) -> Vec<String> {
     line_name_tokens(v)
+}
+
+/// The two arguments of a function split at the comma outside nested
+/// parentheses; `None` without one.
+fn split_top_comma(inner: &str) -> Option<(&str, &str)> {
+    let mut depth = 0i32;
+    for (at, c) in inner.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => return Some((&inner[..at], &inner[at + 1..])),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Число колонок в `grid-template-columns`: и `repeat(3, 1fr)`, и `1fr 1fr`.

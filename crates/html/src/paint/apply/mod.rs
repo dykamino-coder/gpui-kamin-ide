@@ -38,8 +38,10 @@ pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
     // tree to used-value time (css-values-4 §10.10): layout evaluates it with
     // the percentage basis of the box (Gecko `MinMax` in
     // `LengthPercentage::resolve`, Blink `CalculationExpressionNode`).
-    if let Some((key, eval)) = l.math_layout(FontCx::FALLBACK, vcx) {
-        return gpui::DefiniteLength::Math(gpui::MathLength::intern(key, move |b| eval(b)));
+    if let Len::Math(_) = l
+        && let Some(math) = math_length(l, vcx)
+    {
+        return math;
     }
     match l {
         Len::Px(v) => px(v).into(),
@@ -84,6 +86,18 @@ pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
         Len::Anchor(_) => px(0.0).into(),
         Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent => relative(1.0),
     }
+}
+
+/// The layout evaluator of a math tree with a percentage; kept out of line so
+/// the frames of the recursive box builders that inline `len_to_gpui` stay
+/// small (deep documents run on a fixed stack).
+#[inline(never)]
+fn math_length(l: Len, vcx: ValueCx<'_>) -> Option<gpui::DefiniteLength> {
+    let (key, eval) = l.math_layout(FontCx::FALLBACK, vcx)?;
+    Some(gpui::DefiniteLength::Math(gpui::MathLength::intern(
+        key,
+        move |b| eval(b),
+    )))
 }
 
 /// Заливка градиентом: радиальный — своим тегом (патч GPUI), линейный —

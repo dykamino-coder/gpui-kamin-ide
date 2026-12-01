@@ -3846,6 +3846,13 @@ pub enum GridTrack {
     /// от свободного остатка. Без своего варианта проценты в дорожках
     /// сводились к равным долям, и колонки расходились с браузером.
     Percent(f32),
+    /// KaminIDE patch: a `<length-percentage>` that is neither pixels nor a
+    /// plain percentage — `calc(100% - 2rem)`, `min(100%, 25ch)` — resolved by
+    /// layout against the grid's size like a percentage (css-grid-2 §7.2.1).
+    /// Built by the host for one layout, never serialized.
+    #[serde(skip)]
+    #[schemars(skip)]
+    Length(DefiniteLength),
     /// Ширина по содержимому: `auto`.
     Auto,
     /// Минимально возможная ширина содержимого: `min-content`.
