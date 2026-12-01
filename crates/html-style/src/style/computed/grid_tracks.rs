@@ -47,8 +47,12 @@ impl Track {
         match *self {
             Track::Font(l) => *self = Track::Px(l.to_px(None, font, vcx).unwrap_or(0.0)),
             Track::Len(l) => {
-                *self = match l.fold_font_math(font, vcx) {
-                    Len::Px(v) => Track::Px(v),
+                // A sum or a tree: its font terms fold with the node's font
+                // (`calc(100% - 2em)` keeps both terms); a fixed result past
+                // the `[0,∞]` range of a track breadth is clamped (css-values-4
+                // §10.12, css-grid-2 §7.2.1).
+                *self = match l.fold_font_len(font, vcx) {
+                    Len::Px(v) => Track::Px(v.max(0.0)),
                     Len::Pct(p) => Track::Pct(p),
                     other => Track::Len(other),
                 }

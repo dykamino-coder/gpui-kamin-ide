@@ -85,7 +85,8 @@ impl Computed {
                     self.reset_grid.grid_cols = count_tracks(v);
                     self.reset_grid.grid_tracks = Some(list);
                 }
-                let (max_auto, max_fr) = auto_fill_max(v);
+                let (max_auto, max_fr) =
+                    auto_fill_max(self.reset_grid.auto_repeat_body_cols.as_deref());
                 self.reset_grid.auto_repeat_cols = Some(AutoRepeat {
                     fit: v.contains("auto-fit"),
                     track: self.reset_grid.grid_auto_fill_min,
@@ -119,7 +120,8 @@ impl Computed {
                 {
                     self.reset_grid.grid_rows = Some(list);
                 }
-                let (max_auto, max_fr) = auto_fill_max(v);
+                let (max_auto, max_fr) =
+                    auto_fill_max(self.reset_grid.auto_repeat_body_rows.as_deref());
                 self.reset_grid.auto_repeat_rows = Some(AutoRepeat {
                     fit: v.contains("auto-fit"),
                     track: self.reset_grid.grid_auto_fill_row,

@@ -1587,14 +1587,12 @@ impl ToTaffy<taffy::style::Dimension> for DefiniteLength {
 }
 
 /// KaminIDE patch: the calc handle of a math function length. Taffy works in
-/// device pixels: the evaluator gets the basis back in logical pixels and its
-/// length is scaled again.
+/// device pixels: the term takes the basis back to logical pixels and scales
+/// the length again. A freed slot (a style used without its leases) is the
+/// null handle, 0.
 fn math_handle(math: crate::MathLength, scale_factor: f32) -> *const () {
-    let eval = math.evaluator();
-    taffy::tree::calc_eval_handle(
-        (math.key(), scale_factor.to_bits()),
-        std::sync::Arc::new(move |basis: f32| eval(basis / scale_factor) * scale_factor),
-    )
+    math.term(scale_factor)
+        .map_or(std::ptr::null(), taffy::tree::calc_term_handle)
 }
 
 impl ToTaffy<taffy::style::LengthPercentage> for AbsoluteLength {

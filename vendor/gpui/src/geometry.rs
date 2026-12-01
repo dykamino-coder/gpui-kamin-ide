@@ -21,7 +21,7 @@ use taffy::prelude::{TaffyGridLine, TaffyGridSpan};
 use crate::{App, DisplayId};
 
 mod math_length;
-pub use math_length::{MathEval, MathLength};
+pub use math_length::{CalcExpr, MathLease, MathLeases, MathLength};
 
 /// Axis in a 2D cartesian space.
 #[derive(Copy, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -3483,7 +3483,7 @@ pub enum DefiniteLength {
     Calc(f32, f32),
     /// KaminIDE patch: a math function over the percentage basis
     /// (`max(24px, 50% - 630px)`, css-values-4 §10): not linear, so it reaches
-    /// layout as its evaluator (`MathLength`, `taffy::tree::calc_eval_handle`).
+    /// layout as its expression (`MathLength`, `taffy::tree::calc_term_handle`).
     Math(MathLength),
 }
 
@@ -3555,7 +3555,7 @@ impl Display for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => {
                 write!(f, "calc({}% + {}px)", fraction * 100.0, add)
             }
-            DefiniteLength::Math(math) => write!(f, "math(#{:x})", math.key()),
+            DefiniteLength::Math(math) => write!(f, "math(#{})", math.slot()),
         }
     }
 }

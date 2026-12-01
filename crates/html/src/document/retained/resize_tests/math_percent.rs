@@ -104,6 +104,72 @@ fn grid_track_sizes_take_calc_and_math_functions_with_percentages(cx: &mut TestA
 }
 
 #[gpui::test]
+fn grid_track_sizes_keep_font_units_beside_a_percentage(cx: &mut TestAppContext) {
+    // The font terms of a track sum fold with the grid's font (16px here)
+    // and the percentage stays for layout; a sum without a percentage is a
+    // length; a negative result is clamped to 0 (css-values-4 §10.12).
+    let page = |columns: &str| {
+        format!(
+            "{HEAD}<div style='display:grid;font-size:16px;grid-template-columns:{columns}'>\
+             <div style='height:10px;background:red'></div>\
+             <div style='height:10px;background:blue'></div>\
+             <div style='height:10px;background:green'></div></div>"
+        )
+    };
+    same(
+        cx,
+        &page("calc(100% - 2em) 1fr"),
+        &[(400., &page("368px 1fr"))],
+    );
+    same(
+        cx,
+        &page("minmax(calc(50% - 1em), 1fr) 1fr"),
+        &[(400., &page("minmax(184px, 1fr) 1fr"))],
+    );
+    same(
+        cx,
+        &page("calc(2em + 10%) 1fr"),
+        &[(400., &page("72px 1fr"))],
+    );
+    same(
+        cx,
+        &page("calc(1em + 2em) 1fr"),
+        &[(400., &page("48px 1fr"))],
+    );
+    same(
+        cx,
+        &page("calc(10% - 50px) 1fr"),
+        &[(200., &page("0px 1fr"))],
+    );
+}
+
+#[gpui::test]
+fn resizing_through_many_widths_keeps_the_math_length_table_flat(cx: &mut TestAppContext) {
+    // A viewport unit folds into the tree, so each width styles a new
+    // expression; the styles of the old widths are dropped and their
+    // entries with them (`gpui::MathLength`): the table does not grow with
+    // the number of widths the window went through.
+    let page = format!(
+        "{HEAD}<div style='padding-left:max(1rem, 50% - 40vw);font-size:max(10px, 100% - 1vw)'>\
+         <div style='height:10px;width:max(5px, 50% - 10vw);background:red'></div></div>"
+    );
+    let (view, vcx) = open(cx, &page);
+    let mut held = Vec::new();
+    for w in 0..600 {
+        vcx.update(|_, cx| view.update(cx, |v: &mut View, _| v.viewport.0 = 400.0 + w as f32));
+        frame(vcx);
+        held.push(gpui::MathLength::held());
+    }
+    // Tests running beside this one hold a few entries of their own.
+    assert!(
+        held[599] <= held[299] + 32,
+        "the table grew with the widths: {} -> {}",
+        held[299],
+        held[599]
+    );
+}
+
+#[gpui::test]
 fn a_math_percentage_in_a_vertical_writing_mode_uses_the_inline_size(cx: &mut TestAppContext) {
     // Padding percentages refer to the inline size of the containing block
     // (css-writing-modes-4 §7.1): in `vertical-rl` that is its height.

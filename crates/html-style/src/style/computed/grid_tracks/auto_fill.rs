@@ -53,22 +53,22 @@ pub(in crate::style::computed) fn auto_fill_body(v: &str, vcx: ValueCx<'_>) -> u
         .max(1)
 }
 
-/// Максимум `minmax(lo, hi)` в авто-повторе: `auto` или доля `fr`.
-pub(in crate::style::computed) fn auto_fill_max(v: &str) -> (bool, Option<f32>) {
-    let Some(rest) = v.split("minmax(").nth(1) else {
-        return (false, None);
-    };
-    let Some(inner) = rest.find(')').map(|i| &rest[..i]) else {
-        return (false, None);
-    };
-    let hi = inner.split_once(',').map(|x| x.1).unwrap_or("").trim();
-    if hi == "auto" {
-        return (true, None);
+/// Максимум первого `minmax(lo, hi)` тела авто-повтора: `auto` или доля
+/// `fr`. Берётся из разобранного тела (`auto_fill_body_tracks`), а не из
+/// строки: аргумент с запятой или скобкой (`minmax(min(100%, 25ch), 1fr)`)
+/// резал строковый разбор посередине.
+pub(in crate::style::computed) fn auto_fill_max(body: Option<&[TrackSize]>) -> (bool, Option<f32>) {
+    let hi = body.and_then(|b| {
+        b.iter().find_map(|t| match t {
+            TrackSize::MinMax(_, hi) => Some(*hi),
+            _ => None,
+        })
+    });
+    match hi {
+        Some(Track::Auto) => (true, None),
+        Some(Track::Fr(f)) => (false, Some(f)),
+        _ => (false, None),
     }
-    let fr = hi
-        .strip_suffix("fr")
-        .and_then(|k| k.trim().parse::<f32>().ok());
-    (false, fr)
 }
 
 /// Все дорожки тела повтора `repeat(auto-fill | auto-fit, …)` в точках.

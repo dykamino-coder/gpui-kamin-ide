@@ -87,17 +87,23 @@ fn a_percentage_keeps_the_tree_until_the_basis_is_known() {
     assert_eq!(tree.to_px(Some(2000.0), font, vcx), Some(370.0));
     assert_eq!(tree.to_px(Some(800.0), font, vcx), Some(24.0));
     assert_eq!(tree.to_px(None, font, vcx), None);
-    let (key, eval) = tree.math_evaluator(vcx, |_| false).unwrap();
-    assert_eq!((eval(2000.0), eval(800.0)), (370.0, 24.0));
-    // Equal expressions name one evaluator.
+    use gpui::CalcExpr;
+    let expr = tree.math_evaluator(vcx, |_| false).unwrap();
+    assert_eq!((expr.eval(2000.0), expr.eval(800.0)), (370.0, 24.0));
+    // Equal expressions are the same expression, with one hash.
     let again = Len::parse("max(24px, 50% - 630px)", vcx).unwrap();
-    assert_eq!(again.math_evaluator(vcx, |_| false).map(|e| e.0), Some(key));
+    let again = again.math_evaluator(vcx, |_| false).unwrap();
+    assert!(again.same(&expr) && again.hash64() == expr.hash64());
     // Nested in calc, with font units folded first.
     let nested = Len::parse("calc(1em + clamp(10px, 10%, 30px))", vcx).unwrap();
-    let (_, eval) = nested
+    let nested = nested
         .math_evaluator(vcx, |s| s.fold_font(16.0, || [0.0; 4]))
         .unwrap();
-    assert_eq!((eval(50.0), eval(200.0), eval(1000.0)), (26.0, 36.0, 46.0));
+    assert!(!nested.same(&expr));
+    assert_eq!(
+        (nested.eval(50.0), nested.eval(200.0), nested.eval(1000.0)),
+        (26.0, 36.0, 46.0)
+    );
     // A tree without a percentage has no layout evaluator.
     let viewport = Len::parse("min(3em, 8vw)", vcx).unwrap();
     assert!(viewport.math_evaluator(vcx, |_| false).is_none());

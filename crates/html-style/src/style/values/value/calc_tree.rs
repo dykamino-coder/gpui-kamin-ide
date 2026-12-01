@@ -102,6 +102,28 @@ impl Node {
         }
     }
 
+    /// The value of the tree with its percentages of `basis`, walked in place
+    /// (no copy of the tree, no allocation): the evaluation `simplified` does
+    /// once every leaf is a length. `None`: a node that does not reduce.
+    fn value_at(&self, basis: f32) -> Option<Val> {
+        match self {
+            Node::Value(Val::Len(s)) => {
+                let mut s = *s;
+                s.fold_percent(basis);
+                Some(Val::Len(s))
+            }
+            Node::Value(v) => Some(*v),
+            Node::Binary(op, l, r) => l.value_at(basis)?.binary(*op, r.value_at(basis)?),
+            Node::Call(function, args) => {
+                let mut arguments = Arguments::new(*function);
+                for a in args {
+                    arguments.push(a.value_at(basis)?)?;
+                }
+                arguments.finish()
+            }
+        }
+    }
+
     fn map_leaves(&mut self, f: &mut impl FnMut(&mut Sum) -> bool) -> bool {
         match self {
             Node::Value(Val::Len(s)) => f(s),
@@ -183,13 +205,13 @@ impl Len {
     /// A tree with a percentage leaf as a function of the percentage basis
     /// for layout, which knows the basis only at used-value time; `fold`
     /// substitutes the other bases into the leaves first (font units of a
-    /// node outside inheritance). The key names the expression: equal trees
-    /// give equal keys. `None`: not a tree, or no percentage in it.
+    /// node outside inheritance). Equal trees are equal expressions
+    /// (`MathExpr::same`). `None`: not a tree, or no percentage in it.
     pub fn math_evaluator(
         self,
         vcx: ValueCx<'_>,
         mut fold: impl FnMut(&mut Sum) -> bool,
-    ) -> Option<(u64, MathEval)> {
+    ) -> Option<MathExpr> {
         let Len::Math(id) = self else {
             return None;
         };
@@ -201,23 +223,45 @@ impl Len {
         let node = node.simplified();
         let mut h = std::collections::hash_map::DefaultHasher::new();
         node.hash_into(&mut h);
-        Some((
-            h.finish(),
-            std::sync::Arc::new(move |basis: f32| {
-                let mut at = node.clone();
-                at.map_leaves(&mut |s| s.fold_percent(basis));
-                match at.simplified() {
-                    // Top level: NaN -> 0, ±infinity -> the limit (§10.13).
-                    Node::Value(Val::Len(sum)) => sum.censored().px,
-                    _ => 0.0,
-                }
-            }),
-        ))
+        Some(MathExpr {
+            node,
+            hash: h.finish(),
+        })
     }
 }
 
-/// A math function tree as a function of its percentage basis, in pixels.
-pub type MathEval = std::sync::Arc<dyn Fn(f32) -> f32 + Send + Sync>;
+/// A math function tree as a function of its percentage basis, in pixels
+/// (the layout's `gpui::CalcExpr`).
+#[derive(Debug, PartialEq)]
+pub struct MathExpr {
+    node: Node,
+    hash: u64,
+}
+
+impl gpui::CalcExpr for MathExpr {
+    fn eval(&self, basis: f32) -> f32 {
+        match self.node.value_at(basis) {
+            // Top level: NaN -> 0, ±infinity -> the limit (§10.13).
+            Some(Val::Len(sum)) => sum.censored().px,
+            _ => 0.0,
+        }
+    }
+
+    fn hash64(&self) -> u64 {
+        self.hash
+    }
+
+    fn same(&self, other: &dyn gpui::CalcExpr) -> bool {
+        other
+            .as_any()
+            .downcast_ref::<Self>()
+            .is_some_and(|o| o.node == self.node)
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
 
 #[cfg(test)]
 #[path = "calc_tree_tests.rs"]

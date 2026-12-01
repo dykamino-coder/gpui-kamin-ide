@@ -52,6 +52,13 @@ pub(crate) fn apply(
 /// Natural ratios use content coordinates even when authored dimensions are border-box.
 /// Rebuild raw numeric bounds rather than retaining apply's flattened padding offsets.
 fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> bool {
+    // The holder's style keeps the math function lengths it is given.
+    let (set, leases) = gpui::MathLength::collect_leases(|| content_box_sizes(holder, style, vcx));
+    crate::paint::apply::keep_math_leases(holder, leases);
+    set
+}
+
+fn content_box_sizes(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> bool {
     use gpui::{DefiniteLength, Length};
     let border = style.borders();
     let edge = |sides: [Option<Len>; 4]| -> Option<f32> {
@@ -93,11 +100,9 @@ fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> 
     let mut converted: [Option<Length>; 6] = [None; 6];
     for (index, value) in values.into_iter().enumerate() {
         let offset = offsets[index % 2];
-        let percentage = match value {
-            Some(Len::Pct(_)) => true,
-            Some(Len::Calc(index)) => crate::style::values::value::calc_get(index, vcx).pct != 0.0,
-            _ => false,
-        };
+        // A percentage anywhere (a math function's leaf too) depends on the
+        // containing block's block size.
+        let percentage = value.is_some_and(|l| l.has_percentage(vcx));
         if percentage
             && index % 2 == 1
             && !style.cb_height_def
@@ -130,7 +135,10 @@ fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> 
                 Some(DefiniteLength::Calc(pixels - offset, percentage).into())
             }
             Some(value @ Len::Math(_)) => match crate::paint::apply::len_to_gpui(value, vcx) {
-                DefiniteLength::Math(math) => Some(DefiniteLength::Math(math.plus(-offset)).into()),
+                // The content box is never negative, as the pixel branch.
+                DefiniteLength::Math(math) => {
+                    Some(DefiniteLength::Math(math.plus(-offset).floored()).into())
+                }
                 _ => return false,
             },
             _ => return false,

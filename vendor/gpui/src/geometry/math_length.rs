@@ -5,80 +5,195 @@
 //! §10 keep a percentage until used-value time, and with a comparison in
 //! them the value is not a linear `calc(<px> + <fraction>)`
 //! (`DefiniteLength::Calc`): `max(24px, 50% - 630px)` needs the basis first.
-//! The host supplies the expression as an evaluator from a basis in logical
-//! pixels to a length in logical pixels; layout calls it with the basis
-//! (`taffy::tree::calc_eval_handle`).
+//! The host supplies the expression (`taffy::tree::CalcExpr`, logical pixels
+//! in and out); layout registers it with the tree (`CalcTerm`).
 //!
-//! `DefiniteLength` is `Copy`, so the evaluator lives in an interning table
-//! and the length holds its index. The host's key names the expression (a hash
-//! of its content): equal keys share one entry, so styling the same page again
-//! adds nothing, and the table grows only with distinct expressions.
+//! `DefiniteLength` is `Copy`, so the expression lives in a table and the
+//! length holds its slot plus the corrections of this use (sign, an added
+//! length, a floor at zero): a gutter or a box offset is not a new entry.
+//! An entry lives while a `MathLease` of it lives: the host keeps the leases
+//! of the lengths it put into a style with that style (`Style::math_leases`),
+//! as Blink keeps a `CalculationValue` alive by the `ComputedStyle` holding it.
+//! A released entry waits in a bounded idle queue, so the same expression
+//! styled again next frame keeps its slot, then the slot is reused: the table
+//! holds the live expressions plus at most `IDLE_KEEP`. Equal expressions
+//! share an entry, found by hash and compared exactly (`CalcExpr::same`).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+pub use taffy::tree::CalcExpr;
 
-/// An evaluator of a math function: basis in logical pixels to a length in
-/// logical pixels.
-pub type MathEval = Arc<dyn Fn(f32) -> f32 + Send + Sync>;
+/// Released entries kept for a restyle that brings the same expression back.
+const IDLE_KEEP: usize = 256;
+const NEGATE: u32 = 1 << 31;
+const FLOOR: u32 = 1 << 30;
+const SLOT: u32 = FLOOR - 1;
 
-/// A math function length: the index of its evaluator (`MathLength::intern`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct MathLength(u32);
+/// A math function length: a table slot and the corrections of this use,
+/// `max?(±expr(basis) + add, 0)` in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MathLength {
+    bits: u32,
+    add: f32,
+}
+
+/// Keeps an entry of the table alive (`MathLength::intern`).
+#[derive(Clone)]
+pub struct MathLease(#[allow(dead_code)] Arc<LeaseInner>);
+
+struct LeaseInner {
+    slot: u32,
+}
+
+struct Slot {
+    expr: Arc<dyn CalcExpr>,
+    hash: u64,
+    lease: Weak<LeaseInner>,
+}
 
 #[derive(Default)]
 struct Table {
-    index: HashMap<u64, u32>,
-    entries: Vec<(u64, MathEval)>,
-}
-
-fn table() -> &'static Mutex<Table> {
-    static TABLE: OnceLock<Mutex<Table>> = OnceLock::new();
-    TABLE.get_or_init(Default::default)
+    slots: Vec<Option<Slot>>,
+    free: Vec<u32>,
+    index: HashMap<u64, Vec<u32>>,
+    /// Released slots, oldest first (a slot may appear again after a reuse;
+    /// only a slot still released is freed).
+    idle: VecDeque<u32>,
 }
 
 fn lock() -> std::sync::MutexGuard<'static, Table> {
-    table().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    static TABLE: OnceLock<Mutex<Table>> = OnceLock::new();
+    TABLE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+std::thread_local! {
+    static SCOPES: std::cell::RefCell<Vec<Vec<MathLease>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl Table {
+    fn lease(&mut self, expr: Arc<dyn CalcExpr>) -> (u32, MathLease) {
+        let hash = expr.hash64();
+        let found = self.index.get(&hash).and_then(|slots| {
+            slots.iter().copied().find(|&s| {
+                self.slots[s as usize].as_ref().is_some_and(|slot| slot.expr.same(&*expr))
+            })
+        });
+        if let Some(at) = found {
+            let slot = self.slots[at as usize].as_mut().expect("indexed slot");
+            if let Some(live) = slot.lease.upgrade() {
+                return (at, MathLease(live));
+            }
+            let live = Arc::new(LeaseInner { slot: at });
+            slot.lease = Arc::downgrade(&live);
+            return (at, MathLease(live));
+        }
+        let at = self.free.pop().unwrap_or_else(|| {
+            self.slots.push(None);
+            u32::try_from(self.slots.len() - 1).ok().filter(|s| *s <= SLOT).expect("math length table overflow")
+        });
+        let live = Arc::new(LeaseInner { slot: at });
+        self.slots[at as usize] = Some(Slot { expr, hash, lease: Arc::downgrade(&live) });
+        self.index.entry(hash).or_default().push(at);
+        (at, MathLease(live))
+    }
+
+    fn release(&mut self, at: u32) {
+        self.idle.push_back(at);
+        while self.idle.len() > IDLE_KEEP {
+            let Some(old) = self.idle.pop_front() else { break };
+            let released = self.slots[old as usize].as_ref().is_some_and(|s| s.lease.strong_count() == 0);
+            if !released || self.idle.contains(&old) {
+                continue;
+            }
+            let slot = self.slots[old as usize].take().expect("released slot");
+            if let Some(slots) = self.index.get_mut(&slot.hash) {
+                slots.retain(|s| *s != old);
+                if slots.is_empty() {
+                    self.index.remove(&slot.hash);
+                }
+            }
+            self.free.push(old);
+        }
+    }
+
+    fn expr(&self, at: u32) -> Option<Arc<dyn CalcExpr>> {
+        let expr = self.slots.get(at as usize).and_then(|s| s.as_ref()).map(|s| s.expr.clone());
+        debug_assert!(expr.is_some(), "math length of a freed slot {at}");
+        expr
+    }
+
+    /// Entries that hold an expression (live or idle).
+    fn held(&self) -> usize {
+        self.slots.iter().filter(|s| s.is_some()).count()
+    }
+}
+
+impl Drop for LeaseInner {
+    fn drop(&mut self) {
+        lock().release(self.slot);
+    }
 }
 
 impl MathLength {
-    /// The length of the expression named `key`; `eval` is stored only for a
-    /// key not interned yet (an equal key is the same expression).
-    pub fn intern(key: u64, eval: impl Fn(f32) -> f32 + Send + Sync + 'static) -> Self {
-        let mut table = lock();
-        if let Some(&at) = table.index.get(&key) {
-            return Self(at);
-        }
-        let at = u32::try_from(table.entries.len()).expect("math length table overflow");
-        table.entries.push((key, Arc::new(eval)));
-        table.index.insert(key, at);
-        Self(at)
+    /// The length of `expr`; an equal expression shares its entry. The
+    /// lease goes to the innermost `collect_leases` of the thread: a length
+    /// interned outside one has no owner (a debug build stops; in a release
+    /// build its entry is only idle).
+    pub fn intern(expr: Arc<dyn CalcExpr>) -> Self {
+        let (at, lease) = lock().lease(expr);
+        let kept = SCOPES.with(|scopes| scopes.borrow_mut().last_mut().map(|scope| scope.push(lease)));
+        debug_assert!(kept.is_some(), "MathLength::intern outside MathLength::collect_leases");
+        Self { bits: at, add: 0.0 }
     }
 
-    /// The key the length was interned under.
-    pub fn key(self) -> u64 {
-        lock().entries[self.0 as usize].0
+    /// Run `f` and return the leases of the lengths it interned: their
+    /// owner keeps them while it uses the lengths.
+    pub fn collect_leases<R>(f: impl FnOnce() -> R) -> (R, MathLeases) {
+        SCOPES.with(|scopes| scopes.borrow_mut().push(Vec::new()));
+        let result = f();
+        let leases = SCOPES.with(|scopes| scopes.borrow_mut().pop()).unwrap_or_default();
+        (result, MathLeases::new(leases))
     }
 
-    /// Its evaluator.
-    pub fn evaluator(self) -> MathEval {
-        lock().entries[self.0 as usize].1.clone()
+    /// This length plus `delta` logical pixels (a scrollbar gutter, a holder
+    /// offset): the same entry with another correction.
+    pub fn plus(self, delta: f32) -> Self {
+        debug_assert!(self.bits & FLOOR == 0, "a correction after the floor");
+        Self { add: self.add + delta, ..self }
+    }
+
+    /// This length, at least 0 (a box size).
+    pub fn floored(self) -> Self {
+        Self { bits: self.bits | FLOOR, ..self }
     }
 
     /// The length for a basis in logical pixels.
     pub fn eval(self, basis: f32) -> f32 {
-        (self.evaluator())(basis)
+        let v = lock().expr(self.bits & SLOT).map_or(0.0, |e| e.eval(basis));
+        let v = if self.bits & NEGATE != 0 { -v } else { v } + self.add;
+        if self.bits & FLOOR != 0 { v.max(0.0) } else { v }
     }
 
-    /// This length plus `delta` logical pixels (a scrollbar gutter, a holder
-    /// offset).
-    pub fn plus(self, delta: f32) -> Self {
-        if delta == 0.0 {
-            return self;
-        }
-        let f = self.evaluator();
-        Self::intern(mix(self.key(), u64::from(delta.to_bits()) | 1 << 40), move |b| {
-            f(b) + delta
+    /// The tree's use of this length with `scale` device pixels per logical
+    /// pixel (`taffy::tree::calc_term_handle`); `None` for a freed slot.
+    pub fn term(self, scale: f32) -> Option<taffy::tree::CalcTerm> {
+        Some(taffy::tree::CalcTerm {
+            expr: lock().expr(self.bits & SLOT)?,
+            scale,
+            negate: self.bits & NEGATE != 0,
+            add: self.add,
+            floor: self.bits & FLOOR != 0,
         })
+    }
+
+    /// The table slot, for display.
+    pub fn slot(self) -> u32 {
+        self.bits & SLOT
+    }
+
+    /// Entries the process table holds (live or waiting idle).
+    pub fn held() -> usize {
+        lock().held()
     }
 }
 
@@ -86,34 +201,70 @@ impl std::ops::Neg for MathLength {
     type Output = Self;
 
     fn neg(self) -> Self {
-        let f = self.evaluator();
-        Self::intern(mix(self.key(), 2 << 40), move |b| -f(b))
+        debug_assert!(self.bits & FLOOR == 0, "a negation after the floor");
+        Self { bits: self.bits ^ NEGATE, add: -self.add }
     }
 }
 
-/// A key derived from `key` by an operation tag (`plus`, `neg`).
-fn mix(key: u64, tag: u64) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (key, tag).hash(&mut h);
-    h.finish()
+/// The leases of the math lengths of a style (`Style::math_leases`). They
+/// are ownership, not a value: any two compare equal, so a style's equality
+/// and its serialized form stay those of its lengths.
+#[derive(Clone, Default)]
+pub struct MathLeases(Option<Arc<[MathLease]>>);
+
+impl MathLeases {
+    fn new(leases: Vec<MathLease>) -> Self {
+        Self((!leases.is_empty()).then(|| leases.into()))
+    }
+
+    /// Whether it holds no lease.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// Both sets of leases (a style built in more than one step).
+    pub fn merged(self, other: Self) -> Self {
+        match (self.0, other.0) {
+            (Some(a), Some(b)) => Self(Some(a.iter().chain(b.iter()).cloned().collect())),
+            (a, b) => Self(a.or(b)),
+        }
+    }
+}
+
+impl PartialEq for MathLeases {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for MathLeases {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "MathLeases({})", self.0.as_ref().map_or(0, |l| l.len()))
+    }
+}
+
+impl serde::Serialize for MathLeases {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_unit()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MathLeases {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        <()>::deserialize(deserializer).map(|()| Self::default())
+    }
+}
+
+impl schemars::JsonSchema for MathLeases {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "MathLeases".into()
+    }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({ "type": "null" })
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn equal_keys_share_an_entry_and_evaluate_with_the_basis() {
-        let key = 0x5eed_0001;
-        let a = MathLength::intern(key, |b| (0.5 * b - 630.0).max(24.0));
-        let b = MathLength::intern(key, |_| unreachable!("an equal key is not stored again"));
-        assert_eq!(a, b);
-        assert_eq!(a.eval(2000.0), 370.0);
-        assert_eq!(a.eval(800.0), 24.0);
-        assert_eq!((-a).eval(2000.0), -370.0);
-        assert_eq!(a.plus(15.0).eval(2000.0), 385.0);
-        assert_eq!(a.plus(15.0), a.plus(15.0));
-        assert_eq!(a.plus(0.0), a);
-    }
-}
+#[path = "math_length_tests.rs"]
+mod tests;
