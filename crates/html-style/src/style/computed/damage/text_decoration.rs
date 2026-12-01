@@ -12,59 +12,27 @@ use super::super::ResetTextBox;
 /// `::first-letter`/`::first-line` styles are boxed `Computed`s). The pattern
 /// names every field, so a new field does not compile until it is compared.
 pub(super) fn same_layout_text_box(a: &ResetTextBox, b: &ResetTextBox) -> bool {
-    let ResetTextBox {
-        text_align_match_parent,
-        ruby_suppress_breaks,
-        text_box_trim_start,
-        text_box_trim_end,
-        ellipsis,
-        overflow_marker,
-        text_overflow_inherit,
-        letter_spacing_after,
-        text_shadow_raw,
-        text_shadow_none,
-        vertical_shift,
-        vertical_shift_pct,
-        vertical_shift_px,
-        vertical_shift_len,
-        vertical_align_text,
-        vertical_align_base,
-        first_letter,
-        first_letter_excluded,
-        first_letter_own,
-        first_line,
-        first_line_own,
-        initial_letter,
-        td_lines: _,
-        td_style: _,
-        td_color: _,
-        td_thickness: _,
-        td_inset: _,
-        ruby_role,
-    } = a;
-    *text_align_match_parent == b.text_align_match_parent
-        && *ruby_suppress_breaks == b.ruby_suppress_breaks
-        && *text_box_trim_start == b.text_box_trim_start
-        && *text_box_trim_end == b.text_box_trim_end
-        && *ellipsis == b.ellipsis
-        && *overflow_marker == b.overflow_marker
-        && *text_overflow_inherit == b.text_overflow_inherit
-        && *letter_spacing_after == b.letter_spacing_after
-        && *text_shadow_raw == b.text_shadow_raw
-        && *text_shadow_none == b.text_shadow_none
-        && *vertical_shift == b.vertical_shift
-        && *vertical_shift_pct == b.vertical_shift_pct
-        && *vertical_shift_px == b.vertical_shift_px
-        && *vertical_shift_len == b.vertical_shift_len
-        && *vertical_align_text == b.vertical_align_text
-        && *vertical_align_base == b.vertical_align_base
-        && *first_letter == b.first_letter
-        && *first_letter_excluded == b.first_letter_excluded
-        && *first_letter_own == b.first_letter_own
-        && *first_line == b.first_line
-        && *first_line_own == b.first_line_own
-        && *initial_letter == b.initial_letter
-        && *ruby_role == b.ruby_role
+    /// Binds every field of `a` but the decoration ones and compares each
+    /// with `b`'s.
+    macro_rules! same_but_decoration {
+        ($($field:ident)*) => {{
+            let ResetTextBox {
+                td_lines: _, td_style: _, td_color: _, td_thickness: _, td_inset: _,
+                $($field),*
+            } = a;
+            true $(&& *$field == b.$field)*
+        }};
+    }
+    same_but_decoration! {
+        text_align_match_parent ruby_suppress_breaks ruby_role
+        text_box_trim_start text_box_trim_end
+        ellipsis overflow_marker text_overflow_inherit
+        letter_spacing_after text_shadow_raw text_shadow_none
+        vertical_shift vertical_shift_pct vertical_shift_px vertical_shift_len
+        vertical_align_text vertical_align_base
+        first_letter first_letter_excluded first_letter_own first_line first_line_own
+        initial_letter
+    }
 }
 
 /// The text decoration values of two text box groups are equal.
