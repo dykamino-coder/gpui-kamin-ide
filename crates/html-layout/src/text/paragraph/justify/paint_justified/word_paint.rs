@@ -153,9 +153,9 @@ impl Paragraph {
             if !only {
                 self.paint_run_background(&shaped, box_at, window, cx);
             }
-            // Украшения промежутка до слова: от правого края прошлого
-            // слова до левого края этого (растянутый пробел тоже
-            // украшается, css-text-decor-3 §2.1).
+            // The decorations of the gap before the word, from the right
+            // edge of the last word to the left edge of this one (a
+            // stretched space is decorated too, css-text-decor-3 §2.1).
             if let Some((end, right, base, pdy)) = decor_prev
                 && end < word.range.start
                 && !self.wrap.rtl

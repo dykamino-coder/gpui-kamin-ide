@@ -43,12 +43,7 @@ impl Computed {
     /// when they differ.
     pub fn take_decoration(&mut self, new: &super::ResetTextBox) {
         if !super::damage::same_decoration(&self.reset_text_box, new) {
-            let text = &mut *self.reset_text_box;
-            text.td_lines = new.td_lines;
-            text.td_style = new.td_style;
-            text.td_color = new.td_color.clone();
-            text.td_thickness = new.td_thickness;
-            text.td_inset = new.td_inset;
+            super::damage::take_decoration(&mut self.reset_text_box, new);
         }
     }
 

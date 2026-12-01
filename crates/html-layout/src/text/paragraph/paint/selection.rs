@@ -62,8 +62,6 @@ impl Paragraph {
             ruby_trim: self.ruby_trim,
             emph_spans: self.emph_spans.clone(),
             decor_spans: Vec::new(),
-            decor_pending: Default::default(),
-            decor_source: None,
             decor_host: Default::default(),
             box_spans: self.box_spans.clone(),
             strut_run: None,

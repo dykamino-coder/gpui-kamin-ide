@@ -8,9 +8,54 @@
 //! whose `text-decoration-*` changed without a reflow (`nsStyleStruct.cpp:3031`,
 //! `nsChangeHint_RepaintFrame`).
 
+use super::super::paint_damage::{PaintDamage, PaintValue};
+use super::super::patch::Path;
+use super::taken::Taken;
 use crate::dom::{Element, Node};
 use crate::layout::reuse::paragraph::{DecorRepaint, DecorRestyle};
 use crate::style::computed::ResetTextBox;
+
+/// What gives a new text decoration to the kept paragraphs
+/// (`layout::reuse::Store::restyle_decorations`).
+pub(in crate::document::revision) trait Restyle:
+    Fn(u64, &[u64], &ResetTextBox) -> DecorRestyle
+{
+}
+impl<F: Fn(u64, &[u64], &ResetTextBox) -> DecorRestyle> Restyle for F {}
+
+/// `damage` of box `b` without its text decoration, which `restyle` gave to
+/// the kept paragraph of the text: its runs are queued in `out` unless the
+/// box is `unseen` (under a block the frame skipped). `None`: the frame is built.
+pub(super) fn take(
+    damage: PaintDamage,
+    b: &Element,
+    unseen: impl FnOnce() -> bool,
+    restyle: &impl Restyle,
+    out: &mut Vec<DecorRepaint>,
+) -> Option<PaintDamage> {
+    if !damage.changes(PaintValue::TEXT_DECORATION) {
+        return Some(damage);
+    }
+    let repaint = decoration(b, restyle)?;
+    if !unseen() {
+        out.push(repaint);
+    }
+    Some(damage.without(PaintValue::TEXT_DECORATION))
+}
+
+/// What the layer took: the boxes recorded again, those waiting off the
+/// screen and the decoration runs recorded again.
+pub(super) fn taken(
+    records: Vec<(Path, u64)>,
+    deferred: Vec<(Path, u64)>,
+    decor: Vec<DecorRepaint>,
+) -> Taken {
+    Taken {
+        records,
+        deferred,
+        decor,
+    }
+}
 
 /// The decoration change of box `b` (its new style; `restyle` gives it, with
 /// the element's inline descendants, to the kept paragraphs,
@@ -18,7 +63,7 @@ use crate::style::computed::ResetTextBox;
 /// `None` when the frame is built: the change reaches text out of one
 /// paragraph (a descendant that is not a plain inline box, a `::first-line`
 /// or `::first-letter` style), or no kept paragraph took it.
-pub(super) fn decoration(
+fn decoration(
     b: &Element,
     restyle: impl FnOnce(u64, &[u64], &ResetTextBox) -> DecorRestyle,
 ) -> Option<DecorRepaint> {

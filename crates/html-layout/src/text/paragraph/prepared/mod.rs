@@ -179,14 +179,6 @@ impl Paragraph {
         self.prepared.prepared.take();
     }
 
-    /// New decorated runs (`restyle_decorations`): only their index is
-    /// prepared again.
-    pub(super) fn refresh_decorations(&mut self) {
-        if let Some(p) = self.prepared.prepared.get_mut() {
-            p.decorations = Intervals::new(self.decor_spans.iter().map(|s| s.range.clone()));
-        }
-    }
-
     pub(super) fn text_hash(&self) -> u64 {
         *self.prepared.text_hash.get_or_init(|| {
             use std::hash::{Hash, Hasher};

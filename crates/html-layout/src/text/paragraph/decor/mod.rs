@@ -9,7 +9,8 @@
 use crate::tolerance::COORD_EPS;
 mod host;
 mod ink;
-pub(crate) use host::{DecorHost, DecorSource};
+mod restyle;
+pub(crate) use host::DecorHost;
 mod paint_decor;
 mod shaped;
 mod visual_inset;

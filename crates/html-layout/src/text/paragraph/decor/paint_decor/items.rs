@@ -195,11 +195,12 @@ impl Paragraph {
                     } else {
                         // Patterned lines are merged across fragments so
                         // the pattern runs on (`text-decoration-dotted-001`).
-                        let mut pending = self.decor_pending.borrow_mut();
+                        let mut pending = self.decor_host.pending.take();
                         match pending.last_mut() {
                             Some(last) if last.joins(&line) => last.x1 = line.x1,
                             _ => pending.push(line),
                         }
+                        self.decor_host.pending.set(pending);
                     }
                 }
             }

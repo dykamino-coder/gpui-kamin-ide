@@ -146,11 +146,13 @@ impl Store {
     /// Queue decoration runs to record again before the next frame replays
     /// (`document::retained`).
     pub fn queue_decor_repaints(&self, repaints: Vec<DecorRepaint>) {
-        self.decor_repaints.borrow_mut().extend(repaints);
+        let mut queued = self.decor_repaints.take();
+        queued.extend(repaints);
+        self.decor_repaints.replace(queued);
     }
 
     /// Take the queued decoration runs.
     pub fn take_decor_repaints(&self) -> Vec<DecorRepaint> {
-        std::mem::take(&mut *self.decor_repaints.borrow_mut())
+        self.decor_repaints.take()
     }
 }

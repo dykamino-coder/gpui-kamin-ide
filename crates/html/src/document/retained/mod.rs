@@ -235,17 +235,15 @@ impl Document {
         self.retained.unsettled.get().map(record::FrameMiss::code)
     }
 }
-
-#[cfg(test)]
-mod extent_settle_tests;
-#[cfg(test)]
-mod moved_glyph_tests;
-#[cfg(test)]
-mod scroll_open_tests;
-
 #[cfg(test)]
 mod deferred_group_tests;
 #[cfg(test)]
+mod extent_settle_tests;
+#[cfg(test)]
 mod lifted_tests;
 #[cfg(test)]
+mod moved_glyph_tests;
+#[cfg(test)]
 mod outline_scroll_tests;
+#[cfg(test)]
+mod scroll_open_tests;

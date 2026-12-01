@@ -48,17 +48,13 @@ impl Paragraph {
         let mut rev_off = self.reversed_offset(count, &step);
         let mut y = bounds.origin.y + px(rev_off);
         let runs = self.selection_runs(id, window);
-        self.decor_paint_begin(runs.selected);
+        self.decor_paint_begin(runs.selected, bounds);
         let cull = cull::Cull::new(self, &segs, &pads, bounds, window);
         // Строка неделима: в записи главной копии кусков она допускается целиком.
         let mut bands = Vec::with_capacity(count);
         for (i, line) in self.lines.iter().enumerate() {
             let band = (y + above(i), y + above(i) + self.line_height);
             bands.push(band);
-            let band_box = Bounds {
-                origin: point(bounds.origin.x, band.0),
-                size: size(bounds.size.width, band.1 - band.0),
-            };
             if cull.as_ref().is_some_and(|c| c.skip(band, window)) {
                 if self.lines_reversed {
                     rev_off -= f32::from(step(i + 1));
@@ -130,9 +126,6 @@ impl Paragraph {
                     let dx = line_offset(align, self.wrap.rtl, free_raw);
                     (px(0.), dx + lead)
                 };
-                let pad = pads.get(i).copied().unwrap_or((0.0, 0.0));
-                let (top, width) = (y + above(i), line.width);
-                self.decor_justified_line(&range, free, width, bounds, top, pad, dx, band_box);
                 // Набор строки опускается на её верхнюю надбавку: поднятый
                 // кусок занимает добавленное место, а остальной текст
                 // остаётся на своей базовой линии.
@@ -214,7 +207,6 @@ impl Paragraph {
                     origin: point(mask_x, bounds.origin.y - px(1000.)),
                     size: size(cut, bounds.size.height + px(2000.)),
                 };
-                self.decor_flat_line(&visible, point(x0, at.y), "", band_box);
                 line_admission::paint(window, band, |window| {
                     let (base, exact) = window
                         .with_content_mask(Some(gpui::ContentMask { bounds: mask }), |window| {
@@ -224,7 +216,6 @@ impl Paragraph {
                     self.paint_suffix(&mark, line.range.start, at, base, exact, window, cx);
                 });
             } else {
-                self.decor_flat_line(&visible, point(at.x - hanging, at.y), &mark, band_box);
                 line_admission::paint(window, band, |window| {
                     let at = point(at.x - hanging, at.y);
                     self.paint_line(&visible, &runs, at, &mark, window, cx)
