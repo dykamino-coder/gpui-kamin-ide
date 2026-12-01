@@ -5,7 +5,7 @@ import { api } from '../../services/api-client'
 import { dashboardEngines, engineInventoryState, requestedTerminalCommand } from '../../signals/engines'
 import { ptySessions } from '../../signals/server'
 import { StatusCard } from './StatusCard'
-import { DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
+import { confirmSignOut, DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
 import styles from './EngineCards.module.css'
 import { navigateToConsole } from '../../router'
 
@@ -60,18 +60,15 @@ export function engineDetailItems(engine: DashboardEngine) {
     { label: 'Default model', value: data.defaultModel },
     {
       // One line on every card, so the rows below stay level across cards: the
-      // remaining shares in order; each bucket's name is in the tooltip and in
-      // Account details (engineQuotaItems).
+      // bucket with the least left, by name, and how many more there are; every
+      // bucket with what it counts is in the tooltip and in Account details.
       label: 'Quotas',
-      value: data.quotas?.length
-        ? data.quotas
-            .map((q) => (q.unit === '%' ? `${q.remaining}%` : `${q.remaining} / ${q.limit}${q.unit}`))
-            .join(' · ')
-        : undefined,
+      value: quotaSummary(data.quotas),
       title: data.quotas?.length
-        ? engineQuotaItems(engine)
-            .map((q) => `${q.label}: ${q.value}`)
-            .join('\n')
+        ? [
+            ...engineQuotaItems(engine).map((q) => `${q.label}: ${q.value}`),
+            ...(data.quotasAt ? [`As of ${new Date(data.quotasAt).toLocaleString()}`] : []),
+          ].join('\n')
         : undefined,
     },
     {
@@ -97,10 +94,20 @@ export function engineDetailItems(engine: DashboardEngine) {
   return rows.map((row) => ({ label: row.label, value: row.value || '—', ...(row.title ? { title: row.title } : {}) }))
 }
 
-/** Each quota bucket with its name, as Account details lists them. */
+type Quota = NonNullable<NonNullable<DashboardEngine['details']>['quotas']>[number]
+const quotaShare = (q: Quota) => (q.unit === '%' ? `${q.remaining}%` : `${q.remaining} / ${q.limit}${q.unit}`)
+
+/** `Gemini 5h 42% · 3 more`: the bucket with the smallest share left. */
+export function quotaSummary(quotas: readonly Quota[] | undefined): string | undefined {
+  if (!quotas?.length) return undefined
+  const lowest = quotas.reduce((a, b) => (b.remaining / b.limit < a.remaining / a.limit ? b : a))
+  return `${lowest.label} ${quotaShare(lowest)}${quotas.length > 1 ? ` · ${quotas.length - 1} more` : ''}`
+}
+
+/** Each quota bucket with its name (and what it counts), as Account details lists them. */
 export function engineQuotaItems(engine: DashboardEngine) {
   return (engine.details?.quotas ?? []).map((q) => ({
-    label: q.label,
+    label: q.description ? `${q.label} (${q.description})` : q.label,
     value: `${q.remaining} / ${q.limit}${q.unit} remaining`,
   }))
 }
@@ -173,10 +180,12 @@ export function EngineCard({
     (deviceLogin ? device.view.canSignOut : engine.enabled && engine.runnable)
   const logout = () => {
     if (!canLogout || !logoutCommand) return
+    // The device account asks in its own signOut, the same question.
     if ('account' in logoutCommand) {
       void device.signOut()
       return
     }
+    if (!confirmSignOut(engine.displayName)) return
     requestedTerminalCommand.value = { engine: engine.id, command: logoutCommand.launch }
     navigateToConsole()
   }

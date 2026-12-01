@@ -47,6 +47,8 @@ const fail = (message) => {
   process.stderr.write(`Error: ${message}\n`)
   process.exit(1)
 }
+// Test option: a signed-out account, as `agy models` answers then.
+if (args[0] === 'models' && process.env.FAKE_AGY_SIGNED_OUT === '1') fail('Please sign in')
 if (args[0] === 'models') {
   process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
   process.exit(0)

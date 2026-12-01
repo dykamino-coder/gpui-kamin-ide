@@ -83,19 +83,26 @@ export const antigravityCardDriver: EngineAdminDriver = {
   },
   // The model list of the shared account (`agy models`), the model agy runs
   // when a chat names none, and the quota its status line last reported.
+  // A poll never waits for `agy models`: it shows the last list and refreshes
+  // a stale one in the background (a failure is cached by the catalog); only
+  // an explicit refresh waits for a fresh read.
   async details(fresh) {
-    const [{ loadAntigravityModels }, status, { prepareAntigravityHome }] = await Promise.all([
+    const [catalog, status, home] = await Promise.all([
       import('../pty/antigravity-catalog'),
       import('../pty/antigravity-status'),
       import('../pty/antigravity-home'),
     ])
-    const models = await loadAntigravityModels(fresh).catch(() => null)
-    const defaultModel = status.antigravityDefaultModel(prepareAntigravityHome().appDir)
-    const quotas = status.antigravityQuotas()
+    let models = catalog.lastAntigravityModels()
+    if (fresh) models = (await catalog.loadAntigravityModels(true).catch(() => null)) ?? models
+    else if (!catalog.cachedAntigravityModels()) void catalog.loadAntigravityModels().catch(() => {})
+    // Quotas belong to the signed-in account: none once it is signed out.
+    if (home.antigravityAccount().loggedIn === false) status.forgetAntigravityQuota()
+    const defaultModel = status.antigravityDefaultModel(home.prepareAntigravityHome().appDir)
+    const quota = status.antigravityQuotas()
     return {
       ...(models ? { models: models.length } : {}),
       ...(defaultModel ? { defaultModel } : {}),
-      ...(quotas?.length ? { quotas } : {}),
+      ...(quota ? { quotas: quota.buckets, quotasAt: quota.at } : {}),
       network: await network(),
     }
   },

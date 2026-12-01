@@ -17,7 +17,8 @@ vi.mock('preact/compat', () => ({
   useRef: () => ({ current: 0 }),
 }))
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
-import { EngineCardsView, engineCardState, engineInventoryItems, engineDetailItems } from './EngineCards'
+import { EngineCardsView, engineCardState, engineInventoryItems, engineDetailItems, quotaSummary } from './EngineCards'
+import { confirmSignOut } from './CodexAccountCard'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
@@ -123,10 +124,34 @@ it('omits unknown values and uses the same data rows for every engine, including
     expect(rows).toEqual([
       { label: 'Models', value: '0' },
       { label: 'Default model', value: '—' },
-      { label: 'Quotas', value: '75%', title: 'Weekly: 75 / 100% remaining' },
+      { label: 'Quotas', value: 'Weekly 75%', title: 'Weekly: 75 / 100% remaining' },
       { label: 'Usage', value: '0 tokens today' },
       { label: 'Network', value: '—' },
     ])
+  }
+})
+
+it('names the bucket with the least left in one line and every bucket, with what it counts and when, in the tooltip', () => {
+  const quotas = [
+    { label: '3p 5h', description: 'Third-party models, 5-hour window', remaining: 100, limit: 100, unit: '%' },
+    { label: 'Gemini 5h', description: 'Gemini models, 5-hour window', remaining: 42, limit: 100, unit: '%' },
+    { label: 'Gemini weekly', description: 'Gemini models, weekly window', remaining: 80, limit: 100, unit: '%' },
+  ]
+  expect(quotaSummary(quotas)).toBe('Gemini 5h 42% · 2 more')
+  const at = '2026-12-01T12:00:00.000Z'
+  const row = engineDetailItems({ ...engines[0], details: { quotas, quotasAt: at } }).find((r) => r.label === 'Quotas')!
+  expect(row.title).toContain('Gemini 5h (Gemini models, 5-hour window): 42 / 100% remaining')
+  expect(row.title).toContain(`As of ${new Date(at).toLocaleString()}`)
+})
+
+it('asks the same sign-out question for every engine', () => {
+  const confirmed = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirmed)
+  try {
+    expect(confirmSignOut('Antigravity')).toBe(false)
+    expect(confirmed).toHaveBeenCalledWith(expect.stringContaining('Sign out of the Antigravity account?'))
+  } finally {
+    vi.unstubAllGlobals()
   }
 })
 
@@ -156,7 +181,16 @@ it('shows loading, missing CLI, signed-out, signed-in and check errors without h
   const antigravity = slot(cardsOf()[2])[0]
   expect(antigravity.props['data-engine-sign-out']).toBe(true)
   expect(antigravity.props.disabled).toBe(false)
+  // One click only asks: a declined question runs nothing.
+  const asked = vi.fn(() => false)
+  vi.stubGlobal('confirm', asked)
+  requestedTerminalCommand.value = null
   antigravity.props.onClick()
+  expect(asked).toHaveBeenCalledTimes(1)
+  expect(requestedTerminalCommand.value).toBeNull()
+  asked.mockReturnValue(true)
+  antigravity.props.onClick()
+  vi.unstubAllGlobals()
   expect(requestedTerminalCommand.value).toEqual({ engine: 'antigravity', command: 'logout' })
   engines[1].account = { loggedIn: null, error: 'Check failed' }
   expect(engineCardState(engines[1])).toBe('error')

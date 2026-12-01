@@ -897,6 +897,8 @@ describe('Antigravity engine card', () => {
     expect(empty).toMatchObject({ models: 5 })
     expect(empty).not.toHaveProperty('quotas')
     expect(empty).not.toHaveProperty('defaultModel')
+    // The shared account is signed in (agy's token file; invented content).
+    fs.writeFileSync(path.join(prepareAntigravityHome().appDir, 'antigravity-oauth-token'), 'fake-token')
     const cli = await start({ model: null })
     cli.session.pty.write('first text\r')
     await expect
@@ -912,6 +914,7 @@ describe('Antigravity engine card', () => {
         { label: 'Fake pool hourly', remaining: 50, limit: 100, unit: '%' },
       ],
     })
+    expect(Date.parse(details.quotasAt!)).toBeGreaterThan(Date.now() - 60_000)
     // The default saved in agy's settings (its `/model`) wins over the observed one.
     const settings = path.join(prepareAntigravityHome().appDir, 'settings.json')
     fs.writeFileSync(
@@ -919,6 +922,40 @@ describe('Antigravity engine card', () => {
       JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), model: 'fake-flash' }),
     )
     expect((await antigravityCardDriver.details(false)).defaultModel).toBe('fake-flash')
+    // Signed out: the account's quotas go with it.
+    const home = await import('./antigravity-home')
+    home.observeAntigravitySignIn(false)
+    expect(await antigravityCardDriver.details(false)).not.toHaveProperty('quotas')
+  }, 40000)
+
+  it("names agy's live quota keys by what they count", async () => {
+    const status = await import('./antigravity-status')
+    status.observeAntigravityStatus(
+      { quota: { '3p_5h': { remaining_fraction: 1 }, gemini_weekly: { remaining_fraction: 0.5 } } },
+      false,
+    )
+    expect(status.antigravityQuotas()?.buckets).toEqual([
+      { label: '3p 5h', description: 'Third-party models, 5-hour window', remaining: 100, limit: 100, unit: '%' },
+      { label: 'Gemini weekly', description: 'Gemini models, weekly window', remaining: 50, limit: 100, unit: '%' },
+    ])
+    status.resetAntigravityStatusForTests()
+  })
+
+  it('never waits for or repeats a failing model list in a dashboard poll', async () => {
+    const { antigravityCardDriver } = await import('../engine/card-drivers')
+    const catalog = await import('./antigravity-catalog')
+    // A CLI that cannot list: the account is signed out.
+    vi.stubEnv('FAKE_AGY_SIGNED_OUT', '1')
+    await expect(catalog.loadAntigravityModels()).rejects.toThrow('unavailable')
+    // The CLI lists again, but within 30 s a poll and a read do not start it:
+    // they would have found the list.
+    vi.stubEnv('FAKE_AGY_SIGNED_OUT', '0')
+    const started = Date.now()
+    expect(await antigravityCardDriver.details(false)).not.toHaveProperty('models')
+    await expect(catalog.loadAntigravityModels()).rejects.toThrow('unavailable')
+    expect(Date.now() - started).toBeLessThan(2000)
+    // An explicit refresh asks again and the card shows the list.
+    expect(await antigravityCardDriver.details(true)).toMatchObject({ models: 5 })
   }, 40000)
 })
 

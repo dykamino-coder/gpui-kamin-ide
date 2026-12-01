@@ -40,7 +40,11 @@ export function antigravityProcess(): { command: string; prefix: string[]; env: 
 }
 
 const CATALOG_TTL_MS = 10 * 60_000
+/** A failed read (signed out, no network) is not retried for this long: a
+ *  polling dashboard must not start the 280 MB CLI on every request. */
+const FAILURE_TTL_MS = 30_000
 let catalog: { at: number; models: AgyModel[] } | undefined
+let failedAt = 0
 let loading: Promise<AgyModel[]> | undefined
 
 /** The last list read, while fresh; null before the first read. */
@@ -48,10 +52,19 @@ export function cachedAntigravityModels(): AgyModel[] | null {
   return catalog && Date.now() - catalog.at < CATALOG_TTL_MS ? catalog.models : null
 }
 
-/** `agy models` of the shared account; one read at a time, kept 10 minutes. */
+/** The last list ever read, however old (the engine card shows it while a
+ *  fresh read runs in the background); null before the first read. */
+export function lastAntigravityModels(): AgyModel[] | null {
+  return catalog?.models ?? null
+}
+
+/** `agy models` of the shared account; one read at a time, kept 10 minutes.
+ *  Within 30 s of a failure it fails at once, unless `fresh` asks again. */
 export function loadAntigravityModels(fresh = false): Promise<AgyModel[]> {
   const cached = fresh ? null : cachedAntigravityModels()
   if (cached) return Promise.resolve(cached)
+  if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS)
+    return Promise.reject(new Error('Antigravity model list is unavailable'))
   loading ??= new Promise<AgyModel[]>((resolve, reject) => {
     const cli = antigravityProcess()
     execFile(
@@ -61,9 +74,11 @@ export function loadAntigravityModels(fresh = false): Promise<AgyModel[]> {
       (error, stdout) => {
         const models = parseAgyModels(String(stdout))
         if (error || !models.length) {
+          failedAt = Date.now()
           reject(new Error('Antigravity model list is unavailable'))
           return
         }
+        failedAt = 0
         catalog = { at: Date.now(), models }
         resolve(models)
       },
@@ -74,5 +89,6 @@ export function loadAntigravityModels(fresh = false): Promise<AgyModel[]> {
 
 export function resetAntigravityModelsForTests(): void {
   catalog = undefined
+  failedAt = 0
   loading = undefined
 }

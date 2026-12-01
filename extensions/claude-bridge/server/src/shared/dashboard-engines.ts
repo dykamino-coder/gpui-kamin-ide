@@ -34,7 +34,10 @@ export interface EnginePresentation {
 export interface EngineCardDetails {
   models?: number
   defaultModel?: string
-  quotas?: { label: string; remaining: number; limit: number; unit: string }[]
+  /** `description`: what the bucket counts, when the label is the CLI's own key. */
+  quotas?: { label: string; description?: string; remaining: number; limit: number; unit: string }[]
+  /** When the engine last reported the quotas (ISO time); absent: read live. */
+  quotasAt?: string
   usage?: { inputTokens: number; outputTokens: number }
   network?: { proxy: boolean; tlsVerify?: boolean }
 }
