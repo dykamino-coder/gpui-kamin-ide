@@ -322,6 +322,7 @@ const connect = () =>
   })())
 // The /mcp panel takes the keys until Esc closes it.
 let panel = false
+let mcpReady = false
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
 const PROMPT = '? for shortcuts\r\nagy> '
 await status('idle')
@@ -469,6 +470,9 @@ process.stdin.on('data', (chunk) => {
   for (const char of data) {
     if (panel) {
       if (char !== '\x1b') continue
+      // Live 01.12: an Esc while the panel still loads cancels that load step
+      // and the panel stays; once the server row shows, Esc exits it.
+      if (!mcpReady) continue
       panel = false
       process.stdout.write(`\r\n${PROMPT}`)
       continue
@@ -480,8 +484,14 @@ process.stdin.on('data', (chunk) => {
       panel = true
       fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
       process.stdout.write('\r\nMCP Servers\r\n')
+      process.stdout.write('  bridge initializing... esc to cancel\r\n')
       connect()
-        .then(() => process.stdout.write('  bridge connected\r\n'))
+        // agy renders the loaded server row a moment after its tools/list.
+        .then(() => new Promise((resolve) => setTimeout(resolve, 150)))
+        .then(() => {
+          mcpReady = true
+          process.stdout.write('  ✓ bridge  Tools: Read\r\nKeyboard: esc Exit\r\n')
+        })
         .catch(() => process.stdout.write('  bridge failed\r\n'))
       continue
     }
