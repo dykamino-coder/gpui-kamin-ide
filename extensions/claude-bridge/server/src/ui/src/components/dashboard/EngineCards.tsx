@@ -65,9 +65,7 @@ export function engineDetailItems(engine: DashboardEngine) {
       label: 'Quotas',
       value: quotaSummary(data.quotas),
       title: data.quotas?.length
-        ? [
-            ...engineQuotaItems(engine).map((q) => `${q.label}: ${q.value}`),
-          ].join('\n')
+        ? [...engineQuotaItems(engine).map((q) => `${q.label}: ${q.value}`)].join('\n')
         : undefined,
     },
     {
