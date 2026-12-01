@@ -6,8 +6,11 @@ use gpui::{
 };
 use std::cell::RefCell;
 
+/// What the probe runs at its prepaint, with its own layout node.
+type OnPrepaint = Rc<dyn Fn(&mut Window, LayoutId)>;
+
 #[derive(Clone)]
-struct Probe(Rc<dyn Fn(&mut Window, LayoutId)>);
+struct Probe(OnPrepaint);
 impl Render for Probe {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.clone().into_hooked()
@@ -95,8 +98,7 @@ fn placed_prepaint_two_fragments_of_one_node_survive(cx: &mut TestAppContext) {
 fn placed_prepaint_cached_child_reports_to_current_receiver(cx: &mut TestAppContext) {
     let active = Rc::new(RefCell::new(Frame::default()));
     active.borrow().root.set(Some(1));
-    let saved = Rc::new(RefCell::new(None));
-    let (a, s) = (active.clone(), saved.clone());
+    let (a, s) = (active.clone(), Rc::new(RefCell::new(None)));
     let vcx = open(cx, move |window| {
         within(
             &a.borrow(),
@@ -140,9 +142,8 @@ fn cached_inner(cx: &mut TestAppContext, delta: Point<Pixels>, reversed: [bool; 
     inner.root.set(Some(2));
     let outer = Frame::default();
     outer.root.set(Some(1));
-    let saved = Rc::new(RefCell::new(None));
     let offset = Rc::new(Cell::new(Point::default()));
-    let (f, s, by) = (inner.clone(), saved.clone(), offset.clone());
+    let (f, s, by) = (inner.clone(), Rc::new(RefCell::new(None)), offset.clone());
     let vcx = open(cx, move |window| {
         within(
             &outer,
