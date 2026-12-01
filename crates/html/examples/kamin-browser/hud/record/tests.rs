@@ -37,6 +37,8 @@ fn moves_are_thinned_and_a_stop_writes_the_waiting_actions_and_the_end() {
     let path = temp("stop");
     let mut r = Recorder::create(path.clone(), 7, json!({"page": "p.html"}), LIMIT, never).unwrap();
     let t0 = Instant::now();
+    // An event queued before the start and handled after it is before 0.
+    assert_eq!(r.ms(r.started - Duration::from_millis(5)), -5.);
     assert!(r.thin_move(t0));
     assert!(!r.thin_move(t0 + Duration::from_millis(10)));
     assert!(r.thin_move(t0 + MOVE_EVERY));

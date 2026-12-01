@@ -104,9 +104,13 @@ impl Recorder {
         })
     }
 
-    /// Milliseconds of `at` since the session started.
+    /// Milliseconds of `at` since the session started; negative for an
+    /// event the OS queued before the start and the UI thread handled after.
     pub fn ms(&self, at: Instant) -> f64 {
-        ms(at.saturating_duration_since(self.started))
+        match at.checked_duration_since(self.started) {
+            Some(after) => ms(after),
+            None => -ms(self.started - at),
+        }
     }
 
     pub fn seconds(&self) -> u64 {
