@@ -18,12 +18,20 @@ export function parseAgyModels(stdout: string): AgyModel[] {
   })
 }
 
+/** The agy command: the fake agy under the isolated dev harness
+ *  (test-support/run.mjs), as Claude's probe runs its fake; agy otherwise. */
+export function antigravityCli(): { command: string; prefix: string[] } {
+  const developmentCli = devCli()
+  if (!developmentCli) return { command: process.platform === 'win32' ? 'agy.cmd' : 'agy', prefix: [] }
+  const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
+  if (!fs.existsSync(fixture)) throw new Error('Antigravity fake CLI unavailable')
+  return { command: developmentCli.command, prefix: [fixture] }
+}
+
 /** The CLI and the environment of the server's shared agy home. */
 export function antigravityProcess(): { command: string; prefix: string[]; env: Record<string, string> } {
   const { home, appDir } = prepareAntigravityHome()
-  const developmentCli = devCli()
-  const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
-  if (developmentCli && !fs.existsSync(fixture)) throw new Error('Antigravity fake CLI unavailable')
+  const cli = antigravityCli()
   const env: Record<string, string> = { ...buildInteractiveEnv(), ...engineDescriptor('antigravity').cli.env }
   // Общий дом сервера: вход один раз на сервер.
   env.HOME = home
@@ -32,11 +40,40 @@ export function antigravityProcess(): { command: string; prefix: string[]; env: 
   // agy — Go, а не Node: доверенный CA Bridge передаём и под его именем
   // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
   if (env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
-  return {
-    command: developmentCli?.command ?? (process.platform === 'win32' ? 'agy.cmd' : 'agy'),
-    prefix: developmentCli ? [fixture] : [],
-    env,
-  }
+  return { ...cli, env }
+}
+
+const AGY_COMMAND_LIMIT_MS = 30_000
+const AGY_KILL_GRACE_MS = 3_000
+let commands: Promise<unknown> = Promise.resolve()
+
+/** One short agy command of the shared home (`models`, `-p /usage`, `-p /model`)
+ *  and its stdout. They run one at a time: each starts the 280 MB CLI, and two
+ *  agy started in one second write into one log file. Past the limit agy gets
+ *  SIGTERM, and SIGKILL if it still has not exited. */
+export function runAntigravityCommand(args: string[]): Promise<string> {
+  const run = commands.then(
+    () =>
+      new Promise<string>((resolve, reject) => {
+        const cli = antigravityProcess()
+        const child = execFile(
+          cli.command,
+          [...cli.prefix, ...args],
+          { env: cli.env, timeout: AGY_COMMAND_LIMIT_MS, windowsHide: true, maxBuffer: 1024 * 1024 },
+          (error, stdout) => {
+            clearTimeout(kill)
+            if (error) reject(error)
+            else resolve(String(stdout))
+          },
+        )
+        const kill = setTimeout(() => {
+          if (child.exitCode === null && child.signalCode !== 'SIGKILL') child.kill('SIGKILL')
+        }, AGY_COMMAND_LIMIT_MS + AGY_KILL_GRACE_MS)
+        kill.unref()
+      }),
+  )
+  commands = run.catch(() => {})
+  return run
 }
 
 const CATALOG_TTL_MS = 10 * 60_000
@@ -65,25 +102,18 @@ export function loadAntigravityModels(fresh = false): Promise<AgyModel[]> {
   if (cached) return Promise.resolve(cached)
   if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS)
     return Promise.reject(new Error('Antigravity model list is unavailable'))
-  loading ??= new Promise<AgyModel[]>((resolve, reject) => {
-    const cli = antigravityProcess()
-    execFile(
-      cli.command,
-      [...cli.prefix, 'models'],
-      { env: cli.env, timeout: 30_000, windowsHide: true, maxBuffer: 1024 * 1024 },
-      (error, stdout) => {
-        const models = parseAgyModels(String(stdout))
-        if (error || !models.length) {
-          failedAt = Date.now()
-          reject(new Error('Antigravity model list is unavailable'))
-          return
-        }
-        failedAt = 0
-        catalog = { at: Date.now(), models }
-        resolve(models)
-      },
-    )
-  }).finally(() => (loading = undefined))
+  loading ??= runAntigravityCommand(['models'])
+    .then(parseAgyModels, () => [])
+    .then((models) => {
+      if (!models.length) {
+        failedAt = Date.now()
+        throw new Error('Antigravity model list is unavailable')
+      }
+      failedAt = 0
+      catalog = { at: Date.now(), models }
+      return models
+    })
+    .finally(() => (loading = undefined))
   return loading
 }
 

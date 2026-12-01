@@ -1,13 +1,12 @@
 // The quota of the server's shared Antigravity account, read the way agy
 // itself reports it: its `/usage` command in print mode with JSON output
 // (`agy --output-format json -p /usage`). The command runs no model turn
-// (agy 1.5.21 answers with num_turns 0 and zero tokens) and returns
-// command.data.groups[].buckets[] {id, name, description, window,
+// (agy 1.5.20, the pinned one, and 1.5.21 answer with num_turns 0; on 1.5.20
+// the quota did not drop over /usage, /model, /usage) and returns command.data.groups[].buckets[] {id, name, description, window,
 // remaining_fraction, reset_time}. One source for the engine card, also before
 // any chat ran.
-import { execFile } from 'node:child_process'
 import type { EngineCardDetails } from '../../shared/dashboard-engines'
-import { antigravityProcess } from './antigravity-catalog'
+import { runAntigravityCommand } from './antigravity-catalog'
 
 type Quotas = NonNullable<EngineCardDetails['quotas']>
 
@@ -66,25 +65,18 @@ export function loadAntigravityUsage(fresh = false): Promise<{ at: string; bucke
   if (!fresh && cachedAntigravityUsage()) return Promise.resolve(lastAntigravityUsage()!)
   if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS)
     return Promise.reject(new Error('Antigravity usage is unavailable'))
-  loading ??= new Promise<{ at: number; buckets: Quotas }>((resolve, reject) => {
-    const cli = antigravityProcess()
-    execFile(
-      cli.command,
-      [...cli.prefix, '--output-format', 'json', '-p', '/usage'],
-      { env: cli.env, timeout: 30_000, windowsHide: true, maxBuffer: 1024 * 1024 },
-      (error, stdout) => {
-        const buckets = parseAgyUsage(String(stdout))
-        if (error || !buckets.length) {
-          failedAt = Date.now()
-          reject(new Error('Antigravity usage is unavailable'))
-          return
-        }
-        failedAt = 0
-        usage = { at: Date.now(), buckets }
-        resolve(usage)
-      },
-    )
-  }).finally(() => (loading = undefined))
+  loading ??= runAntigravityCommand(['--output-format', 'json', '-p', '/usage'])
+    .then(parseAgyUsage, () => [] as Quotas)
+    .then((buckets) => {
+      if (!buckets.length) {
+        failedAt = Date.now()
+        throw new Error('Antigravity usage is unavailable')
+      }
+      failedAt = 0
+      usage = { at: Date.now(), buckets }
+      return usage
+    })
+    .finally(() => (loading = undefined))
   return loading.then(() => lastAntigravityUsage()!)
 }
 

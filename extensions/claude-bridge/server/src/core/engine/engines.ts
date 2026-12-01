@@ -240,12 +240,10 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       command: 'agy',
       args: ['--version'],
       env: AGY_LAUNCH_ENV,
-      // The isolated harness (test-support/run.mjs) probes its fake agy, as Claude's probe does.
+      // The agy chats run (the dev harness's fake agy included, as Claude's probe).
       invocation: async () => {
-        const [{ devCli }, { fileURLToPath }] = await Promise.all([import('../pty/dev-cli'), import('node:url')])
-        const fake = devCli()
-        const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
-        return fake ? { command: fake.command, args: [fixture, '--version'] } : { command: 'agy', args: ['--version'] }
+        const cli = (await import('../pty/antigravity-catalog')).antigravityCli()
+        return { command: cli.command, args: [...cli.prefix, '--version'], shell: cli.command === 'agy.cmd' }
       },
     },
     driver: antigravityCardDriver,
