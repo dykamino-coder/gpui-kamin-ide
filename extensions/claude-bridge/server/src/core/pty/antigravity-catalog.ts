@@ -45,33 +45,74 @@ export function antigravityProcess(): { command: string; prefix: string[]; env: 
 
 const AGY_COMMAND_LIMIT_MS = 30_000
 const AGY_KILL_GRACE_MS = 3_000
+/** Output still in the pipes when agy exits gets this long to arrive. */
+const AGY_CLOSE_GRACE_MS = 2_000
 let commands: Promise<unknown> = Promise.resolve()
+
+export type BoundedCommandLimits = { limitMs: number; killGraceMs: number; closeGraceMs: number }
+
+/** Runs a command and settles once the command itself is done, not once every
+ *  holder of its stdout is: a descendant that inherited the pipe (a helper or
+ *  server agy may leave) would otherwise keep it open past any kill. After the
+ *  exit the pipes get `closeGraceMs` to drain and are then closed. Past
+ *  `limitMs` the command gets SIGTERM, `killGraceMs` later SIGKILL; a deadline
+ *  after both settles it even if no exit is ever reported. */
+export function runBoundedCommand(
+  command: string,
+  args: string[],
+  env: Record<string, string>,
+  limits: BoundedCommandLimits,
+): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    let settled = false
+    const timers: NodeJS.Timeout[] = []
+    const after = (ms: number, run: () => void) => {
+      const timer = setTimeout(run, ms)
+      timer.unref()
+      timers.push(timer)
+    }
+    const finish = (error: Error | null, stdout: string) => {
+      if (settled) return
+      settled = true
+      for (const timer of timers) clearTimeout(timer)
+      if (error) reject(error)
+      else resolve(stdout)
+    }
+    const child = execFile(
+      command,
+      args,
+      { env, timeout: limits.limitMs, windowsHide: true, maxBuffer: 1024 * 1024 },
+      (error, stdout) => finish(error, String(stdout)),
+    )
+    // Closing the pipes ends execFile's wait for them; it then reports what arrived.
+    const closePipes = () => {
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+    }
+    child.once('exit', () => after(limits.closeGraceMs, closePipes))
+    after(limits.limitMs + limits.killGraceMs, () => {
+      if (child.exitCode === null && child.signalCode !== 'SIGKILL') child.kill('SIGKILL')
+    })
+    after(limits.limitMs + limits.killGraceMs + limits.closeGraceMs, () => {
+      closePipes()
+      finish(new Error(`${command} did not finish within ${limits.limitMs} ms`), '')
+    })
+  })
+}
 
 /** One short agy command of the shared home (`models`, `-p /usage`, `-p /model`)
  *  and its stdout. They run one at a time: each starts the 280 MB CLI, and two
- *  agy started in one second write into one log file. Past the limit agy gets
- *  SIGTERM, and SIGKILL if it still has not exited. */
+ *  agy started in one second write into one log file. The next one starts when
+ *  agy is done (runBoundedCommand), whatever it left running. */
 export function runAntigravityCommand(args: string[]): Promise<string> {
-  const run = commands.then(
-    () =>
-      new Promise<string>((resolve, reject) => {
-        const cli = antigravityProcess()
-        const child = execFile(
-          cli.command,
-          [...cli.prefix, ...args],
-          { env: cli.env, timeout: AGY_COMMAND_LIMIT_MS, windowsHide: true, maxBuffer: 1024 * 1024 },
-          (error, stdout) => {
-            clearTimeout(kill)
-            if (error) reject(error)
-            else resolve(String(stdout))
-          },
-        )
-        const kill = setTimeout(() => {
-          if (child.exitCode === null && child.signalCode !== 'SIGKILL') child.kill('SIGKILL')
-        }, AGY_COMMAND_LIMIT_MS + AGY_KILL_GRACE_MS)
-        kill.unref()
-      }),
-  )
+  const run = commands.then(() => {
+    const cli = antigravityProcess()
+    return runBoundedCommand(cli.command, [...cli.prefix, ...args], cli.env, {
+      limitMs: AGY_COMMAND_LIMIT_MS,
+      killGraceMs: AGY_KILL_GRACE_MS,
+      closeGraceMs: AGY_CLOSE_GRACE_MS,
+    })
+  })
   commands = run.catch(() => {})
   return run
 }

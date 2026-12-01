@@ -11,7 +11,7 @@ const runs = vi.hoisted(
 )
 vi.mock('node:child_process', () => ({
   execFile: (_command: string, args: string[], _options: unknown, done: Done) => {
-    const child = { exitCode: null, signalCode: null, kill: vi.fn() }
+    const child = { exitCode: null, signalCode: null, kill: vi.fn(), once: vi.fn() }
     runs.push({ args, done, child })
     return child
   },
