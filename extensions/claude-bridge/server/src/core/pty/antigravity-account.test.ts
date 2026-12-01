@@ -39,6 +39,23 @@ it('keeps the token-file guess out of chat admission: only an observed sign-in c
   observeAntigravitySignIn(false)
   expect(antigravityObservedSignIn()).toBe(false)
 })
+// The card reads agy's model list, default model and quotas with short agy
+// commands; this unit test runs no agy (antigravity.test.ts runs the fake one).
+vi.mock('./antigravity-catalog', () => ({
+  lastAntigravityModels: () => null,
+  cachedAntigravityModels: () => null,
+  loadAntigravityModels: () => Promise.reject(new Error('not run here')),
+}))
+vi.mock('./antigravity-usage', () => ({
+  forgetAntigravityUsage: () => {},
+  cachedAntigravityUsage: () => null,
+  lastAntigravityUsage: () => null,
+  loadAntigravityUsage: () => Promise.reject(new Error('not run here')),
+}))
+vi.mock('./antigravity-default-model', () => ({
+  antigravityDefaultModel: () => null,
+  loadAntigravityDefaultModel: () => Promise.reject(new Error('not run here')),
+}))
 it('shows no TLS setting for engines whose connections the Bridge does not make', async () => {
   const { antigravityCardDriver, claudeCardDriver, codexCardDriver } = await import('../engine/card-drivers')
   expect((await antigravityCardDriver.details(false)).network).not.toHaveProperty('tlsVerify')

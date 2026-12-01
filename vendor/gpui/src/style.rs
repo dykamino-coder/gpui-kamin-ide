@@ -437,6 +437,11 @@ pub struct Style {
     /// сломало бы его сгенерированный код.
     pub inset_box_shadow: Vec<BoxShadow>,
 
+    /// KaminIDE patch: the leases of the math function lengths of this style
+    /// (`DefiniteLength::Math`): their expressions live while it does
+    /// (`MathLength::collect_leases`). Not a value: equality ignores it.
+    pub math_leases: crate::MathLeases,
+
     /// The text style of this element
     #[refineable]
     pub text: TextStyleRefinement,
@@ -1330,6 +1335,7 @@ impl Default for Style {
             corner_ellipse: None,
             box_shadow: Default::default(),
             inset_box_shadow: Default::default(),
+            math_leases: Default::default(),
             text: TextStyleRefinement::default(),
             mouse_cursor: None,
             opacity: None,

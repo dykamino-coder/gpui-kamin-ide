@@ -8,7 +8,7 @@ const holder = vi.hoisted(() => ({ host: null as unknown }))
 vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ host: async () => holder.host }) }))
 
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { CodexHost } from '../codex/codex-host'
+import { CodexHost, CodexHostRegistry } from '../codex/codex-host'
 import { FakeCodexProcess } from '../codex/fixtures/fake-process'
 import { CodexEventNormalizer } from '../codex/normalize'
 import { opensToWrite } from '../conversation/continuation'
@@ -94,6 +94,26 @@ describe('codex thread history of the other engines turns', () => {
     expect(proc.requests('thread/unsubscribe')).toEqual([])
     expect(proc.requests('turn/start')).toEqual([])
     expect(codexContinuation.sync).toBeUndefined()
+  })
+
+  it('writes into the app-server that holds the thread after the terminal replaced the current one', async () => {
+    const procs = [setup().proc, setup().proc]
+    const started = [...procs]
+    const registry = new CodexHostRegistry(async () => new CodexHost(started.shift()!))
+    const old = await registry.acquire('/home')
+    old.attach('thread-1', { onNotification() {}, onExit() {} })
+    // A sign-in change in the Codex terminal: new chats get a new app-server,
+    // the chat's thread stays on the old one.
+    registry.replace('/home', 30_000)
+    await vi.waitFor(() => expect(old.replaced).toBe(true))
+    const current = await registry.acquire('/home')
+    expect(current).not.toBe(old)
+    holder.host = current
+    expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+    expect(procs[0]!.requests('thread/inject_items')).toEqual([
+      { threadId: 'thread-1', items: codexItems(conversation()) },
+    ])
+    expect(procs[1]!.requests('thread/inject_items')).toEqual([])
   })
 
   it('never writes into a thread no session holds', async () => {

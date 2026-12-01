@@ -52,7 +52,7 @@ pub fn line_width(v: &str, vcx: ValueCx<'_>) -> Option<Len> {
         "medium" => Some(Len::Px(3.0)),
         "thick" => Some(Len::Px(5.0)),
         _ => match Len::parse(v, vcx)? {
-            Len::Pct(_) => None,
+            l if l.has_percentage(vcx) => None,
             Len::Px(v) | Len::Em(v) | Len::Ex(v) | Len::Ch(v) if v < 0.0 => None,
             l => Some(l),
         },
@@ -96,7 +96,7 @@ pub fn outline_offset(v: &str, vcx: ValueCx<'_>) -> Option<(Option<Len>, bool)> 
         return Some((None, true));
     }
     match Len::parse(v, vcx)? {
-        Len::Pct(_) => None,
+        l if l.has_percentage(vcx) => None,
         l => Some((Some(l), false)),
     }
 }

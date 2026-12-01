@@ -8,7 +8,11 @@ import { MCP_TOOLS } from './mcp-tools-defs'
 import { hasWorkspaceSkills, mcpToolsFor, WORKSPACE_SKILLS_TOOL } from './host-declaration'
 import { PROJECT_SESSION_TOOLS, projectSessionToolsEnabled } from '../project-sessions/tools'
 
-export function sessionToolCatalog(session: PtySession) {
+/** What the catalog reads of a session; a driver can ask before the session
+ *  exists, from its launch config. */
+export type CatalogSource = Pick<PtySession, 'registeredTools' | 'host' | 'engine'>
+
+export function sessionToolCatalog(session: CatalogSource) {
   const serverTools = projectSessionToolsEnabled() ? PROJECT_SESSION_TOOLS : []
   const builtinNames = new Set<string>([...MCP_TOOLS, ...serverTools, WORKSPACE_SKILLS_TOOL].map((t) => t.name))
   const externalTools = session.registeredTools
