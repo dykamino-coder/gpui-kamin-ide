@@ -6913,12 +6913,14 @@ impl Window {
     /// returns a `Size`.
     ///
     /// This method should only be called as part of the request_layout or prepaint phase of element drawing.
+    #[track_caller]
     pub fn request_measured_layout<F>(&mut self, style: Style, measure: F) -> LayoutId
     where
         F: Fn(Size<Option<Pixels>>, Size<AvailableSpace>, &mut Window, &mut App) -> Size<Pixels>
             + 'static,
     {
         self.invalidator.debug_assert_prepaint();
+        crate::taffy::measure_site(std::panic::Location::caller());
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
@@ -6938,6 +6940,7 @@ impl Window {
     /// Без неё выравнивание `align-items: baseline` в раскладке считает
     /// базовой линией нижний край коробки, и текст разного кегля в одном ряду
     /// не сходится.
+    #[track_caller]
     pub fn request_measured_layout_with_baseline<
         F: FnMut(
                 Size<Option<Pixels>>,
@@ -6952,6 +6955,7 @@ impl Window {
         measure: F,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        crate::taffy::measure_site(std::panic::Location::caller());
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
@@ -6969,6 +6973,7 @@ impl Window {
     /// KaminIDE patch: то же, но замер отдаёт ПЕРВУЮ и ПОСЛЕДНЮЮ базовые
     /// линии содержимого (от верха коробки содержимого) — для `last baseline`
     /// (css-align-3 §9.1).
+    #[track_caller]
     pub fn request_measured_layout_with_baselines<
         F: FnMut(
                 Size<Option<Pixels>>,
@@ -6983,6 +6988,7 @@ impl Window {
         measure: F,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        crate::taffy::measure_site(std::panic::Location::caller());
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();

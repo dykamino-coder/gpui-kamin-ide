@@ -397,10 +397,13 @@ pub struct StyledText {
     delayed_font_family_overrides: Option<Vec<(Range<usize>, SharedString)>>,
     layout: TextLayout,
     break_ligatures: bool,
+    /// KaminIDE patch: where the host made it (`taffy::host_site`).
+    site: &'static std::panic::Location<'static>,
 }
 
 impl StyledText {
     /// Construct a new styled text element from the given string.
+    #[track_caller]
     pub fn new(text: impl Into<SharedString>) -> Self {
         StyledText {
             text: text.into(),
@@ -409,6 +412,7 @@ impl StyledText {
             delayed_font_family_overrides: None,
             layout: TextLayout::default(),
             break_ligatures: true,
+            site: std::panic::Location::caller(),
         }
     }
 
@@ -575,6 +579,7 @@ impl Element for StyledText {
             Self::apply_font_family_overrides(runs, overrides);
         }
 
+        crate::taffy::host_site(self.site);
         let layout_id = self
             .layout
             .layout(self.text.clone(), runs, self.break_ligatures, window, cx);

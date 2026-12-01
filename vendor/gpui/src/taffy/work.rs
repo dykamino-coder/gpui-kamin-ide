@@ -39,6 +39,27 @@ pub struct LayoutWork {
     pub nested_in_layout_ns: u64,
     /// Taffy cache lookups (`taffy::kamin_work`).
     pub cache: taffy::kamin_work::CacheLookups,
+    /// Measured leaf requests of the frame tree without a layout key (they
+    /// are never claimed), and keyed ones that claimed no previous leaf.
+    pub measured_unkeyed: u64,
+    pub keyed_unclaimed: u64,
+    /// Of `nodes_created`, those of the frame tree requested while a layout
+    /// pass runs (by a measure function or a host laying a subtree out within
+    /// the pass), and those of temporary engines.
+    pub nodes_created_in_layout: u64,
+    pub nodes_created_nested: u64,
+    /// Measured leaf requests of the frame tree while the host vouches for
+    /// no keys (`Window::with_layout_keys(false)`).
+    pub measured_keys_off: u64,
+    /// Nodes a frame-tree pass left to the next one (its request sequence at
+    /// `retire`), and passes whose tree was dropped instead (`stale`).
+    pub nodes_retired: u64,
+    pub stale_drops: u64,
+    /// Subtree captures refused (the root was not requested last, or has no
+    /// stamp), and whole claims refused (`claim_subtree`: the capture is of
+    /// an older pass, its root lost the stamp, or a node of it was requested).
+    pub captures_refused: u64,
+    pub whole_claims_refused: u64,
 }
 
 impl LayoutWork {
@@ -66,11 +87,26 @@ impl LayoutWork {
                 parent_hits: d(c.parent_hits, b.parent_hits),
                 parent_misses: d(c.parent_misses, b.parent_misses),
             },
+            measured_unkeyed: d(self.measured_unkeyed, before.measured_unkeyed),
+            keyed_unclaimed: d(self.keyed_unclaimed, before.keyed_unclaimed),
+            measured_keys_off: d(self.measured_keys_off, before.measured_keys_off),
+            nodes_created_in_layout: d(self.nodes_created_in_layout, before.nodes_created_in_layout),
+            nodes_created_nested: d(self.nodes_created_nested, before.nodes_created_nested),
+            nodes_retired: d(self.nodes_retired, before.nodes_retired),
+            stale_drops: d(self.stale_drops, before.stale_drops),
+            captures_refused: d(self.captures_refused, before.captures_refused),
+            whole_claims_refused: d(self.whole_claims_refused, before.whole_claims_refused),
         }
     }
 }
 
 std::thread_local! {
+    /// The host call site of the measured leaf being requested
+    /// (`measure_site`), and the unkeyed requests by site so far.
+    static SITE: Cell<Option<&'static std::panic::Location<'static>>> = const { Cell::new(None) };
+    static HOST_SITE: Cell<Option<&'static std::panic::Location<'static>>> = const { Cell::new(None) };
+    static UNKEYED: std::cell::RefCell<Vec<(&'static std::panic::Location<'static>, u64)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     static WORK: Cell<LayoutWork> = Cell::new(LayoutWork::default());
     static TIMED: Cell<bool> = const { Cell::new(false) };
     /// Layout passes running now on this thread (nested ones included).
@@ -110,6 +146,55 @@ pub(crate) fn nested<R>(f: impl FnOnce() -> R) -> R {
         spent(start, |work| &mut work.nested_ns);
     }
     out
+}
+
+/// The host call site of the next measured leaf request (`Window`'s
+/// request methods are `#[track_caller]`).
+pub(crate) fn measure_site(site: &'static std::panic::Location<'static>) {
+    let site = HOST_SITE.with(Cell::take).unwrap_or(site);
+    SITE.with(|s| s.set(Some(site)));
+}
+
+/// The host site of an element that requests its measured leaf through a
+/// gpui element (`StyledText::new`): it names the next request instead of
+/// the gpui line that makes it.
+pub(crate) fn host_site(site: &'static std::panic::Location<'static>) {
+    HOST_SITE.with(|s| s.set(Some(site)));
+}
+
+/// The site `measure_site` named, once: a request made without one (from
+/// within gpui) is not attributed to an earlier request's site.
+pub(crate) fn take_site() -> Option<&'static std::panic::Location<'static>> {
+    SITE.with(Cell::take)
+}
+
+/// Count an unkeyed measured leaf request of the frame tree by its site.
+pub(crate) fn note_unkeyed(site: Option<&'static std::panic::Location<'static>>) {
+    let Some(site) = site else {
+        return;
+    };
+    UNKEYED.with(|sites| {
+        let mut sites = sites.borrow_mut();
+        match sites.iter_mut().find(|(s, _)| std::ptr::eq(*s, site)) {
+            Some((_, n)) => *n += 1,
+            None => sites.push((site, 1)),
+        }
+    });
+}
+
+/// Unkeyed measured leaf requests of the frame tree by host call site
+/// (`file:line`), totals since the thread started.
+pub fn unkeyed_measure_sites() -> Vec<(String, u64)> {
+    UNKEYED.with(|sites| {
+        (sites.borrow().iter())
+            .map(|(site, n)| (format!("{}:{}", site.file(), site.line()), *n))
+            .collect()
+    })
+}
+
+/// Whether a layout pass runs now on this thread.
+pub(crate) fn in_pass() -> bool {
+    PASSES.with(Cell::get) > 0
 }
 
 /// This thread's layout work so far.

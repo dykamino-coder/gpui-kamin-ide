@@ -35,8 +35,8 @@ pub use measured_box::MeasuredBox;
 pub use measured_content::{LineFit, MeasuredContent, MeasuredStaticPosition};
 pub use measurement::LayoutMeasurement;
 mod work;
-pub(crate) use work::{nested as nested_layout_work, pass as layout_pass_work};
-pub use work::{LayoutWork, layout_work, time_layout_work};
+pub(crate) use work::{host_site, measure_site, nested as nested_layout_work, pass as layout_pass_work};
+pub use work::{LayoutWork, layout_work, time_layout_work, unkeyed_measure_sites};
 
 impl TaffyLayoutEngine {
     /// KaminIDE patch: the layout tree and the engine's maps for the engine bench's memory

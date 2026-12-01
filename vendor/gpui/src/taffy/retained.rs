@@ -355,7 +355,12 @@ impl TaffyLayoutEngine {
     /// Register a node created in this pass; `key` is its layout key.
     pub(super) fn created(&mut self, node: LayoutId, key: Option<u64>) -> LayoutId {
         // Recycled storage is counted by `recycle`.
-        super::work::count(|work| work.nodes_created += 1);
+        let (frame_tree, in_pass) = (self.frame_tree, super::work::in_pass());
+        super::work::count(|work| {
+            work.nodes_created += 1;
+            work.nodes_created_in_layout += u64::from(frame_tree && in_pass);
+            work.nodes_created_nested += u64::from(!frame_tree);
+        });
         if self.frame_tree {
             self.retained.astray = true;
             self.retained.note(node.0);
@@ -376,6 +381,7 @@ impl TaffyLayoutEngine {
     #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
     pub(super) fn retire(&mut self) {
         if self.retained.stale.get() {
+            super::work::count(|work| work.stale_drops += 1);
             self.forget();
             self.taffy.clear();
             return;
@@ -429,6 +435,8 @@ impl TaffyLayoutEngine {
                 list.push(position as u32);
             }
         }
+        let retired = retained.seq.len() as u64;
+        super::work::count(|work| work.nodes_retired += retired);
         retained.prev = std::mem::take(&mut retained.seq);
         retained.prev_pass = std::mem::take(&mut retained.pass).0.get();
         retained.cursor = 0;
@@ -491,6 +499,14 @@ impl TaffyLayoutEngine {
     /// is the range of the requests in this pass's sequence, not a copy of
     /// them: it allocates nothing.
     pub fn capture_subtree(&mut self, start: usize, root: LayoutId) -> Option<RetainedSubtree> {
+        let captured = self.capture_range(start, root);
+        if captured.is_none() && self.frame_tree {
+            super::work::count(|work| work.captures_refused += 1);
+        }
+        captured
+    }
+
+    fn capture_range(&mut self, start: usize, root: LayoutId) -> Option<RetainedSubtree> {
         let nodes = self.retained.seq.get(start..)?;
         if nodes.last() != Some(&root.0) {
             return None;
@@ -517,6 +533,14 @@ impl TaffyLayoutEngine {
     /// sequence, and `subtree` becomes their range there: the capture the
     /// next pass claims.
     pub fn claim_subtree(&mut self, subtree: &mut RetainedSubtree) -> Option<LayoutId> {
+        let claimed = self.claim_range(subtree);
+        if claimed.is_none() && self.frame_tree {
+            super::work::count(|work| work.whole_claims_refused += 1);
+        }
+        claimed
+    }
+
+    fn claim_range(&mut self, subtree: &mut RetainedSubtree) -> Option<LayoutId> {
         let (Sequence::Previous, range) = self.retained.span(subtree)? else {
             // Captured or claimed in this pass: its nodes are requested.
             return None;

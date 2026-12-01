@@ -108,9 +108,21 @@ impl TaffyLayoutEngine {
             performed_size: taffy::Size::ZERO,
         });
         // KaminIDE patch: a keyed leaf keeps a previous leaf of the same key.
+        let site = super::work::take_site();
         let key = self.retained.next_key.take();
         if let Some(id) = key.and_then(|key| self.claim_measured(key, &taffy_style, &mut context)) {
             return id;
+        }
+        if self.frame_tree {
+            let keys_on = self.retained.keys_enabled;
+            super::work::count(|work| match key {
+                Some(_) => work.keyed_unclaimed += 1,
+                None if keys_on => work.measured_unkeyed += 1,
+                None => work.measured_keys_off += 1,
+            });
+            if key.is_none() && keys_on {
+                super::work::note_unkeyed(site);
+            }
         }
         let context = context.expect("measured leaf context");
         let id = if let Some(node) = self.recycle(true) {

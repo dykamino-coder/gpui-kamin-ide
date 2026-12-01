@@ -17,6 +17,7 @@ impl Window {
 
     /// Measure content with the actual containing block and native resolved padding/border.
     /// The callback returns content geometry; native layout adds the supplied edges exactly once.
+    #[track_caller]
     pub fn request_measured_layout_with_box<M: Into<crate::MeasuredContent>>(
         &mut self,
         style: Style,
@@ -25,6 +26,7 @@ impl Window {
         ) -> M + 'static,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        crate::taffy::measure_site(std::panic::Location::caller());
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
@@ -38,8 +40,10 @@ impl Window {
 
     /// KaminIDE patch: measure content with a host measure (`CompactMeasure`), which
     /// `keep_retained_measures` may replace by its compacted form.
+    #[track_caller]
     pub fn request_measured_layout_with_measure(&mut self, style: Style, measure: impl crate::CompactMeasure) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        crate::taffy::measure_site(std::panic::Location::caller());
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
@@ -64,6 +68,7 @@ impl Window {
     }
 
     /// Measure content and expose every actual line baseline for visible-fragment consumers.
+    #[track_caller]
     pub fn request_measured_layout_with_line_baselines(
         &mut self,
         style: Style,
@@ -76,6 +81,7 @@ impl Window {
         + 'static,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        crate::taffy::measure_site(std::panic::Location::caller());
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
@@ -88,6 +94,7 @@ impl Window {
     }
 
     /// Measure actual first/last content baselines on both physical axes.
+    #[track_caller]
     pub fn request_measured_layout_with_physical_baselines(
         &mut self,
         style: Style,
@@ -96,6 +103,7 @@ impl Window {
         ) -> crate::MeasuredContent + 'static,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        crate::taffy::measure_site(std::panic::Location::caller());
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();

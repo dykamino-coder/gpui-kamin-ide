@@ -128,6 +128,13 @@ pub(crate) fn route_pieces(
             );
         }
     }
+    // The journal counts the paragraphs built as rows of word leaves (each
+    // word a measured leaf without a layout key) by the first unmet condition
+    // of the paragraph routes above.
+    if kamin_style::journal::enabled() {
+        let reason = word_row_reason(&pieces, opts);
+        kamin_style::journal::cache_miss("paragraph.route", reason, String::new);
+    }
     // Ряд из слов и атом сходятся по базовой линии по РАЗНЫМ правилам: GPUI
     // базовой линии текста в taffy не отдаёт вовсе (`vendor/gpui`), и для
     // куска текста taffy берёт НИЖНИЙ край коробки
@@ -162,6 +169,7 @@ pub(crate) fn route_pieces(
         };
         // На кусок текста идут ТОЛЬКО текстовые свойства: фон, отступы и
         // рамка принадлежат абзацу целиком, а не каждому его слову.
+        kamin_style::journal::cache_hit("paragraph.word_leaf");
         let d = apply(div(), &style.text_paint_style(), vcx)
             .max_w_full()
             .child(SharedString::from(t));
@@ -200,6 +208,19 @@ pub(crate) fn route_pieces(
         None => row,
     };
     measured(row, opts, flow)
+}
+
+/// The first condition of the paragraph routes that a row of words fails.
+fn word_row_reason(pieces: &[inline::Piece], opts: &RenderOpts) -> &'static str {
+    if !inline::single_block(pieces, opts.base_size()) {
+        return "not_single_block";
+    }
+    let layout = opts.cx.layout();
+    match inline::text_and_runs(pieces, &opts.text, opts.cx.vcx(), layout.run_faces.active()) {
+        None => "no_text_runs",
+        Some((text, _)) if text.is_empty() && opts.cx.inline.pure_atom_paragraph => "pure_atom",
+        Some(_) => "no_wrap_rules",
+    }
 }
 
 /// `el`, a paragraph that places no line fragments (no native paragraph

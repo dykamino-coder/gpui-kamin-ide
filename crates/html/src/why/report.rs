@@ -40,6 +40,12 @@ pub(super) fn layout_engine(w: &gpui::LayoutWork) -> Value {
         "nested_in_layout": w.nested_in_layout,
         "layout_ms": ms(w.layout_ns), "measure_ms": ms(w.measure_ns),
         "nested_ms": ms(w.nested_ns), "nested_in_layout_ms": ms(w.nested_in_layout_ns),
+        "nodes_created_in_layout": w.nodes_created_in_layout,
+        "nodes_created_nested": w.nodes_created_nested,
+        "measured_unkeyed": w.measured_unkeyed, "measured_keys_off": w.measured_keys_off,
+        "keyed_unclaimed": w.keyed_unclaimed, "nodes_retired": w.nodes_retired,
+        "stale_drops": w.stale_drops, "captures_refused": w.captures_refused,
+        "whole_claims_refused": w.whole_claims_refused,
     })
 }
 
@@ -173,6 +179,8 @@ impl Report {
             "paint_path": path, "group_reasons": group_reasons, "memory": memory, "between": watch.between,
             "blocks": blocks(&watch.blocks, &doc.block_counts()),
             "layout_engine": layout_engine(&gpui::layout_work().since(&watch.layout)),
+            // Totals since the thread started, by the host's request site.
+            "unkeyed_measure_sites": gpui::unkeyed_measure_sites(),
         });
         for (key, value) in common.as_object().into_iter().flatten() {
             entry[key] = value.clone();

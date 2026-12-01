@@ -33,7 +33,11 @@ impl Paragraph {
     /// layout roots: their sizes are in `atom_boxes`/`letter_spans`, and their
     /// shrink-to-fit widths come from memos of those unchanged subtrees.
     pub(super) fn layout_key(&self, window: &mut gpui::Window) -> Option<u64> {
-        if !self.keyable() {
+        // The journal counts the keys made and, for a leaf left without one
+        // (measured again in every frame), the first input a key cannot see.
+        const CACHE: &str = "paragraph.layout_key";
+        if let Some(reason) = self.unkeyable() {
+            crate::why::cache_miss(CACHE, reason, String::new);
             return None;
         }
         let mut hasher = foldhash::quality::FixedState::default().build_hasher();
@@ -43,7 +47,12 @@ impl Paragraph {
         // key cost microseconds per atom on pages with tens of thousands of
         // atoms. Float bits are at least as exact as round-trip `Debug`.
         for slot in &self.atoms {
-            window.layout_stamp(slot.root.get()?)?.hash(&mut hasher);
+            let stamp = slot.root.get().and_then(|root| window.layout_stamp(root));
+            let Some(stamp) = stamp else {
+                crate::why::cache_miss(CACHE, "atom_unstamped", String::new);
+                return None;
+            };
+            stamp.hash(&mut hasher);
         }
         for b in &self.atom_boxes {
             b.at.hash(&mut hasher);
@@ -140,32 +149,37 @@ impl Paragraph {
             ),
         )
         .ok()?;
+        crate::why::cache_hit(CACHE);
         Some(hasher.finish())
     }
 
-    /// Whether the probe reads only the paragraph's own values and atoms.
-    fn keyable(&self) -> bool {
-        self.overlays.is_empty()
-            && self.atom_boxes.len() == self.atoms.len()
-            && self.ruby_base_sink.is_none()
-            && self.ruby_layers.is_none()
-            && !self.ruby_unit
-            && !self.ruby_justify
-            && self.fragment.is_none()
-            && self.clamp_rows.is_none()
-            && self.clamp.is_none()
-            && self.fit.is_none()
-            && self.inline_measure.is_none()
-            && !self.vertical
-            && self.vertical_inline.is_none()
-            && self.ortho_limit.is_none()
-            && !self.paint_context.is_rotated()
-            && self.spacers.is_empty()
-            && self.spacer_edges.is_empty()
-            && self.box_extents.is_empty()
-            && self.emph_spans.is_empty()
-            && self.box_spans.is_empty()
-            && self.edge_spans.is_empty()
+    /// The first state outside the paragraph's own values and atoms that
+    /// the probe reads, if any (then the paragraph has no key).
+    fn unkeyable(&self) -> Option<&'static str> {
+        let reads = [
+            (!self.overlays.is_empty(), "overlays"),
+            (self.atom_boxes.len() != self.atoms.len(), "atom_boxes"),
+            (self.ruby_base_sink.is_some(), "ruby_base_sink"),
+            (self.ruby_layers.is_some(), "ruby_layers"),
+            (self.ruby_unit, "ruby_unit"),
+            (self.ruby_justify, "ruby_justify"),
+            (self.fragment.is_some(), "fragment"),
+            (self.clamp_rows.is_some(), "clamp_rows"),
+            (self.clamp.is_some(), "clamp"),
+            (self.fit.is_some(), "fit"),
+            (self.inline_measure.is_some(), "inline_measure"),
+            (self.vertical, "vertical"),
+            (self.vertical_inline.is_some(), "vertical_inline"),
+            (self.ortho_limit.is_some(), "ortho_limit"),
+            (self.paint_context.is_rotated(), "rotated"),
+            (!self.spacers.is_empty(), "spacers"),
+            (!self.spacer_edges.is_empty(), "spacer_edges"),
+            (!self.box_extents.is_empty(), "box_extents"),
+            (!self.emph_spans.is_empty(), "emph_spans"),
+            (!self.box_spans.is_empty(), "box_spans"),
+            (!self.edge_spans.is_empty(), "edge_spans"),
+        ];
+        reads.into_iter().find_map(|(read, name)| read.then_some(name))
     }
 }
 
