@@ -396,13 +396,6 @@ export function SingleDashboard() {
                 })(),
               },
               { label: 'Node', value: status?.nodeVersion || '—' },
-              ...dashboardEngines.value.map((engine) => ({
-                label: engine.displayName,
-                value: engine.cli.available
-                  ? (engine.cli.version ?? 'Installed')
-                  : (engine.cli.reason ?? 'Unavailable'),
-                color: engine.cli.available ? undefined : 'var(--accent-red)',
-              })),
             ]
           })()}
         />
