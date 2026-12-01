@@ -139,7 +139,9 @@ fn a_decoration_over_an_inline_block_builds_the_frame(cx: &mut TestAppContext) {
 }
 /// The pointer that enters, then leaves, a link whose `:hover` underlines it:
 /// the restyle takes the decoration path (`paint_path.decorations`), and
-/// each frame equals a fresh document's under the same pointer.
+/// each frame equals a fresh document's under the same pointer. A layer whose
+/// copy of the paragraph carries no decoration runs refuses them (journal
+/// `refused_by_layer`): that frame is built.
 #[gpui::test]
 fn a_hover_underline_takes_the_decoration_path(cx: &mut TestAppContext) {
     use super::tests::{frame, open};

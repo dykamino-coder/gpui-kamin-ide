@@ -108,7 +108,15 @@ impl Builder {
                 Ok(shifted) => moved |= shifted,
                 Err(why) => {
                     crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
-                        format!("decoration runs of box {}: {why}", repaint.owner())
+                        // What refused the box a run of the layer, if traced.
+                        let run = self
+                            .store
+                            .scene_layer()
+                            .and_then(|l| l.no_run(repaint.owner()));
+                        format!(
+                            "decoration runs of box {}: {why} ({run:?})",
+                            repaint.owner()
+                        )
                     });
                     return false;
                 }
