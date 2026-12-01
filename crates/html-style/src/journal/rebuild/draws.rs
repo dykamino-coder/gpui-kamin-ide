@@ -3,8 +3,8 @@
 //! of a built draw nobody explained, and records held until a plan holds.
 
 use super::{Counts, KEPT, LEDGER, Rebuild, Work, enabled, flush, kept_here};
-use std::cell::RefCell;
 use std::panic::Location;
+use std::thread::ThreadId;
 use std::time::Instant;
 
 /// Draws kept between two takes; later ones are only counted.
@@ -48,28 +48,46 @@ pub struct Draw {
     pub at: Option<Instant>,
 }
 
-thread_local! {
-    /// Records of a plan not yet known to hold (`Pending`).
-    static PENDING: RefCell<Option<Vec<Rebuild>>> = const { RefCell::new(None) };
+/// What one recording thread holds in the ledger: the source of its marks,
+/// the records of its plan not yet known to hold, the mark of its last
+/// `request_layout` call in gpui's frame events.
+pub(in crate::journal) struct Here {
+    id: ThreadId,
+    pub(super) source: &'static str,
+    pending: Option<Vec<Rebuild>>,
+    pub(super) called_at: u64,
+}
+
+/// The entry of the calling thread (made on its first record).
+pub(super) fn here(threads: &mut Vec<Here>) -> &mut Here {
+    let id = std::thread::current().id();
+    let at = match threads.iter().position(|h| h.id == id) {
+        Some(at) => at,
+        None => {
+            threads.push(Here {
+                id,
+                source: "frame",
+                pending: None,
+                called_at: 0,
+            });
+            threads.len() - 1
+        }
+    };
+    &mut threads[at]
 }
 
 /// Add `r` to the open draw, or to the plan pending on this thread.
-pub(super) fn push(r: Rebuild, detail: impl FnOnce() -> String) {
-    let free = PENDING.with_borrow_mut(|p| match p {
-        Some(p) => {
-            let mut r = r;
-            if p.len() < KEPT {
-                r.detail = detail();
-            }
-            p.push(r);
-            None
-        }
-        None => Some((r, detail)),
-    });
-    let Some((mut r, detail)) = free else {
-        return;
-    };
+pub(super) fn push(mut r: Rebuild, detail: impl FnOnce() -> String) {
     let mut l = LEDGER.lock();
+    let h = here(&mut l.threads);
+    r.source = h.source;
+    if let Some(p) = h.pending.as_mut() {
+        if p.len() < KEPT {
+            r.detail = detail();
+        }
+        p.push(r);
+        return;
+    }
     r.draw = l.draw;
     l.open.counts.add(&r);
     l.taken.counts.add(&r);
@@ -93,15 +111,18 @@ impl Pending {
             return Self(false);
         }
         // An inner plan's records stay with the outer one.
-        Self(PENDING.with_borrow_mut(|p| p.is_none() && p.replace(Vec::new()).is_none()))
+        let mut l = LEDGER.lock();
+        let h = here(&mut l.threads);
+        Self(h.pending.is_none() && h.pending.replace(Vec::new()).is_none())
     }
 
     /// The plan holds: its records join the open draw.
     pub fn commit(mut self) {
-        if std::mem::take(&mut self.0)
-            && let Some(records) = PENDING.with_borrow_mut(Option::take)
-        {
-            flush(records);
+        if std::mem::take(&mut self.0) {
+            let mut l = LEDGER.lock();
+            if let Some(records) = here(&mut l.threads).pending.take() {
+                flush(&mut l, records);
+            }
         }
     }
 }
@@ -109,7 +130,7 @@ impl Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         if self.0 {
-            PENDING.with_borrow_mut(Option::take);
+            here(&mut LEDGER.lock().threads).pending = None;
         }
     }
 }

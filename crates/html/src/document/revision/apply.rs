@@ -87,8 +87,8 @@ impl Document {
         )
     }
 
-    /// Записать пакет в исходный DOM и собрать его заново в свежем состоянии;
-    /// `why` — причина для журнала пересборки (`plan_refused`, `children`, `media`).
+    /// Write the batch into the source DOM and build it anew in a fresh state;
+    /// `why` is the rebuild ledger's reason (`plan_refused`, `children`, `media`).
     pub(super) fn rebuild(
         &mut self,
         batch: &mut Batch,

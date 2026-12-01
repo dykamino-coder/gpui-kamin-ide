@@ -144,6 +144,8 @@ struct Ledger {
     recent: (Vec<Draw>, u64),
     /// The input that asked for the next draw (`draw_request`).
     request: Option<String>,
+    /// Each recording thread's source, pending plan and call mark.
+    threads: Vec<draws::Here>,
 }
 
 static LEDGER: Shared<Ledger> = Shared::new(Ledger {
@@ -153,6 +155,7 @@ static LEDGER: Shared<Ledger> = Shared::new(Ledger {
     last: None,
     recent: (Vec::new(), 0),
     request: None,
+    threads: Vec::new(),
 });
 
 /// Record that `nodes` nodes at `node` get `work` for `reason` (detail
@@ -172,7 +175,8 @@ pub fn rebuild(
             draw: 0,
             node,
             nodes,
-            source: marks::current(),
+            // The thread's source, set under the ledger's lock (`draws::push`).
+            source: "frame",
             reason,
             detail: String::new(),
             site: Location::caller(),
@@ -182,10 +186,9 @@ pub fn rebuild(
 }
 
 /// Add `records` (sorted by work and node, so the kept ones do not depend
-/// on hash order) to the open draw under one lock.
-fn flush(mut records: Vec<Rebuild>) {
+/// on hash order) to the open draw.
+fn flush(l: &mut Ledger, mut records: Vec<Rebuild>) {
     records.sort_by_key(|r| (r.work, r.node));
-    let mut l = LEDGER.lock();
     for mut r in records {
         r.draw = l.draw;
         l.open.counts.add(&r);
@@ -220,6 +223,7 @@ pub(super) fn clear() {
     l.last = None;
     l.recent = (Vec::new(), 0);
     l.request = None;
+    l.threads.clear();
 }
 
 #[cfg(test)]

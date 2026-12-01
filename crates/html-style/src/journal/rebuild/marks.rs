@@ -3,20 +3,13 @@
 //! calls of a draw with what laid it out again: gpui's own `layout_retry`
 //! events (`Window::update_layout_input`), so no input can stay unnamed.
 
+use super::draws::here;
 use super::{LEDGER, enabled, kept_here};
 use gpui::dirty_sources::trace;
-use std::cell::Cell;
 use std::panic::Location;
 
 /// `request_layout` calls kept between two takes.
 const CALLS: usize = 16;
-
-thread_local! {
-    /// The source of the records this thread makes (`Source`).
-    static SOURCE: Cell<&'static str> = const { Cell::new("frame") };
-    /// gpui's frame events pushed before the last `request_layout` call.
-    static CALLED_AT: Cell<u64> = const { Cell::new(0) };
-}
 
 /// One `request_layout` of a document in a draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,24 +24,20 @@ pub struct LayoutCall {
     pub site: &'static Location<'static>,
 }
 
-/// The source of records made on this thread now.
-pub(super) fn current() -> &'static str {
-    SOURCE.get()
-}
-
 /// The mark being applied while it lives (`state:hover`, `attr`, …).
 #[must_use = "the source holds while the guard lives"]
 pub struct Source(Option<&'static str>);
 
 /// Name the source of the records this thread makes until the guard drops.
 pub fn source(name: &'static str) -> Source {
-    Source(enabled().then(|| SOURCE.replace(name)))
+    let set = || std::mem::replace(&mut here(&mut LEDGER.lock().threads).source, name);
+    Source((enabled() && kept_here()).then(set))
 }
 
 impl Drop for Source {
     fn drop(&mut self) {
         if let Some(previous) = self.0 {
-            SOURCE.set(previous);
+            here(&mut LEDGER.lock().threads).source = previous;
         }
     }
 }
@@ -65,9 +54,10 @@ pub fn draw_request(detail: impl FnOnce() -> String) {
     }
 }
 
-/// The `layout_retry` events gpui recorded since the last call.
+/// The `layout_retry` events gpui recorded since this thread's last call.
 fn retries() -> Option<String> {
-    let events = trace::since("layout_retry", CALLED_AT.get());
+    let from = here(&mut LEDGER.lock().threads).called_at;
+    let events = trace::since("layout_retry", from);
     let named: Vec<String> = (events.iter())
         .map(|e| {
             let site = format!("{}:{}", e.site.file(), e.site.line()).replace('\\', "/");
@@ -83,8 +73,8 @@ pub fn layout_call(call: u32) {
     if enabled() && kept_here() {
         let site = Location::caller();
         let retried = (call > 1).then(retries).flatten();
-        CALLED_AT.set(trace::pushed());
         let mut l = LEDGER.lock();
+        here(&mut l.threads).called_at = trace::pushed();
         let request = if call == 1 { l.request.take() } else { None };
         let initiator = match (call, retried) {
             (1, _) => request.unwrap_or_else(|| "draw".to_owned()),
