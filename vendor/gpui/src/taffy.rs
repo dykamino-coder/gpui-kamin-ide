@@ -303,6 +303,12 @@ impl TaffyLayoutEngine {
         }
     }
 
+    /// KaminIDE patch: the calculations the tree's registry holds (`retire` bounds them).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn calc_entries(&self) -> usize {
+        self.taffy.calc_entries()
+    }
+
     pub fn clear(&mut self) {
         if let Some((sink, noted)) = &mut self.noted {
             sink.add(noted.pass(&self.taffy));
@@ -1037,11 +1043,17 @@ impl ToTaffy<taffy::style::Style> for Style {
             // Масштаб дисплея обязателен: остальные длины проходят через
             // `to_taffy` и умножаются там, а дорожки шли мимо — колонки
             // расходились с браузером на дробном DPI.
+            // KaminIDE patch: a calc or math track size, through the tree's
+            // calc registry like any other `<length-percentage>`.
+            let lp = move |l: &DefiniteLength| -> taffy::style::LengthPercentage {
+                l.to_taffy(Pixels::ZERO, scale_factor)
+            };
             let side = move |t: &G| -> taffy::MinTrackSizingFunction {
                 match t {
                     G::Pixels(px) => length(f32::from(*px) * scale_factor),
                     // KaminIDE patch: процент от ширины сетки.
                     G::Percent(p) => taffy::style_helpers::percent(*p),
+                    G::Length(l) => lp(l).into(),
                     G::Fraction(_) | G::Auto | G::FitContentPx(_) | G::FitContentPercent(_) => {
                         auto()
                     }
@@ -1050,6 +1062,8 @@ impl ToTaffy<taffy::style::Style> for Style {
                     // Вложенный `minmax` сводится к своим граням по отдельности.
                     G::MinMax(pair) => match &pair.0 {
                         G::Pixels(px) => length(f32::from(*px) * scale_factor),
+                        G::Percent(p) => taffy::style_helpers::percent(*p),
+                        G::Length(l) => lp(l).into(),
                         G::MinContent => min_content(),
                         G::MaxContent => max_content(),
                         _ => auto(),
@@ -1063,6 +1077,7 @@ impl ToTaffy<taffy::style::Style> for Style {
                     G::Pixels(px) => length(f32::from(*px) * scale_factor),
                     // KaminIDE patch: процент от ширины сетки.
                     G::Percent(p) => taffy::style_helpers::percent(*p),
+                    G::Length(l) => lp(l).into(),
                     G::Fraction(f) => fr(*f),
                     G::Auto => auto(),
                     G::MinContent => min_content(),
@@ -1073,6 +1088,8 @@ impl ToTaffy<taffy::style::Style> for Style {
                     G::FitContentPercent(p) => taffy::MaxTrackSizingFunction::fit_content_percent(*p),
                     G::MinMax(pair) => match &pair.1 {
                         G::Pixels(px) => length(f32::from(*px) * scale_factor),
+                        G::Percent(p) => taffy::style_helpers::percent(*p),
+                        G::Length(l) => lp(l).into(),
                         G::FitContentPx(px) => taffy::MaxTrackSizingFunction::fit_content_px(
                             f32::from(*px) * scale_factor,
                         ),
@@ -1536,6 +1553,9 @@ impl ToTaffy<taffy::style::LengthPercentage> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::LengthPercentage::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::LengthPercentage::calc(math_handle(*math, scale_factor))
+            }
         }
     }
 }
@@ -1550,6 +1570,9 @@ impl ToTaffy<taffy::style::LengthPercentageAuto> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::LengthPercentageAuto::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::LengthPercentageAuto::calc(math_handle(*math, scale_factor))
+            }
         }
     }
 }
@@ -1562,8 +1585,20 @@ impl ToTaffy<taffy::style::Dimension> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::Dimension::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::Dimension::calc(math_handle(*math, scale_factor))
+            }
         }
     }
+}
+
+/// KaminIDE patch: the calc handle of a math function length. Taffy works in
+/// device pixels: the term takes the basis back to logical pixels and scales
+/// the length again. A freed slot (a style used without its leases) is the
+/// null handle, 0.
+fn math_handle(math: crate::MathLength, scale_factor: f32) -> *const () {
+    math.term(scale_factor)
+        .map_or(std::ptr::null(), taffy::tree::calc_term_handle)
 }
 
 impl ToTaffy<taffy::style::LengthPercentage> for AbsoluteLength {

@@ -23,6 +23,22 @@ pub(in crate::style::computed) fn auto_fill_body_tracks(
     })
 }
 
+/// An auto-repeat whose track bound is a `calc()` sum or a math function
+/// (`repeat(auto-fill, minmax(min(100%, 25ch), 1fr))`): the repetition count
+/// needs the grid's size, which only layout knows (css-grid-2 §7.2.3.2), so
+/// the list goes to layout as it is instead of the pixel count path.
+pub(in crate::style::computed) fn auto_repeat_needs_basis(list: &[TrackSize]) -> bool {
+    let len = |t: &Track| matches!(t, Track::Len(_));
+    list.iter().any(|t| match t {
+        TrackSize::AutoRepeat { tracks, .. } => tracks.iter().any(|t| match t {
+            TrackSize::Single(one) => len(one),
+            TrackSize::MinMax(lo, hi) => len(lo) || len(hi),
+            TrackSize::AutoRepeat { .. } => false,
+        }),
+        _ => false,
+    })
+}
+
 /// Длина тела авто-повтора в дорожках (1, если тело не разобралось).
 pub(in crate::style::computed) fn auto_fill_body(v: &str, vcx: ValueCx<'_>) -> usize {
     parse_tracks(v, vcx)
@@ -37,22 +53,22 @@ pub(in crate::style::computed) fn auto_fill_body(v: &str, vcx: ValueCx<'_>) -> u
         .max(1)
 }
 
-/// Максимум `minmax(lo, hi)` в авто-повторе: `auto` или доля `fr`.
-pub(in crate::style::computed) fn auto_fill_max(v: &str) -> (bool, Option<f32>) {
-    let Some(rest) = v.split("minmax(").nth(1) else {
-        return (false, None);
-    };
-    let Some(inner) = rest.find(')').map(|i| &rest[..i]) else {
-        return (false, None);
-    };
-    let hi = inner.split_once(',').map(|x| x.1).unwrap_or("").trim();
-    if hi == "auto" {
-        return (true, None);
+/// The max of the first `minmax(lo, hi)` of the auto-repeat body: `auto` or
+/// an `fr` share. Read from the parsed body (`auto_fill_body_tracks`), not
+/// from the text: an argument with a comma or a parenthesis
+/// (`minmax(min(100%, 25ch), 1fr)`) cut a string split in the middle.
+pub(in crate::style::computed) fn auto_fill_max(body: Option<&[TrackSize]>) -> (bool, Option<f32>) {
+    let hi = body.and_then(|b| {
+        b.iter().find_map(|t| match t {
+            TrackSize::MinMax(_, hi) => Some(*hi),
+            _ => None,
+        })
+    });
+    match hi {
+        Some(Track::Auto) => (true, None),
+        Some(Track::Fr(f)) => (false, Some(f)),
+        _ => (false, None),
     }
-    let fr = hi
-        .strip_suffix("fr")
-        .and_then(|k| k.trim().parse::<f32>().ok());
-    (false, fr)
 }
 
 /// Все дорожки тела повтора `repeat(auto-fill | auto-fit, …)` в точках.

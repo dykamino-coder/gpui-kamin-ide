@@ -42,7 +42,6 @@ pub(crate) static CHILD_BUILD: ChildBuild = ChildBuild::new(
         styled_div,
         content_sized,
         content_wrapper::for_element,
-        apply::len_to_gpui,
         apply::self_align,
     ),
     crate::paint::replaced::image::image_with,

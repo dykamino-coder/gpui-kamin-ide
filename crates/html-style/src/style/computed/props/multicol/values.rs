@@ -37,10 +37,11 @@ pub fn accepts(id: LonghandId, value: &str, vcx: ValueCx<'_>) -> bool {
 /// Длина колонки без долей и слов размера (`<length>`).
 fn plain_length(v: &str, vcx: ValueCx<'_>) -> Option<Len> {
     Len::parse(v, vcx).filter(|l| {
-        !matches!(
-            l,
-            Len::Auto | Len::Pct(_) | Len::MinContent | Len::MaxContent | Len::FitContent
-        )
+        !l.has_percentage(vcx)
+            && !matches!(
+                l,
+                Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent
+            )
     })
 }
 
