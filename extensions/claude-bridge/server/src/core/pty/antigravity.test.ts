@@ -532,6 +532,9 @@ interface StartOptions {
   cwd?: string
   /** null: no `--model`, as a resume that restores the chat's pick. */
   model?: string | null
+  effort?: string
+  /** false: do not wait for the prompt (a CLI stopped before it). */
+  prompt?: boolean
 }
 
 /** The test server is Bridge on config.port: the real MCP gateway
@@ -597,6 +600,7 @@ async function start(options: StartOptions = {}) {
     config: {
       engine: 'antigravity',
       ...(options.model === null ? {} : { model: options.model ?? 'fake-google-model' }),
+      ...(options.effort ? { effort: options.effort } : {}),
       ...(options.cwd ? { cwd: options.cwd } : {}),
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
@@ -629,7 +633,7 @@ async function start(options: StartOptions = {}) {
   session.pty.onData((data) => {
     output += data
   })
-  await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
+  if (options.prompt !== false) await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
   return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }
 }
 
@@ -887,6 +891,72 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
   })
 })
 
+describe('Antigravity reaches its prompt in a session directory', () => {
+  const settingsFile = () => path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'settings.json')
+  const trusted = () => JSON.parse(fs.readFileSync(settingsFile(), 'utf8')).trustedWorkspaces as string[]
+  const stopped = async (cli: { session: PtySession }) => {
+    if (cli.session.state === 'exited') return
+    const exit = exited(cli.session)
+    cli.session.pty.kill()
+    await exit
+  }
+
+  it('trusts the session directory before agy starts, keeps foreign entries and drops a deleted session', async () => {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
+    // An operator's own folder (absent here) and key: never Bridge's to remove.
+    const foreign = path.join(root, 'operator-project')
+    fs.writeFileSync(settingsFile(), JSON.stringify({ trustedWorkspaces: [foreign], showTips: true }))
+    const a = path.join(root, 'session-a')
+    const first = await start({ dir: a })
+    // agy opened the folder without its trust question; nothing was typed into one.
+    expect(first.output()).not.toContain('trust the contents')
+    expect(fs.existsSync(path.join(a, 'fake-dialog-input.txt'))).toBe(false)
+    expect(trusted()[0]).toBe(foreign)
+    expect(trusted()).toContain(path.resolve(a))
+    expect(JSON.parse(fs.readFileSync(settingsFile(), 'utf8')).showTips).toBe(true)
+    await stopped(first)
+    // The session is deleted: its folder leaves the list at the next launch.
+    fs.rmSync(a, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    const b = path.join(root, 'session-b')
+    const second = await start({ dir: b })
+    expect(trusted()).toContain(path.resolve(b))
+    expect(trusted()).not.toContain(path.resolve(a))
+    expect(trusted()[0]).toBe(foreign)
+    await stopped(second)
+  }, 60000)
+
+  it('tells the chat about a question agy asks before its prompt, types nothing into it and stops agy', async () => {
+    vi.stubEnv('FAKE_AGY_STARTUP_QUESTION', 'Enable the fake feature?')
+    // A CLI held in its question ignores the polite stop: it still ends.
+    vi.stubEnv('FAKE_AGY_HOLD_SIGNALS', '1')
+    const cli = await start({ prompt: false })
+    const exit = exited(cli.session)
+    await expect
+      .poll(() => cli.messages.find((m) => m.type === 'session:error')?.error, { timeout: 15000 })
+      .toContain('("Enable the fake feature?")')
+    await exit
+    const dir = cli.session.settingsDir
+    expect(fs.existsSync(path.join(dir, 'fake-dialog-input.txt'))).toBe(false)
+    expect(rows(path.join(dir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+      expect.objectContaining({
+        reason: 'question before the prompt',
+        kind: 'permission',
+        question: 'Enable the fake feature?',
+      }),
+    )
+  }, 40000)
+
+  it('ends a chat whose agy ignores the polite stop when the client ends the session', async () => {
+    vi.stubEnv('FAKE_AGY_HOLD_SIGNALS', '1')
+    const cli = await start()
+    const core = await import('./session-core')
+    const exit = exited(cli.session)
+    core.destroySession(cli.session.id, 'explicit_end')
+    await exit
+    expect(core.sessions.has(cli.session.id)).toBe(false)
+  }, 40000)
+})
+
 describe('Antigravity model and effort through its driver', () => {
   const write = (session: PtySession) => (text: string) => {
     session.pty.write(text)
@@ -985,6 +1055,35 @@ describe('Antigravity model and effort through its driver', () => {
     const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
     expect(argv).toEqual(['--model', 'fake-pro-low', '--conversation', id])
     expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
+  }, 40000)
+
+  it("takes an effort picked before agy is up as a launch flag, also on agy's default model", async () => {
+    vi.stubEnv('FAKE_AGY_DEFAULT_MODEL', 'fake-pro-high')
+    const { antigravityDriver } = await import('./antigravity-launch')
+    // A chat agy has not named yet (still starting): nothing to lose, not refused.
+    const starting = {
+      model: null,
+      effort: null,
+      cliConversationId: null,
+      isRestarting: false,
+    } as unknown as PtySession
+    const write = vi.fn(() => true)
+    expect(await antigravityDriver.changeSettings(starting, { effort: 'low' }, write)).toEqual({
+      kind: 'restart',
+      model: null,
+      effort: 'low',
+    })
+    expect(write).not.toHaveBeenCalled()
+    // The restart: agy's own `--effort` picks its default model's variant.
+    const cli = await start({ model: null, effort: 'low' })
+    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toEqual(['--effort', 'low'])
+    // Its status line names the model it runs: the chat knows it from then on.
+    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-pro-low')
+    expect(cli.session.effort).toBe('low')
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:model-changed', model: 'fake-pro-low', effort: 'low' }),
+    )
   }, 40000)
 
   it('reads the model list and the fake CLI refuses the flags agy 1.5.20 refuses', async () => {

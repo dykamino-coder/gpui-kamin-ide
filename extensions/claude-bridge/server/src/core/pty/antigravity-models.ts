@@ -64,8 +64,8 @@ export async function changeAntigravitySettings(
   // input during a turn is not known to wait for it, so a change waits too.
   if (inTurn) return refused('Antigravity changes the effort between turns: wait for this turn to end.')
   if (session.cliConversationId && !session.isRestarting && write(`\x15/effort ${level}\r`)) return applied()
-  // No conversation yet (agy may still be starting) or a dead CLI: the variant
-  // is the launch flag. agy's own default model has no known variant.
-  if (!variant) return refused('Antigravity is not ready to change the effort; try again in a moment.')
+  // No conversation yet (agy may still be starting, nothing to lose) or a dead
+  // CLI: the level is a launch flag — the variant id, or for agy's own default
+  // model (not known to Bridge yet) agy's `--effort`, which agy checks itself.
   return { kind: 'restart', model: variant, effort: level }
 }

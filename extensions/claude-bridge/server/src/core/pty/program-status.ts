@@ -3,6 +3,9 @@ export type ProgramStatus = 'working' | 'blocked' | 'done' | 'idle' | 'error' | 
 
 export class ProgramStatusParser {
   private pending = ''
+  /** Every status report of any program, as its fields (`state`, `kind`,
+   *  `app`, `msg`…): an engine driver reads its own CLI's reports here. */
+  report?: (fields: ReadonlyMap<string, string>) => void
   constructor(
     private readonly status: (state: ProgramStatus) => void,
     private readonly reply: () => void,
@@ -36,6 +39,7 @@ export class ProgramStatusParser {
           }),
         )
         if (fields.has('id')) continue
+        this.report?.(fields)
         const state = fields.get('state')
         if (state === 'clear') this.status('clear')
         else if (

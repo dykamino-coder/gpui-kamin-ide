@@ -16,7 +16,9 @@
 // workspace file .agents/mcp_config.json (docs/mcp). Here Bridge writes only
 // bytes identical for every session — the hook relays, its `bridge` entry of
 // hooks.json and its settings.json keys — as prepareCodexHome does, so
-// concurrent sessions cannot corrupt each other. Hooks reach the shared Bridge
+// concurrent sessions cannot corrupt each other. The one exception is agy's
+// own list of trusted folders, which names each session directory
+// (trustAntigravityWorkspace). Hooks reach the shared Bridge
 // hook route (hooks/routes.ts) through the shared command relay; the session
 // route base and credential travel in each agy process's environment. Two
 // servers on one volume are refused by the shared home lock (codex-home-lock.ts).
@@ -160,6 +162,53 @@ export function prepareAntigravityHome(home: string = defaultAntigravityHome()):
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+
+function readJson(file: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+    return record(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The forms agy may see the directory under: as given and with links resolved. */
+function directoryForms(dir: string): string[] {
+  const resolved = path.resolve(dir)
+  try {
+    const real = fs.realpathSync.native(resolved)
+    return real === resolved ? [resolved] : [resolved, real]
+  } catch {
+    return [resolved]
+  }
+}
+
+/** agy 1.5.20 asks "Do you trust the contents of this project?" before it
+ *  opens a working directory missing from `trustedWorkspaces` of its settings
+ *  (`types.CliSetting.TrustedWorkspaces`, the list its own "Yes" extends), and
+ *  the question would stop the chat before its prompt. Bridge trusts the
+ *  session directory it created and launches agy in, the same way. Entries of
+ *  anyone else stay. The ones Bridge added are listed in its own file, and one
+ *  whose directory is gone (a deleted session, a failed start) leaves both
+ *  lists at the next launch, so the list grows only with existing sessions. */
+export function trustAntigravityWorkspace(dir: string): void {
+  const { home, appDir } = prepareAntigravityHome()
+  const ownFile = path.join(home, '.bridge', 'trusted-sessions.json')
+  const target = directoryForms(dir)
+  const owned = list(readJson(ownFile).dirs).filter((d): d is string => typeof d === 'string')
+  const gone = new Set(owned.filter((d) => !target.includes(d) && !fs.existsSync(d)))
+  const nextOwned = [...new Set([...owned.filter((d) => !gone.has(d)), ...target])]
+  const settingsFile = path.join(appDir, 'settings.json')
+  const settings = readJson(settingsFile)
+  const trusted = list(settings.trustedWorkspaces)
+  const kept = trusted.filter((d) => !(typeof d === 'string' && gone.has(d)))
+  const nextTrusted = [...kept, ...target.filter((d) => !kept.includes(d))]
+  // Unchanged lists are not rewritten: a resume touches no shared file.
+  if (nextTrusted.length !== trusted.length || nextTrusted.some((d, i) => d !== trusted[i]))
+    writeAtomic(settingsFile, JSON.stringify({ ...settings, trustedWorkspaces: nextTrusted }))
+  if (nextOwned.length !== owned.length || nextOwned.some((d, i) => d !== owned[i]))
+    writeAtomic(ownFile, JSON.stringify({ dirs: nextOwned }))
+}
 
 /** Sets Bridge's top-level keys of a CLI JSON file and keeps the CLI's own.
  *  `permissions` lists are united: an administrator's own rules stay, and

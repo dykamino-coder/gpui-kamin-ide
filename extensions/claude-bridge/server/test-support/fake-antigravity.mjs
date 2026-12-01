@@ -34,6 +34,8 @@ const CATALOG = [
   ['fake-flash', 'Fake Flash'],
   ['fake-google-model', 'Fake Google Model'],
 ]
+// The model agy runs without --model (test option: a default with effort variants).
+const DEFAULT_MODEL = process.env.FAKE_AGY_DEFAULT_MODEL || 'fake-google-model'
 const variant = (id, level) => {
   const family = /^(.+)-(?:low|medium|high|xhigh|max)$/.exec(id)?.[1]
   return family && CATALOG.some(([m]) => m === `${family}-${level}`) ? `${family}-${level}` : null
@@ -49,16 +51,21 @@ if (args[0] === 'models') {
 // Отказы настоящего agy 1.5.20 на флагах запуска (строки его ошибок).
 if (args.includes('--effort')) {
   const effort = value('--effort')
-  const flagModel = args.includes('--model') ? value('--model') : 'fake-google-model'
+  const flagModel = args.includes('--model') ? value('--model') : DEFAULT_MODEL
   const own = /-(low|medium|high|xhigh|max)$/.exec(flagModel)?.[1]
   if (!LEVELS.includes(effort)) fail(`invalid --effort "${effort}" (valid: ${LEVELS.join(', ')})`)
-  if (own && own !== effort) fail(`--model ${flagModel} conflicts with --effort=${effort}`)
+  // Without --model the level picks the default model's variant.
+  if (own && own !== effort && args.includes('--model')) fail(`--model ${flagModel} conflicts with --effort=${effort}`)
   if (!own) fail(`--effort is not supported for model "${flagModel}"`)
   if (!variant(flagModel, effort)) fail(`--effort=${effort} is not supported for model "${flagModel}"`)
 }
 const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
 if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid fake native id')
-let model = args.includes('--model') ? value('--model') : 'fake-google-model'
+let model = args.includes('--model')
+  ? value('--model')
+  : args.includes('--effort')
+    ? variant(DEFAULT_MODEL, value('--effort'))
+    : DEFAULT_MODEL
 // Общий дом сервера: настройки, хуки, вход и журналы. Каталог сессии (cwd) — workspace.
 const app = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
 const globalConfig = path.join(home, '.gemini', 'config')
@@ -70,6 +77,41 @@ const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_conf
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
 const credentials = path.join(app, 'fake-oauth-token.json')
 const state = (name) => path.join(workspace, name)
+// A CLI stuck in a question that does not exit on a polite signal (test option).
+const holdSignals = process.env.FAKE_AGY_HOLD_SIGNALS === '1'
+if (holdSignals) for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(signal, () => {})
+// agy 1.5.20 asks "Do you trust the contents of this project?" before it opens
+// a working directory missing from `trustedWorkspaces` of its settings.json, and
+// reports the question as Program Status `state=blocked:kind=permission`. Enter
+// takes the highlighted "Yes, I trust this folder" and agy saves the folder.
+// Whatever reaches the dialog is kept for the tests.
+async function ask(question, onYes) {
+  const msg = Buffer.from(question).toString('base64')
+  process.stdout.write(`\x1b]7501;state=blocked:kind=permission:app=antigravity:msg=${msg}\x07`)
+  process.stdout.write(
+    `Accessing workspace:\r\n${workspace}\r\n${question}\r\n> Yes, I trust this folder\r\n  No, exit\r\n`,
+  )
+  process.stdin.setRawMode?.(true)
+  process.stdin.resume()
+  await new Promise((resolve) => {
+    const answer = (chunk) => {
+      fs.appendFileSync(state('fake-dialog-input.txt'), chunk.toString())
+      if (!chunk.toString().includes('\r')) return
+      process.stdin.off('data', answer)
+      resolve()
+    }
+    process.stdin.on('data', answer)
+  })
+  onYes()
+}
+if (!(settings.trustedWorkspaces ?? []).includes(workspace))
+  await ask('Do you trust the contents of this project?', () => {
+    const saved = JSON.parse(fs.readFileSync(path.join(app, 'settings.json'), 'utf8'))
+    saved.trustedWorkspaces = [...(saved.trustedWorkspaces ?? []), workspace]
+    fs.writeFileSync(path.join(app, 'settings.json'), JSON.stringify(saved, null, 2))
+  })
+// Any other question before the prompt (test option): Bridge cannot answer it in the chat.
+if (process.env.FAKE_AGY_STARTUP_QUESTION) await ask(process.env.FAKE_AGY_STARTUP_QUESTION, () => {})
 // Тесты сверяют флаги запуска (--model, --effort, --conversation).
 fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
@@ -303,6 +345,7 @@ process.stdin.on('data', (chunk) => {
   }
 })
 process.on('SIGTERM', () => {
+  if (holdSignals) return
   child?.kill()
   process.exit(0)
 })
