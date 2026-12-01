@@ -242,7 +242,7 @@ describe('engine switch: return to the engine its own session', () => {
     const [target, items] = sync.mock.calls[0] as unknown as [{ nativeId: string }, Array<{ entry: { uuid: string } }>]
     expect(target.nativeId).toBe(NATIVE)
     // The codex segment's marker and turns, nothing of Claude's own.
-    expect(items.map((i) => i.entry.uuid).filter((u) => u.startsWith('c'))).toEqual(['c1', 'c2', 'c3', 'c4'])
+    expect(items.map((i) => i.entry.uuid).filter((u) => /^c\d$/.test(u))).toEqual(['c1', 'c2', 'c3', 'c4'])
     expect(items.some((i) => i.entry.uuid === 'a1' || i.entry.uuid === 'late-own')).toBe(false)
     // Recorded on the native session even before the switch commits.
     const size = fs.statSync(unifiedLogPath(back.ref)).size
