@@ -943,6 +943,14 @@ impl Scene {
             // KaminIDE patch: the mark of a node the record opened inside itself.
             let carried = self.carried(index);
             let shown = place(&mut operation);
+            // KaminIDE patch: a record's copy is drawn within the rounded clip
+            // of the boxes around it where it lands (`ScrollBook::place_curve`).
+            if let PaintOperation::Primitive(primitive) = &mut operation
+                && !self.scroll.place_curve.is_none()
+                && let Some(slot) = primitive.corner_clip_mut()
+            {
+                *slot = slot.within(self.scroll.place_curve).0;
+            }
             let carried = match carried {
                 Some(mark) => match self.carried_landing(&mut operation, mark, shown, index) {
                     Some(mark) => Some(mark),
@@ -1150,6 +1158,7 @@ impl Scene {
                     placed: record::geometry::bounds(mark.placed, offset),
                     moved: shift,
                     pivot,
+                    curve: mark.curve.as_deref().map(|own| scroll_marks::shared_curve(own.moved(offset))),
                     ..*mark
                 });
             } else if let Some(pivot) = pivot {

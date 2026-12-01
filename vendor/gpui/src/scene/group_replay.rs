@@ -175,7 +175,7 @@ impl Scene {
         group: &PaintGroup,
         delta: i32,
         label: Option<ScrollNodeId>,
-        node: &impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: &impl Fn(ScrollNodeId) -> super::scroll_marks::NodePlace,
     ) -> PaintGroup {
         Self::replayed_group_landing(group, delta, label, node, &mut [])
     }
@@ -190,7 +190,7 @@ impl Scene {
         group: &PaintGroup,
         delta: i32,
         label: Option<ScrollNodeId>,
-        node: &impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: &impl Fn(ScrollNodeId) -> super::scroll_marks::NodePlace,
         edges: &mut [(usize, usize)],
     ) -> PaintGroup {
         let same = |edges: &mut [(usize, usize)], exact: bool| {

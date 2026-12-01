@@ -126,7 +126,7 @@ impl Window {
             frame.scene.adopt_backdrops(backdrops);
         }
         let base = frame.scene.groups.len() as i32;
-        let still = |_: crate::ScrollNodeId| (Point::default(), Bounds::default());
+        let still = |_: crate::ScrollNodeId| (Point::default(), Bounds::default(), crate::CornerClip::default());
         let groups = source.groups.iter().map(|group| Scene::replayed_group(group, base, None, &still));
         frame.scene.groups.extend(groups.collect::<Vec<_>>());
         let landed = frame.scene.paint_operations.len();

@@ -64,6 +64,23 @@ impl CornerClip {
         })
     }
 
+    /// A corner radius `radius` of an edge moved out by `outset` (in by a
+    /// negative one), on one axis: inward the radius less the inset, floored
+    /// at zero (css-backgrounds-3 §corner-shaping); outward the outset-adjusted
+    /// border radius (Overview.bs:2509-2518), so a small corner with a big
+    /// outset stays sharp. `coverage`: 2 × the smaller of the corner's radii
+    /// over the box's size on the same axis.
+    pub fn outset_radius(radius: f32, outset: f32, coverage: f32) -> f32 {
+        if outset <= 0. {
+            return (radius + outset).max(0.);
+        }
+        if radius > outset || !(coverage <= 1.) {
+            return radius + outset;
+        }
+        let ratio = radius / outset;
+        radius + outset * (1. - (1. - ratio).powi(3) * (1. - coverage.powi(3)))
+    }
+
     /// This clip inside an `outer` one as one rounded rectangle, and whether
     /// `outer` shapes it. Both apply to the children of nested rounded boxes
     /// (css-overflow-3 §overflow-control: each clipping ancestor clips; Blink
@@ -169,6 +186,20 @@ mod tests {
         // A mirror is not an axis-aligned map of the curve's corners.
         assert_eq!(clip().mapped([-1., 1.], [0., 0.]), None);
         assert!(CornerClip::default().moved(point(ScaledPixels(5.), ScaledPixels(5.))).is_none());
+    }
+
+    /// css-backgrounds-3 Overview.bs:2509-2518: a square corner stays square
+    /// at any outset, a radius past the outset grows by it, a small one grows
+    /// less; an inset takes the radius less the inset, floored at zero.
+    #[test]
+    fn an_outset_edge_takes_the_outset_adjusted_radius() {
+        assert_eq!(CornerClip::outset_radius(0., 10., 0.), 0.);
+        assert_eq!(CornerClip::outset_radius(20., 10., 0.2), 30.);
+        let small = CornerClip::outset_radius(5., 10., 0.1);
+        assert!((small - (5. + 10. * (1. - 0.125 * (1. - 0.001)))).abs() < 1e-4, "{small}");
+        assert_eq!(CornerClip::outset_radius(5., 10., 1.5), 15., "an elliptical corner grows by the outset");
+        assert_eq!(CornerClip::outset_radius(10., -4., 0.), 6.);
+        assert_eq!(CornerClip::outset_radius(3., -4., 0.), 0.);
     }
 
     fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> CornerClip {

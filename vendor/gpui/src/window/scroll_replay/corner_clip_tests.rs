@@ -59,6 +59,47 @@ fn the_clip_edge_is_the_padding_edge_with_the_inner_radii_per_axis() {
     assert_eq!(square.overflow_corner_clip(rect(0., 0., 100., 50.), px(16.)), None);
 }
 
+/// The curve of a scroll container lies on the padding edge whatever its
+/// clip rectangle leaves out: a scrollbar's gutter and a line clamp's reach
+/// move the rectangle, not the curve or its radii (css-overflow-3
+/// Overview.bs:511-516; Blink paint_property_tree_builder.cc:3116-3134).
+/// `overflow: clip` rounds its outset edge as a shadow spread: a square
+/// corner stays square (Overview.bs:614-620).
+#[crate::test]
+fn the_curve_ignores_the_gutter_and_the_clamp_and_spreads_the_clip_margin(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    window
+        .update(cx, |_, window, _| {
+            let bounds = rect(0., 0., 100., 50.);
+            for offset in [[0., -15., 0., 0.], [0., 0., 8., 0.]] {
+                let mut style = rounded(Overflow::Hidden);
+                style.overflow_clip_offset = Some(offset);
+                let (edge, rx, ry) = style.overflow_corner_clip(bounds, px(16.)).unwrap();
+                assert_eq!((edge, rx, ry), (rect(4., 2., 96., 48.), [6., 10., 10., 6.], [8., 8., 10., 10.]), "{offset:?}");
+            }
+            // The gutter: the mask stops at it, the curve's rectangle does not.
+            window.invalidator.set_phase(DrawPhase::Paint);
+            let mut scroller = rounded(Overflow::Hidden);
+            scroller.overflow_clip_offset = Some([0., -15., 0., 0.]);
+            window.with_child_style(&scroller, bounds, |window| quad(window, 10.));
+            let scale = window.scale_factor();
+            assert_eq!(curves(window)[0].bounds, rect(4., 2., 96., 48.).scale(scale));
+            assert_eq!(curves(window)[0].radii_x[1], 10. * scale, "the bar does not shrink the radius");
+            // `overflow: clip` with a 10 px margin past the padding edge.
+            let mut clip = rounded(Overflow::Clip);
+            clip.overflow.y = Overflow::Clip;
+            let r = AbsoluteLength::from(px(20.));
+            clip.corner_radii = Corners { top_left: AbsoluteLength::from(px(0.)), top_right: r, bottom_right: r, bottom_left: r };
+            clip.border_widths = Edges::default();
+            clip.overflow_clip_offset = Some([10.; 4]);
+            let (edge, rx, ry) = clip.overflow_corner_clip(bounds, px(16.)).unwrap();
+            assert_eq!(edge, rect(-10., -10., 120., 70.));
+            assert_eq!((rx[0], ry[0]), (0., 0.), "a square corner stays square");
+            assert_eq!((rx[1], ry[1]), (30., 30.), "a radius past the outset grows by it");
+        })
+        .unwrap();
+}
+
 /// The children of a rounded box paint through its curve; what paints after
 /// it does not.
 #[crate::test]
@@ -79,10 +120,10 @@ fn the_children_of_a_rounded_box_carry_its_curve(cx: &mut TestAppContext) {
 }
 
 /// A rounded scroller inside a scrolling page: the page's step moves the
-/// scroller's box, curve and paint alike, and replays; the scroller's own
-/// step leaves its curve where it is and paints it again.
+/// scroller's box, curve and paint alike; the scroller's own step moves its
+/// paint under the curve, which stays (the node's chain curve). Both replay.
 #[crate::test]
-fn a_rounded_scroller_moves_with_the_page_and_paints_its_own_step_again(cx: &mut TestAppContext) {
+fn a_rounded_scroller_replays_the_page_step_and_its_own_step(cx: &mut TestAppContext) {
     let window = cx.add_window(|_, _| Empty);
     window
         .update(cx, |_, window, _| {
@@ -112,16 +153,14 @@ fn a_rounded_scroller_moves_with_the_page_and_paints_its_own_step_again(cx: &mut
                 window.next_frame.clear();
                 let handle = if page_step { &page } else { &scroller };
                 handle.set_offset(point(px(0.), px(-20.)));
-                let plan = window.plan_scrolled_replay(&prepaint, &paint, None);
-                assert_eq!(plan.is_some(), page_step, "page step {page_step}");
-                if let Some(plan) = plan {
-                    window.invalidator.set_phase(DrawPhase::Prepaint);
-                    window.replay_retained_prepaint_scrolled(&prepaint, &plan);
-                    window.invalidator.set_phase(DrawPhase::Paint);
-                    window.replay_retained_paint_scrolled(&paint, &plan);
-                    let moved = before.moved(point(px(0.), px(-20.)).scale(window.scale_factor()));
-                    assert_eq!(curves(window), vec![moved], "the scroller's curve moves with the page");
-                }
+                let plan = window.plan_scrolled_replay(&prepaint, &paint, None).expect("replayed");
+                window.invalidator.set_phase(DrawPhase::Prepaint);
+                window.replay_retained_prepaint_scrolled(&prepaint, &plan);
+                window.invalidator.set_phase(DrawPhase::Paint);
+                window.replay_retained_paint_scrolled(&paint, &plan);
+                let moved = before.moved(point(px(0.), px(-20.)).scale(window.scale_factor()));
+                let expected = if page_step { moved } else { before };
+                assert_eq!(curves(window), vec![expected], "page step {page_step}");
                 window.next_frame.clear();
             }
         })
@@ -159,12 +198,12 @@ fn nested_rounded_boxes_clip_their_children_by_both_curves(cx: &mut TestAppConte
         .unwrap();
 }
 
-/// A scroller inside a rounded box: the box's curve stays put while the
-/// scroller's paint moves, so a step paints the node again. A rounded box
+/// A scroller inside a rounded box: the step replays, the box's curve
+/// staying where it is while the scroller's paint moves. A rounded box
 /// inside the scroller moves with it: the step replays its paint moved,
 /// curve and all, as a fresh paint at the new offset.
 #[crate::test]
-fn a_curve_outside_the_scroll_node_paints_a_step_again(cx: &mut TestAppContext) {
+fn a_scroll_step_keeps_the_curve_outside_the_node_and_moves_the_one_inside(cx: &mut TestAppContext) {
     let window = cx.add_window(|_, _| Empty);
     window
         .update(cx, |_, window, _| {
@@ -182,7 +221,7 @@ fn a_curve_outside_the_scroll_node_paints_a_step_again(cx: &mut TestAppContext) 
                 let (_, paint) = window.record_retained_paint(|window| {
                     if outside {
                         window.with_child_style(&style, rect(0., 0., 100., 50.), |window| {
-                            window.with_scroll_node_paint(node, |window| quad(window, 10.));
+                            window.with_scroll_node_paint(node, |window| quad(window, 20.));
                         });
                     } else {
                         window.with_scroll_node_paint(node, |window| {
@@ -195,18 +234,106 @@ fn a_curve_outside_the_scroll_node_paints_a_step_again(cx: &mut TestAppContext) 
                 std::mem::swap(&mut window.rendered_frame, &mut window.next_frame);
                 window.next_frame.clear();
                 handle.set_offset(point(px(0.), px(-20.)));
-                let plan = window.plan_scrolled_replay(&prepaint, &paint, None);
-                assert_eq!(plan.is_none(), outside, "outside {outside}");
-                if let Some(plan) = plan {
-                    window.invalidator.set_phase(DrawPhase::Prepaint);
-                    window.replay_retained_prepaint_scrolled(&prepaint, &plan);
-                    window.invalidator.set_phase(DrawPhase::Paint);
-                    window.replay_retained_paint_scrolled(&paint, &plan);
-                    let moved = before.moved(point(px(0.), px(-20.)).scale(window.scale_factor()));
-                    assert_eq!(curves(window), vec![moved], "the inner box's curve moves with it");
-                }
+                let plan = window.plan_scrolled_replay(&prepaint, &paint, None).expect("replayed");
+                window.invalidator.set_phase(DrawPhase::Prepaint);
+                window.replay_retained_prepaint_scrolled(&prepaint, &plan);
+                window.invalidator.set_phase(DrawPhase::Paint);
+                window.replay_retained_paint_scrolled(&paint, &plan);
+                let moved = before.moved(point(px(0.), px(-20.)).scale(window.scale_factor()));
+                let expected = if outside { before } else { moved };
+                assert_eq!(curves(window), vec![expected], "outside {outside}");
                 window.next_frame.clear();
             }
+        })
+        .unwrap();
+}
+
+/// A rounded box around two nested scrollers: the curve is two nodes out,
+/// and a step of either replays with it in place; a rounded box inside the
+/// inner scroller, flush with the outer curve, keeps its own curve moved
+/// within the outer one where it is then (`CornerClip::within`).
+#[crate::test]
+fn a_curve_two_nodes_out_stays_and_the_own_curve_moves_within_it(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    window
+        .update(cx, |_, window, _| {
+            window.scroll_interest_margin = px(100.);
+            for outer_step in [true, false] {
+                let (a, b) = (ScrollHandle::new(), ScrollHandle::new());
+                a.set_max_offset(point(px(0.), px(1000.)));
+                b.set_max_offset(point(px(0.), px(1000.)));
+                let (na, nb) = (ScrollNodeId::of(&a), ScrollNodeId::of(&b));
+                window.invalidator.set_phase(DrawPhase::Prepaint);
+                let (_, prepaint) = window.record_retained_prepaint(|window| {
+                    window.with_scroll_node_prepaint(&a, rect(0., 0., 100., 50.), |window| {
+                        window.with_scroll_node_prepaint(&b, rect(0., 0., 100., 50.), |_| {});
+                    });
+                });
+                window.invalidator.set_phase(DrawPhase::Paint);
+                let style = rounded(Overflow::Hidden);
+                let mut card = rounded(Overflow::Hidden);
+                card.border_widths = Edges::default();
+                let (_, paint) = window.record_retained_paint(|window| {
+                    window.with_child_style(&style, rect(0., 0., 100., 50.), |window| {
+                        window.with_scroll_node_paint(na, |window| {
+                            window.with_scroll_node_paint(nb, |window| {
+                                quad(window, 10.);
+                                window.with_child_style(&card, rect(4., 20., 30., 30.), |window| quad(window, 25.));
+                            });
+                        });
+                    });
+                });
+                let before = curves(window);
+                std::mem::swap(&mut window.rendered_frame, &mut window.next_frame);
+                window.next_frame.clear();
+                let handle = if outer_step { &a } else { &b };
+                handle.set_offset(point(px(0.), px(-10.)));
+                let plan = window.plan_scrolled_replay(&prepaint, &paint, None).expect("replayed");
+                window.invalidator.set_phase(DrawPhase::Prepaint);
+                window.replay_retained_prepaint_scrolled(&prepaint, &plan);
+                window.invalidator.set_phase(DrawPhase::Paint);
+                window.replay_retained_paint_scrolled(&paint, &plan);
+                let scale = window.scale_factor();
+                let container = before[0];
+                let card = CornerClip {
+                    bounds: rect(4., 10., 30., 30.).scale(scale),
+                    radii_x: [10. * scale; 4],
+                    radii_y: [10. * scale; 4],
+                };
+                assert_eq!(curves(window), vec![container, card.within(container).0], "outer step {outer_step}");
+                window.next_frame.clear();
+            }
+        })
+        .unwrap();
+}
+
+/// A paint record holds its own boxes' curves; where it lands, moved, it is
+/// drawn within the curve of the rounded box around it there, which does
+/// not move with it (review: the record kept the corners of where it was
+/// recorded).
+#[crate::test]
+fn a_landed_record_takes_the_curve_of_its_place(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    window
+        .update(cx, |_, window, _| {
+            window.invalidator.set_phase(DrawPhase::Paint);
+            let scale = window.scale_factor();
+            // The record: a quad at the top, painted with no curve around it.
+            let mut record = crate::scene::Scene::default();
+            let content_mask = crate::ContentMask { bounds: rect(0., 0., 400., 400.) }.scale(scale);
+            record.insert_primitive(Quad { bounds: rect(4., 2., 10., 10.).scale(scale), content_mask, ..Default::default() });
+            record.finish();
+            let style = rounded(Overflow::Hidden);
+            window.with_child_style(&style, rect(0., 0., 100., 100.), |window| {
+                window.with_copies_marked(|window| {
+                    let offset = point(px(0.), px(50.)).scale(scale);
+                    window.next_frame.scene.replay_placed(&record, offset, None);
+                });
+            });
+            let curves = curves(window);
+            assert_eq!(curves.len(), 1);
+            assert_eq!(curves[0].bounds, rect(4., 2., 96., 98.).scale(scale), "the place's curve, not moved by the copy");
+            assert_eq!(curves[0].radii_x, [6., 10., 10., 6.].map(|r| r * scale));
         })
         .unwrap();
 }

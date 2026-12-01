@@ -39,14 +39,11 @@ pub enum ScrollRefusal {
     Transform,
     /// A node moves by a fraction of a device pixel.
     Fractional,
-    /// A node scrolls its paint under the rounded overflow clip of a box
-    /// outside it, which stays (`ScrollNode::curve_fixed`).
-    Curve,
 }
 
 impl ScrollRefusal {
     /// Every refusal, in counter order.
-    pub const ALL: [ScrollRefusal; 18] = [
+    pub const ALL: [ScrollRefusal; 17] = [
         Self::Environment,
         Self::DeferredDraws,
         Self::Node,
@@ -64,6 +61,5 @@ impl ScrollRefusal {
         Self::LayerReservoir,
         Self::Transform,
         Self::Fractional,
-        Self::Curve,
     ];
 }

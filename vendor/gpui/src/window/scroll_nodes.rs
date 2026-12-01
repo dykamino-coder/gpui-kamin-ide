@@ -96,11 +96,15 @@ pub(crate) struct ScrollNodeRecord {
     /// Marked a primitive drawn through a matrix a shift cannot move exactly,
     /// without its pivot (`Scene::pivot_of`): replayed only unmoved.
     pub(crate) unpivoted: bool,
-    /// KaminIDE patch: marked a primitive clipped by the rounded overflow
-    /// clip of the box right outside it (`Window::corner_clip`): the curve
-    /// moves with the node's parent, so the node replays only moving with
-    /// its parent, not scrolled itself (`ScrollRefusal::Curve`).
-    pub(crate) curve_fixed: bool,
+    /// KaminIDE patch: the rounded overflow clip of the boxes right outside
+    /// the node, at its parent's level (`Window::level_corner_clip` when its
+    /// paint began; device pixels): it moves with the parent's paint.
+    pub(crate) curve: crate::CornerClip,
+    /// KaminIDE patch: the curve of the node's clip chain: `curve` within
+    /// the parent's, as its clip is its chain ∩ the parent's clip. What the
+    /// node paints is drawn within it (`Window::insert_scene_primitive`); a
+    /// scrolled replay places it again (`plan_scrolled_replay`).
+    pub(crate) curve_chain: crate::CornerClip,
     /// Paired with a paint that has not ended yet.
     pub(crate) pending: bool,
 }
@@ -365,7 +369,8 @@ impl Window {
             torn: None,
             landed: false,
             unpivoted: false,
-            curve_fixed: false,
+            curve: Default::default(),
+            curve_chain: Default::default(),
             pending: false,
         });
         self.next_frame.scroll_node_stack.push(index);
@@ -402,7 +407,11 @@ impl Window {
             trace_pairing(&self.next_frame, &self.element_id_stack, id, from, found);
         }
         let index = found?;
+        // KaminIDE patch: the curves its paint is drawn within, as its clip.
+        let curve = self.level_corner_clip();
         let frame = &mut self.next_frame;
+        let outer = frame.open_curve();
+        (frame.scroll_nodes[index].curve, frame.scroll_nodes[index].curve_chain) = (curve, curve.within(outer).0);
         frame.scroll_paint.cursor = frame.scroll_paint.cursor.max(index + 1);
         let start = frame.scene.paint_operations.len();
         frame.scroll_nodes[index].paint = Some(start..start);

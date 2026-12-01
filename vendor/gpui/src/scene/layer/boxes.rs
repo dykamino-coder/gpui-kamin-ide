@@ -80,8 +80,9 @@ pub(crate) struct BoxEnv {
     /// A later recording lands the new commands the same way: own mask,
     /// drawn with own ∩ chain, marked under the node.
     pub(crate) node: Option<(crate::ScrollNodeId, Bounds<ScaledPixels>)>,
-    /// The rounded overflow clip the run was painted through (`Window::corner_clip`).
-    pub(crate) curve: Option<(crate::CornerClip, usize)>,
+    /// The rounded overflow clips the run was painted through: its own at its
+    /// level (`Window::level_corner_clip`) and its node's chain curve.
+    pub(crate) curve: Option<(crate::CornerClip, crate::CornerClip)>,
 }
 
 /// A box's own paint in a layer: its owner, its placed area and ink, its run

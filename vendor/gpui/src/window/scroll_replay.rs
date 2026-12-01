@@ -39,6 +39,10 @@ pub(super) struct PlannedNode {
     chain: Bounds<Pixels>,
     interest: Bounds<Pixels>,
     visibility_changed: bool,
+    /// KaminIDE patch: the curve of its clip chain where it is now (device
+    /// pixels): its `curve` moved with its parent's paint, within the
+    /// parent's (`ScrollNodeRecord::curve_chain`).
+    curve: crate::CornerClip,
 }
 
 impl ScrollReplay {
@@ -51,12 +55,19 @@ impl ScrollReplay {
         &self.nodes[self.by_id[&id]]
     }
 
-    /// A planned node's shift and clip in scene pixels (`Scene::replay_scrolled`).
-    pub(super) fn scaled(&self, id: ScrollNodeId, scale: f32) -> (Point<ScaledPixels>, Bounds<ScaledPixels>) {
+    /// A planned node's shift, clip and chain curve in scene pixels
+    /// (`Scene::replay_scrolled`).
+    pub(super) fn scaled(&self, id: ScrollNodeId, scale: f32) -> crate::scene::scroll_marks::NodePlace {
         let node = self.node(id);
-        let shift = node.shift.scale(scale);
-        let shift = shift.map(|v| if node.whole { ScaledPixels(v.0.round()) } else { v });
-        (shift, node.clip.scale(scale))
+        (node.device_shift(scale), node.clip.scale(scale), node.curve)
+    }
+}
+
+impl PlannedNode {
+    /// Its shift in scene pixels, whole ones unless it follows its own function.
+    fn device_shift(&self, scale: f32) -> Point<ScaledPixels> {
+        let shift = self.shift.scale(scale);
+        shift.map(|v| if self.whole { ScaledPixels(v.0.round()) } else { v })
     }
 }
 
@@ -143,14 +154,6 @@ impl Window {
             ScrollRefusal::Transform => match refused.and_then(|at| self.rendered_frame.scroll_nodes.get(at)) {
                 Some(node) => format!(
                     "scroll node {:?} (frame node {}) moves a primitive drawn through a matrix a shift cannot move exactly, without the inputs of that matrix (painted under another transform, or copied from a record)",
-                    node.id,
-                    refused.unwrap_or_default()
-                ),
-                None => String::new(),
-            },
-            ScrollRefusal::Curve => match refused.and_then(|at| self.rendered_frame.scroll_nodes.get(at)) {
-                Some(node) => format!(
-                    "scroll node {:?} (frame node {}) scrolls primitives clipped by the rounded overflow clip of the box around it, which stays",
                     node.id,
                     refused.unwrap_or_default()
                 ),
@@ -377,11 +380,15 @@ impl Window {
                 if node.unpivoted && shift != Point::default() {
                     return Err(at_node(ScrollRefusal::Transform, index));
                 }
-                // A curve outside the node stays while the node scrolls; it
-                // moves with the parent as the node's paint does otherwise.
-                if node.curve_fixed && shift != parent_shift {
-                    return Err(at_node(ScrollRefusal::Curve, index));
-                }
+                // Its chain's curve: the boxes right outside it move with the
+                // parent's paint (an anchor's stays, as its mask), within the
+                // parent's chain curve where it is now.
+                // A node whose parent the plan does not move keeps its chain's.
+                let curve = match parent {
+                    None => node.curve_chain,
+                    Some(parent) if node.anchored => node.curve.within(parent.curve).0,
+                    Some(parent) => node.curve.moved(parent.device_shift(self.scale_factor())).within(parent.curve).0,
+                };
                 // A move by a fraction of a device pixel lands its paint between
                 // the pixels a fresh paint there snaps to: it is built. A
                 // follower (a scrollbar thumb, a sticky box) is placed by its
@@ -412,7 +419,7 @@ impl Window {
                 }
                 slots.insert(index as u32, plan.nodes.len());
                 plan.by_id.insert(node.id, plan.nodes.len());
-                plan.nodes.push(PlannedNode { offset: new, shift, whole: !follower, clip, chain, interest, visibility_changed: visible != node.visible });
+                plan.nodes.push(PlannedNode { offset: new, shift, whole: !follower, clip, chain, interest, visibility_changed: visible != node.visible, curve });
             }
         }
         // Paint that follows a moved node's offset outside it (a thumb).

@@ -105,7 +105,7 @@ impl Window {
     pub(super) fn replay_groups(
         &mut self,
         groups: Range<usize>,
-        scrolled: Option<(&[crate::scene::GroupLabel], &dyn Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>))>,
+        scrolled: Option<(&[crate::scene::GroupLabel], &dyn Fn(ScrollNodeId) -> crate::scene::scroll_marks::NodePlace)>,
     ) -> Range<usize> {
         let base = self.next_frame.scene.groups.len();
         let prev = &self.rendered_frame.scene;
@@ -113,7 +113,7 @@ impl Window {
             return base..base;
         }
         let delta = base as i32 - groups.start as i32;
-        let still = |_: ScrollNodeId| (Point::default(), Bounds::default());
+        let still = |_: ScrollNodeId| (Point::default(), Bounds::default(), crate::CornerClip::default());
         // KaminIDE patch: the copied scroll nodes painted in a group's scene
         // land in the scene of its copy, as those of the record's own scene
         // land in the frame's (`replay_scenes_scrolled`, `land_scroll_paint`).

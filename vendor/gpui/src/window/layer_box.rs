@@ -38,7 +38,7 @@ impl Window {
             painter,
             hover,
             node: self.next_frame.scene_node(self.scale_factor()),
-            curve: self.corner_clip,
+            curve: Some((self.level_corner_clip(), self.next_frame.open_curve())).filter(|(own, chain)| !own.is_none() || !chain.is_none()),
         };
         let area = self.box_area(&env);
         if !self.next_frame.scene.open_box(owner, area, env) {
@@ -249,7 +249,11 @@ impl Window {
         let restored = if unit { Vec::new() } else { vec![env.transformation] };
         let transforms = mem::replace(&mut self.transformation_stack, restored);
         self.box_fill = env.fill;
-        let curve = mem::replace(&mut self.corner_clip, env.curve);
+        // Its own curve at the level it paints at now, within the chain's
+        // curve of the node its recording landed under (`run_curve`).
+        let level = self.next_frame.scroll_paint.open.len();
+        let curve = mem::replace(&mut self.corner_clip, env.curve.map(|(own, _)| (own, level)));
+        self.next_frame.scene.scroll.run_curve = env.curve.map(|(_, chain)| chain).unwrap_or_default();
         // The unrounded box its border snapping read when it was recorded.
         let exact = mem::replace(&mut self.raster_frame.exact_bounds, env.exact.map(|exact| (env.bounds, exact)));
         self.next_frame.scene.scroll.run_node = env.node.filter(|_| landed);
@@ -270,6 +274,6 @@ impl Window {
         mem::swap(&mut self.layer_recording, &mut state.1);
         let bindings = state.1.map_or_else(Vec::new, |r| r.bindings);
         let scroll = &state.0.scroll;
-        (!scroll.lost && !scroll.unpivoted && !scroll.curve_fixed).then_some((state.0, bindings))
+        (!scroll.lost && !scroll.unpivoted).then_some((state.0, bindings))
     }
 }

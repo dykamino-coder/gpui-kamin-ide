@@ -1554,10 +1554,10 @@ pub struct Window {
     /// (paint_live_group), which sizes the group by its ink and reach.
     pub(crate) live_reach: Option<std::rc::Rc<dyn LiveEffect>>,
     pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
-    /// KaminIDE patch: the rounded overflow clip of the innermost box that
-    /// has one, in device pixels, stamped on every primitive painted now
-    /// (`insert_scene_primitive`), with the number of paint nodes open when
-    /// it was set (`corner_clip_scope`).
+    /// KaminIDE patch: the rounded overflow clip of the boxes painting now
+    /// at one scroll level, in device pixels, with that level (the number of
+    /// paint nodes open when it was set): what a primitive painted at that
+    /// level is clipped by itself (`level_corner_clip`, `insert_scene_primitive`).
     pub(crate) corner_clip: Option<(crate::CornerClip, usize)>,
     /// KaminIDE patch: the clips the open rounded boxes replaced, innermost
     /// last (`with_child_style`): kept here, not in the frame each level of a
@@ -4985,7 +4985,14 @@ impl Window {
         if !matches!(self.invalidator.phase(), DrawPhase::Paint) {
             return None;
         }
-        let (_, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
+        let (edge, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
+        // The curve's rectangle is the mask's (snapped, so their straight sides
+        // meet) past what the mask alone cuts (a scrollbar's gutter, a clamp).
+        let mask = style.overflow_mask(bounds, self.rem_size())?.bounds;
+        let rect = Bounds::from_corners(
+            point(rect.left() - (mask.left() - edge.left()), rect.top() - (mask.top() - edge.top())),
+            point(rect.right() + (edge.right() - mask.right()), rect.bottom() + (edge.bottom() - mask.bottom())),
+        );
         let scale = self.scale_factor();
         let mut clip = crate::CornerClip { bounds: rect.scale(scale), radii_x: rx.map(|r| r * scale), radii_y: ry.map(|r| r * scale) };
         let m = self.current_transformation();
@@ -4995,16 +5002,11 @@ impl Window {
         if clip.is_none() {
             return None;
         }
-        let open = self.next_frame.scroll_paint.open.len();
-        // Inside an outer rounded clip both clip the children: the curve an
-        // outer box shapes is pinned where that box set it.
-        Some(match self.corner_clip {
-            Some((outer, at)) => match clip.within(outer) {
-                (clip, true) => (clip, at),
-                (clip, false) => (clip, open),
-            },
-            None => (clip, open),
-        })
+        // Inside an outer rounded clip at the same scroll level both clip the
+        // children; one outside the open paint node is its chain's curve
+        // (`ScrollNodeRecord::curve_chain`), not combined here.
+        let outer = self.level_corner_clip();
+        Some((clip.within(outer).0, self.next_frame.scroll_paint.open.len()))
     }
 
     #[inline(never)]

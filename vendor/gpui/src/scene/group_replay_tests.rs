@@ -66,7 +66,7 @@ fn replay(prev: &Scene, before: usize) -> Scene {
         next.groups.push(group(Scene::default(), 900.));
     }
     let delta = before as i32 - 1;
-    let still = |_| (Point::default(), Bounds::default());
+    let still = |_| (Point::default(), Bounds::default(), crate::CornerClip::default());
     let copies: Vec<_> = prev.groups[1..3].iter().map(|g| Scene::replayed_group(g, delta, None, &still)).collect();
     next.groups.extend(copies);
     next.relabel = delta;

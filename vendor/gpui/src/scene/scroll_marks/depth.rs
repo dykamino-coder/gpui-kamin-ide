@@ -14,7 +14,7 @@ impl Scene {
         &mut self,
         range: Range<usize>,
         prev: &Scene,
-        node: &dyn Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: &dyn Fn(ScrollNodeId) -> NodePlace,
         edges: &mut [(usize, usize)],
     ) {
         let mut marks = prev.scroll.within(&range).iter().peekable();
@@ -33,15 +33,18 @@ impl Scene {
                 (PaintOperation::Primitive(_) | PaintOperation::Dormant(_), Some(mark)) => {
                     let item = Item::of(op, mark);
                     let Piece::Primitive(mut primitive) = item.piece else { unreachable!() };
-                    let (shift, chain) = node(mark.node);
+                    let (shift, chain, curve) = node(mark.node);
                     self.scroll.pivot = record::geometry::scrolled(&mut primitive, shift, item.pivot.as_deref()).map(std::rc::Rc::new);
                     primitive.content_mask_mut().bounds = record::geometry::bounds(mark.own, shift);
+                    // Its own curve moved, drawn within the chain's where it is now.
+                    own_curve(&mut primitive, mark.curve.as_deref().map(|own| own.moved(shift)).as_ref());
+                    self.scroll.curve = chained(&mut primitive, curve);
                     self.scroll.open = Some((mark.node, chain));
                     self.copy_image(&primitive, &prev.book.images);
                     self.replay_operation(self.relabel_owned(PaintOperation::Primitive(primitive)));
                 }
                 (PaintOperation::StartLayer(bounds, _), Some(mark)) => {
-                    let (shift, chain) = node(mark.node);
+                    let (shift, chain, _) = node(mark.node);
                     self.scroll.open = Some((mark.node, chain));
                     self.push_layer(record::geometry::bounds(*bounds, shift));
                 }
@@ -56,6 +59,7 @@ impl Scene {
             }
             self.scroll.open = open;
             self.scroll.pivot = pivot;
+            self.scroll.curve = None;
             at += 1;
         }
         for edge in &mut edges[edge..] {

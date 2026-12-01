@@ -968,16 +968,27 @@ impl Style {
     }
 
     /// KaminIDE patch: the rounded overflow clip of a box at `bounds` (its
-    /// border box): the overflow clip edge with each corner's radii, outer
-    /// radii less the adjoining border on the same axis (css-overflow-3
-    /// §corner-clipping; css-backgrounds-3 §corner-shaping: the padding edge
-    /// radius is the outer radius minus the corresponding border width),
-    /// moved by `overflow_clip_offset` with its edge. `None` unless overflow
-    /// is clipped on both axes (a single-axis clip has no corners, Gecko
-    /// nsIFrame.cpp ShouldApplyOverflowClipping + Blink
+    /// border box): the curve's rectangle with each corner's radii. `None`
+    /// unless overflow is clipped on both axes (a single-axis clip has no
+    /// corners, Gecko nsIFrame.cpp ShouldApplyOverflowClipping + Blink
     /// paint_property_tree_builder `NeedsOverflowClip`) and a corner is
     /// rounded. Radii in the order top left, top right, bottom right, bottom
     /// left; horizontal then vertical.
+    ///
+    /// A `hidden`/`scroll`/`auto` clip is the padding edge rounded by the
+    /// outer radii less the adjoining border (css-overflow-3 Overview.bs:
+    /// 511-516 → css-backgrounds-3 §corner-shaping): neither a scrollbar's
+    /// gutter nor a line clamp's reach (both in `overflow_clip_offset`, the
+    /// clip rectangle's) moves the curve (Blink rounds the padding box
+    /// apart from the scrollbar-less OverflowClip rect,
+    /// paint_property_tree_builder.cc:3116-3134; Gecko clips the scroll port
+    /// with the padding box radii, ScrollContainerFrame.cpp:4066-4069 and
+    /// nsIFrame.cpp:2021-2026). `clip` on both axes rounds the overflow clip
+    /// edge (`overflow-clip-margin`, the whole offset) like a box-shadow
+    /// spread from the border edge (css-overflow-3 Overview.bs:614-620):
+    /// outward by the outset-adjusted radius (css-backgrounds-3
+    /// Overview.bs:2509-2518, `CornerClip::outset_radius`; Blink
+    /// OutsetWithCornerCorrection, :3112), inward by the radius less the inset.
     pub fn overflow_corner_clip(&self, bounds: Bounds<Pixels>, rem_size: Pixels) -> Option<(Bounds<Pixels>, [f32; 4], [f32; 4])> {
         if self.overflow.x == Overflow::Visible || self.overflow.y == Overflow::Visible {
             return None;
@@ -995,12 +1006,19 @@ impl Style {
         }
         let w = &self.border_widths;
         let [t, r, b, l] = [w.top, w.right, w.bottom, w.left].map(|w| w.to_pixels(rem_size).0);
-        let [ot, or, ob, ol] = self.overflow_clip_offset.unwrap_or_default();
+        let clip = self.overflow.x == Overflow::Clip && self.overflow.y == Overflow::Clip;
+        // The edge's outset from the border edge, per side (top, right, bottom, left).
+        let [ot, or, ob, ol] = if clip { self.overflow_clip_offset.unwrap_or_default() } else { [0.; 4] };
+        let [st, sr, sb, sl] = [ot - t, or - r, ob - b, ol - l];
+        let edge = Bounds::from_corners(
+            crate::point(bounds.left() - crate::px(sl), bounds.top() - crate::px(st)),
+            crate::point(bounds.right() + crate::px(sr), bounds.bottom() + crate::px(sb)),
+        );
         // Horizontal radii meet the left or right side, vertical ones the top or bottom.
-        let (sx, sy) = ([ol - l, or - r, or - r, ol - l], [ot - t, ot - t, ob - b, ob - b]);
-        let shift = |radii: [Pixels; 4], by: [f32; 4]| std::array::from_fn(|i| (radii[i].0 + by[i]).max(0.));
-        let edge = self.overflow_mask(bounds, rem_size)?.bounds;
-        Some((edge, shift(rx, sx), shift(ry, sy)))
+        let (sx, sy) = ([sl, sr, sr, sl], [st, st, sb, sb]);
+        let coverage: [f32; 4] = std::array::from_fn(|i| 2. * (rx[i].0 / bounds.size.width.0).min(ry[i].0 / bounds.size.height.0));
+        let shape = |radii: [Pixels; 4], by: [f32; 4]| std::array::from_fn(|i| crate::CornerClip::outset_radius(radii[i].0, by[i], coverage[i]));
+        Some((edge, shape(rx, sx), shape(ry, sy)))
     }
 
     /// KaminIDE patch: `overflow_mask` of an HTML box (`snap_to_device_pixels`)

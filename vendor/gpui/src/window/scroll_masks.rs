@@ -31,8 +31,10 @@ impl Frame {
         // landed under (`ScrollBook::run_node`): no node is open then.
         let run = self.scene.scroll.run_node.filter(|_| open.is_none());
         self.scene.scroll.open = self.scene_node(scale).or(run);
+        self.scene.scroll.open_curve = self.open_curve();
         let result = f(&mut self.scene);
         self.scene.scroll.open = None;
+        self.scene.scroll.open_curve = Default::default();
         // What the run's node could not take stays noted in the run's scene:
         // the recording is refused (`Window::paint_box_run`).
         if run.is_some() {
@@ -48,12 +50,18 @@ impl Frame {
                 self.scroll_nodes[index as usize].unpivoted = true;
             }
         }
-        if std::mem::take(&mut self.scene.scroll.curve_fixed) {
-            if let Some(index) = open {
-                self.scroll_nodes[index as usize].curve_fixed = true;
-            }
-        }
         result
+    }
+
+    /// KaminIDE patch: the rounded curve of the clip chain of the node a
+    /// command painted now is marked under (`ScrollNodeRecord::curve_chain`),
+    /// or of the node a box's run painted again lands under.
+    pub(crate) fn open_curve(&self) -> crate::CornerClip {
+        match self.recorded_node() {
+            Some(index) => self.scroll_nodes[index as usize].curve_chain,
+            None if self.scene.scroll.run_node.is_some() => self.scene.scroll.run_curve,
+            None => Default::default(),
+        }
     }
 
     /// The innermost open paint node a command painted now is marked under:
@@ -119,30 +127,33 @@ impl Window {
         // The flat transform painted now, for a mark's move (`TransformPivot`).
         let pivot = self.transform_pivot.clone();
         let mut primitive = primitive.into();
-        // KaminIDE patch: the rounded overflow clip of the innermost box that
-        // has one (`Window::corner_clip`). Set outside the open paint node, it
-        // stays where the node's clip is while a scroll step moves the
-        // node's paint. Set right outside it (the box of a rounded
-        // scroller), it moves with the node's parent as the node does when
-        // only an ancestor scrolls (`ScrollNode::curve_fixed`); set further
-        // out, the node is replayed only unmoved, as a matrix without its
-        // pivot is.
-        let (mut fixed, mut far) = (false, false);
-        if let Some((clip, nodes)) = self.corner_clip
-            && let Some(slot) = primitive.corner_clip_mut()
-            && slot.is_none()
-        {
-            *slot = clip;
-            let open = self.next_frame.scroll_paint.open.len();
-            (fixed, far) = (open == nodes + 1, open > nodes + 1);
-        }
+        // KaminIDE patch: the rounded overflow clips of the boxes painting
+        // now. Those inside the open paint node (`Window::corner_clip` at its
+        // level) are the primitive's own and move with the node's paint;
+        // those outside it are its clip chain's curve (`curve_chain`), which
+        // stays with the node's clip: the mark keeps the own one and a
+        // scrolled replay draws it within the chain's curve where it is then,
+        // as the mask is own ∩ chain (Blink keeps a clip in its clip node's
+        // space, paint_chunks_to_cc_layer.cc:578-596; WebRender in its
+        // spatial node, clip.rs:1085-1092).
+        let own = self.level_corner_clip();
+        let fresh = primitive.corner_clip_mut().filter(|slot| slot.is_none()).map(|slot| *slot = own).is_some();
         self.next_frame.with_scene_node(scale, |scene| {
+            if fresh {
+                scene.scroll.curve = crate::scene::scroll_marks::chained(&mut primitive, scene.scroll.open_curve);
+            }
             scene.scroll.pivot = pivot;
             scene.insert_primitive(primitive);
-            scene.scroll.pivot = None;
-            scene.scroll.unpivoted |= far;
-            scene.scroll.curve_fixed |= fixed;
+            (scene.scroll.pivot, scene.scroll.curve) = (None, None);
         });
+    }
+
+    /// KaminIDE patch: the rounded overflow clip of the boxes painting now at
+    /// the level of the open paint node (`Window::corner_clip`); a curve set
+    /// at an outer level is the clip chain's of the nodes opened since.
+    pub(crate) fn level_corner_clip(&self) -> crate::CornerClip {
+        let open = self.next_frame.scroll_paint.open.len();
+        self.corner_clip.filter(|(_, at)| *at == open).map(|(clip, _)| clip).unwrap_or_default()
     }
 
     /// The pivot of the current transformation, when it is the matrix the
@@ -172,9 +183,14 @@ impl Window {
     /// scrolled replay instead of refusing it as unmarked paint.
     pub(crate) fn with_copies_marked<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let scale = self.scale_factor();
+        let place = self.level_corner_clip();
         let frame = &mut self.next_frame;
         let open = frame.recorded_node();
         frame.scene.scroll.open = frame.scene_node(scale);
+        frame.scene.scroll.open_curve = frame.open_curve();
+        // A record holds its own boxes' curves (`record_scene`): its copies
+        // are drawn within the curve of the boxes around where they land.
+        frame.scene.scroll.place_curve = place;
         // KaminIDE patch: copied hit entries land under the node too (`hits`).
         frame.scene.hits.landing = open.map(|index| {
             let node = &frame.scroll_nodes[index as usize];
@@ -183,6 +199,7 @@ impl Window {
         let result = f(self);
         let frame = &mut self.next_frame;
         frame.scene.scroll.open = None;
+        (frame.scene.scroll.open_curve, frame.scene.scroll.place_curve) = Default::default();
         frame.scene.hits.landing = None;
         if std::mem::take(&mut frame.scene.scroll.lost) {
             if let Some(index) = open {
@@ -192,11 +209,6 @@ impl Window {
         if std::mem::take(&mut frame.scene.scroll.unpivoted) {
             if let Some(index) = open {
                 frame.scroll_nodes[index as usize].unpivoted = true;
-            }
-        }
-        if std::mem::take(&mut frame.scene.scroll.curve_fixed) {
-            if let Some(index) = open {
-                frame.scroll_nodes[index as usize].curve_fixed = true;
             }
         }
         result
