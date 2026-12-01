@@ -98,16 +98,19 @@ impl Builder {
         // decoration runs on the changed lines (`layer_write::decor`).
         for repaint in &decor {
             let Some(layer) = self.store.owner_layer(u64::from(repaint.owner())) else {
+                crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                    format!(
+                        "decoration runs of box {}: no layer of the box",
+                        repaint.owner()
+                    )
+                });
                 return false;
             };
             match repaint.paint(&layer, window, cx) {
-                Some(shifted) => moved |= shifted,
-                None => {
+                Ok(shifted) => moved |= shifted,
+                Err(why) => {
                     crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
-                        format!(
-                            "decoration runs of box {} not recorded again",
-                            repaint.owner()
-                        )
+                        format!("decoration runs of box {}: {why}", repaint.owner())
                     });
                     return false;
                 }

@@ -70,19 +70,22 @@ impl DecorRepaint {
         layer: &gpui::LayerHandle,
         window: &mut gpui::Window,
         cx: &mut gpui::App,
-    ) -> Option<bool> {
-        let para = self.slot.take()?;
+    ) -> Result<bool, &'static str> {
+        let para = self.slot.take().ok_or("its kept paragraph is in use")?;
         let keys = layer.host_keys(self.owner);
-        let known = !keys.is_empty() && keys.iter().all(|k| para.decor_run_known(k));
-        let painted = known
-            .then(|| {
-                let range = &self.range;
-                let touches = |key: &gpui::HostRun| para.decor_run_touches(key, range);
-                window.rerecord_layer_host_runs(layer, self.owner, cx, touches, |w, cx, _, key| {
+        let painted = if keys.is_empty() {
+            Err("the layer holds no decoration run of the paragraph")
+        } else if !keys.iter().all(|k| para.decor_run_known(k)) {
+            Err("the layer holds decoration runs of another paint of the paragraph")
+        } else {
+            let range = &self.range;
+            let touches = |key: &gpui::HostRun| para.decor_run_touches(key, range);
+            window
+                .rerecord_layer_host_runs(layer, self.owner, cx, touches, |w, cx, _, key| {
                     para.repaint_decor(key, w, cx)
                 })
-            })
-            .flatten();
+                .ok_or("the layer refused the new decoration runs")
+        };
         self.slot.put(para);
         painted
     }
