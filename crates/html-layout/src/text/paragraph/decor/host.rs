@@ -262,6 +262,7 @@ impl Paragraph {
     pub fn restyle_decorations(
         &mut self,
         node: u64,
+        inner: &[u64],
         text: &ResetTextBox,
         vcx: crate::values::ValueCx<'_>,
     ) -> Result<Range<usize>, &'static str> {
@@ -284,33 +285,63 @@ impl Paragraph {
             return Err("vertical text or text-system underlines");
         }
         let mut style: Option<Rc<BoxStyle>> = None;
-        let mut ranges: Vec<Range<usize>> = Vec::new();
-        let mut at = 0;
-        for p in &source.pieces {
-            if p.node == node {
-                let s = p
-                    .style
-                    .as_ref()
-                    .ok_or("a piece of the element keeps no style")?;
-                match &style {
-                    Some(t) if Rc::ptr_eq(t, s) => {}
-                    Some(_) => return Err("the element's text has several styles"),
-                    None => style = Some(s.clone()),
-                }
-                if p.ink != DecorInk::of(s) {
-                    return Err("a piece of the element is decorated otherwise than its style");
-                }
-                ranges.push(at..at + p.len);
+        let inside = |n: u64| n == node || inner.binary_search(&n).is_ok();
+        for p in source.pieces.iter().filter(|p| p.node == node) {
+            let s = p
+                .style
+                .as_ref()
+                .ok_or("a piece of the element keeps no style")?;
+            match &style {
+                Some(t) if Rc::ptr_eq(t, s) => {}
+                Some(_) => return Err("the element's text has several styles"),
+                None => style = Some(s.clone()),
             }
-            at += p.len;
         }
-        let style = style.ok_or("no piece of the element")?;
+        let style = style.ok_or("the element has no text of its own here")?;
         let new = Rc::new(
             style
                 .redecorated(text, vcx)
                 .ok_or("its decorations list is ambiguous or its font size relative")?,
         );
-        let ink = DecorInk::of(&new);
+        // The element's list leads the list of each inline descendant
+        // (`cascade::inherit::decorate`): the descendants take the new one
+        // before their own lines.
+        let (old, now) = (&style.decors, &new.decors);
+        let mut restyled: Vec<(Rc<BoxStyle>, Rc<BoxStyle>)> = vec![(style.clone(), new.clone())];
+        let mut pieces = source.pieces.clone();
+        let mut ranges: Vec<(Range<usize>, Rc<BoxStyle>)> = Vec::new();
+        let mut at = 0;
+        for p in pieces.iter_mut() {
+            let range = at..at + p.len;
+            at = range.end;
+            if !inside(p.node) {
+                continue;
+            }
+            let s = p
+                .style
+                .clone()
+                .ok_or("a piece of the element keeps no style")?;
+            if p.ink != DecorInk::of(&s) {
+                return Err("a piece of the element is decorated otherwise than its style");
+            }
+            let to = match restyled.iter().find(|(from, _)| Rc::ptr_eq(from, &s)) {
+                Some((_, to)) => to.clone(),
+                None => {
+                    let tail = s
+                        .decors
+                        .strip_prefix(&old[..])
+                        .ok_or("a descendant's decorations do not lead with the element's")?;
+                    let mut d = (*s).clone();
+                    d.decors = now.iter().chain(tail).cloned().collect::<Vec<_>>().into();
+                    let d = Rc::new(d);
+                    restyled.push((s.clone(), d.clone()));
+                    d
+                }
+            };
+            p.ink = DecorInk::of(&to);
+            p.style = Some(to.clone());
+            ranges.push((range, to));
+        }
         // The runs of the element carry its lines as a fresh build gives
         // them (`inline::runs`); a run across its edge is another style.
         let mut lines = Vec::new();
@@ -318,25 +349,20 @@ impl Paragraph {
         for (i, run) in self.runs.iter().enumerate() {
             let run_range = start..start + run.len;
             start = run_range.end;
-            let inside = ranges
+            let held = ranges
                 .iter()
-                .any(|r| r.start <= run_range.start && run_range.end <= r.end);
+                .find(|(r, _)| r.start <= run_range.start && run_range.end <= r.end);
             let meets = ranges
                 .iter()
-                .any(|r| r.start < run_range.end && run_range.start < r.end);
-            if meets && !inside {
-                return Err("a text run crosses the element's edge");
-            }
-            if inside {
-                lines.push(i);
+                .any(|(r, _)| r.start < run_range.end && run_range.start < r.end);
+            match held {
+                Some((_, s)) if run.len != 0 => lines.push((i, s.underline(), s.line_through())),
+                None if meets => return Err("a text run crosses the element's edge"),
+                _ => {}
             }
         }
+        let ranges: Vec<Range<usize>> = ranges.into_iter().map(|(r, _)| r).collect();
         let spans = {
-            let mut pieces = source.pieces.clone();
-            for p in pieces.iter_mut().filter(|p| p.node == node) {
-                p.style = Some(new.clone());
-                p.ink = ink.clone();
-            }
             let spans = decor_spans(&pieces, &source.base, vcx);
             let plain = |s: &[DecorSpan]| {
                 s.iter()
@@ -367,15 +393,15 @@ impl Paragraph {
                 }
             }
         }
-        for i in lines {
+        for (i, under, through) in lines {
             let run = &mut self.runs[i];
             let color = run.color;
-            run.underline = new.underline().then(|| gpui::UnderlineStyle {
+            run.underline = under.then(|| gpui::UnderlineStyle {
                 thickness: gpui::px(1.),
                 color: Some(color),
                 wavy: false,
             });
-            run.strikethrough = new.line_through().then(|| gpui::StrikethroughStyle {
+            run.strikethrough = through.then(|| gpui::StrikethroughStyle {
                 thickness: gpui::px(1.),
                 color: Some(color),
             });

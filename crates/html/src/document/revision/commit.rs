@@ -202,9 +202,9 @@ impl Document {
         };
         let mut frames = Vec::new();
         // A new text decoration goes into the kept paragraph of the text.
-        let decorations = |node, text: &crate::style::computed::ResetTextBox| {
+        let decorations = |node, inner: &[u64], text: &crate::style::computed::ResetTextBox| {
             self.reuse
-                .restyle_decorations(node, text, self.state.values())
+                .restyle_decorations(node, inner, text, self.state.values())
         };
         let Some(taken) = super::layer_write::write_paint_values(
             &self.nodes,

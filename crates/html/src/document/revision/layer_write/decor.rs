@@ -1,37 +1,36 @@
 //! A paint-only change of an element's text decoration
-//! (`PaintValue::TEXT_DECORATION`): its lines lie on the element's text, in
-//! the paragraph that holds it, not in the element's own commands. The kept
-//! paragraph of that text takes the new decorated runs between frames, and
-//! its decoration runs in the layer are recorded again before the next
-//! frame replays (`layout::reuse::paragraph::decor`), as Gecko repaints a
-//! frame whose `text-decoration-*` changed without a reflow
-//! (`nsStyleStruct.cpp:3031`, `nsChangeHint_RepaintFrame`).
+//! (`PaintValue::TEXT_DECORATION`): its lines lie on the text of the element
+//! and of its inline descendants (css-text-decor-3 §2.1), in the paragraph
+//! that holds it, not in the element's own commands. The kept paragraph of
+//! that text takes the new decorated runs between frames, and its
+//! decoration runs in the layer are recorded again before the next frame
+//! replays (`layout::reuse::paragraph::decor`), as Gecko repaints a frame
+//! whose `text-decoration-*` changed without a reflow (`nsStyleStruct.cpp:3031`,
+//! `nsChangeHint_RepaintFrame`).
 
 use crate::dom::{Element, Node};
 use crate::layout::reuse::paragraph::{DecorRepaint, DecorRestyle};
 use crate::style::computed::ResetTextBox;
 
-/// The decoration change of box `b` (its new style; `restyle` gives it to
-/// the kept paragraphs, `Store::restyle_decorations`): the decoration runs
-/// that paint again, or `None` when the frame is built: the change reaches
-/// other text than the element's own (an element or pseudo-element child, a
-/// `::first-line` or `::first-letter` style), or no kept paragraph took it.
+/// The decoration change of box `b` (its new style; `restyle` gives it, with
+/// the element's inline descendants, to the kept paragraphs,
+/// `Store::restyle_decorations`): the decoration runs that paint again, or
+/// `None` when the frame is built: the change reaches text out of one
+/// paragraph (a descendant that is not a plain inline box, a `::first-line`
+/// or `::first-letter` style), or no kept paragraph took it.
 pub(super) fn decoration(
     b: &Element,
-    restyle: impl FnOnce(u64, &ResetTextBox) -> DecorRestyle,
+    restyle: impl FnOnce(u64, &[u64], &ResetTextBox) -> DecorRestyle,
 ) -> Option<DecorRepaint> {
-    let own_text = b
-        .children
-        .as_slice()
-        .iter()
-        .all(|n| !matches!(n, Node::Element(_)));
-    let why = if !own_text {
-        "its decoration reaches the text of a child element"
+    let mut inner = Vec::new();
+    let why = if !inline_descendants(b.children.as_slice(), &mut inner) {
+        "its decoration reaches a descendant that is not a plain inline box"
     } else if b.first_letter.is_some() || b.first_line.is_some() {
         "its decoration reaches a first-line or first-letter style"
     } else {
+        inner.sort_unstable();
         let style = b.style.cascaded();
-        match restyle(b.node_id, &*style.reset_text_box) {
+        match restyle(b.node_id, &inner, &*style.reset_text_box) {
             DecorRestyle::Taken(repaint) => {
                 crate::paint_path::add(&crate::paint_path::DECORATIONS, 1);
                 return Some(repaint);
@@ -44,4 +43,30 @@ pub(super) fn decoration(
         format!("decoration of <{}> {}: {why}", b.tag, b.node_id)
     });
     None
+}
+
+/// Collect the element descendants of `nodes` into `out`; `false` when one
+/// is not an in-flow non-atomic inline box (nor `display: none`): its text,
+/// if any, lies in another formatting context or paragraph.
+fn inline_descendants(nodes: &[Node], out: &mut Vec<u64>) -> bool {
+    use crate::style::computed::{Display, Position};
+    nodes.iter().all(|n| {
+        let Node::Element(e) = n else {
+            return true;
+        };
+        let style = e.style.cascaded();
+        let boxes = &style.reset_box_layout;
+        let placed = matches!(
+            style.reset_positioned.position,
+            Some(Position::Absolute | Position::Fixed)
+        );
+        match boxes.display {
+            Some(Display::None) => true,
+            None if !placed && boxes.float.is_none_or(|f| f == 0) => {
+                out.push(e.node_id);
+                inline_descendants(e.children.as_slice(), out)
+            }
+            _ => false,
+        }
+    })
 }

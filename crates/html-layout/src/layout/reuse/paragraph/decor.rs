@@ -99,19 +99,29 @@ impl Store {
     pub fn restyle_decorations(
         &self,
         node: u64,
+        inner: &[u64],
         text: &ResetTextBox,
         vcx: crate::values::ValueCx<'_>,
     ) -> DecorRestyle {
         let records = &self.paragraphs;
-        let id = {
+        // The element's own text and that of its inline descendants lie in
+        // one paragraph.
+        let (id, apart) = {
             let index = records.by_node.take();
             let id = index.get(&node).copied();
+            let apart = inner
+                .iter()
+                .filter_map(|n| index.get(n))
+                .any(|other| Some(*other) != id);
             records.by_node.set(index);
-            id
+            (id, apart)
         };
         let Some(id) = id else {
             return DecorRestyle::Unkept;
         };
+        if apart {
+            return DecorRestyle::Refused("its descendants' text is in another kept paragraph");
+        }
         let record = records.with(|map| map.get(&id).cloned());
         let Some(record) = record.filter(|_| id != SEVERAL) else {
             return DecorRestyle::Refused("its text is in several kept paragraphs");
@@ -119,7 +129,7 @@ impl Store {
         let Some(mut para) = record.slot.take() else {
             return DecorRestyle::Refused("its kept paragraph is in use");
         };
-        let range = para.restyle_decorations(node, text, vcx);
+        let range = para.restyle_decorations(node, inner, text, vcx);
         let owner = para.decor_owner();
         record.slot.put(para);
         match range {

@@ -96,17 +96,15 @@ impl Builder {
         let mut moved = false;
         // Kept paragraphs whose decorations a restyle changed: their
         // decoration runs on the changed lines (`layer_write::decor`).
+        // No layer holding the paragraph's runs is refused too: a layer can
+        // hold its text without them (an open question, see the journal).
         for repaint in &decor {
-            let Some(layer) = self.store.owner_layer(u64::from(repaint.owner())) else {
-                crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
-                    format!(
-                        "decoration runs of box {}: no layer of the box",
-                        repaint.owner()
-                    )
-                });
-                return false;
+            let painted = match self.store.host_layer(repaint.owner()) {
+                Ok(Some(layer)) => repaint.paint(&layer, window, cx),
+                Ok(None) => Err("no layer holds its runs"),
+                Err(why) => Err(why),
             };
-            match repaint.paint(&layer, window, cx) {
+            match painted {
                 Ok(shifted) => moved |= shifted,
                 Err(why) => {
                     crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {

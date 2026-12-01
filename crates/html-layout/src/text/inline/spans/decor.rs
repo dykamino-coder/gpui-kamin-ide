@@ -67,18 +67,21 @@ pub(crate) fn plain_decor(d: &Decor) -> bool {
 /// text of an inline element only (whose decoration may change alone).
 pub fn decor_pieces(pieces: &[Piece], owner: u64) -> Vec<DecorPiece> {
     let mut out: Vec<DecorPiece> = Vec::with_capacity(pieces.len());
+    // The last kept box style of each element.
+    let mut last: std::collections::HashMap<u64, Rc<BoxStyle>> = Default::default();
     for p in pieces {
         match p {
             Piece::Text { text, style } => {
                 let node = style.self_node;
                 let kept = (node != 0 && node != owner).then(|| {
-                    // Pieces of one element style share its box style.
-                    let shared = out.last().and_then(|q| q.style.as_ref()).filter(|s| {
-                        s.self_node == node
-                            && Rc::ptr_eq(s.style_rc(), style.style_rc())
-                            && s.decors == style.decors
+                    // Pieces of one element style share its box style, its
+                    // text on both sides of a child element too.
+                    let shared = last.get(&node).filter(|s| {
+                        Rc::ptr_eq(s.style_rc(), style.style_rc()) && s.decors == style.decors
                     });
-                    shared.cloned().unwrap_or_else(|| Rc::new(style.clone()))
+                    let kept = shared.cloned().unwrap_or_else(|| Rc::new(style.clone()));
+                    last.insert(node, kept.clone());
+                    kept
                 });
                 out.push(DecorPiece {
                     len: text.len(),

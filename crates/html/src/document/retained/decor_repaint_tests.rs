@@ -31,12 +31,14 @@ fn page(edit: &str, inner: &str, class: &str) -> String {
 }
 
 /// For each step, whether the frame replayed (no build), the scene after it
-/// and a fresh document's scene, from a settled frame of `page("")`.
+/// and a fresh document's scene, from a settled frame of `page("")`; a step
+/// that built the frame panics with the journal's causes unless `builds`.
 fn edits(
     cx: &mut TestAppContext,
     steps: &[&str],
     inner: &str,
     class: &str,
+    builds: bool,
 ) -> Vec<(bool, Vec<String>, Vec<String>)> {
     let (_one, _sub) = crate::why::test_reader();
     let page = |edit: &str| page(edit, inner, class);
@@ -58,7 +60,7 @@ fn edits(
             .map(|c| format!("{c:?}"))
             .collect();
         assert!(
-            replayed || !inner.starts_with("link"),
+            replayed || builds,
             "step {step:?} built the frame: {causes:?}"
         );
         out.push((replayed, quads(vcx)));
@@ -74,7 +76,9 @@ const STEPS: [&str; 4] = [" data-edit", " data-edit=\"2\"", " data-edit", ""];
 #[gpui::test]
 fn a_link_decoration_on_a_flat_line_is_recorded_without_a_build(cx: &mut TestAppContext) {
     let before = crate::paint_path::read();
-    for (i, (replayed, scene, fresh)) in edits(cx, &STEPS, "link text", "").into_iter().enumerate()
+    for (i, (replayed, scene, fresh)) in edits(cx, &STEPS, "link text", "", false)
+        .into_iter()
+        .enumerate()
     {
         assert_eq!(
             first_difference(&scene, &fresh),
@@ -93,7 +97,9 @@ fn a_link_decoration_on_a_flat_line_is_recorded_without_a_build(cx: &mut TestApp
 
 #[gpui::test]
 fn a_link_decoration_on_a_justified_line_is_recorded_without_a_build(cx: &mut TestAppContext) {
-    for (i, (replayed, scene, fresh)) in edits(cx, &STEPS, "link text", "j").into_iter().enumerate()
+    for (i, (replayed, scene, fresh)) in edits(cx, &STEPS, "link text", "j", false)
+        .into_iter()
+        .enumerate()
     {
         assert_eq!(
             first_difference(&scene, &fresh),
@@ -106,16 +112,31 @@ fn a_link_decoration_on_a_justified_line_is_recorded_without_a_build(cx: &mut Te
 }
 
 #[gpui::test]
-fn a_decoration_over_a_child_element_builds_the_frame(cx: &mut TestAppContext) {
-    for (replayed, scene, fresh) in edits(cx, &STEPS[..1], "<b>link</b> text", "") {
-        assert_eq!(first_difference(&scene, &fresh), None);
-        assert!(
-            !replayed,
-            "the decoration reaches the text of a child element"
+fn a_decoration_over_inline_child_elements_is_recorded_without_a_build(cx: &mut TestAppContext) {
+    let inner = "<b>link</b> te<code>x</code>t";
+    for (i, (replayed, scene, fresh)) in edits(cx, &STEPS, inner, "", false).into_iter().enumerate()
+    {
+        assert_eq!(
+            first_difference(&scene, &fresh),
+            None,
+            "step {:?}",
+            STEPS[i]
         );
+        assert!(replayed, "step {:?} built the frame", STEPS[i]);
     }
 }
 
+#[gpui::test]
+fn a_decoration_over_an_inline_block_builds_the_frame(cx: &mut TestAppContext) {
+    let inner = "link <span style='display:inline-block'>text</span>";
+    for (replayed, scene, fresh) in edits(cx, &STEPS[..2], inner, "", true) {
+        assert_eq!(first_difference(&scene, &fresh), None);
+        assert!(
+            !replayed,
+            "an inline block's text is another formatting context"
+        );
+    }
+}
 /// The pointer that enters, then leaves, a link whose `:hover` underlines it:
 /// the restyle takes the decoration path (`paint_path.decorations`), and
 /// each frame equals a fresh document's under the same pointer.

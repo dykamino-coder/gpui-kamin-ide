@@ -56,7 +56,7 @@ pub(super) fn write_paint_values(
     unseen: impl Fn(&Path) -> bool,
     off: impl Fn(u64) -> bool,
     waits: impl Fn(Wait, &Path, &Element, &Element) -> Option<super::offscreen::FrameWait>,
-    decorations: impl Fn(u64, &crate::style::computed::ResetTextBox) -> DecorRestyle,
+    decorations: impl Fn(u64, &[u64], &crate::style::computed::ResetTextBox) -> DecorRestyle,
     frames: &mut Vec<super::offscreen::FrameWait>,
 ) -> Option<Taken> {
     if paths.is_empty() {
