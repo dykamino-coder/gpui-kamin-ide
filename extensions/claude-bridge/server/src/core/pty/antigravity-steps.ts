@@ -10,7 +10,8 @@ export type StepKind =
   | 'user'
   /** A model response: text, thinking, tool calls and the response's tokens. */
   | 'planner'
-  /** Context the CLI put into the conversation (system/agent messages, rules). */
+  /** Context the CLI gave the model (system/agent messages, rules, history,
+   *  side outputs): kept in the journal, hidden in the chat like Claude's meta lines. */
   | 'context'
   /** An error the CLI reported in the conversation. */
   | 'error'
@@ -18,7 +19,7 @@ export type StepKind =
   | 'compact'
   /** Bookkeeping without content for the reader. */
   | 'silent'
-  /** The result of a tool: pairs with the earliest unanswered tool call. */
+  /** The result of a tool: pairs with the earliest unanswered call made before it. */
   | 'tool'
 
 const SPECIAL: Record<string, StepKind> = {
@@ -30,6 +31,12 @@ const SPECIAL: Record<string, StepKind> = {
   CONVERSATION_HISTORY: 'context',
   KNOWLEDGE_ARTIFACTS: 'context',
   KI_INSERTION: 'context',
+  CODE_ACKNOWLEDGEMENT: 'context',
+  LINT_DIFF: 'context',
+  SUGGESTED_RESPONSES: 'context',
+  BRAIN_UPDATE: 'context',
+  KNOWLEDGE_GENERATION: 'context',
+  MEMORY: 'context',
   ERROR_MESSAGE: 'error',
   CHECKPOINT: 'compact',
   FINISH: 'silent',
@@ -159,7 +166,8 @@ export const ANTIGRAVITY_STEP_TYPES: readonly string[] = [
 ]
 const KNOWN = new Set(ANTIGRAVITY_STEP_TYPES)
 
-/** The kind of a known step type; null for a type this Bridge does not know. */
+/** The kind of a known step type; null for a type this Bridge does not know
+ *  (shown as a tool step: a new tool is the likeliest new type). */
 export function stepKind(type: string): StepKind | null {
   return KNOWN.has(type) ? (SPECIAL[type] ?? 'tool') : null
 }
@@ -175,3 +183,47 @@ export const UNFINISHED_STATUSES: ReadonlySet<string> = new Set([
 /** A finished step; CLEARED (rewound away) and INVALID are not shown. */
 export const FINISHED_STATUSES: ReadonlySet<string> = new Set(['DONE', 'ERROR', 'CANCELED', 'INTERRUPTED'])
 export const HIDDEN_STATUSES: ReadonlySet<string> = new Set(['CLEARED', 'INVALID'])
+
+/** The user's own text: agy wraps it in <USER_REQUEST> next to the local time
+ *  and setting changes it adds for the model (live agy 1.5.20). */
+export function userRequest(content: string): string {
+  const match = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(content)
+  return match?.[1] ?? content
+}
+
+const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** Tool call arguments: agy writes each value JSON-encoded ("\"ls\"", "5000",
+ *  "true"); a value that is not valid JSON stays as written. */
+export function toolArgs(args: unknown): Record<string, unknown> {
+  if (!object(args)) return {}
+  return Object.fromEntries(
+    Object.entries(args).map(([key, value]) => {
+      if (typeof value !== 'string') return [key, value]
+      try {
+        return [key, JSON.parse(value) as unknown]
+      } catch {
+        return [key, value]
+      }
+    }),
+  )
+}
+
+/** A tool result's leading "Created At:" / "Completed At:" lines (GENERIC steps). */
+export function withoutStepTimes(content: string): string {
+  return content.replace(/^(?:(?:Created|Completed) At: [^\n]*\n)+/, '')
+}
+
+/** The Bridge tool an agy tool call names, unprefixed; undefined: not a Bridge
+ *  tool. agy 1.5.20 calls an MCP tool either through `call_mcp_tool`
+ *  {ServerName, ToolName, Arguments} or by the eager name `mcp_<server>_<tool>`
+ *  (toolclassify.unwrapMcpToolCallVariants; there is no `mcp__` form). */
+export function bridgeToolName(call: unknown, server: string): string | undefined {
+  if (!object(call) || typeof call.name !== 'string') return undefined
+  if (call.name === 'call_mcp_tool') {
+    const args = toolArgs(call.args)
+    return args.ServerName === server && typeof args.ToolName === 'string' ? args.ToolName : undefined
+  }
+  const prefix = `mcp_${server}_`
+  return call.name.startsWith(prefix) && call.name.length > prefix.length ? call.name.slice(prefix.length) : undefined
+}

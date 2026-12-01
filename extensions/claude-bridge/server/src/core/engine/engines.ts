@@ -233,8 +233,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     pricing: 'unpriced',
     cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },
     driver: antigravityCardDriver,
-    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts).
-    mcpToolPrefix: 'mcp__bridge__',
+    // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts):
+    // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
+    mcpToolPrefix: 'mcp_bridge_',
     runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
     runnable: true,
     // Off until the owner's live verification of the real CLI (PR "Live

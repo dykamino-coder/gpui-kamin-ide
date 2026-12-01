@@ -171,16 +171,28 @@ async function turn(text) {
   }
   if (text.startsWith('tool ') || text === 'native') {
     const tool = text === 'tool client' ? 'ClientLookup' : 'Read'
-    const name = text === 'native' ? 'run_command' : `mcp__bridge__${tool}`
     const input = { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
-    const permission = await hook('PreToolUse', { toolCall: { name, args: input }, stepIdx: 1 })
+    // agy 1.5.20 calls an MCP tool lazily through call_mcp_tool or by its eager
+    // name mcp_<server>_<tool>; run_command is a native tool.
+    const [name, args] =
+      text === 'native'
+        ? ['run_command', { CommandLine: 'ls' }]
+        : text === 'tool client'
+          ? [`mcp_bridge_${tool}`, input]
+          : ['call_mcp_tool', { ServerName: 'bridge', ToolName: tool, Arguments: input }]
+    // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
+    const encoded = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, JSON.stringify(value)]))
+    const permission = await hook('PreToolUse', {
+      toolCall: { name, args, id: `call-${stepIndex}` },
+      stepIdx: stepIndex,
+    })
     if (permission.decision === 'auto_approve') {
-      respond({ tool_calls: [{ name, args: input }] })
+      respond({ tool_calls: [{ name, args: encoded }] })
       if (!listed.has(tool)) throw new Error(`Gateway did not list ${tool}`)
       const result = await rpc('tools/call', { name: tool, arguments: input })
       step('MCP_TOOL', 'MODEL', { content: JSON.stringify(result.result ?? result.error) })
     } else {
-      respond({ tool_calls: [{ name, args: input }] })
+      respond({ tool_calls: [{ name, args: encoded }] })
       step('RUN_COMMAND', 'MODEL', { status: 'CANCELED', error: 'Native tool denied by Bridge hook' })
     }
   }
