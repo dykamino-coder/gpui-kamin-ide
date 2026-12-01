@@ -132,6 +132,30 @@ async function turn(text) {
   }
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
   append({ type: 'user', content: text })
+  if (text.startsWith('fail')) {
+    // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
+    await status('error')
+    await hook('Stop', {
+      executionNum: 1,
+      terminationReason: 'ERROR',
+      error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded',
+      fullyIdle: true,
+    })
+    process.stdout.write('\r\nError: fake quota exceeded\r\nagy> ')
+    return
+  }
+  if (text === 'slow') {
+    // Runs until the user interrupts (docs/cli/reference: Ctrl+C interrupts the turn).
+    busy = true
+    fs.writeFileSync(state('fake-slow.running'), '')
+    while (!canceled) await new Promise((resolve) => setTimeout(resolve, 20))
+    busy = false
+    canceled = false
+    await status('idle')
+    await hook('Stop', { executionNum: 1, terminationReason: 'USER_CANCELED', fullyIdle: true })
+    process.stdout.write('\r\nInterrupted\r\nagy> ')
+    return
+  }
   if (text.startsWith('tool ') || text === 'native') {
     const name = text === 'native' ? 'run_command' : 'mcp__bridge__Read'
     const input = { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
@@ -164,6 +188,9 @@ async function turn(text) {
 }
 let line = ''
 let queue = Promise.resolve()
+let busy = false
+let canceled = false
+let exitArmedAt = 0
 process.stdin.on('data', (chunk) => {
   // Протокол терминала содержит ESC/BEL: это не пользовательский текст.
   /* eslint-disable no-control-regex */
@@ -174,8 +201,19 @@ process.stdin.on('data', (chunk) => {
   /* eslint-enable no-control-regex */
   for (const char of data) {
     if (char === '\x03') {
-      child?.kill()
-      process.exit(130)
+      // docs/cli/reference: Ctrl+C interrupts a running turn; with nothing
+      // running, a second press exits the CLI.
+      if (busy) {
+        canceled = true
+        continue
+      }
+      if (Date.now() - exitArmedAt < 2000) {
+        child?.kill()
+        process.exit(130)
+      }
+      exitArmedAt = Date.now()
+      process.stdout.write('\r\nPress Ctrl+C again to exit\r\nagy> ')
+      continue
     }
     if (char === '\r' || char === '\n') {
       const text = line

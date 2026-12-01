@@ -1,43 +1,14 @@
-// ============================================================================
-// ChatGPT plan limits of the codex account (`account/rateLimits/read`).
-//
-// The plan bills codex by usage windows, not per token: a primary (short,
-// e.g. 5 h) and a secondary (weekly) window, each with the percent used and
-// its reset time. The dashboard shows them beside Claude's session/weekly
-// usage. Only what codex reports is shown; a missing window stays missing.
-// ============================================================================
+// ChatGPT plan limits of the codex account (`account/rateLimits/read`) in the
+// engine-neutral dashboard shape (shared/engine-rate-limits.ts).
 
-export interface CodexLimitWindow {
-  usedPercent: number
-  windowMinutes: number | null
-  /** Epoch ms of the reset, or null. */
-  resetsAt: number | null
-}
-
-export interface CodexLimitBucket {
-  id: string | null
-  name: string | null
-  primary: CodexLimitWindow | null
-  secondary: CodexLimitWindow | null
-  reached: string | null
-}
-
-export interface CodexRateLimits {
-  /** The compatibility snapshot and additional named buckets reported by Codex. */
-  buckets: CodexLimitBucket[]
-  credits: { hasCredits: boolean; unlimited: boolean; balance: string | null } | null
-  planType: string | null
-  /** False when the backend refuses ordinary usage now; null = unknown. */
-  usageAllowed: boolean | null
-  readAt: number
-}
+import type { EngineLimitBucket, EngineLimitWindow, EngineRateLimits } from '../../shared/engine-rate-limits'
 
 type Obj = Record<string, unknown>
 const obj = (v: unknown): Obj | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : null)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
-function window(raw: unknown): CodexLimitWindow | null {
+function window(raw: unknown): EngineLimitWindow | null {
   const w = obj(raw)
   const used = num(w?.usedPercent)
   if (!w || used === null) return null
@@ -50,10 +21,10 @@ function window(raw: unknown): CodexLimitWindow | null {
   }
 }
 
-function bucket(raw: unknown): CodexLimitBucket | null {
+function bucket(raw: unknown): EngineLimitBucket | null {
   const s = obj(raw)
   if (!s) return null
-  const b: CodexLimitBucket = {
+  const b: EngineLimitBucket = {
     id: str(s.limitId),
     name: str(s.limitName),
     primary: window(s.primary),
@@ -63,20 +34,11 @@ function bucket(raw: unknown): CodexLimitBucket | null {
   return b.primary || b.secondary ? b : null
 }
 
-/** "5-hour limit", "Weekly limit", … from the window length codex reports. */
-export function limitWindowLabel(minutes: number | null, fallback: string): string {
-  if (!minutes || minutes <= 0) return fallback
-  if (minutes === 7 * 24 * 60) return 'Weekly limit'
-  if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)}-day limit`
-  if (minutes % 60 === 0) return `${minutes / 60}-hour limit`
-  return `${minutes}-minute limit`
-}
-
 /** Normalizes an `account/rateLimits/read` response. */
-export function parseCodexRateLimits(raw: unknown, now = Date.now()): CodexRateLimits {
+export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRateLimits {
   const res = obj(raw) ?? {}
   const main = obj(res.rateLimits)
-  const buckets: CodexLimitBucket[] = []
+  const buckets: EngineLimitBucket[] = []
   const first = bucket(main)
   const byId = obj(res.rateLimitsByLimitId)
   // Codex can copy a feature bucket into the legacy single-bucket field.

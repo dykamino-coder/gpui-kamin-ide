@@ -9,7 +9,7 @@ import type { PtySession } from './types'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { lineEngine, isUsagelessItemLine } from '../../shared/engine-accounting'
 
-const h = vi.hoisted(() => ({ root: '', port: 0, watches: [] as string[] }))
+const h = vi.hoisted(() => ({ root: '', port: 0, watches: [] as string[], apiErrors: vi.fn(async () => {}) }))
 vi.mock('node:os', async (original) => {
   const real = await original<typeof import('node:os')>()
   return { ...real, default: { ...real, homedir: () => h.root }, homedir: () => h.root }
@@ -23,6 +23,10 @@ vi.mock('../config', () => ({
 }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
+vi.mock('../stats/api-errors', async (original) => ({
+  ...(await original<typeof import('../stats/api-errors')>()),
+  recordApiError: h.apiErrors,
+}))
 vi.mock('./mcp-tasks', () => ({ mcpIdentity: async () => ({ id: 'fake-endpoint', token: 'fake-local-secret' }) }))
 vi.mock('./session-env', () => ({ buildInteractiveEnv: () => ({ ...process.env }) }))
 // Изолируем индексирование DuckDB; реальные проекция, PTY, relay и MCP gateway.
@@ -151,6 +155,7 @@ interface StartOptions {
   resume?: PtySession
   deferred?: boolean
   dir?: string
+  cwd?: string
 }
 
 /** The test server plays Bridge on config.port: the MCP gateway and the
@@ -230,6 +235,7 @@ async function start(options: StartOptions = {}) {
     config: {
       engine: 'antigravity',
       model: 'fake-google-model',
+      ...(options.cwd ? { cwd: options.cwd } : {}),
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
       carryRegistrations: {
@@ -407,6 +413,66 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       expect(fs.statSync(path.join(root, 'session-a', '.agents', 'mcp_config.json')).mode & 0o777).toBe(0o600)
     }
   }, 60000)
+
+  it('gives agy the shared session context with the real client path in the file it reads', async () => {
+    const cli = await start({ cwd: 'C:\\Users\\client\\project' })
+    const context = fs.readFileSync(path.join(cli.session.settingsDir, 'GEMINI.md'), 'utf8')
+    expect(context).toContain('## Working Directory\nC:\\Users\\client\\project')
+    expect(context).toContain('Antigravity CLI runs in a Linux container on a server.')
+    expect(context).toContain("the CLI's `~/.gemini`")
+    expect(context).toContain('## Antigravity CLI runtime')
+    expect(context).toContain('`mcp__bridge__`')
+    expect(context).not.toContain('mcp__user-tools__')
+    // Same source as every engine: the standing rules are one text.
+    const { AGENT_TEAMS_REPORTING_CONTRACT } = await import('./bridge-default-claude-md')
+    expect(context).toContain(AGENT_TEAMS_REPORTING_CONTRACT)
+  }, 40000)
+
+  it('shows a failed turn in the chat history and the error accounting, and ends the turn', async () => {
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    h.apiErrors.mockClear()
+    cli.session.pty.write('fail now\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && rows(cli.projection()).at(-1), { timeout: 15000 })
+      .toMatchObject({ type: 'system', level: 'error', content: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    expect(h.apiErrors).toHaveBeenCalledWith(
+      expect.objectContaining({ engine: 'antigravity', errorType: '429', sessionId: cli.session.cliConversationId }),
+    )
+    // A repeated hook adds no second note; the next turn still works.
+    cli.session.pty.write('after error\r')
+    await expect
+      .poll(() => rows(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
+      .toBe('Fake response: after error')
+    expect(rows(cli.projection()).filter((row) => row.level === 'error')).toHaveLength(1)
+  }, 40000)
+
+  it('interrupts a running turn from the chat Stop path and keeps the CLI for the next turn', async () => {
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    const { interruptClaudeTurn } = await import('./claude-turn')
+    const { writeInputToSession } = await import('./session-io')
+    cli.session.pty.write('slow\r')
+    await expect
+      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
+      .toBe(true)
+    expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
+    interruptClaudeTurn(
+      cli.session.id,
+      () => cli.session,
+      (_id, data) => writeInputToSession(cli.session, data),
+    )
+    await expect
+      .poll(() => rows(cli.projection()).at(-1), { timeout: 15000 })
+      .toMatchObject({ type: 'system', level: 'info', content: 'Interrupted by user', interruptedByUser: true })
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    expect(cli.session.state).toBe('running')
+    cli.session.pty.write('after interrupt\r')
+    await expect
+      .poll(() => rows(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
+      .toBe('Fake response: after interrupt')
+  }, 40000)
 
   it('refuses a second server on the same Antigravity home and the operator home', async () => {
     const { prepareAntigravityHome, assertBridgeOwnedAntigravityHome } = await import('./antigravity-home')

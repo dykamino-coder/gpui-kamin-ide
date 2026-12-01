@@ -98,12 +98,41 @@ export class AntigravityTranscript {
         this.position += n
       }
       flush()
-      fs.writeFileSync(`${this.output}.cursor.tmp`, JSON.stringify(this.cursor), { mode: 0o600 })
-      fs.renameSync(`${this.output}.cursor.tmp`, `${this.output}.cursor`)
+      this.saveCursor()
     } finally {
       if (output !== undefined) fs.closeSync(output)
       fs.closeSync(fd)
     }
+  }
+
+  /** A Bridge note about the turn (its error or interruption), the system
+   *  entry shape every engine's chat renders; placed after what the CLI wrote.
+   *  Keyed by the native byte offset: a repeated hook adds no second note. */
+  note(kind: string, level: 'info' | 'error', text: string, interruptedByUser = false): void {
+    this.drain()
+    const uuid = createHash('sha256').update(`${this.nativeId}:note:${kind}:${this.cursor.input}`).digest('hex')
+    if (this.cursor.parent === uuid) return
+    const entry: AntigravityEntry & { level: 'info' | 'error' } = {
+      type: 'system',
+      uuid,
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      timestamp: new Date().toISOString(),
+      content: text,
+      level,
+      ...(interruptedByUser ? { interruptedByUser } : {}),
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
+    this.cursor.parent = uuid
+    this.saveCursor()
+  }
+
+  private saveCursor(): void {
+    fs.writeFileSync(`${this.output}.cursor.tmp`, JSON.stringify(this.cursor), { mode: 0o600 })
+    fs.renameSync(`${this.output}.cursor.tmp`, `${this.output}.cursor`)
   }
 
   private consume(line: string, offset: number, emit: (encoded: string) => void): void {

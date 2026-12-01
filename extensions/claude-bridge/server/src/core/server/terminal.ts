@@ -1,5 +1,5 @@
 // ============================================================================
-// Terminal WebSocket — browser-based Claude and Codex PTYs
+// Terminal WebSocket — browser-based PTYs of the registered engines' console commands
 // ============================================================================
 
 import { WebSocketServer, WebSocket as WS } from 'ws'
@@ -18,14 +18,6 @@ function broadcastSessionCount(): void {
   eventBus.emit('terminal:sessions', { count: sessions.size })
 }
 
-function getShell(): EngineTerminalLaunch {
-  if (process.platform === 'win32') {
-    return { file: 'cmd.exe', args: [] }
-  }
-  const shell = process.env.SHELL || '/bin/bash'
-  return { file: shell, args: [] }
-}
-
 /**
  * Attach a WebSocket server on `/ws/terminal` for interactive PTY sessions.
  * Codex sessions exclusively lease the shared account home until process exit.
@@ -38,18 +30,19 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
 
   wss.on('connection', async (ws: WS, request) => {
     let pty: ReturnType<typeof import('node-pty').spawn>
+    let pendingType: EngineTerminalLaunch['typeWhenReady']
     let release: (() => Promise<void>) | undefined
     let disconnected = false
     ws.once('close', () => {
       disconnected = true
     })
     try {
+      // Every terminal is a registered engine's declared command: a connection
+      // without one is refused like an unknown pair, never a bare server shell.
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
-      const engine = params.get('engine')
-      const command = params.get('command')
-      const launch =
-        engine !== null || command !== null ? await launchEngineCommand(engine ?? '', command ?? '') : getShell()
+      const launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
       release = launch.release
+      pendingType = launch.typeWhenReady
       if (disconnected) {
         await release?.()
         return
@@ -105,8 +98,20 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
         ws.send(JSON.stringify({ type: 'output', data }))
       }
     }
+    // A launch may name a TUI command to type once the CLI shows its input prompt.
+    let seen = ''
     pty.onData((data: string) => {
       if (exited || disconnected) return
+      if (pendingType) {
+        seen = (seen + data.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')).slice(-4000)
+        if (seen.includes(pendingType.ready)) {
+          const text = pendingType.text
+          pendingType = undefined
+          setTimeout(() => {
+            if (!exited) pty.write(`${text}\r`)
+          }, 300)
+        }
+      }
       outputBuffer += data
       // Reset trailing timer on each chunk — wait for gap in output
       if (trailTimer) clearTimeout(trailTimer)

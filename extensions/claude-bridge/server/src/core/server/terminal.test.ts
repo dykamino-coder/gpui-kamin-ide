@@ -68,30 +68,33 @@ describe('terminal output at process exit', () => {
     }
   })
 
-  it.each(['', '?engine=codex&command=interactive'])('delivers the PTY tail once before exit for %s', async (query) => {
-    const { ws, pty, process } = await connect(query)
-    vi.useFakeTimers()
-    process.emit('data', 'last diagnostic: ')
-    process.emit('data', 'startup failed\r\n')
-    expect(ws.send).not.toHaveBeenCalled()
-    process.emit('exit', { exitCode: 1 })
-    expect(ws.send.mock.calls.map(([frame]) => JSON.parse(frame))).toEqual([
-      { type: 'output', data: 'last diagnostic: startup failed\r\n' },
-      { type: 'exit', code: 1 },
-    ])
-    expect(ws.send.mock.invocationCallOrder.at(-1)).toBeLessThan(ws.close.mock.invocationCallOrder[0]!)
-    expect(vi.getTimerCount()).toBe(0)
-    vi.runAllTimers()
-    process.emit('data', 'late event')
-    expect(ws.send).toHaveBeenCalledTimes(2)
-    ws.emit('close')
-    expect(pty.kill).not.toHaveBeenCalled()
-    if (query) expect(mocks.release).toHaveBeenCalledOnce()
-    else expect(mocks.acquire).not.toHaveBeenCalled()
-  })
+  it.each(['?engine=claude&command=interactive', '?engine=codex&command=interactive'])(
+    'delivers the PTY tail once before exit for %s',
+    async (query) => {
+      const { ws, pty, process } = await connect(query)
+      vi.useFakeTimers()
+      process.emit('data', 'last diagnostic: ')
+      process.emit('data', 'startup failed\r\n')
+      expect(ws.send).not.toHaveBeenCalled()
+      process.emit('exit', { exitCode: 1 })
+      expect(ws.send.mock.calls.map(([frame]) => JSON.parse(frame))).toEqual([
+        { type: 'output', data: 'last diagnostic: startup failed\r\n' },
+        { type: 'exit', code: 1 },
+      ])
+      expect(ws.send.mock.invocationCallOrder.at(-1)).toBeLessThan(ws.close.mock.invocationCallOrder[0]!)
+      expect(vi.getTimerCount()).toBe(0)
+      vi.runAllTimers()
+      process.emit('data', 'late event')
+      expect(ws.send).toHaveBeenCalledTimes(2)
+      ws.emit('close')
+      expect(pty.kill).not.toHaveBeenCalled()
+      if (query.includes('codex')) expect(mocks.release).toHaveBeenCalledOnce()
+      else expect(mocks.acquire).not.toHaveBeenCalled()
+    },
+  )
 
   it('does not repeat output already sent by the debounce timer', async () => {
-    const { ws, process } = await connect()
+    const { ws, process } = await connect('?engine=claude&command=interactive')
     vi.useFakeTimers()
     process.emit('data', 'already delivered')
     vi.advanceTimersByTime(8)
@@ -124,7 +127,7 @@ describe('terminal output at process exit', () => {
   })
 
   it('clears pending timers even if the socket closed before its close handler', async () => {
-    const { ws, process } = await connect()
+    const { ws, process } = await connect('?engine=claude&command=interactive')
     vi.useFakeTimers()
     process.emit('data', 'unsendable')
     ws.readyState = 3
@@ -166,6 +169,7 @@ async function connect(query = '') {
 
 describe('terminal launch contract', () => {
   it.each([
+    '',
     'engine=unknown&command=interactive',
     'engine=claude&command=unknown',
     'engine=codex',
@@ -215,5 +219,43 @@ describe('terminal launch contract', () => {
     await vi.waitFor(() => expect(ws.close).toHaveBeenCalledOnce())
     expect(mocks.spawn).not.toHaveBeenCalled()
     expect(JSON.parse(ws.send.mock.calls[0]![0]).data).toContain('home is busy')
+  })
+})
+
+describe('a console action that types a TUI command', () => {
+  it('types the command once, after the CLI shows its prompt, through escape sequences', async () => {
+    const events = new EventEmitter()
+    const write = vi.fn()
+    mocks.spawn.mockReturnValue({
+      kill: vi.fn(),
+      write,
+      onData: (fn: (...args: any[]) => void) => events.on('data', fn),
+      onExit: (fn: (...args: any[]) => void) => events.on('exit', fn),
+    })
+    const server = createServer()
+    attachTerminalWebSocket(server)
+    const route = mocks.route
+    server.on('upgrade', (request, socket, head) => {
+      route.handleUpgrade(request, socket, head, (ws: WebSocket) => route.emit('connection', ws, request))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const client = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal?engine=antigravity&command=usage`)
+    try {
+      await new Promise<void>((resolve, reject) => client.once('open', resolve).once('error', reject))
+      await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
+      events.emit('data', 'Signing in...')
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(write).not.toHaveBeenCalled()
+      events.emit('data', '\x1b[2m? for \x1b[0mshortcuts')
+      events.emit('data', '? for shortcuts')
+      await vi.waitFor(() => expect(write).toHaveBeenCalledWith('/usage\r'))
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(write).toHaveBeenCalledOnce()
+    } finally {
+      client.terminate()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      route.close()
+    }
   })
 })
