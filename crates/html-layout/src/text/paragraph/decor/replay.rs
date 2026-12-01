@@ -9,7 +9,7 @@ use std::ops::Range;
 impl Paragraph {
     /// Whether run `key` of this paragraph's last paint is painted again by
     /// `repaint_decor`: a run of that paint, without a selection.
-    pub fn decor_run_known(&self, key: &HostRun) -> bool {
+    pub(crate) fn decor_run_known(&self, key: &HostRun) -> bool {
         self.places().is_some_and(|p| {
             key[2] == p.number.get()
                 && !p.selected.get()
@@ -18,7 +18,7 @@ impl Paragraph {
     }
 
     /// Whether run `key` lies on a line that holds bytes of `range`.
-    pub fn decor_run_touches(&self, key: &HostRun, range: &Range<usize>) -> bool {
+    pub(crate) fn decor_run_touches(&self, key: &HostRun, range: &Range<usize>) -> bool {
         self.places().is_some_and(|p| {
             p.lines.borrow().get(key[0] as usize).is_some_and(|line| {
                 let r = match line {
@@ -31,7 +31,7 @@ impl Paragraph {
 
     /// Paint the decorations of run `key` again, as the paint of its line
     /// placed them (`decor_run_known`).
-    pub fn repaint_decor(&self, key: HostRun, window: &mut Window, cx: &mut App) {
+    pub(crate) fn repaint_decor(&self, key: HostRun, window: &mut Window, cx: &mut App) {
         let Some(places) = self.places() else {
             return;
         };

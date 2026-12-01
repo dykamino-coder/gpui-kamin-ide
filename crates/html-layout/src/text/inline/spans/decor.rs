@@ -31,7 +31,7 @@ pub struct DecorPiece {
 
 /// The values of a piece's style its decorations read.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct DecorInk {
+pub(crate) struct DecorInk {
     hidden: bool,
     pub(crate) decors: Rc<[Decor]>,
     skip_ink: bool,
@@ -105,7 +105,7 @@ pub fn decor_pieces(pieces: &[Piece], owner: u64) -> Vec<DecorPiece> {
 }
 
 /// The decorated runs of `pieces` (`decor_pieces`).
-pub fn decor_spans(
+pub(crate) fn decor_spans(
     pieces: &[DecorPiece],
     base: &TextStyle,
     vcx: crate::values::ValueCx<'_>,

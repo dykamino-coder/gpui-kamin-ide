@@ -75,7 +75,7 @@ fn decoration(
     } else {
         inner.sort_unstable();
         let style = b.style.cascaded();
-        match restyle(b.node_id, &inner, &*style.reset_text_box) {
+        match restyle(b.node_id, &inner, &style.reset_text_box) {
             DecorRestyle::Taken(repaint) => {
                 crate::paint_path::add(&crate::paint_path::DECORATIONS, 1);
                 return Some(repaint);

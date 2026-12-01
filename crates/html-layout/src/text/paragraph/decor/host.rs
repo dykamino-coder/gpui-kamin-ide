@@ -221,7 +221,7 @@ impl Paragraph {
     }
 
     /// The owner of the paragraph's decoration runs (`0`: none).
-    pub fn decor_owner(&self) -> u32 {
+    pub(crate) fn decor_owner(&self) -> u32 {
         self.decor_host.source.as_ref().map_or(0, |s| s.owner)
     }
 }

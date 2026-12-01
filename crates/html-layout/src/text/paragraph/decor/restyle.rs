@@ -174,7 +174,7 @@ impl Paragraph {
 
     /// The inline elements whose text this paragraph keeps decorations of
     /// (`restyle_decorations`).
-    pub fn decorated_nodes(&self) -> impl Iterator<Item = u64> + '_ {
+    pub(crate) fn decorated_nodes(&self) -> impl Iterator<Item = u64> + '_ {
         let pieces = self
             .decor_host
             .source
