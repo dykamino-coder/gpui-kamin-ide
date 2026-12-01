@@ -188,6 +188,11 @@ export function observeAntigravitySignIn(value: boolean): void {
   signedIn = value
 }
 
+/** What a session last saw; null until one has run. Chats are admitted on this alone. */
+export function antigravityObservedSignIn(): boolean | null {
+  return signedIn
+}
+
 /** Refresh the dashboard account state using token storage metadata only. */
 export function antigravityAccount(fresh = false): { loggedIn: boolean | null; error: string | null } {
   if (!fresh && signedIn !== null) return { loggedIn: signedIn, error: null }

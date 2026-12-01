@@ -73,7 +73,12 @@ export function engineDetailItems(engine: DashboardEngine) {
     {
       label: 'Proxy / TLS',
       value: data.network
-        ? `Proxy ${data.network.proxy ? 'on' : 'off'} · TLS verification ${data.network.tlsVerify ? 'on' : 'off'}`
+        ? [
+            `Proxy ${data.network.proxy ? 'on' : 'off'}`,
+            ...(data.network.tlsVerify === undefined
+              ? []
+              : [`TLS verification ${data.network.tlsVerify ? 'on' : 'off'}`]),
+          ].join(' · ')
         : undefined,
     },
   ]

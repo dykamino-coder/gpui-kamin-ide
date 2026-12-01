@@ -3,13 +3,15 @@ import type { EngineCardDetails } from '../../shared/dashboard-engines'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { tlsVerificationEnabled } from '../proxy/outbound-tls'
 
-async function network(tlsVerify: boolean): Promise<NonNullable<EngineCardDetails['network']>> {
+async function network(tlsVerify?: boolean): Promise<NonNullable<EngineCardDetails['network']>> {
   const { injectProxyEnv } = await import('../config/settings')
   const env = { ...process.env } as Record<string, string>
   injectProxyEnv(env)
   return {
     proxy: !!(env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy),
-    tlsVerify,
+    // Only the Claude upstream goes through the Bridge proxy; the other CLIs make
+    // their own connections, so the Bridge does not know their TLS setting.
+    ...(tlsVerify === undefined ? {} : { tlsVerify }),
   }
 }
 
@@ -70,7 +72,7 @@ export const codexCardDriver: EngineAdminDriver = {
       ...(models ? { models: models.length } : {}),
       ...(defaultModel ? { defaultModel } : {}),
       ...(quotas?.length ? { quotas } : {}),
-      network: await network(true),
+      network: await network(),
     }
   },
 }
@@ -80,6 +82,6 @@ export const antigravityCardDriver: EngineAdminDriver = {
     return (await import('../pty/antigravity-home')).antigravityAccount(fresh)
   },
   async details() {
-    return { network: await network(true) }
+    return { network: await network() }
   },
 }

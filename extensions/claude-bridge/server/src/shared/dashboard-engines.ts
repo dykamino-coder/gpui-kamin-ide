@@ -36,7 +36,7 @@ export interface EngineCardDetails {
   defaultModel?: string
   quotas?: { label: string; remaining: number; limit: number; unit: string }[]
   usage?: { inputTokens: number; outputTokens: number }
-  network?: { proxy: boolean; tlsVerify: boolean }
+  network?: { proxy: boolean; tlsVerify?: boolean }
 }
 
 export interface DashboardEngine extends EnginePresentation {

@@ -44,7 +44,7 @@ export const dashboardEngine = z.object({
       defaultModel: str.optional(),
       quotas: z.array(z.object({ label: str, remaining: num, limit: num, unit: str })).optional(),
       usage: z.object({ inputTokens: num, outputTokens: num }).optional(),
-      network: z.object({ proxy: bool, tlsVerify: bool }).optional(),
+      network: z.object({ proxy: bool, tlsVerify: bool.optional() }).optional(),
     })
     .optional(),
 }) satisfies z.ZodType<DashboardEngine>
