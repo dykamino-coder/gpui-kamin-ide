@@ -1,6 +1,6 @@
-//! Статическая позиция блочного щупа как источник раскладки: содержащий блок ставит
-//! вынесенную коробку в своём проходе OOF по уже разложенному щупу (css-position-3
-//! §static-position rectangle), а не сдвигом в prepaint.
+//! The static position of a block probe as a layout source: the containing block places the
+//! out-of-flow box in its own OOF pass from the already laid-out probe (css-position-3
+//! §static-position rectangle) instead of shifting it in prepaint.
 
 use super::super::Spot;
 use gpui::{StaticAxis, StaticEdge, StaticSource, Window};
@@ -8,9 +8,9 @@ use gpui::{StaticAxis, StaticEdge, StaticSource, Window};
 /// The edge a self-alignment fraction of `static_self_align` names (0 start, ½ centre, 1 end).
 fn edge_of(fraction: f32) -> Option<StaticEdge> {
     match fraction {
-        f if f == 0.0 => Some(StaticEdge::Start),
-        f if f == 0.5 => Some(StaticEdge::Center),
-        f if f == 1.0 => Some(StaticEdge::End),
+        0.0 => Some(StaticEdge::Start),
+        0.5 => Some(StaticEdge::Center),
+        1.0 => Some(StaticEdge::End),
         _ => None,
     }
 }

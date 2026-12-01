@@ -76,8 +76,8 @@ pub(crate) fn static_position_layer(
     });
     let probe =
         crate::layout::positioned::containing_block::spot_probe(spot.clone(), true, None, cx);
-    // Поля сдвигают абсолютный элемент ОТ статической позиции
-    // (CSS 2.1 §10.3.7: auto-края = static + margin).
+    // Margins shift an absolute box away from its static position
+    // (CSS 2.1 §10.3.7: auto insets = static position + margin).
     let ml = margin_px(
         e.style.used().reset_box_layout.margin.left,
         &e.style.used(),

@@ -115,9 +115,9 @@ fn at_static_position_as(c: &Computed, position: crate::style::computed::Positio
         || matches!(c.reset_box_layout.min_height, Some(Len::Pct(_)))
         || matches!(c.reset_box_layout.max_width, Some(Len::Pct(_)))
         || matches!(c.reset_box_layout.max_height, Some(Len::Pct(_)));
-    // `fixed` с окном как содержащим блоком строит слой ICB сборщика дерева;
-    // пустышка в потоке ломала бы этот слой — его берёт только
-    // `fixed_at_static_position`, когда содержащий блок — родитель.
+    // A `fixed` box whose containing block is the viewport is built by the tree builder's
+    // ICB layer; an in-flow placeholder would break that layer, so only
+    // `fixed_at_static_position` takes it, when the containing block is the parent.
     c.reset_positioned.position == Some(position)
         && !relative_size
         && !edge_set(c.reset_positioned.inset.top)
