@@ -20,11 +20,26 @@ if (
   throw new Error('Fake Antigravity requires an isolated session home')
 }
 const args = process.argv.slice(2)
-if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Error('Interactive fixture only')
 // Настройки запуска из описания движка (смысл имён подтверждает только живой запуск).
 if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true')
   throw new Error('Fake Antigravity expects the engine launch settings')
 const value = (flag) => args[args.indexOf(flag) + 1]
+// The model agy runs without --model (test option: a default with effort variants).
+const DEFAULT_MODEL = process.env.FAKE_AGY_DEFAULT_MODEL || 'fake-google-model'
+// `agy --output-format json -p /model`: a command, not a model turn (agy 1.5.21 shape).
+if (args.join(' ') === '--output-format json -p /model') {
+  process.stdout.write(
+    JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      response: `${DEFAULT_MODEL}\t${DEFAULT_MODEL}\n`,
+      num_turns: 0,
+      command: { name: 'model', data: { id: DEFAULT_MODEL, label: DEFAULT_MODEL, effort: '', is_default: true } },
+    }) + '\n',
+  )
+  process.exit(0)
+}
+if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Error('Interactive fixture only')
 // Выдуманный каталог в формате `agy models`: вариант усилия — суффикс id.
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const CATALOG = [
@@ -34,9 +49,7 @@ const CATALOG = [
   ['fake-flash', 'Fake Flash'],
   ['fake-google-model', 'Fake Google Model'],
 ]
-// The model agy runs without --model (test option: a default with effort variants).
-const DEFAULT_MODEL = process.env.FAKE_AGY_DEFAULT_MODEL || 'fake-google-model'
-const variant = (id, level) => {
+const variant =(id, level) => {
   const family = /^(.+)-(?:low|medium|high|xhigh|max)$/.exec(id)?.[1]
   return family && CATALOG.some(([m]) => m === `${family}-${level}`) ? `${family}-${level}` : null
 }
@@ -134,10 +147,19 @@ if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-se
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })
+// The transcript path the hooks and the status line report (test option). agy
+// 1.5.21 also keeps chunk files beside transcript.jsonl
+// (logs/chunks/transcript/00000000.jsonl); which path its payloads carry was not
+// recorded on the acceptance server, where Bridge refused every such payload.
+const reported =
+  process.env.FAKE_AGY_REPORTED_TRANSCRIPT === 'chunk'
+    ? path.join(path.dirname(transcript), 'chunks', 'transcript', '00000000.jsonl')
+    : transcript
+// Field names as the agy 1.5.21 binary tags them (json:"transcript_path", "workspace_paths").
 const common = () => ({
   conversationId: id,
-  workspacePaths: [process.cwd()],
-  transcriptPath: transcript,
+  workspace_paths: [process.cwd()],
+  transcript_path: reported,
   modelName: model,
 })
 const command = (cmd, data) =>
@@ -159,12 +181,14 @@ async function hook(event, extra = {}) {
   const item = hooks[event][0]
   return command((item.hooks?.[0] ?? item).command, { ...common(), ...extra })
 }
+// agy 1.5.21 reports `model: null` in the status line until a turn ran.
+let ranTurn = false
 const status = (agent_state) =>
   command(settings.statusLine.command, {
     conversation_id: id,
-    transcript_path: transcript,
+    transcript_path: reported,
     agent_state,
-    model: { id: model, display_name: model, effort: null },
+    model: ranTurn ? { id: model, display_name: model, effort: null } : null,
   })
 let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
 // Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
@@ -245,6 +269,7 @@ async function turn(text) {
     return
   }
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
+  ranTurn = true
   step('USER_INPUT', 'USER_EXPLICIT', { content: text })
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.

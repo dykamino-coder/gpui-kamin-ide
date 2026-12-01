@@ -13,7 +13,11 @@ import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool } from './mcp-session-catalog'
 import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
 import { AGY_EFFORTS, agyEffortOf, agyVariant, changeAntigravitySettings } from './antigravity-models'
-import { observeAntigravityDefaultModel, statusLineModel } from './antigravity-default-model'
+import {
+  loadAntigravityDefaultModel,
+  observeAntigravityDefaultModel,
+  statusLineModel,
+} from './antigravity-default-model'
 import { antigravityProcess, cachedAntigravityModels, loadAntigravityModels } from './antigravity-catalog'
 import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
@@ -143,18 +147,25 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       recordCompactLink: host.recordCompactLink,
     })
   }
+  // The conversation agy runs, from any hook or status line that names it.
+  // Its transcript is where agy keeps every conversation's
+  // (<appDataDir>/brain/<id>/.system_generated/logs/transcript.jsonl): Bridge
+  // derives the path from the checked id instead of reading a path from the
+  // payload, so a path agy reports in another form (it never matched on the
+  // acceptance server: every hook was refused) cannot stop the chat.
   const adopt = (payload: Record<string, unknown>) => {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (nativeId && nativeId !== id) throw new Error('Unexpected native conversation change')
-    const supplied = payload.transcriptPath ?? payload.transcript_path
-    const input = supplied ? checkedTranscript(appDir, id, supplied) : savedTranscript(appDir, settingsDir, id)
-    if (!input) return
-    if (transcript) {
-      if (input !== transcript.input) throw new Error('Unexpected native transcript path change')
+    if (nativeId) {
+      if (nativeId !== id) throw new Error('Unexpected native conversation change')
       return
     }
+    const input = checkedTranscript(
+      appDir,
+      id,
+      path.join(appDir, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'),
+    )
     nativeId = id
     fs.writeFileSync(pointer(settingsDir, id), JSON.stringify({ path: input }), { mode: 0o600 })
     transcript = new AntigravityTranscript(input, nativeTranscriptPath({ settingsDir, nativeId: id })!, id, diagnostic)
@@ -197,9 +208,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       adopt(payload)
     } catch (error) {
       // Bridge's own fixed message says which check refused the payload.
+      // The event itself is still handled: the tool gate below does not depend
+      // on the conversation, and a lost working state or turn end would hang the chat.
       diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
-      if (event === 'PreToolUse') return { decision: 'deny', reason: 'Bridge rejected hook payload' }
-      return undefined
     }
     switch (event) {
       case 'PreToolUse': {
@@ -319,8 +330,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     })
     stopCli()
   }
-  // The model agy runs when Bridge named none (its default): the status line
-  // names it (agy 1.5.20 StatusLineData.model {id, display_name, effort}).
+  // The model agy runs when Bridge named none (its default) may also come from
+  // a status line that names it (StatusLineData.model {id, display_name, effort}).
   // Taken only when the id is one of `agy models`, so a later restart or a
   // wake can pass it as --model and an effort change checks its variants.
   // Every new shape of the status line's model is recorded once: key names
@@ -349,10 +360,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       modelShapes.add(shape)
       diagnostic('status line model', { model: shape, ...(id ? { catalogId: id } : {}) })
     }
-    if (!id || session.model || session.state !== 'running') return
+    if (id) defaultModel(id, !pendingEffort)
+  }
+  // The model a chat started without --model runs: agy's default, from its
+  // /model command at launch or a status line naming it, whichever is first.
+  const defaultModel = (id: string, observed: boolean) => {
+    if (!session || session.model || session.state !== 'running') return
     session.model = id
     session.effort = agyEffortOf(id)?.level ?? null
-    if (!pendingEffort) observeAntigravityDefaultModel(id)
+    if (observed) observeAntigravityDefaultModel(id)
     sendToClient(session.ws, {
       type: 'session:model-changed',
       sessionId: session.id,
@@ -426,9 +442,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!config.model && config.resumeConversationId)
       config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
     // A named model carries its level in the id, and `--effort` would conflict
-    // with it. agy's own default model is not known before its status line
-    // names it, and agy refuses to start with `--effort` for a model without
-    // effort variants: a level picked for it waits for the model (learnModel).
+    // with it. agy's own default model is read while agy starts (defaultModel),
+    // and agy refuses to start with `--effort` for a model without effort
+    // variants: a level picked for it waits for the model.
     if (config.model) config.effort = agyEffortOf(config.model)?.level || undefined
     else if (!(AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)) config.effort = undefined
     pendingEffort = config.model ? undefined : config.effort
@@ -461,6 +477,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })
+    if (!config.model)
+      // The model list first: an effort level waiting for the model needs its variants.
+      void Promise.all([loadAntigravityDefaultModel(), loadAntigravityModels().catch(() => null)])
+        .then(([id]) => defaultModel(id, false))
+        .catch(() => diagnostic('default model unavailable'))
     timer = setInterval(drain, 100)
     timer.unref()
     return session

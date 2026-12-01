@@ -73,6 +73,7 @@ afterEach(async () => {
   await closeServers()
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
   ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
+  ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
@@ -708,6 +709,31 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
   }, 60000)
 
+  it('follows the conversation agy names whatever transcript path its hooks report', async () => {
+    // On the acceptance server (agy 1.5.21) Bridge refused every hook and status
+    // payload: no working state, no transcript, Bridge tools denied.
+    vi.stubEnv('FAKE_AGY_REPORTED_TRANSCRIPT', 'chunk')
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('wait for Stop\r')
+    await expect
+      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-stop.pending')), { timeout: 15000 })
+      .toBe(true)
+    expect(sessionCliControl(cli.session)?.liveWork()).not.toBeNull()
+    fs.writeFileSync(path.join(cli.session.settingsDir, 'fake-stop.release'), '')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    cli.session.pty.write('tool allow\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: tool allow')
+    expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
+    expect(JSON.stringify(chat(cli.projection()))).toContain('Client file content')
+    const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
+    expect(fs.existsSync(diagnostic) ? fs.readFileSync(diagnostic, 'utf8') : '').not.toContain('invalid hook')
+  }, 60000)
+
   it('never hands a chat the sign-in link: it tells the user to ask an administrator and stops the CLI', async () => {
     const home = await import('./antigravity-home')
     const cli = await start({ deferred: true })
@@ -1034,6 +1060,9 @@ describe('Antigravity model and effort through its driver', () => {
     expect(cli.session).toMatchObject({ model: 'fake-pro-high', effort: 'high', state: 'running' })
     // Between turns a model change is a restart with the new id (agy's live
     // `/model` would save it as the default of the shared home).
+    await expect
+      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
+      .toBe(true)
     cli.session.pty.write('\x03')
     await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
     expect(await antigravityDriver.changeSettings(cli.session, { model: 'fake-pro-medium' }, sent)).toEqual({
@@ -1095,7 +1124,8 @@ describe('Antigravity model and effort through its driver', () => {
     })
     expect(write).not.toHaveBeenCalled()
     // The restart passes no `--effort` (agy refuses it for a model without
-    // variants); the level waits until the status line names the model.
+    // variants); the level waits until agy's /model names the model (the
+    // status line of agy 1.5.21 has `model: null` before a turn).
     const cli = await start({ model: null, effort: 'low' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
     expect(argv).toEqual([])
@@ -1116,7 +1146,21 @@ describe('Antigravity model and effort through its driver', () => {
     expect(cli.session.effort).toBeNull()
     expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
     expect(cli.output()).not.toContain('/effort')
+    // The engine card reads the same value.
+    expect((await import('./antigravity-default-model')).antigravityDefaultModel()?.id).toBe('fake-google-model')
   }, 40000)
+
+  it("reads agy's default model from its /model command (agy 1.5.21 output)", async () => {
+    const { parseAgyModelCommand } = await import('./antigravity-default-model')
+    expect(
+      parseAgyModelCommand(
+        '{"conversation_id":"","status":"SUCCESS","response":"invented-model-high\\tInvented (High)\\n","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"command":{"name":"model","data":{"id":"invented-model-high","label":"Invented (High)","effort":"high","is_default":false}}}',
+      ),
+    ).toBe('invented-model-high')
+    expect(parseAgyModelCommand('{"status":"ERROR","command":{"name":"model","data":{"id":"x"}}}')).toBeUndefined()
+    expect(parseAgyModelCommand('{"status":"SUCCESS","command":{"name":"usage","data":{"id":"x"}}}')).toBeUndefined()
+    expect(parseAgyModelCommand('not json')).toBeUndefined()
+  })
 
   it('reads the model list and the fake CLI refuses the flags agy 1.5.20 refuses', async () => {
     const catalog = await import('./antigravity-catalog')
