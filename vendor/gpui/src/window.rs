@@ -106,6 +106,8 @@ mod host_quad;
 pub use animated_opacity::AnimatedOpacity;
 #[doc(hidden)]
 pub use host_quad::HostQuad;
+mod live_group;
+pub use live_group::{LiveEffect, LiveGroup, LiveSample};
 pub use retained_continuity::RetainedContinuity;
 mod hit_transform;
 pub use hit_transform::PaintHitScope;
@@ -1548,6 +1550,9 @@ pub struct Window {
     pub(crate) scroll_interest_margin: Pixels,
     /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
     pub(crate) hit_space: u64,
+    /// KaminIDE patch: the effect of the live group paint_group opens now
+    /// (paint_live_group), which sizes the group by its ink and reach.
+    pub(crate) live_reach: Option<std::rc::Rc<dyn LiveEffect>>,
     pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
@@ -2520,6 +2525,7 @@ impl Window {
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
             hit_space: 0,
+            live_reach: None,
             hit_clip: None,
             hit_scope: None,
             element_opacity: 1.0,
@@ -4101,6 +4107,7 @@ impl Window {
         self.layout_engine.as_mut().unwrap().clear();
         self.text_system().finish_frame();
         self.sample_host_quads(cx);
+        self.sample_live_groups(cx);
         self.next_frame.finish(&mut self.rendered_frame);
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
@@ -6628,14 +6635,20 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let scale_factor = self.scale_factor();
-        let scaled = bounds.scale(scale_factor);
+        let mut scaled = bounds.scale(scale_factor);
         let content_mask = self.content_mask().scale(scale_factor);
+        let live = self.live_reach.take();
 
         // KaminIDE patch: the group's rounded corners and `clip-path` clip
         // what its boxes are hit by; a mask image does not (css-masking-1 §5).
         let clip = self.group_hit_clip(bounds, corner_radii, polygon, mask_clip);
         let (result, mut inner) = self.with_hit_clip(clip, |window| window.with_isolated_scene_runs(true, f));
         inner.finish();
+        // KaminIDE patch: a live group covers its ink and every place its
+        // effect moves it to, within the clip (LiveEffect::reach).
+        if let Some(live) = live {
+            scaled = live_group::reach(&inner, &*live, scaled);
+        }
         // In a segment capture the group keeps its entries: each segment
         // places them with the copy of the group it shows (`freeze_segment`).
         let hits = match inner.segment_capture {
@@ -6678,6 +6691,7 @@ impl Window {
             fragments: Vec::new(),
             label_dropped: false,
             host_quad: None,
+            live: None,
         });
         self.adopt_group_runs(runs, index, base);
         // Поднятые подложки ложатся ПЕРЕД меткой группы: проход подложки

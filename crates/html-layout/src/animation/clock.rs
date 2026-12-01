@@ -152,6 +152,39 @@ impl Clock {
         }
     }
 
+    /// The frame `sample` gives at `cx`'s time, for a composited effect
+    /// sampled after recording, where no window is at hand (`gpui::LiveEffect`).
+    /// Its window and serial are 0: a local time reads only source and elapsed.
+    pub fn peek(&self, cx: &App) -> AnimationFrame {
+        let state = self.state.borrow();
+        let (source, elapsed) = state
+            .elapsed
+            .map(|t| (AnimationTimeSource::DocumentSnapshot, t))
+            .or_else(|| {
+                cx.try_global::<gpui::AnimationElapsedTime>()
+                    .map(|t| (AnimationTimeSource::LegacySnapshot, t.0))
+            })
+            .unwrap_or_else(|| (AnimationTimeSource::Live, self.origin.elapsed()));
+        AnimationFrame {
+            window_id: 0,
+            frame_serial: 0,
+            source,
+            elapsed,
+            keyframe_samples: 0,
+            time_dependent: true,
+            keyframe_requested: false,
+        }
+    }
+
+    /// A composited effect ended: the document's frames depend on the time
+    /// again, so the next frame builds the effect's final style instead of
+    /// replaying its composite.
+    pub fn composite_ended(&self) {
+        let mut state = self.state.borrow_mut();
+        state.sampled_effect = true;
+        state.generation = state.generation.wrapping_add(1);
+    }
+
     /// The time of the document's animation timeline now, in seconds: the
     /// fixed time of a snapshot, else the live time since the document began
     /// (`sample` gives the same to keyframes and transitions).

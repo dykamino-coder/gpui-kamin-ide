@@ -37,6 +37,12 @@ impl Frame {
                 nodes.nodes.push((node.id, node.children_offset, node.clip.scale(scale)));
             }
         }
+        // KaminIDE patch: live groups are hit where their composite shows them.
+        for (id, map) in self.scene.groups.iter().filter_map(|g| g.live.as_ref()?.hit()) {
+            if !nodes.live.iter().any(|(n, _)| *n == id) {
+                nodes.live.push((id, hits::PlaneMap(map)));
+            }
+        }
         (sources, nodes)
     }
 }

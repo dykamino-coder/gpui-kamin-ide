@@ -135,6 +135,41 @@ fn live_hover_transition_requests_its_next_sample(cx: &mut TestAppContext) {
     assert!(cx.update(|window, _| window.take_frame_requests()) > 0);
 }
 
+/// A running transition of only `transform` composites its box painted once:
+/// after the frame that starts it, every frame replays the document's record
+/// and still asks for the next one (the composite's, not the record's).
+#[gpui::test]
+fn live_transform_transition_replays_the_record_on_each_frame(cx: &mut TestAppContext) {
+    let html = "<!doctype html><style>body{margin:0}.b{height:20px;width:20px;background:red;\
+        transition:transform 30s}.b:hover{transform:scale(2)}</style><div class=b></div>";
+    let doc = Document::builder(html, "").build().unwrap();
+    let (view, cx) = open_document(cx, doc);
+    cx.simulate_mouse_move(point(px(500.), px(500.)), None, Modifiers::default());
+    frame(cx);
+    cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
+    assert!(hovered(&view, cx), "fixture must hover the box");
+    frame(cx);
+    frame(cx);
+    let before = frames(&view, cx);
+    for _ in 0..3 {
+        cx.update(|window, _| window.take_frame_requests());
+        frame(cx);
+        assert!(
+            cx.update(|window, _| window.take_frame_requests()) > 0,
+            "the composite asks for its next frame"
+        );
+    }
+    let why = cx.update(|_, app| {
+        let doc = &view.read(app).doc;
+        (doc.take_frame_misses(), doc.unpublished_reason())
+    });
+    assert_eq!(
+        frames(&view, cx),
+        (before.0, before.1 + 3),
+        "transition frames must replay: {why:?}"
+    );
+}
+
 #[gpui::test]
 fn declarations_and_idle_hover_transitions_do_not_depend_on_time(cx: &mut TestAppContext) {
     let html = "<style>body{margin:0}@keyframes unused{to{width:100px}}\

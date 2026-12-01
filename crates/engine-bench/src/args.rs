@@ -52,6 +52,8 @@ pub(super) struct Args {
     /// document, so a long run crosses it down and up again.
     pub(super) scroll_back: bool,
     pub(super) scroll_step: f32,
+    /// Hover-scroll: the time between two wheel steps (`--wheel-interval-ms`).
+    pub(super) wheel_interval: std::time::Duration,
     pub(super) memory_settle_ms: u64,
     pub(super) snapshot: Option<PathBuf>,
     pub(super) frame_diff_dir: Option<PathBuf>,
@@ -99,6 +101,7 @@ impl Args {
             trace_frames: false,
             scroll_back: false,
             scroll_step: 120.0,
+            wheel_interval: std::time::Duration::from_millis(50),
             memory_settle_ms: 0,
             snapshot: None,
             frame_diff_dir: None,
@@ -161,9 +164,10 @@ impl Args {
                         "smooth-scroll" => Mode::Smooth,
                         "edit" => Mode::Edit,
                         "pointer" => Mode::Pointer,
+                        "hover-scroll" => Mode::HoverScroll,
                         _ => {
                             return Err(
-                                "mode must be cold, warm, both, relayout, scroll, smooth-scroll, edit or pointer".into()
+                                "mode must be cold, warm, both, relayout, scroll, smooth-scroll, edit, pointer or hover-scroll".into()
                             );
                         }
                     };
@@ -193,6 +197,12 @@ impl Args {
                         return Err("scroll step must be 1..100000 CSS pixels".into());
                     }
                 }
+                "--wheel-interval-ms" => {
+                    out.wheel_interval = animation::parse(&value)?;
+                    if !(1..=1000).contains(&out.wheel_interval.as_millis()) {
+                        return Err("wheel interval must be 1..1000 ms".into());
+                    }
+                }
                 "--frame-diff-dir" => out.frame_diff_dir = Some(value.into()),
                 "--fresh-check-dir" => out.fresh_check_dir = Some(value.into()),
                 "--why" => out.why = Some(value.into()),
@@ -220,9 +230,13 @@ impl Args {
                         | Mode::Smooth
                         | Mode::Edit
                         | Mode::Pointer
+                        | Mode::HoverScroll
                 ))
         {
             return Err("memory audit requires at least five unchanged warm frames".into());
+        }
+        if out.mode == Mode::HoverScroll && out.pointer.is_none() {
+            return Err("hover-scroll needs the still pointer: --pointer X,Y".into());
         }
         out.animation_step
             .get_or_insert(std::time::Duration::from_micros(16_667));

@@ -12,7 +12,7 @@ use crate::values::ValueCx;
 use gpui::{AnyElement, IntoElement};
 use std::rc::Rc;
 
-fn painted(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> AnyElement {
+pub(super) fn painted(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> AnyElement {
     transformed_node(
         opts.cx.contracts.build.element(e, inherited, opts),
         &crate::style::computed::BoxStyle::shared(e.style.used()),
@@ -41,7 +41,7 @@ async fn painted_stack(
     )
 }
 
-fn sample_live(
+pub(super) fn sample_live(
     source: &Element,
     frames: &[(f32, Computed)],
     spec: &AnimSpec,
@@ -73,6 +73,9 @@ pub(crate) async fn animated(
     }
     if spec.frozen() {
         return painted_stack(stk, e, inherited, opts).await;
+    }
+    if let Some(composited) = super::composited::plan(e, &frames, &spec, inherited, opts) {
+        return composited.into_any_element();
     }
     let id = e.state_id("html-animation", vcx);
     let source = e.clone();
