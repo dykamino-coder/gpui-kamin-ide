@@ -17,7 +17,7 @@ vi.mock('preact/compat', () => ({
   useRef: () => ({ current: 0 }),
 }))
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
-import { EngineCardsView, engineCardState, engineInventoryItems } from './EngineCards'
+import { EngineCardsView, engineCardState, engineInventoryItems, engineDetailItems } from './EngineCards'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines } from '../../signals/engines'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
@@ -53,7 +53,13 @@ beforeEach(() => {
     capabilities: engine.admin,
     enabled: engine.runnable && engine.defaultEnabled !== false,
     cli: { available: true, version: 'fixture', reason: null },
-    account: { loggedIn: engine.account ? false : null, error: null },
+    account: { loggedIn: false, error: null },
+    details: {
+      models: 4,
+      defaultModel: 'fixture-model',
+      usage: { inputTokens: 100, outputTokens: 20 },
+      network: { proxy: false, tlsVerify: true },
+    },
   }))
   dashboardEngines.value = engines
 })
@@ -75,7 +81,7 @@ it('renders every registry engine with the same rows, icon button and accessible
       nodes(card)
         .filter((node) => node.type === 'dt')
         .map(text),
-    ).toEqual(['Models', 'Default model', 'Quotas', 'Usage', 'Proxy / TLS'])
+    ).toEqual(['Models', 'Default model', 'Usage', 'Network'])
     const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
     expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
     expect(button.props['data-primary']).toBe(true)
@@ -99,6 +105,25 @@ it('renders every registry engine with the same rows, icon button and accessible
   expect(engines[2].enabled).toBe(false)
   expect(text(tree)).not.toMatch(/ACP|AG-\d+/)
   expect(nodes(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')).toHaveLength(0)
+})
+
+it('omits unknown values and uses the same data rows for every engine, including zero usage', () => {
+  for (const engine of engines) {
+    expect(engineDetailItems({ ...engine, details: {} })).toEqual([])
+    const rows = engineDetailItems({
+      ...engine,
+      details: {
+        models: 0,
+        quotas: [{ label: 'Weekly', remaining: 75, limit: 100, unit: '%' }],
+        usage: { inputTokens: 0, outputTokens: 0 },
+      },
+    })
+    expect(rows).toEqual([
+      { label: 'Models', value: '0' },
+      { label: 'Quotas', value: 'Weekly: 75 / 100% remaining' },
+      { label: 'Usage', value: '0 tokens today' },
+    ])
+  }
 })
 
 it('shows loading, missing CLI, signed-out, signed-in and check errors without hiding the engine', () => {
