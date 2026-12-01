@@ -49,6 +49,10 @@ export type ContinuationFallback =
   | 'native_session_lost'
   /** The engine cannot continue a native session at all. */
   | 'no_native_resume'
+  /** The driver cannot create a native session from the conversation. */
+  | 'no_native_seed'
+  /** The driver tried to create one and failed. */
+  | 'native_seed_failed'
 
 export const CONTINUATION_FALLBACKS: ReadonlySet<string> = new Set<ContinuationFallback>([
   'no_native_resume',
@@ -56,10 +60,15 @@ export const CONTINUATION_FALLBACKS: ReadonlySet<string> = new Set<ContinuationF
   'native_sync_failed',
   'native_session_gone',
   'native_session_lost',
+  'no_native_seed',
+  'native_seed_failed',
 ])
 
-export type ContinuationOutcome =
-  { kind: 'delivered' } | { kind: 'fallback'; reason: ContinuationFallback; detail?: string }
+type Fallback = { kind: 'fallback'; reason: ContinuationFallback; detail?: string }
+
+export type ContinuationOutcome = { kind: 'delivered' } | Fallback
+
+export type SeedOutcome = { kind: 'seeded'; nativeId: string } | Fallback
 
 /** What a driver can do to bring its engine's native session up to the
  *  unified log. Every operation runs only while that session's process is not
@@ -72,9 +81,19 @@ export type ContinuationOutcome =
  *  writes a record's ids derived from the log entry's, never fresh ones. The
  *  items never hold the session's own entries (`foreignTo`). */
 export interface ConversationContinuation {
-  /** Append the log items (whole turns, in order) to the idle native session,
-   *  natively. Entries keep their unified-log uuids. */
+  /** Append the log items (in order; a tool call may still wait for its
+   *  result at the end) to the idle native session, natively. */
   sync?(target: NativeSession, items: readonly LogItem[], context: ContinuationContext): Promise<ContinuationOutcome>
+  /** Create a native session in `settingsDir` that holds the conversation
+   *  `items` (the engine joins it for the first time); the engine resumes it. */
+  seed?(
+    target: { engine: AgentEngineId; settingsDir: string; model: string | null },
+    items: readonly LogItem[],
+    context: ContinuationContext,
+  ): Promise<SeedOutcome>
+  /** Remove a native session `seed` created that no engine went on to run
+   *  (its start or the switch failed, or the engine began another session). */
+  discard?(target: NativeSession): Promise<void>
   /** How much one write may hold (absent: everything). */
   budget?: DeliveryBudget
 }
@@ -260,6 +279,21 @@ export async function syncNative(
     return await continuation.sync(target, items, context)
   } catch (err) {
     return { kind: 'fallback', reason: 'native_sync_failed', detail: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+/** Run a driver's seed, like `syncNative`. */
+export async function seedNative(
+  continuation: ConversationContinuation | undefined,
+  target: { engine: AgentEngineId; settingsDir: string; model: string | null },
+  items: readonly LogItem[],
+  context: ContinuationContext,
+): Promise<SeedOutcome> {
+  if (!continuation?.seed) return { kind: 'fallback', reason: 'no_native_seed' }
+  try {
+    return await continuation.seed(target, items, context)
+  } catch (err) {
+    return { kind: 'fallback', reason: 'native_seed_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }
 

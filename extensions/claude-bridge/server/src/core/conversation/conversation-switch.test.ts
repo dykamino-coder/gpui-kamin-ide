@@ -136,7 +136,7 @@ describe('engine switch: plan and commit', () => {
       target: { engine: 'antigravity', model: 'fake-google-model' },
     }))!
     expect(next.existing).toBe(true)
-    expect(next.continuation).toEqual({ session: 'fresh', delivery: 'block' })
+    expect(next.continuation).toEqual({ session: 'fresh', delivery: 'block', reason: 'no_native_seed' })
     expect(next.segment.nativeId).toBeNull()
     expect(next.segment.pendingContext).toContain('FALCON')
     expect(next.segment.pendingContext).toContain('teal')
@@ -383,6 +383,43 @@ describe('engine switch: return to the engine its own session', () => {
     )
     expect(uuids).toContain('claude-tail')
     expect(uuids).not.toContain('a1') // in ChatGPT's first block already
+  })
+
+  it("a seeded session also gets the leaving engine's tail written after its plan read (B2)", async () => {
+    const chat = claudeChat()
+    const seed = vi.fn(async () => ({ kind: 'seeded' as const, nativeId: 'thread-s' }))
+    const plan = (await planSwitch({
+      manifest: null,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir, model: null },
+      target: { engine: 'codex', model: null },
+      driver: { continuation: { seed } },
+    }))!
+    expect(plan.continuation).toEqual({ session: 'fresh', delivery: 'native' })
+    // Claude writes on after the plan read the chat for the seed.
+    fs.appendFileSync(chat.native, line('claude-tail', 'a1', 'assistant', 'CLAUDE-AFTER-PLAN') + '\n')
+    const manifest = commitSwitch(plan)
+    commitSwitch(
+      (await planSwitch({
+        manifest,
+        sessionsDir: chat.sessionsDir,
+        from: { engine: 'codex', nativeId: 'thread-s', settingsDir: plan.segment.settingsDir, model: null },
+        target: { engine: 'claude', model: null },
+      }))!,
+    )
+    const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+    await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir, model: null },
+      target: { engine: 'codex', model: null },
+      driver: { continuation: { sync } },
+    })
+    const uuids = (sync.mock.calls[0] as unknown as [unknown, Array<{ entry: { uuid: string } }>])[1].map(
+      (i) => i.entry.uuid,
+    )
+    expect(uuids).toContain('claude-tail')
+    expect(uuids).not.toContain('a1') // seeded already
   })
 
   it('an engine that cannot continue a native session starts a new one with the whole conversation', async () => {

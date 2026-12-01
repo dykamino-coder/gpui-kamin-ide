@@ -42,6 +42,7 @@ import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { SessionCliControl } from './session-cli-control'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { changeClaudeSettings } from './claude-turn'
+import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
@@ -64,6 +65,9 @@ export const claudeDriver: EngineDriver = {
     await repairTranscriptForResume(segment.settingsDir, segment.nativeId!)
     return true
   },
+  // The other engines' turns are written into its own transcript while it
+  // does not run (claude-journal.ts).
+  continuation: claudeContinuation,
   // A codex-only level such as `minimal` has no Claude `--effort`: Claude
   // starts on its default then.
   switchEffort: (effort) => (CLAUDE_EFFORTS.has(effort) ? effort : undefined),

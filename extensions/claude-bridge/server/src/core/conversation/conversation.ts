@@ -11,7 +11,6 @@
 // with the leaving engine still running.
 
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
@@ -25,6 +24,7 @@ import {
   lastNativeSegment,
   nativeSerialized,
   prepareDelivery,
+  seedNative,
   serialized,
   syncNative,
   syncedEnd,
@@ -32,7 +32,7 @@ import {
   type ConversationContinuation,
   type NativeSession,
 } from './continuation'
-import { computeProjectSlug } from '../pty/jsonl-watcher'
+import { nativeTranscriptPath, projectsDir, slugDirOf } from './native-paths'
 import { archiveTranscript, dropArchivedTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
 import { infoLog, warnLog } from '../logging'
 import {
@@ -52,23 +52,11 @@ export interface ConversationRef {
   dir: string
 }
 
-function projectsDir(): string {
-  return path.join(os.homedir(), '.claude', 'projects')
-}
-
-/** Slug directory of a settings directory (where its transcripts are). */
-export function slugDirOf(settingsDir: string): string {
-  return path.join(projectsDir(), computeProjectSlug(settingsDir))
-}
+export { nativeTranscriptPath, slugDirOf } from './native-paths'
 
 /** The conversation's unified log (its client-facing transcript). */
 export function unifiedLogPath(ref: ConversationRef): string {
   return path.join(slugDirOf(ref.dir), `${ref.id}.jsonl`)
-}
-
-/** Native transcript of a segment (Claude JSONL or Bridge's codex projection). */
-export function nativeTranscriptPath(segment: Pick<ConversationSegment, 'nativeId' | 'settingsDir'>): string | null {
-  return segment.nativeId ? path.join(slugDirOf(segment.settingsDir), `${segment.nativeId}.jsonl`) : null
 }
 
 function fileSize(file: string): number {
@@ -195,11 +183,92 @@ export async function planSwitch(opts: {
     if ('segment' in resumed) return { ...base, label, ...resumed }
     reason = resumed.reason
   }
+  const seeded = await seedSegment(base, manifest, target, opts.driver)
+  if ('segment' in seeded) return { ...base, label, ...seeded }
+  // A seed the driver never tried does not hide why its own session failed.
+  if (seeded.reason && !(seeded.reason === 'no_native_seed' && reason)) reason = seeded.reason
   return {
     ...base,
     label,
     segment: await freshSegment(base, manifest, target),
     continuation: { session: 'fresh', delivery: 'block', ...(reason ? { reason } : {}) },
+  }
+}
+
+/** The engine joins the conversation for the first time: its driver creates a
+ *  native session that holds the whole conversation, which the engine resumes.
+ *  Null reason: there is nothing to seed (an empty conversation). */
+async function seedSegment(
+  plan: Pick<SwitchPlan, 'ref' | 'from' | 'sessionsDir'>,
+  manifest: ConversationManifest | null,
+  target: { engine: AgentEngineId; model: string | null },
+  driver: SwitchDriver | undefined,
+): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation } | { reason?: ContinuationFallback }> {
+  const source = manifest
+    ? unifiedLogPath(plan.ref)
+    : path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
+  const all = readLogEntries(source)
+  if (!hasTurns(all)) return {}
+  const delivery = prepareDelivery(
+    null,
+    all,
+    handoffSource(plan.ref.id, manifest, plan.from, target.engine),
+    driver?.continuation?.budget,
+  )
+  const settingsDir = path.join(plan.sessionsDir, randomUUID())
+  const outcome = await seedNative(
+    driver?.continuation,
+    { engine: target.engine, settingsDir, model: target.model },
+    delivery.items,
+    { conversationId: plan.ref.id, log: source, ...(delivery.earlier ? { earlier: delivery.earlier } : {}) },
+  )
+  if (outcome.kind === 'fallback') {
+    if (outcome.detail)
+      warnLog('Conversation: native seed failed, the history goes as a hidden block', {
+        id: plan.ref.id,
+        engine: target.engine,
+        error: outcome.detail,
+      })
+    return { reason: outcome.reason }
+  }
+  const file = nativeTranscriptPath({ settingsDir, nativeId: outcome.nativeId })
+  return {
+    segment: {
+      engine: target.engine,
+      nativeId: outcome.nativeId,
+      settingsDir,
+      model: target.model,
+      startedAt: new Date().toISOString(),
+      // What the driver wrote is the conversation the log holds already.
+      pump: { file, pos: file ? fileSize(file) : 0 },
+      pendingContext: null,
+      contextBytes: 0,
+      // What the leaving engine writes after this read reaches it later. The
+      // first switch read the chat's transcript, which the log starts as a
+      // byte copy of: the positions are the log's.
+      syncedTo: all.at(-1)!.end,
+    },
+    continuation: { session: 'fresh', delivery: 'native' },
+  }
+}
+
+/** The plan's seeded native session will not run (the start or the commit
+ *  failed, or the engine began another session): its driver removes it. */
+export async function discardSeeded(
+  plan: SwitchPlan,
+  continuation: ConversationContinuation | undefined,
+): Promise<void> {
+  const { segment } = plan
+  if (plan.continuation.session !== 'fresh' || plan.continuation.delivery !== 'native' || !segment.nativeId) return
+  try {
+    await continuation?.discard?.({
+      engine: segment.engine,
+      nativeId: segment.nativeId,
+      settingsDir: segment.settingsDir,
+      model: segment.model,
+    })
+  } catch (err) {
+    warnLog('Conversation: unused native session not removed', { id: plan.ref.id, error: String(err) })
   }
 }
 
