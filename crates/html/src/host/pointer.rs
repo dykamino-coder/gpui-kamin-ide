@@ -167,6 +167,10 @@ pub fn paint_pointer_target<V: 'static>(
                 changed
             });
             if changed.unwrap_or(false) {
+                kamin_style::journal::draw_request(|| match input {
+                    Input::Move(_) => "a pointer move changed :hover".into(),
+                    Input::Press(_) => "a pointer press changed :active".into(),
+                });
                 window.refresh();
             }
         });

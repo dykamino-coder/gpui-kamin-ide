@@ -187,6 +187,7 @@ impl Document {
         (key, revision): (u64, crate::budget::RevisionBudget),
         started: crate::work::Clock,
     ) -> Result<BuildReport, ApplyError> {
+        let _source = crate::why::enabled().then(|| kamin_style::journal::source(batch.source()));
         let plan = planned
             .then(|| self.plan(batch, theme_css, None, invalidation.as_ref(), &revision))
             .flatten();
@@ -210,7 +211,9 @@ impl Document {
         }
         crate::paint_path::add(&crate::paint_path::REFUSED_REBUILT, 1);
         let _rebuild = Since(&crate::paint_path::REBUILD_NS, std::time::Instant::now());
-        self.rebuild(batch, invalidation, theme_css, key, revision)
+        // A batch that changes children builds no plan; any other had one refused.
+        let why = if planned { "plan_refused" } else { "children" };
+        self.rebuild(batch, (invalidation, why), theme_css, key, revision)
             .map_err(ApplyError::Rejected)
     }
 }

@@ -47,12 +47,15 @@ export type ContinuationFallback =
   | 'native_session_gone'
   /** The engine started a new session instead of resuming it. */
   | 'native_session_lost'
+  /** The engine cannot continue a native session at all. */
+  | 'no_native_resume'
   /** The driver cannot create a native session from the conversation. */
   | 'no_native_seed'
   /** The driver tried to create one and failed. */
   | 'native_seed_failed'
 
 export const CONTINUATION_FALLBACKS: ReadonlySet<string> = new Set<ContinuationFallback>([
+  'no_native_resume',
   'no_native_sync',
   'native_sync_failed',
   'native_session_gone',
@@ -91,6 +94,8 @@ export interface ConversationContinuation {
   /** Remove a native session `seed` created that no engine went on to run
    *  (its start or the switch failed, or the engine began another session). */
   discard?(target: NativeSession): Promise<void>
+  /** How much one write may hold (absent: everything). */
+  budget?: DeliveryBudget
 }
 
 /** The write queue of one native session: readying it for resume (a repair of
@@ -123,38 +128,26 @@ export function heldBy(target: Pick<NativeSession, 'engine' | 'nativeId'>): (ent
   return (entry) => entry.sessionId === target.nativeId && lineEngine(entry) === target.engine
 }
 
-/** Tokens a native session is given in one delivery at most: half of the
- *  200k-token window Claude models have by default, so the engine keeps room
- *  for its own instructions, tools and a compaction. What does not fit goes as
- *  a digest (`ContinuationContext.earlier`). */
-export const NATIVE_DELIVERY_BUDGET_TOKENS = 100_000
-
-/** Tokens of content by the estimate the Claude CLI applies to messages it
- *  has no usage for (claude-code 2.1.177, the transcript token count): text
- *  length / 4, a fixed 2000 per image or document. */
-export function estimateTokens(content: string | readonly ContentBlock[] | undefined): number {
-  if (!content) return 0
-  if (typeof content === 'string') return Math.round(content.length / 4)
-  let n = 0
-  for (const b of content) {
-    // Images and documents are blocks the shared type does not name.
-    const kind: string = b.type
-    if (b.type === 'text') n += Math.round(b.text.length / 4)
-    else if (kind === 'image' || kind === 'document') n += 2000
-    else if (b.type === 'tool_result') n += estimateTokens(b.content)
-    else if (b.type === 'tool_use') n += Math.round((b.name + JSON.stringify(b.input ?? {})).length / 4)
-    else if (b.type === 'thinking') n += Math.round((b.thinking ?? '').length / 4)
-    else n += Math.round(JSON.stringify(b).length / 4)
-  }
-  return n
+/** How much of the conversation one delivery may give a native session, by
+ *  the engine's own count: its window and its estimate are the engine's
+ *  (the driver's), never the core's. What does not fit goes as a digest
+ *  (`ContinuationContext.earlier`). */
+export interface DeliveryBudget {
+  /** Tokens one delivery holds at most. */
+  tokens: number
+  /** Tokens of one entry's content, as the engine counts content it has no
+   *  usage for. */
+  estimate(content: string | readonly ContentBlock[] | undefined): number
 }
 
-/** Split the items for one delivery: the newest whole turns within `budget`
- *  tokens go natively, the rest before them as a digest. */
+/** Split the items for one delivery: the newest whole turns within the
+ *  budget go natively, the rest before them as a digest. Without a budget
+ *  everything goes natively. */
 export function fitDelivery(
   items: readonly LogItem[],
-  budget = NATIVE_DELIVERY_BUDGET_TOKENS,
+  budget: DeliveryBudget | undefined,
 ): { earlier: LogItem[]; items: LogItem[] } {
+  if (!budget) return { earlier: [], items: [...items] }
   // Indices where a turn may start: no tool call of the items before waits.
   const starts: number[] = []
   const pending = new Set<string>()
@@ -167,8 +160,8 @@ export function fitDelivery(
   for (let s = starts.length - 1; s >= 0; s--) {
     const start = starts[s]!
     for (let i = start; i < (starts[s + 1] ?? items.length); i++)
-      if (isTurnEntry(items[i]!.entry)) tokens += estimateTokens(items[i]!.entry.message?.content)
-    if (tokens > budget) break
+      if (isTurnEntry(items[i]!.entry)) tokens += budget.estimate(items[i]!.entry.message?.content)
+    if (tokens > budget.tokens) break
     cut = start
   }
   return { earlier: items.slice(0, cut), items: items.slice(cut) }
@@ -262,8 +255,9 @@ export function prepareDelivery(
   target: Pick<NativeSession, 'engine' | 'nativeId'> | null,
   items: readonly LogItem[],
   source: HandoffSource,
+  budget: DeliveryBudget | undefined,
 ): { items: LogItem[]; earlier?: string } {
-  const fit = fitDelivery(target ? foreignTo(target, items) : items)
+  const fit = fitDelivery(target ? foreignTo(target, items) : items, budget)
   if (!hasTurns(fit.earlier)) return { items: fit.items }
   const digest = buildHandoff(
     fit.earlier.map((i) => i.entry),
