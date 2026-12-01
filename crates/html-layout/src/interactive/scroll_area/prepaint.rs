@@ -51,8 +51,9 @@ impl ScrollArea {
                 },
                 phase: "prepaint",
                 bounds: rect(paint_bounds),
-                scrollport: Some(rect(paint_bounds)),
-                offset: Some(point(child.1.offset()).map(|v| -v)),
+                // The area the handle scrolls, not the border box with its bars.
+                scrollport: Some(rect(child.1.bounds())),
+                offset: Some(point(child.1.offset()).map(|v| -v + 0.0)),
                 max_offset: Some(point(child.1.max_offset())),
                 ..Default::default()
             }

@@ -46,7 +46,7 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                     });
                 }
             });
-            let v = view.clone();
+            let v = view;
             window.on_mouse_event(move |e: &ScrollWheelEvent, phase, _, cx| {
                 if phase == DispatchPhase::Capture {
                     let delta = match e.delta {

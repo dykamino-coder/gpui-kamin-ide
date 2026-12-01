@@ -126,8 +126,8 @@ impl Recorder {
                 .collect();
             let t = s.at.map_or(0., |at| self.ms(at));
             self.line(
-                json!({"t": t, "kind": "rebuild", "frame": s.frame, "nodes": nodes,
-                "top": top, "layout_calls": s.layout_calls}),
+                json!({"t": t, "kind": "rebuild", "draw": s.draw, "built": s.built,
+                "miss": s.miss, "nodes": nodes, "top": top, "layout_calls": s.layout_calls}),
             );
         }
         if skipped > 0 || lost > 0 || more > 0 {
@@ -137,11 +137,14 @@ impl Recorder {
         }
     }
 
-    /// The process and GPU load sampled now.
-    pub fn load(&mut self, load: Value) {
+    /// The process and GPU load sampled now; the panel's line about the session.
+    pub fn load(&mut self, load: Value) -> String {
         let mut line = json!({"t": self.ms(Instant::now()), "kind": "load"});
         merge(&mut line, load);
         self.line(line);
+        let mb = self.bytes as f64 / (1024. * 1024.);
+        let (s, n, at) = (self.seconds(), self.actions, self.path.display());
+        format!("RECORD  {s} s   {n} actions   {mb:.1} MB   {at}")
     }
 
     /// Close the session; its path.

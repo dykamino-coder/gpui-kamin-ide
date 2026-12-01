@@ -29,6 +29,8 @@ pub struct Hud {
     pub recorder: Option<record::Recorder>,
     /// The last word about recording (where it goes, where it was saved).
     pub note: Option<String>,
+    /// F4 turned the engine journal on.
+    journal: bool,
 }
 
 fn mb(bytes: u64) -> f64 {
@@ -50,6 +52,7 @@ impl Hud {
             #[cfg(feature = "why-profiler")]
             recorder: None,
             note: None,
+            journal: false,
         }
     }
 
@@ -61,14 +64,24 @@ impl Hud {
         false
     }
 
-    /// The engine journal records while the panel shows or a session records.
+    /// The engine journal records while F4 turned it on or a session
+    /// records; the panel's frame and CPU numbers are then those of an
+    /// engine with the journal on.
     pub fn watch(&mut self) {
         #[cfg(feature = "why-profiler")]
-        self.frames.watch(self.visible || self.recording());
+        self.frames.watch(self.journal || self.recording());
+    }
+
+    /// F4: the engine journal on or off.
+    pub fn toggle_journal(&mut self) {
+        self.journal = !self.journal;
+        self.watch();
     }
 
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
+        // A hidden panel turns the journal off (a recording keeps it).
+        self.journal &= self.visible;
         self.watch();
         // A hidden panel takes no samples; the next one starts a fresh interval.
         self.last = None;
@@ -160,17 +173,10 @@ impl Hud {
         ));
         #[cfg(feature = "why-profiler")]
         if let Some(r) = self.recorder.as_mut() {
-            r.load(serde_json::json!({"cpu_core_pct": cpu.map(|c| c * 100.),
+            lines.push(r.load(serde_json::json!({"cpu_core_pct": cpu.map(|c| c * 100.),
                 "private_bytes": process.map(|p| p.private), "working_bytes": process.map(|p| p.working),
                 "gpu_load_pct": gpu.load, "gpu_dedicated_bytes": gpu.dedicated,
-                "gpu_shared_bytes": gpu.shared, "texture_bytes": textures}));
-            lines.push(format!(
-                "RECORD  {} s   {} actions   {:.1} MB   {}",
-                r.seconds(),
-                r.actions,
-                mb(r.bytes),
-                r.path.display()
-            ));
+                "gpu_shared_bytes": gpu.shared, "texture_bytes": textures})));
         }
         if let (Some(note), false) = (&self.note, self.recording()) {
             lines.push(note.clone());
@@ -181,7 +187,10 @@ impl Hud {
             viewport.1,
             window.scale_factor()
         ));
-        lines.push("F3 - hide, F9 - record. The panel itself draws 1 frame/s.".to_owned());
+        lines.push(
+            "F3 - hide, F4 - engine journal, F9 - record. The panel itself draws 1 frame/s."
+                .to_owned(),
+        );
         self.lines = lines.into_iter().map(SharedString::from).collect();
         if let Some(process) = process {
             self.last = Some((now, process));
@@ -229,17 +238,4 @@ pub fn start(window: &mut Window, cx: &mut Context<Browser>) -> Task<()> {
             }
         }
     })
-}
-
-impl Browser {
-    pub fn toggle_hud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.hud.toggle();
-        // Dropping the task cancels its pending timer instead of parking a loop.
-        self.hud_task = if self.hud.visible || self.hud.recording() {
-            Some(start(window, cx))
-        } else {
-            None
-        };
-        cx.notify();
-    }
 }

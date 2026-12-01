@@ -26,7 +26,7 @@ pub fn header(page: Option<&Path>, viewport: (f32, f32), window: &Window, cx: &A
         "build": {"version": env!("CARGO_PKG_VERSION"),
             "profile": if cfg!(debug_assertions) { "debug" } else { "release" }},
         "hardware": {
-            "cpu": std::env::var("PROCESSOR_IDENTIFIER").ok(),
+            "cpu": cpu_name(),
             "logical_cores": std::thread::available_parallelism().map_or(0, |n| n.get()),
             "memory_bytes": memory_bytes(),
             "gpu": gpu,
@@ -67,5 +67,29 @@ fn memory_bytes() -> Option<u64> {
 
 #[cfg(not(windows))]
 fn memory_bytes() -> Option<u64> {
+    None
+}
+
+/// The processor's brand string (CPUID leaves 0x80000002..=0x80000004).
+#[cfg(target_arch = "x86_64")]
+fn cpu_name() -> Option<String> {
+    use std::arch::x86_64::__cpuid;
+    // CPUID only reads processor identification registers.
+    #[allow(unused_unsafe)]
+    let leaf = |n: u32| unsafe { __cpuid(n) };
+    if leaf(0x8000_0000).eax < 0x8000_0004 {
+        return None;
+    }
+    let bytes: Vec<u8> = (0x8000_0002..=0x8000_0004u32)
+        .map(leaf)
+        .flat_map(|r| [r.eax, r.ebx, r.ecx, r.edx])
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let name = String::from_utf8_lossy(&bytes);
+    Some(name.trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_owned())
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn cpu_name() -> Option<String> {
     None
 }

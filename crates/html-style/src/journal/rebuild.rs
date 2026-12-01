@@ -1,17 +1,18 @@
-//! The rebuild ledger of the journal: what the engine did again for a frame
-//! and why — per node the kind of work (style, layout, element build,
-//! repaint in place), the source of its mark (`state:hover`, `attr`, …), the
-//! changed property group, the number of nodes it covers and the engine line
-//! that decided it (Chrome's style/layout invalidation tracking events carry
-//! the node, reason and stack, `inspector_trace_events.cc`; Firefox's
-//! `Styles` marker the element counts). Also the document's `request_layout`
-//! calls of a draw with their initiator.
+//! The rebuild ledger of the journal: what the engine did again and why, by
+//! draw. Each record names the kind of work (style, layout, element build,
+//! repaint in place), the draw it belongs to, the node, the number of nodes
+//! it covers, the source of its mark (`state:hover`, `attr`, …), the changed
+//! property group or structural cause and the engine line that did it
+//! (Chrome's style/layout invalidation tracking carries the node, reason and
+//! stack, `inspector_trace_events.cc`; Firefox's `Styles` marker the counts).
 //!
-//! Exact node counts by kind, a bounded list of records (`KEPT`, then `more`)
-//! and the main reason (the group with the most nodes). Off while the
-//! journal is off: each record point is one relaxed load.
-//! Not taken with the rest of the journal between frames: the work an
-//! input caused before a frame belongs to that frame (`take_rebuilds`).
+//! Work before a draw belongs to the next draw. A draw that built its frame
+//! with no record of style, layout or build work gets an `unattributed`
+//! record with the reason the engine refused a replay (`frame_miss`), so a
+//! new path of rebuilding cannot stay silent. Records of a plan are kept
+//! only once the plan holds (`Pending`). Exact counts by kind, a bounded
+//! list of records (`KEPT`, then `more`), a summary per draw (`Draw`). Off
+//! while the journal is off: each record point is one relaxed load.
 
 use super::{Shared, enabled, kept_here};
 use std::collections::BTreeMap;
@@ -20,8 +21,11 @@ use std::panic::Location;
 /// Records kept between two takes; later ones are only counted.
 const KEPT: usize = 64;
 
+mod draws;
 mod marks;
-pub use marks::{LayoutCall, Source, draw_request, layout_call, layout_input, source};
+pub(super) use draws::roll;
+pub use draws::{Draw, Pending, frame_miss, take_frame_summaries};
+pub use marks::{LayoutCall, Source, draw_request, layout_call, source};
 
 /// The kinds of work, in the order of `Rebuilds::nodes`.
 pub const WORKS: [&str; 4] = ["style", "layout", "build", "paint"];
@@ -29,9 +33,10 @@ pub const WORKS: [&str; 4] = ["style", "layout", "build", "paint"];
 /// What was done again for a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Work {
-    /// Its style was computed again.
+    /// Its style was computed again (elements whose style a restyle probed,
+    /// or every element of a document built anew).
     Style,
-    /// Its block is laid out again (its records were dropped).
+    /// Its block is laid out again (its layout records were dropped).
     Layout,
     /// Its elements and boxes are built again.
     Build,
@@ -45,20 +50,56 @@ impl Work {
     }
 }
 
-/// One decision to do work again.
+/// One piece of work done again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rebuild {
     pub work: Work,
+    /// The draw it belongs to (`Draw::draw`).
+    pub draw: u64,
     /// The box node id (0: the document, or a node without a box).
     pub node: u64,
     /// Nodes the work covers.
     pub nodes: u64,
-    /// What marked it: `state:<pseudo-class>`, `attr`, `text`, `markup`, `frame`.
+    /// What marked it: `state:<pseudo-class>`, `attr`, `text`, `markup`,
+    /// `media`, `frame`, or the `frame_miss.*` code of an unattributed build.
     pub source: &'static str,
     /// The class of the change: a style group or a structural cause.
     pub reason: &'static str,
     pub detail: String,
     pub site: &'static Location<'static>,
+}
+
+/// Counts of one span of work: nodes and records by kind, nodes by group.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub nodes: [u64; 4],
+    pub records: [u64; 4],
+    /// Nodes by (work, source, reason).
+    pub groups: BTreeMap<(Work, &'static str, &'static str), u64>,
+}
+
+impl Counts {
+    const fn new() -> Self {
+        Self {
+            nodes: [0; 4],
+            records: [0; 4],
+            groups: BTreeMap::new(),
+        }
+    }
+
+    fn add(&mut self, r: &Rebuild) {
+        let i = r.work as usize;
+        self.nodes[i] += r.nodes;
+        self.records[i] += 1;
+        *self.groups.entry((r.work, r.source, r.reason)).or_default() += r.nodes;
+    }
+
+    /// The group with the most nodes (ties: the smallest key): the main reason.
+    pub fn top(&self) -> Option<((Work, &'static str, &'static str), u64)> {
+        (self.groups.iter())
+            .max_by_key(|&(key, n)| (*n, std::cmp::Reverse(*key)))
+            .map(|(k, n)| (*k, *n))
+    }
 }
 
 /// What the ledger holds since the last take.
@@ -67,12 +108,10 @@ pub struct Rebuilds {
     pub entries: Vec<Rebuild>,
     /// Records past the bound, counted only.
     pub more: u64,
-    /// Nodes by kind of work (`WORKS`).
-    pub nodes: [u64; 4],
-    /// Records by kind of work.
-    pub records: [u64; 4],
-    /// Nodes by (work, source, reason).
-    pub groups: BTreeMap<(Work, &'static str, &'static str), u64>,
+    pub counts: Counts,
+    /// The draws closed since the last take (`draws::DRAWS`, then counted).
+    pub draws: Vec<Draw>,
+    pub draws_more: u64,
     pub layout_calls: Vec<LayoutCall>,
     pub layout_calls_more: u64,
 }
@@ -82,79 +121,45 @@ impl Rebuilds {
         Self {
             entries: Vec::new(),
             more: 0,
-            nodes: [0; 4],
-            records: [0; 4],
-            groups: BTreeMap::new(),
+            counts: Counts::new(),
+            draws: Vec::new(),
+            draws_more: 0,
             layout_calls: Vec::new(),
             layout_calls_more: 0,
         }
     }
 
-    /// The group with the most nodes: the frame's main reason.
-    pub fn top(&self) -> Option<((Work, &'static str, &'static str), u64)> {
-        (self.groups.iter())
-            .max_by_key(|&(key, n)| (*n, std::cmp::Reverse(*key)))
-            .map(|(k, n)| (*k, *n))
-    }
-
     pub fn is_empty(&self) -> bool {
-        self.records == [0; 4] && self.layout_calls.is_empty() && self.layout_calls_more == 0
+        self.counts.records == [0; 4] && self.draws.is_empty() && self.layout_calls.is_empty()
     }
 }
-
-/// The last window frame that did work, for a live panel.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Summary {
-    /// The window frame's number among those journaled.
-    pub frame: u64,
-    pub nodes: [u64; 4],
-    pub top: Option<((Work, &'static str, &'static str), u64)>,
-    pub layout_calls: u32,
-    /// When the frame was painted (a session recording matches it to inputs).
-    pub at: Option<std::time::Instant>,
-}
-
-/// Frame summaries kept for a recorder between two `take_frame_summaries`.
-const RECENT: usize = 512;
 
 struct Ledger {
     taken: Rebuilds,
-    /// The same counts for the current window frame (`roll`).
-    frame: Rebuilds,
-    /// `request_layout` calls of the current window frame.
-    frame_calls: u32,
-    last: Option<Summary>,
-    /// The frames that did work since the last take (`RECENT`), and those past it.
-    recent: (Vec<Summary>, u64),
-    frames: u64,
-    /// The mark being applied (`Source`).
-    source: &'static str,
-    /// The last layout input that changed in this draw.
-    input: Option<String>,
+    /// The draw being made: its number and work so far.
+    draw: u64,
+    open: draws::Open,
+    last: Option<Draw>,
+    /// The draws that did work, for a recorder (`take_frame_summaries`).
+    recent: (Vec<Draw>, u64),
     /// The input that asked for the next draw (`draw_request`).
     request: Option<String>,
+    /// Each recording thread's source, pending plan and call mark.
+    threads: Vec<draws::Here>,
 }
 
 static LEDGER: Shared<Ledger> = Shared::new(Ledger {
     taken: Rebuilds::new(),
-    frame: Rebuilds::new(),
-    frame_calls: 0,
+    draw: 1,
+    open: draws::Open::new(),
     last: None,
     recent: (Vec::new(), 0),
-    frames: 0,
-    source: "frame",
-    input: None,
     request: None,
+    threads: Vec::new(),
 });
 
-fn add(to: &mut Rebuilds, r: &Rebuild) {
-    let i = r.work as usize;
-    to.nodes[i] += r.nodes;
-    to.records[i] += 1;
-    *to.groups.entry((r.work, r.source, r.reason)).or_default() += r.nodes;
-}
-
-/// Record that `nodes` nodes at `node` get `work` for `reason` (detail computed only while recording).
+/// Record that `nodes` nodes at `node` get `work` for `reason` (detail
+/// computed only while recording, for kept records).
 #[track_caller]
 #[inline]
 pub fn rebuild(
@@ -165,63 +170,34 @@ pub fn rebuild(
     detail: impl FnOnce() -> String,
 ) {
     if enabled() && kept_here() {
-        let site = Location::caller();
-        let mut l = LEDGER.lock();
         let record = Rebuild {
             work,
+            draw: 0,
             node,
             nodes,
-            source: l.source,
+            // The thread's source, set under the ledger's lock (`draws::push`).
+            source: "frame",
             reason,
             detail: String::new(),
-            site,
+            site: Location::caller(),
         };
-        add(&mut l.frame, &record);
-        add(&mut l.taken, &record);
-        if l.taken.entries.len() < KEPT {
-            drop(l);
-            let record = Rebuild {
-                detail: detail(),
-                ..record
-            };
-            let mut l = LEDGER.lock();
-            match l.taken.entries.len() < KEPT {
-                true => l.taken.entries.push(record),
-                false => l.taken.more += 1,
-            }
-        } else {
-            l.taken.more += 1;
-        }
+        draws::push(record, detail);
     }
 }
 
-/// A document frame was painted in a window: the frame's counts become the
-/// panel's summary when it did work.
-pub(super) fn roll() {
-    let mut l = LEDGER.lock();
-    l.frames += 1;
-    let frame = std::mem::replace(&mut l.frame, Rebuilds::new());
-    let calls = std::mem::take(&mut l.frame_calls);
-    // A replayed frame (no record, one call or none) keeps the last summary.
-    if frame.records != [0; 4] || calls > 1 {
-        let summary = Summary {
-            frame: l.frames,
-            nodes: frame.nodes,
-            top: frame.top(),
-            layout_calls: calls,
-            at: Some(std::time::Instant::now()),
-        };
-        match l.recent.0.len() < RECENT {
-            true => l.recent.0.push(summary.clone()),
-            false => l.recent.1 += 1,
+/// Add `records` (sorted by work and node, so the kept ones do not depend
+/// on hash order) to the open draw.
+fn flush(l: &mut Ledger, mut records: Vec<Rebuild>) {
+    records.sort_by_key(|r| (r.work, r.node));
+    for mut r in records {
+        r.draw = l.draw;
+        l.open.counts.add(&r);
+        l.taken.counts.add(&r);
+        match l.taken.entries.len() < KEPT {
+            true => l.taken.entries.push(r),
+            false => l.taken.more += 1,
         }
-        l.last = Some(summary);
     }
-}
-
-/// The frames that did work since the last take, and how many were past the bound.
-pub fn take_frame_summaries() -> (Vec<Summary>, u64) {
-    std::mem::take(&mut LEDGER.lock().recent)
 }
 
 /// The ledger since the last take.
@@ -229,8 +205,13 @@ pub fn take_rebuilds() -> Rebuilds {
     std::mem::replace(&mut LEDGER.lock().taken, Rebuilds::new())
 }
 
-/// The last window frame that did work, without taking anything.
-pub fn last_rebuild() -> Option<Summary> {
+/// The number of the draw being made.
+pub(super) fn current_draw() -> u64 {
+    LEDGER.lock().draw
+}
+
+/// The last draw that did work, without taking anything.
+pub fn last_rebuild() -> Option<Draw> {
     LEDGER.lock().last.clone()
 }
 
@@ -238,11 +219,11 @@ pub fn last_rebuild() -> Option<Summary> {
 pub(super) fn clear() {
     let mut l = LEDGER.lock();
     l.taken = Rebuilds::new();
-    l.frame = Rebuilds::new();
-    l.frame_calls = 0;
+    l.open = draws::Open::new();
+    l.last = None;
     l.recent = (Vec::new(), 0);
-    l.input = None;
     l.request = None;
+    l.threads.clear();
 }
 
 #[cfg(test)]
