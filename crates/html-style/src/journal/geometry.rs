@@ -73,7 +73,14 @@ pub fn geometry(row: impl FnOnce() -> Row) {
         if rows.2 != row.draw {
             (rows.2, rows.3) = (row.draw, 0);
         }
-        if row.kind == "root_scroll" || rows.3 < KEPT {
+        // A node seen again in the same draw (prepaint, then its replay)
+        // keeps its last row: one row per node and kind in a draw.
+        let same = |r: &Row| r.draw == row.draw && r.node == row.node && r.kind == row.kind;
+        let mut draw = rows.0.iter().rev().take_while(|r| r.draw == row.draw);
+        if let Some(back) = draw.position(same) {
+            let at = rows.0.len() - 1 - back;
+            rows.0[at] = row;
+        } else if row.kind == "root_scroll" || rows.3 < KEPT {
             rows.3 += usize::from(row.kind != "root_scroll");
             rows.0.push(row);
         } else {

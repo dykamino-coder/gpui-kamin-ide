@@ -101,6 +101,33 @@ fn every_built_draw_names_its_work_and_draws_do_not_mix() {
 }
 
 #[test]
+fn geometry_keeps_one_row_per_node_in_a_draw() {
+    use crate::journal::{Row, geometry, request_geometry, take_geometry};
+    let (_one, _sub) = test_reader();
+    let _asked = request_geometry();
+    take_geometry();
+    for phase in ["prepaint", "replay"] {
+        geometry(|| Row {
+            node: 3,
+            kind: "sticky",
+            phase,
+            ..Default::default()
+        });
+    }
+    window_frame(false);
+    geometry(|| Row {
+        node: 3,
+        kind: "sticky",
+        phase: "replay",
+        ..Default::default()
+    });
+    let (rows, more) = take_geometry();
+    let phases: Vec<&str> = rows.iter().map(|r| r.phase).collect();
+    assert_eq!((phases, more), (vec!["replay", "replay"], 0));
+    assert_eq!(rows[1].draw, rows[0].draw + 1);
+}
+
+#[test]
 fn a_repeated_layout_names_what_gpui_saw_change() {
     let (_one, _sub) = test_reader();
     let _trace = trace::Trace::start();
