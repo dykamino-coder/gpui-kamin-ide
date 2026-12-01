@@ -11,7 +11,7 @@
 //! their owners are unheld, as for any record placed as a copy.
 
 use super::super::{Point, ScaledPixels, Scene};
-use super::{Placed, RecordRuns};
+use super::{Placed, RecordRuns, Unheld};
 use crate::window::Window;
 
 impl RecordRuns {
@@ -20,7 +20,7 @@ impl RecordRuns {
     /// the others and every binding are unheld.
     pub(crate) fn carry_grouped(&self, source: &Scene, copy: &Scene, base: u32, offset: Point<ScaledPixels>) -> RecordRuns {
         let mut out = RecordRuns { unheld: self.unheld.clone(), ..RecordRuns::default() };
-        out.unheld.extend(self.bindings.iter().map(|b| b.owner));
+        out.unheld.extend(self.bindings.iter().map(|b| Unheld::Owner(b.owner)));
         let placed = Placed { offset, clip: None };
         for run in &self.boxes {
             // A copy that dropped a command (no ink) moved the run's range.
@@ -42,7 +42,7 @@ impl RecordRuns {
                 }),
                 _ => {
                     super::layer_counters::RUNS_UNPLACED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    out.unheld.push(run.owner);
+                    out.unheld.push(Unheld::run(run.owner, run.env.painter));
                 }
             }
         }
@@ -93,7 +93,7 @@ impl Window {
             own.extend(carried);
         } else if let Some(group) = scene.book.group_runs.as_mut() {
             group.extend(carried.boxes);
-            let unheld = carried.unheld.into_iter().chain(carried.bindings.iter().map(|b| b.owner));
+            let unheld = carried.unheld.into_iter().chain(carried.bindings.iter().map(|b| Unheld::Owner(b.owner)));
             if let Some(recording) = self.layer_recording.as_mut() {
                 recording.unheld.extend(unheld);
             }

@@ -124,7 +124,11 @@ impl Sealed {
             records.refuse(Refusal::Paragraph);
             return;
         }
+        let mut nodes: Vec<_> = para.decorated_nodes().collect();
+        nodes.sort_unstable();
+        nodes.dedup();
         let record = ParaRecord {
+            nodes: nodes.into_boxed_slice(),
             key: plan.key,
             owner: plan.owner,
             at: plan.at,
@@ -133,8 +137,14 @@ impl Sealed {
             slot,
             seen: Cell::new(plan.flow.store.epoch.get()),
         };
-        records.with(|map| map.insert(plan.id, Rc::new(record)));
-        records.index(plan.id, para.decorated_nodes());
+        let mut index = records.by_node.take();
+        records.with(|map| {
+            if let Some(old) = map.insert(plan.id, Rc::new(record)) {
+                index.remove(plan.id, &old.nodes);
+            }
+            index.insert(plan.id, &map[&plan.id].nodes);
+        });
+        records.by_node.set(index);
         records.count(|s| s.recorded += 1);
         crate::work::add!(ParagraphsKept, 1);
     }

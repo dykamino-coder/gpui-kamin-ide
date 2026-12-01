@@ -45,7 +45,7 @@ impl Window {
                 crate::scene::no_run::note(owner, why);
             }
             // A partial set of runs cannot represent all paint for this owner.
-            self.unhold_owner(owner);
+            self.unhold_run(owner, painter);
             return self.with_paint_owner(owner, f);
         }
         let result = self.with_paint_owner(owner, f);

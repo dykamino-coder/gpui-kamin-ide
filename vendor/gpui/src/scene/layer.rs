@@ -29,13 +29,16 @@ mod placed;
 mod placed_groups;
 mod reorder;
 mod splice;
+mod usage;
+mod run_commands;
+pub use usage::LayerRunUsage;
 mod write;
 
 use super::{Bounds, ScaledPixels, Scene};
 pub use boxes::{HostRun, LayerPainter};
 pub(crate) use boxes::{BoxContents, BoxEnv, RunPainter, BoxRange, OpenBox, ink_of};
 pub(crate) use frame::{LayerOp, LayerSlot};
-pub(crate) use placed::{Placed, PlacedMap, RecordRuns, place_run, release_unheld};
+pub(crate) use placed::{Placed, PlacedMap, RecordRuns, Unheld, place_run, release_unheld};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};

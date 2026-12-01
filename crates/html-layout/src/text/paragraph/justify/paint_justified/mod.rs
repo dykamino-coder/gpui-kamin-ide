@@ -57,6 +57,27 @@ impl Paragraph {
         cx: &mut App,
     ) {
         self.decor_justified_line(range, free, line_width, bounds, y, pad, dx);
+        self.decor_line_run(window, |window| {
+            self.paint_justified_contents(
+                range, segs, free, line_width, bounds, y, pad, dx, window, cx,
+            )
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_justified_contents(
+        &self,
+        range: &std::ops::Range<usize>,
+        segs: &[Seg],
+        free: Pixels,
+        line_width: Pixels,
+        bounds: Bounds<Pixels>,
+        y: Pixels,
+        pad: (f32, f32),
+        dx: Pixels,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let (words, ltr_runs, step, absorbed, from) = self.prepare_words(range, segs, free);
         // Ось зеркала правой строки — её СОБСТВЕННЫЙ правый край, а не край
         // коробки: прижим уже учтён в `dx`, и вычитать его из ширины коробки

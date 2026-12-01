@@ -29,6 +29,20 @@ impl Paragraph {
         cx: &mut App,
     ) -> (Option<Pixels>, bool) {
         self.decor_flat_line(range, at, suffix);
+        self.decor_line_run(window, |window| {
+            self.paint_line_contents(range, runs, at, suffix, window, cx)
+        })
+    }
+
+    fn paint_line_contents(
+        &self,
+        range: &std::ops::Range<usize>,
+        runs: &PaintRuns<'_>,
+        at: Point<Pixels>,
+        suffix: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Option<Pixels>, bool) {
         // Пустой отрезок разбору двунаправленности отдавать нельзя: он берёт
         // уровень по первому знаку и падает на конце текста. Пустая строка
         // бывает у абзаца из одних пробелов и после жёсткого разрыва в конце.
@@ -59,8 +73,6 @@ impl Paragraph {
             };
         let mut line_base: Option<Pixels> = common_base;
         let mut line_exact = false;
-        // Only the decorations of one place are painted again (`decor::host`).
-        let only = self.decor_only();
         let block_mark = self.is_block_mark(suffix);
         let marker_prefix = block_mark && base.is_rtl();
         if marker_prefix {
@@ -119,17 +131,15 @@ impl Paragraph {
                 // Знак обрыва СЛЕВА от куска: рисуется на своём месте, а
                 // кусок сдвигается на его ширину.
                 let ell = self.suffix_width(tail, run.start, window);
-                if !only {
-                    self.paint_suffix(
-                        tail,
-                        run.start,
-                        point(x, at.y),
-                        Some(common_base.unwrap_or(base)),
-                        line_exact,
-                        window,
-                        cx,
-                    );
-                }
+                self.paint_suffix(
+                    tail,
+                    run.start,
+                    point(x, at.y),
+                    Some(common_base.unwrap_or(base)),
+                    line_exact,
+                    window,
+                    cx,
+                );
                 x += ell;
             }
             let at = point(at.x, at.y + common_base.map_or(px(0.), |line| line - base));
@@ -137,9 +147,7 @@ impl Paragraph {
             // вызовом: `paint` кладёт только глифы. Пока его не звали, фон
             // строчного элемента не появлялся вовсе — проверено пробой, где
             // `background: green; color: transparent` давал пустую страницу.
-            if !only {
-                self.paint_run_background(&shaped, point(x, at.y), window, cx);
-            }
+            self.paint_run_background(&shaped, point(x, at.y), window, cx);
             // css-text-decor-3 §2.1 «underlines and overlines … are drawn
             // below the text, line-throughs above it» (painting order).
             let (piece_at, run_ref, shaped_ref) = (point(x, at.y), &run, &shaped);
@@ -150,19 +158,17 @@ impl Paragraph {
                 }
             };
             self.decor_place(window, lines(false));
-            if !only {
-                let origin = self.text_raster_origin(&shaped, point(x, at.y), window);
-                let _ = shaped.paint(
-                    origin,
-                    self.line_height,
-                    gpui::TextAlign::Left,
-                    None,
-                    window,
-                    cx,
-                );
-            }
+            let origin = self.text_raster_origin(&shaped, point(x, at.y), window);
+            let _ = shaped.paint(
+                origin,
+                self.line_height,
+                gpui::TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
             self.decor_place(window, lines(true));
-            if !self.emph_spans.is_empty() && !only {
+            if !self.emph_spans.is_empty() {
                 self.paint_emphasis(&run, &shaped, point(x, at.y), rtl, window, cx);
             }
             x += width;
@@ -171,9 +177,6 @@ impl Paragraph {
             self.flush_decor(window);
         }
         // Строка-замена — за текстом строки, своим шрифтом и кеглем.
-        if only {
-            return (line_base, line_exact);
-        }
         if block_mark
             || (!self.wrap.rtl
                 && !suffix.is_empty()

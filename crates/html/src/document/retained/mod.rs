@@ -55,6 +55,7 @@ mod painted_rects;
 mod pointer_axes_tests;
 #[cfg(test)]
 mod pointer_target_tests;
+mod run_usage;
 #[cfg(test)]
 mod scrollbar_track_tests;
 mod snapshot;

@@ -52,6 +52,16 @@ impl Wrap for Lifted {
 }
 
 impl Store {
+    /// Current root and lifted layers, without retaining their old content.
+    pub fn visit_scene_layers(&self, mut visit: impl FnMut(&LayerHandle)) {
+        if let Some(root) = self.scene_layer() {
+            visit(&root);
+        }
+        for layer in self.layer.lifted.borrow().iter() {
+            visit(layer);
+        }
+    }
+
     /// The layer owning this box, including draws painted after the root.
     /// Missing owners still use the root's existing offscreen/band checks.
     pub fn owner_layer(&self, owner: u64) -> Option<LayerHandle> {

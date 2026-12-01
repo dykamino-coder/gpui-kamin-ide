@@ -1,12 +1,7 @@
-//! The decorations of a paragraph as runs of the scene layer
-//! (`gpui::Window::with_host_run`). Each place a line paints decorations
-//! (before and after the glyphs of a visual run or a word, the gap before a
-//! justified word) is a run of the paragraph's element keyed by line and
-//! place, empty where nothing is decorated, so the runs are the same for any
-//! decoration; a changed decoration (`restyle`) paints again only into the
-//! runs of the lines it touches, the line computed as at its paint
-//! (`repaint_decor`). Blink repaints the display items of the text whose
-//! decoration changed (`computed_style.cc:855`); the glyphs stay as recorded.
+//! Строка абзаца — один прогон слоя, включая глифы, фон и оформление
+//! в исходном порядке CSS. Изменение оформления переписывает затронутые
+//! строки, как display item текстового фрагмента в Blink; число прогонов
+//! не зависит от числа слов, bidi-кусков и мест рисования оформления.
 use super::*;
 use crate::text::inline::{DecorPiece, decor_pieces, decor_spans};
 use gpui::{Bounds, HostRun, Pixels, Point, Window, point};
@@ -33,13 +28,13 @@ pub(crate) struct PaintPlaces {
     pub(super) number: Cell<u32>,
     /// The paint selected text: its runs are not the paragraph's own.
     pub(super) selected: Cell<bool>,
-    /// The line being painted and its next decoration place; its band.
-    pub(super) at: Cell<(u32, u32)>,
+    /// Номер рисуемой строки и её полоса.
+    pub(super) at: Cell<u32>,
     band: Cell<Bounds<Pixels>>,
     /// The bounds of the paragraph in that paint.
     bounds: Cell<Bounds<Pixels>>,
-    /// Paint only the decoration of place (line, place) (`repaint_decor`).
-    pub(super) only: Cell<Option<(u32, u32)>>,
+    /// Повторное рисование строки не меняет сохранённые данные её записи.
+    pub(super) repainting: Cell<bool>,
 }
 
 impl DecorHost {
@@ -131,7 +126,7 @@ impl Paragraph {
 
     /// Line `paint`, its top at `top`, is painted next.
     fn decor_line(&self, paint: LinePaint, top: Pixels) {
-        let Some(places) = self.places().filter(|p| p.only.get().is_none()) else {
+        let Some(places) = self.places().filter(|p| !p.repainting.get()) else {
             return;
         };
         let b = places.bounds.get();
@@ -141,14 +136,14 @@ impl Paragraph {
             point(b.right(), bottom),
         ));
         let mut lines = places.lines.take();
-        places.at.set((lines.len() as u32, 0));
+        places.at.set(lines.len() as u32);
         lines.push(paint);
         places.lines.replace(lines);
     }
 
     /// `paint_line` of a flat line is painted next.
     pub(crate) fn decor_flat_line(&self, range: &Range<usize>, at: Point<Pixels>, suffix: &str) {
-        if self.decor_host.source.is_some() {
+        if self.places().is_some_and(|p| !p.repainting.get()) {
             let (range, suffix) = (range.clone(), suffix.to_string());
             self.decor_line(LinePaint::Flat { range, at, suffix }, at.y);
         }
@@ -166,7 +161,7 @@ impl Paragraph {
         pad: (f32, f32),
         dx: Pixels,
     ) {
-        if self.decor_host.source.is_some() {
+        if self.places().is_some_and(|p| !p.repainting.get()) {
             let range = range.clone();
             let line = LinePaint::Justified {
                 range,
@@ -181,44 +176,31 @@ impl Paragraph {
         }
     }
 
-    /// Only the decorations of one place are painted (`repaint_decor`): the
-    /// glyphs, bands and marks of the line are not.
-    pub(crate) fn decor_only(&self) -> bool {
-        self.places().is_some_and(|p| p.only.get().is_some())
-    }
-
-    /// A place of the line where `paint` paints decorations: a run of the
-    /// paragraph's element in a recorded layer, painted when the paragraph
-    /// has decorations.
-    pub(crate) fn decor_place(&self, window: &mut Window, paint: impl FnOnce(&Self, &mut Window)) {
-        let decor = self.decor_on();
+    /// Записать всю строку одним прогоном, сохраняя порядок её команд.
+    pub(crate) fn decor_line_run<R>(
+        &self,
+        window: &mut Window,
+        paint: impl FnOnce(&mut Window) -> R,
+    ) -> R {
         let Some(source) = self.decor_host.source.as_ref() else {
-            if decor {
-                paint(self, window);
-            }
-            return;
+            return paint(window);
         };
         let places = &source.paint;
-        let (line, place) = places.at.get();
-        places.at.set((line, place + 1));
-        if let Some(only) = places.only.get() {
-            if only == (line, place) {
-                paint(self, window);
-            }
-            return;
+        // Полосы inline-коробок уже имеют собственные прогоны. Вложенный
+        // host отнял бы их удержание; оформление такой строки строит кадр.
+        if places.repainting.get() || places.lines.borrow().is_empty() || self.prepared().has_bands
+        {
+            return paint(window);
         }
-        if places.lines.borrow().is_empty() {
-            if decor {
-                paint(self, window);
-            }
-            return;
+        let key: HostRun = [places.at.get(), 0, places.number.get(), 0, 0, 0];
+        window.with_host_run(source.owner, places.band.get(), key, paint)
+    }
+
+    /// Оформление до или после глифов внутри общего прогона строки.
+    pub(crate) fn decor_place(&self, window: &mut Window, paint: impl FnOnce(&Self, &mut Window)) {
+        if self.decor_on() {
+            paint(self, window);
         }
-        let key: HostRun = [line, place, places.number.get(), 0, 0, 0];
-        window.with_host_run(source.owner, places.band.get(), key, |window| {
-            if decor {
-                paint(self, window);
-            }
-        });
     }
 
     /// The owner of the paragraph's decoration runs (`0`: none).

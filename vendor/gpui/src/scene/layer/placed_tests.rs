@@ -8,6 +8,7 @@ use super::{Binding, LayerHandle, LayerValue, Placed, PlacedMap, SceneLayer, lay
 use crate::scene::{PaintGroup, draw_sequence};
 use crate::{Hsla, Scene, ScaledPixels, hsla, point};
 use std::sync::atomic::Ordering::Relaxed;
+use super::Unheld;
 
 fn grey() -> Hsla { hsla(0., 0., 0.9, 1.) }
 fn blue() -> Hsla { hsla(0.6, 1., 0.5, 1.) }
@@ -157,7 +158,7 @@ fn a_group_in_a_record_drops_the_runs_it_kept() {
     s.end_record_runs();
     let runs = s.book.record_runs.as_deref().expect("the record says whom it does not hold");
     assert!(runs.boxes.is_empty() && runs.bindings.is_empty(), "a record with a group carries no runs");
-    assert_eq!(runs.unheld, vec![1], "the owner of the run kept before the group is unheld");
+    assert_eq!(runs.unheld, vec![Unheld::Owner(1)], "the owner of the run kept before the group is unheld");
     assert!(layer_counters::RUNS_UNPLACED.load(Relaxed) > dropped, "the dropped run is counted");
 }
 
@@ -197,7 +198,7 @@ fn twice(record: &Scene) -> super::RecordRuns {
 fn a_box_placed_twice_in_one_scene_and_once_in_another_is_not_held() {
     let record = record(blue(), true);
     let unheld = twice(&record).unheld;
-    assert_eq!(unheld, vec![2, 2], "its run and its binding are unheld");
+    assert_eq!(unheld, vec![Unheld::Owner(2), Unheld::Owner(2)], "its run and its binding are unheld");
     let finish = |release: bool| {
         let (scene, mut carried) = page(&record, true);
         if release {
@@ -219,7 +220,23 @@ fn a_record_placed_as_one_copy_unholds_every_owner_it_kept() {
     let record = record(blue(), true);
     let mut owners = record.book.record_runs.as_deref().unwrap().dropped().unheld;
     owners.sort_unstable();
-    assert_eq!(owners, vec![1, 2]);
+    assert_eq!(owners, vec![Unheld::Owner(1), Unheld::Owner(2)]);
+}
+
+#[test]
+fn a_refused_host_keeps_the_owners_background_binding() {
+    let original = record(blue(), true);
+    let (scene, mut carried) = page(&original, true);
+    let mut host = carried.boxes.iter().find(|b| b.owner == 2).unwrap().clone();
+    host.env.painter = super::RunPainter::Host([0; 6]);
+    carried.boxes.push(host);
+    super::release_unheld(&mut carried.bindings, &mut carried.boxes, vec![Unheld::Host(2)]);
+    assert!(carried.boxes.iter().all(|b| !matches!(b.env.painter, super::RunPainter::Host(_))));
+    let layer = LayerHandle::new(SceneLayer::finish(scene, carried.bindings, carried.boxes));
+    assert!(layer.holds_box(2));
+    assert!(layer.set_background(2, blue(), red()).is_some());
+    let (mut expected, _) = page(&record(red(), false), false);
+    assert_eq!(draws(&layer), drawn(&mut expected));
 }
 
 #[test]
@@ -237,7 +254,7 @@ fn a_run_placed_twice_in_one_scene_is_dropped_and_counted() {
     }
     let carried = record.book.record_runs.as_deref().unwrap().carry(map.as_ref().unwrap(), &dest);
     assert!(carried.boxes.iter().all(|b| b.owner != 2), "a run placed twice is not the layer's");
-    assert!(carried.unheld.contains(&2), "its owner is unheld");
+    assert!(carried.unheld.contains(&Unheld::Owner(2)), "its owner is unheld");
     assert!(layer_counters::RUNS_UNPLACED.load(Relaxed) > dropped);
 }
 

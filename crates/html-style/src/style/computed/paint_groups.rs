@@ -162,7 +162,7 @@ mod tests {
         let mut new = old.clone();
         new.reset_text_box.td_lines = Some(1);
         assert!(old.same_layout(&new) && !old.same_paint_groups(&new));
-        let mut boxed = old.clone();
+        let mut boxed = old;
         boxed.reset_text_box.text_box_trim_end = true;
         let patched = boxed.with_paint_of(&new);
         assert_eq!(patched.reset_text_box.td_lines, Some(1));

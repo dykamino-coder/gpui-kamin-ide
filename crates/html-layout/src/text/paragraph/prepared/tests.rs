@@ -51,3 +51,44 @@ fn frame_storage_of_paragraph_and_prepared_indexes_stays_bounded() {
     assert!(size_of::<Prepared>() <= 512);
     assert!(size_of::<Paragraph>() <= 1600);
 }
+
+#[test]
+fn decoration_refresh_keeps_metric_and_bidi_preparation() {
+    let mut p = Paragraph::new(
+        "abcdefghij".into(),
+        vec![TextRun {
+            len: 10,
+            ..Default::default()
+        }],
+        px(16.),
+        px(20.),
+        Align::Left,
+        Wrap::default(),
+    );
+    p.resolved_visual(&(0..10), false);
+    let before = p.prepared() as *const Prepared;
+    let bidi = p.prepared().bidi.get().unwrap().as_ref() as *const ResolvedBidi;
+    p.prepared()
+        .stops
+        .set(vec![4, 10].into_boxed_slice())
+        .unwrap();
+    p.prepared().measure_key.set(37).unwrap();
+    p.prepared().split_key.set(41).unwrap();
+    p.justification();
+    let opportunities = p.justification() as *const justification::Opportunities;
+    for _ in 0..100 {
+        p.refresh_prepared_decorations();
+        assert_eq!(p.prepared() as *const Prepared, before);
+        assert_eq!(
+            p.prepared().bidi.get().unwrap().as_ref() as *const ResolvedBidi,
+            bidi
+        );
+        assert_eq!(p.prepared().stops.get().unwrap().as_ref(), &[4, 10]);
+        assert_eq!(p.prepared().measure_key.get(), Some(&37));
+        assert_eq!(p.prepared().split_key.get(), Some(&41));
+        assert_eq!(
+            p.justification() as *const justification::Opportunities,
+            opportunities
+        );
+    }
+}

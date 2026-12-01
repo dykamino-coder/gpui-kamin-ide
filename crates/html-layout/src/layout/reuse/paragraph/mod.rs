@@ -16,6 +16,7 @@
 
 mod decor;
 mod key;
+mod node_index;
 mod plan;
 mod resume;
 pub use decor::{DecorRepaint, DecorRestyle};
@@ -60,7 +61,7 @@ pub(crate) struct Records {
     map: Cell<HashMap<u64, Rc<ParaRecord>>>,
     /// The record keeping the decorated text of each inline element
     /// (`decor`): a node of several records names none.
-    by_node: Cell<HashMap<u64, u64>>,
+    by_node: Cell<node_index::NodeIndex>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
     stats: Cell<KeepStats>,
@@ -105,19 +106,24 @@ impl Records {
     fn prune(&self, epoch: u64) {
         if self.pruned.replace(epoch) != epoch {
             let live = |r: &Rc<ParaRecord>| r.seen.get().saturating_add(2) >= epoch;
-            let dropped = self.with(|map| {
-                let before = map.len();
-                map.retain(|_, r| live(r));
-                before != map.len()
+            let mut index = self.by_node.take();
+            self.with(|map| {
+                map.retain(|id, r| {
+                    if live(r) {
+                        return true;
+                    }
+                    index.remove(*id, &r.nodes);
+                    false
+                });
             });
-            if dropped {
-                self.prune_index();
-            }
+            self.by_node.set(index);
         }
     }
 }
 
 struct ParaRecord {
+    /// Узлы для точного удаления членства при замене и удалении записи.
+    nodes: Box<[u64]>,
     key: ParaKey,
     owner: BoxId,
     /// `BoxTree::clock` of the build.

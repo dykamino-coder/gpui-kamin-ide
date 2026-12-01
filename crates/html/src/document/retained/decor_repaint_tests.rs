@@ -5,14 +5,21 @@
 //! document's. A decoration that reaches other text (a child element) builds
 //! the frame.
 
-use super::box_repaint_tests::{first_difference, frames, fresh, quads};
+use super::box_repaint_tests::{first_difference, frames, quads};
 use super::reuse_tests::{settled, update};
 use gpui::{Modifiers, TestAppContext, point, px};
+
+#[path = "decor_scroll_tests.rs"]
+mod scroll;
+
+#[path = "decor_background_tests.rs"]
+mod background;
 
 const STYLE: &str = "html,body{margin:0;color:#000;background:#fff}p{margin:0 0 4px;width:300px}\
      a{color:#00c;text-decoration:none}a[data-edit]{text-decoration:underline}\
      a[data-edit=\"2\"]{text-decoration:underline overline #c00}\
-     .j{text-align:justify}";
+     .j{text-align:justify}.s{text-shadow:1px 1px 2px #777}\
+     .e{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}";
 
 /// Paragraphs with links; the link of the third paragraph takes `edit`, its
 /// contents `inner`; `class` is the class of every paragraph.
@@ -63,11 +70,15 @@ fn edits(
             replayed || builds,
             "step {step:?} built the frame: {causes:?}"
         );
-        out.push((replayed, quads(vcx)));
+        out.push((replayed, scroll::sequence(vcx)));
     }
     out.into_iter()
         .zip(steps)
-        .map(|((replayed, scene), step)| (replayed, scene, fresh(cx, &page(step))))
+        .map(|((replayed, scene), step)| {
+            let (_, fresh) = super::tests::open(cx, &page(step));
+            super::tests::frame(fresh);
+            (replayed, scene, scroll::sequence(fresh))
+        })
         .collect()
 }
 

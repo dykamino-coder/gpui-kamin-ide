@@ -73,8 +73,7 @@ impl SceneLayer {
         if !b.replaceable || !new.groups.is_empty() {
             return None;
         }
-        let plain = |op: &PaintOperation| matches!(op, PaintOperation::Primitive(p) if plain_kind(p).is_some());
-        if !new.paint_operations.iter().all(plain) {
+        if !super::run_commands::plain_run(&new.paint_operations, b.env.layer.is_none()) {
             return None;
         }
         let plan = if b.env.layer.is_some() {
@@ -113,8 +112,10 @@ impl SceneLayer {
         let new_marks = new.scroll.marks;
         let mut fresh = new.paint_operations;
         for (operation, &order) in fresh.iter_mut().zip(&plan.orders) {
-            if let PaintOperation::Primitive(p) = operation {
-                *p.order_mut() = order;
+            match operation {
+                PaintOperation::Primitive(p) => *p.order_mut() = order,
+                PaintOperation::StartLayer(_, o) => *o = order,
+                _ => {},
             }
         }
         let s = &mut self.scene;
@@ -140,6 +141,15 @@ impl SceneLayer {
         splice(&mut s.shadows, |x| x.order, 0, shadow, runs, &plan);
         let (quads_removed, quads_inserted, quads_at) = splice(&mut s.quads, |x| x.order, 1, quad, runs, &plan);
         splice(&mut s.underlines, |x| x.order, 2, underline, runs, &plan);
+        splice(&mut s.monochrome_sprites, |x| x.order, 3, |p| match p {
+            Primitive::MonochromeSprite(x) => Some(*x), _ => None,
+        }, runs, &plan);
+        splice(&mut s.subpixel_sprites, |x| x.order, 4, |p| match p {
+            Primitive::SubpixelSprite(x) => Some(*x), _ => None,
+        }, runs, &plan);
+        splice(&mut s.polychrome_sprites, |x| x.order, 5, |p| match p {
+            Primitive::PolychromeSprite(x) => Some(*x), _ => None,
+        }, runs, &plan);
         let op_new = fresh.len() as u32;
         s.paint_operations
             .splice(op_start as usize..op_end as usize, fresh);

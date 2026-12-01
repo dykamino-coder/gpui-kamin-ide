@@ -211,18 +211,18 @@ impl Scene {
         let open = self.book.open_box.take()?;
         let ops = open.ops..self.paint_operations.len();
         let mut ink = None;
-        let mut plain = true;
+        let plain = super::run_commands::plain_run(
+            &self.paint_operations[ops.clone()],
+            matches!(open.env.painter, RunPainter::Host(_)) && open.env.layer.is_none(),
+        );
         for operation in &self.paint_operations[ops.clone()] {
             match operation {
                 PaintOperation::Primitive(p) => {
-                    // Sprites sort by tile within an order: not in paint order.
-                    plain &= matches!(
-                        p,
-                        Primitive::Shadow(_) | Primitive::Quad(_) | Primitive::Gradient(_) | Primitive::Underline(_)
-                    );
+                    // Scene::finish сохраняет порядок рисования внутри order,
+                    // в том числе у глифов с разными atlas tiles.
                     ink = union(ink, ink_of(p));
                 }
-                _ => plain = false,
+                _ => {},
             }
         }
         Some(BoxRange {

@@ -1,0 +1,108 @@
+//! Регрессия: перенос записанного абзаца при прокрутке не теряет места,
+//! где оформление появится после наведения. Эталон строится заново.
+
+use super::*;
+use crate::document::retained::tests::{View, frame, open};
+use gpui::{Entity, VisualTestContext};
+
+pub(super) fn sequence(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|window, _| {
+        window
+            .painted_sequence()
+            .into_iter()
+            .filter(|(kind, _)| kind != "layer" && kind != "end layer")
+            .map(|(kind, bounds)| format!("{kind} {bounds:?}"))
+            .collect()
+    })
+}
+
+fn page(other: bool) -> String {
+    let other = if other {
+        "<u>already underlined</u>"
+    } else {
+        "plain text"
+    };
+    format!(
+        "<!doctype html><style>html,body{{margin:0;color:#000;background:#fff}}\
+         p{{margin:0;width:300px;font:16px/20px sans-serif}}\
+         .columns{{width:620px;columns:2;column-gap:20px;column-fill:balance}}\
+         a{{color:#00c;text-decoration:none}}a:hover{{text-decoration:underline}}\
+         </style><div style='height:180px'></div><div class=columns><div>\
+         <p><a href='#'>link text</a> {other}</p><div style='height:80px'>column tail</div></div></div>\
+         <div style='height:800px'>tail</div>"
+    )
+}
+
+fn scroll(view: &Entity<View>, cx: &mut VisualTestContext) {
+    frame(cx);
+    // Новый размер требует сборки кадра: записи неизменных блоков
+    // переносятся в новый слой, а не повторяется прежний слой целиком.
+    cx.update(|_, cx| {
+        view.update(cx, |v, _| {
+            v.doc.set_root_scroll_offset((0., 80.));
+            v.viewport.1 = 301.;
+        })
+    });
+    frame(cx);
+    frame(cx);
+}
+
+fn check(cx: &mut TestAppContext, other: bool) {
+    let html = page(other);
+    let steps = [point(px(10.), px(110.)), point(px(350.), px(280.))];
+    let expected: Vec<_> = steps
+        .iter()
+        .map(|pointer| {
+            let (view, fresh) = open(cx, &html);
+            scroll(&view, fresh);
+            fresh.simulate_mouse_move(*pointer, None, Modifiers::default());
+            frame(fresh);
+            frame(fresh);
+            (quads(fresh), sequence(fresh))
+        })
+        .collect();
+    assert_ne!(
+        expected[0].0, expected[1].0,
+        "the pointer must enter the link"
+    );
+    let (view, vcx) = settled(cx, &html, &html.replace("tail", "changed"));
+    update(&view, vcx, &html);
+    update(&view, vcx, &html);
+    scroll(&view, vcx);
+    let (_reader, _sub) = crate::why::test_reader();
+    for round in 0..3 {
+        for (pointer, expected) in steps.iter().zip(&expected) {
+            crate::why::take();
+            let before = frames(&view, vcx);
+            vcx.simulate_mouse_move(*pointer, None, Modifiers::default());
+            frame(vcx);
+            frame(vcx);
+            let after = frames(&view, vcx);
+            let journal = crate::why::take().journal;
+            assert_eq!(
+                first_difference(&quads(vcx), &expected.0),
+                None,
+                "other={other}, round={round}, pointer={pointer:?}: {journal:?}"
+            );
+            assert_eq!(
+                first_difference(&sequence(vcx), &expected.1),
+                None,
+                "glyph order: other={other}, round={round}, pointer={pointer:?}"
+            );
+            assert_eq!(
+                after.0, before.0,
+                "hover rebuilt after scroll: other={other}, pointer={pointer:?}: {journal:?}"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn scroll_then_hover_keeps_empty_places_beside_existing_decoration(cx: &mut TestAppContext) {
+    check(cx, true);
+}
+
+#[gpui::test]
+fn scroll_then_hover_keeps_a_previously_undecorated_paragraph(cx: &mut TestAppContext) {
+    check(cx, false);
+}

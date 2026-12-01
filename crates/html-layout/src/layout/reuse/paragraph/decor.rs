@@ -5,35 +5,12 @@
 //! frame replays, instead of a build.
 
 use super::super::Store;
-use super::Records;
 use crate::style::computed::ResetTextBox;
 use crate::text::paragraph::KeptSlot;
 use std::ops::Range;
 use std::rc::Rc;
 
-/// A record id standing for several records of one node.
-const SEVERAL: u64 = u64::MAX;
-
-impl Records {
-    /// Record `id` keeps the decorated text of `nodes`.
-    pub(super) fn index(&self, id: u64, nodes: impl Iterator<Item = u64>) {
-        let mut index = self.by_node.take();
-        for node in nodes {
-            let at = index.entry(node).or_insert(id);
-            if *at != id {
-                *at = SEVERAL;
-            }
-        }
-        self.by_node.set(index);
-    }
-
-    /// Forget the nodes of records that are gone.
-    pub(super) fn prune_index(&self) {
-        let mut index = self.by_node.take();
-        self.with(|map| index.retain(|_, id| *id == SEVERAL || map.contains_key(id)));
-        self.by_node.set(index);
-    }
-}
+use super::node_index::SEVERAL;
 
 /// What a paint-only change of an element's text decoration did to the kept
 /// paragraphs (`Store::restyle_decorations`).
@@ -75,8 +52,8 @@ impl DecorRepaint {
         let keys = layer.host_keys(self.owner);
         let painted = if keys.is_empty() {
             Err("the layer holds no decoration run of the paragraph")
-        } else if !keys.iter().all(|k| para.decor_run_known(k)) {
-            Err("the layer holds decoration runs of another paint of the paragraph")
+        } else if !para.decor_runs_complete(&keys) {
+            Err("the layer holds an incomplete set of the paragraph's painted lines")
         } else {
             let range = &self.range;
             let touches = |key: &gpui::HostRun| para.decor_run_touches(key, range);

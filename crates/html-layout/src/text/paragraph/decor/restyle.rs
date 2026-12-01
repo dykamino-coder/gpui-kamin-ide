@@ -167,8 +167,7 @@ impl Paragraph {
             });
         }
         self.decor_spans = spans;
-        // Prepared from the new runs when next painted.
-        self.invalidate_prepared();
+        self.refresh_prepared_decorations();
         (lo < hi).then_some(lo..hi).ok_or("the element has no text")
     }
 
