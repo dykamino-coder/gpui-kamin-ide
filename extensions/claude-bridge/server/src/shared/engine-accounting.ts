@@ -52,3 +52,17 @@ export function isEngineUsageLine(line: Line | null | undefined): boolean {
 export function isUsagelessItemLine(line: Line | null | undefined): boolean {
   return line?.type === 'assistant' && lineEngine(line) !== 'claude'
 }
+
+/** Message id prefix of the assistant records Bridge writes into a Claude
+ *  transcript (pty/claude-journal.ts): another engine's turns, given to a
+ *  Claude session. No Claude API response; their usage is an estimate. */
+export const BRIDGE_MESSAGE_ID_PREFIX = 'msg_bridge_'
+
+/** An assistant record Bridge wrote into a Claude transcript: never a
+ *  response of the Claude API, so never Claude usage. Its turn is billed
+ *  where it happened (the conversation's log, its own engine). */
+export function isBridgeRecord(line: { type?: unknown; message?: unknown } | null | undefined): boolean {
+  if (line?.type !== 'assistant') return false
+  const id = (line.message as { id?: unknown } | undefined)?.id
+  return typeof id === 'string' && id.startsWith(BRIDGE_MESSAGE_ID_PREFIX)
+}

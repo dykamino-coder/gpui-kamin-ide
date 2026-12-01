@@ -9,6 +9,7 @@ import { lifecycleLog } from '../logging/lifecycle'
 import { JsonlWatcher } from './jsonl-watcher'
 import { sessionCliControl } from './session-cli-control'
 import { segmentSubagentsDir, startSegmentPump } from '../conversation/conversation'
+import { scheduleConversationSync } from './conversation-sync'
 import { leanEntries } from './jsonl-projection'
 import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { handleJsonlUserEntry } from './session-stats-recorder'
@@ -58,7 +59,7 @@ function startJsonlWatcher(
   const settingsDir = conversation?.dir ?? session.settingsDir
   if (conversation) {
     startTime = 0
-    session.segmentPump = startSegmentPump(conversation) ?? undefined
+    session.segmentPump = startSegmentPump(conversation, () => scheduleConversationSync(conversation)) ?? undefined
   }
   // All watcher callbacks send via session.ws (not the captured ws) so a
   // reattached client keeps receiving entries.

@@ -473,28 +473,30 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     return id
   }
 
-  it('after a switch the joining engine finds an early fact the handoff block left out, both ways', async () => {
-    // Claude first: the fact is only in an early answer, then the chat outgrows the block.
+  it('after a switch the joining engine finds an early fact in its own native history, both ways', async () => {
+    // Claude first: the fact is only in an early answer, a few turns back. The
+    // joining engine gets the conversation natively, not as a block, so the
+    // chat need not outgrow a block to prove the fact arrives verbatim.
     const c = await chat('claude')
     await say(c, '/fake-note KESTREL-4417', 'k0')
     await c.entry((e) => e.type === 'assistant' && text(e) === 'noted: KESTREL-4417', 15_000)
-    for (let i = 1; i <= 36; i++) {
+    for (let i = 1; i <= 3; i++) {
       await say(c, `/fake-note filler${i}-${'x'.repeat(2000)}`, `k${i}`)
       await c.entry((e) => e.type === 'assistant' && text(e).startsWith(`noted: filler${i}-`), 15_000)
     }
     const cFirst = await conversationOf(c)
     const cId = await switchTo(c, 'codex', 'gpt-fake', cFirst)
-    const block = await blockOf(cId)
-    expect(block).toContain('<history-note>')
-    expect(block).toContain(`Conversation id: ${cId}`)
-    expect(block).toMatch(/Not shown above: \d+ earlier turns/)
-    expect(block).toContain('mcp__bridge__project_session_search')
-    expect(block).not.toContain('KESTREL-4417')
-    expect(Buffer.byteLength(block)).toBeLessThanOrEqual(64_000)
-    // The block rides with the first message after the switch.
-    await say(c, 'first after switch', 'k-f')
-    await c.entry((e) => text(e).startsWith('echo: first after switch'), 15_000)
-    // The codex stub does what the note says: search, then read around the hit.
+    // ChatGPT joins in its own new thread given the whole conversation as its
+    // history: no hidden block, and the early fact is there verbatim.
+    expect(await blockOf(cId)).toBe('')
+    const n0 = c.entries().length
+    await say(c, '/fake-recall KESTREL-4417', 'k-f')
+    const recalledC = await c.entry(
+      (e) => c.entries().indexOf(e) >= n0 && e.type === 'assistant' && text(e).startsWith('recall:'),
+      15_000,
+    )
+    expect(text(recalledC)).toContain('noted: KESTREL-4417')
+    // The search tools still find it in the conversation: search, then read around the hit.
     const n = c.entries().length
     await say(c, '/fake-mcp project_session_search {"query":"KESTREL-4417"}', 'k-s')
     const found = await c.entry(
@@ -526,19 +528,26 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     const x = await chat('codex')
     await say(x, `${'p'.repeat(250)} OSPREY-9157`, 'o0')
     await x.entry((e) => text(e).startsWith('echo: ') && text(e).includes('OSPREY-9157'), 15_000)
-    for (let i = 1; i <= 18; i++) {
+    for (let i = 1; i <= 3; i++) {
       await say(x, `filler${i} ${'y'.repeat(2000)}`, `o${i}`)
       await x.entry((e) => text(e).startsWith(`echo: filler${i} `), 15_000)
     }
     const xFirst = await conversationOf(x)
     const xId = await switchTo(x, 'claude', 'sonnet', xFirst)
-    const back = await blockOf(xId)
-    expect(back).toContain('mcp__user-tools__project_session_search')
-    expect(back).not.toContain('mcp__bridge__')
-    expect(back).not.toContain('OSPREY-9157')
+    // Claude joins in its own transcript written with the whole conversation:
+    // no hidden block, and the early fact is there verbatim.
+    expect(await blockOf(xId)).toBe('')
+    let n3 = x.entries().length
+    await say(x, '/fake-recall OSPREY-9157', 'o-r')
+    const recalled = await x.entry(
+      (e) => x.entries().indexOf(e) >= n3 && e.type === 'assistant' && text(e).startsWith('recall:'),
+      15_000,
+    )
+    expect(text(recalled)).toContain(`${'p'.repeat(250)} OSPREY-9157`)
     await say(x, '/fake-note ready', 'o-f')
     await x.entry((e) => e.type === 'assistant' && text(e) === 'noted: ready', 15_000)
-    const n3 = x.entries().length
+    // The search tool still finds it in the conversation, under Claude's name.
+    n3 = x.entries().length
     await say(x, '/fake-tool project_session_search {"query":"OSPREY-9157"}', 'o-s')
     const answer = await x.entry(
       (e) => x.entries().indexOf(e) >= n3 && e.type === 'assistant' && text(e).startsWith('tool said:'),
