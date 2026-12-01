@@ -18,7 +18,7 @@ mod background;
 const STYLE: &str = "html,body{margin:0;color:#000;background:#fff}p{margin:0 0 4px;width:300px}\
      a{color:#00c;text-decoration:none}a[data-edit]{text-decoration:underline}\
      a[data-edit=\"2\"]{text-decoration:underline overline #c00}\
-     .j{text-align:justify}.s{text-shadow:1px 1px 2px #777}\
+     .j{text-align:justify}.r{direction:rtl}.s{text-shadow:1px 1px 2px #777}\
      .e{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}";
 
 /// Paragraphs with links; the link of the third paragraph takes `edit`, its

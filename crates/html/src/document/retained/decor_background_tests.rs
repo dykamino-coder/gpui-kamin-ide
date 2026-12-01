@@ -23,6 +23,21 @@ fn multiline_bidi_and_justified_glyphs_keep_their_paint_order(cx: &mut TestAppCo
     }
 }
 
+/// A right-to-left paragraph, flat and justified, with and without mixed
+/// scripts in the link: its lines start at the right edge and its visual runs
+/// are placed right to left, and the repainted runs keep that order.
+#[gpui::test]
+fn rtl_paragraphs_keep_their_paint_order(cx: &mut TestAppContext) {
+    for text in ["link text", "abc אבג def مرحبا ghi"] {
+        for class in ["r", "r j"] {
+            for (replayed, scene, fresh) in edits(cx, &STEPS, text, class, false) {
+                assert!(replayed);
+                assert_eq!(first_difference(&scene, &fresh), None, "class={class}");
+            }
+        }
+    }
+}
+
 #[gpui::test]
 fn a_refused_text_host_keeps_p_hover_background(cx: &mut TestAppContext) {
     let html = "<!doctype html><style>html,body{margin:0;background:white}\
