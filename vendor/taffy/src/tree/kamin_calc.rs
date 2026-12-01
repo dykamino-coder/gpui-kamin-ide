@@ -179,7 +179,7 @@ fn resolve(handle: *const (), basis: f32) -> f32 {
         "calc handle unknown to the current tree: {handle:?}"
     );
     match found {
-        Some(Entry::Pair(px, fraction)) if fraction == 0.0 => px,
+        Some(Entry::Pair(px, 0.0)) => px,
         Some(Entry::Pair(px, fraction)) => px + fraction * basis,
         Some(Entry::Eval(eval)) => eval(basis),
         None => 0.0,
