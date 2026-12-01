@@ -28,6 +28,7 @@ mod text;
 
 pub use apply::ApplyError;
 pub use mutation::{Mutation, SourceNode};
+pub use pointer_state::PointedElement;
 pub(super) use repaint::Kept;
 
 use super::{BuildReport, Document, DocumentFailure, RevisionStatus, base_url};

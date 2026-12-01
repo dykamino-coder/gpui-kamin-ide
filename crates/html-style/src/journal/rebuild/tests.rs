@@ -88,6 +88,10 @@ fn the_panel_summary_is_the_last_frame_that_did_work() {
     // A replayed frame keeps the summary of the frame that worked.
     layout_call(1);
     crate::journal::window_frame();
-    assert_eq!(last_rebuild(), Some(worked));
+    assert_eq!(last_rebuild(), Some(worked.clone()));
+    // A recorder takes each frame that did work, with its time.
+    let (frames, more) = take_frame_summaries();
+    assert_eq!((frames.last(), more), (Some(&worked), 0));
+    assert!(worked.at.is_some());
     take_rebuilds();
 }

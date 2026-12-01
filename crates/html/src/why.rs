@@ -22,7 +22,7 @@ mod paint_work;
 pub(crate) mod rebuilds;
 pub use kamin_style::journal::{
     Request as GeometryRequest, Summary as RebuildSummary, WORKS as REBUILD_WORKS, last_rebuild,
-    request_geometry,
+    request_geometry, take_frame_summaries,
 };
 mod report;
 pub(crate) mod root;

@@ -74,8 +74,12 @@ impl Browser {
     }
 
     fn shortcut(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(feature = "why-profiler")]
+        self.record_key(event);
         match (event.keystroke.modifiers.alt, event.keystroke.key.as_str()) {
             (_, "f3") => self.toggle_hud(window, cx),
+            #[cfg(feature = "why-profiler")]
+            (_, "f9") => self.toggle_record(window, cx),
             (_, "f5") => self.reload(window, cx),
             (_, "f11") => {
                 self.preset_width = None;
@@ -155,6 +159,10 @@ impl Render for Browser {
             .child(body);
         if self.selector_open {
             root = root.child(self.selector(cx));
+        }
+        #[cfg(feature = "why-profiler")]
+        if self.hud.recording() {
+            root = root.child(crate::hud::record::input::listeners(cx));
         }
         if self.hud.visible {
             // Page boxes lifted in paint order are window-level deferred layers

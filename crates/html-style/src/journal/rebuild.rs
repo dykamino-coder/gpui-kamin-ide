@@ -110,7 +110,12 @@ pub struct Summary {
     pub nodes: [u64; 4],
     pub top: Option<((Work, &'static str, &'static str), u64)>,
     pub layout_calls: u32,
+    /// When the frame was painted (a session recording matches it to inputs).
+    pub at: Option<std::time::Instant>,
 }
+
+/// Frame summaries kept for a recorder between two `take_frame_summaries`.
+const RECENT: usize = 512;
 
 struct Ledger {
     taken: Rebuilds,
@@ -119,6 +124,8 @@ struct Ledger {
     /// `request_layout` calls of the current window frame.
     frame_calls: u32,
     last: Option<Summary>,
+    /// The frames that did work since the last take (`RECENT`), and those past it.
+    recent: (Vec<Summary>, u64),
     frames: u64,
     /// The mark being applied (`Source`).
     source: &'static str,
@@ -133,6 +140,7 @@ static LEDGER: Shared<Ledger> = Shared::new(Ledger {
     frame: Rebuilds::new(),
     frame_calls: 0,
     last: None,
+    recent: (Vec::new(), 0),
     frames: 0,
     source: "frame",
     input: None,
@@ -196,13 +204,24 @@ pub(super) fn roll() {
     let calls = std::mem::take(&mut l.frame_calls);
     // A replayed frame (no record, one call or none) keeps the last summary.
     if frame.records != [0; 4] || calls > 1 {
-        l.last = Some(Summary {
+        let summary = Summary {
             frame: l.frames,
             nodes: frame.nodes,
             top: frame.top(),
             layout_calls: calls,
-        });
+            at: Some(std::time::Instant::now()),
+        };
+        match l.recent.0.len() < RECENT {
+            true => l.recent.0.push(summary.clone()),
+            false => l.recent.1 += 1,
+        }
+        l.last = Some(summary);
     }
+}
+
+/// The frames that did work since the last take, and how many were past the bound.
+pub fn take_frame_summaries() -> (Vec<Summary>, u64) {
+    std::mem::take(&mut LEDGER.lock().recent)
 }
 
 /// The ledger since the last take.
@@ -221,6 +240,7 @@ pub(super) fn clear() {
     l.taken = Rebuilds::new();
     l.frame = Rebuilds::new();
     l.frame_calls = 0;
+    l.recent = (Vec::new(), 0);
     l.input = None;
     l.request = None;
 }

@@ -1,5 +1,6 @@
 //! The rebuild ledger of a `:hover` change: every record names the hover as
-//! its source, a style group as its reason and the element it reached.
+//! its source, a style group as its reason and the element it reached; and
+//! how a session recording names the element under the pointer.
 
 use super::states::source;
 use crate::document::Document;
@@ -33,4 +34,19 @@ fn a_hover_records_what_it_rebuilt_and_why() {
     // A state no rule reads restyles nothing and records nothing.
     doc.set_active(Some(&link)).unwrap();
     assert!(take_rebuilds().entries.is_empty());
+}
+
+#[test]
+fn a_pointed_element_is_named_for_a_session_recording() {
+    let doc = Document::builder(LINK, "").build().unwrap();
+    // Key 0: over the document but no box, which is its document element.
+    let root = doc.pointed(0).expect("the document element");
+    assert_eq!(root.tag, "html");
+    assert_eq!(root.text, "before link after other");
+    let key = source(&doc.source_dom(), "l").unwrap().key().packed();
+    let link = doc.pointed(key).expect("the link");
+    assert_eq!(
+        (link.tag.as_str(), link.id.as_str(), link.text.as_str()),
+        ("a", "l", "link")
+    );
 }

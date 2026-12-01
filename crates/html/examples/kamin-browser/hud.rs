@@ -8,6 +8,9 @@ mod frames;
 mod gpu;
 #[path = "hud/process.rs"]
 mod process;
+#[cfg(feature = "why-profiler")]
+#[path = "hud/record.rs"]
+pub mod record;
 
 use crate::{app::Browser, viewport};
 use gpui::{App, Context, IntoElement, SharedString, Task, Window, div, prelude::*, px, rgb, rgba};
@@ -21,6 +24,11 @@ pub struct Hud {
     cores: f64,
     #[cfg(feature = "why-profiler")]
     frames: frames::Frames,
+    /// The session being recorded (`record`).
+    #[cfg(feature = "why-profiler")]
+    pub recorder: Option<record::Recorder>,
+    /// The last word about recording (where it goes, where it was saved).
+    pub note: Option<String>,
 }
 
 fn mb(bytes: u64) -> f64 {
@@ -39,13 +47,29 @@ impl Hud {
             cores: std::thread::available_parallelism().map_or(1., |n| n.get() as f64),
             #[cfg(feature = "why-profiler")]
             frames: frames::Frames::new(window, cx),
+            #[cfg(feature = "why-profiler")]
+            recorder: None,
+            note: None,
         }
+    }
+
+    /// A session records.
+    pub fn recording(&self) -> bool {
+        #[cfg(feature = "why-profiler")]
+        return self.recorder.is_some();
+        #[cfg(not(feature = "why-profiler"))]
+        false
+    }
+
+    /// The engine journal records while the panel shows or a session records.
+    pub fn watch(&mut self) {
+        #[cfg(feature = "why-profiler")]
+        self.frames.watch(self.visible || self.recording());
     }
 
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
-        #[cfg(feature = "why-profiler")]
-        self.frames.watch(self.visible);
+        self.watch();
         // A hidden panel takes no samples; the next one starts a fresh interval.
         self.last = None;
         self.lines = vec!["Profiler: first sample in one second".into()];
@@ -61,7 +85,10 @@ impl Hud {
         let mut lines = Vec::new();
         #[cfg(feature = "why-profiler")]
         {
-            let frames = self.frames.drain();
+            let frames = self.frames.drain(self.recorder.is_some());
+            if let Some(r) = self.recorder.as_mut() {
+                r.frames(&frames.rows, frames.skipped, frames.lost);
+            }
             let fps = elapsed.map_or(0., |seconds| f64::from(frames.presented) / seconds);
             lines.push(format!(
                 "FRAMES  {fps:.0} FPS   interval avg/max {} ms",
@@ -82,18 +109,20 @@ impl Hud {
         }
         #[cfg(not(feature = "why-profiler"))]
         lines.push("FRAMES  built without engine journal (why-profiler)".to_owned());
-        match (process, self.last, elapsed) {
+        let cpu = match (process, self.last, elapsed) {
             (Some(process), Some((_, before)), Some(seconds)) => {
-                let cpu = process.cpu_100ns.saturating_sub(before.cpu_100ns) as f64 / 1e7 / seconds;
-                lines.push(format!(
-                    "CPU     {:.1} % of one core   {:.1} % of machine ({:.0} logical cores)",
-                    cpu * 100.,
-                    cpu * 100. / self.cores,
-                    self.cores
-                ));
+                Some(process.cpu_100ns.saturating_sub(before.cpu_100ns) as f64 / 1e7 / seconds)
             }
-            _ => lines.push("CPU     -".to_owned()),
-        }
+            _ => None,
+        };
+        lines.push(cpu.map_or("CPU     -".to_owned(), |cpu| {
+            format!(
+                "CPU     {:.1} % of one core   {:.1} % of machine ({:.0} logical cores)",
+                cpu * 100.,
+                cpu * 100. / self.cores,
+                self.cores
+            )
+        }));
         if let Some(process) = process {
             lines.push(format!(
                 "MEMORY  private {:.0} MB   working set {:.0} MB (peak {:.0})",
@@ -129,13 +158,30 @@ impl Hud {
             "        engine textures {:.1} MB   {device}",
             mb(textures)
         ));
+        #[cfg(feature = "why-profiler")]
+        if let Some(r) = self.recorder.as_mut() {
+            r.load(serde_json::json!({"cpu_core_pct": cpu.map(|c| c * 100.),
+                "private_bytes": process.map(|p| p.private), "working_bytes": process.map(|p| p.working),
+                "gpu_load_pct": gpu.load, "gpu_dedicated_bytes": gpu.dedicated,
+                "gpu_shared_bytes": gpu.shared, "texture_bytes": textures}));
+            lines.push(format!(
+                "RECORD  {} s   {} actions   {:.1} MB   {}",
+                r.seconds(),
+                r.actions,
+                mb(r.bytes),
+                r.path.display()
+            ));
+        }
+        if let (Some(note), false) = (&self.note, self.recording()) {
+            lines.push(note.clone());
+        }
         lines.push(format!(
             "WINDOW  page {:.0} x {:.0}   scale {:.2}",
             viewport.0,
             viewport.1,
             window.scale_factor()
         ));
-        lines.push("F3 - hide. The panel itself draws 1 frame/s.".to_owned());
+        lines.push("F3 - hide, F9 - record. The panel itself draws 1 frame/s.".to_owned());
         self.lines = lines.into_iter().map(SharedString::from).collect();
         if let Some(process) = process {
             self.last = Some((now, process));
@@ -170,7 +216,7 @@ pub fn start(window: &mut Window, cx: &mut Context<Browser>) -> Task<()> {
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let alive = this.update_in(cx, |this, window, cx| {
-                if !this.hud.visible {
+                if !this.hud.visible && !this.hud.recording() {
                     return false;
                 }
                 let viewport = this.viewport;
@@ -189,7 +235,7 @@ impl Browser {
     pub fn toggle_hud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hud.toggle();
         // Dropping the task cancels its pending timer instead of parking a loop.
-        self.hud_task = if self.hud.visible {
+        self.hud_task = if self.hud.visible || self.hud.recording() {
             Some(start(window, cx))
         } else {
             None

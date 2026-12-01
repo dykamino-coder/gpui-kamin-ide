@@ -28,6 +28,16 @@ pub struct Sample {
     pub present: Span,
     pub interval: Span,
     pub dirty_to_present: Span,
+    /// Each presented frame, only while a session records (`drain`).
+    pub rows: Vec<Row>,
+}
+
+/// One presented frame of a recorded session.
+pub struct Row {
+    pub end: Instant,
+    pub draw: Duration,
+    pub present: Duration,
+    pub dirty: Option<Duration>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -71,7 +81,9 @@ impl Frames {
 
     /// A hidden panel lets the journal go quiet (it costs nothing then).
     pub fn watch(&mut self, on: bool) {
-        self.why = on.then(kamin_html::why::subscribe);
+        if on != self.why.is_some() {
+            self.why = on.then(kamin_html::why::subscribe);
+        }
     }
 
     /// The last document frame that did work again: nodes by kind and the main reason.
@@ -95,7 +107,8 @@ impl Frames {
         )
     }
 
-    pub fn drain(&mut self) -> Sample {
+    /// The frames since the last drain; `rows`: also each presented frame.
+    pub fn drain(&mut self, rows: bool) -> Sample {
         let batch = self.collector.collect_unseen();
         let mut sample = Sample {
             lost: batch.lost,
@@ -115,8 +128,17 @@ impl Frames {
                     sample
                         .present
                         .add(present.present_end.duration_since(present.present_start));
-                    if let Some(total) = frame.dirty_to_present_duration() {
+                    let dirty = frame.dirty_to_present_duration();
+                    if let Some(total) = dirty {
                         sample.dirty_to_present.add(total);
+                    }
+                    if rows {
+                        sample.rows.push(Row {
+                            end: present.present_end,
+                            draw: draw.draw_end.duration_since(draw.draw_start),
+                            present: present.present_end.duration_since(present.present_start),
+                            dirty,
+                        });
                     }
                     if let Some(last) = self.last_present {
                         sample
