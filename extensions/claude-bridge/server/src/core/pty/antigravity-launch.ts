@@ -4,26 +4,28 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
 import { config as serverConfig } from '../config'
 import { nativeTranscriptPath } from '../conversation/conversation'
 import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
-import { buildInteractiveEnv } from './session-env'
+import { sessionOffersTool } from './mcp-session-catalog'
 import { attachOutputDebounce, sendToClient } from './session-io'
+import { agyEffortOf, changeAntigravitySettings } from './antigravity-models'
+import { antigravityProcess } from './antigravity-catalog'
+import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
   ANTIGRAVITY_SIGN_IN_REQUIRED,
   observeAntigravitySignIn,
   prepareAntigravityHome,
 } from './antigravity-home'
-import { engineDescriptor } from '../engine/engines'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -32,6 +34,8 @@ import type { PtySession } from './types'
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const validId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)
+/** The Bridge gateway's name in mcp_config.json; agy names its tools after it. */
+const AGY_MCP_SERVER = 'bridge'
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
@@ -59,7 +63,17 @@ export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
   resume: 'native',
   liveSource: 'transcript',
+  // agy's effort is the variant named by its model id (antigravity-models.ts):
+  // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
+  changeSettings: changeAntigravitySettings,
+  // SessionStart names the conversation before agy writes its transcript: an
+  // empty chat has nothing to resume yet.
+  hasNativeConversation(dir, id) {
+    const { appDir } = prepareAntigravityHome()
+    const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
+    return !!input && fs.existsSync(input)
+  },
   async prepareSegmentResume(segment) {
     const { appDir } = prepareAntigravityHome()
     const input =
@@ -78,10 +92,8 @@ export const antigravityDriver: EngineDriver = {
 
 async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const { config, settingsDir, host, signal } = launch
-  const developmentCli = devCli()
-  await waitForDevCliStartup(developmentCli, signal)
-  const { home, appDir } = prepareAntigravityHome()
-  const toolPrefix = engineDescriptor('antigravity').mcpToolPrefix
+  await waitForDevCliStartup(devCli(), signal)
+  const { appDir } = prepareAntigravityHome()
   const mcpEndpoint = await mcpIdentity(launch.tokenId, settingsDir)
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
@@ -185,18 +197,22 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     }
     switch (event) {
       case 'PreToolUse': {
-        const call = payload.toolCall
-        const name = record(call) ? call.name : undefined
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
-        const allowed =
-          typeof name === 'string' && session.registeredTools.some((tool) => `${toolPrefix}${tool.name}` === name)
+        // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
+        const tool = bridgeToolName(payload.toolCall, AGY_MCP_SERVER)
+        const allowed = tool !== undefined && sessionOffersTool(session, tool)
         return {
           decision: allowed ? 'auto_approve' : 'deny',
-          reason: allowed ? 'Bridge client permission gateway' : 'Only registered Bridge MCP tools are permitted',
+          reason: allowed ? 'Bridge client permission gateway' : 'Only Bridge MCP gateway tools are permitted',
         }
       }
       case 'PreInvocation':
+        // The first model call of a turn: its error and interruption are not shown yet.
+        if (!inTurn) {
+          drain()
+          if (!failed) transcript?.turnStarted()
+        }
         inTurn = true
         control?.nativeStatus('working')
         return undefined
@@ -262,7 +278,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       path.join(workspace, 'mcp_config.json'),
       JSON.stringify({
         mcpServers: {
-          bridge: {
+          [AGY_MCP_SERVER]: {
             serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${mcpEndpoint.id}`,
             headers: { Authorization: `Bearer ${mcpEndpoint.token}` },
           },
@@ -270,28 +286,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }),
       { mode: 0o600 },
     )
-    const env = { ...buildInteractiveEnv(), ...engineDescriptor('antigravity').cli.env }
-    // Общий дом сервера: вход один раз на сервер. Поддержку HOME и
-    // ANTIGRAVITY_APP_DATA_DIR (имя из бинарника) реальным agy проверит владелец.
-    env.HOME = home
-    env.USERPROFILE = home
-    env.ANTIGRAVITY_APP_DATA_DIR = appDir
-    // agy — Go, а не Node: доверенный CA Bridge передаём и под его именем
-    // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
-    if (env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
+    const cli = antigravityProcess()
+    const env = cli.env
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
     env[AGY_HOOK_BASE_ENV] = `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
+    // A resumed chat runs the model last picked in it (a wake, a server
+    // restart); its id names the effort variant, so the level comes back too.
+    if (!config.model && config.resumeConversationId)
+      config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
+    // Only `--model`: `--effort` would conflict with the variant in the id.
+    config.effort = (config.model && agyEffortOf(config.model)?.level) || undefined
     const args: string[] = []
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
-    const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
-    if (developmentCli && !fs.existsSync(fixture)) throw new Error('Antigravity fake CLI unavailable')
-    const pty = await spawnInteractivePty(
-      launch,
-      developmentCli?.command ?? (process.platform === 'win32' ? 'agy.cmd' : 'agy'),
-      [...(developmentCli ? [fixture] : []), ...args],
-      env,
-    )
+    const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     pty.onExit(stop)
     session = { ...interactiveSession(launch, pty, mcpToken, mcpEndpoint), nativeHooks }
     control = new SessionCliControl(session)

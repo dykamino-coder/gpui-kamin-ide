@@ -183,9 +183,11 @@ describe('engine switch: first-turn context', () => {
     const manifest = commitSwitch(plan)
     const input = path.join(home, 'fake-google-native.jsonl')
     const projection = path.join(slugDirOf(plan.segment.settingsDir), `${NATIVE}.jsonl`)
+    // Trajectory steps as agy 1.5.20 writes them (pty/antigravity-steps.ts).
     fs.writeFileSync(
       input,
-      '{"type":"user","content":"continue FALCON"}\n{"type":"assistant","content":"Google answer"}\n',
+      '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"continue FALCON"}\n' +
+        '{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"Google answer"}\n',
     )
     new AntigravityTranscript(input, projection, NATIVE, () => {}).drain()
     const pump = startSegmentPump(plan.ref)!
