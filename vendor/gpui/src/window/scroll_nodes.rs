@@ -96,6 +96,11 @@ pub(crate) struct ScrollNodeRecord {
     /// Marked a primitive drawn through a matrix a shift cannot move exactly,
     /// without its pivot (`Scene::pivot_of`): replayed only unmoved.
     pub(crate) unpivoted: bool,
+    /// KaminIDE patch: marked a primitive clipped by the rounded overflow
+    /// clip of the box right outside it (`Window::corner_clip`): the curve
+    /// moves with the node's parent, so the node replays only moving with
+    /// its parent, not scrolled itself (`ScrollRefusal::Curve`).
+    pub(crate) curve_fixed: bool,
     /// Paired with a paint that has not ended yet.
     pub(crate) pending: bool,
 }
@@ -360,6 +365,7 @@ impl Window {
             torn: None,
             landed: false,
             unpivoted: false,
+            curve_fixed: false,
             pending: false,
         });
         self.next_frame.scroll_node_stack.push(index);

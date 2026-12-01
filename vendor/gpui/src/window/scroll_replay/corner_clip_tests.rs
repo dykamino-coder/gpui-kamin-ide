@@ -78,6 +78,87 @@ fn the_children_of_a_rounded_box_carry_its_curve(cx: &mut TestAppContext) {
         .unwrap();
 }
 
+/// A rounded scroller inside a scrolling page: the page's step moves the
+/// scroller's box, curve and paint alike, and replays; the scroller's own
+/// step leaves its curve where it is and paints it again.
+#[crate::test]
+fn a_rounded_scroller_moves_with_the_page_and_paints_its_own_step_again(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    window
+        .update(cx, |_, window, _| {
+            window.scroll_interest_margin = px(100.);
+            for page_step in [true, false] {
+                let (page, scroller) = (ScrollHandle::new(), ScrollHandle::new());
+                page.set_max_offset(point(px(0.), px(1000.)));
+                scroller.set_max_offset(point(px(0.), px(1000.)));
+                let (outer, inner) = (ScrollNodeId::of(&page), ScrollNodeId::of(&scroller));
+                window.invalidator.set_phase(DrawPhase::Prepaint);
+                let (_, prepaint) = window.record_retained_prepaint(|window| {
+                    window.with_scroll_node_prepaint(&page, rect(0., 0., 200., 200.), |window| {
+                        window.with_scroll_node_prepaint(&scroller, rect(0., 40., 100., 50.), |_| {});
+                    });
+                });
+                window.invalidator.set_phase(DrawPhase::Paint);
+                let style = rounded(Overflow::Hidden);
+                let (_, paint) = window.record_retained_paint(|window| {
+                    window.with_scroll_node_paint(outer, |window| {
+                        window.with_child_style(&style, rect(0., 40., 100., 50.), |window| {
+                            window.with_scroll_node_paint(inner, |window| quad(window, 60.));
+                        });
+                    });
+                });
+                let before = curves(window)[0];
+                std::mem::swap(&mut window.rendered_frame, &mut window.next_frame);
+                window.next_frame.clear();
+                let handle = if page_step { &page } else { &scroller };
+                handle.set_offset(point(px(0.), px(-20.)));
+                let plan = window.plan_scrolled_replay(&prepaint, &paint, None);
+                assert_eq!(plan.is_some(), page_step, "page step {page_step}");
+                if let Some(plan) = plan {
+                    window.invalidator.set_phase(DrawPhase::Prepaint);
+                    window.replay_retained_prepaint_scrolled(&prepaint, &plan);
+                    window.invalidator.set_phase(DrawPhase::Paint);
+                    window.replay_retained_paint_scrolled(&paint, &plan);
+                    let moved = before.moved(point(px(0.), px(-20.)).scale(window.scale_factor()));
+                    assert_eq!(curves(window), vec![moved], "the scroller's curve moves with the page");
+                }
+                window.next_frame.clear();
+            }
+        })
+        .unwrap();
+}
+
+/// Rounded boxes nested in each other: the children carry one curve that
+/// clips as both (`CornerClip::within`), and an inner box inside the outer
+/// curve keeps its own.
+#[crate::test]
+fn nested_rounded_boxes_clip_their_children_by_both_curves(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    window
+        .update(cx, |_, window, _| {
+            window.invalidator.set_phase(DrawPhase::Paint);
+            let outer = rounded(Overflow::Hidden);
+            let mut flush = rounded(Overflow::Hidden);
+            let r = AbsoluteLength::from(px(2.));
+            flush.corner_radii = Corners { top_left: r, top_right: r, bottom_right: r, bottom_left: r };
+            flush.border_widths = Edges::default();
+            window.with_child_style(&outer, rect(0., 0., 100., 50.), |window| {
+                // Flush with the outer padding edge: the outer curve wins there.
+                window.with_child_style(&flush, rect(4., 2., 96., 48.), |window| quad(window, 10.));
+                // On the outer left side, away from its corners: its own curve.
+                window.with_child_style(&flush, rect(4., 15., 20., 20.), |window| quad(window, 20.));
+            });
+            let scale = window.scale_factor();
+            let curves = curves(window);
+            assert_eq!(curves[0].bounds, rect(4., 2., 96., 48.).scale(scale));
+            assert_eq!(curves[0].radii_x, [6., 10., 10., 6.].map(|r| r * scale));
+            assert_eq!(curves.len(), 2);
+            assert_eq!(curves[1].bounds, rect(4., 15., 20., 20.).scale(scale));
+            assert_eq!(curves[1].radii_x, [2.; 4].map(|r| r * scale));
+        })
+        .unwrap();
+}
+
 /// A scroller inside a rounded box: the box's curve stays put while the
 /// scroller's paint moves, so a step paints the node again. A rounded box
 /// inside the scroller moves with it: the step replays its paint moved,

@@ -270,6 +270,6 @@ impl Window {
         mem::swap(&mut self.layer_recording, &mut state.1);
         let bindings = state.1.map_or_else(Vec::new, |r| r.bindings);
         let scroll = &state.0.scroll;
-        (!scroll.lost && !scroll.unpivoted).then_some((state.0, bindings))
+        (!scroll.lost && !scroll.unpivoted && !scroll.curve_fixed).then_some((state.0, bindings))
     }
 }

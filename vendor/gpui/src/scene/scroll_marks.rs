@@ -84,6 +84,9 @@ pub(crate) struct ScrollBook {
     /// shift cannot move exactly, without its pivot: the node cannot be
     /// replayed moved (`Window::note_unpivoted`).
     pub(crate) unpivoted: bool,
+    /// KaminIDE patch: a primitive marked under the open node carries the
+    /// rounded clip of the box right outside it (`ScrollNode::curve_fixed`).
+    pub(crate) curve_fixed: bool,
     /// Of a paint record's scene: the pivots of the unmarked primitives it
     /// holds (painted under the nodes open before it began), by command, so
     /// a copy marked where it lands keeps them (`copying`).
@@ -101,7 +104,7 @@ impl ScrollBook {
         self.carry = None;
         self.relayed.clear();
         self.has_nodes = false;
-        (self.pivot, self.unpivoted) = (None, false);
+        (self.pivot, self.unpivoted, self.curve_fixed) = (None, false, false);
         self.pivots.clear();
         self.copying = None;
     }

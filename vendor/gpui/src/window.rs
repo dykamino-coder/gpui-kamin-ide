@@ -4961,7 +4961,19 @@ impl Window {
         if m != TransformationMatrix::unit() {
             clip = crate::scene::affine_transform::corner_mapped(clip, &m);
         }
-        (!clip.is_none()).then(|| (clip, self.next_frame.scroll_paint.open.len()))
+        if clip.is_none() {
+            return None;
+        }
+        let open = self.next_frame.scroll_paint.open.len();
+        // Inside an outer rounded clip both clip the children: the curve an
+        // outer box shapes is pinned where that box set it.
+        Some(match self.corner_clip {
+            Some((outer, at)) => match clip.within(outer) {
+                (clip, true) => (clip, at),
+                (clip, false) => (clip, open),
+            },
+            None => (clip, open),
+        })
     }
 
     #[inline(never)]

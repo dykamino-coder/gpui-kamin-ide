@@ -120,6 +120,7 @@ impl FrameMiss {
                 ScrollRefusal::LayerReservoir => "frame_miss.scroll_layerreservoir",
                 ScrollRefusal::Transform => "frame_miss.scroll_transform",
                 ScrollRefusal::Fractional => "frame_miss.scroll_fractional",
+                ScrollRefusal::Curve => "frame_miss.scroll_curve",
             },
         }
     }

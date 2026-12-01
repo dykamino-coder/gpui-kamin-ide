@@ -63,6 +63,84 @@ impl CornerClip {
             radii_y: self.radii_y.map(|r| r * scale[1]),
         })
     }
+
+    /// This clip inside an `outer` one as one rounded rectangle, and whether
+    /// `outer` shapes it. Both apply to the children of nested rounded boxes
+    /// (css-overflow-3 §overflow-control: each clipping ancestor clips; Blink
+    /// nests a `ClipRRectOp` per ancestor clip node, Gecko intersects the
+    /// rounded rects of its clip chain). Per corner of the common rectangle
+    /// the curve that cuts deeper along the corner's diagonal wins: exact
+    /// when one curve lies inside the other there (a card inside a rounded
+    /// container, or both corners on the same point with circular radii);
+    /// when the deeper curve's corner is off the common corner, its radii
+    /// are scaled to the same depth on the diagonal.
+    pub fn within(self, outer: Self) -> (Self, bool) {
+        if outer.is_none() || self.is_none() {
+            return if self.is_none() { (outer, !outer.is_none()) } else { (self, false) };
+        }
+        let (a, o) = (self.bounds, outer.bounds);
+        let left = a.origin.x.0.max(o.origin.x.0);
+        let top = a.origin.y.0.max(o.origin.y.0);
+        let right = (a.origin.x.0 + a.size.width.0).min(o.origin.x.0 + o.size.width.0);
+        let bottom = (a.origin.y.0 + a.size.height.0).min(o.origin.y.0 + o.size.height.0);
+        let bounds = Bounds {
+            origin: Point::new(ScaledPixels(left), ScaledPixels(top)),
+            size: crate::size(ScaledPixels((right - left).max(0.0)), ScaledPixels((bottom - top).max(0.0))),
+        };
+        // The corners of `bounds`, then of each clip, in radius order.
+        let corners = |b: Bounds<ScaledPixels>| {
+            let (l, t) = (b.origin.x.0, b.origin.y.0);
+            let (r, d) = (l + b.size.width.0, t + b.size.height.0);
+            [(l, t), (r, t), (r, d), (l, d)]
+        };
+        let (at, own, out) = (corners(bounds), corners(a), corners(o));
+        let mut clip = Self { bounds, ..self };
+        for i in 0..4 {
+            // The clip's corner as an offset into the common rectangle from
+            // its corner (both components <= 0 for a clip containing it).
+            let offset = |c: (f32, f32)| ((c.0 - at[i].0) * [1., -1., -1., 1.][i], (c.1 - at[i].1) * [1., 1., -1., -1.][i]);
+            let (mine, theirs) = (offset(own[i]), offset(out[i]));
+            let cut_mine = diagonal_cut(mine, self.radii_x[i], self.radii_y[i]);
+            let cut_theirs = diagonal_cut(theirs, outer.radii_x[i], outer.radii_y[i]);
+            let (cut, corner, rx, ry) = if cut_mine >= cut_theirs {
+                (cut_mine, mine, self.radii_x[i], self.radii_y[i])
+            } else {
+                (cut_theirs, theirs, outer.radii_x[i], outer.radii_y[i])
+            };
+            let scale = if cut <= 0.0 {
+                0.0
+            } else if corner.0.abs() < 1e-3 && corner.1.abs() < 1e-3 {
+                1.0
+            } else {
+                cut / diagonal_cut((0.0, 0.0), rx, ry)
+            };
+            (clip.radii_x[i], clip.radii_y[i]) = (rx * scale, ry * scale);
+        }
+        let shaped = clip.bounds != self.bounds || clip.radii_x != self.radii_x || clip.radii_y != self.radii_y;
+        (clip, shaped)
+    }
+}
+
+/// How far along the diagonal `t * (1, 1)` from a corner a curve with radii
+/// `rx`, `ry` whose own corner sits at `corner` (relative, inward positive)
+/// cuts it away: where the diagonal enters the ellipse, 0 when it does not
+/// cut there.
+fn diagonal_cut(corner: (f32, f32), rx: f32, ry: f32) -> f32 {
+    if rx <= 0.0 || ry <= 0.0 {
+        return 0.0;
+    }
+    let (cx, cy) = (corner.0 + rx, corner.1 + ry);
+    // The curve clips only inside its corner box (up to the centre on both
+    // axes); a diagonal starting past it is not cut.
+    if cx <= 0.0 || cy <= 0.0 {
+        return 0.0;
+    }
+    let (ix, iy) = (1.0 / (rx * rx), 1.0 / (ry * ry));
+    let (a, b, c) = (ix + iy, -2.0 * (cx * ix + cy * iy), cx * cx * ix + cy * cy * iy - 1.0);
+    let disc = b * b - 4.0 * a * c;
+    // A diagonal missing the ellipse is cut while it is in the corner box.
+    let enter = if disc < 0.0 { cx.min(cy) } else { (-b - disc.sqrt()) / (2.0 * a) };
+    enter.min(cx.min(cy)).max(0.0)
 }
 
 #[cfg(test)]
@@ -91,5 +169,35 @@ mod tests {
         // A mirror is not an axis-aligned map of the curve's corners.
         assert_eq!(clip().mapped([-1., 1.], [0., 0.]), None);
         assert!(CornerClip::default().moved(point(ScaledPixels(5.), ScaledPixels(5.))).is_none());
+    }
+
+    fn rounded(x: f32, y: f32, w: f32, h: f32, r: f32) -> CornerClip {
+        CornerClip { bounds: Bounds { origin: point(ScaledPixels(x), ScaledPixels(y)), size: size(ScaledPixels(w), ScaledPixels(h)) }, radii_x: [r; 4], radii_y: [r; 4] }
+    }
+
+    #[test]
+    fn a_nested_clip_keeps_the_deeper_curve_at_each_corner() {
+        let outer = rounded(0., 0., 200., 100., 16.);
+        // A card well inside the container: its own clip, the outer adds nothing.
+        let card = rounded(20., 20., 100., 50., 8.);
+        assert_eq!(card.within(outer), (card, false));
+        // The same box with a smaller curve: the container's curve at every corner.
+        let flush = rounded(0., 0., 200., 100., 8.);
+        let (both, shaped) = flush.within(outer);
+        assert!(shaped);
+        assert_eq!((both.bounds, both.radii_x, both.radii_y), (outer.bounds, [16.; 4], [16.; 4]));
+        // A card 2 px in from the corner: the container's curve cuts deeper
+        // on the diagonal, and the result cuts exactly as deep there.
+        let near = rounded(2., 2., 100., 50., 8.);
+        let (cut, shaped) = near.within(outer);
+        assert!(shaped);
+        let depth = diagonal_cut((0., 0.), cut.radii_x[0], cut.radii_y[0]);
+        let container = diagonal_cut((-2., -2.), 16., 16.);
+        assert!((depth - container).abs() < 1e-3 && container > diagonal_cut((0., 0.), 8., 8.), "{depth} vs {container}");
+        // Corners away from the container's curve keep the card's.
+        assert_eq!(cut.radii_x[2], 8.);
+        // No curve on either side.
+        assert_eq!(card.within(CornerClip::default()), (card, false));
+        assert_eq!(CornerClip::default().within(outer), (outer, true));
     }
 }

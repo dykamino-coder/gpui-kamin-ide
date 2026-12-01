@@ -5,7 +5,10 @@
 //! §corner-clipping).
 
 use super::*;
-use gpui::{AtlasKey, CornerClip, CornerEllipse, ImageId, PlatformAtlas, PolychromeSprite, RenderImageParams, TransformationMatrix, Underline};
+use gpui::{
+    AtlasKey, CornerClip, CornerEllipse, FontId, GlyphId, ImageId, MonochromeSprite, Path, PlatformAtlas, PolychromeSprite,
+    RenderGlyphParams, RenderImageParams, SubpixelSprite, TransformationMatrix, Underline, point, px,
+};
 use std::borrow::Cow;
 
 const CW: u32 = 100;
@@ -24,6 +27,37 @@ fn ink_tile(r: &DirectXRenderer) -> gpui::AtlasTile {
     let key = AtlasKey::Image(RenderImageParams { image_id: ImageId(901), frame_index: 0 });
     let mut bytes = Some([0u8, 0, 0, 255].repeat(8 * 8));
     r.atlas.get_or_insert_with(key, &mut || Ok(Some((size, Cow::Owned(bytes.take().unwrap()))))).unwrap().unwrap()
+}
+
+/// A fully covering 8×8 glyph tile in the monochrome (one byte a texel) or
+/// the subpixel (four bytes a texel) atlas.
+fn glyph_tile(r: &DirectXRenderer, subpixel: bool) -> gpui::AtlasTile {
+    let size = Size { width: DevicePixels(8), height: DevicePixels(8) };
+    let key = AtlasKey::Glyph(RenderGlyphParams {
+        font_id: FontId(901),
+        glyph_id: GlyphId(subpixel as u32),
+        font_size: px(8.),
+        subpixel_variant: Default::default(),
+        scale_factor: 1.,
+        is_emoji: false,
+        subpixel_rendering: subpixel,
+        dilation: 0,
+    });
+    let mut bytes = Some(vec![255u8; 8 * 8 * if subpixel { 4 } else { 1 }]);
+    r.atlas.get_or_insert_with(key, &mut || Ok(Some((size, Cow::Owned(bytes.take().unwrap()))))).unwrap().unwrap()
+}
+
+/// A filled rectangle over the whole target as a path (two triangles).
+fn rect_path(ink: gpui::Hsla,clip: CornerClip) -> Path<ScaledPixels> {
+    let (w, h) = (CW as f32, CH as f32);
+    let mut path = Path::new(point(px(0.), px(0.)));
+    for (x, y) in [(w, 0.), (w, h), (0., h)] {
+        path.line_to(point(px(x), px(y)));
+    }
+    path.content_mask = ContentMask { bounds: Bounds { origin: point(px(0.), px(0.)), size: Size { width: px(w), height: px(h) } } };
+    path.color = ink.into();
+    path.corner_clip = clip;
+    path.scale(1.)
 }
 
 /// One black primitive of `kind` over the whole target, through `clip`.
@@ -79,6 +113,27 @@ fn scene(r: &DirectXRenderer, kind: &str, clip: CornerClip) -> Scene {
             corner_clip: clip,
             transformation: TransformationMatrix::unit(),
         }),
+        "mono glyph" => s.insert_primitive(MonochromeSprite {
+            order: 0,
+            pad: 0,
+            bounds: all,
+            content_mask: full_mask(),
+            color: ink,
+            tile: glyph_tile(r, false),
+            corner_clip: clip,
+            transformation: TransformationMatrix::unit(),
+        }),
+        "subpixel glyph" => s.insert_primitive(SubpixelSprite {
+            order: 0,
+            pad: 0,
+            bounds: all,
+            content_mask: full_mask(),
+            color: ink,
+            tile: glyph_tile(r, true),
+            corner_clip: clip,
+            transformation: TransformationMatrix::unit(),
+        }),
+        "path" => s.insert_primitive(rect_path(ink, clip)),
         _ => unreachable!(),
     }
     s.finish();
@@ -104,7 +159,7 @@ fn a_rounded_clip_cuts_every_instance_kind_alike_on_both_adapters() {
             s.finish();
             s
         });
-        for kind in ["quad", "elliptical quad", "shadow", "underline", "sprite"] {
+        for kind in ["quad", "elliptical quad", "shadow", "underline", "sprite", "mono glyph", "subpixel glyph", "path"] {
             let (plain, rounded) = (scene(&r, kind, CornerClip::default()), scene(&r, kind, clip()));
             let unclipped = image(&mut r, &plain);
             let clipped = image(&mut r, &rounded);

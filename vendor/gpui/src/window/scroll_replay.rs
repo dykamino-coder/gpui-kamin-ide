@@ -148,6 +148,14 @@ impl Window {
                 ),
                 None => String::new(),
             },
+            ScrollRefusal::Curve => match refused.and_then(|at| self.rendered_frame.scroll_nodes.get(at)) {
+                Some(node) => format!(
+                    "scroll node {:?} (frame node {}) scrolls primitives clipped by the rounded overflow clip of the box around it, which stays",
+                    node.id,
+                    refused.unwrap_or_default()
+                ),
+                None => String::new(),
+            },
             ScrollRefusal::Fractional => match refused.and_then(|at| self.rendered_frame.scroll_nodes.get(at)) {
                 Some(node) => format!(
                     "scroll node {:?} (frame node {}) moves by a fraction of a device pixel: offset {:?} -> {:?}",
@@ -368,6 +376,11 @@ impl Window {
                 // A matrix without its pivot is drawn only where it was built.
                 if node.unpivoted && shift != Point::default() {
                     return Err(at_node(ScrollRefusal::Transform, index));
+                }
+                // A curve outside the node stays while the node scrolls; it
+                // moves with the parent as the node's paint does otherwise.
+                if node.curve_fixed && shift != parent_shift {
+                    return Err(at_node(ScrollRefusal::Curve, index));
                 }
                 // A move by a fraction of a device pixel lands its paint between
                 // the pixels a fresh paint there snaps to: it is built. A

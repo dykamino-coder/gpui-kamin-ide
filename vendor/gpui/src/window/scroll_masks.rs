@@ -48,6 +48,11 @@ impl Frame {
                 self.scroll_nodes[index as usize].unpivoted = true;
             }
         }
+        if std::mem::take(&mut self.scene.scroll.curve_fixed) {
+            if let Some(index) = open {
+                self.scroll_nodes[index as usize].curve_fixed = true;
+            }
+        }
         result
     }
 
@@ -117,21 +122,26 @@ impl Window {
         // KaminIDE patch: the rounded overflow clip of the innermost box that
         // has one (`Window::corner_clip`). Set outside the open paint node, it
         // stays where the node's clip is while a scroll step moves the
-        // node's paint: the step is refused there, as for a matrix without
-        // its pivot, and the node paints again.
-        let mut fixed = false;
+        // node's paint. Set right outside it (the box of a rounded
+        // scroller), it moves with the node's parent as the node does when
+        // only an ancestor scrolls (`ScrollNode::curve_fixed`); set further
+        // out, the node is replayed only unmoved, as a matrix without its
+        // pivot is.
+        let (mut fixed, mut far) = (false, false);
         if let Some((clip, nodes)) = self.corner_clip
             && let Some(slot) = primitive.corner_clip_mut()
             && slot.is_none()
         {
             *slot = clip;
-            fixed = self.next_frame.scroll_paint.open.len() > nodes;
+            let open = self.next_frame.scroll_paint.open.len();
+            (fixed, far) = (open == nodes + 1, open > nodes + 1);
         }
         self.next_frame.with_scene_node(scale, |scene| {
             scene.scroll.pivot = pivot;
             scene.insert_primitive(primitive);
             scene.scroll.pivot = None;
-            scene.scroll.unpivoted |= fixed;
+            scene.scroll.unpivoted |= far;
+            scene.scroll.curve_fixed |= fixed;
         });
     }
 
@@ -182,6 +192,11 @@ impl Window {
         if std::mem::take(&mut frame.scene.scroll.unpivoted) {
             if let Some(index) = open {
                 frame.scroll_nodes[index as usize].unpivoted = true;
+            }
+        }
+        if std::mem::take(&mut frame.scene.scroll.curve_fixed) {
+            if let Some(index) = open {
+                frame.scroll_nodes[index as usize].curve_fixed = true;
             }
         }
         result
