@@ -480,10 +480,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           [AGY_MCP_SERVER]: {
             serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${mcpEndpoint.id}`,
             headers: { Authorization: `Bearer ${mcpEndpoint.token}` },
-            // Loaded up front: the model gets each Bridge tool declared
-            // (mcp_bridge_<tool>). agy 1.5.21 otherwise keeps a server's tools
-            // lazy, and on the acceptance server its model saw no Bridge tool.
-            tools: { eager: true },
           },
         },
       }),
