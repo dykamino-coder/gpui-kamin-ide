@@ -50,8 +50,15 @@ interface SessionInputState {
   maintenanceRevision: number
   maintenanceTimer: ReturnType<typeof setTimeout> | null
   /** Registered by the driver, started at the first prompt, then cleared. */
-  preparation: (() => Promise<void>) | null
+  preparation: Preparation | null
+  /** Aborted by Ctrl+C or teardown while the preparation runs. */
+  preparing: AbortController | null
 }
+
+/** A driver's work at the CLI's first prompt (prepareAtFirstPrompt). It resolves
+ *  false when the CLI is not back at a prompt that takes a message: the held
+ *  messages and keys are then dropped, never typed into an unknown screen. */
+export type Preparation = (signal: AbortSignal) => Promise<boolean | void>
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
 
@@ -73,6 +80,7 @@ function inputState(session: PtySession): SessionInputState {
       maintenanceRevision: 0,
       maintenanceTimer: null,
       preparation: null,
+      preparing: null,
     }
     sessionInputStates.set(session, state)
   }
@@ -330,6 +338,8 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 }
 
 function cancelActiveSubmission(state: SessionInputState): void {
+  state.preparing?.abort()
+  state.preparing = null
   const active = state.active
   if (active) disposeActiveTimers(active)
   state.active = null
@@ -365,10 +375,11 @@ export function submitCoordinatedText(session: PtySession, text: string): void {
  * Work a CLI driver does at the CLI's first prompt before any message reaches
  * it, such as typing a command of the CLI and waiting for what it causes.
  * It holds the input like a submission does: messages queue, typed keys are
- * buffered, and both follow once `run` settles (or is interrupted by Ctrl+C).
- * `run` writes to the PTY itself; its writes are not user input.
+ * buffered, and both follow once `run` settles. Ctrl+C or teardown aborts its
+ * signal; `run` checks it before each of its own writes to the PTY (they are not
+ * user input) and stops. `run` resolving false drops what it held (Preparation).
  */
-export function prepareAtFirstPrompt(session: PtySession, run: () => Promise<void>): void {
+export function prepareAtFirstPrompt(session: PtySession, run: Preparation): void {
   const state = inputState(session)
   state.preparation = run
   if (state.promptReady && !state.active) startPreparation(session, state)
@@ -390,9 +401,19 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
     fired: false,
   }
   state.active = active
-  void run()
+  const preparing = new AbortController()
+  state.preparing = preparing
+  void run(preparing.signal)
+    .then((deliver) => {
+      if (deliver !== false || state.active !== active) return
+      state.queue = []
+      state.bufferedRawInput = []
+    })
     .catch(() => {})
-    .finally(() => finishSubmission(session, state, active, false))
+    .finally(() => {
+      if (state.preparing === preparing) state.preparing = null
+      finishSubmission(session, state, active, false)
+    })
 }
 
 export function setSessionPromptReady(session: PtySession, promptReady: boolean): void {
@@ -495,6 +516,8 @@ export function clearSessionInputState(session: PtySession): void {
   const state = sessionInputStates.get(session)
   if (!state) return
   cancelMaintenanceTimer(state)
+  state.preparing?.abort()
+  state.preparation = null
   if (state.active) disposeActiveTimers(state.active)
   for (const pending of state.pendingMaintenance.values()) {
     recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {

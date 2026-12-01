@@ -87,6 +87,31 @@ describe('PTY input coordinator', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
+  it('aborts a preparation on Ctrl+C and drops what it held when it reports no prompt', async () => {
+    const f = fakePty()
+    setSessionPromptReady(f.session, true)
+    let signal!: AbortSignal
+    prepareAtFirstPrompt(f.session, (s) => {
+      signal = s
+      return new Promise<void>(() => {})
+    })
+    writeInputToSession(f.session, '\x03')
+    expect(signal.aborted).toBe(true)
+    expect(getSessionInputSnapshot(f.session).activeKind).toBeNull()
+
+    const g = fakePty()
+    setSessionPromptReady(g.session, true)
+    let report!: (deliver: boolean) => void
+    prepareAtFirstPrompt(g.session, () => new Promise<boolean>((resolve) => (report = resolve)))
+    submitTextToSession(g.session, 'first message')
+    writeInputToSession(g.session, 'k')
+    report(false)
+    await vi.waitFor(() => expect(getSessionInputSnapshot(g.session).activeKind).toBeNull())
+    vi.advanceTimersByTime(5000)
+    expect(g.writes).toEqual([])
+    expect(getSessionInputSnapshot(g.session).queuedSubmissions).toBe(0)
+  })
+
   it('ignores split terminal replies without losing pasted or restored drafts', () => {
     const f = fakePty()
     setSessionPromptReady(f.session, true)

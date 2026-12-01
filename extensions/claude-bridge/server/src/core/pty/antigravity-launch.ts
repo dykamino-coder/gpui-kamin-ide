@@ -88,6 +88,18 @@ export const ANTIGRAVITY_START_UNFINISHED =
 export function setAntigravitySignInGraceForTests(ms: number | undefined): void {
   signInGraceMs = ms
 }
+// Upper bound of each wait while Bridge loads its tools at agy's first prompt.
+let mcpLoadMs: number | undefined
+export function setAntigravityMcpLoadLimitForTests(ms: number | undefined): void {
+  mcpLoadMs = ms
+}
+/** What a chat is told when agy's screen did not come back to its prompt after
+ *  Bridge opened agy's /mcp panel: the message is not typed into that screen. */
+export const ANTIGRAVITY_PANEL_STUCK =
+  'Antigravity did not return to its prompt after Bridge loaded its tools, so your message was not sent. ' +
+  'Start the chat again; if it repeats, ask an administrator to check the Antigravity CLI on this Bridge server.'
+const AGY_TOOLS_LATER =
+  "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n"
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
@@ -508,36 +520,66 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       if (stripVTControlCharacters(waiter.tail).includes(waiter.text)) waiter.seen(true)
     }
   }
-  const loadBridgeTools = async (prompt: Promise<boolean>) => {
-    if (!(await prompt)) {
-      if (session && !refused && !cliExited)
-        diagnostic('agy prompt not seen; bridge tools not loaded before the first message')
-      return
+  // The CLI ended or the chat closed: nothing waits for agy's screen or its
+  // gateway any more.
+  const cliLife = new AbortController()
+  const endWaits = () => {
+    for (const waiter of [...outputWaiters]) waiter.seen(false)
+  }
+  // Resolves false when the held first message must not reach agy (its screen
+  // is not back at the prompt); the chat has been told why and agy is stopped.
+  const loadBridgeTools = async (prompt: Promise<boolean>, signal: AbortSignal): Promise<boolean> => {
+    // Ctrl+C, teardown or the CLI's exit: Bridge types nothing more into agy.
+    const over = () => signal.aborted || cliExited || refused || !session
+    const write = (data: string) => {
+      if (over()) return false
+      session!.pty.write(data)
+      return true
     }
-    if (!session || refused || cliExited) return
-    const listed = whenMcpToolsListed(session, AGY_STARTUP_TIMEOUT_MS)
-    const shown = nextOutput(AGY_MCP_LOADED, AGY_STARTUP_TIMEOUT_MS)
-    session.pty.write('/mcp\r')
+    signal.addEventListener('abort', endWaits, { once: true })
+    const limit = mcpLoadMs ?? AGY_STARTUP_TIMEOUT_MS
+    const toolsLater = (detail: Record<string, string>) => {
+      diagnostic('bridge tools not loaded before the first message', detail)
+      sendToClient(session!.ws, { type: 'session:output', sessionId: session!.id, data: AGY_TOOLS_LATER })
+    }
+    if (!(await prompt)) {
+      // Nothing typed yet, so the screen is agy's own: the message goes on, and
+      // agy loads the tools with that first turn for the next one (live turns 8–11).
+      if (!over()) toolsLater({ prompt: 'not seen' })
+      return true
+    }
+    if (over()) return true
+    const listed = whenMcpToolsListed(session!, limit, AbortSignal.any([signal, cliLife.signal]))
+    const shown = nextOutput(AGY_MCP_LOADED, limit)
+    if (!write('/mcp\r')) return true
     const loaded = (await listed) && (await shown)
     let back = false
-    for (let attempt = 0; attempt < 3 && !back && !cliExited; attempt++) {
-      const footer = nextOutput(AGY_PROMPT_READY, AGY_PANEL_CLOSE_MS)
-      session.pty.write('\x1b')
+    for (let attempt = 0; attempt < 3 && !back; attempt++) {
+      const footer = nextOutput(AGY_PROMPT_READY, mcpLoadMs ?? AGY_PANEL_CLOSE_MS)
+      if (!write('\x1b')) return true
       back = await footer
     }
-    if (cliExited || (loaded && back)) return
-    diagnostic('bridge tools not loaded before the first message', { listed: String(loaded), prompt: String(back) })
-    sendToClient(session.ws, {
-      type: 'session:output',
-      sessionId: session.id,
-      data: "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n",
-    })
+    if (over()) return true
+    if (!back) {
+      // agy's panel is still open: Enter there opens a server action ([Restart],
+      // live turn 12), so the message is not typed into it.
+      refused = true
+      diagnostic('agy panel did not close; first message not sent', { listed: String(loaded) })
+      warnLog('Antigravity did not return to its prompt after /mcp', { sessionId: session!.id })
+      sendToClient(session!.ws, { type: 'session:error', sessionId: session!.id, error: ANTIGRAVITY_PANEL_STUCK })
+      stopCli()
+      return false
+    }
+    if (!loaded) toolsLater({ listed: 'false' })
+    return true
   }
   let timer: NodeJS.Timeout | undefined
   const stop = () => {
     cliExited = true
     if (timer) clearInterval(timer)
     clearTimeout(authTimer)
+    endWaits()
+    cliLife.abort()
     drain()
     if (session) session.nativeHooks = undefined
   }
@@ -621,7 +663,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         refuseStart('output')
       }
     })
-    prepareAtFirstPrompt(session, () => loadBridgeTools(prompt))
+    prepareAtFirstPrompt(session, (signal) => loadBridgeTools(prompt, signal))
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })
