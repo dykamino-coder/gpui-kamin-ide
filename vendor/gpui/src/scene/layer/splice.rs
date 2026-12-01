@@ -71,9 +71,11 @@ impl SceneLayer {
     pub(crate) fn check_box(&self, at: usize, new: &Scene) -> Option<Plan> {
         let b = self.boxes.get(at)?;
         if !b.replaceable || !new.groups.is_empty() {
+            super::no_run::note(b.owner, "the recorded run is not replaceable or the new paint contains groups");
             return None;
         }
         if !super::run_commands::plain_run(&new.paint_operations, b.env.layer.is_none()) {
+            super::no_run::note(b.owner, "the new run contains unsupported or unbalanced commands");
             return None;
         }
         let plan = if b.env.layer.is_some() {
@@ -84,12 +86,14 @@ impl SceneLayer {
         let plan = plan.filter(|plan| plan.later.is_empty() || self.lists_follow_commands());
         let Some(plan) = plan else {
             layer_counters::RUNS_REORDERED.fetch_add(1, Relaxed);
+            super::no_run::note(b.owner, "the new run cannot preserve the layer's command order");
             return None;
         };
         // The frame ordered the layer by its bounds.
         if let Some(rect) = plan.ink
             && !self.bounds.is_some_and(|l| l.intersect(&rect) == rect)
         {
+            super::no_run::note(b.owner, "the new run's ink extends outside the recorded layer");
             return None;
         }
         Some(plan)

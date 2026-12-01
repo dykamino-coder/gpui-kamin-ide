@@ -2,7 +2,7 @@
 //! decorations. The reference document is painted from scratch.
 
 use super::*;
-use crate::document::retained::tests::{View, frame, open};
+use crate::document::retained::tests::{View, frame, open_document};
 use gpui::{Entity, VisualTestContext};
 
 pub(super) fn sequence(cx: &mut VisualTestContext) -> Vec<String> {
@@ -45,6 +45,19 @@ fn scroll(view: &Entity<View>, cx: &mut VisualTestContext) {
     });
     frame(cx);
     frame(cx);
+    assert_eq!(
+        cx.update(|_, cx| view.read(cx).doc.root_scroll_offset()),
+        Some((0., 80.))
+    );
+}
+
+fn open<'a>(cx: &'a mut TestAppContext, html: &str) -> (Entity<View>, &'a mut VisualTestContext) {
+    open_document(
+        cx,
+        crate::Document::builder(html, "")
+            .build_root_scroller()
+            .unwrap(),
+    )
 }
 
 fn check(cx: &mut TestAppContext, other: bool) {
@@ -65,7 +78,9 @@ fn check(cx: &mut TestAppContext, other: bool) {
         expected[0].0, expected[1].0,
         "the pointer must enter the link"
     );
-    let (view, vcx) = settled(cx, &html, &html.replace("tail", "changed"));
+    let (view, vcx) = open(cx, &html);
+    frame(vcx);
+    update(&view, vcx, &html.replace("tail", "changed"));
     update(&view, vcx, &html);
     update(&view, vcx, &html);
     scroll(&view, vcx);

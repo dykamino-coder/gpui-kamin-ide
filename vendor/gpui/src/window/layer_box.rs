@@ -140,6 +140,7 @@ impl Window {
         mut paint: impl FnMut(&mut Self, &mut App, &BoxEnv),
     ) -> Option<bool> {
         if self.layer_recording.is_some() || !layer.accepts(owner, painter) {
+            crate::scene::no_run::note(owner, "the layer has no complete replaceable run set for this painter");
             return None;
         }
         let runs: Vec<usize> = {
@@ -281,6 +282,9 @@ impl Window {
         mem::swap(&mut self.layer_recording, &mut state.1);
         let bindings = state.1.map_or_else(Vec::new, |r| r.bindings);
         let scroll = &state.0.scroll;
+        if scroll.lost || scroll.unpivoted {
+            crate::scene::no_run::note(owner, "the new run lost its scroll node or transformation pivot");
+        }
         (!scroll.lost && !scroll.unpivoted).then_some((state.0, bindings))
     }
 }
