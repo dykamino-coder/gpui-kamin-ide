@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { engineDescriptor } from '../engine/engines'
+import { AGY_CLI_ENV, agyCommand, engineDescriptor } from '../engine/engines'
 import { devCli } from './dev-cli'
 import { buildInteractiveEnv } from './session-env'
 import { prepareAntigravityHome } from './antigravity-home'
@@ -18,11 +18,16 @@ export function parseAgyModels(stdout: string): AgyModel[] {
   })
 }
 
-/** The agy command: the fake agy under the isolated dev harness
- *  (test-support/run.mjs), as Claude's probe runs its fake; agy otherwise. */
+/** The agy command of every Bridge process of this engine (chats, `agy models`,
+ *  `-p` answers, the card's version probe): the fake agy under the isolated dev
+ *  harness (test-support/run.mjs), as Claude's probe runs its fake; else the
+ *  pinned binary the image names (BRIDGE_AGY_CLI, agyCommand); else `agy` from PATH. */
 export function antigravityCli(): { command: string; prefix: string[] } {
   const developmentCli = devCli()
-  if (!developmentCli) return { command: process.platform === 'win32' ? 'agy.cmd' : 'agy', prefix: [] }
+  if (!developmentCli) {
+    if (process.env[AGY_CLI_ENV]?.trim()) return { command: agyCommand(), prefix: [] }
+    return { command: process.platform === 'win32' ? 'agy.cmd' : 'agy', prefix: [] }
+  }
   const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
   if (!fs.existsSync(fixture)) throw new Error('Antigravity fake CLI unavailable')
   return { command: developmentCli.command, prefix: [fixture] }

@@ -1461,6 +1461,23 @@ describe('Antigravity model and effort through its driver', () => {
     expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
   }, 40000)
 
+  it('starts the pinned agy outside the dev harness, and PATH agy without a pinned path', async () => {
+    const catalog = await import('./antigravity-catalog')
+    const dev = process.env.BRIDGE_DEV_FAKE_CLI
+    try {
+      process.env.BRIDGE_DEV_FAKE_CLI = '0'
+      process.env.BRIDGE_AGY_CLI = '/usr/local/bin/agy'
+      expect(catalog.antigravityProcess().command).toBe('/usr/local/bin/agy')
+      expect(catalog.antigravityProcess().prefix).toEqual([])
+      delete process.env.BRIDGE_AGY_CLI
+      expect(catalog.antigravityProcess().command).toBe(process.platform === 'win32' ? 'agy.cmd' : 'agy')
+    } finally {
+      delete process.env.BRIDGE_AGY_CLI
+      if (dev === undefined) delete process.env.BRIDGE_DEV_FAKE_CLI
+      else process.env.BRIDGE_DEV_FAKE_CLI = dev
+    }
+  })
+
   it("takes an effort picked before agy is up as a launch flag, also on agy's default model", async () => {
     vi.stubEnv('FAKE_AGY_DEFAULT_MODEL', 'fake-pro-high')
     const { antigravityDriver } = await import('./antigravity-launch')

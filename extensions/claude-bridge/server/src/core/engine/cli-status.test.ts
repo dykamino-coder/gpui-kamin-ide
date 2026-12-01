@@ -78,3 +78,20 @@ it('retains Codex binary selection and reports missing CLI without raw diagnosti
     reason: 'CLI is not installed',
   })
 })
+
+it('probes the pinned agy that chats run, not the first agy on PATH', async () => {
+  vi.stubEnv('BRIDGE_AGY_CLI', '/usr/local/bin/agy')
+  try {
+    const { promisify } = await import('node:util')
+    Object.assign(probes.exec, {
+      [promisify.custom]: async (...args: unknown[]) => {
+        probes.exec(...args, () => {})
+        return { stdout: '1.5.20\n', stderr: '' }
+      },
+    })
+    expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: '1.5.20', reason: null })
+    expect(probes.exec.mock.calls[0]!.slice(0, 2)).toEqual(['/usr/local/bin/agy', ['--version']])
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})

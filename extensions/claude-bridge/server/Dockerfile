@@ -86,6 +86,10 @@ RUN test "$(dpkg --print-architecture)" = amd64 \
     && install -m 0755 /tmp/agy/antigravity /usr/local/bin/agy \
     && rm -rf /tmp/agy \
     && agy --version | grep -Fx "${AGY_VERSION}"
+# Bridge runs this binary by its path (engine/engines.ts agyCommand), not the
+# first `agy` on PATH: an agy started by hand without AGY_CLI_DISABLE_AUTO_UPDATE
+# installs a newer agy into ~/.antigravity/bin (the Antigravity volume).
+ENV BRIDGE_AGY_CLI=/usr/local/bin/agy
 
 # Non-root user (Claude Code refuses --dangerously-skip-permissions as root).
 RUN groupadd -r bridge && useradd -r -g bridge -m -d /home/bridge -s /bin/bash bridge \
