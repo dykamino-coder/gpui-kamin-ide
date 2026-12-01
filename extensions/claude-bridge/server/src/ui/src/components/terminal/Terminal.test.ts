@@ -51,6 +51,7 @@ const h = vi.hoisted(() => {
     refs: 0,
     states: 0,
     stateOverrides: {} as Record<number, unknown>,
+    setters: [] as Array<ReturnType<typeof vi.fn>>,
     effects: [] as Array<() => void>,
     term: null as any,
     window: new Node(),
@@ -77,7 +78,11 @@ vi.mock('preact/jsx-dev-runtime', () => ({
 }))
 vi.mock('preact/hooks', () => ({
   useRef: (value: unknown) => ({ current: h.refs++ === 0 ? h.container : value }),
-  useState: (value: unknown) => [h.stateOverrides[h.states++] ?? value, vi.fn()],
+  useState: (value: unknown) => {
+    const set = vi.fn()
+    h.setters[h.states] = set
+    return [h.stateOverrides[h.states++] ?? value, set]
+  },
   useEffect: (fn: () => () => void) => {
     h.effects.push(fn() ?? (() => {}))
   },
@@ -102,6 +107,10 @@ vi.mock('@xterm/xterm', () => ({
     dispose = vi.fn()
     onData(callback: (data: string) => void) {
       this.input = callback
+    }
+    keyPressed?: () => void
+    onKey(callback: () => void) {
+      this.keyPressed = callback
     }
     onWriteParsed(callback: () => void) {
       h.parsed = callback
@@ -303,13 +312,31 @@ describe('dashboard terminal shared console integration', () => {
       expect(h.options).toMatchObject({ scrollback: 5000, overviewRuler: { width: 8 }, allowProposedApi: true })
       h.window.listeners.get('terminal:command')!({ detail: { command: 'echo synthetic' } })
       h.container.listeners.get('paste')!(event({ clipboardData: { getData: () => 'native' } }))
-      expect(h.ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: 'input', data: 'native' }))
+      expect(h.ws.send).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ type: 'input', data: 'native', user: true }))
       h.term.selection = 'selection'
       expect(h.term.key(event({ type: 'keydown', ctrlKey: true, code: '', key, keyCode: 67 }))).toBe(false)
       expect(h.clipboard.writeText).toHaveBeenCalledWith('selection')
       expect(h.term.key(event({ type: 'keydown', ctrlKey: true, code: '', key, keyCode: 67 }))).toBe(true)
     },
   )
+
+  it("marks the user's keys and pastes, not xterm's replies, and shows a server notice above the terminal", async () => {
+    await mount()
+    h.window.listeners.get('terminal:command')!({ detail: { command: 'usage' } })
+    // xterm answers the CLI's device-attributes query by itself.
+    h.term.input('\x1b[?1;2c')
+    h.term.keyPressed()
+    h.term.input('x')
+    await Promise.resolve()
+    h.term.input('\x1b[I')
+    expect(h.ws.send.mock.calls.map(([raw]: [string]) => JSON.parse(raw))).toEqual([
+      { type: 'input', data: '\x1b[?1;2c' },
+      { type: 'input', data: 'x', user: true },
+      { type: 'input', data: '\x1b[I' },
+    ])
+    h.ws.onmessage({ data: JSON.stringify({ type: 'notice', data: 'Type /usage' }) })
+    expect(h.setters[8]).toHaveBeenCalledWith('Type /usage')
+  })
 
   it('opens the same three-action menu and cleans it, subscriptions and resize timer on unmount', async () => {
     await mount()

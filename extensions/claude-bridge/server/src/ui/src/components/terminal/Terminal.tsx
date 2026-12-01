@@ -148,6 +148,9 @@ export function Terminal() {
         } else if (msg.type === 'exit') {
           termRef.current?.write(`\r\n\x1b[33m[Process exited with code ${msg.code}]\x1b[0m\r\n`)
           setStatus('disconnected')
+        } else if (msg.type === 'notice' && typeof msg.data === 'string') {
+          // Shown above the terminal like the console's other notices, never in the TUI's screen.
+          setUsageHint(msg.data)
         } else if (msg.type === 'error') {
           setErrorMsg(msg.data)
           setStatus('error')
@@ -222,12 +225,37 @@ export function Terminal() {
       fitRef.current = fitAddon
       setTerminalReady(true)
 
-      // Input → WS
+      // Input → WS. onData carries both what the user types or pastes and
+      // xterm's own replies to the CLI's queries (device attributes, colours,
+      // focus and mouse reports); the user's input is marked. xterm fires onKey
+      // just before the key's data, and every console paste goes through paste().
+      let byUser = false
+      const markUser = () => {
+        byUser = true
+        queueMicrotask(() => {
+          byUser = false
+        })
+      }
+      term.onKey(markUser)
+      const paste = term.paste.bind(term)
+      term.paste = (text: string) => {
+        markUser()
+        paste(text)
+      }
+      // IME text: xterm sends it on a timer after compositionend, without a key event.
+      const container = containerRef.current
+      const composed = () => {
+        byUser = true
+        setTimeout(() => {
+          byUser = false
+        }, 50)
+      }
+      container.addEventListener('compositionend', composed, true)
       term.onData((data) => {
         suppressOutputRef.current = false
         const ws = wsRef.current
         if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', data }))
+          ws.send(JSON.stringify({ type: 'input', data, ...(byUser ? { user: true } : {}) }))
         }
       })
 
@@ -261,6 +289,7 @@ export function Terminal() {
       return () => {
         if (resizeTimer) clearTimeout(resizeTimer)
         resizeObs.disconnect()
+        container.removeEventListener('compositionend', composed, true)
         disposeConsole()
       }
     }
