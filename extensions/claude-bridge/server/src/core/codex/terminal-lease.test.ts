@@ -116,6 +116,36 @@ it('replaces an idle app-server right after the terminal signs out', async () =>
   }
 })
 
+it('takes a half-written auth.json for no change, and tells a terminal logout from an account change', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
+  signIn(home, 'account-a')
+  const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'a@example.test' }))
+  try {
+    const host = await runtime.host()
+    const detach = host.attach('chat-thread', { onNotification: () => {}, onExit: () => {} })
+    const release = await runtime.acquireTerminal()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // codex rewriting the file: read mid-write it is no JSON.
+    fs.writeFileSync(path.join(home, 'auth.json'), '{"auth_mode":"chat')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(host.replaced).toBe(false)
+    expect(await runtime.host()).toBe(host)
+    expect(processes).toHaveLength(1)
+    // The same account written whole: still no change.
+    signIn(home, 'account-a')
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(host.replaced).toBe(false)
+    // logout in the terminal: the chat's app-server is replaced as signed out.
+    fs.rmSync(path.join(home, 'auth.json'))
+    await vi.waitFor(() => expect(host.replacedBecause).toBe('signed-out'), { timeout: 5000 })
+    await release()
+    detach()
+  } finally {
+    await runtime.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 it('identifies the sign-in by mode and account id only', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-id-'))
   try {

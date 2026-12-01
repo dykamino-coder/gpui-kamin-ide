@@ -67,6 +67,10 @@ export interface CodexHostOptions {
   maxBufferedThreads?: number
 }
 
+/** Why a host was replaced: the terminal signed in to another account (or key),
+ *  or it signed out and no account is left. */
+export type RetireReason = 'account-changed' | 'signed-out'
+
 export class CodexHost {
   private readonly sinks = new Map<string, ThreadSink>()
   private readonly early = new Map<string, Frame[]>()
@@ -78,6 +82,7 @@ export class CodexHost {
   private readonly closeListeners = new Set<() => void>()
   /** Set by retire(): replaced, closes after its last thread detaches. */
   private retireGraceMs: number | undefined
+  private retireReason: RetireReason | undefined
   /** Other live hosts of the same home (a replaced one still serving its threads). */
   private peers: () => Iterable<CodexHost> = () => []
 
@@ -124,9 +129,16 @@ export class CodexHost {
    *  replaced one of the same home that still serves it (codex would refuse
    *  the second writer as "already has an active writer"). */
   isAttached(threadId: string): boolean {
-    if (this.sinks.has(threadId)) return true
-    for (const peer of this.peers()) if (peer !== this && peer.alive && peer.sinks.has(threadId)) return true
-    return false
+    return this.owner(threadId) !== undefined
+  }
+
+  /** The live app-server that serves this thread for a Bridge session: this
+   *  one or a replaced one of the same home. Requests about the thread go to
+   *  it — another app-server of the home has not loaded the thread. */
+  owner(threadId: string): CodexHost | undefined {
+    if (this.sinks.has(threadId)) return this
+    for (const peer of this.peers()) if (peer !== this && peer.alive && peer.sinks.has(threadId)) return peer
+    return undefined
   }
 
   /** The registry names the other live hosts of this home. */
@@ -137,15 +149,21 @@ export class CodexHost {
   /** Replaced by a new app-server: keep serving the attached threads, close
    *  `graceMs` after none is left. The grace covers a caller that acquired
    *  this host just before the replacement and has not attached yet. */
-  retire(graceMs: number): void {
+  retire(graceMs: number, reason: RetireReason = 'account-changed'): void {
     if (!this.alive || this.retireGraceMs !== undefined) return
     this.retireGraceMs = graceMs
+    this.retireReason = reason
     if (this.sinks.size === 0) this.armClose(graceMs)
   }
 
   /** retire() was called: a newer app-server serves new threads. */
   get replaced(): boolean {
     return this.retireGraceMs !== undefined
+  }
+
+  /** Why it was replaced; undefined while it serves new threads. */
+  get replacedBecause(): RetireReason | undefined {
+    return this.retireReason
   }
 
   private armClose(ms: number): void {
@@ -287,7 +305,7 @@ export class CodexHostRegistry {
    *  `reload_if_account_id_matches`). New threads and account reads get a new
    *  app-server at once; the old one keeps its threads and closes after the
    *  last one detaches (CodexHost.retire). A busy host is never closed here. */
-  replace(home: string, graceMs = RETIRE_GRACE_MS): void {
+  replace(home: string, graceMs = RETIRE_GRACE_MS, reason: RetireReason = 'account-changed'): void {
     const current = this.hosts.get(home)
     if (!current) return
     this.hosts.delete(home)
@@ -301,7 +319,7 @@ export class CodexHostRegistry {
           set.delete(host)
           if (set.size === 0 && this.draining.get(home) === set) this.draining.delete(home)
         })
-        host.retire(graceMs)
+        host.retire(graceMs, reason)
       })
       .catch(() => undefined)
   }

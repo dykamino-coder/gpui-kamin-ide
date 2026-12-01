@@ -65,6 +65,10 @@ export function isThreadNotFound(text: string): boolean {
 export const ACCOUNT_CHANGED =
   "The server's ChatGPT sign-in was changed in the Codex terminal. Open this chat again to continue on the new account."
 
+/** A chat still on the app-server of a sign-in the Codex terminal removed. */
+export const ACCOUNT_SIGNED_OUT =
+  "The server's ChatGPT sign-in was removed in the Codex terminal (logout). Sign in again on the Codex account card, then open this chat again."
+
 export const THREAD_WRITER_BUSY =
   'This ChatGPT conversation is open in another Codex process, such as the Codex terminal. Exit it there, then open the chat again.'
 
@@ -77,6 +81,15 @@ export function classifyCodexError(text: string): CodexErrorInfo {
 
 export function loginRequired(): CodexErrorInfo {
   return { kind: 'login-required', message: HINTS['login-required'], detail: 'account/read: no account' }
+}
+
+/** A codex error of a chat whose app-server the Codex terminal replaced
+ *  (`retired`): a sign-in failure there is that replacement, not an expired
+ *  sign-in, and says whether an account is left to continue on. */
+export function describeCodexErrorOnHost(text: string, retired: 'account-changed' | 'signed-out' | undefined): string {
+  const info = classifyCodexError(text)
+  if (!retired || (info.kind !== 'unauthorized' && info.kind !== 'login-required')) return describeCodexError(info)
+  return `${retired === 'signed-out' ? ACCOUNT_SIGNED_OUT : ACCOUNT_CHANGED} (${info.detail})`
 }
 
 /** `hint (detail)` unless the hint already is the detail. */

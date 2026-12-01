@@ -4,8 +4,11 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { transcriptEngine } from '../pty/transcript-engine'
 import {
+  ACCOUNT_CHANGED,
+  ACCOUNT_SIGNED_OUT,
   classifyCodexError,
   describeCodexError,
+  describeCodexErrorOnHost,
   isThreadNotFound,
   loginRequired,
   THREAD_WRITER_BUSY,
@@ -56,6 +59,18 @@ describe('classifyCodexError', () => {
       'failed to read thread: io',
     ])
       expect(isThreadNotFound(other), other).toBe(false)
+  })
+
+  it('says whether an account is left when the Codex terminal replaced the chat’s app-server', () => {
+    const expired = 'unexpected status 401 Unauthorized: token expired'
+    expect(describeCodexErrorOnHost(expired, undefined)).toBe(describeCodexError(classifyCodexError(expired)))
+    expect(describeCodexErrorOnHost(expired, 'account-changed')).toBe(`${ACCOUNT_CHANGED} (${expired})`)
+    // logout: no new account to continue on.
+    const out = describeCodexErrorOnHost(expired, 'signed-out')
+    expect(out).toBe(`${ACCOUNT_SIGNED_OUT} (${expired})`)
+    expect(out).not.toContain('new account')
+    // Not a sign-in failure: told as it is.
+    expect(describeCodexErrorOnHost('model gpt-x is not supported', 'signed-out')).toBe('model gpt-x is not supported')
   })
 })
 

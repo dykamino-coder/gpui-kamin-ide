@@ -25,12 +25,11 @@ import { CodexAgentSession, type TurnContext } from '../codex/codex-session'
 import { collaborationModes, isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
 import {
-  ACCOUNT_CHANGED,
+  describeCodexErrorOnHost,
   classifyCodexError,
   describeCodexError,
   isThreadNotFound,
   loginRequired,
-  type CodexErrorInfo,
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
 import { limitWindowLabel, type EngineRateLimits } from '../../shared/engine-rate-limits'
@@ -994,9 +993,7 @@ export class CodexSessionBinding {
   /** A sign-in failure on an app-server the Codex terminal replaced is that
    *  replacement, not an expired sign-in: the chat continues on reopening. */
   private describe(text: string): string {
-    const info: CodexErrorInfo = classifyCodexError(text)
-    const stale = this.agent.hostRetired && (info.kind === 'unauthorized' || info.kind === 'login-required')
-    return stale ? `${ACCOUNT_CHANGED} (${info.detail})` : describeCodexError(info)
+    return describeCodexErrorOnHost(text, this.agent.hostRetired)
   }
 
   private append(entries: CodexTranscriptEntry[]): void {

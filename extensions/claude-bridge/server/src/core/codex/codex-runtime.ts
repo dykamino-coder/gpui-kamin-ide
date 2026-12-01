@@ -506,10 +506,15 @@ export class CodexRuntime {
   private signInChanged(): boolean {
     if (this.identity === undefined) return false
     const now = codexAuthIdentity(this.home)
-    if (now === this.identity) return false
+    // Read while codex rewrites the file: the next check reads it whole.
+    if (now === this.identity || now === 'unreadable') return false
     this.identity = now
     infoLog('codex sign-in changed in the terminal; new chats get a new app-server', { home: this.home })
-    this.registry.replace(this.home, this.options.retireGraceMs)
+    this.registry.replace(
+      this.home,
+      this.options.retireGraceMs,
+      now === 'signed-out' ? 'signed-out' : 'account-changed',
+    )
     this.account = undefined
     this.limits = undefined
     this.readingLimits = undefined

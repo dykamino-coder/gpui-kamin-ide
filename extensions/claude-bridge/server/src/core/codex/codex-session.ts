@@ -13,7 +13,7 @@ import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine
 import { EventStream } from '../engine/event-stream'
 import type { CodexExit } from './app-server'
 import type { TomlTable } from './config-toml'
-import { CodexThreadBusyError, type CodexHost, type ThreadSink } from './codex-host'
+import { CodexThreadBusyError, type CodexHost, type RetireReason, type ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
@@ -133,8 +133,8 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
   }
 
   /** The app-server this thread runs on was replaced (a sign-in change). */
-  get hostRetired(): boolean {
-    return this.options.host.replaced
+  get hostRetired(): RetireReason | undefined {
+    return this.options.host.replacedBecause
   }
 
   get running(): boolean {

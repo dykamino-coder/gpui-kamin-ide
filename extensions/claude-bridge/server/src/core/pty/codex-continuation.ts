@@ -145,11 +145,14 @@ export const CODEX_DELIVERY_BUDGET: DeliveryBudget = {
 export const codexContinuation: ConversationContinuation = {
   budget: CODEX_DELIVERY_BUDGET,
   async syncOpen(target, items, context: ContinuationContext): Promise<ContinuationOutcome> {
-    const host = await codexRuntime().host()
-    if (!host.isAttached(target.nativeId))
+    // The thread's own app-server: after a sign-in change in the Codex terminal
+    // it is the replaced one, which the current app-server is not (it has not
+    // loaded the thread).
+    const owner = (await codexRuntime().host()).owner(target.nativeId)
+    if (!owner)
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'the thread is not open in the session' }
     const injected = codexItems(items, context.earlier)
-    if (injected.length) await host.rpc.request('thread/inject_items', { threadId: target.nativeId, items: injected })
+    if (injected.length) await owner.rpc.request('thread/inject_items', { threadId: target.nativeId, items: injected })
     return { kind: 'delivered' }
   },
 }
