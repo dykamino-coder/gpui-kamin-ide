@@ -19,7 +19,7 @@ vi.mock('preact/compat', () => ({
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
 import { EngineCardsView, engineCardState, engineInventoryItems, engineDetailItems } from './EngineCards'
 import { EngineFilterTabs } from './engine'
-import { dashboardEngines } from '../../signals/engines'
+import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
 import type { UserSummary } from '../../services/api-client'
 
@@ -81,7 +81,7 @@ it('renders every registry engine with the same rows, icon button and accessible
       nodes(card)
         .filter((node) => node.type === 'dt')
         .map(text),
-    ).toEqual(['Models', 'Default model', 'Usage', 'Network'])
+    ).toEqual(['Models', 'Default model', 'Quotas', 'Usage', 'Network'])
     const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
     expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
     expect(button.props['data-primary']).toBe(true)
@@ -110,7 +110,7 @@ it('renders every registry engine with the same rows, icon button and accessible
 it('omits unknown values and uses the same data rows for every engine, including zero usage', () => {
   for (const engine of engines) {
     expect(engineDetailItems({ ...engine, details: {} })).toEqual(
-      ['Models', 'Default model', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
+      ['Models', 'Default model', 'Quotas', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
     )
     const rows = engineDetailItems({
       ...engine,
@@ -123,7 +123,7 @@ it('omits unknown values and uses the same data rows for every engine, including
     expect(rows).toEqual([
       { label: 'Models', value: '0' },
       { label: 'Default model', value: '—' },
-      { label: 'Quotas', value: 'Weekly: 75 / 100% remaining' },
+      { label: 'Quotas', value: '75%', title: 'Weekly: 75 / 100% remaining' },
       { label: 'Usage', value: '0 tokens today' },
       { label: 'Network', value: '—' },
     ])
@@ -139,14 +139,25 @@ it('shows loading, missing CLI, signed-out, signed-in and check errors without h
   expect(engineCardState(engines[1])).toBe('warning')
   engines[1].account.loggedIn = true
   expect(engineCardState(engines[1])).toBe('ok')
-  // A signed-in engine has no sign-in button; the others keep theirs.
-  const cards = nodes(view()).filter((node) => node.props['data-engine-card'])
-  const signIn = (card: Node) => nodes(card).find((node) => node.props['data-engine-sign-in'])
-  expect(signIn(cards[1])).toBeUndefined()
-  expect(signIn(cards[0])).toBeDefined()
-  expect(signIn(cards[2])).toBeDefined()
+  // Every card keeps one account button in the same place: a signed-in engine
+  // offers a secondary Sign out instead of Sign in.
+  const cardsOf = () => nodes(view()).filter((node) => node.props['data-engine-card'])
+  const slot = (card: Node) =>
+    nodes(card).filter((node) => node.props['data-engine-sign-in'] || node.props['data-engine-sign-out'])
+  for (const card of cardsOf()) expect(slot(card)).toHaveLength(1)
+  const chatgpt = slot(cardsOf()[1])[0]
+  expect(chatgpt.props['data-engine-sign-out']).toBe(true)
+  expect(chatgpt.props['data-primary']).toBe(false)
+  expect(text(chatgpt)).toBe('Sign out')
+  expect(slot(cardsOf()[0])[0].props['data-engine-sign-in']).toBe(true)
+  // Antigravity signs out through its console Logout command.
   engines[2].account = { loggedIn: true, error: null }
-  expect(signIn(nodes(view()).filter((node) => node.props['data-engine-card'])[2])).toBeUndefined()
+  engines[2].enabled = true
+  const antigravity = slot(cardsOf()[2])[0]
+  expect(antigravity.props['data-engine-sign-out']).toBe(true)
+  expect(antigravity.props.disabled).toBe(false)
+  antigravity.props.onClick()
+  expect(requestedTerminalCommand.value).toEqual({ engine: 'antigravity', command: 'logout' })
   engines[1].account = { loggedIn: null, error: 'Check failed' }
   expect(engineCardState(engines[1])).toBe('error')
   expect(engineInventoryItems(engines[1])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })
