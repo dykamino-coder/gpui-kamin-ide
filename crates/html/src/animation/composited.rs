@@ -17,11 +17,11 @@ use super::{
 use crate::{document::state::DocState, style::computed::AnimSpec};
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, LiveEffect, LiveSample, Pixels, ScaledPixels, TransformationMatrix, Window, point,
+    LayoutId, LiveEffect, LiveSample, Pixels, ScaledPixels, TransformationMatrix, Window,
 };
 mod matrix;
 mod plan;
-use matrix::{image, within};
+use matrix::within;
 pub(super) use plan::plan;
 
 use std::{
@@ -229,20 +229,14 @@ impl LiveEffect for Effect {
         }
     }
 
-    /// The ink at every sampled time of one iteration (both directions),
-    /// and before the delay: an easing that overshoots shows there too.
-    /// Between two samples a turn bulges past their hull by at most
-    /// `1 - cos(π/32)` of its radius, which the margin covers.
     fn reach(&self, ink: Bounds<ScaledPixels>) -> Option<Bounds<ScaledPixels>> {
-        let (delay, iteration) = (f64::from(self.spec.delay.max(0.)), f64::from(self.spec.seconds));
-        let times = std::iter::once(0.).chain((0..=32).map(|k| delay + iteration * f64::from(k) / 16.));
-        let mut hull = ink;
-        for elapsed in times {
-            let m = within(self.outer, (self.values)(elapsed).matrix(self.bounds, self.scale));
-            hull = hull.union(&image(m, ink));
-        }
-        let (w, h) = (hull.size.width.0, hull.size.height.0);
-        Some(hull.dilate(ScaledPixels(2. + 0.01 * (w * w + h * h).sqrt())))
+        let at = |elapsed| {
+            within(
+                self.outer,
+                (self.values)(elapsed).matrix(self.bounds, self.scale),
+            )
+        };
+        Some(matrix::swept(ink, &self.spec, at))
     }
 }
 
