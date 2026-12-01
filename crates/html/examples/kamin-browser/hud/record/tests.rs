@@ -34,8 +34,7 @@ fn never() -> Option<Instant> {
 
 #[test]
 fn moves_are_thinned_and_a_stop_writes_the_waiting_actions_and_the_end() {
-    let path = temp("stop");
-    let mut r = Recorder::create(path.clone(), 7, json!({"page": "p.html"}), LIMIT, never).unwrap();
+    let mut r = Recorder::create(temp("stop"), 7, json!({"page": "p.html"}), LIMIT, never).unwrap();
     let t0 = Instant::now();
     // An event queued before the start and handled after it is before 0.
     assert_eq!(r.ms(r.started - Duration::from_millis(5)), -5.);
@@ -107,10 +106,9 @@ fn lines_reach_the_disk_within_a_second_without_a_stop() {
 
 #[test]
 fn a_stalled_writer_drops_lines_past_the_queue_and_writes_their_count() {
-    let path = temp("queue");
     let started = Instant::now();
     let (mut w, parts, rx) =
-        writer::Writer::open(path.clone(), json!({"kind": "header"}), LIMIT, started, 2).unwrap();
+        writer::Writer::open(temp("queue"), json!({"kind": "header"}), LIMIT, started, 2).unwrap();
     // Nothing drains the channel yet, as when the disk stalls.
     for n in 0..5 {
         w.line(json!({"t": 0., "kind": "load", "n": n}));
@@ -139,8 +137,7 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let _sub = journal::subscribe_thread();
     let _ = journal::take_frame_summaries();
-    let path = temp("join");
-    let mut r = Recorder::create(path.clone(), 1, json!({}), LIMIT, never).unwrap();
+    let mut r = Recorder::create(temp("join"), 1, json!({}), LIMIT, never).unwrap();
     let ms = Duration::from_millis;
     let before = Instant::now() + ms(20);
     let input = Input {

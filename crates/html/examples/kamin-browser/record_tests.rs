@@ -22,7 +22,7 @@ fn draw(cx: &mut VisualTestContext) {
 
 /// A window on `PAGE`, its draws made with the engine journal on (F4)
 /// before the session starts; the draw the session starts at.
-fn open<'a>(cx: &'a mut TestAppContext) -> (Entity<Browser>, &'a mut VisualTestContext, u64) {
+fn open(cx: &mut TestAppContext) -> (Entity<Browser>, &mut VisualTestContext, u64) {
     let (view, cx) = cx.add_window_view(|window, cx| {
         let fonts = FontContext::new(cx.text_system().clone());
         Browser::new(None, fonts, window, cx)
