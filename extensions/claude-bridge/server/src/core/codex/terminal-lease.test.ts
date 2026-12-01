@@ -72,3 +72,25 @@ it('prepares the runtime home before the first CLI and honors its container envi
     fs.rmSync(operator, { recursive: true, force: true })
   }
 })
+
+it('keeps showing the signed-in account, without an error, while the terminal holds the home', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-card-'))
+  const runtime = new CodexRuntime({
+    home,
+    env: {},
+    startHost: async () =>
+      new CodexHost(
+        new FakeCodexProcess({ 'account/read': () => ({ account: { type: 'chatgpt', email: 'test@example.test' } }) }),
+      ),
+  })
+  try {
+    const release = await runtime.acquireTerminal()
+    const shown = await runtime.accountStatus({ fresh: true })
+    expect(shown).toMatchObject({ loggedIn: true, email: 'test@example.test', error: null })
+    expect(shown.checkFailed).toBeUndefined()
+    await release()
+  } finally {
+    await runtime.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

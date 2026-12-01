@@ -252,6 +252,11 @@ export class CodexHostRegistry {
     return this.launch(home)
   }
 
+  /** True while an interactive CLI owns the home and no app-server may start. */
+  held(home: string): boolean {
+    return this.suspended.has(home)
+  }
+
   /** Hand the home to a CLI only after the app-server has fully exited. */
   async suspend(home: string): Promise<() => void> {
     if (this.suspended.has(home)) throw new Error('A Codex terminal is already running')

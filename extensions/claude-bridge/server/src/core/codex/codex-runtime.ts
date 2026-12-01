@@ -278,6 +278,11 @@ export class CodexRuntime {
     if (!options.fresh && this.account && Date.now() - this.account.at < ttl) {
       return { ...this.account.value, pendingLogin: this.pending, error: this.lastError }
     }
+    // The open terminal owns the home, so nothing can be read until it exits:
+    // the account it started with is still the answer, not a failed check.
+    if (this.account && this.registry.held(this.home)) {
+      return { ...this.account.value, pendingLogin: this.pending, error: this.lastError }
+    }
     try {
       const host = await this.host()
       const res = (await host.rpc.request('account/read', { refreshToken: false })) as {
@@ -311,6 +316,7 @@ export class CodexRuntime {
   async rateLimits(options: { fresh?: boolean } = {}): Promise<EngineRateLimits> {
     const ttl = this.options.accountTtlMs ?? ACCOUNT_TTL_MS
     if (!options.fresh && this.limits && Date.now() - this.limits.readAt < ttl) return this.limits
+    if (this.limits && this.registry.held(this.home)) return this.limits
     if (this.readingLimits) return this.readingLimits
     // Simultaneously restored tabs share one request. An account change
     // invalidates the in-flight read as well as the previous snapshot.
@@ -406,6 +412,9 @@ export class CodexRuntime {
     // Use the normal home migration/preparation path even before the dashboard
     // has opened the account card. suspend() then waits for this writer to exit.
     await this.host()
+    // Read the account while the app-server still runs: the card shows it for
+    // as long as the terminal holds the home.
+    await this.accountStatus()
     const resume = await this.registry.suspend(this.home)
     let lock: ReturnType<typeof acquireCodexHomeLock>
     try {
