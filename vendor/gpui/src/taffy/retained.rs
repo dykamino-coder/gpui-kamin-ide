@@ -128,7 +128,14 @@ pub(super) struct Retained {
     /// results computed from a stub: the host rebuilds the frame and the tree
     /// is dropped at the end of the pass.
     stale: Rc<std::cell::Cell<bool>>,
+    /// Calc registry entries past which the tree is rebuilt (`retire`); 0
+    /// until the first pass after a rebuild sets it.
+    calc_bound: usize,
 }
+
+/// The least `Retained::calc_bound`: a page with few calculations is not
+/// rebuilt for a handful of new ones.
+const CALC_BOUND_MIN: usize = 256;
 
 /// Name of a pass, unique among the passes of every engine of the process:
 /// a range captured in one sequence is never read from another. Never 0, so
@@ -358,10 +365,23 @@ impl TaffyLayoutEngine {
     /// End a pass of the frame tree: drop the nodes this pass did not request
     /// and make its requests the candidates of the next pass.
     pub(super) fn retire(&mut self) {
-        if self.retained.stale.get() {
+        // The tree's calc registry only grows while the tree is kept: a style
+        // with a new calculation (a width folded into a viewport unit, a
+        // scale) adds an entry and the nodes holding old ones are not traced.
+        // Past twice the entries of the first pass after a rebuild the tree is
+        // dropped with its registry, so the registry stays bounded by the
+        // calculations a pass uses, at the cost of one full layout.
+        let calcs = self.taffy.calc_entries();
+        let grown = self.retained.calc_bound != 0 && calcs > self.retained.calc_bound;
+        if self.retained.stale.get() || grown {
             self.forget();
             self.taffy.clear();
+            // The converted candidates hold handles into the cleared registry.
+            self.styles.clear();
             return;
+        }
+        if self.retained.calc_bound == 0 {
+            self.retained.calc_bound = (2 * calcs).max(CALC_BOUND_MIN);
         }
         let retained = &mut self.retained;
         let live = std::mem::take(&mut retained.live);

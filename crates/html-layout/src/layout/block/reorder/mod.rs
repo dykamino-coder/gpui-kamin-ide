@@ -121,6 +121,7 @@ pub fn resolve_inline_pct(
     container: &Computed,
     sizes: &BoxDimensions,
     vertical: bool,
+    vcx: crate::values::ValueCx<'_>,
 ) -> Vec<Node> {
     if matches!(
         container.reset_box_layout.display,
@@ -180,10 +181,22 @@ pub fn resolve_inline_pct(
                 6 => &mut s.reset_box_layout.padding.bottom,
                 _ => &mut s.reset_box_layout.padding.left,
             };
-            if let Some(Len::Pct(k)) = side {
-                *side = Some(Len::Px(*k * base));
-            }
+            *side = side.map(|l| inline_pct_px(l, base, vcx));
         }
     }
     children
+}
+
+/// A length with a percentage resolved by the inline size `base`: a plain
+/// percentage, a `calc()` sum or a math function tree with a percentage
+/// (css-values-4 §10.10, the same basis for every form). Other lengths stay.
+fn inline_pct_px(l: Len, base: f32, vcx: crate::values::ValueCx<'_>) -> Len {
+    let font = crate::style::computed::FontCx::FALLBACK;
+    match l {
+        Len::Pct(k) => Len::Px(k * base),
+        Len::Calc(_) | Len::Math(_) if l.to_px(None, font, vcx).is_none() => {
+            l.to_px(Some(base), font, vcx).map_or(l, Len::Px)
+        }
+        l => l,
+    }
 }

@@ -90,6 +90,7 @@ pub(crate) async fn generic_children(
                             &merged,
                             &BoxDimensions::for_element(e, &merged),
                             true,
+                            opts.cx.vcx(),
                         ),
                         &merged,
                         reverse,
@@ -109,6 +110,7 @@ pub(crate) async fn generic_children(
                     &merged,
                     &BoxDimensions::for_element(e, &merged),
                     false,
+                    opts.cx.vcx(),
                 ),
                 &merged,
             )
@@ -237,7 +239,7 @@ pub(crate) async fn generic_children(
     // коробка возвращается как есть.
     let child = d.children(kids).into_any_element();
     let child = match overflow_plan {
-        Some(plan) => plan.wrap(child, vcx, opts.cx.layout(), *opts.cx.contracts.build),
+        Some(plan) => plan.wrap(child, vcx, opts.cx.layout()),
         None => child,
     };
     crate::layout::positioned::anchor::place::place_in_context(child, &merged, inherited, &opts.cx)

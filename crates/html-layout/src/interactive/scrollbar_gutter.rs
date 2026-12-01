@@ -82,6 +82,7 @@ fn add(value: DefiniteLength, delta: f32, vcx: ValueCx<'_>) -> DefiniteLength {
         }
         DefiniteLength::Fraction(v) => DefiniteLength::Calc(delta, v),
         DefiniteLength::Calc(px, pct) => DefiniteLength::Calc(px + delta, pct),
+        DefiniteLength::Math(math) => DefiniteLength::Math(math.plus(delta)),
     }
 }
 fn subtract(value: &mut Option<Length>, extra: f32, vcx: ValueCx<'_>) {
@@ -154,7 +155,43 @@ pub(crate) fn reversed(c: &Computed) -> [bool; 2] {
     c.wm().reversed_axes()
 }
 
-/// Blink ComputedStyle::ShouldPlaceBlockDirectionScrollbarOnLogicalLeft.
+/// The vertical bar is on the left: a horizontal right-to-left box (Blink
+/// `ComputedStyle::ShouldPlaceBlockDirectionScrollbarOnLogicalLeft`), except
+/// the viewport's root scroller, whose bar follows the direction of the
+/// browser UI and not the document's (Blink `layout_view.cc`
+/// `LayoutView::ShouldPlaceBlockDirectionScrollbarOnLogicalLeft`: the main
+/// frame keeps it on the right; Gecko `ScrollContainerFrame::IsScrollbarOnRight`:
+/// the root by `layout.scrollbar.side`, UI direction by default). The UI is
+/// left-to-right.
 pub fn on_left(c: &Computed) -> bool {
-    !c.wm().vertical() && c.wm().rtl()
+    !c.reset_box_layout.scroll.viewport_root && !c.wm().vertical() && c.wm().rtl()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn styled(css: &str, viewport_root: bool) -> Computed {
+        let doc = crate::values::DocumentValues::detached(crate::style::css::Media::default());
+        let vcx = doc.values();
+        let mut c = Computed::default();
+        c.apply_decls(&crate::style::css::parse_decls(css), vcx);
+        c.reset_box_layout.scroll.viewport_root = viewport_root;
+        c
+    }
+
+    #[test]
+    fn rtl_scrollers_put_the_bar_left_but_the_viewport_keeps_it_right() {
+        assert!(on_left(&styled("direction: rtl", false)));
+        assert!(!on_left(&styled("direction: rtl", true)));
+        assert!(!on_left(&styled("direction: ltr", false)));
+        // A vertical box has no left/right block-direction bar.
+        assert!(!on_left(&styled(
+            "direction: rtl; writing-mode: vertical-rl",
+            false
+        )));
+        // The viewport's gutter model reserves the right lane.
+        let model = Model::new(&styled("direction: rtl", true), [false, true]);
+        assert_eq!((model.used[0], model.used[2]), (0.0, 15.0));
+    }
 }
