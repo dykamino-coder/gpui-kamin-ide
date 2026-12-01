@@ -78,13 +78,14 @@ fn check(cx: &mut TestAppContext, other: bool) {
         expected[0].0, expected[1].0,
         "the pointer must enter the link"
     );
+    let (_reader, _sub) = crate::why::test_reader();
     let (view, vcx) = open(cx, &html);
     frame(vcx);
     update(&view, vcx, &html.replace("tail", "changed"));
     update(&view, vcx, &html);
     update(&view, vcx, &html);
     scroll(&view, vcx);
-    let (_reader, _sub) = crate::why::test_reader();
+    let setup = crate::why::take().journal;
     for round in 0..3 {
         for (pointer, expected) in steps.iter().zip(&expected) {
             crate::why::take();
@@ -106,7 +107,7 @@ fn check(cx: &mut TestAppContext, other: bool) {
             );
             assert_eq!(
                 after.0, before.0,
-                "hover rebuilt after scroll: other={other}, pointer={pointer:?}: {journal:?}"
+                "hover rebuilt after scroll: other={other}, pointer={pointer:?}: {journal:?}; setup={setup:?}"
             );
         }
     }

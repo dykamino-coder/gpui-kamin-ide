@@ -14,6 +14,8 @@ use super::super::{PaintOperation, Primitive, ScaledPixels, Scene, placed_bounds
 use crate::{Bounds, ContentMask, Pixels, TransformationMatrix};
 use std::ops::Range;
 
+mod nested;
+
 /// Painter responsible for a recorded owner's output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayerPainter {

@@ -16,6 +16,8 @@ use crate::scene::{DrawOrder, PaintOperation, Primitive, Scene};
 use crate::{Bounds, ScaledPixels};
 use std::sync::atomic::Ordering::Relaxed;
 
+mod ranges;
+
 /// The order of `operation` if it is a primitive of `kind`.
 fn order_in(operation: &PaintOperation, kind: u8) -> Option<DrawOrder> {
     match operation {
@@ -180,10 +182,7 @@ impl SceneLayer {
         for mark in &mut marks[from + added..] {
             mark.op = shift(mark.op);
         }
-        // Runs in the layer's groups index their group's scene.
-        for other in self.boxes[at + 1..].iter_mut().filter(|other| other.group == b.group) {
-            other.ops = shift(other.ops.start)..shift(other.ops.end);
-        }
+        self.move_run_ranges(at, op_shift);
         let mut damage = match (b.ink, plan.ink) {
             (Some(a), Some(n)) => Some(a.union(&n)),
             (a, n) => a.or(n),
