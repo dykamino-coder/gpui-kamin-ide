@@ -65,6 +65,9 @@ export interface HandoffSource {
   engines?: AgentEngineId[]
   /** The engine that joins: the note names the tools as it calls them. */
   target: AgentEngineId
+  /** The joining engine continues its own native session, which holds the
+   *  conversation up to where it left: the block is what happened since. */
+  delta?: boolean
 }
 
 export interface Handoff {
@@ -182,11 +185,13 @@ const when = (ts: string | null) =>
   ts && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(ts) ? `${ts.slice(0, 16).replace('T', ' ')} UTC` : null
 
 /** The end section: where the joining engine finds what the block leaves out. */
-function historyNote(id: string, engine: AgentEngineId, left: LeftOut | null): string {
+function historyNote(id: string, engine: AgentEngineId, left: LeftOut | null, delta = false): string {
   const tools = HISTORY_TOOLS.map((t) => `${engineDescriptor(engine).mcpToolPrefix}${t}`)
   const period = left?.from && left.to ? ` from ${left.from} to ${left.to}` : ''
   const omitted = !left
-    ? 'Nothing is left out: the history above is the whole conversation so far.'
+    ? delta
+      ? 'Nothing is left out: the history above is everything since your last turn.'
+      : 'Nothing is left out: the history above is the whole conversation so far.'
     : left.turns > 0
       ? `Not shown above: ${left.turns} earlier turns (about ${Math.ceil(left.bytes / 1024)} KB)${period}; only the user's requests from them are listed.`
       : `Not shown above: about ${Math.ceil(left.bytes / 1024)} KB cut from the start of the turns above.`
@@ -426,15 +431,27 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
   const target = source.target
   const names = [...new Set(source.engines ?? [source.engine])].map(engineDisplayName)
   const latest = `${engineDisplayName(source.engine)}${source.model ? ` (${source.model})` : ''}`
-  const head = [
-    `<${CONTEXT_TAG}>`,
-    `Bridge note, not written by the user: you are joining a conversation the user is having with`,
-    `${names.join(' and ')}. Engine previously selected: ${latest}. Treat the history below as your own earlier`,
-    'turns: keep its facts, decisions and open tasks, and do not greet the user as if the conversation',
-    'were new. Tool results are abbreviated; re-read files or re-run commands when you need their current',
-    "content. Then answer the user's message above.",
-    '<conversation-history>',
-  ].join('\n')
+  const head = (
+    source.delta
+      ? [
+          `<${CONTEXT_TAG}>`,
+          `Bridge note, not written by the user: while you were away, the user continued this conversation with`,
+          `${names.join(' and ')}. Engine previously selected: ${latest}. Below is everything since your last`,
+          'turn; treat it as your own earlier turns: keep its facts, decisions and open tasks. Tool results are',
+          'abbreviated; re-read files or re-run commands when you need their current content. Then answer the',
+          "user's message above.",
+          '<conversation-history>',
+        ]
+      : [
+          `<${CONTEXT_TAG}>`,
+          `Bridge note, not written by the user: you are joining a conversation the user is having with`,
+          `${names.join(' and ')}. Engine previously selected: ${latest}. Treat the history below as your own earlier`,
+          'turns: keep its facts, decisions and open tasks, and do not greet the user as if the conversation',
+          'were new. Tool results are abbreviated; re-read files or re-run commands when you need their current',
+          "content. Then answer the user's message above.",
+          '<conversation-history>',
+        ]
+  ).join('\n')
   const foot = `</conversation-history>`
   const end = `</${CONTEXT_TAG}>`
   // The history gets the whole budget but the frame and the largest note.
@@ -494,7 +511,7 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
       uuid: first?.uuid ?? null,
     }
   }
-  const text = [head, body, foot, historyNote(source.conversationId, target, omitted), end].join('\n')
+  const text = [head, body, foot, historyNote(source.conversationId, target, omitted, source.delta), end].join('\n')
   return { text, turns: d.total, shortened }
 }
 
@@ -525,7 +542,13 @@ const READ_CHUNK_BYTES = 1024 * 1024
 export async function readHandoff(
   file: string,
   source: HandoffSource,
-  options: { budgetBytes?: number } = {},
+  options: {
+    budgetBytes?: number
+    /** Byte offset of the first line to read (a delta: what came after it). */
+    from?: number
+    /** Log line number of the line at `from` (the note points by line). */
+    firstLine?: number
+  } = {},
 ): Promise<Handoff | null> {
   const budget = blockBudget(options)
   const d = new TurnDigest(budget)
@@ -537,9 +560,9 @@ export async function readHandoff(
   }
   try {
     const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES)
-    let pos = 0
+    let pos = options.from ?? 0
     let carry: Buffer[] = []
-    let line = 0
+    let line = options.firstLine ?? 0
     const take = (raw: Buffer) => {
       const n = line++
       const text = raw.toString('utf8')

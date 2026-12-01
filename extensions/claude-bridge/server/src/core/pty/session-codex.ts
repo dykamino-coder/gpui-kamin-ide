@@ -368,8 +368,19 @@ export async function createCodexSession(
     url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
     token: mcpEndpoint.token,
   })
-  // A resumed thread continues on the model and effort last chosen in it.
-  const saved = placement.resumeThreadId ? loadCodexChoice(settingsDir, placement.resumeThreadId) : null
+  // A resumed thread continues on the model and effort last chosen in it —
+  // unless an engine switch brings the chat back to it on a model and effort
+  // picked now (config.segmentStart): that choice wins and is kept.
+  const stored = placement.resumeThreadId ? loadCodexChoice(settingsDir, placement.resumeThreadId) : null
+  const switched = config.segmentStart?.resume
+    ? {
+        ...(codexModel(config.model) ? { model: codexModel(config.model) } : {}),
+        ...(config.effort ? { effort: config.effort } : {}),
+      }
+    : {}
+  const saved = stored || Object.keys(switched).length ? { ...stored, ...switched } : null
+  if (placement.resumeThreadId && Object.keys(switched).length)
+    writeCodexChoice(settingsDir, placement.resumeThreadId, saved!)
   const previousMessages = placement.resumeThreadId
     ? await recentConsoleMessages(
         codexTranscriptPath(settingsDir, placement.resumeThreadId, projectsDir(deps)),

@@ -231,23 +231,31 @@ export interface LogItem {
   end: number
 }
 
-/** Entries of a log from byte `from` on, each with its own byte range. */
+/** Entries of a log from byte `from` on, each with its own byte range. Only
+ *  that part of the file is read. */
 export function readLogEntries(file: string, from = 0): LogItem[] {
+  const start = Math.max(0, from)
   let buf: Buffer
+  let fd: number | undefined
   try {
-    buf = fs.readFileSync(file)
+    fd = fs.openSync(file, 'r')
+    const size = fs.fstatSync(fd).size
+    buf = Buffer.alloc(Math.max(0, size - start))
+    if (buf.length) fs.readSync(fd, buf, 0, buf.length, start)
   } catch {
     return []
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
   }
   const out: LogItem[] = []
-  let pos = Math.max(0, from)
+  let pos = 0
   while (pos < buf.length) {
     const nl = buf.indexOf(0x0a, pos)
     if (nl < 0) break // torn last line
     const line = buf.subarray(pos, nl).toString('utf8')
     if (line.trim()) {
       try {
-        out.push({ entry: JSON.parse(line) as JsonlEntry, offset: pos, end: nl + 1 })
+        out.push({ entry: JSON.parse(line) as JsonlEntry, offset: start + pos, end: start + nl + 1 })
       } catch {
         /* torn line */
       }
@@ -255,6 +263,27 @@ export function readLogEntries(file: string, from = 0): LogItem[] {
     pos = nl + 1
   }
   return out
+}
+
+/** Number of lines that end before byte `offset` (the line number there). */
+export function lineCountBefore(file: string, offset: number): number {
+  let count = 0
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(file, 'r')
+    const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+    for (let pos = 0; pos < offset;) {
+      const n = fs.readSync(fd, buf, 0, Math.min(SCAN_CHUNK, offset - pos), pos)
+      if (n === 0) break
+      for (let i = buf.indexOf(10, 0); i !== -1 && i < n; i = buf.indexOf(10, i + 1)) count++
+      pos += n
+    }
+  } catch {
+    /* no log */
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+  return count
 }
 
 /** First segment of a conversation that becomes multi-engine: the log starts

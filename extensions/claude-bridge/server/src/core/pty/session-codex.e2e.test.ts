@@ -1635,11 +1635,11 @@ describe('engine switch inside one chat', () => {
         const original = text(await client.entry((e) => e.type === 'assistant' && text(e).includes('4217')))
         expect((await switchTo(client, other, model[other])).restarted.engine).toBe(other)
         expect((await switchTo(client, first, model[first])).restarted.engine).toBe(first)
+        // The engine continues its own session, and the other one said
+        // nothing meanwhile: no history block is handed to it.
         let from = client.frames.length
         await say(client, '/fake-recall previously selected', 'handoff-selection')
-        expect(text(await answerAfter(client, from, 'recall:'))).toContain(
-          `previously selected: ${other === 'claude' ? 'Claude' : 'ChatGPT'}`,
-        )
+        expect(text(await answerAfter(client, from, 'recall:'))).not.toContain('previously selected:')
         from = client.frames.length
         await say(client, '/fake-recall 4217', 'handoff-answer')
         expect(text(await answerAfter(client, from, 'recall:'))).toContain(original)
@@ -1810,10 +1810,11 @@ describe('engine switch inside one chat', () => {
     expect(await told('reasoning effort', 'm3')).toContain(
       'This chat was started with reasoning effort `high`. A later `/effort` command, or a Bridge note in a user message that names a new reasoning effort, sets the current level.',
     )
-    // Claude → ChatGPT: the joining engine keeps the chat's effort.
-    // Its instructions come first; the history block after them quotes the old line.
+    // Claude → ChatGPT: the joining engine keeps the chat's effort. It
+    // continues its own thread, which was told the earlier model: the line
+    // for the new model and effort reaches it with this turn.
     await switchTo(client, 'codex', 'gpt-fake-mini')
-    expect((await told('chat runs', 'm4'))[0]).toBe(
+    expect(await told('chat runs', 'm4')).toContain(
       'This chat runs on the model `gpt-fake-mini` with reasoning effort `high`.',
     )
     const id = client.frames.filter((f) => f.type === 'session:conversation-id').at(-1)!.conversationId
@@ -1838,6 +1839,36 @@ describe('engine switch inside one chat', () => {
     expect(text(answer)).toContain('This chat runs on the model `gpt-fake-mini` with reasoning effort `high`.')
     again.send({ type: 'session:end' })
     again.close()
+  }, 60_000)
+
+  it('continues its own codex thread on the model picked for the switch, not the one chosen in it before', async () => {
+    const client = await Client.open(port)
+    try {
+      await createChat(client, { engine: 'codex' })
+      client.send({ type: 'session:change-model', model: 'gpt-fake-mini' })
+      await client.next((f) => f.type === 'session:model-changed' && f.model === 'gpt-fake-mini')
+      await say(client, 'first on mini', 'k1')
+      await client.entry((e) => text(e).startsWith('echo: first on mini'))
+      await switchTo(client, 'claude', 'claude-sonnet-5-5')
+      const back = await switchTo(client, 'codex', 'gpt-fake')
+      expect(back.restarted).toMatchObject({ engine: 'codex', model: 'gpt-fake' })
+      const mark = client.frames.length
+      await say(client, '/fake-recall chat runs', 'k2')
+      const lines = text(await answerAfter(client, mark, 'recall:'))
+        .slice('recall: '.length)
+        .split(' | ')
+      expect(lines.some((l) => l.startsWith('This chat runs on the model `gpt-fake` '))).toBe(true)
+      // Its own thread is resumed on the model picked for the switch.
+      const rpc = fs
+        .readFileSync(path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl'), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+      expect(rpc.filter((r) => r.method === 'thread/resume').at(-1)?.model).toBe('gpt-fake')
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
   }, 60_000)
 
   it('REAL120: the effort the chat shows is the one turn/start names and the model line states', async () => {

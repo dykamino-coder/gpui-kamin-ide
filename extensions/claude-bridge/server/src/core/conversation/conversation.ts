@@ -1,7 +1,8 @@
 // Engine switch inside one chat: the conversation-level steps (manifest.ts).
 // Session processes are stopped and started by session-core; everything here
 // is file work on the conversation — fast and without any model call, so the
-// switch costs no more than starting a chat.
+// switch costs no more than starting a chat. An engine that ran in the
+// conversation before continues its own native session (continuation.ts).
 //
 // A switch is two-phase. planSwitch only reads: the new segment and its
 // history. The joining engine is started next; only when it runs does
@@ -15,8 +16,18 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { engineDisplayName } from '../engine/engines'
-import type { HandoffSource } from '../engine/handoff'
+import { readHandoff, type HandoffSource } from '../engine/handoff'
 import { copyDigest, forgetDigest, handoffFromLog } from '../engine/transcript-digest'
+import type { SessionConfig } from '../types/pty'
+import {
+  hasTurns,
+  lastNativeSegment,
+  serialized,
+  syncNative,
+  syncedEnd,
+  type ContinuationFallback,
+  type ConversationContinuation,
+} from './continuation'
 import { computeProjectSlug } from '../pty/jsonl-watcher'
 import { archiveTranscript, dropArchivedTranscript, restoreArchivedTranscript } from '../pty/transcript-archive'
 import { infoLog, warnLog } from '../logging'
@@ -30,7 +41,7 @@ import {
   type ConversationSegment,
 } from './manifest'
 import { SegmentPump } from './segment-pump'
-import { UnifiedLog, seedUnifiedLog } from './unified-log'
+import { UnifiedLog, lineCountBefore, readLogEntries, seedUnifiedLog } from './unified-log'
 
 export interface ConversationRef {
   id: string
@@ -56,6 +67,14 @@ export function nativeTranscriptPath(segment: Pick<ConversationSegment, 'nativeI
   return segment.nativeId ? path.join(slugDirOf(segment.settingsDir), `${segment.nativeId}.jsonl`) : null
 }
 
+function fileSize(file: string): number {
+  try {
+    return fs.statSync(file).size
+  } catch {
+    return 0
+  }
+}
+
 export function engineLabel(engine: AgentEngineId, model: string | null): string {
   return model ? model : engineDisplayName(engine)
 }
@@ -68,6 +87,17 @@ export interface SwitchFrom {
   model: string | null
 }
 
+/** How the joining engine gets the conversation (diagnostics). */
+export interface SwitchContinuation {
+  /** `resume`: its own earlier native session; `fresh`: a new one. */
+  session: 'resume' | 'fresh'
+  /** `native`: the driver wrote it into the session; `block`: hidden block
+   *  with the first user turn; `none`: nothing to deliver. */
+  delivery: 'native' | 'block' | 'none'
+  /** Why the delivery is not native (or the session not resumed). */
+  reason?: ContinuationFallback
+}
+
 export interface SwitchPlan {
   ref: ConversationRef
   /** The conversation exists already (a later switch). */
@@ -75,49 +105,166 @@ export interface SwitchPlan {
   from: SwitchFrom
   segment: ConversationSegment
   label: string
+  continuation: SwitchContinuation
+  sessionsDir: string
 }
 
-/** What a switch to `target` will do — reads only. Null when the chat has no
- *  conversation to carry (no native session yet): the switch is a plain
- *  restart on the other engine. */
+/** What the switch asks of the joining engine's driver. */
+export interface SwitchDriver {
+  continuation?: ConversationContinuation
+  /** Ready a native session before it is resumed; false: it is gone. */
+  prepareSegmentResume?(segment: ConversationSegment, config: SessionConfig): Promise<boolean>
+}
+
+function handoffSource(
+  id: string,
+  manifest: ConversationManifest | null,
+  from: SwitchFrom,
+  target: AgentEngineId,
+): HandoffSource {
+  return {
+    conversationId: id,
+    engine: from.engine,
+    model: from.model,
+    engines: [...new Set([...(manifest?.segments.map((s) => s.engine) ?? []), from.engine])],
+    target,
+  }
+}
+
+/** A new native session that gets the whole conversation as a hidden block. */
+async function freshSegment(
+  plan: Pick<SwitchPlan, 'ref' | 'from' | 'existing' | 'sessionsDir'>,
+  manifest: ConversationManifest | null,
+  target: { engine: AgentEngineId; model: string | null },
+): Promise<ConversationSegment> {
+  const handoff = await handoffFromLog(
+    manifest ? unifiedLogPath(plan.ref) : path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`),
+    handoffSource(plan.ref.id, manifest, plan.from, target.engine),
+  )
+  return {
+    engine: target.engine,
+    nativeId: null,
+    settingsDir: path.join(plan.sessionsDir, randomUUID()),
+    model: target.model,
+    startedAt: new Date().toISOString(),
+    pump: { file: null, pos: 0 },
+    pendingContext: handoff?.text ?? null,
+    contextBytes: handoff ? Buffer.byteLength(handoff.text) : 0,
+  }
+}
+
+/** What a switch to `target` will do. It does not touch the conversation (a
+ *  failed start changes nothing); it may bring the joining engine's own idle
+ *  native session up to date, which is recorded on that session's segment.
+ *  Null when the chat has no conversation to carry (no native session yet):
+ *  the switch is a plain restart on the other engine. */
 export async function planSwitch(opts: {
   manifest: ConversationManifest | null
   sessionsDir: string
   from: SwitchFrom
   target: { engine: AgentEngineId; model: string | null }
+  driver?: SwitchDriver
+  /** Resolves once no stopping process writes a native store. */
+  storeFree?: (settingsDir: string) => Promise<void>
 }): Promise<SwitchPlan | null> {
   const { manifest, from, target } = opts
   if (!manifest && !from.nativeId) return null
   const id = manifest?.id ?? randomUUID()
   const dir = manifest?.dir ?? path.join(opts.sessionsDir, id)
-  const ref = { id, dir }
-  const source: HandoffSource = {
-    conversationId: id,
-    engine: from.engine,
-    model: from.model,
-    engines: [...new Set([...(manifest?.segments.map((s) => s.engine) ?? []), from.engine])],
-    target: target.engine,
+  const base = { ref: { id, dir }, existing: Boolean(manifest), from, sessionsDir: opts.sessionsDir }
+  const label = engineLabel(target.engine, target.model)
+  const prior = manifest ? lastNativeSegment(manifest, target.engine) : null
+  let reason: ContinuationFallback | undefined
+  if (manifest && prior !== null) {
+    await opts.storeFree?.(manifest.segments[prior]!.settingsDir)
+    const resumed = await resumeSegment(manifest, prior, from, target, opts.driver)
+    if ('segment' in resumed) return { ...base, label, ...resumed }
+    reason = resumed.reason
   }
-  const handoff = await handoffFromLog(
-    manifest ? unifiedLogPath(ref) : path.join(slugDirOf(from.settingsDir), `${from.nativeId}.jsonl`),
-    source,
-  )
   return {
-    ref,
-    existing: Boolean(manifest),
-    from,
-    label: engineLabel(target.engine, target.model),
-    segment: {
-      engine: target.engine,
-      nativeId: null,
-      settingsDir: path.join(opts.sessionsDir, randomUUID()),
-      model: target.model,
-      startedAt: new Date().toISOString(),
-      pump: { file: null, pos: 0 },
-      pendingContext: handoff?.text ?? null,
-      contextBytes: handoff ? Buffer.byteLength(handoff.text) : 0,
-    },
+    ...base,
+    label,
+    segment: await freshSegment(base, manifest, target),
+    continuation: { session: 'fresh', delivery: 'block', ...(reason ? { reason } : {}) },
   }
+}
+
+/** The joining engine's own native session continues: it gets only what
+ *  happened since it holds the conversation. */
+async function resumeSegment(
+  manifest: ConversationManifest,
+  index: number,
+  from: SwitchFrom,
+  target: { engine: AgentEngineId; model: string | null },
+  driver: SwitchDriver | undefined,
+): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation } | { reason: ContinuationFallback }> {
+  const prior = manifest.segments[index]!
+  if (driver?.prepareSegmentResume && !(await driver.prepareSegmentResume({ ...prior }, {})))
+    return { reason: 'native_session_gone' }
+  const log = unifiedLogPath(manifest)
+  return serialized(manifest.id, async () => {
+    const size = UnifiedLog.of(log).size()
+    const start = syncedEnd(manifest, index, size)
+    const items = readLogEntries(log, start)
+    // Everything the native transcript holds is in the log already: the
+    // session's own pump copied it before it stopped, and what Bridge writes
+    // into it carries log uuids. Its copy goes on from the file's end as it is
+    // NOW — readying it for resume may have rewritten earlier lines (a repair),
+    // which makes a byte position saved before meaningless.
+    const file = prior.pump.file ?? nativeTranscriptPath(prior)
+    const segment: ConversationSegment = {
+      engine: target.engine,
+      nativeId: prior.nativeId,
+      settingsDir: prior.settingsDir,
+      model: target.model ?? prior.model,
+      startedAt: new Date().toISOString(),
+      pump: { file, pos: file ? fileSize(file) : 0 },
+      pendingContext: null,
+      contextBytes: 0,
+    }
+    if (!hasTurns(items)) return { segment, continuation: { session: 'resume', delivery: 'none' } }
+    const native = {
+      engine: prior.engine,
+      nativeId: prior.nativeId!,
+      settingsDir: prior.settingsDir,
+      model: prior.model,
+    }
+    const outcome = await syncNative(driver?.continuation, native, items, { conversationId: manifest.id, log })
+    if (outcome.kind === 'delivered') {
+      // A fact about the native session, kept even if the start then fails.
+      prior.syncedTo = items[items.length - 1]!.end
+      prior.syncFallback = null
+      saveManifest(manifest)
+      // What the driver wrote is in the log already.
+      if (file) segment.pump.pos = fileSize(file)
+      return { segment, continuation: { session: 'resume', delivery: 'native' } }
+    }
+    if (outcome.detail)
+      warnLog('Conversation: native sync failed, the delta goes as a hidden block', {
+        id: manifest.id,
+        engine: prior.engine,
+        error: outcome.detail,
+      })
+    prior.syncFallback = outcome.reason
+    const handoff = await readHandoff(
+      log,
+      { ...handoffSource(manifest.id, manifest, from, target.engine), delta: true },
+      { from: start, firstLine: lineCountBefore(log, start) },
+    )
+    segment.pendingContext = handoff?.text ?? null
+    segment.contextBytes = handoff ? Buffer.byteLength(handoff.text) : 0
+    return { segment, continuation: { session: 'resume', delivery: 'block', reason: outcome.reason } }
+  })
+}
+
+/** The joining engine's earlier native session did not come back when it
+ *  started (a lost codex thread): it continues in a new session that gets the
+ *  whole conversation. */
+export async function resumeLostInPlan(plan: SwitchPlan, reason: ContinuationFallback): Promise<void> {
+  const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
+  const fresh = await freshSegment(plan, manifest, { engine: plan.segment.engine, model: plan.segment.model })
+  plan.segment = { ...fresh, settingsDir: plan.segment.settingsDir }
+  plan.continuation = { session: 'fresh', delivery: 'block', reason }
 }
 
 /** The joining engine runs: move the conversation to its segment. */
@@ -252,8 +399,10 @@ export function segmentSubagentsDir(ref: ConversationRef): string | null {
   return segment?.nativeId ? path.join(slugDirOf(segment.settingsDir), segment.nativeId, 'subagents') : null
 }
 
-/** Copy the running segment's native transcript into the unified log. */
-export function startSegmentPump(ref: ConversationRef): SegmentPump | null {
+/** Copy the running segment's native transcript into the unified log.
+ *  `onCopied`: entries reached the log (the other engines' sessions can be
+ *  brought up to date). */
+export function startSegmentPump(ref: ConversationRef, onCopied?: () => void): SegmentPump | null {
   const manifest = loadManifest(ref.dir)
   if (!manifest) return null
   const segment = activeSegment(manifest)
@@ -280,6 +429,7 @@ export function startSegmentPump(ref: ConversationRef): SegmentPump | null {
     onProgress: (at) => {
       segment.pump = at
       save()
+      onCopied?.()
     },
     onNativeId: (id) => {
       if (segment.nativeId === id) return
