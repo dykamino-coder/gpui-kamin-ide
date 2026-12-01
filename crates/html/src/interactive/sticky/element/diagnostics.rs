@@ -88,6 +88,8 @@ mod tests {
             edges.logged_shift(7, "prepaint", short, bounds),
             point(px(0.), px(0.))
         );
+        // A draw keeps one row per node: the replay is the next draw's.
+        kamin_style::journal::window_frame(true);
         let long = StickyFrame {
             container: Some(Bounds::new(bounds.origin, size(px(100.), px(1000.)))),
             ..short
@@ -105,7 +107,7 @@ mod tests {
         assert_eq!(rows[0].bounds, [0., -120., 100., 30.]);
         assert_eq!(rows[0].shift, Some([0., 0.]));
         assert_eq!(rows[0].reason, "containing_block_limit");
-        assert_eq!(rows[1].phase, "replay");
+        assert_eq!((rows[1].phase, rows[1].draw), ("replay", rows[0].draw + 1));
         assert_eq!(rows[1].shift, Some([0., 120.]));
         assert_eq!(rows[1].reason, "applied");
     }
