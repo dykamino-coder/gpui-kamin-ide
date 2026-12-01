@@ -19,13 +19,29 @@ fn edge_of(fraction: f32) -> Option<StaticEdge> {
 /// box along the inline axis and zero-thick across it, so its border box is the
 /// static-position rectangle of a block-level box (CSS 2.1 §10.3.7, §10.6.4; Blink
 /// `block_layout_algorithm.cc` gives the candidate the same inline-size area).
-/// `None` for probes inside a line: their rectangle comes from the paragraph (`line_box`).
+/// A point probe in a line (`spot_probe(_, false)`) is zero-wide at the static point and stands
+/// at the line's top: the inline-level box hangs from it by its start edge, or by its end edge
+/// where the containing block's `direction: rtl` gives `right` the static position of a box
+/// with only `top`/`bottom` set (CSS 2.1 §10.3.7; Blink `absolute_utils.cc`
+/// GetStaticPositionInsetBias). `None` for a block-level box in a line (`next_line`): its
+/// rectangle starts the next line, which the probe does not span.
 pub(crate) fn static_source(now: &Spot, window: &Window) -> Option<StaticSource> {
-    if !now.block_strut || now.next_line.is_some() {
+    if now.next_line.is_some() {
         return None;
     }
     let source = now.normal_node?.id_in(window)?;
     let start = StaticAxis::point(0.0, StaticEdge::Start);
+    if !now.block_strut {
+        let end = StaticAxis::point(0.0, StaticEdge::End);
+        let x = if now.vertical {
+            if now.vertical_rl { end } else { start }
+        } else if now.rtl && now.fixed_axes == (false, true) {
+            end
+        } else {
+            start
+        };
+        return Some(StaticSource { source, x, y: start });
+    }
     let (x, y) = if let Some((kx, ky)) = now.self_align {
         // css-align-3 §justify-abspos/§align-abspos: aligned in the rectangle; the side for
         // `direction`/writing mode is already in the fractions (`static_self_align`).

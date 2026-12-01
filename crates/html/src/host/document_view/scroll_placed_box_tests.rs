@@ -42,13 +42,9 @@ fn an_absolute_box_in_a_line_counts(cx: &mut TestAppContext) {
     );
 }
 
-/// Known defect, also on main (664ccc66e): under an inline containing block
-/// the 500px absolute box is laid out and painted 200px wide (the line's
-/// width), so no 500px green box is painted. Its range is that of the box it
-/// is (`LatePlace` gives it): the 200px box reaches the end padding. The test
-/// fails until the box keeps its width; then drop `should_panic`.
+/// Under an inline containing block the 500px absolute box keeps its width: it is a
+/// direct child of its containing block's layer, not of a line-wide wrapper.
 #[gpui::test]
-#[should_panic(expected = "inline cb: the green box is not painted")]
 fn an_absolute_box_under_an_inline_containing_block_counts(cx: &mut TestAppContext) {
     let inline = format!("<div>text <span style='position:relative'>cb {ABS}</span></div>");
     let html = scroller("horizontal-tb", "ltr", "block", &inline);

@@ -59,6 +59,19 @@ fn a_static_position_block_is_placed_in_layout_on_every_axis(cx: &mut TestAppCon
                 160.,
                 (17., 47.),
             ),
+            // An inline-level box in an rtl line with only `top` set: `right` takes the static
+            // point after the inline-block, the box stands on it by its right edge.
+            (
+                "rtl point in a line",
+                cb(
+                    "direction:rtl",
+                    "<div style='display:inline-block;width:30px;height:30px'></div><span \
+                     style='position:absolute;top:5px;display:inline-block;width:40px;\
+                     height:20px;background:#0f0'></span>",
+                ),
+                40.,
+                (240., 5.),
+            ),
             // A fixed box whose containing block is a transformed ancestor.
             (
                 "fixed in transform",
