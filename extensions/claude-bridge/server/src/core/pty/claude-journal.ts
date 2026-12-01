@@ -29,7 +29,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { lineEngine } from '../../shared/engine-accounting'
+import { BRIDGE_MESSAGE_ID_PREFIX, lineEngine } from '../../shared/engine-accounting'
 import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -213,12 +213,16 @@ function records(turns: readonly Turn[], ctx: JournalContext): JsonlEntry[] {
         turn.role === 'user'
           ? { role: 'user', content: turn.content }
           : {
-              id: `msg_bridge_${digest(turn.uuid).slice(0, 24)}`,
+              id: `${BRIDGE_MESSAGE_ID_PREFIX}${digest(turn.uuid).slice(0, 24)}`,
               type: 'message',
               role: 'assistant',
               model: ctx.model,
               content: turn.content as ContentBlock[],
-              stop_reason: 'end_turn',
+              // As the API ends a turn: on a tool call, `tool_use`.
+              stop_reason:
+                Array.isArray(turn.content) && turn.content.some((b) => b.type === 'tool_use')
+                  ? 'tool_use'
+                  : 'end_turn',
               stop_sequence: null,
               usage: {
                 input_tokens: context,

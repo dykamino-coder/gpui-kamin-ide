@@ -44,7 +44,7 @@ import { dedupeByUuid } from './jsonl-batch'
 import { markDirtySql, scheduleRollupDrain } from './database/rollup'
 import { debugLog, warnLog } from '../logging'
 import { readJsonlLines } from '../pty/jsonl-lines'
-import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from '../../shared/engine-accounting'
+import { isBridgeRecord, isEngineUsageLine, isUsagelessItemLine, lineEngine } from '../../shared/engine-accounting'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
@@ -527,6 +527,8 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
 
   let inserted = 0
   let buffer: unknown[][] = []
+  // Uuids of the records Bridge wrote into this Claude transcript.
+  const bridgeRecords = new Set<string>()
   // Durable cursor: the byte just past the last line whose rows (and the
   // session metadata derived so far) are committed. A torn last line is never
   // consumed, so the record completes on a later sweep instead of being lost.
@@ -607,6 +609,19 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     if (type !== 'user' && type !== 'assistant') continue
     const uuid = e.uuid
     if (typeof uuid !== 'string') continue
+    // Another engine's turns Bridge gave a Claude session: counted where they
+    // happened, not as Claude's. Their tool results follow them in the file.
+    if (isBridgeRecord(e)) {
+      bridgeRecords.add(uuid)
+      continue
+    }
+    if (type === 'user' && typeof e.parentUuid === 'string' && bridgeRecords.has(e.parentUuid)) {
+      const c = e.message?.content
+      if (Array.isArray(c) && c.some((b: any) => b?.type === 'tool_result')) {
+        bridgeRecords.add(uuid)
+        continue
+      }
+    }
     const tsStr = e.timestamp
     if (typeof tsStr !== 'string' || !isValidIso(tsStr)) continue
 

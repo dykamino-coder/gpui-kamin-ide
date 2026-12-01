@@ -243,6 +243,10 @@ async function seedSegment(
       pump: { file, pos: file ? fileSize(file) : 0 },
       pendingContext: null,
       contextBytes: 0,
+      // What the leaving engine writes after this read reaches it later. The
+      // first switch read the chat's transcript, which the log starts as a
+      // byte copy of: the positions are the log's.
+      syncedTo: all.at(-1)!.end,
     },
     continuation: { session: 'fresh', delivery: 'native' },
   }
