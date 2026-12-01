@@ -11,9 +11,17 @@
 // prompt the engine. A driver without the operation is skipped — what its
 // session missed reaches it as a hidden block when the chat returns to it.
 
-import { loadManifest, saveManifest } from '../conversation/manifest'
+import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
 import { unifiedLogPath, type ConversationRef } from '../conversation/conversation'
-import { hasTurns, idleNativeSessions, serialized, syncNative, wholeTurns } from '../conversation/continuation'
+import {
+  hasTurns,
+  idleNativeSessions,
+  nativeSerialized,
+  prepareDelivery,
+  serialized,
+  syncNative,
+  wholeTurns,
+} from '../conversation/continuation'
 import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -84,19 +92,37 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
     // when the transcript wiring that schedules this is loaded.
     const { engineDriver } = await import('./engine-drivers')
     const log = unifiedLogPath(ref)
+    const running = activeSegment(manifest)
     for (const { segment, from } of idleNativeSessions(manifest, UnifiedLog.of(log).size())) {
       const continuation = engineDriver(segment.engine).continuation
       if (!continuation?.sync) continue
       await nativeStoreFree(segment.settingsDir)
       const items = wholeTurns(readLogEntries(log, from))
-      if (!hasTurns(items)) continue
+      if (items.length === 0) continue
       const target = {
         engine: segment.engine,
         nativeId: segment.nativeId!,
         settingsDir: segment.settingsDir,
         model: segment.model,
       }
-      const outcome = await syncNative(continuation, target, items, { conversationId: manifest.id, log })
+      const delivery = prepareDelivery(target, items, {
+        conversationId: manifest.id,
+        engine: running.engine,
+        model: running.model,
+        engines: [...new Set(manifest.segments.map((s) => s.engine))],
+        target: segment.engine,
+      })
+      // Only the session's own late entries since: nothing to write.
+      const outcome =
+        hasTurns(delivery.items) || delivery.earlier
+          ? await nativeSerialized(target, () =>
+              syncNative(continuation, target, delivery.items, {
+                conversationId: manifest.id,
+                log,
+                ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
+              }),
+            )
+          : ({ kind: 'delivered' } as const)
       if (outcome.kind === 'delivered') {
         segment.syncedTo = items[items.length - 1]!.end
         segment.syncFallback = null

@@ -1877,8 +1877,20 @@ describe('engine switch inside one chat', () => {
       await createChat(client, { engine: 'claude' })
       await say(client, '/fake-note HERON-1', 'n1')
       await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: HERON-1', 15_000)
+      const rpcFile = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
+      const rpcSince = (from: number) =>
+        (fs.existsSync(rpcFile) ? fs.readFileSync(rpcFile, 'utf8').split('\n').filter(Boolean) : [])
+          .slice(from)
+          .map((l) => JSON.parse(l) as { method: string; instructions: string | null })
+      const before = rpcSince(0).length
       // Joining: a new thread that already holds the Claude turns.
       const join = await switchTo(client, 'codex', 'gpt-fake')
+      // It started exactly one thread — the session's own, with Bridge's
+      // instructions — and no bare history thread beside it.
+      const starts = rpcSince(before).filter((r) => r.method === 'thread/start')
+      expect(starts).toHaveLength(1)
+      expect(starts[0]!.instructions).toBeTruthy()
+      expect(rpcSince(before).map((r) => r.method)).toContain('thread/inject_items')
       expect(join.restarted.engineSwitch.contextBytes).toBe(0)
       let mark = client.frames.length
       await say(client, '/fake-recall HERON-1', 'n2')
@@ -1895,12 +1907,7 @@ describe('engine switch inside one chat', () => {
       const recall = text(await answerAfter(client, mark, 'recall:'))
       expect(recall).toContain('noted: HERON-2')
       expect(recall).not.toContain('bridge-context')
-      const rpc = fs
-        .readFileSync(path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl'), 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map((l) => JSON.parse(l))
-      expect(rpc.filter((r) => r.method === 'thread/inject_items').length).toBeGreaterThanOrEqual(2)
+      expect(rpcSince(before).filter((r) => r.method === 'thread/inject_items').length).toBeGreaterThanOrEqual(2)
     } finally {
       client.send({ type: 'session:end' })
       client.close()

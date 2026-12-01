@@ -33,7 +33,7 @@ const SCAN_CHUNK = 1024 * 1024
 
 /** Lines of `file` from the end backwards, read in chunks; stops when `visit`
  *  returns true. */
-function visitLinesBackwards(file: string, visit: (line: string) => boolean): void {
+export function visitLinesBackwards(file: string, visit: (line: string) => boolean): void {
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
@@ -83,7 +83,7 @@ export function lastUuidIn(file: string): string | null {
 /** A crash mid-append leaves a line without its newline: cut it, so the next
  *  append does not glue onto it. The copy position (manifest) is saved after
  *  the append, so the pump copies that entry again. */
-function cutTornTail(file: string): void {
+export function cutTornTail(file: string): void {
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r+')

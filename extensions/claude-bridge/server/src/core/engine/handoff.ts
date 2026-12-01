@@ -68,6 +68,9 @@ export interface HandoffSource {
   /** The joining engine continues its own native session, which holds the
    *  conversation up to where it left: the block is what happened since. */
   delta?: boolean
+  /** The block is not sent with a user turn: it stands in the native session
+   *  for the older part of what is written into it natively after it. */
+  earlier?: boolean
 }
 
 export interface Handoff {
@@ -432,25 +435,34 @@ export function fromDigest(d: TurnDigest, source: HandoffSource, total: number):
   const names = [...new Set(source.engines ?? [source.engine])].map(engineDisplayName)
   const latest = `${engineDisplayName(source.engine)}${source.model ? ` (${source.model})` : ''}`
   const head = (
-    source.delta
+    source.earlier
       ? [
           `<${CONTEXT_TAG}>`,
-          `Bridge note, not written by the user: while you were away, the user continued this conversation with`,
-          `${names.join(' and ')}. Engine previously selected: ${latest}. Below is everything since your last`,
-          'turn; treat it as your own earlier turns: keep its facts, decisions and open tasks. Tool results are',
-          'abbreviated; re-read files or re-run commands when you need their current content. Then answer the',
-          "user's message above.",
+          `Bridge note, not written by the user: the earlier part of this conversation, held with`,
+          `${names.join(' and ')}, too long to be given in full. Treat it as your own earlier turns: keep its`,
+          'facts, decisions and open tasks. Tool results are abbreviated; re-read files or re-run commands when',
+          'you need their current content. The newest turns follow it in full.',
           '<conversation-history>',
         ]
-      : [
-          `<${CONTEXT_TAG}>`,
-          `Bridge note, not written by the user: you are joining a conversation the user is having with`,
-          `${names.join(' and ')}. Engine previously selected: ${latest}. Treat the history below as your own earlier`,
-          'turns: keep its facts, decisions and open tasks, and do not greet the user as if the conversation',
-          'were new. Tool results are abbreviated; re-read files or re-run commands when you need their current',
-          "content. Then answer the user's message above.",
-          '<conversation-history>',
-        ]
+      : source.delta
+        ? [
+            `<${CONTEXT_TAG}>`,
+            `Bridge note, not written by the user: while you were away, the user continued this conversation with`,
+            `${names.join(' and ')}. Engine previously selected: ${latest}. Below is everything since your last`,
+            'turn; treat it as your own earlier turns: keep its facts, decisions and open tasks. Tool results are',
+            'abbreviated; re-read files or re-run commands when you need their current content. Then answer the',
+            "user's message above.",
+            '<conversation-history>',
+          ]
+        : [
+            `<${CONTEXT_TAG}>`,
+            `Bridge note, not written by the user: you are joining a conversation the user is having with`,
+            `${names.join(' and ')}. Engine previously selected: ${latest}. Treat the history below as your own earlier`,
+            'turns: keep its facts, decisions and open tasks, and do not greet the user as if the conversation',
+            'were new. Tool results are abbreviated; re-read files or re-run commands when you need their current',
+            "content. Then answer the user's message above.",
+            '<conversation-history>',
+          ]
   ).join('\n')
   const foot = `</conversation-history>`
   const end = `</${CONTEXT_TAG}>`
@@ -548,6 +560,8 @@ export async function readHandoff(
     from?: number
     /** Log line number of the line at `from` (the note points by line). */
     firstLine?: number
+    /** Entries left out (the joining session's own, continuation.ts foreignTo). */
+    skip?: (entry: JsonlEntry) => boolean
   } = {},
 ): Promise<Handoff | null> {
   const budget = blockBudget(options)
@@ -568,7 +582,8 @@ export async function readHandoff(
       const text = raw.toString('utf8')
       if (!text.trim()) return
       try {
-        d.add(JSON.parse(text) as JsonlEntry, n)
+        const entry = JSON.parse(text) as JsonlEntry
+        if (!options.skip?.(entry)) d.add(entry, n)
       } catch {
         /* torn line */
       }

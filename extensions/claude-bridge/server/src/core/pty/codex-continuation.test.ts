@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The other engines' turns written into a codex thread as history items, with
-// no turn run: a new thread is created holding them; a thread the chat returns
-// to takes them from the session that has just opened it.
+// no turn run, by the session that has just opened the thread — the one it
+// resumed, or the one it started for a chat codex joins.
 
 const holder = vi.hoisted(() => ({ host: null as unknown }))
 vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ host: async () => holder.host }) }))
@@ -10,6 +10,9 @@ vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ host: async ()
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { CodexHost } from '../codex/codex-host'
 import { FakeCodexProcess } from '../codex/fixtures/fake-process'
+import { CodexEventNormalizer } from '../codex/normalize'
+import { opensToWrite } from '../conversation/continuation'
+import { portableTurns } from '../conversation/portable-turns'
 import type { LogItem } from '../conversation/unified-log'
 import { codexContinuation, codexItems } from './codex-continuation'
 
@@ -61,9 +64,11 @@ describe('codex thread history of the other engines turns', () => {
     expect(codexItems(conversation())).toEqual([
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read the notes.' }] },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Reading.' }] },
+      // As codex records its own MCP calls: the server's namespace, the tool's name.
       {
         type: 'function_call',
-        name: 'mcp__bridge__Read',
+        namespace: 'mcp__bridge',
+        name: 'Read',
         arguments: '{"file_path":"/w/notes.md"}',
         call_id: 'toolu_1',
       },
@@ -109,17 +114,61 @@ describe('codex thread history of the other engines turns', () => {
     host.attach('thread-1', { onNotification() {}, onExit() {} })
     await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toThrow('inject_items')
   })
-  it('a chat codex never ran in starts from a new thread holding the conversation', async () => {
-    const { proc } = setup()
-    const { nativeId: _n, ...fresh } = target
-    expect(await codexContinuation.seed!(fresh, conversation(), context)).toEqual({
-      kind: 'seeded',
-      nativeId: 'seeded-1',
+  it('starts no thread of its own: a chat codex never ran in gets its history in the session’s own new thread', () => {
+    // No seed: the joining session starts its thread as any chat does (its
+    // instructions, tools, sandbox) and the conversation goes in when it opens.
+    expect(codexContinuation.seed).toBeUndefined()
+    expect(opensToWrite(codexContinuation)).toBe(true)
+  })
+
+  it('gives a tool result with an image as codex input images, the text beside it kept', () => {
+    const items = [
+      entry('a1', 'assistant', [
+        { type: 'tool_use', id: 'toolu_2', name: 'mcp__user-tools__Read', input: { file_path: '/w/p.png' } },
+      ]),
+      entry('u1', 'user', [
+        {
+          type: 'tool_result',
+          tool_use_id: 'toolu_2',
+          content: [
+            { type: 'text', text: 'the picture' },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } },
+          ] as unknown as ContentBlock[],
+        },
+      ]),
+    ].map((e, i) => ({ entry: e, offset: i, end: i + 1 }))
+    expect(codexItems(items)[1]).toEqual({
+      type: 'function_call_output',
+      call_id: 'toolu_2',
+      output: [
+        { type: 'input_text', text: 'the picture' },
+        { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0KGgo=' },
+      ],
     })
-    expect(proc.requests('thread/start')).toEqual([
-      { model: 'gpt-6', cwd: '/s', approvalPolicy: 'never', sandbox: 'read-only' },
-    ])
-    expect(proc.requests('thread/inject_items')[0].threadId).toBe('seeded-1')
-    expect(proc.requests('thread/unsubscribe')).toEqual([{ threadId: 'seeded-1' }])
+  })
+
+  it('gives every block of one log entry its own key, the same on every delivery', () => {
+    const items = [
+      entry('a1', 'assistant', [
+        { type: 'tool_use', id: 'g:1', name: 'view_file', input: {} },
+        { type: 'tool_use', id: 'g:2', name: 'list_dir', input: {} },
+      ]),
+      entry('u1', 'user', [
+        { type: 'tool_result', tool_use_id: 'g:1', content: 'one' },
+        { type: 'tool_result', tool_use_id: 'g:2', content: 'two' },
+      ]),
+    ].map((e, i) => ({ entry: e, offset: i, end: i + 1 }))
+    const keys = portableTurns(items, 'codex').map((t) => t.key)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(portableTurns(items, 'codex').map((t) => t.key)).toEqual(keys)
+  })
+
+  it('the items it writes do not come back as thread items: raw response items are not projected', () => {
+    // Codex reports injected items only as raw response items (app-server
+    // thread_lifecycle.rs), sent only to clients that asked for raw events.
+    const item = { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'x' }] }
+    expect(
+      new CodexEventNormalizer().normalize('rawResponseItem/completed', { threadId: 't', turnId: 'u', item }),
+    ).toEqual([])
   })
 })

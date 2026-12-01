@@ -180,6 +180,8 @@ async function planReturn(driver?: Parameters<typeof planSwitch>[0]['driver']) {
   const manifest = commitSwitch(plan)
   activeSegment(manifest).nativeId = 'thread-1'
   UnifiedLog.of(unifiedLogPath(plan.ref)).append([
+    // Claude was left mid-answer: its last line reached the log after the marker.
+    { ...JSON.parse(line('late-own', null, 'assistant', 'CLAUDE-LATE-LINE')), sessionId: NATIVE },
     JSON.parse(line('c1', null, 'user', 'And the colour is teal.')),
     {
       type: 'assistant',
@@ -219,8 +221,9 @@ describe('engine switch: return to the engine its own session', () => {
     expect(block).toContain('teal')
     expect(block).toContain('[mcp__bridge__Read result] file body')
     expect(block).toContain('everything since your last turn')
-    // Its own turns are in its native session: not repeated.
+    // Its own turns are in its native session: not repeated, the late one neither.
     expect(block).not.toContain('FALCON')
+    expect(block).not.toContain('CLAUDE-LATE-LINE')
     // The conversation keeps one chain: [claude A][codex][claude A].
     const next = commitSwitch(back)
     expect(next.segments.map((s) => [s.engine, s.nativeId])).toEqual([
@@ -239,8 +242,8 @@ describe('engine switch: return to the engine its own session', () => {
     const [target, items] = sync.mock.calls[0] as unknown as [{ nativeId: string }, Array<{ entry: { uuid: string } }>]
     expect(target.nativeId).toBe(NATIVE)
     // The codex segment's marker and turns, nothing of Claude's own.
-    expect(items.map((i) => i.entry.uuid).filter((u) => u.startsWith('c'))).toEqual(['c1', 'c2', 'c3', 'c4'])
-    expect(items.some((i) => i.entry.uuid === 'a1')).toBe(false)
+    expect(items.map((i) => i.entry.uuid).filter((u) => /^c\d$/.test(u))).toEqual(['c1', 'c2', 'c3', 'c4'])
+    expect(items.some((i) => i.entry.uuid === 'a1' || i.entry.uuid === 'late-own')).toBe(false)
     // Recorded on the native session even before the switch commits.
     const size = fs.statSync(unifiedLogPath(back.ref)).size
     expect(manifest.segments[0]!.syncedTo).toBe(size)

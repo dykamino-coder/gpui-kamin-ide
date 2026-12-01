@@ -3,25 +3,42 @@
 //
 // Every engine calls the same Bridge gateway; only the MCP prefix differs
 // (engines.ts), so a gateway call and its full result stay a tool call under
-// the target's prefix. What the target cannot take natively stays only in the
-// unified log: another engine's reasoning (signed or encrypted for its own
-// provider) and side chains. A call to a tool the target lacks is told as
+// the target's prefix, and a call the target itself made (an earlier session
+// of it) keeps its own name. What the target cannot take natively stays only
+// in the unified log: another engine's reasoning (signed or encrypted for its
+// own provider) and side chains. A call to a tool the target lacks is told as
 // assistant text, call and result. A call whose result the items do not hold
-// (a turn cut by the switch) is left out, as are Bridge's hidden context blocks.
+// (a turn cut by the switch) is left out, as are Bridge's hidden context
+// blocks. Images stay image blocks; each driver writes them in its own form.
 
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import { lineEngine } from '../../shared/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/handoff'
 import { isTurnEntry } from './continuation'
 import type { LogItem } from './unified-log'
 
 export interface PortableTurn {
-  /** The log entry the turn comes from (its uuid and timestamp). */
-  entry: JsonlEntry
+  /** The log entry the turn comes from (its timestamp); none for the digest
+   *  of the earlier part. */
+  entry: JsonlEntry | null
+  /** Unique within one delivery and the same every time the same items are
+   *  given: the entry's uuid for its first turn, `<uuid>#k` for the k-th
+   *  further one, `earlier:<first uuid>` for the digest. A driver derives its
+   *  records' ids from it, so a repeated write finds what it wrote before. */
+  key: string
   role: 'user' | 'assistant'
-  /** Text, or blocks: text, tool_use (target-named), tool_result. */
+  /** Text, or blocks: text, image, tool_use (target-named), tool_result. */
   content: string | ContentBlock[]
+}
+
+export interface PortableOptions {
+  /** Maps a tool call id to one the target's format takes. */
+  callId?: (id: string) => string
+  /** Digest of the older part of the conversation (ContinuationContext.earlier),
+   *  given first as a user turn. */
+  earlier?: string
 }
 
 /** Plain text of message content (a tool result's included). */
@@ -32,13 +49,13 @@ export function contentText(content: string | ContentBlock[]): string {
     .join('\n')
 }
 
-/** The items' turns for `target`; `callId` maps a tool call id to one the
- *  target's format takes. */
+/** The items' turns for `target`. */
 export function portableTurns(
   items: readonly LogItem[],
   target: AgentEngineId,
-  callId: (id: string) => string = (id) => id,
+  options: PortableOptions = {},
 ): PortableTurn[] {
+  const callId = options.callId ?? ((id: string) => id)
   const results = new Set<string>()
   for (const { entry } of items)
     if (isTurnEntry(entry) && Array.isArray(entry.message?.content))
@@ -46,23 +63,33 @@ export function portableTurns(
   const answered = new Set<string>()
   const asText = new Map<string, string>()
   const out: PortableTurn[] = []
+  if (options.earlier) {
+    const first = items.find((i) => isTurnEntry(i.entry))?.entry ?? null
+    out.push({ entry: first, key: `earlier:${first?.uuid ?? ''}`, role: 'user', content: options.earlier })
+  }
   for (const { entry } of items) {
     if (!isTurnEntry(entry) || entry.isMeta) continue
     const content = entry.message?.content
     if (content === undefined) continue
+    let k = 0
+    const push = (role: 'user' | 'assistant', c: string | ContentBlock[]) => {
+      out.push({ entry, key: k === 0 ? entry.uuid : `${entry.uuid}#${k}`, role, content: c })
+      k++
+    }
     const role = entry.type as 'user' | 'assistant'
     if (typeof content === 'string') {
       const own = withoutContextBlocks(content).trim()
-      if (own) out.push({ entry, role, content: role === 'assistant' ? [{ type: 'text', text: own }] : own })
+      if (own) push(role, role === 'assistant' ? [{ type: 'text', text: own }] : own)
       continue
     }
+    const ownEngine = lineEngine(entry) === target
     const blocks: ContentBlock[] = []
     for (const b of content) {
       if (b.type === 'text') {
         const own = withoutContextBlocks(b.text).trim()
         if (own) blocks.push({ type: 'text', text: own })
       } else if (b.type === 'tool_use' && b.id && results.has(b.id)) {
-        const name = gatewayToolFor(b.name, target)
+        const name = ownEngine ? b.name : gatewayToolFor(b.name, target)
         if (name) {
           answered.add(b.id)
           blocks.push({ type: 'tool_use', id: callId(b.id), name, input: b.input ?? {} })
@@ -74,22 +101,16 @@ export function portableTurns(
         if (answered.has(b.tool_use_id))
           blocks.push({ type: 'tool_result', tool_use_id: callId(b.tool_use_id), content: b.content })
         else if (asText.has(b.tool_use_id))
-          out.push({
-            entry,
-            role: 'assistant',
-            content: [{ type: 'text', text: `[${asText.get(b.tool_use_id)} result] ${contentText(b.content)}` }],
-          })
+          push('assistant', [{ type: 'text', text: `[${asText.get(b.tool_use_id)} result] ${contentText(b.content)}` }])
+      } else if ((b.type as string) === 'image') {
+        blocks.push(b)
       }
       // Another engine's thinking is not the target's own reasoning.
     }
     if (blocks.length === 0) continue
     // A tool result is the user side of the exchange; the rest keeps its role.
     const turnRole = blocks.some((b) => b.type === 'tool_result') ? 'user' : role
-    out.push({
-      entry,
-      role: turnRole,
-      content: turnRole === 'user' && blocks.every((b) => b.type === 'text') ? contentText(blocks) : blocks,
-    })
+    push(turnRole, turnRole === 'user' && blocks.every((b) => b.type === 'text') ? contentText(blocks) : blocks)
   }
   return out
 }

@@ -484,17 +484,17 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
     const cFirst = await conversationOf(c)
     const cId = await switchTo(c, 'codex', 'gpt-fake', cFirst)
-    const block = await blockOf(cId)
-    expect(block).toContain('<history-note>')
-    expect(block).toContain(`Conversation id: ${cId}`)
-    expect(block).toMatch(/Not shown above: \d+ earlier turns/)
-    expect(block).toContain('mcp__bridge__project_session_search')
-    expect(block).not.toContain('KESTREL-4417')
-    expect(Buffer.byteLength(block)).toBeLessThanOrEqual(64_000)
-    // The block rides with the first message after the switch.
-    await say(c, 'first after switch', 'k-f')
-    await c.entry((e) => text(e).startsWith('echo: first after switch'), 15_000)
-    // The codex stub does what the note says: search, then read around the hit.
+    // ChatGPT joins in its own new thread given the whole conversation as its
+    // history: no hidden block, and the early fact is there verbatim.
+    expect(await blockOf(cId)).toBe('')
+    const n0 = c.entries().length
+    await say(c, '/fake-recall KESTREL-4417', 'k-f')
+    const recalledC = await c.entry(
+      (e) => c.entries().indexOf(e) >= n0 && e.type === 'assistant' && text(e).startsWith('recall:'),
+      15_000,
+    )
+    expect(text(recalledC)).toContain('noted: KESTREL-4417')
+    // The search tools still find it in the conversation: search, then read around the hit.
     const n = c.entries().length
     await say(c, '/fake-mcp project_session_search {"query":"KESTREL-4417"}', 'k-s')
     const found = await c.entry(
@@ -532,13 +532,20 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
     const xFirst = await conversationOf(x)
     const xId = await switchTo(x, 'claude', 'sonnet', xFirst)
-    const back = await blockOf(xId)
-    expect(back).toContain('mcp__user-tools__project_session_search')
-    expect(back).not.toContain('mcp__bridge__')
-    expect(back).not.toContain('OSPREY-9157')
+    // Claude joins in its own transcript written with the whole conversation:
+    // no hidden block, and the early fact is there verbatim.
+    expect(await blockOf(xId)).toBe('')
+    let n3 = x.entries().length
+    await say(x, '/fake-recall OSPREY-9157', 'o-r')
+    const recalled = await x.entry(
+      (e) => x.entries().indexOf(e) >= n3 && e.type === 'assistant' && text(e).startsWith('recall:'),
+      15_000,
+    )
+    expect(text(recalled)).toContain(`${'p'.repeat(250)} OSPREY-9157`)
     await say(x, '/fake-note ready', 'o-f')
     await x.entry((e) => e.type === 'assistant' && text(e) === 'noted: ready', 15_000)
-    const n3 = x.entries().length
+    // The search tool still finds it in the conversation, under Claude's name.
+    n3 = x.entries().length
     await say(x, '/fake-tool project_session_search {"query":"OSPREY-9157"}', 'o-s')
     const answer = await x.entry(
       (e) => x.entries().indexOf(e) >= n3 && e.type === 'assistant' && text(e).startsWith('tool said:'),

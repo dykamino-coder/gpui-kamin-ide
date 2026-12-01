@@ -20,10 +20,12 @@ import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
 import { EngineResumeUnsupportedError } from './engine-driver'
 import { activeSegment, loadManifest, saveManifest, type ConversationManifest } from '../conversation/manifest'
+import { nativeSerialized } from '../conversation/continuation'
 import {
   archiveConversation,
   commitSwitch,
   deleteConversationFiles,
+  discardSeeded,
   nativeTranscriptPath,
   planSwitch,
   restartSegmentFresh,
@@ -233,8 +235,11 @@ async function createAdmittedSession(
     config.conversation = { id: manifest.id, dir: manifest.dir }
     // The segment's engine readies its native transcript; one that is gone
     // continues in a new session that gets the whole conversation.
+    // Through the session's write queue: a write into it never meets the repair.
     const prepare = engineDriver(segment.engine).prepareSegmentResume
-    if (segment.nativeId && prepare && !(await prepare(segment, config))) segment = await restartSegmentFresh(manifest)
+    const ready = (nativeId: string) =>
+      nativeSerialized({ engine: segment.engine, nativeId }, () => prepare!(segment, config))
+    if (segment.nativeId && prepare && !(await ready(segment.nativeId))) segment = await restartSegmentFresh(manifest)
     settingsDir = segment.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
     config.resumeConversationId = segment.nativeId ?? undefined
@@ -959,6 +964,12 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   const t1 = performance.now()
 
   const effort = switchedEffort(old.effort, target.engine)
+  const continuation = engineDriver(target.engine).continuation
+  // A native session made for this switch goes with it when the switch fails.
+  const unused = async (err: unknown) => {
+    if (plan) await discardSeeded(plan, continuation)
+    throw err
+  }
   const session = await createSession(ws, userName, tokenId, {
     // The chat's launch context (the user's standing instructions, thinking
     // display, transcript mirror, sub-agent placement) belongs to the chat, not
@@ -985,17 +996,18 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     bearerHash: old.bearerHash,
     protocolVersion: old.streamProtocol ?? 0,
     host: old.host,
-  })
+  }).catch(unused)
   const t2 = performance.now()
   // The engine could not resume its earlier session and started a new one
   // (a codex thread it no longer has): that one gets the whole conversation.
   if (plan?.segment.nativeId && (session.resumeNotFound || session.resumedOnFreshThread)) {
-    await resumeLostInPlan(plan, 'native_session_lost')
+    await discardSeeded(plan, continuation)
+    await resumeLostInPlan(plan, 'native_session_lost', continuation)
     session.resumeNotFound = false
     session.resumedOnFreshThread = false
   }
   // Its native session is open now: the turns left to this moment go in.
-  if (plan) await deliverOpened(plan, engineDriver(target.engine).continuation)
+  if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
 
   // Commit: the conversation moves to the new segment; should that fail, the
   // new session goes and the leaving engine keeps the chat.
@@ -1005,7 +1017,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     committed = plan ? commitSwitch(plan) : null
   } catch (err) {
     destroySession(session.id, 'engine_switch')
-    throw err
+    return unused(err)
   }
   // The leaving engine stops talking to the client; the client replays the
   // unified log. Its queue goes with it: what it never got moves on, what it

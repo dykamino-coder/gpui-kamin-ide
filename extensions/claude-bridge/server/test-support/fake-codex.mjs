@@ -262,9 +262,11 @@ const handlers = {
             i.type === 'message'
               ? (i.content ?? []).map((c) => c.text ?? '').join('\n')
               : i.type === 'function_call'
-                ? `[${i.name}] ${i.arguments}`
+                ? `[${i.namespace ? `${i.namespace}__` : ''}${i.name}] ${i.arguments}`
                 : i.type === 'function_call_output'
-                  ? String(i.output ?? '')
+                  ? Array.isArray(i.output)
+                    ? i.output.map((o) => o.text ?? `[image]`).join('\n')
+                    : String(i.output ?? '')
                   : '',
           )
           ;(t.inputs ??= []).push(...told)

@@ -20,6 +20,7 @@ export const codexDriver: EngineDriver = {
   id: 'codex',
   resume: 'native',
   continuation: codexContinuation,
+  openedNativeId: (session) => codexBinding(session)?.agent.conversationId() ?? null,
   async launch({ ws, userName, tokenId, config, settingsDir, resumeNotFound, manifest, host, signal }) {
     // A conversation's codex segment never ends in "not found": its history
     // is in the unified log, so a lost thread continues in a new one.

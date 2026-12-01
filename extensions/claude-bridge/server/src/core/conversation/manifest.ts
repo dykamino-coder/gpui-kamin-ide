@@ -58,11 +58,13 @@ export interface ConversationSegment {
   /** Why the native session could not be brought up to date natively the last
    *  time it was tried (diagnostics; cleared once it is). */
   syncFallback?: string | null
-  /** Log range [from, to) the segment's resumed native session is to take
-   *  when its engine opens it (continuation syncOnStart); pendingContext
-   *  holds the same turns as the block sent only if that fails. Cleared once
-   *  tried. */
-  nativeDelivery?: { from: number; to: number } | null
+  /** Log range [from, to) the segment's native session — resumed, or started
+   *  new by the joining session — is to take once that session has it open
+   *  (continuation syncOpen); pendingContext holds the same turns as the block
+   *  sent only if that fails. `file`: the chat's transcript the log is about
+   *  to be copied from (a first switch), else the log. Cleared once tried,
+   *  before the switch commits. */
+  nativeDelivery?: { file?: string; from: number; to: number } | null
 }
 
 export interface ConversationManifest {
