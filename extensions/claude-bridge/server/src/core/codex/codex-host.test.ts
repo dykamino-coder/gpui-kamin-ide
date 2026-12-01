@@ -16,32 +16,45 @@ function sink() {
 
 afterEach(() => vi.useRealTimers())
 
-describe('exclusive Codex terminal lease', () => {
-  it('waits for the app-server exit, blocks account/chat acquisition and allows restart on release', async () => {
-    const processes: FakeCodexProcess[] = []
-    const registry = new CodexHostRegistry(async () => {
-      const proc = new FakeCodexProcess()
-      processes.push(proc)
-      return new CodexHost(proc)
-    })
+describe('app-server replaced after an outside sign-in change', () => {
+  it('gives new threads a new app-server at once and closes the old one after its last thread', async () => {
+    const registry = new CodexHostRegistry(async () => new CodexHost(new FakeCodexProcess()))
     const old = await registry.acquire('/bridge-home')
-    const resume = await registry.suspend('/bridge-home')
-    expect(old.alive).toBe(false)
-    await expect(registry.acquire('/bridge-home')).rejects.toThrow('Codex terminal')
-    await expect(registry.suspend('/bridge-home')).rejects.toThrow('already running')
-    resume()
-    expect(await registry.acquire('/bridge-home')).not.toBe(old)
+    const detach = old.attach('active', sink().s)
+    registry.replace('/bridge-home', 10)
+    const next = await registry.acquire('/bridge-home')
+    expect(next).not.toBe(old)
+    // The running chat is not interrupted.
+    expect(old.alive).toBe(true)
+    expect(old.replaced).toBe(true)
+    // Its thread is still owned: a resume on the new app-server is refused as busy.
+    expect(next.isAttached('active')).toBe(true)
+    detach()
+    expect(next.isAttached('active')).toBe(false)
+    await vi.waitFor(() => expect(old.alive).toBe(false))
+    expect(await registry.acquire('/bridge-home')).toBe(next)
     await registry.closeAll()
   })
-  it('refuses to interrupt an active thread and leaves its app-server available', async () => {
-    const host = new CodexHost(new FakeCodexProcess())
-    const registry = new CodexHostRegistry(async () => host)
-    await registry.acquire('/bridge-home')
-    const detach = host.attach('active', sink().s)
-    await expect(registry.suspend('/bridge-home')).rejects.toThrow('Exit active Codex chats')
-    expect(await registry.acquire('/bridge-home')).toBe(host)
-    expect(host.alive).toBe(true)
+  it('keeps a replaced app-server a caller got just before the replacement until it is done', async () => {
+    const registry = new CodexHostRegistry(async () => new CodexHost(new FakeCodexProcess()))
+    const old = await registry.acquire('/bridge-home')
+    // No thread yet: the caller is between acquire and thread/start.
+    registry.replace('/bridge-home', 50)
+    await flush()
+    const detach = old.attach('late', sink().s)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(old.alive).toBe(true)
     detach()
+    await vi.waitFor(() => expect(old.alive).toBe(false))
+    await registry.closeAll()
+  })
+  it('ignores a home with no app-server yet', async () => {
+    const start = vi.fn(async () => new CodexHost(new FakeCodexProcess()))
+    const registry = new CodexHostRegistry(start)
+    registry.replace('/bridge-home')
+    const host = await registry.acquire('/bridge-home')
+    expect(await registry.acquire('/bridge-home')).toBe(host)
+    expect(start).toHaveBeenCalledOnce()
     await registry.closeAll()
   })
 })

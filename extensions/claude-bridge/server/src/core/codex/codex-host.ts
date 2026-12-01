@@ -67,6 +67,10 @@ export interface CodexHostOptions {
   maxBufferedThreads?: number
 }
 
+/** Why a host was replaced: the terminal signed in to another account (or key),
+ *  or it signed out and no account is left. */
+export type RetireReason = 'account-changed' | 'signed-out'
+
 export class CodexHost {
   private readonly sinks = new Map<string, ThreadSink>()
   private readonly early = new Map<string, Frame[]>()
@@ -76,6 +80,11 @@ export class CodexHost {
   private closed = false
   private exitedUnexpectedly = false
   private readonly closeListeners = new Set<() => void>()
+  /** Set by retire(): replaced, closes after its last thread detaches. */
+  private retireGraceMs: number | undefined
+  private retireReason: RetireReason | undefined
+  /** Other live hosts of the same home (a replaced one still serving its threads). */
+  private peers: () => Iterable<CodexHost> = () => []
 
   constructor(
     readonly process: CodexProcess,
@@ -116,9 +125,51 @@ export class CodexHost {
     return this.exitedUnexpectedly
   }
 
-  /** A Bridge session already owns this thread on this app-server. */
+  /** A Bridge session already owns this thread, on this app-server or on a
+   *  replaced one of the same home that still serves it (codex would refuse
+   *  the second writer as "already has an active writer"). */
   isAttached(threadId: string): boolean {
-    return this.sinks.has(threadId)
+    return this.owner(threadId) !== undefined
+  }
+
+  /** The live app-server that serves this thread for a Bridge session: this
+   *  one or a replaced one of the same home. Requests about the thread go to
+   *  it — another app-server of the home has not loaded the thread. */
+  owner(threadId: string): CodexHost | undefined {
+    if (this.sinks.has(threadId)) return this
+    for (const peer of this.peers()) if (peer !== this && peer.alive && peer.sinks.has(threadId)) return peer
+    return undefined
+  }
+
+  /** The registry names the other live hosts of this home. */
+  setPeers(peers: () => Iterable<CodexHost>): void {
+    this.peers = peers
+  }
+
+  /** Replaced by a new app-server: keep serving the attached threads, close
+   *  `graceMs` after none is left. The grace covers a caller that acquired
+   *  this host just before the replacement and has not attached yet. */
+  retire(graceMs: number, reason: RetireReason = 'account-changed'): void {
+    if (!this.alive || this.retireGraceMs !== undefined) return
+    this.retireGraceMs = graceMs
+    this.retireReason = reason
+    if (this.sinks.size === 0) this.armClose(graceMs)
+  }
+
+  /** retire() was called: a newer app-server serves new threads. */
+  get replaced(): boolean {
+    return this.retireGraceMs !== undefined
+  }
+
+  /** Why it was replaced; undefined while it serves new threads. */
+  get replacedBecause(): RetireReason | undefined {
+    return this.retireReason
+  }
+
+  private armClose(ms: number): void {
+    clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => void this.close(), ms)
+    this.idleTimer.unref?.()
   }
 
   /** Account-level notifications (rate limits, login, account) without a thread. */
@@ -178,10 +229,7 @@ export class CodexHost {
     this.sinks.delete(threadId)
     this.retired.add(threadId)
     if (this.retired.size > 1_000) this.retired.delete(this.retired.values().next().value!)
-    if (this.sinks.size === 0 && this.alive) {
-      this.idleTimer = setTimeout(() => void this.close(), this.options.idleCloseMs ?? 5 * 60_000)
-      this.idleTimer.unref?.()
-    }
+    if (this.sinks.size === 0 && this.alive) this.armClose(this.retireGraceMs ?? this.options.idleCloseMs ?? 5 * 60_000)
   }
 
   async close(graceMs?: number): Promise<void> {
@@ -223,11 +271,16 @@ export interface RestartPolicy {
   cooldownMs?: number
 }
 
-/** One host per CODEX_HOME; concurrent acquirers share the same start. Dead
- *  hosts are restarted on the next acquire, within the restart policy. */
+/** How long a replaced app-server without threads waits before it closes. */
+export const RETIRE_GRACE_MS = 30_000
+
+/** One host per CODEX_HOME for new threads; concurrent acquirers share the
+ *  same start. Dead hosts are restarted on the next acquire, within the
+ *  restart policy. A replaced host keeps its threads until they detach. */
 export class CodexHostRegistry {
-  private readonly suspended = new Set<string>()
   private readonly hosts = new Map<string, Promise<CodexHost>>()
+  /** Replaced hosts still serving their threads, per home. */
+  private readonly draining = new Map<string, Set<CodexHost>>()
   private readonly history = new Map<
     string,
     { startedAt: number; crashes: number[]; quick: number; pausedUntil: number }
@@ -239,35 +292,41 @@ export class CodexHostRegistry {
   ) {}
 
   acquire(home: string): Promise<CodexHost> {
-    if (this.suspended.has(home))
-      return Promise.reject(
-        new Error('Codex terminal is using this account; exit it before starting a chat or changing the account'),
-      )
     const existing = this.hosts.get(home)
-    if (existing) {
-      return existing.then((host) => (host.alive ? host : this.restart(home, existing)))
-    }
+    if (existing) return existing.then((host) => (host.alive ? host : this.restart(home, existing)))
     const paused = this.pausedUntil(home)
     if (paused) return Promise.reject(new CodexRestartPausedError(this.history.get(home)!.crashes.length, paused))
     return this.launch(home)
   }
 
-  /** Hand the home to a CLI only after the app-server has fully exited. */
-  async suspend(home: string): Promise<() => void> {
-    if (this.suspended.has(home)) throw new Error('A Codex terminal is already running')
-    this.suspended.add(home)
-    try {
-      const host = await this.hosts.get(home)
-      if (host?.alive && host.threadCount > 0)
-        throw new Error('Exit active Codex chats before opening the Codex terminal')
-      await host?.close()
-      return () => {
-        this.suspended.delete(home)
-      }
-    } catch (error) {
-      this.suspended.delete(home)
-      throw error
-    }
+  /** Another process changed the home's sign-in (an interactive Codex CLI):
+   *  the app-server keeps the account it loaded (codex 0.170.0 reloads auth
+   *  from disk only for the same account id, login/src/auth/manager.rs
+   *  `reload_if_account_id_matches`). New threads and account reads get a new
+   *  app-server at once; the old one keeps its threads and closes after the
+   *  last one detaches (CodexHost.retire). A busy host is never closed here. */
+  replace(home: string, graceMs = RETIRE_GRACE_MS, reason: RetireReason = 'account-changed'): void {
+    const current = this.hosts.get(home)
+    if (!current) return
+    this.hosts.delete(home)
+    void current
+      .then((host) => {
+        if (!host.alive) return
+        const set = this.draining.get(home) ?? new Set<CodexHost>()
+        this.draining.set(home, set)
+        set.add(host)
+        host.onClose(() => {
+          set.delete(host)
+          if (set.size === 0 && this.draining.get(home) === set) this.draining.delete(home)
+        })
+        host.retire(graceMs, reason)
+      })
+      .catch(() => undefined)
+  }
+
+  /** The live hosts of `home`: the current one and any replaced one. */
+  private homeHosts(home: string, current: CodexHost): CodexHost[] {
+    return [current, ...(this.draining.get(home) ?? [])]
   }
 
   private pausedUntil(home: string): number | null {
@@ -303,6 +362,7 @@ export class CodexHostRegistry {
       pausedUntil: 0,
     })
     const started = this.startHost(home).then((host) => {
+      host.setPeers(() => this.homeHosts(home, host))
       host.onClose(() => {
         if (host.crashed) this.noteCrash(home)
         if (this.hosts.get(home) === started) this.hosts.delete(home)
@@ -317,8 +377,12 @@ export class CodexHostRegistry {
   }
 
   async closeAll(): Promise<void> {
-    const all = [...this.hosts.values()]
+    const all = [
+      ...this.hosts.values(),
+      ...[...this.draining.values()].flatMap((set) => [...set].map((h) => Promise.resolve(h))),
+    ]
     this.hosts.clear()
+    this.draining.clear()
     await Promise.all(all.map((p) => p.then((h) => h.close()).catch(() => undefined)))
   }
 }
