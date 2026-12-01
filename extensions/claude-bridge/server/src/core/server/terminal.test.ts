@@ -223,9 +223,9 @@ describe('terminal launch contract', () => {
 })
 
 describe('a console action that types a TUI command', () => {
-  it('types the command once, after the CLI shows its prompt, through escape sequences', async () => {
+  /** The Antigravity Usage console with a fake CLI; `frames` — what the browser got. */
+  async function usageConsole(write = vi.fn()) {
     const events = new EventEmitter()
-    const write = vi.fn()
     mocks.spawn.mockReturnValue({
       kill: vi.fn(),
       write,
@@ -241,21 +241,93 @@ describe('a console action that types a TUI command', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const port = (server.address() as { port: number }).port
     const client = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal?engine=antigravity&command=usage`)
-    try {
-      await new Promise<void>((resolve, reject) => client.once('open', resolve).once('error', reject))
-      await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
-      events.emit('data', 'Signing in...')
-      await new Promise((resolve) => setTimeout(resolve, 400))
-      expect(write).not.toHaveBeenCalled()
-      events.emit('data', '\x1b[2m? for \x1b[0mshortcuts')
-      events.emit('data', '? for shortcuts')
-      await vi.waitFor(() => expect(write).toHaveBeenCalledWith('/usage\r'))
-      await new Promise((resolve) => setTimeout(resolve, 400))
-      expect(write).toHaveBeenCalledOnce()
-    } finally {
+    const frames: { type: string; data?: string }[] = []
+    client.on('message', (raw) => frames.push(JSON.parse(String(raw))))
+    await new Promise<void>((resolve, reject) => client.once('open', resolve).once('error', reject))
+    await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
+    const close = async () => {
       client.terminate()
       await new Promise<void>((resolve) => server.close(() => resolve()))
       route.close()
+    }
+    return { events, write, client, frames, close }
+  }
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  it('types the command once after the prompt, the text and Enter apart', async () => {
+    const cli = await usageConsole()
+    try {
+      cli.events.emit('data', 'Signing in...')
+      await pause(400)
+      expect(cli.write).not.toHaveBeenCalled()
+      cli.events.emit('data', '\x1b[2m? for \x1b[0mshortcuts')
+      cli.events.emit('data', '? for shortcuts')
+      await vi.waitFor(() => expect(cli.write.mock.calls).toEqual([['/usage'], ['\r']]))
+      await pause(400)
+      expect(cli.write).toHaveBeenCalledTimes(2)
+    } finally {
+      await cli.close()
+    }
+  })
+
+  it('finds a prompt drawn with cursor moves and window titles instead of spaces', async () => {
+    const cli = await usageConsole()
+    try {
+      cli.events.emit('data', '\x1b]0;agy\x07\x1b[3;1H?\x1b[1Cfor\x1b')
+      cli.events.emit('data', '[1Cshort\x1b[0Kcuts')
+      await vi.waitFor(() => expect(cli.write.mock.calls).toEqual([['/usage'], ['\r']]))
+    } finally {
+      await cli.close()
+    }
+  })
+
+  it('leaves the command to the user who typed first', async () => {
+    const cli = await usageConsole()
+    try {
+      cli.client.send(JSON.stringify({ type: 'input', data: 'x', user: true }))
+      await vi.waitFor(() => expect(cli.write).toHaveBeenCalledWith('x'))
+      cli.events.emit('data', '? for shortcuts')
+      await pause(800)
+      expect(cli.write.mock.calls).toEqual([['x']])
+    } finally {
+      await cli.close()
+    }
+  })
+
+  it("keeps typing after the terminal answers the CLI's queries by itself", async () => {
+    const cli = await usageConsole()
+    try {
+      // xterm.js replies to device-attributes and colour queries and reports focus.
+      for (const data of ['\x1b[?1;2c', '\x1b]11;rgb:0a0a/0c0c/0f0f\x1b\\', '\x1b[I'])
+        cli.client.send(JSON.stringify({ type: 'input', data }))
+      await vi.waitFor(() => expect(cli.write).toHaveBeenCalledTimes(3))
+      cli.events.emit('data', '? for shortcuts')
+      await vi.waitFor(() => expect(cli.write.mock.calls.slice(3)).toEqual([['/usage'], ['\r']]))
+    } finally {
+      await cli.close()
+    }
+  })
+
+  it('shows "Type /usage" when the console cannot take the command', async () => {
+    const write = vi.fn(() => {
+      throw new Error('EIO: pty closed')
+    })
+    const cli = await usageConsole(write)
+    try {
+      cli.events.emit('data', '? for shortcuts')
+      // A frame of its own: written into the stream, the TUI's next redraw would erase it.
+      await vi.waitFor(() =>
+        expect(cli.frames.filter((f) => f.type === 'notice')).toEqual([{ type: 'notice', data: 'Type /usage' }]),
+      )
+      expect(
+        cli.frames
+          .filter((f) => f.type === 'output')
+          .map((f) => f.data)
+          .join(''),
+      ).not.toContain('Type /usage')
+      expect(write).toHaveBeenCalledOnce()
+    } finally {
+      await cli.close()
     }
   })
 })

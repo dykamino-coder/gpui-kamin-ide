@@ -13,8 +13,9 @@ export interface EngineTerminalLaunch {
   args: string[]
   env?: Record<string, string>
   release?: () => Promise<void>
-  /** Typed into the CLI once its output shows `ready` (its input prompt): a slash command of the TUI. */
-  typeWhenReady?: { ready: string; text: string }
+  /** Typed into the CLI once its output shows `ready` (its input prompt): a slash command of the TUI.
+   *  After `timeoutMs` without the prompt the console asks the user to type it. */
+  typeWhenReady?: { ready: string; text: string; timeoutMs: number }
 }
 
 /** Execution belongs to the registered driver, never to a public capability name. */

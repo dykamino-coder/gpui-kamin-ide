@@ -83,7 +83,7 @@ fn plane_corners(
 /// by their own transformation and back through the raster map. A plane's
 /// content may overflow its box (an empty `div` holding an absolutely
 /// positioned child); like a compositor layer, the plane covers its ink.
-fn ink_bounds(scene: &Scene, raster: TransformationMatrix) -> Option<(f32, f32, f32, f32)> {
+pub(super) fn ink_bounds(scene: &Scene, raster: TransformationMatrix) -> Option<(f32, f32, f32, f32)> {
     let [[a, b], [c, d]] = raster.rotation_scale;
     let det = a * d - b * c;
     if det.abs() < 1e-9 {

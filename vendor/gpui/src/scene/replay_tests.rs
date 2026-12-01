@@ -105,6 +105,7 @@ fn placed_replay_declines_records_with_groups_and_open_layers() {
     grouped.groups.push(PaintGroup {
         scene: Default::default(),
         host_quad: None,
+        live: None,
         bounds: rect(0., 0., 1., 1.),
         blur_radius: 0.,
         blend: 0,

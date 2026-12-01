@@ -80,6 +80,9 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
   .join(' ')} agy`
 // Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
 const AGY_PROMPT_READY = 'for shortcuts'
+// agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
+// opened (first launch of the server included); the wait allows ten times that.
+const agyTypes = (text: string) => ({ ready: AGY_PROMPT_READY, text, timeoutMs: 15_000 })
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
     id: 'claude',
@@ -222,8 +225,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       interactive: shellCommand(AGY_TERMINAL),
       resume: shellCommand(`${AGY_TERMINAL} --continue`),
       models: shellCommand(`${AGY_TERMINAL} models`),
-      usage: shellCommand(AGY_TERMINAL, { ready: AGY_PROMPT_READY, text: '/usage' }),
-      logout: shellCommand(AGY_TERMINAL, { ready: AGY_PROMPT_READY, text: '/logout' }),
+      usage: shellCommand(AGY_TERMINAL, agyTypes('/usage')),
+      logout: shellCommand(AGY_TERMINAL, agyTypes('/logout')),
       // Token file metadata only, like the card's probe; never its content.
       status: shellCommand(
         'f="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli/antigravity-oauth-token"; if [ -s "$f" ]; then echo "Antigravity: signed in (token written $(date -r "$f" "+%Y-%m-%d %H:%M"))"; else echo "Antigravity: not signed in"; fi',
