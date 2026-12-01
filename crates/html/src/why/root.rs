@@ -12,9 +12,8 @@ use std::{
 mod attempt;
 
 const LIMIT: usize = 64;
-/// Unreported attempts kept for reuse past `LIMIT`: a frame holds its
-/// attempt in the element and in the prepared layout, so one spare is
-/// still held when the next frame begins.
+/// Attempts kept for reuse past `LIMIT` (a frame's element and prepared
+/// layout still hold its attempt when the next frame begins).
 const SPARES: usize = 4;
 /// One list of names for the root report and the rebuild ledger's draws.
 const NAMES: [&str; 6] = kamin_style::journal::ROOT_PHASES;
@@ -38,29 +37,12 @@ struct Log {
     document: Option<u64>,
     next: u64,
     attempts: Vec<Attempt>,
-    /// Attempts past `LIMIT`, reused once no frame holds them: a session
-    /// that never takes the report allocates nothing per frame.
+    /// Unreported attempts, reused once released: no allocation per frame.
     spares: Vec<Rc<RefCell<Data>>>,
     dropped: u64,
     work: [u64; 5],
     /// The draw of the last `request_layout` and its calls in that draw.
     draw: Option<(gpui::PaintPassId, u32)>,
-}
-
-impl Log {
-    /// An unreported attempt holding `data`: a spare no frame holds any
-    /// more is overwritten in place; a new one is kept while spares are few.
-    fn spare(&mut self, data: Data) -> Rc<RefCell<Data>> {
-        if let Some(free) = self.spares.iter().find(|s| Rc::strong_count(s) == 1) {
-            *free.borrow_mut() = data;
-            return free.clone();
-        }
-        let fresh = Rc::new(RefCell::new(data));
-        if self.spares.len() < SPARES {
-            self.spares.push(fresh.clone());
-        }
-        fresh
-    }
 }
 
 /// Actual engine entry points, including replay. A host-only frame calls none.
@@ -242,6 +224,25 @@ impl Journal {
             .collect();
         json!({"clock": "wall", "attempts": attempts, "dropped": std::mem::take(&mut log.dropped),
             "work_calls": work_json(std::mem::take(&mut log.work))})
+    }
+}
+
+impl Log {
+    /// An unreported attempt holding `data`: a spare no frame holds any
+    /// more is overwritten in place; a new one is kept while spares are few.
+    fn spare(&mut self, data: Data) -> Rc<RefCell<Data>> {
+        let free: Option<&Rc<RefCell<Data>>> =
+            self.spares.iter().find(|s| Rc::strong_count(s) == 1);
+        if let Some(free) = free {
+            let cell: &RefCell<Data> = free;
+            cell.replace(data);
+            return free.clone();
+        }
+        let fresh = Rc::new(RefCell::new(data));
+        if self.spares.len() < SPARES {
+            self.spares.push(fresh.clone());
+        }
+        fresh
     }
 }
 
