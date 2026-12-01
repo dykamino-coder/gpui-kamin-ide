@@ -39,6 +39,8 @@ const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_conf
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
 const credentials = path.join(app, 'fake-oauth-token.json')
 const state = (name) => path.join(workspace, name)
+// Тесты сверяют флаги запуска (--model, --effort, --conversation).
+fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })

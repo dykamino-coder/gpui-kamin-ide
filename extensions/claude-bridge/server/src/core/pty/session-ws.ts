@@ -1242,18 +1242,20 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             sendError(ws, `Unsupported effort level: ${String(msg.effort).slice(0, 32)}`)
             return
           }
-          // Live path: `/effort <level>` in the running CLI keeps the PTY, the
-          // console and the warm transcript. The CLI's cache-warning dialog for
-          // this level is confirmed by the responder (live-switch.ts) only if
-          // it actually appears. The restart below stays as the fallback for
-          // empty chats (CLI may still be starting) and a dead PTY.
-          if (session.cliConversationId && !session.isRestarting) {
-            if (writeInput(authenticatedSessionId, effortCommand(msg.effort))) {
+          // Live path, when the engine's driver gave the session one (Claude:
+          // `/effort <level>`): it keeps the PTY, the console and the warm
+          // transcript. A cache-warning dialog is confirmed by the responder
+          // (live-switch.ts) only if it actually appears. The restart below
+          // passes the level as a launch flag: the path of an engine without a
+          // live switch, of empty chats (CLI may still be starting) and of a dead PTY.
+          const liveEffort = session.liveSwitch?.effort(msg.effort)
+          if (liveEffort && session.cliConversationId && !session.isRestarting) {
+            if (writeInput(authenticatedSessionId, liveEffort)) {
               // Armed right after the write: PTY output arrives on a later
               // tick, so the dialog cannot slip past the responder.
-              armSwitchConfirm(session, 'effort', msg.effort)
+              if (session.liveSwitch!.confirms) armSwitchConfirm(session, 'effort', msg.effort)
               session.effort = msg.effort
-              noteEffortChanged(session)
+              if (session.liveSwitch!.notesEffort) noteEffortChanged(session)
               // The live `/effort` reaches only this process; a respawn reads
               // the choice back from here (INC-2026-0099).
               rememberEffortSelection(session.cliConversationId, msg.effort)

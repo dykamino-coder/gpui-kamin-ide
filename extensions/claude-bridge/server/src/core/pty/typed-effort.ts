@@ -14,13 +14,15 @@ export function applyTypedEffort(
   text: string,
   notify: (msg: Record<string, unknown>) => void,
 ): void {
-  if (session.agentInput) return
+  // Bookkeeping only for a CLI whose driver declared how `/effort` switches it.
+  const live = session.liveSwitch
+  if (session.agentInput || !live) return
   const effort = typedEffort(text)
-  if (!effort) return
+  if (!effort || !live.effort(effort)) return
   // The CLI may ask to confirm the switch (cache warning), as for the selector.
-  armSwitchConfirm(session, 'effort', effort)
+  if (live.confirms) armSwitchConfirm(session, 'effort', effort)
   session.effort = effort
-  noteEffortChanged(session)
+  if (live.notesEffort) noteEffortChanged(session)
   // Loaded on use: effort-selection pulls the data-dir stack, which the input
   // path (session-io) must not load for every importer.
   const conversationId = session.cliConversationId

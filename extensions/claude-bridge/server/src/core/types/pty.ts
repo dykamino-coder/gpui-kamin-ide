@@ -65,6 +65,18 @@ export interface ConversationBinding {
   dir: string
 }
 
+/** An engine CLI's in-place model and effort switch (live-switch.ts). */
+export interface CliLiveSwitch {
+  /** Input that switches the model; the CLI applies it after a running turn. */
+  model(id: string): string
+  /** Input that switches the effort; null for a level the CLI does not take. */
+  effort(level: string): string | null
+  /** The CLI may ask to confirm a switch (cache warning); Bridge answers it. */
+  readonly confirms: boolean
+  /** The model learns a live effort change only from a hidden note (effort-note.ts). */
+  readonly notesEffort: boolean
+}
+
 export interface PtySession {
   id: string
   /** Agent engine; the core sets it when it registers the session
@@ -72,6 +84,9 @@ export interface PtySession {
   engine?: AgentEngineId
   /** Present when the engine is not a PTY CLI (see SessionAgentInput). */
   agentInput?: SessionAgentInput
+  /** How the running CLI switches model and effort in place, set by its
+   *  driver; absent: a switch restarts the CLI with the new launch flags. */
+  liveSwitch?: CliLiveSwitch
   pty: ReturnType<typeof import('node-pty').spawn>
   ws: WS
   /** Token-based user identity */

@@ -126,6 +126,7 @@ import { WebSocket } from 'ws'
 import { SessionAdmissionError } from './session-admission'
 import { attachSessionWebSocket, getSessionWs } from './session-ws'
 import { SessionCliControl } from './session-cli-control'
+import { CLAUDE_LIVE_SWITCH } from './live-switch'
 import { sendToClient } from './session-io'
 import { cancelEndedSessionTasks } from './mcp-tasks'
 class Socket extends EventEmitter {
@@ -523,6 +524,7 @@ describe('INC-2026-0099 effort selection through the real WebSocket handler', ()
       ...makeSession('live-effort', socket),
       cliConversationId: 'chosen-conversation',
       state: 'running',
+      liveSwitch: CLAUDE_LIVE_SWITCH,
       pty: { onData: () => ({ dispose() {} }) },
     }
     h.sessions.set(session.id, session)
@@ -544,7 +546,11 @@ describe('INC-2026-0099 effort selection through the real WebSocket handler', ()
   })
 
   it('does not remember a failed live write when the restart also fails', async () => {
-    const session = { ...makeSession('dead-effort', socket), cliConversationId: 'not-changed' }
+    const session = {
+      ...makeSession('dead-effort', socket),
+      cliConversationId: 'not-changed',
+      liveSwitch: CLAUDE_LIVE_SWITCH,
+    }
     h.sessions.set(session.id, session)
     h.create.mockResolvedValueOnce(session)
     await socket.message({ type: 'session:create', token: 'synthetic' })
@@ -553,5 +559,17 @@ describe('INC-2026-0099 effort selection through the real WebSocket handler', ()
     await socket.message({ type: 'session:change-effort', effort: 'xhigh' })
     expect(h.rememberEffort).not.toHaveBeenCalled()
     expect(session.effort).toBe('high')
+  })
+
+  it('restarts a CLI without a live switch with the new effort and never types Claude commands into it', async () => {
+    // An engine whose driver gave the session no live switch (Antigravity).
+    const session = { ...makeSession('flag-effort', socket), cliConversationId: 'agy-conversation', state: 'running' }
+    h.sessions.set(session.id, session)
+    h.create.mockResolvedValueOnce(session)
+    await socket.message({ type: 'session:create', token: 'synthetic' })
+    h.restartEffort.mockResolvedValueOnce({ ...session, id: 'flag-effort-2', effort: 'xhigh' })
+    await socket.message({ type: 'session:change-effort', effort: 'xhigh' })
+    expect(h.write).not.toHaveBeenCalled()
+    expect(h.restartEffort).toHaveBeenCalledWith(session.id, 'xhigh', expect.anything(), expect.anything(), 'token')
   })
 })

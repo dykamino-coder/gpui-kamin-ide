@@ -46,11 +46,13 @@ export function switchClaudeModelInPlace(
   model: string,
   writeInput: WriteInput,
 ): boolean {
-  if (!session.cliConversationId || session.isRestarting) return false
-  if (!writeInput(sessionId, modelCommand(model))) return false
+  // Only an engine whose driver gave the session a live switch; others restart.
+  const live = session.liveSwitch
+  if (!live || !session.cliConversationId || session.isRestarting) return false
+  if (!writeInput(sessionId, live.model(model))) return false
   // The Bridge-owned PreModelSwitch `allow` hook (session-settings.ts) skips
   // the CLI's cache-warning dialog; the responder is a safety net.
-  armSwitchConfirm(session, 'model', undefined)
+  if (live.confirms) armSwitchConfirm(session, 'model', undefined)
   session.model = model
   // A selection made before the first answer is recorded nowhere in JSONL:
   // without this a respawn would bring the previous model back.

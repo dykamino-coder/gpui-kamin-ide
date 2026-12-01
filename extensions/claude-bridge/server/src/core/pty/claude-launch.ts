@@ -40,6 +40,7 @@ import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
 import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { SessionCliControl } from './session-cli-control'
+import { CLAUDE_LIVE_SWITCH } from './live-switch'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 
@@ -373,6 +374,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     effort: config.effort || 'high',
     model: config.model || DEFAULT_SESSION_MODEL,
     streamingProxy,
+    liveSwitch: CLAUDE_LIVE_SWITCH,
   }
 
   new SessionCliControl(session, cliMod, () => publishClaudePermissions(session))

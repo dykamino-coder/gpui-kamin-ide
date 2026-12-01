@@ -55,11 +55,16 @@ function savedTranscript(appDir: string, dir: string, id: string): string | unde
   }
 }
 
+/** `agy --effort` levels (docs/cli/reference). */
+const AGY_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
   resume: 'native',
   liveSource: 'transcript',
-  switchEffort: () => undefined,
+  // agy takes `--effort` at launch (docs/cli/reference); another engine's
+  // level it does not know starts agy on its own default.
+  switchEffort: (effort) => (AGY_EFFORTS.has(effort) ? effort : undefined),
   async prepareSegmentResume(segment) {
     const { appDir } = prepareAntigravityHome()
     const input =
@@ -282,7 +287,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
     env[AGY_HOOK_BASE_ENV] = `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
     const args: string[] = []
+    // Model and effort are launch flags: without a live switch on the session
+    // (types/pty.ts liveSwitch), a change restarts agy with --conversation.
     if (config.model) args.push('--model', config.model)
+    if (config.effort && AGY_EFFORTS.has(config.effort)) args.push('--effort', config.effort)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
     const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
     if (developmentCli && !fs.existsSync(fixture)) throw new Error('Antigravity fake CLI unavailable')

@@ -4,6 +4,13 @@ const cliInterrupt = vi.fn<() => boolean>()
 const interruptToolCalls = vi.fn()
 const armSwitchConfirm = vi.fn()
 const rememberModelSelection = vi.fn()
+/** The live switch claude-launch gives a Claude session (live-switch.ts). */
+const CLAUDE_LIVE_SWITCH = {
+  model: (m: string) => `\x15/model ${m}\r`,
+  effort: () => null,
+  confirms: true,
+  notesEffort: true,
+}
 
 vi.mock('./session-cli-control', () => ({
   sessionCliControl: (s: { cli?: boolean }) => (s.cli ? { interrupt: cliInterrupt } : undefined),
@@ -46,7 +53,12 @@ describe('interruptClaudeTurn', () => {
 
 describe('switchClaudeModelInPlace', () => {
   it('writes /model into a live conversation and records the selection', () => {
-    const session = { cliConversationId: 'c1', isRestarting: false, model: 'old' } as any
+    const session = {
+      cliConversationId: 'c1',
+      isRestarting: false,
+      model: 'old',
+      liveSwitch: CLAUDE_LIVE_SWITCH,
+    } as any
     const write = vi.fn(() => true)
     expect(switchClaudeModelInPlace(session, 's', 'opus', write)).toBe(true)
     expect(write).toHaveBeenCalledWith('s', '\x15/model opus\r')
@@ -59,8 +71,10 @@ describe('switchClaudeModelInPlace', () => {
     const write = vi.fn(() => true)
     expect(switchClaudeModelInPlace({ cliConversationId: null } as any, 's', 'm', write)).toBe(false)
     expect(switchClaudeModelInPlace({ cliConversationId: 'c', isRestarting: true } as any, 's', 'm', write)).toBe(false)
+    // An engine whose driver gave no live switch (Antigravity) restarts with --model.
+    expect(switchClaudeModelInPlace({ cliConversationId: 'c' } as any, 's', 'm', write)).toBe(false)
     expect(write).not.toHaveBeenCalled()
-    const session = { cliConversationId: 'c', model: 'old' } as any
+    const session = { cliConversationId: 'c', model: 'old', liveSwitch: CLAUDE_LIVE_SWITCH } as any
     expect(switchClaudeModelInPlace(session, 's', 'm', () => false)).toBe(false)
     expect(session.model).toBe('old')
     expect(rememberModelSelection).not.toHaveBeenCalled()

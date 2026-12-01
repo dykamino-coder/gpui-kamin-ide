@@ -7,6 +7,7 @@ import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
 import { forgetEffortChange, noteEffortChanged } from './effort-note'
 import type { PtySession } from './types'
+import { CLAUDE_LIVE_SWITCH } from './live-switch'
 
 function fakeSession(effort: string) {
   const writes: string[] = []
@@ -22,7 +23,14 @@ function fakeSession(effort: string) {
       return { dispose: () => void (echo = null) }
     },
   }
-  const session = { id: 's', state: 'running', pty, effort, lastActivityAt: new Date() } as unknown as PtySession
+  const session = {
+    id: 's',
+    state: 'running',
+    pty,
+    effort,
+    lastActivityAt: new Date(),
+    liveSwitch: CLAUDE_LIVE_SWITCH,
+  } as unknown as PtySession
   setSessionPromptReady(session, true)
   /** The text of the last bracketed paste the CLI received. */
   const pasted = (): string => {

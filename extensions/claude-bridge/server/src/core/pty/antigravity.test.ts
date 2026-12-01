@@ -156,6 +156,7 @@ interface StartOptions {
   deferred?: boolean
   dir?: string
   cwd?: string
+  effort?: string
 }
 
 /** The test server plays Bridge on config.port: the MCP gateway and the
@@ -235,6 +236,7 @@ async function start(options: StartOptions = {}) {
     config: {
       engine: 'antigravity',
       model: 'fake-google-model',
+      ...(options.effort ? { effort: options.effort } : {}),
       ...(options.cwd ? { cwd: options.cwd } : {}),
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
@@ -446,6 +448,25 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       .poll(() => rows(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
       .toBe('Fake response: after error')
     expect(rows(cli.projection()).filter((row) => row.level === 'error')).toHaveLength(1)
+  }, 40000)
+
+  it('takes model and effort as launch flags and gets none of the Claude effort switching', async () => {
+    const cli = await start({ effort: 'xhigh' })
+    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toEqual(expect.arrayContaining(['--model', 'fake-google-model', '--effort', 'xhigh']))
+    expect(cli.session.effort).toBe('xhigh')
+    // No live switch: the core restarts agy with the new flags instead of
+    // typing Claude's `/model`, `/effort` into it.
+    expect(cli.session.liveSwitch).toBeUndefined()
+    const notify = vi.fn()
+    ;(await import('./typed-effort')).applyTypedEffort(cli.session, '/effort low', notify)
+    expect(notify).not.toHaveBeenCalled()
+    expect(cli.session.effort).toBe('xhigh')
+    // No hidden Claude effort block on the next message.
+    expect((await import('./effort-note')).takeEffortNote(cli.session, 'hello')).toBeNull()
+    const { antigravityDriver } = await import('./antigravity-launch')
+    expect(antigravityDriver.switchEffort('max')).toBe('max')
+    expect(antigravityDriver.switchEffort('minimal')).toBeUndefined()
   }, 40000)
 
   it('interrupts a running turn from the chat Stop path and keeps the CLI for the next turn', async () => {
