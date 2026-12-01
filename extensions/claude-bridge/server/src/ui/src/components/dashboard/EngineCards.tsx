@@ -260,11 +260,13 @@ export function EngineCard({
           </div>
         </div>
         {details.length > 0 && (
-          <dl class={styles.details}>
+          <dl class={`${styles.details} ${styles.summary}`}>
             {details.map((item) => (
               <div key={item.label}>
                 <dt>{item.label}</dt>
-                <dd title={'title' in item ? item.title : undefined}>{item.value}</dd>
+                {/* One line per row on every card: a long value is cut with an
+                    ellipsis and stays whole in the tooltip. */}
+                <dd title={'title' in item ? item.title : item.value}>{item.value}</dd>
               </div>
             ))}
           </dl>
