@@ -1,3 +1,7 @@
 Host runs: an element records keyed runs of its own commands into the scene layer (`Window::with_host_run`), and records chosen ones again between frames (`Window::rerecord_layer_host_runs`). A paragraph records one complete line, including glyphs, in CSS paint order; replacing it supports monochrome, subpixel and polychrome sprites and balanced internal glyph layers, whose bounds participate in the same order tree as a fresh paint. Empty host places survive shifted/clipped paint-record placement beside nonempty runs. Refusing a host run releases only host runs of that owner, preserving its own background bindings and box runs. The why journal reads live host/box run counts and storage bytes from the layer. These host-specific hooks have no upstream equivalent.
 
 An empty inline band nested in a line host keeps its own run. Replacing either painter invalidates overlapping runs of the other painter because their saved inputs differ; command ranges move by position and closing order, keeping adjacent box and host runs intact. Empty boundary ambiguity conservatively refuses the other painter.
+
+A host whose source commands are all culled still keeps its empty place inside the visible clip; later decoration can introduce ink there.
+
+Segment capture keeps transient per-host route tags. Freezing uses a host's own offset, clip chain and admission to retain its empty position; ambiguous repeated routes refuse the host. Tags do not survive in retained layers.

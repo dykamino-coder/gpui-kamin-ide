@@ -17,6 +17,7 @@ pub struct Plan {
     pub(super) owner: BoxId,
     pub(super) at: u32,
     pub(super) start: Counters,
+    pub(super) reusable: bool,
     pub(super) keys: Cell<Vec<u64>>,
     pub(super) refusal: Cell<Option<Refusal>>,
     pub(super) widths: Option<Widths>,
@@ -114,14 +115,27 @@ impl Sealed {
         };
         let (atoms, flow_text) = (std::mem::take(&mut self.atoms), self.flow_text);
         let records = &plan.flow.store.paragraphs;
+        if !plan.reusable && para.decor_owner() == 0 {
+            records.refuse(Refusal::Fragmented);
+            return;
+        }
         let slot = Rc::new(KeptSlot::default());
         // An atom of automatic or percentage inline size (`fixed_inline`).
         if !para.atoms_fixed() {
             records.refuse(Refusal::AtomWidth);
             return;
         }
-        if !para.keep_into(slot.clone(), atoms) {
-            records.refuse(Refusal::Paragraph);
+        let kept = if plan.reusable {
+            para.keep_into(slot.clone(), atoms)
+        } else {
+            para.keep_paint_into(slot.clone())
+        };
+        if !kept {
+            records.refuse(if plan.reusable {
+                Refusal::Paragraph
+            } else {
+                Refusal::Fragmented
+            });
             return;
         }
         let mut nodes: Vec<_> = para.decorated_nodes().collect();
@@ -134,6 +148,7 @@ impl Sealed {
             at: plan.at,
             counters: (plan.start, Counters::read(&opts.cx)),
             flow_text,
+            reusable: plan.reusable,
             slot,
             seen: Cell::new(plan.flow.store.epoch.get()),
         };

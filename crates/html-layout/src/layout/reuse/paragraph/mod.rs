@@ -130,6 +130,7 @@ struct ParaRecord {
     at: u32,
     counters: (Counters, Counters),
     flow_text: bool,
+    reusable: bool,
     slot: Rc<KeptSlot>,
     /// `Store::epoch` of the last build that took or made it.
     seen: Cell<u64>,
@@ -169,9 +170,9 @@ pub fn start(
         _ if !plain => Err(Refusal::Context),
         (None, _) => Err(Refusal::NoBox),
         (Some(_), Err(why)) => Err(why),
-        (Some(owner), Ok(())) => Ok(owner),
+        (Some(owner), Ok(reusable)) => Ok((owner, reusable)),
     };
-    let (owner, at) = match why {
+    let ((owner, at), reusable) = match why {
         Ok(owner) => owner,
         Err(why) => {
             if why == Refusal::NoBox {
@@ -189,7 +190,9 @@ pub fn start(
         node => key::id(node, nodes),
     };
     let start = Counters::read(&opts.cx);
-    if let Some(para) = resume::resume(&flow, id, (nodes, inherited, opts), start, builder) {
+    if reusable
+        && let Some(para) = resume::resume(&flow, id, (nodes, inherited, opts), start, builder)
+    {
         records.count(|s| s.resumed += 1);
         crate::work::add!(ParagraphsResumed, 1);
         return Ok(para);
@@ -210,6 +213,7 @@ pub fn start(
         owner,
         at,
         start,
+        reusable,
         keys: Cell::new(Vec::new()),
         refusal: Cell::new(None),
         widths: plan::Widths::track(opts),

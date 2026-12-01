@@ -56,7 +56,9 @@ impl Window {
         self.next_frame.scene.restore_host(host);
         // A paint record keeps the run for its placements (`scene::layer::placed`).
         if let (Some(range), Some(runs)) = (&range, self.next_frame.scene.book.record_runs.as_mut()) {
+            let at = runs.boxes.len();
             runs.boxes.push(range.clone());
+            self.next_frame.scene.tag_record_runs(at, 1);
         } else if let (Some(range), Some(runs)) = (&range, self.next_frame.scene.book.group_runs.as_mut()) {
             runs.push(range.clone());
         } else if let (Some(range), Some(recording)) = (range, self.layer_recording.as_mut()) {

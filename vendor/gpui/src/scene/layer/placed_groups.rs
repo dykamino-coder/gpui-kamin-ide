@@ -90,7 +90,9 @@ impl Window {
     pub(crate) fn deliver_record_runs(&mut self, carried: RecordRuns) {
         let scene = &mut self.next_frame.scene;
         if let Some(own) = scene.book.record_runs.as_mut() {
+            let (start, count) = (own.boxes.len(), carried.boxes.len());
             own.extend(carried);
+            scene.tag_record_runs(start, count);
         } else if let Some(group) = scene.book.group_runs.as_mut() {
             group.extend(carried.boxes);
             let unheld = carried.unheld.into_iter().chain(carried.bindings.iter().map(|b| Unheld::Owner(b.owner)));

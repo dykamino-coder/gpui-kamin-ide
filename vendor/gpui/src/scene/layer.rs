@@ -21,6 +21,8 @@
 mod boxes;
 #[cfg(test)]
 mod nested_run_tests;
+#[cfg(test)]
+mod empty_host_tests;
 mod frame;
 mod group_content;
 mod group_runs;
