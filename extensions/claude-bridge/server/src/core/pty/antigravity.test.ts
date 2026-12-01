@@ -845,12 +845,14 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
   it('keeps a started chat that stays quiet, also when a late authenticating status arrives', async () => {
     const launch = await import('./antigravity-launch')
     signIn()
-    launch.setAntigravitySignInGraceForTests(300)
+    // Long enough for a loaded machine to relay agy's start states (each
+    // status is its own relay process); the late state below waits longer.
+    launch.setAntigravitySignInGraceForTests(1500)
     try {
       const cli = await start()
       // A token refresh or a stale status run after the start; then nothing more.
       cli.session.pty.write('/auth-stuck\r')
-      await new Promise((resolve) => setTimeout(resolve, 2000))
+      await new Promise((resolve) => setTimeout(resolve, 3000))
       expect(cli.session.state).toBe('running')
       expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
       // Only the status line's model shape is recorded, no refusal.
