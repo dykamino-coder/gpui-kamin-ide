@@ -9,7 +9,8 @@ const INPUT_HARD_MAX_MS = 2000
 const MAINTENANCE_INPUT_QUIET_MS = 300
 
 interface QueuedSubmission {
-  kind: 'user' | 'maintenance'
+  /** `preparation`: a driver's own work at the CLI's first prompt (prepareAtFirstPrompt). */
+  kind: 'user' | 'maintenance' | 'preparation'
   text: string
   maintenanceKey?: string
   maintenanceRevision?: number
@@ -48,7 +49,35 @@ interface SessionInputState {
   pendingMaintenance: Map<string, PendingMaintenance>
   maintenanceRevision: number
   maintenanceTimer: ReturnType<typeof setTimeout> | null
+  /** Registered by the driver, started at the first prompt, then cleared. */
+  preparation: Preparation | null
+  /** A preparation cancelled before it finished waits for the next message
+   *  instead of the next prompt: Ctrl+C does not restart it at once. */
+  preparationOnMessage: boolean
+  /** The running preparation's signals (PreparationControl). */
+  preparing: { ended: AbortController; cancelled: AbortController } | null
 }
+
+/** What a preparation is given while it runs (prepareAtFirstPrompt). */
+export interface PreparationControl {
+  /** Teardown: the session is over, nothing more is written to the PTY. */
+  ended: AbortSignal
+  /** Ctrl+C: stop waiting and put the CLI's screen back at its prompt; the
+   *  input stays held until the preparation settles. */
+  cancelled: AbortSignal
+  /** Texts of the messages held now, oldest first. */
+  held(): string[]
+}
+
+/** How a preparation settled. `done`: the held messages and keys follow.
+ *  `again`: the work did not finish (Ctrl+C); the held messages follow only
+ *  after it runs once more, and it waits for the next message if none is held.
+ *  `drop`: the CLI is not back at a prompt that takes a message; what it held
+ *  is dropped, never typed into an unknown screen. */
+export type PreparationOutcome = 'done' | 'again' | 'drop'
+
+/** A driver's work at the CLI's first prompt (prepareAtFirstPrompt). */
+export type Preparation = (control: PreparationControl) => Promise<PreparationOutcome>
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
 
@@ -69,6 +98,9 @@ function inputState(session: PtySession): SessionInputState {
       pendingMaintenance: new Map(),
       maintenanceRevision: 0,
       maintenanceTimer: null,
+      preparation: null,
+      preparationOnMessage: false,
+      preparing: null,
     }
     sessionInputStates.set(session, state)
   }
@@ -88,6 +120,7 @@ function canRunMaintenance(session: PtySession, state: SessionInputState): boole
     state.promptReady &&
     !state.rawInputDirty &&
     !state.active &&
+    !state.preparation &&
     state.queue.length === 0 &&
     state.pendingMaintenance.size > 0
   )
@@ -324,20 +357,28 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
   }, INPUT_CLEAR_SETTLE_MS)
 }
 
-function cancelActiveSubmission(state: SessionInputState): void {
+/** Ctrl+C drops what is held. It returns true when a preparation owns the CLI's
+ *  screen: the preparation is cancelled and keeps the input held until it has
+ *  put the screen back at the prompt, and the key does not reach the CLI (it
+ *  would land in the driver's own screen, and no turn of the user runs yet). */
+function cancelActiveSubmission(state: SessionInputState): boolean {
+  state.queue = []
+  state.bufferedRawInput = []
+  if (state.active?.kind === 'preparation' && state.preparing) {
+    state.preparing.cancelled.abort()
+    return true
+  }
   const active = state.active
   if (active) disposeActiveTimers(active)
   state.active = null
-  state.queue = []
-  state.bufferedRawInput = []
+  return false
 }
 
 export function writeCoordinatedInput(session: PtySession, data: string): void {
   if (session.state !== 'running') return
   const state = inputState(session)
   if (data.includes('\x03')) {
-    cancelActiveSubmission(state)
-    writeRawNow(session, state, data)
+    if (!cancelActiveSubmission(state)) writeRawNow(session, state, data)
   } else if (state.active) {
     state.bufferedRawInput.push(data)
   } else {
@@ -352,8 +393,76 @@ export function submitCoordinatedText(session: PtySession, text: string): void {
   const queued: QueuedSubmission = { kind: 'user', text }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
-  if (!state.promptObserved || state.active) state.queue.push(queued)
-  else startSubmission(session, state, queued)
+  if (!state.promptObserved || state.active || state.preparation) {
+    state.queue.push(queued)
+    // A preparation cancelled earlier runs again before this message.
+    if (state.preparation && state.promptReady && !state.active) startPreparation(session, state)
+  } else startSubmission(session, state, queued)
+}
+
+/**
+ * Work a CLI driver does at the CLI's first prompt before any message reaches
+ * it, such as typing a command of the CLI and waiting for what it causes.
+ * It holds the input like a submission does: messages queue, typed keys are
+ * buffered, and both follow once `run` settles (PreparationOutcome). Teardown
+ * aborts `ended`: `run` checks it before each of its own writes to the PTY (they
+ * are not user input) and stops. Ctrl+C aborts `cancelled` and drops what was
+ * held; `run` then restores the CLI's prompt before it settles.
+ */
+export function prepareAtFirstPrompt(session: PtySession, run: Preparation): void {
+  const state = inputState(session)
+  state.preparation = run
+  state.preparationOnMessage = false
+  if (state.promptReady && !state.active) startPreparation(session, state)
+}
+
+function startPreparation(session: PtySession, state: SessionInputState): void {
+  const run = state.preparation
+  if (!run || session.state !== 'running') return
+  if (state.preparationOnMessage && !state.queue.some((queued) => queued.kind === 'user')) return
+  state.preparation = null
+  state.preparationOnMessage = false
+  cancelMaintenanceTimer(state)
+  const active: ActiveSubmission = {
+    kind: 'preparation',
+    text: '',
+    clearTimer: null,
+    quietTimer: null,
+    hardTimer: null,
+    postEnterTimer: null,
+    outputSubscription: null,
+    fired: false,
+  }
+  state.active = active
+  const preparing = { ended: new AbortController(), cancelled: new AbortController() }
+  state.preparing = preparing
+  const control: PreparationControl = {
+    ended: preparing.ended.signal,
+    cancelled: preparing.cancelled.signal,
+    held: () => state.queue.filter((queued) => queued.kind === 'user').map((queued) => queued.text),
+  }
+  void run(control)
+    .catch((): PreparationOutcome => 'drop')
+    .then((outcome) => {
+      if (state.preparing === preparing) state.preparing = null
+      if (state.active !== active) return
+      if (outcome === 'drop') {
+        state.queue = []
+        state.bufferedRawInput = []
+      } else if (outcome === 'again') {
+        // The messages wait for the preparation: it starts again at once when
+        // one is held (it keeps the typed keys held too), else at the next one.
+        state.preparation = run
+        state.preparationOnMessage = true
+        disposeActiveTimers(active)
+        state.active = null
+        if (state.promptReady) startPreparation(session, state)
+        if (state.active) return
+        for (const data of state.bufferedRawInput.splice(0)) writeRawNow(session, state, data)
+        return
+      }
+      finishSubmission(session, state, active, false)
+    })
 }
 
 export function setSessionPromptReady(session: PtySession, promptReady: boolean): void {
@@ -361,7 +470,8 @@ export function setSessionPromptReady(session: PtySession, promptReady: boolean)
   state.promptReady = promptReady
   if (promptReady) {
     state.promptObserved = true
-    if (!state.active) {
+    if (!state.active && state.preparation) startPreparation(session, state)
+    else if (!state.active && !state.preparation) {
       const queued = state.queue.shift()
       if (queued) startSubmission(session, state, queued)
     }
@@ -436,7 +546,7 @@ export function getSessionInputSnapshot(session: PtySession): {
   promptReady: boolean
   promptObserved: boolean
   rawInputDirty: boolean
-  activeKind: 'user' | 'maintenance' | null
+  activeKind: QueuedSubmission['kind'] | null
   queuedSubmissions: number
   pendingMaintenance: string[]
 } {
@@ -455,6 +565,8 @@ export function clearSessionInputState(session: PtySession): void {
   const state = sessionInputStates.get(session)
   if (!state) return
   cancelMaintenanceTimer(state)
+  state.preparing?.ended.abort()
+  state.preparation = null
   if (state.active) disposeActiveTimers(state.active)
   for (const pending of state.pendingMaintenance.values()) {
     recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {

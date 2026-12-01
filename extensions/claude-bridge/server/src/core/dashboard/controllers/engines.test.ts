@@ -62,7 +62,7 @@ describe('registry-driven administrative inventory', () => {
       id: 'antigravity',
       enabled: false,
       runnable: true,
-      capabilities: { login: 'terminal', models: 'pending', quotas: 'pending' },
+      capabilities: { login: 'terminal', models: 'catalog', quotas: 'available' },
       cli: { available: true, version: 'fixture-1' },
       account: { loggedIn: false },
     })

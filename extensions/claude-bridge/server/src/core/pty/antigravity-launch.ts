@@ -4,16 +4,22 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { stripVTControlCharacters } from 'node:util'
 import { config as serverConfig } from '../config'
 import { nativeTranscriptPath } from '../conversation/conversation'
 import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
-import { sessionOffersTool } from './mcp-session-catalog'
-import { attachOutputDebounce, sendToClient } from './session-io'
-import { agyEffortOf, changeAntigravitySettings } from './antigravity-models'
-import { antigravityProcess } from './antigravity-catalog'
+import { sessionOffersTool, sessionToolCatalog } from './mcp-session-catalog'
+import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
+import { AGY_EFFORTS, agyEffortOf, agyVariant, changeAntigravitySettings } from './antigravity-models'
+import {
+  loadAntigravityDefaultModel,
+  observeAntigravityDefaultModel,
+  statusLineModel,
+} from './antigravity-default-model'
+import { antigravityProcess, cachedAntigravityModels, loadAntigravityModels } from './antigravity-catalog'
 import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
@@ -26,8 +32,12 @@ import {
   antigravityAccount,
   observeAntigravitySignIn,
   prepareAntigravityHome,
+  writeAntigravitySessionSettings,
 } from './antigravity-home'
-import { AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { prepareAtFirstPrompt } from './session-input-coordinator'
+import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
+import { whenMcpToolsListed } from './mcp-tools-listed'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -38,6 +48,10 @@ const validId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)
 /** The Bridge gateway's name in mcp_config.json; agy names its tools after it. */
 const AGY_MCP_SERVER = 'bridge'
+/** The gateway's row in agy 1.5.20's /mcp panel once it is loaded (live 01.12). */
+const AGY_MCP_LOADED = `✓ ${AGY_MCP_SERVER}`
+/** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
+const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
@@ -75,6 +89,25 @@ export const ANTIGRAVITY_START_UNFINISHED =
 export function setAntigravitySignInGraceForTests(ms: number | undefined): void {
   signInGraceMs = ms
 }
+// Upper bound of each wait while Bridge loads its tools at agy's first prompt.
+let mcpLoadMs: number | undefined
+export function setAntigravityMcpLoadLimitForTests(ms: number | undefined): void {
+  mcpLoadMs = ms
+}
+/** What a chat is told when agy's screen did not come back to its prompt after
+ *  Bridge opened agy's /mcp panel: the message is not typed into that screen. */
+export const ANTIGRAVITY_PANEL_STUCK =
+  'Antigravity did not return to its prompt after Bridge loaded its tools, so your message was not sent. ' +
+  'Start the chat again; if it repeats, ask an administrator to check the Antigravity CLI on this Bridge server.'
+const AGY_NOT_SENT = '[Bridge: not sent to Antigravity — your message, to send again:]'
+/** `value` once `signal` aborts (at once when it already has). */
+const abortedAs = <T>(signal: AbortSignal, value: T) =>
+  new Promise<T>((resolve) => {
+    if (signal.aborted) resolve(value)
+    else signal.addEventListener('abort', () => resolve(value), { once: true })
+  })
+const AGY_TOOLS_LATER =
+  "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n"
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
@@ -119,11 +152,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
   let inTurn = false
+  // An effort level picked for agy's default model before agy named it.
+  let pendingEffort: string | undefined
   let committed = !config.deferTranscript
   let watching = false
   let failed = false
   const diagnostic = (reason: string, detail: Record<string, string> = {}) => {
-    // Только категория, без текста пользователя, аргументов инструментов и URL входа.
+    // Только категория (и текст вопроса самого CLI), без текста пользователя,
+    // аргументов инструментов и URL входа.
     fs.appendFileSync(
       path.join(settingsDir, 'antigravity-diagnostic.jsonl'),
       `${JSON.stringify({ at: new Date().toISOString(), reason, ...detail })}\n`,
@@ -155,18 +191,25 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       recordCompactLink: host.recordCompactLink,
     })
   }
+  // The conversation agy runs, from any hook or status line that names it.
+  // Its transcript is where agy keeps every conversation's
+  // (<appDataDir>/brain/<id>/.system_generated/logs/transcript.jsonl): Bridge
+  // derives the path from the checked id instead of reading a path from the
+  // payload, so a path agy reports in another form (it never matched on the
+  // acceptance server: every hook was refused) cannot stop the chat.
   const adopt = (payload: Record<string, unknown>) => {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (nativeId && nativeId !== id) throw new Error('Unexpected native conversation change')
-    const supplied = payload.transcriptPath ?? payload.transcript_path
-    const input = supplied ? checkedTranscript(appDir, id, supplied) : savedTranscript(appDir, settingsDir, id)
-    if (!input) return
-    if (transcript) {
-      if (input !== transcript.input) throw new Error('Unexpected native transcript path change')
+    if (nativeId) {
+      if (nativeId !== id) throw new Error('Unexpected native conversation change')
       return
     }
+    const input = checkedTranscript(
+      appDir,
+      id,
+      path.join(appDir, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'),
+    )
     nativeId = id
     fs.writeFileSync(pointer(settingsDir, id), JSON.stringify({ path: input }), { mode: 0o600 })
     transcript = new AntigravityTranscript(input, nativeTranscriptPath({ settingsDir, nativeId: id })!, id, diagnostic)
@@ -207,10 +250,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!session) throw new Error('Session not registered')
     try {
       adopt(payload)
-    } catch {
-      diagnostic('invalid hook or status payload')
-      if (event === 'PreToolUse') return { decision: 'deny', reason: 'Bridge rejected hook payload' }
-      return undefined
+    } catch (error) {
+      // Bridge's own fixed message says which check refused the payload.
+      // The event itself is still handled: the tool gate below does not depend
+      // on the conversation, and a lost working state or turn end would hang the chat.
+      diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
     }
     switch (event) {
       case 'PreToolUse': {
@@ -243,12 +287,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (payload.fullyIdle === true || reason === 'ERROR' || reason === 'USER_CANCELED') {
           inTurn = false
           control?.nativeStatus(reason === 'ERROR' ? 'error' : 'done')
+          applyPendingEffort()
           // Завершённый ход — доказательство входа общего аккаунта.
           if (reason !== 'ERROR' && reason !== 'USER_CANCELED') observeAntigravitySignIn(true)
         }
         return undefined
       }
       case 'Status': {
+        learnModel(payload)
         const state = payload.agent_state
         if (state === 'authenticating') authenticating()
         else if (typeof state === 'string' && state) started()
@@ -266,6 +312,24 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // бы серверу свой Google. Чату — понятный отказ без ссылки и кода; процесс,
   // ждущий код, завершается. Вход — администратор в консоли дашборда (loginCommand).
   let refused = false
+  let cliExited = false
+  // A CLI held in a question may not exit on the polite signal: the same
+  // escalation as the core's destroySession.
+  const stopCli = () => {
+    if (!session) return
+    const running = session
+    running.pty.kill()
+    setTimeout(() => {
+      // This CLI's own exit, not the session state another owner may not have set
+      // yet: a second kill of an ended Windows console can reach another process.
+      if (cliExited) return
+      try {
+        running.pty.kill('SIGKILL')
+      } catch {
+        // Gone, or a platform without signals (the first kill ended it).
+      }
+    }, 3000).unref()
+  }
   // Why a chat is refused before its start:
   // - `output`: agy printed a Google sign-in link, which only a CLI without a
   //   usable token does;
@@ -290,7 +354,124 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       sessionId: session.id,
       error: trigger === 'start' ? ANTIGRAVITY_START_UNFINISHED : ANTIGRAVITY_SIGN_IN_REQUIRED,
     })
-    session.pty.kill()
+    stopCli()
+  }
+  // agy reports its own questions (the folder trust dialog, a permission) as
+  // Program Status `state=blocked` with the question text in `msg` (base64).
+  // Before anything was typed into agy nobody in the chat sees or answers such
+  // a question, and the user's message would go into it: Bridge says why the
+  // chat stopped, records it and ends the CLI instead. "Typed" is Bridge's own
+  // knowledge (the input it wrote), not a hook that may not arrive.
+  // Not a question: agy 1.5.20 reports `blocked:kind=auth` ("Sign in required")
+  // while it still loads a valid token at start (seen live 01.12 under
+  // "Signing in...": agy's own log authenticated the token 0.7 s after start).
+  // A signed-out account is refused by refuseStart (link, token file, timeout).
+  const questionBeforePrompt = (fields: ReadonlyMap<string, string>) => {
+    if (
+      control?.inputSubmitted() ||
+      refused ||
+      !session ||
+      fields.get('app') !== 'antigravity' ||
+      fields.get('state') !== 'blocked' ||
+      fields.get('kind') === 'auth'
+    )
+      return
+    refused = true
+    let question = ''
+    try {
+      question = Buffer.from(fields.get('msg') ?? '', 'base64')
+        .toString('utf8')
+        .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+        .trim()
+        .slice(0, 160)
+    } catch {
+      // No readable text: the kind alone.
+    }
+    const kind = (fields.get('kind') ?? '').slice(0, 40)
+    diagnostic('question before the prompt', { kind, question })
+    warnLog('Antigravity asked a question before its prompt', { sessionId: session.id, kind, question })
+    sendToClient(session.ws, {
+      type: 'session:error',
+      sessionId: session.id,
+      error:
+        `Antigravity stopped at a question Bridge cannot answer in the chat${question ? ` ("${question}")` : ''}. ` +
+        'Your message was not sent to it. Ask an administrator to check the Antigravity setup of this Bridge server.',
+    })
+    stopCli()
+  }
+  // The model agy runs when Bridge named none (its default) may also come from
+  // a status line that names it (StatusLineData.model {id, display_name, effort}).
+  // Taken only when the id is one of `agy models`, so a later restart or a
+  // wake can pass it as --model and an effort change checks its variants.
+  // Every new shape of the status line's model is recorded once: key names
+  // and value types, and the id only when it is one of `agy models`.
+  const modelShapes = new Set<string>()
+  let catalogAsked = false
+  const learnModel = (status: Record<string, unknown>) => {
+    if (!session) return
+    const info = status.model
+    const models = cachedAntigravityModels()
+    // One read of the list per chat when nothing is cached (a failing
+    // `agy models` must not start the CLI again on every status line).
+    if (!models && !catalogAsked) {
+      catalogAsked = true
+      void loadAntigravityModels().catch(() => {})
+    }
+    const id = statusLineModel(info, models)
+    const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
+    const shape = record(info)
+      ? Object.entries(info)
+          .map(([k, v]) => `${k.slice(0, 40)}:${typeOf(v)}`)
+          .slice(0, 20)
+          .join(',')
+      : typeOf(info)
+    if (!modelShapes.has(shape) && modelShapes.size < 8) {
+      modelShapes.add(shape)
+      diagnostic('status line model', { model: shape, ...(id ? { catalogId: id } : {}) })
+    }
+    if (id) defaultModel(id, !pendingEffort)
+  }
+  // The model a chat started without --model runs: agy's default, from its
+  // /model command at launch or a status line naming it, whichever is first.
+  const defaultModel = (id: string, observed: boolean) => {
+    if (!session || session.model || session.state !== 'running') return
+    session.model = id
+    session.effort = agyEffortOf(id)?.level ?? null
+    if (observed) observeAntigravityDefaultModel(id)
+    sendToClient(session.ws, {
+      type: 'session:model-changed',
+      sessionId: session.id,
+      model: session.model,
+      effort: session.effort,
+      inPlace: true,
+    })
+    applyPendingEffort()
+  }
+  // A level picked before agy named its default model: agy switches the
+  // variant in place with `/effort` (agy ≥ 1.1.5) between turns; a model
+  // without the level keeps its own, and the chat is told so.
+  const applyPendingEffort = () => {
+    const level = pendingEffort
+    if (!level || !session?.model || inTurn) return
+    pendingEffort = undefined
+    const variant = agyVariant(cachedAntigravityModels() ?? [], session.model, level)
+    if (variant && variant !== session.model && writeInputToSession(session, `\x15/effort ${level}\r`)) {
+      session.model = variant
+      session.effort = level
+    } else if (!variant) {
+      noteTurn(
+        'effort',
+        'info',
+        `Antigravity's model ${session.model} does not offer ${level} effort; it keeps its own.`,
+      )
+    }
+    sendToClient(session.ws, {
+      type: 'session:model-changed',
+      sessionId: session.id,
+      model: session.model,
+      effort: session.effort,
+      inPlace: true,
+    })
   }
   // agy 1.5.20 reports `authenticating` while it loads a valid token at start
   // (seen live: "not signed in … Signing in…", then the prompt) and while it
@@ -310,10 +491,124 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     clearTimeout(authTimer)
     authTimer = undefined
   }
+  // agy 1.5.20 connects the MCP servers of .agents/mcp_config.json while a
+  // turn is being prepared, and the turn does not wait for them (its
+  // non-blocking turn load): the first message of every agy process reached
+  // the model without Bridge's tools (live turns 8–11). Its `/mcp` panel loads
+  // the same servers into the same manager at once (store.ReloadMcpConfig in
+  // its binary), and a later turn finds the gateway loaded ("Server %s already
+  // loaded, skipping"). So before the first message reaches agy, Bridge opens
+  // the panel at agy's prompt, waits until this agy has listed the gateway's
+  // tools, and closes it; no model turn is spent (live probe 01.12: tools/list
+  // 0.34 s after `/mcp`, the panel closed by Esc, then typed text reached the prompt).
+  // The panel is closed only once it shows the loaded server: an Esc while it
+  // still loads only cancels that step, the panel stays and takes the message
+  // (live turn 12). The message goes on when agy's prompt footer is back.
+  const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
+  // The next time agy's screen shows `text` (styles stripped: agy colors parts
+  // of a line), or false after `ms` or once `signal` aborts.
+  const nextOutput = (text: string, ms: number, signal?: AbortSignal) =>
+    new Promise<boolean>((resolve) => {
+      const waiter = {
+        text,
+        tail: '',
+        seen: (found: boolean) => {
+          outputWaiters.delete(waiter)
+          clearTimeout(timer)
+          signal?.removeEventListener('abort', gone)
+          resolve(found)
+        },
+      }
+      const gone = () => waiter.seen(false)
+      const timer = setTimeout(gone, ms)
+      timer.unref()
+      outputWaiters.add(waiter)
+      if (signal?.aborted) gone()
+      else signal?.addEventListener('abort', gone, { once: true })
+    })
+  const outputArrived = (data: string) => {
+    for (const waiter of [...outputWaiters]) {
+      waiter.tail = (waiter.tail + data).slice(-2048)
+      if (stripVTControlCharacters(waiter.tail).includes(waiter.text)) waiter.seen(true)
+    }
+  }
+  // The CLI ended or the chat closed: nothing waits for agy's screen or its
+  // gateway any more.
+  const cliLife = new AbortController()
+  const endWaits = () => {
+    for (const waiter of [...outputWaiters]) waiter.seen(false)
+  }
+  // Settles how the held first message goes on (PreparationOutcome): `drop`
+  // when agy's screen is not back at its prompt (the chat is told why, gets its
+  // text back, and agy is stopped); `again` after a Ctrl+C before the tools
+  // loaded, so the next message is prepared too.
+  const loadBridgeTools = async (
+    prompt: Promise<boolean>,
+    control: PreparationControl,
+  ): Promise<PreparationOutcome> => {
+    // Teardown or the CLI's exit: Bridge types nothing more into agy.
+    const ended = AbortSignal.any([control.ended, cliLife.signal])
+    const over = () => ended.aborted || cliExited || refused || !session
+    // Ctrl+C stops the waits for the gateway, not the closing of the panel.
+    const waiting = AbortSignal.any([ended, control.cancelled])
+    const limit = mcpLoadMs ?? AGY_STARTUP_TIMEOUT_MS
+    const toolsLater = (detail: Record<string, string>) => {
+      diagnostic('bridge tools not loaded before the first message', detail)
+      sendToClient(session!.ws, { type: 'session:output', sessionId: session!.id, data: AGY_TOOLS_LATER })
+    }
+    const seen = await Promise.race([prompt, abortedAs(waiting, false)])
+    if (over()) return 'drop'
+    // Nothing typed yet, so the screen is agy's own.
+    if (control.cancelled.aborted) return 'again'
+    if (!seen) {
+      // The message goes on, and agy loads the tools with that first turn for
+      // the next one (live turns 8–11).
+      toolsLater({ prompt: 'not seen' })
+      return 'done'
+    }
+    const listed = whenMcpToolsListed(session!, limit, waiting)
+    const shown = nextOutput(AGY_MCP_LOADED, limit, waiting)
+    // Ctrl+U first: keys typed after an earlier Ctrl+C may sit at the prompt.
+    session!.pty.write('\x15/mcp\r')
+    // Both resolve false once Ctrl+C stops the waits.
+    const loaded = (await listed) && (await shown)
+    let back = false
+    for (let attempt = 0; attempt < 3 && !back; attempt++) {
+      // Checked before the waiter exists: no wait outlives the session.
+      if (over()) return 'drop'
+      const footer = nextOutput(AGY_PROMPT_READY, mcpLoadMs ?? AGY_PANEL_CLOSE_MS, ended)
+      session!.pty.write('\x1b')
+      back = await footer
+    }
+    if (over()) return 'drop'
+    if (!back) {
+      // agy's panel is still open: Enter there opens a server action ([Restart],
+      // live turn 12), so the message is not typed into it.
+      refused = true
+      diagnostic('agy panel did not close; first message not sent', { listed: String(loaded) })
+      warnLog('Antigravity did not return to its prompt after /mcp', { sessionId: session!.id })
+      const held = control.held()
+      if (held.length)
+        sendToClient(session!.ws, {
+          type: 'session:output',
+          sessionId: session!.id,
+          data: `\r\n${AGY_NOT_SENT}\r\n${held.join('\r\n\r\n').replace(/\r?\n/g, '\r\n')}\r\n`,
+        })
+      sendToClient(session!.ws, { type: 'session:error', sessionId: session!.id, error: ANTIGRAVITY_PANEL_STUCK })
+      stopCli()
+      return 'drop'
+    }
+    if (control.cancelled.aborted && !loaded) return 'again'
+    if (!loaded) toolsLater({ listed: 'false' })
+    return 'done'
+  }
   let timer: NodeJS.Timeout | undefined
   const stop = () => {
+    cliExited = true
     if (timer) clearInterval(timer)
     clearTimeout(authTimer)
+    endWaits()
+    cliLife.abort()
     drain()
     if (session) session.nativeHooks = undefined
   }
@@ -327,6 +622,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
     const workspace = path.join(settingsDir, '.agents')
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 })
+    // agy declares to the model only the tools mcp_config.json marks eager
+    // (McpServer.tools: name → {eager, background}); the rest are loaded on
+    // demand and the model saw none of them (live turns 6–8). Marked: every
+    // tool the gateway offers at launch, the carried client tools included.
+    const eager = sessionToolCatalog({
+      registeredTools: config.carryRegistrations?.registeredTools ?? [],
+      host: config.host,
+      engine: 'antigravity',
+    }).tools.map((tool) => [tool.name, { eager: true }])
     fs.writeFileSync(
       path.join(workspace, 'mcp_config.json'),
       JSON.stringify({
@@ -334,12 +638,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           [AGY_MCP_SERVER]: {
             serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${mcpEndpoint.id}`,
             headers: { Authorization: `Bearer ${mcpEndpoint.token}` },
+            tools: Object.fromEntries(eager),
           },
         },
       }),
       { mode: 0o600 },
     )
+    // Bridge's settings for this agy only, its session directory trusted in them.
+    const sessionSettings = writeAntigravitySessionSettings(settingsDir)
     const cli = antigravityProcess()
+    // The model list for the effort selector and the status line model, read
+    // while agy starts instead of at the first change (10-minute cache).
+    void loadAntigravityModels().catch(() => {})
     const env = cli.env
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
     env[AGY_HOOK_BASE_ENV] = `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
@@ -347,15 +657,21 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // restart); its id names the effort variant, so the level comes back too.
     if (!config.model && config.resumeConversationId)
       config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
-    // Only `--model`: `--effort` would conflict with the variant in the id.
-    config.effort = (config.model && agyEffortOf(config.model)?.level) || undefined
-    const args: string[] = []
+    // A named model carries its level in the id, and `--effort` would conflict
+    // with it. agy's own default model is read while agy starts (defaultModel),
+    // and agy refuses to start with `--effort` for a model without effort
+    // variants: a level picked for it waits for the model.
+    if (config.model) config.effort = agyEffortOf(config.model)?.level || undefined
+    else if (!(AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)) config.effort = undefined
+    pendingEffort = config.model ? undefined : config.effort
+    const args: string[] = ['--settings', sessionSettings]
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     pty.onExit(stop)
     session = { ...interactiveSession(launch, pty, mcpToken, mcpEndpoint), nativeHooks }
     control = new SessionCliControl(session)
+    control.parser.report = questionBeforePrompt
     host.register(session)
     if (!committed)
       session.attachTranscript = () => {
@@ -367,16 +683,24 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // в выводе. Слушатель стоит ДО пересылки вывода клиенту: на признаке
     // пересылка закрывается раньше, чем этот фрагмент консоли уйдёт в чат.
     let authTail = ''
+    const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)
     pty.onData((data) => {
+      outputArrived(data)
       authTail = (authTail + data).slice(-8192)
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''
         refuseStart('output')
       }
     })
+    prepareAtFirstPrompt(session, (control) => loadBridgeTools(prompt, control))
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })
+    if (!config.model)
+      // The model list first: an effort level waiting for the model needs its variants.
+      void Promise.all([loadAntigravityDefaultModel(), loadAntigravityModels().catch(() => null)])
+        .then(([id]) => defaultModel(id, false))
+        .catch(() => diagnostic('default model unavailable'))
     timer = setInterval(drain, 100)
     timer.unref()
     return session

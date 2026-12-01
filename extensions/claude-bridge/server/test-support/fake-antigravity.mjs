@@ -7,9 +7,14 @@ import { exec, spawn } from 'node:child_process'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
+const harness = process.env.BRIDGE_DEV_FAKE_CLI === '1' && ['test', 'development'].includes(process.env.NODE_ENV)
+// The card's version probe runs in the server's own home and touches no file.
+if (harness && process.argv[2] === '--version') {
+  process.stdout.write('agy 0.0.0-fake\n')
+  process.exit(0)
+}
 if (
-  process.env.BRIDGE_DEV_FAKE_CLI !== '1' ||
-  !['test', 'development'].includes(process.env.NODE_ENV) ||
+  !harness ||
   !home ||
   !isolated ||
   !path.isAbsolute(isolated) ||
@@ -20,11 +25,79 @@ if (
   throw new Error('Fake Antigravity requires an isolated session home')
 }
 const args = process.argv.slice(2)
-if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Error('Interactive fixture only')
+// agy's `/usage` in print mode with JSON output: no model turn (agy 1.5.21
+// answers num_turns 0). The one print-mode command Bridge runs.
+if (args.join(' ') === '--output-format json -p /usage') {
+  if (process.env.FAKE_AGY_SIGNED_OUT === '1') {
+    process.stderr.write('Error: Please sign in\n')
+    process.exit(1)
+  }
+  const bucket = (id, name, description, window, remaining_fraction) => ({
+    id,
+    name,
+    description,
+    window,
+    remaining_fraction,
+    reset_time: '2026-01-01T00:00:00Z',
+  })
+  process.stdout.write(
+    `${JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      num_turns: 0,
+      command: {
+        name: 'usage',
+        data: {
+          description: 'Invented quota',
+          groups: [
+            {
+              name: 'Fake models',
+              buckets: [
+                bucket('fake_weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
+                bucket('fake_5h', 'Fake hourly', '', '5h', 0.5),
+              ],
+            },
+          ],
+        },
+      },
+    })}\n`,
+  )
+  process.exit(0)
+}
 // Настройки запуска из описания движка (смысл имён подтверждает только живой запуск).
 if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true')
   throw new Error('Fake Antigravity expects the engine launch settings')
 const value = (flag) => args[args.indexOf(flag) + 1]
+// The model agy runs without --model (test option: a default with effort variants).
+const DEFAULT_MODEL = process.env.FAKE_AGY_DEFAULT_MODEL || 'fake-google-model'
+// `agy --output-format json -p /model`: a command, not a model turn (agy 1.5.21 shape).
+// A model picked with agy's `/model` (here: `model` of its settings.json) is
+// the one it reports; a signed-out account fails like its `/usage`.
+if (args.join(' ') === '--output-format json -p /model') {
+  if (process.env.FAKE_AGY_SIGNED_OUT === '1') {
+    process.stderr.write('Error: Please sign in\n')
+    process.exit(1)
+  }
+  let picked
+  try {
+    const appDir = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
+    picked = JSON.parse(fs.readFileSync(path.join(appDir, 'settings.json'), 'utf8')).model || undefined
+  } catch {
+    picked = undefined
+  }
+  const id = picked ?? DEFAULT_MODEL
+  process.stdout.write(
+    JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      response: `${id}\t${id}\n`,
+      num_turns: 0,
+      command: { name: 'model', data: { id, label: id, effort: '', is_default: !picked } },
+    }) + '\n',
+  )
+  process.exit(0)
+}
+if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Error('Interactive fixture only')
 // Выдуманный каталог в формате `agy models`: вариант усилия — суффикс id.
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const CATALOG = [
@@ -42,6 +115,8 @@ const fail = (message) => {
   process.stderr.write(`Error: ${message}\n`)
   process.exit(1)
 }
+// Test option: a signed-out account, as `agy models` answers then.
+if (args[0] === 'models' && process.env.FAKE_AGY_SIGNED_OUT === '1') fail('Please sign in')
 if (args[0] === 'models') {
   process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
   process.exit(0)
@@ -49,36 +124,102 @@ if (args[0] === 'models') {
 // Отказы настоящего agy 1.5.20 на флагах запуска (строки его ошибок).
 if (args.includes('--effort')) {
   const effort = value('--effort')
-  const flagModel = args.includes('--model') ? value('--model') : 'fake-google-model'
+  const flagModel = args.includes('--model') ? value('--model') : DEFAULT_MODEL
   const own = /-(low|medium|high|xhigh|max)$/.exec(flagModel)?.[1]
   if (!LEVELS.includes(effort)) fail(`invalid --effort "${effort}" (valid: ${LEVELS.join(', ')})`)
-  if (own && own !== effort) fail(`--model ${flagModel} conflicts with --effort=${effort}`)
+  // Without --model the level picks the default model's variant.
+  if (own && own !== effort && args.includes('--model')) fail(`--model ${flagModel} conflicts with --effort=${effort}`)
   if (!own) fail(`--effort is not supported for model "${flagModel}"`)
   if (!variant(flagModel, effort)) fail(`--effort=${effort} is not supported for model "${flagModel}"`)
 }
 const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
 if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid fake native id')
-let model = args.includes('--model') ? value('--model') : 'fake-google-model'
+let model = args.includes('--model')
+  ? value('--model')
+  : args.includes('--effort')
+    ? variant(DEFAULT_MODEL, value('--effort'))
+    : DEFAULT_MODEL
 // Общий дом сервера: настройки, хуки, вход и журналы. Каталог сессии (cwd) — workspace.
 const app = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
 const globalConfig = path.join(home, '.gemini', 'config')
 const workspace = process.cwd()
 const hooks = JSON.parse(fs.readFileSync(path.join(globalConfig, 'hooks.json'), 'utf8')).bridge
-const settings = JSON.parse(fs.readFileSync(path.join(app, 'settings.json'), 'utf8'))
+// Like agy: its settings.json, with the `--settings` keys of this session on top.
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+const settings = {
+  ...readJson(path.join(app, 'settings.json')),
+  ...(args.includes('--settings') ? JSON.parse(fs.readFileSync(value('--settings'), 'utf8')) : {}),
+}
 const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_config.json'), 'utf8')).mcpServers.bridge
 // Поддельная учётная запись: файловое хранение в общем доме под
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE, тот же путь, что у agy 1.5.20 после входа.
 const credentials = path.join(app, 'antigravity-oauth-token')
 const state = (name) => path.join(workspace, name)
+// A CLI stuck in a question that does not exit on a polite signal (test option).
+const holdSignals = process.env.FAKE_AGY_HOLD_SIGNALS === '1'
+if (holdSignals) for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(signal, () => {})
+// agy 1.5.20 asks "Do you trust the contents of this project?" before it opens
+// a working directory missing from `trustedWorkspaces` of its settings.json, and
+// reports the question as Program Status `state=blocked:kind=permission`. Enter
+// takes the highlighted "Yes, I trust this folder" and agy saves the folder.
+// Whatever reaches the dialog is kept for the tests.
+async function ask(question, onYes) {
+  const msg = Buffer.from(question).toString('base64')
+  process.stdout.write(`\x1b]7501;state=blocked:kind=permission:app=antigravity:msg=${msg}\x07`)
+  process.stdout.write(
+    `Accessing workspace:\r\n${workspace}\r\n${question}\r\n> Yes, I trust this folder\r\n  No, exit\r\n`,
+  )
+  process.stdin.setRawMode?.(true)
+  process.stdin.resume()
+  await new Promise((resolve) => {
+    const answer = (chunk) => {
+      fs.appendFileSync(state('fake-dialog-input.txt'), chunk.toString())
+      if (!chunk.toString().includes('\r')) return
+      process.stdin.off('data', answer)
+      resolve()
+    }
+    process.stdin.on('data', answer)
+  })
+  onYes()
+}
+if (!(settings.trustedWorkspaces ?? []).includes(workspace))
+  await ask('Do you trust the contents of this project?', () => {
+    const saved = readJson(path.join(app, 'settings.json'))
+    saved.trustedWorkspaces = [...(saved.trustedWorkspaces ?? []), workspace]
+    fs.writeFileSync(path.join(app, 'settings.json'), JSON.stringify(saved, null, 2))
+  })
+// Any other question before the prompt (test option): Bridge cannot answer it in the chat.
+if (process.env.FAKE_AGY_STARTUP_QUESTION) await ask(process.env.FAKE_AGY_STARTUP_QUESTION, () => {})
 // Тесты сверяют флаги запуска (--model, --effort, --conversation).
-fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
+// The --settings file is recorded on its own (fake-session-settings.json).
+const settingsAt = args.indexOf('--settings')
+fs.writeFileSync(
+  state('fake-args.json'),
+  JSON.stringify(settingsAt < 0 ? args : [...args.slice(0, settingsAt), ...args.slice(settingsAt + 2)]),
+)
+if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-settings.json'))
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })
+// The transcript path the hooks and the status line report (test option). agy
+// 1.5.21 also keeps chunk files beside transcript.jsonl
+// (logs/chunks/transcript/00000000.jsonl); which path its payloads carry was not
+// recorded on the acceptance server, where Bridge refused every such payload.
+const reported =
+  process.env.FAKE_AGY_REPORTED_TRANSCRIPT === 'chunk'
+    ? path.join(path.dirname(transcript), 'chunks', 'transcript', '00000000.jsonl')
+    : transcript
+// Field names as the agy 1.5.21 binary tags them (json:"transcript_path", "workspace_paths").
 const common = () => ({
   conversationId: id,
-  workspacePaths: [process.cwd()],
-  transcriptPath: transcript,
+  workspace_paths: [process.cwd()],
+  transcript_path: reported,
   modelName: model,
 })
 const command = (cmd, data) =>
@@ -100,12 +241,20 @@ async function hook(event, extra = {}) {
   const item = hooks[event][0]
   return command((item.hooks?.[0] ?? item).command, { ...common(), ...extra })
 }
+// agy 1.5.21 reports `model: null` in the status line until a turn ran.
+let ranTurn = false
 const status = (agent_state) =>
   command(settings.statusLine.command, {
     conversation_id: id,
-    transcript_path: transcript,
+    transcript_path: reported,
     agent_state,
-    model: { id: model, display_name: model, effort: null },
+    model: ranTurn ? { id: model, display_name: model, effort: null } : null,
+    // Invented buckets in agy's StatusLineData.quota shape; one disabled.
+    quota: {
+      fake_pool_weekly: { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
+      fake_pool_hourly: { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
+      fake_pool_off: { remaining_fraction: 1, disabled: true },
+    },
   })
 let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
 // Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
@@ -133,20 +282,57 @@ async function rpc(method, params) {
 // agy 1.5.20 reports its starting state as `authenticating` (the zero value of
 // its UI state) while it loads a valid token, then `initializing`, then idle.
 // Test option: a start that never gets past it (no link, no other state).
-if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') await status('authenticating')
+if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') {
+  // agy 1.5.20 under "Signing in..." also reports `blocked:kind=auth` while it
+  // loads a valid token (seen live 01.12), then goes on to its prompt (test option).
+  if (process.env.FAKE_AGY_SIGNING_IN_BLOCKED === '1')
+    process.stdout.write(
+      `Signing in...\r\n\x1b]7501;state=blocked:kind=auth:app=antigravity:msg=${Buffer.from('Sign in required').toString('base64')}\x07`,
+    )
+  await status('authenticating')
+}
 if (process.env.FAKE_AGY_STUCK_AUTH === '1') await new Promise(() => setInterval(() => {}, 1000))
 await hook('SessionStart')
 await status('initializing')
-await rpc('initialize', {
-  protocolVersion: '2025-03-26',
-  capabilities: {},
-  clientInfo: { name: 'fake-agy', version: '0' },
-})
-// Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
-const listed = new Set(((await rpc('tools/list', {})).result?.tools ?? []).map((tool) => tool.name))
+// agy 1.5.20 connects the MCP servers of .agents/mcp_config.json only for its
+// /mcp panel or while a turn is prepared, and that turn does not wait for them
+// (non-blocking turn load): the first turn of a process gets the gateway's
+// tools only when /mcp loaded them before (live turns 8–11, probe 01.12).
+let listed = new Set()
+let declared = new Set()
+let connecting
+const connect = () =>
+  (connecting ??= (async () => {
+    await rpc('initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'fake-agy', version: '0' },
+    })
+    // Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
+    listed = new Set(((await rpc('tools/list', {})).result?.tools ?? []).map((tool) => tool.name))
+    // On the stand (agy 1.5.20) the model got no declaration for a Bridge tool that
+    // mcp_config.json does not mark `tools.<name>.eager` (agy's McpServer.tools
+    // map); the rest are loaded on demand, and the model then answered without
+    // calling one (live turns 6–10). Only marked tools are declared here.
+    declared = new Set(
+      Object.entries(mcp.tools ?? {})
+        .filter(([name, options]) => options?.eager === true && listed.has(name))
+        .map(([name]) => name),
+    )
+  })())
+// The /mcp panel takes the keys until Esc closes it.
+let panel = false
+let mcpReady = false
+// `silent-once`: only the first /mcp of this process is `silent`.
+let panelMode = process.env.FAKE_AGY_MCP_PANEL ?? ''
+let panelsOpened = 0
+const openPanelMode = () =>
+  process.env.FAKE_AGY_MCP_PANEL === 'silent-once' ? (panelsOpened++ ? '' : 'silent') : panelMode
+// Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
+const PROMPT = '? for shortcuts\r\nagy> '
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
-process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
+process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
 process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
@@ -196,7 +382,12 @@ async function turn(text) {
     fs.writeFileSync(state('fake-child.pid'), String(child.pid))
     return
   }
+  // This turn's tools: those of servers already loaded when it starts; the
+  // first turn starts loading the rest without waiting for them.
+  const tools = new Set(declared)
+  connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
+  ranTurn = true
   step('USER_INPUT', 'USER_EXPLICIT', { content: text })
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
@@ -223,17 +414,16 @@ async function turn(text) {
     process.stdout.write('\r\nInterrupted\r\nagy> ')
     return
   }
-  if (text.startsWith('tool ') || text === 'native') {
-    const tool = text === 'tool client' ? 'ClientLookup' : 'Read'
+  const wanted = text === 'tool client' ? 'ClientLookup' : 'Read'
+  if (text.startsWith('tool ') && !tools.has(wanted)) {
+    // The model has no declaration for the tool: it answers without calling it.
+    respond({ content: `No Bridge MCP tools are available: ${text}` })
+  } else if (text.startsWith('tool ') || text === 'native') {
+    const tool = wanted
     const input = { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
-    // agy 1.5.20 calls an MCP tool lazily through call_mcp_tool or by its eager
-    // name mcp_<server>_<tool>; run_command is a native tool.
-    const [name, args] =
-      text === 'native'
-        ? ['run_command', { CommandLine: 'ls' }]
-        : text === 'tool client'
-          ? [`mcp_bridge_${tool}`, input]
-          : ['call_mcp_tool', { ServerName: 'bridge', ToolName: tool, Arguments: input }]
+    // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
+    // format string mcp_%s_%s); run_command is a native tool.
+    const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]
     // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
     const encoded = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, JSON.stringify(value)]))
     const permission = await hook('PreToolUse', {
@@ -283,6 +473,39 @@ process.stdin.on('data', (chunk) => {
     .replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
   /* eslint-enable no-control-regex */
   for (const char of data) {
+    if (panel) {
+      if (char !== '\x1b') continue
+      // Live 01.12: an Esc while the panel still loads cancels that load step
+      // and the panel stays; once the server row shows, Esc exits it.
+      // FAKE_AGY_MCP_PANEL: `silent` loads nothing (Esc exits), `norow` lists
+      // the tools but shows no loaded row (Esc exits), `stuck` never exits.
+      if (panelMode === 'stuck' || (!mcpReady && panelMode !== 'silent')) continue
+      panel = false
+      process.stdout.write(`\r\n${PROMPT}`)
+      continue
+    }
+    if (char === '\x1b') continue
+    if ((char === '\r' || char === '\n') && line === '/mcp') {
+      // Like agy's /mcp: loads the configured servers now, no model turn.
+      line = ''
+      panel = true
+      panelMode = openPanelMode()
+      fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
+      process.stdout.write('\r\nMCP Servers\r\n')
+      process.stdout.write('  bridge initializing... esc to cancel\r\n')
+      if (panelMode === 'silent') continue
+      connect()
+        // agy renders the loaded server row a moment after its tools/list.
+        .then(() => new Promise((resolve) => setTimeout(resolve, 150)))
+        .then(() => {
+          mcpReady = true
+          process.stdout.write(
+            panelMode === 'norow' ? '  bridge  error\r\n' : '  ✓ bridge  Tools: Read\r\nKeyboard: esc Exit\r\n',
+          )
+        })
+        .catch(() => process.stdout.write('  bridge failed\r\n'))
+      continue
+    }
     if (char === '\x03') {
       // docs/cli/reference: Ctrl+C interrupts a running turn; with nothing
       // running, a second press exits the CLI.
@@ -314,6 +537,7 @@ process.stdin.on('data', (chunk) => {
   }
 })
 process.on('SIGTERM', () => {
+  if (holdSignals) return
   child?.kill()
   process.exit(0)
 })
