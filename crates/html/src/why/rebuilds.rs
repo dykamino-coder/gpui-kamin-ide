@@ -111,10 +111,10 @@ pub(super) fn render(s: &mut String, f: &Value) {
     for c in r["layout_calls"].as_array().into_iter().flatten() {
         let _ = writeln!(
             s,
-            "  request_layout #{} by {} at {}",
+            "  request_layout #{} at {}: {}",
             c["call"],
-            field(c, "initiator"),
-            field(c, "site")
+            field(c, "site"),
+            field(c, "initiator")
         );
     }
     for g in f["geometry"]["rows"].as_array().into_iter().flatten() {
@@ -180,7 +180,8 @@ mod tests {
         let mut text = String::new();
         super::render(&mut text, &f);
         assert!(text.contains("rebuild nodes style=0 layout=0 build=0 paint=1; top paint state:hover inh.text_ink (1 nodes)"), "{text}");
-        assert!(text.contains("request_layout #1 by draw"), "{text}");
+        assert!(text.contains("request_layout #1 at "), "{text}");
+        assert!(text.contains("why/rebuilds.rs:"), "{text}");
         assert!(text.contains("geometry sticky node 4 prepaint"), "{text}");
     }
 }
