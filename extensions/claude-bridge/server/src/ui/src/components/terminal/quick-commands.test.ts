@@ -45,7 +45,16 @@ describe('terminal engine actions', () => {
     }
     expect(terminalEngines([future])[0].console.title).toBe('Future CLI')
     expect(quickCommands(future).slice(0, -1)).toEqual(future.console.commands)
-    expect(quickCommands(engines[2]).map((command) => command.label)).toEqual(['Antigravity', 'Exit'])
+    expect(quickCommands(engines[2]).map((command) => command.label)).toEqual([
+      'Antigravity',
+      'Resume',
+      'Auth Status',
+      'Usage',
+      'Models',
+      'Login',
+      'Logout',
+      'Exit',
+    ])
     expect(
       quickCommands(engines[0])
         .filter((q) => 'launch' in q)

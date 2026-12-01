@@ -68,15 +68,21 @@ export const api = {
       `/api/engines/${encodeURIComponent(id)}/account/status${force ? '?force=true' : ''}`,
     ),
   getEngineLimits: (id: string, force = false) =>
-    fetchJson<{ limits: CodexRateLimits | null }>(
+    fetchJson<{ limits: EngineRateLimits | null }>(
       `/api/engines/${encodeURIComponent(id)}/account/limits${force ? '?force=true' : ''}`,
     ),
   startEngineLogin: (id: string) =>
     accountPost<EngineDeviceLogin>(`/api/engines/${encodeURIComponent(id)}/account/login`),
   cancelEngineLogin: (id: string) => accountPost<{ ok: true }>(`/api/engines/${encodeURIComponent(id)}/account/cancel`),
   logoutEngine: (id: string) => accountPost<{ ok: true }>(`/api/engines/${encodeURIComponent(id)}/account/logout`),
-  getEngines: (force = false) =>
-    fetchJson<{ engines: DashboardEngine[] }>(`/api/dashboard/engines${force ? '?force=true' : ''}`),
+  getEngines: (force = false) => {
+    const now = new Date()
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+    const query = new URLSearchParams({ todayStart: start.toISOString(), todayEnd: end.toISOString() })
+    if (force) query.set('force', 'true')
+    return fetchJson<{ engines: DashboardEngine[] }>(`/api/dashboard/engines?${query}`)
+  },
   setEngineEnabled: async (id: DashboardEngineId, enabled: boolean) => {
     const res = await fetch(`/api/dashboard/engines/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -138,7 +144,7 @@ export const api = {
     ),
   // Shared ChatGPT (codex) account of this Bridge server.
   getCodexLimits: (force = false) =>
-    fetchJson<{ limits: CodexRateLimits | null }>(`/api/dashboard/codex/limits${force ? '?force=true' : ''}`),
+    fetchJson<{ limits: EngineRateLimits | null }>(`/api/dashboard/codex/limits${force ? '?force=true' : ''}`),
   getCodexAccount: (force = false) =>
     fetchJson<CodexAccountStatus>(`/api/dashboard/codex/account${force ? '?force=true' : ''}`),
   startCodexLogin: () => accountPost<CodexDeviceLogin>('/api/dashboard/codex/login'),
@@ -234,8 +240,8 @@ export interface UserEngineSummary {
   tokens: { input: number; output: number; cacheRead: number; cacheCreation: number }
 }
 
-import type { CodexRateLimits } from '../../../shared/codex-rate-limits'
-export type { CodexRateLimits, CodexLimitBucket, CodexLimitWindow } from '../../../shared/codex-rate-limits'
+import type { EngineRateLimits } from '../../../shared/engine-rate-limits'
+export type { EngineRateLimits, EngineLimitBucket, EngineLimitWindow } from '../../../shared/engine-rate-limits'
 
 export interface UserSummary {
   userName: string

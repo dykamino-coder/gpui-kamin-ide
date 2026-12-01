@@ -13,9 +13,14 @@ function fixture(kind?: 'api') {
     setEnabled: vi.fn(async (id, value) => {
       enabled[id] = value
     }),
-    account: vi.fn(async (id) =>
-      id === 'antigravity' ? engineAdminDeps.account(id, false) : { loggedIn: id === 'claude', error: null },
-    ),
+    account: vi.fn(async (id) => ({ loggedIn: id === 'claude', error: null })),
+    details: vi.fn(async () => ({
+      models: 3,
+      defaultModel: 'fixture-model',
+      network: { proxy: false, tlsVerify: true },
+    })),
+    usage: vi.fn(async () => ({ inputTokens: 100, outputTokens: 20 })),
+    historyModels: vi.fn(async () => 2),
   }
   const app = new Hono()
   if (kind)
@@ -59,9 +64,27 @@ describe('registry-driven administrative inventory', () => {
       runnable: true,
       capabilities: { login: 'terminal', models: 'pending', quotas: 'pending' },
       cli: { available: true, version: 'fixture-1' },
-      account: { loggedIn: null },
+      account: { loggedIn: false },
     })
     expect(isAgentEngineId('antigravity')).toBe(true)
+    expect(engines[2].details).toMatchObject({
+      models: 3,
+      defaultModel: 'fixture-model',
+      usage: { inputTokens: 100, outputTokens: 20 },
+    })
+  })
+  it('counts the answered models of an engine whose models are known from history, like a catalog count', async () => {
+    const { app, deps } = fixture()
+    vi.mocked(deps.details).mockImplementation(async (id) => (id === 'codex' ? { models: 7 } : {}))
+    const { engines } = (await (await app.request('/api/dashboard/engines')).json()) as any
+    const byId = Object.fromEntries(engines.map((engine: any) => [engine.id, engine.details]))
+    expect(byId.claude.models).toBe(2)
+    expect(byId.codex.models).toBe(7)
+    expect(byId.antigravity.models).toBeUndefined()
+    for (const descriptor of ADMIN_ENGINES)
+      expect(vi.mocked(deps.historyModels).mock.calls.some(([id]) => id === descriptor.id)).toBe(
+        descriptor.admin.models === 'history',
+      )
   })
   it('retains missing CLI and account errors as distinct states; refresh reaches the probes', async () => {
     const { app, deps } = fixture()

@@ -6,7 +6,7 @@ interface StatusCardProps {
   icon: ComponentChildren
   iconColor?: string
   title: string
-  items: { label: string; value: string; color?: string; truncate?: boolean; onClick?: () => void }[]
+  items: { label: string; value: string; color?: string; hint?: string; truncate?: boolean; onClick?: () => void }[]
   status?: 'ok' | 'warning' | 'error'
   action?: { icon: string; label: string; onClick: () => void; loading?: boolean; disabled?: boolean; hint?: string }
   children?: ComponentChildren
@@ -44,7 +44,7 @@ export function StatusCard({ icon, iconColor, title, items, status = 'ok', actio
               class={`${styles.itemValue} ${item.truncate ? styles.truncated : ''} ${item.onClick ? styles.clickable : ''}`}
               style={item.color ? { color: item.color } : undefined}
               onClick={item.onClick}
-              title={item.truncate ? item.value : undefined}
+              title={item.hint ?? (item.truncate ? item.value : undefined)}
             >
               {item.value}
             </span>

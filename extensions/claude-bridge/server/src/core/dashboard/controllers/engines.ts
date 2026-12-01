@@ -4,6 +4,9 @@ import { ADMIN_ENGINES, engineDescriptor, isDashboardEngineId } from '../../engi
 import { engineCliStatus } from '../../engine/cli-status'
 import { engineEnabled, LastEnabledEngineError, setEngineEnabled } from '../../engine/engine-enablement'
 import { denyApiToken } from '../authz'
+import { getUserTimeSeries } from '../../stats/database/aggregates'
+import { getDb } from '../../stats/database/lifecycle'
+import { engineRollupStats } from '../../stats/database/stats-queries'
 
 export const engineAdminDeps = {
   cli: engineCliStatus,
@@ -11,7 +14,22 @@ export const engineAdminDeps = {
   setEnabled: setEngineEnabled,
   account: async (id: DashboardEngineId, fresh: boolean): Promise<DashboardEngine['account']> => {
     const descriptor = engineDescriptor(id)
-    return descriptor.account ? descriptor.account(fresh) : { loggedIn: null, error: null }
+    return descriptor.driver.account(fresh)
+  },
+  details: async (id: DashboardEngineId, fresh: boolean) => engineDescriptor(id).driver.details(fresh),
+  /** Models an engine with `models: 'history'` is known to have answered with:
+   *  the distinct models of its accounted responses. */
+  historyModels: async (id: DashboardEngineId) => {
+    const db = await getDb()
+    const stats = await engineRollupStats(db, { subject: '*', engine: id })
+    return new Set(stats['*']?.models.map((model) => model.name)).size
+  },
+  usage: async (id: DashboardEngineId, start: string, end: string) => {
+    const points = await getUserTimeSeries('hour', 0, id, { start, end })
+    return points.reduce(
+      (sum, p) => ({ inputTokens: sum.inputTokens + p.inputTokens, outputTokens: sum.outputTokens + p.outputTokens }),
+      { inputTokens: 0, outputTokens: 0 },
+    )
   },
 }
 
@@ -20,12 +38,27 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
     const denied = denyApiToken(c)
     if (denied) return denied
     const fresh = c.req.query('force') === 'true'
+    const now = new Date()
+    const fallback = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const start = c.req.query('todayStart') ?? fallback.toISOString()
+    const end = c.req.query('todayEnd') ?? new Date(fallback.getTime() + 86_400_000).toISOString()
+    const span = Date.parse(end) - Date.parse(start)
+    if (
+      !Number.isFinite(span) ||
+      span < 23 * 3_600_000 ||
+      span > 25 * 3_600_000 ||
+      Math.abs(Date.parse(start) - now.getTime()) > 2 * 86_400_000
+    )
+      return c.json({ error: 'Invalid today range' }, 400)
     const engines = await Promise.all(
       ADMIN_ENGINES.map(async (descriptor): Promise<DashboardEngine> => {
         const cli = await deps
           .cli(descriptor.id, fresh)
           .catch(() => ({ available: false, version: null, reason: 'CLI version check failed' }))
-        let account: DashboardEngine['account'] = { loggedIn: null, error: null }
+        let account: DashboardEngine['account'] = {
+          loggedIn: null,
+          error: cli.reason ?? 'Cannot check account: CLI unavailable',
+        }
         if (cli.available || !descriptor.runnable) {
           try {
             account = await deps.account(descriptor.id, fresh)
@@ -33,6 +66,13 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             account = { loggedIn: null, error: 'Account check failed; try refreshing' }
           }
         }
+        const [details, usage, models] = await Promise.all([
+          cli.available ? deps.details(descriptor.id, fresh).catch(() => ({})) : Promise.resolve({}),
+          deps.usage(descriptor.id, start, end).catch(() => undefined),
+          descriptor.admin.models === 'history'
+            ? deps.historyModels(descriptor.id).catch(() => undefined)
+            : Promise.resolve(undefined),
+        ])
         return {
           id: descriptor.id,
           displayName: descriptor.displayName,
@@ -46,6 +86,7 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
           capabilities: descriptor.admin,
           cli,
           account,
+          details: { ...(models === undefined ? {} : { models }), ...details, ...(usage ? { usage } : {}) },
         }
       }),
     )

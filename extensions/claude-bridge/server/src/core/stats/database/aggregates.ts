@@ -158,6 +158,7 @@ export async function getUserTimeSeries(
   granularity: 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year' = 'week',
   days = 0,
   engine: EngineFilter = null,
+  range?: { start: string; end: string },
 ): Promise<TimeSeriesPoint[]> {
   if (days > 36500) days = 36500
   const d = await getDb()
@@ -166,6 +167,10 @@ export async function getUserTimeSeries(
 
   const filters: string[] = ["(e.model IS NULL OR e.model != '<synthetic>')"]
   if (sinceIso) filters.push(`e.timestamp >= '${sinceIso}'`)
+  if (range) {
+    filters.push(`e.timestamp >= '${new Date(range.start).toISOString()}'`)
+    filters.push(`e.timestamp < '${new Date(range.end).toISOString()}'`)
+  }
   const where = `WHERE ${filters.join(' AND ')}${engineClause('e.engine', engine)}`
 
   // Group by UTC day or UTC day+hour using strftime — robust to whatever

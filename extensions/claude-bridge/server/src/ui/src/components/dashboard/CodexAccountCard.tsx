@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/compat'
-import { api, EngineAccountApiError, type CodexRateLimits } from '../../services/api-client'
+import { api, EngineAccountApiError, type EngineRateLimits } from '../../services/api-client'
 import { CodexLimitBars } from './CodexLimitBars'
 import { codexAccountEventAt } from '../../signals/server'
 import {
@@ -30,7 +30,7 @@ export function useDeviceAccount(active: boolean, engine: { id: string; displayN
   const [copied, setCopied] = useState(false)
   const [showDetail, setShowDetail] = useState(false)
   // Account plan windows; read only while signed in (server returns null otherwise).
-  const [limits, setLimits] = useState<CodexRateLimits | null>(null)
+  const [limits, setLimits] = useState<EngineRateLimits | null>(null)
   // Drops responses that arrive after a newer request started.
   const seq = useRef(0)
 

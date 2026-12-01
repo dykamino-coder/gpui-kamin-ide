@@ -28,7 +28,8 @@ import { codexLockdownConfig, toConfigOverrides } from './config-toml'
 import { buildPatchedCatalog, type ModelCatalog } from './model-catalog'
 import { probeCodexNetwork, type CodexNetworkReport } from './network-probe'
 import { currentModels } from './model-list-filter'
-import { parseCodexRateLimits, type CodexRateLimits } from '../../shared/codex-rate-limits'
+import { parseCodexRateLimits } from './codex-rate-limits'
+import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 
 export interface CodexAccountStatus {
   loggedIn: boolean
@@ -135,8 +136,8 @@ export class CodexRuntime {
   private readonly registry: CodexHostRegistry
   private catalog: Promise<ModelCatalog> | undefined
   private account: { value: CodexAccountStatus; at: number } | undefined
-  private limits: CodexRateLimits | undefined
-  private readingLimits: Promise<CodexRateLimits> | undefined
+  private limits: EngineRateLimits | undefined
+  private readingLimits: Promise<EngineRateLimits> | undefined
   private pending: CodexDeviceLogin | null = null
   private lastError: CodexErrorInfo | null = null
   private readonly listening = new WeakSet<CodexHost>()
@@ -307,7 +308,7 @@ export class CodexRuntime {
   }
 
   /** ChatGPT plan windows of the signed-in account (cached for the account TTL). */
-  async rateLimits(options: { fresh?: boolean } = {}): Promise<CodexRateLimits> {
+  async rateLimits(options: { fresh?: boolean } = {}): Promise<EngineRateLimits> {
     const ttl = this.options.accountTtlMs ?? ACCOUNT_TTL_MS
     if (!options.fresh && this.limits && Date.now() - this.limits.readAt < ttl) return this.limits
     if (this.readingLimits) return this.readingLimits

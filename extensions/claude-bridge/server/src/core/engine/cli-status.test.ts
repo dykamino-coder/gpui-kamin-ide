@@ -40,7 +40,7 @@ it('uses only a bounded version probe, shares its cache and supports an explicit
       return { stdout: 'fixture 1.2\n', stderr: '' }
     },
   })
-  expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: 'fixture 1.2', reason: null })
+  expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: '1.2', reason: null })
   await engineCliStatus('antigravity')
   expect(probes.exec).toHaveBeenCalledTimes(1)
   expect(probes.exec.mock.calls[0]!.slice(0, 3)).toEqual([
