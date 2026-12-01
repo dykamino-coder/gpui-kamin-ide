@@ -216,29 +216,51 @@ async function rpc(method, params) {
 // agy 1.5.20 reports its starting state as `authenticating` (the zero value of
 // its UI state) while it loads a valid token, then `initializing`, then idle.
 // Test option: a start that never gets past it (no link, no other state).
-if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') await status('authenticating')
+if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') {
+  // agy 1.5.20 under "Signing in..." also reports `blocked:kind=auth` while it
+  // loads a valid token (seen live 01.12), then goes on to its prompt (test option).
+  if (process.env.FAKE_AGY_SIGNING_IN_BLOCKED === '1')
+    process.stdout.write(
+      `Signing in...\r\n\x1b]7501;state=blocked:kind=auth:app=antigravity:msg=${Buffer.from('Sign in required').toString('base64')}\x07`,
+    )
+  await status('authenticating')
+}
 if (process.env.FAKE_AGY_STUCK_AUTH === '1') await new Promise(() => setInterval(() => {}, 1000))
 await hook('SessionStart')
 await status('initializing')
-await rpc('initialize', {
-  protocolVersion: '2025-03-26',
-  capabilities: {},
-  clientInfo: { name: 'fake-agy', version: '0' },
-})
-// Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
-const listed = new Set(((await rpc('tools/list', {})).result?.tools ?? []).map((tool) => tool.name))
-// On the stand (agy 1.5.20) the model got no declaration for a Bridge tool that
-// mcp_config.json does not mark `tools.<name>.eager` (agy's McpServer.tools
-// map); the rest are loaded on demand, and the model then answered without
-// calling one (live turns 6–8). Only marked tools are declared here.
-const declared = new Set(
-  Object.entries(mcp.tools ?? {})
-    .filter(([name, options]) => options?.eager === true && listed.has(name))
-    .map(([name]) => name),
-)
+// agy 1.5.20 connects the MCP servers of .agents/mcp_config.json only for its
+// /mcp panel or while a turn is prepared, and that turn does not wait for them
+// (non-blocking turn load): the first turn of a process gets the gateway's
+// tools only when /mcp loaded them before (live turns 8–11, probe 01.12).
+let listed = new Set()
+let declared = new Set()
+let connecting
+const connect = () =>
+  (connecting ??= (async () => {
+    await rpc('initialize', {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'fake-agy', version: '0' },
+    })
+    // Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
+    listed = new Set(((await rpc('tools/list', {})).result?.tools ?? []).map((tool) => tool.name))
+    // On the stand (agy 1.5.20) the model got no declaration for a Bridge tool that
+    // mcp_config.json does not mark `tools.<name>.eager` (agy's McpServer.tools
+    // map); the rest are loaded on demand, and the model then answered without
+    // calling one (live turns 6–10). Only marked tools are declared here.
+    declared = new Set(
+      Object.entries(mcp.tools ?? {})
+        .filter(([name, options]) => options?.eager === true && listed.has(name))
+        .map(([name]) => name),
+    )
+  })())
+// The /mcp panel takes the keys until Esc closes it.
+let panel = false
+// Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
+const PROMPT = '? for shortcuts\r\nagy> '
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
-process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
+process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
 process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
@@ -288,6 +310,10 @@ async function turn(text) {
     fs.writeFileSync(state('fake-child.pid'), String(child.pid))
     return
   }
+  // This turn's tools: those of servers already loaded when it starts; the
+  // first turn starts loading the rest without waiting for them.
+  const tools = new Set(declared)
+  connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
   ranTurn = true
   step('USER_INPUT', 'USER_EXPLICIT', { content: text })
@@ -317,7 +343,7 @@ async function turn(text) {
     return
   }
   const wanted = text === 'tool client' ? 'ClientLookup' : 'Read'
-  if (text.startsWith('tool ') && !declared.has(wanted)) {
+  if (text.startsWith('tool ') && !tools.has(wanted)) {
     // The model has no declaration for the tool: it answers without calling it.
     respond({ content: `No Bridge MCP tools are available: ${text}` })
   } else if (text.startsWith('tool ') || text === 'native') {
@@ -375,6 +401,24 @@ process.stdin.on('data', (chunk) => {
     .replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
   /* eslint-enable no-control-regex */
   for (const char of data) {
+    if (panel) {
+      if (char !== '\x1b') continue
+      panel = false
+      process.stdout.write(`\r\n${PROMPT}`)
+      continue
+    }
+    if (char === '\x1b') continue
+    if ((char === '\r' || char === '\n') && line === '/mcp') {
+      // Like agy's /mcp: loads the configured servers now, no model turn.
+      line = ''
+      panel = true
+      fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
+      process.stdout.write('\r\nMCP Servers\r\n')
+      connect()
+        .then(() => process.stdout.write('  bridge connected\r\n'))
+        .catch(() => process.stdout.write('  bridge failed\r\n'))
+      continue
+    }
     if (char === '\x03') {
       // docs/cli/reference: Ctrl+C interrupts a running turn; with nothing
       // running, a second press exits the CLI.

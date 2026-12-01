@@ -42,6 +42,7 @@ import { notifyTaskChanged, openToolNotificationStream } from './mcp-tool-notify
 import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled } from '../project-sessions/tools'
 import { runForSession } from '../project-sessions/session-glue'
 import { observeMcpCatalog, observeMcpCall } from '../stats/mcp-catalog'
+import { noteMcpToolsListed } from './mcp-tools-listed'
 import { sessionToolCatalog } from './mcp-session-catalog'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
@@ -629,6 +630,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       observeMcpCatalog(session, toolList)
 
       logMcpRequest(session, 'tools/list', 'ok', undefined, Date.now() - reqStart)
+      noteMcpToolsListed(session)
       debugLog('tools/list response', {
         builtinCount: builtinTools.length,
         externalCount: externalTools.length,

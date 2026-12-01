@@ -33,7 +33,9 @@ import {
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
-import { AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { prepareAtFirstPrompt } from './session-input-coordinator'
+import { whenMcpToolsListed } from './mcp-tools-listed'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -335,13 +337,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // a question, and the user's message would go into it: Bridge says why the
   // chat stopped, records it and ends the CLI instead. "Typed" is Bridge's own
   // knowledge (the input it wrote), not a hook that may not arrive.
+  // Not a question: agy 1.5.20 reports `blocked:kind=auth` ("Sign in required")
+  // while it still loads a valid token at start (seen live 01.12 under
+  // "Signing in...": agy's own log authenticated the token 0.7 s after start).
+  // A signed-out account is refused by refuseStart (link, token file, timeout).
   const questionBeforePrompt = (fields: ReadonlyMap<string, string>) => {
     if (
       control?.inputSubmitted() ||
       refused ||
       !session ||
       fields.get('app') !== 'antigravity' ||
-      fields.get('state') !== 'blocked'
+      fields.get('state') !== 'blocked' ||
+      fields.get('kind') === 'auth'
     )
       return
     refused = true
@@ -459,6 +466,36 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     clearTimeout(authTimer)
     authTimer = undefined
   }
+  // agy 1.5.20 connects the MCP servers of .agents/mcp_config.json while a
+  // turn is being prepared, and the turn does not wait for them (its
+  // non-blocking turn load): the first message of every agy process reached
+  // the model without Bridge's tools (live turns 8–11). Its `/mcp` panel loads
+  // the same servers into the same manager at once (store.ReloadMcpConfig in
+  // its binary), and a later turn finds the gateway loaded ("Server %s already
+  // loaded, skipping"). So before the first message reaches agy, Bridge opens
+  // the panel at agy's prompt, waits until this agy has listed the gateway's
+  // tools, and closes it; no model turn is spent (live probe 01.12: tools/list
+  // 0.34 s after `/mcp`, the panel closed by Esc, then typed text reached the prompt).
+  const loadBridgeTools = async (prompt: Promise<void>) => {
+    const shown = await Promise.race([
+      prompt.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(resolve, AGY_STARTUP_TIMEOUT_MS, false).unref()),
+    ])
+    if (!session || refused || cliExited) return
+    if (!shown) return diagnostic('agy prompt not seen; bridge tools not loaded before the first message')
+    const listed = whenMcpToolsListed(session, AGY_STARTUP_TIMEOUT_MS)
+    session.pty.write('/mcp\r')
+    const loaded = await listed
+    if (cliExited) return
+    session.pty.write('\x1b')
+    if (loaded) return
+    diagnostic('bridge tools not loaded before the first message')
+    sendToClient(session.ws, {
+      type: 'session:output',
+      sessionId: session.id,
+      data: "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n",
+    })
+  }
   let timer: NodeJS.Timeout | undefined
   const stop = () => {
     cliExited = true
@@ -538,13 +575,17 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // в выводе. Слушатель стоит ДО пересылки вывода клиенту: на признаке
     // пересылка закрывается раньше, чем этот фрагмент консоли уйдёт в чат.
     let authTail = ''
+    let promptShown: () => void = () => {}
+    const prompt = new Promise<void>((resolve) => (promptShown = resolve))
     pty.onData((data) => {
       authTail = (authTail + data).slice(-8192)
+      if (authTail.includes(AGY_PROMPT_READY)) promptShown()
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''
         refuseStart('output')
       }
     })
+    prepareAtFirstPrompt(session, () => loadBridgeTools(prompt))
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })
