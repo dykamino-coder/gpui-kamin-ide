@@ -36,8 +36,44 @@ describe('admin terminal Antigravity sign-in', () => {
     const command = launch.args.at(-1)!
     expect(command).toContain('HOME="$BRIDGE_ANTIGRAVITY_HOME"')
     expect(command).toContain('ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli"')
-    expect(command).toMatch(/AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=true agy$/)
+    expect(command).toMatch(
+      /AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=true "\$\{BRIDGE_AGY_CLI:-agy\}"$/,
+    )
   })
+  it.skipIf(process.platform === 'win32')(
+    'runs the pinned agy from the console when PATH finds a self-updated one first',
+    async () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-pinned-'))
+      try {
+        // As in the container: agy's updater put a newer agy first on PATH.
+        const updated = path.join(root, 'home', '.antigravity', 'bin')
+        const pinned = path.join(root, 'usr-local-bin')
+        for (const [dir, version] of [
+          [updated, '1.5.21'],
+          [pinned, '1.5.20'],
+        ] as const) {
+          fs.mkdirSync(dir, { recursive: true })
+          fs.writeFileSync(path.join(dir, 'agy'), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 })
+        }
+        const engine = engineDescriptor('antigravity')
+        const launch = await engine.terminal.interactive!()
+        const run = (extra: Record<string, string>) =>
+          execFileSync(launch.file, launch.args, {
+            env: terminalEnv(
+              { HOME: root, PATH: `${updated}:${pinned}:/usr/bin:/bin`, BRIDGE_ANTIGRAVITY_HOME: root, ...extra },
+              '/c',
+              none,
+            ),
+            encoding: 'utf8',
+          }).trim()
+        expect(run({ BRIDGE_AGY_CLI: path.join(pinned, 'agy') })).toBe('1.5.20')
+        // Without a pinned path the console keeps PATH's agy, as before.
+        expect(run({})).toBe('1.5.21')
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+      }
+    },
+  )
   it.skipIf(process.platform === 'win32')('runs agy in the shared home from the dashboard console', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-login-'))
     try {

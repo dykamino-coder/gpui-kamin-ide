@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { engineDescriptor } from '../engine/engines'
+import { AGY_CLI_ENV, agyCommand, engineDescriptor } from '../engine/engines'
 import { devCli } from './dev-cli'
 import { buildInteractiveEnv } from './session-env'
 import { prepareAntigravityHome } from './antigravity-home'
@@ -33,7 +33,9 @@ export function antigravityProcess(): { command: string; prefix: string[]; env: 
   // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
   if (env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
   return {
-    command: developmentCli?.command ?? (process.platform === 'win32' ? 'agy.cmd' : 'agy'),
+    command:
+      developmentCli?.command ??
+      (process.env[AGY_CLI_ENV]?.trim() ? agyCommand() : process.platform === 'win32' ? 'agy.cmd' : 'agy'),
     prefix: developmentCli ? [fixture] : [],
     env,
   }
