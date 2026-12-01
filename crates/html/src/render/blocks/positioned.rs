@@ -6,6 +6,7 @@ pub(crate) use holder::inset_holder_box;
 
 use crate::dom::Element;
 use crate::layout::block::struts::margin_px;
+use crate::layout::positioned::containing_block::Spot;
 use crate::layout::positioned::static_position::{static_line_align, static_self_align};
 use crate::paint::stacking::layered;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
@@ -61,7 +62,7 @@ pub(crate) fn static_position_layer(
         wm.rtl()
     };
     spot.set({
-        let mut s = crate::layout::positioned::containing_block::Spot::default();
+        let mut s = Spot::default();
         s.node = e.node_id;
         s.rtl = rtl;
         s.vertical = wm.vertical();

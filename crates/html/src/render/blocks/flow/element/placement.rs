@@ -11,6 +11,7 @@ use static_probe::static_source_probe;
 use super::finish_element;
 use crate::hooks::IntoHooked;
 use crate::layout::block::struts::margin_px;
+use crate::layout::positioned::containing_block::Spot;
 use crate::paint::stacking::layered;
 use crate::render::blocks::flow::BelowRun;
 use gpui::{AnyElement, IntoElement};
@@ -48,7 +49,7 @@ pub(crate) fn place_element(
     let built = if to_icb || to_cb {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set({
-            let mut s = crate::layout::positioned::containing_block::Spot::default();
+            let mut s = Spot::default();
             s.node = e.node_id;
             s.fixed_axes = (x_set, y_set);
             s.preserve_cb_geometry = to_cb;

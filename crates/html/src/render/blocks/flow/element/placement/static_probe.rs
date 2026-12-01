@@ -3,6 +3,7 @@
 //! источника, как и остальные нативные продолжения.
 
 use crate::layout::options::RenderOpts;
+use crate::layout::positioned::containing_block::{Spot, SpotCell, spot_probe};
 use crate::style::computed::BoxStyle;
 use gpui::AnyElement;
 
@@ -14,7 +15,6 @@ pub(super) fn static_source_probe(
     out: &mut Vec<AnyElement>,
     opts: &RenderOpts,
 ) {
-    use crate::layout::positioned::containing_block::{Spot, SpotCell, spot_probe};
     let Some(recorder) = &opts.cx.position.geometry_record else {
         return;
     };
