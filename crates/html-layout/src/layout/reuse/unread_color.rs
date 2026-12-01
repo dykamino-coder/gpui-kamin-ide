@@ -38,7 +38,22 @@ impl Store {
         copied: bool,
     ) {
         let replays: Replays = restyled.map(|_| self.replays.take());
+        let before = crate::why::enabled().then(|| self.records.borrow().len());
         self.rebase_records(old, new, restyled, copied);
+        // DevTools `why`: the blocks whose records went are laid out again.
+        if let Some(before) = before {
+            let gone = before.saturating_sub(self.records.borrow().len()) as u64;
+            let reason = if restyled.is_some() {
+                "restyle"
+            } else {
+                "rebuild"
+            };
+            if gone > 0 {
+                crate::why::rebuild(crate::why::Work::Layout, 0, gone, reason, || {
+                    format!("{gone} of {before} block records dropped")
+                });
+            }
+        }
         if let Some(replays) = replays {
             self.replays.replace(replays);
         }

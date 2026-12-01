@@ -375,8 +375,19 @@ export async function createCodexSession(
     url: `http://127.0.0.1:${bridgeConfig.port}/mcp/${mcpEndpoint.id}`,
     token: mcpEndpoint.token,
   })
-  // A resumed thread continues on the model and effort last chosen in it.
-  const saved = placement.resumeThreadId ? loadCodexChoice(settingsDir, placement.resumeThreadId) : null
+  // A resumed thread continues on the model and effort last chosen in it —
+  // unless an engine switch brings the chat back to it on a model and effort
+  // picked now (config.segmentStart): that choice wins and is kept.
+  const stored = placement.resumeThreadId ? loadCodexChoice(settingsDir, placement.resumeThreadId) : null
+  const switched = config.segmentStart?.resume
+    ? {
+        ...(codexModel(config.model) ? { model: codexModel(config.model) } : {}),
+        ...(config.effort ? { effort: config.effort } : {}),
+      }
+    : {}
+  const saved = stored || Object.keys(switched).length ? { ...stored, ...switched } : null
+  if (placement.resumeThreadId && Object.keys(switched).length)
+    writeCodexChoice(settingsDir, placement.resumeThreadId, saved!)
   const previousMessages = placement.resumeThreadId
     ? await recentConsoleMessages(
         codexTranscriptPath(settingsDir, placement.resumeThreadId, projectsDir(deps)),
@@ -534,9 +545,11 @@ export async function createCodexSession(
   agent.setEffort(resolved)
   session.effort = resolved ?? null
   session.cliConversationId = resumed ? threadId : null
-  // A new thread's initial context holds the instructions and the start line;
-  // a resumed one keeps what its record says it was given.
-  if (!resumed) {
+  // A new thread's initial context holds the instructions and the start line,
+  // as does that of a thread which has not run a turn yet (one Bridge wrote
+  // the conversation into, pty/codex-continuation.ts): codex builds it with the
+  // first turn. A resumed one keeps what its record says it was given.
+  if (!resumed || !transcriptHasTurns(transcript)) {
     const choice = loadCodexChoice(settingsDir, threadId)
     writeCodexChoice(settingsDir, threadId, {
       ...choice,

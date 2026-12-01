@@ -82,7 +82,9 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
 const AGY_PROMPT_READY = 'for shortcuts'
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
-const agyTypes = (text: string) => ({ ready: AGY_PROMPT_READY, text, timeoutMs: 15_000 })
+// The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
+export const AGY_STARTUP_TIMEOUT_MS = 15_000
+const agyTypes = (text: string) => ({ ready: AGY_PROMPT_READY, text, timeoutMs: AGY_STARTUP_TIMEOUT_MS })
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
     id: 'claude',
@@ -280,6 +282,18 @@ export function engineDescriptor(engine: DashboardEngineId): EngineDescriptor {
 
 export function engineDisplayName(engine: AgentEngineId): string {
   return DESCRIPTORS[engine].displayName
+}
+
+/** A Bridge gateway tool as `target` calls it, from the name any engine's
+ *  transcript recorded (every engine calls the same gateway, only the MCP
+ *  prefix differs); null when `name` is not a gateway tool. */
+export function gatewayToolFor(name: string, target: AgentEngineId): string | null {
+  for (const engine of ADMIN_ENGINES) {
+    const prefix = engine.mcpToolPrefix
+    if (prefix && name.startsWith(prefix) && name.length > prefix.length)
+      return `${DESCRIPTORS[target].mcpToolPrefix}${name.slice(prefix.length)}`
+  }
+  return null
 }
 
 export type ParsedEngineId =

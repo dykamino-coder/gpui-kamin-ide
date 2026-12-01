@@ -37,7 +37,8 @@ impl Document {
         let theme_css = self.theme_css.clone();
         let revision = self.budget().revision();
         // A flipped query restyles everything it may reach: no known change set.
-        self.rebuild(&mut batch, None, &theme_css, self.key, revision)?;
+        let _source = crate::why::enabled().then(|| kamin_style::journal::source("media"));
+        self.rebuild(&mut batch, (None, "media"), &theme_css, self.key, revision)?;
         Ok(true)
     }
 }

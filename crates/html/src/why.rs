@@ -19,6 +19,11 @@ pub use layout_inputs::to_json as layout_inputs;
 mod memory;
 pub use element_kinds::to_json as request_layout_kinds;
 mod paint_work;
+pub(crate) mod rebuilds;
+pub use kamin_style::journal::{
+    Draw as RebuildDraw, Request as GeometryRequest, WORKS as REBUILD_WORKS, last_rebuild,
+    request_geometry,
+};
 mod report;
 pub(crate) mod root;
 mod text;
@@ -78,7 +83,6 @@ pub const CODES: &[&str] = &[
     "scroll_extent.layout_bars",
     "scroll_extent.relayout",
     "scroll_animation.prepare",
-    "sticky.geometry",
     "paint_path.rebase_all",
     "paint_path.rebox_unit",
 ];

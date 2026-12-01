@@ -321,9 +321,10 @@ export interface SessionConfig {
   engine?: AgentEngineId
   /** Start (or resume) this segment of a multi-engine conversation. Server-set. */
   conversation?: ConversationBinding
-  /** Engine switch (server-set): a new segment's session, in its own settings
-   *  directory; the conversation moves to it only after it started. */
-  segmentStart?: { settingsDir: string }
+  /** Engine switch (server-set): the joining segment's session, in its settings
+   *  directory; the conversation moves to it only after it started. `resume`:
+   *  the engine's own earlier native session of this conversation, continued. */
+  segmentStart?: { settingsDir: string; resume?: string }
   /** Engine switch (server-set): attach the transcript later (attachTranscript). */
   deferTranscript?: boolean
   /** This chat's client catalog, available when the engine first connects. */
