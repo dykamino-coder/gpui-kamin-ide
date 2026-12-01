@@ -150,11 +150,16 @@ impl FlowReuse {
         let pending = self.pending.take();
         let tracked = pending.len() as u64;
         let mut unrecorded = self.store.unrecorded.take();
+        let mut spanning = self.store.spanning.take();
         // Each record is sealed in place: nothing is allocated per block, the map grows once.
         next.reserve(pending.len());
         for pending in pending {
             let node = pending.record.source.id();
-            let (sealed, narrow) = pending.seal(&self.ink, screen, mask, epoch);
+            let (sealed, narrow, spans) = pending.seal(&self.ink, screen, mask, epoch);
+            match spans {
+                true => spanning.insert(node),
+                false => spanning.remove(&node),
+            };
             let record = pending.record;
             if let Some(narrow) = narrow {
                 self.narrowed.add(narrow);
@@ -168,6 +173,7 @@ impl FlowReuse {
             }
         }
         self.store.unrecorded.replace(unrecorded);
+        self.store.spanning.replace(spanning);
         self.learn_wraps();
         self.finish_replays(screen);
         self.finish_contents();

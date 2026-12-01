@@ -217,6 +217,8 @@ mod paint_compare;
 #[cfg(test)]
 mod resize_tests;
 #[cfg(test)]
+mod scroll_depth_tests;
+#[cfg(test)]
 mod scroll_prepare_tests;
 #[cfg(test)]
 mod scroll_record_tests;

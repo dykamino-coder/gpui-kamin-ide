@@ -45,6 +45,12 @@ pub struct FlowCx {
     /// values or are unknown: children are recorded for replay only if they
     /// paint nothing in their colour (`mark::recolour_worth_recording`).
     recolour: bool,
+    /// The flow keeps records of its children. A flow of a grid or flex
+    /// container or of a stacking context only offers its children seats
+    /// (`Seat::records`): its children are placed by another layout or
+    /// paint in its layer, so no record of one stands in for it, while the
+    /// block flows inside them are flows like any other.
+    records: bool,
 }
 
 impl FlowCx {
@@ -82,7 +88,7 @@ impl FlowCx {
     ) {
         use super::stats::refusal;
         // A host of a nested flow is recorded through its children (`FlowCx::seat`).
-        if mark.hosted {
+        if mark.hosted || !self.records {
             return;
         }
         let now = mark_of(opts, out.len());

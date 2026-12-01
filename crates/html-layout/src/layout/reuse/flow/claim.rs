@@ -54,7 +54,7 @@ impl FlowReuse {
             }
             let mut flows = self.store.nested.take();
             let state = flows.entry(seat.owner).or_default();
-            let flow = self.settle(key, state, inherited, true);
+            let flow = self.settle(key, state, inherited, true, seat.records);
             self.store.nested.set(flows);
             return Some(flow);
         }
@@ -98,7 +98,7 @@ impl FlowReuse {
             settled: store.settled.get(),
             warm: store.warm.get(),
         };
-        let flow = self.settle(key, &mut state, inherited, edges);
+        let flow = self.settle(key, &mut state, inherited, edges, true);
         store.last.replace(state.last);
         store.prev.replace(state.prev);
         store.settled.set(state.settled);
@@ -130,6 +130,7 @@ impl FlowReuse {
         state: &mut FlowState,
         inherited: &BoxStyle,
         edges: bool,
+        records: bool,
     ) -> FlowCx {
         // Первая сборка потока ничего не пишет: её кадр и так самый дорогой
         // (каскад, шейпинг), а устоявшийся поток видно только со второй сборки
@@ -196,6 +197,7 @@ impl FlowReuse {
             restyled: self.store.restyled.get(),
             recolour: self.store.restyled.get() || keep_replays && !settled_outside_widths,
             floats: std::cell::Cell::new(false),
+            records,
         }
     }
 }

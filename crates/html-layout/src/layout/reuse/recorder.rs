@@ -107,14 +107,15 @@ impl Pending {
     /// прошёл prepaint и краску инертно (чернила — в стоке `ink`) и либо был
     /// далеко от экрана `screen`, либо его вывод кадра `epoch` повторяем под
     /// маской корня `mask`. С ним — перенос текста блока: нет записи ни в
-    /// одном потоке уже (`narrow`).
+    /// одном потоке уже (`narrow`). And whether its ink spans the whole
+    /// screen interest (`Store::spanning`).
     pub(super) fn seal(
         &self,
         ink: &InkSinkList,
         screen: Bounds<ScaledPixels>,
         mask: Bounds<Pixels>,
         epoch: u64,
-    ) -> (bool, Option<Narrow>) {
+    ) -> (bool, Option<Narrow>, bool) {
         let (m, record) = (&self.making, &self.record);
         // A block whose text wrapped here wraps at any narrower flow, where
         // a record made while the width changes would be refused (`narrow`).
@@ -128,8 +129,12 @@ impl Pending {
             .map(|flow| Narrow::of(&record.source, flow));
         // The frame's output goes with the frame whatever the record became.
         let output = m.output.take();
-        let sealed = self.sealed(m.ink(ink), output, screen, (mask, epoch));
-        (sealed.is_some(), narrow)
+        let ink = m.ink(ink);
+        // A block painting across the whole interest has no whole record that
+        // outlives a scroll past it: its children are reused one by one.
+        let spans = matches!(ink, Some((Some(b), _)) if b.top() <= screen.top() && b.bottom() >= screen.bottom());
+        let sealed = self.sealed(ink, output, screen, (mask, epoch));
+        (sealed.is_some(), narrow, spans)
     }
 
     fn sealed(

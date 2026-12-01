@@ -84,6 +84,10 @@ impl super::FlowCx {
     /// может оказаться далёким блоком (`far_worth_recording`).
     pub fn mark(&self, e: &Element, opts: &RenderOpts, out: usize) -> Mark {
         let mut mark = mark_of(opts, out);
+        if !self.records {
+            // A flow that only passes seats on records nothing (`Seat::records`).
+            return mark;
+        }
         let restyled = self.restyled(e);
         mark.replay = match self.recolour || restyled {
             true => self.recolour_worth_recording(e),

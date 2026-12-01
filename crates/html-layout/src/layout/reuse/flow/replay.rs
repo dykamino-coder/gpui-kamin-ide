@@ -26,7 +26,8 @@ impl FlowCx {
         step8: impl FnOnce() -> bool,
     ) -> Option<AnyElement> {
         let store = &self.reuse.store;
-        if !self.reuse.allow
+        if !self.records
+            || !self.reuse.allow
             || self.reuse.again
             || e.node_id == 0
             || self.floats.get()

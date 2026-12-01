@@ -49,6 +49,10 @@ pub struct Store {
     /// Blocks whose last skip wrap (`recorder::Making`) ended without a
     /// record: a build at a changed width wraps them for subtree replay too.
     pub(super) unrecorded: Cell<HashSet<u64>>,
+    /// Blocks whose last skip wrap painted across the whole screen interest:
+    /// no whole record of one outlives a scroll past it, so the next build
+    /// seats it for a nested flow (`FlowCx::seat`).
+    pub(super) spanning: Cell<HashSet<u64>>,
     /// Ключ потока прошлой сборки: записи делаются, только пока он устоялся,
     /// иначе (ширина меняется каждый кадр) запись не окупается.
     pub(super) last: RefCell<Option<Rc<FlowKey>>>,
