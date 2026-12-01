@@ -31,6 +31,13 @@ fn a_hover_records_what_it_rebuilt_and_why() {
         assert!(nodes >= 1, "{what}");
         // The style column counts the elements whose style was computed again.
         assert!(r.counts.nodes[Work::Style as usize] >= 1, "{what}");
+        // Laid out and rebuilt boxes name the style group that sent them.
+        let layout = r.entries.iter().find(|e| e.work == Work::Layout);
+        let layout = layout.unwrap_or_else(|| panic!("a layout restyle: {what}"));
+        let rebox = r.entries.iter().find(|e| e.work == Work::Build);
+        let rebox = rebox.unwrap_or_else(|| panic!("a rebuilt unit: {what}"));
+        assert_eq!(rebox.reason, layout.reason, "{what}");
+        assert!(rebox.detail.contains(layout.reason), "{what}");
     }
     // A state no rule reads changes no value: its probe is the only work.
     doc.set_active(Some(&link)).unwrap();

@@ -140,6 +140,7 @@ impl Document {
                 return roots::fall_back_document(&format!("{cause} ({causes})"));
             }
         };
+        why_rebuild::reboxed(&levels, &reboxed);
         // Paint restyles outside the rebuilt subtrees are written in place.
         let restyled = levels.restyled;
         let restyles: HashMap<u64, Restyle> = levels

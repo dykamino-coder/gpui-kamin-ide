@@ -73,6 +73,26 @@ fn every_built_draw_names_its_work(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_new_width_names_the_viewport_and_counts_the_layout(cx: &mut TestAppContext) {
+    let (_one, _reader) = crate::why::test_reader();
+    let page = "<!doctype html><p>some text</p><div style='width:50%;height:9px'></div>";
+    let (view, cx) = open_document(cx, Document::builder(page, "").build().unwrap());
+    let r = built_draws_name_their_work(&view, cx, "width", |v| v.viewport = (381., 300.));
+    let built = r.draws.iter().find(|d| d.built).expect("a built draw");
+    let own: Vec<_> = r.entries.iter().filter(|e| e.draw == built.draw).collect();
+    assert!(
+        own.iter().all(|e| e.reason != "unattributed"),
+        "the width explains the draw: {r:#?}"
+    );
+    let layout = own
+        .iter()
+        .find(|e| e.work == kamin_style::journal::Work::Layout);
+    let layout = layout.unwrap_or_else(|| panic!("a layout record: {r:#?}"));
+    assert_eq!((layout.source, layout.reason), ("viewport", "host_input"));
+    assert!(layout.nodes > 1 && layout.detail.contains("381"), "{r:#?}");
+}
+
+#[gpui::test]
 fn a_draw_laid_out_again_names_the_input_gpui_saw_change(cx: &mut TestAppContext) {
     let (_one, _reader) = crate::why::test_reader();
     let page = "<!doctype html><style>.c{container-type:inline-size;width:50%}\
