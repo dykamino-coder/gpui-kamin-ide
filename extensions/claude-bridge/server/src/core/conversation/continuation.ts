@@ -88,6 +88,9 @@ export interface ConversationContinuation {
     items: readonly LogItem[],
     context: ContinuationContext,
   ): Promise<SeedOutcome>
+  /** Remove a native session `seed` created that no engine went on to run
+   *  (its start or the switch failed, or the engine began another session). */
+  discard?(target: NativeSession): Promise<void>
 }
 
 /** The write queue of one native session: readying it for resume (a repair of

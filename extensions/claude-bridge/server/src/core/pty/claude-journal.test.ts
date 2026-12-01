@@ -16,8 +16,9 @@ const holder = vi.hoisted(() => ({ dataDir: '' }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
-import { planSwitch, slugDirOf } from '../conversation/conversation'
-import { resetManifestCacheForTests } from '../conversation/manifest'
+import { commitSwitch, discardSeeded, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
+import { activeSegment, resetManifestCacheForTests, saveManifest } from '../conversation/manifest'
+import { noteRetiring, resetConversationSyncForTests, syncConversation } from './conversation-sync'
 import { SegmentPump } from '../conversation/segment-pump'
 import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
 import { claudeContinuation, claudeRecords, recordUuid, toolUseId } from './claude-journal'
@@ -35,6 +36,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetConversationSyncForTests()
   resetManifestCacheForTests()
   UnifiedLog.resetForTests()
   for (const k of ['HOME', 'USERPROFILE'] as const) {
@@ -115,7 +117,40 @@ function said(entries: readonly JsonlEntry[]) {
     })
 }
 
+/** Records of a real Claude CLI 2.1.321 transcript: their keys and block
+ *  shapes as the CLI wrote them, the values replaced (fixtures/). */
+function fixtureLines(): string[] {
+  return fs
+    .readFileSync(path.join(__dirname, 'fixtures', 'claude-cli-lines.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+}
+
+/** Modules `from` loads at import time (static, non-type imports), transitively. */
+function staticImports(from: string): Set<string> {
+  const seen = new Set<string>()
+  const visit = (file: string) => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const source = fs.readFileSync(file, 'utf8')
+    for (const m of source.matchAll(/^(?:import|export)\s+(type\s+)?[^'"`]*?\bfrom\s+'(\.[^']+)'/gm)) {
+      if (m[1]) continue
+      const base = path.resolve(path.dirname(file), m[2]!)
+      const next = [`${base}.ts`, path.join(base, 'index.ts')].find((f) => fs.existsSync(f))
+      if (next) visit(next)
+    }
+  }
+  visit(from)
+  return seen
+}
+
 describe('Claude transcript of the other engines turns', () => {
+  it('loads without the session code that loads the drivers (no import cycle back to it)', () => {
+    const reached = [...staticImports(path.join(__dirname, 'claude-journal.ts'))].map((f) => path.basename(f))
+    expect(reached).not.toContain('claude-launch.ts')
+    expect(reached).not.toContain('engine-drivers.ts')
+  })
+
   it('round trip: written for Claude, parsed back, it is the same conversation', async () => {
     const settingsDir = path.join(home, 'segment')
     const outcome = await claudeContinuation.seed!(
@@ -223,6 +258,233 @@ describe('Claude transcript of the other engines turns', () => {
       })
   })
 
+  it('a write repeated after a crash adds nothing twice and keeps one chain without cycles', async () => {
+    const settingsDir = path.join(home, 'segment')
+    const id = '11111111-2222-4333-8444-555555555555'
+    const file = path.join(slugDirOf(settingsDir), `${id}.jsonl`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, fixtureLines().join('\n') + '\n')
+    const target = { engine: 'claude' as const, nativeId: id, settingsDir, model: 'claude-opus-5-5' }
+    await claudeContinuation.sync!(target, conversation(), { conversationId: 'c', log: '' })
+    // The crash: the position was not saved, and the last write was cut mid-line.
+    const whole = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(file, whole.slice(0, whole.length - 40))
+    await claudeContinuation.sync!(target, conversation(), { conversationId: 'c', log: '' })
+    await claudeContinuation.sync!(target, conversation(), { conversationId: 'c', log: '' })
+    const lines = fs
+      .readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as JsonlEntry)
+    const uuids = lines.map((l) => l.uuid)
+    expect(new Set(uuids).size).toBe(uuids.length)
+    expect(lines).toHaveLength(fixtureLines().length + 6)
+    // One chain from the newest record back to the first, each parent before it.
+    lines.forEach((l, i) => expect(l.parentUuid).toBe(i === 0 ? null : lines[i - 1]!.uuid))
+  })
+
+  it('gives every record of one log entry its own uuid', () => {
+    const two = [
+      entry('g1', 'assistant', [
+        { type: 'tool_use', id: 'step:1', name: 'view_file', input: {} },
+        { type: 'tool_use', id: 'step:2', name: 'list_dir', input: {} },
+      ]),
+      entry('g2', 'user', [
+        { type: 'tool_result', tool_use_id: 'step:1', content: 'one' },
+        { type: 'tool_result', tool_use_id: 'step:2', content: 'two' },
+      ]),
+    ].map((e, i) => ({ entry: { ...e, engine: 'antigravity' } as JsonlEntry, offset: i, end: i + 1 }))
+    const records = claudeRecords(two, { sessionId: 's', cwd: '/c', model: 'claude-x', parent: null })
+    const uuids = records.map((r) => r.uuid)
+    expect(records).toHaveLength(3)
+    expect(new Set(uuids).size).toBe(3)
+    for (const r of records) expect(r.parentUuid).not.toBe(r.uuid)
+  })
+
+  it('writes images the way the CLI writes them: a base64 source with its media type', () => {
+    const image = [
+      entry('call_2:tool_use', 'assistant', [{ type: 'tool_use', id: 'call_2', name: 'mcp__bridge__Shot', input: {} }]),
+      entry('call_2:tool_result', 'user', [
+        {
+          type: 'tool_result',
+          tool_use_id: 'call_2',
+          content: [
+            { type: 'text', text: 'shot' },
+            { type: 'image', source: { type: 'url', url: 'data:image/jpeg;base64,/9j/4AAQ' } } as never,
+            { type: 'image', source: { type: 'url', url: 'https://example.invalid/a.png' } } as never,
+          ],
+        },
+      ]),
+    ].map((e, i) => ({ entry: { ...e, engine: 'codex' } as JsonlEntry, offset: i, end: i + 1 }))
+    const [, result] = claudeRecords(image, { sessionId: 's', cwd: '/c', model: 'claude-x', parent: null })
+    const real = (fixtureLines().map((l) => JSON.parse(l)) as JsonlEntry[]).find(
+      (l) => Array.isArray(l.message?.content) && l.message.content.some((b) => b.type === 'tool_result'),
+    )!
+    const realResult = (real.message!.content as ContentBlock[])[0] as { content: unknown[] }
+    const written = ((result!.message!.content as ContentBlock[])[0] as { content: unknown[] }).content
+    expect(written[1]).toEqual(realResult.content[1])
+    expect(written[2]).toEqual({ type: 'text', text: '[image: https://example.invalid/a.png]' })
+  })
+
+  it('writes records with the keys of real CLI records: none invented, the missing ones bound to a live request', () => {
+    const real = fixtureLines().map((l) => JSON.parse(l) as Record<string, any>)
+    const settingsDir = path.join(home, 'segment')
+    const records = claudeRecords(conversation(), {
+      sessionId: 's',
+      cwd: settingsDir,
+      version: '2.1.321',
+      gitBranch: 'main',
+      entrypoint: 'cli',
+      model: 'claude-x',
+      parent: null,
+    }) as Array<Record<string, any>>
+    const keys = (o: Record<string, unknown> | undefined) => new Set(Object.keys(o ?? {}))
+    const union = (rows: Array<Record<string, any>>, pick: (r: Record<string, any>) => Record<string, unknown>) =>
+      new Set(rows.flatMap((r) => [...keys(pick(r))]))
+    // Fields the CLI writes from the live request or prompt that made the record.
+    const REQUEST_BOUND = {
+      user: [
+        'promptId',
+        'permissionMode',
+        'origin',
+        'promptSource',
+        'turnOrigin',
+        'turnPosition',
+        'clientPlatform',
+        'turnAttributionKey',
+        'toolUseResult',
+        'sourceToolAssistantUUID',
+        'permissionDecision',
+      ],
+      assistant: [
+        'serverClassifierRequest',
+        'apiBlockIndex',
+        'requestId',
+        'requestRef',
+        'requestedModel',
+        'advisorModel',
+        'effort',
+        'perTurnEffort',
+        'toolInputStreamMs',
+        'wireToolInputs',
+        'promptCacheRequested',
+      ],
+      message: ['container', 'stop_details', 'input_transformations', 'diagnostics', 'context_management'],
+      usage: [
+        'output_tokens_details',
+        'server_tool_use',
+        'service_tier',
+        'cache_creation',
+        'inference_geo',
+        'iterations',
+        'speed',
+        'fallback_credit',
+      ],
+    }
+    for (const type of ['user', 'assistant'] as const) {
+      const ours = records.filter((r) => r.type === type)
+      const theirs = real.filter((r) => r.type === type)
+      for (const [pick, bound] of [
+        [(r: Record<string, any>) => r, REQUEST_BOUND[type]],
+        ...(type === 'assistant'
+          ? ([
+              [(r: Record<string, any>) => r.message, REQUEST_BOUND.message],
+              [(r: Record<string, any>) => r.message.usage, REQUEST_BOUND.usage],
+            ] as const)
+          : []),
+      ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[]]>) {
+        const mine = union(ours, pick)
+        const cli = union(theirs, pick)
+        expect([...mine].filter((k) => !cli.has(k))).toEqual([])
+        expect([...cli].filter((k) => !mine.has(k)).sort()).toEqual([...bound].sort())
+      }
+    }
+  })
+
+  it('tells the CLI the honest size of the context: the real last usage plus what follows it', async () => {
+    const settingsDir = path.join(home, 'segment')
+    const id = '11111111-2222-4333-8444-555555555555'
+    const file = path.join(slugDirOf(settingsDir), `${id}.jsonl`)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, fixtureLines().join('\n') + '\n')
+    const big = 'ж'.repeat(40_000)
+    const items = [entry('b1', 'user', big), entry('b2', 'assistant', `ok ${big}`)].map((e, i) => ({
+      entry: { ...e, engine: 'codex' } as JsonlEntry,
+      offset: i,
+      end: i + 1,
+    }))
+    await claudeContinuation.sync!({ engine: 'claude', nativeId: id, settingsDir, model: 'claude-opus-5-5' }, items, {
+      conversationId: 'c',
+      log: '',
+    })
+    const last = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').at(-1)!) as JsonlEntry
+    const usage = last.message!.usage!
+    // 5 + 300 + 16200 + 12 of the real answer, then the 10000-token user turn.
+    expect(usage.input_tokens).toBe(16_517 + 10_000)
+    expect(usage.output_tokens).toBe(Math.round(`ok ${big}`.length / 4))
+  })
+
+  it('keeps Claude own tool calls of an earlier session native, not told as text', () => {
+    const own = [
+      entry('o1', 'assistant', [{ type: 'tool_use', id: 'toolu_own', name: 'Read', input: { file_path: '/w' } }]),
+      entry('o2', 'user', [{ type: 'tool_result', tool_use_id: 'toolu_own', content: 'body' }]),
+    ].map((e, i) => ({ entry: e, offset: i, end: i + 1 }))
+    const [call, result] = claudeRecords(own, { sessionId: 's', cwd: '/c', model: 'claude-x', parent: null })
+    expect((call!.message!.content as ContentBlock[])[0]).toMatchObject({ type: 'tool_use', name: 'Read' })
+    expect((result!.message!.content as ContentBlock[])[0]).toMatchObject({ type: 'tool_result' })
+  })
+
+  it('removes a written session no engine went on to run', async () => {
+    const settingsDir = path.join(home, 'segment')
+    const seeded = await claudeContinuation.seed!(
+      { engine: 'claude', settingsDir, model: 'claude-x' },
+      conversation(),
+      { conversationId: 'c', log: '' },
+    )
+    if (seeded.kind !== 'seeded') throw new Error('not seeded')
+    const file = path.join(slugDirOf(settingsDir), `${seeded.nativeId}.jsonl`)
+    expect(fs.existsSync(file)).toBe(true)
+    await claudeContinuation.discard!({ engine: 'claude', nativeId: seeded.nativeId, settingsDir, model: null })
+    expect(fs.existsSync(file)).toBe(false)
+  })
+
+  it('the background never writes a transcript while its CLI runs or is still stopping', async () => {
+    const sessionsDir = path.join(home, '.claude', 'bridge-sessions', 'tok')
+    const settingsDir = path.join(sessionsDir, 'chat-1')
+    const id = '11111111-2222-4333-8444-555555555555'
+    const native = path.join(slugDirOf(settingsDir), `${id}.jsonl`)
+    fs.mkdirSync(path.dirname(native), { recursive: true })
+    fs.writeFileSync(native, fixtureLines().join('\n') + '\n')
+    const plan = (await planSwitch({
+      manifest: null,
+      sessionsDir,
+      from: { engine: 'claude', nativeId: id, settingsDir, model: 'claude-opus-5-5' },
+      target: { engine: 'codex', model: null },
+    }))!
+    const manifest = commitSwitch(plan)
+    activeSegment(manifest).nativeId = 'thread-1'
+    saveManifest(manifest)
+    const log = UnifiedLog.of(unifiedLogPath(plan.ref))
+    log.append([{ ...entry('k1', 'user', 'KINGFISHER from ChatGPT'), sessionId: 'thread-1', engine: 'codex' } as never])
+    const before = fs.readFileSync(native, 'utf8')
+    // The left Claude CLI is still stopping: nothing is written until it exits.
+    let exited!: () => void
+    noteRetiring(settingsDir, new Promise<void>((resolve) => (exited = resolve)))
+    const background = syncConversation(plan.ref)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(fs.readFileSync(native, 'utf8')).toBe(before)
+    exited()
+    await background
+    expect(fs.readFileSync(native, 'utf8')).toContain('KINGFISHER from ChatGPT')
+    // Claude runs the chat again: its transcript is the CLI's alone.
+    manifest.active = 0
+    saveManifest(manifest)
+    log.append([{ ...entry('k2', 'user', 'HERON from ChatGPT'), sessionId: 'thread-1', engine: 'codex' } as never])
+    const running = fs.readFileSync(native, 'utf8')
+    await syncConversation(plan.ref)
+    expect(fs.readFileSync(native, 'utf8')).toBe(running)
+  })
+
   it('a switch to Claude from a chat it never ran in starts from the written transcript', async () => {
     const sessionsDir = path.join(home, '.claude', 'bridge-sessions', 'tok')
     const settingsDir = path.join(sessionsDir, 'chat-1')
@@ -246,5 +508,8 @@ describe('Claude transcript of the other engines turns', () => {
     const file = path.join(slugDirOf(plan.segment.settingsDir), `${plan.segment.nativeId}.jsonl`)
     expect(fs.readFileSync(file, 'utf8')).toContain('The notes say FALCON.')
     expect(plan.segment.pump).toEqual({ file, pos: fs.statSync(file).size })
+    // The start fails: the written session goes with the switch.
+    await discardSeeded(plan, claudeContinuation)
+    expect(fs.existsSync(file)).toBe(false)
   })
 })

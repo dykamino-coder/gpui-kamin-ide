@@ -532,13 +532,20 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
     const xFirst = await conversationOf(x)
     const xId = await switchTo(x, 'claude', 'sonnet', xFirst)
-    const back = await blockOf(xId)
-    expect(back).toContain('mcp__user-tools__project_session_search')
-    expect(back).not.toContain('mcp__bridge__')
-    expect(back).not.toContain('OSPREY-9157')
+    // Claude joins in its own transcript written with the whole conversation:
+    // no hidden block, and the early fact is there verbatim.
+    expect(await blockOf(xId)).toBe('')
+    let n3 = x.entries().length
+    await say(x, '/fake-recall OSPREY-9157', 'o-r')
+    const recalled = await x.entry(
+      (e) => x.entries().indexOf(e) >= n3 && e.type === 'assistant' && text(e).startsWith('recall:'),
+      15_000,
+    )
+    expect(text(recalled)).toContain(`${'p'.repeat(250)} OSPREY-9157`)
     await say(x, '/fake-note ready', 'o-f')
     await x.entry((e) => e.type === 'assistant' && text(e) === 'noted: ready', 15_000)
-    const n3 = x.entries().length
+    // The search tool still finds it in the conversation, under Claude's name.
+    n3 = x.entries().length
     await say(x, '/fake-tool project_session_search {"query":"OSPREY-9157"}', 'o-s')
     const answer = await x.entry(
       (e) => x.entries().indexOf(e) >= n3 && e.type === 'assistant' && text(e).startsWith('tool said:'),
