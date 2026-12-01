@@ -14,8 +14,9 @@ export type AntigravityEntry = JsonlEntry & {
   usage?: EngineUsageBlock
 }
 export type NoteLevel = 'info' | 'error'
-/** A tool call waiting for its result; `after` — the step_index of its response. */
-export type PendingCall = { id: string; after: number }
+/** A tool call waiting for its result: `after` — the step_index of its
+ *  response, `k` — its position among that response's calls. */
+export type PendingCall = { id: string; after: number; k?: number }
 export const INTERRUPTED = 'Interrupted by user'
 
 export interface StepContext {
@@ -25,6 +26,8 @@ export interface StepContext {
   index: number | null
   /** Unanswered calls, earliest first; the step takes and adds its own. */
   calls: PendingCall[]
+  /** step_index of the steps since the last response that are not tool results. */
+  gaps: number[]
   parent(): string | null
   /** Writes an entry; `chain` false — bookkeeping that does not become the parent. */
   write(entry: AntigravityEntry, chain?: boolean): void
@@ -36,6 +39,29 @@ export interface StepContext {
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** The pending call a tool step at `index` answers. agy gives a response's
+ *  calls the steps right after it, in call order, and writes each line when
+ *  its step finishes: parallel calls may finish out of order. So the result's
+ *  position — its step_index after the response, less the other steps in
+ *  between — names the call, not the order of the lines. -1: no call. */
+function resultOwner(calls: PendingCall[], gaps: number[], index: number | null): number {
+  if (index === null) return calls.length ? 0 : -1
+  let best = -1
+  calls.forEach((call, at) => {
+    if (call.after >= index) return
+    if (call.k === undefined) {
+      if (best < 0) best = at
+      return
+    }
+    const position = index - call.after - 1 - gaps.filter((gap) => gap > call.after && gap < index).length
+    // The call at this position; if it was answered already, the latest call before it.
+    if (call.k <= position && (best < 0 || (calls[best]!.k ?? -1) < call.k)) best = at
+  })
+  if (best >= 0) return best
+  // A result with an earlier index than any position: the earliest call made before it.
+  return calls.findIndex((call) => call.after < index)
+}
 
 export function projectStep(row: Record<string, unknown> & { type: string; status: string }, ctx: StepContext): void {
   const { key, index, calls, write } = ctx
@@ -56,6 +82,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   const error = () => ctx.turnNote(id(':note'), failure || text || 'Antigravity reported an error', 'error')
   // An unanswered call before the next response or user message never gets a result.
   const closeCalls = () => {
+    ctx.gaps.splice(0)
     for (const call of calls.splice(0))
       write({
         ...base(id(`:closed:${call.id}`), 'user'),
@@ -67,6 +94,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   }
   const kind = stepKind(row.type)
   if (!kind) ctx.diagnostic(`unknown step type ${row.type.slice(0, 60)}`)
+  if (index !== null && kind && kind !== 'tool' && kind !== 'user' && kind !== 'planner') ctx.gaps.push(index)
   switch (kind ?? 'tool') {
     case 'silent':
       return
@@ -84,7 +112,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       toolCalls.forEach((call, k) => {
         if (!object(call) || typeof call.name !== 'string') return
         const callId = `${ctx.nativeId}:${key}:${k}`
-        calls.push({ id: callId, after: index ?? -1 })
+        calls.push({ id: callId, after: index ?? -1, k: calls.length })
         blocks.push({ type: 'tool_use', id: callId, name: call.name, input: toolArgs(call.args) })
       })
       const model = typeof row.model === 'string' ? row.model : undefined
@@ -144,8 +172,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       const exit = Number.isSafeInteger(row.exit_code) ? `\nExit code: ${String(row.exit_code)}` : ''
       const result =
         [withoutStepTimes(text), failure].filter(Boolean).join('\n') + exit || (failed ? status.toLowerCase() : '')
-      // The earliest call made by a response before this step.
-      const at = calls.findIndex((call) => index === null || call.after < index)
+      const at = resultOwner(calls, ctx.gaps, index)
       let callId = at >= 0 ? calls.splice(at, 1)[0]!.id : undefined
       // A step without a call (injected by a hook or the CLI, or of an unknown
       // type) shows as its own tool card named after the step.

@@ -23,9 +23,14 @@ type Cursor = {
   calls?: PendingCall[]
   turnError?: boolean
   turnInterrupted?: boolean
+  gaps?: number[]
 }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-const isCall = (c: unknown): c is PendingCall => object(c) && typeof c.id === 'string' && Number.isSafeInteger(c.after)
+const isCall = (c: unknown): c is PendingCall =>
+  object(c) &&
+  typeof c.id === 'string' &&
+  Number.isSafeInteger(c.after) &&
+  (c.k === undefined || Number.isSafeInteger(c.k))
 
 export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
@@ -60,7 +65,8 @@ export class AntigravityTranscript {
         Number(saved.input) < 0 ||
         Number(saved.output) < 0 ||
         !(saved.parent === null || typeof saved.parent === 'string') ||
-        !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall)))
+        !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall))) ||
+        !(saved.gaps === undefined || (Array.isArray(saved.gaps) && saved.gaps.every(Number.isSafeInteger)))
       )
         throw new Error('Invalid cursor')
       if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
@@ -221,6 +227,7 @@ export class AntigravityTranscript {
       }
       this.previous = null
       this.cursor.calls = []
+      this.cursor.gaps = []
     }
     this.previous = null
     return this.steps.has(index)
@@ -265,6 +272,7 @@ export class AntigravityTranscript {
       key,
       index,
       calls: (this.cursor.calls ??= []),
+      gaps: (this.cursor.gaps ??= []),
       parent: () => this.cursor.parent,
       write,
       turnNote: (uuid, text, level, interrupted = false) => {

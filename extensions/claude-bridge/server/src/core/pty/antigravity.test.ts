@@ -271,6 +271,33 @@ describe('Antigravity transcript projection', () => {
     expect(out[2].message.content[0].tool_use_id).not.toBe(call.id)
   })
 
+  it('gives each parallel call the result at its own step_index, whatever order the lines come in', () => {
+    const { rows: out } = project(
+      stepLine('PLANNER_RESPONSE', {
+        step_index: 10,
+        tool_calls: [
+          { name: 'run_command', args: {} },
+          { name: 'view_file', args: {} },
+          { name: 'grep_search', args: {} },
+        ],
+      }) +
+        // A step for the model between the response and its results.
+        stepLine('EPHEMERAL_MESSAGE', { step_index: 11, content: 'note for the model' }) +
+        // Each line is written when its step finishes: the file view first.
+        stepLine('VIEW_FILE', { step_index: 13, content: 'file body' }) +
+        stepLine('GREP_SEARCH', { step_index: 14, content: 'matches' }) +
+        stepLine('GENERIC', { step_index: 12, content: 'cmd output' }),
+    )
+    const [run, view, grep] = out[0].message.content
+    const results = Object.fromEntries(
+      out
+        .flatMap((r) => r.message?.content ?? [])
+        .filter((b: any) => b.type === 'tool_result')
+        .map((b: any) => [b.tool_use_id, b.content]),
+    )
+    expect(results).toEqual({ [run.id]: 'cmd output', [view.id]: 'file body', [grep.id]: 'matches' })
+  })
+
   it('names the Bridge tool of both MCP call forms of agy 1.5.20 and nothing else', () => {
     const lazy = (ServerName: string) => ({
       name: 'call_mcp_tool',
