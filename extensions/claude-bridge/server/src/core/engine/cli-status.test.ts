@@ -50,7 +50,7 @@ it('uses only a bounded version probe, shares its cache and supports an explicit
       timeout: 5000,
       maxBuffer: 65536,
       // The probe runs with the engine's launch settings: it never updates the CLI.
-      env: expect.objectContaining({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' }),
+      env: expect.objectContaining({ AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }),
     },
   ])
   await engineCliStatus('antigravity', true)

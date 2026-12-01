@@ -15,7 +15,7 @@ import { parseEngineFilter } from '../stats/engine-filter'
 describe('engine registry', () => {
   it('registers Antigravity as runnable but off until an administrator enables it', () => {
     expect(engineDescriptor('antigravity')).toMatchObject({ runnable: true, defaultEnabled: false })
-    expect(engineDescriptor('antigravity').mcpToolPrefix).toBe('mcp__bridge__')
+    expect(engineDescriptor('antigravity').mcpToolPrefix).toBe('mcp_bridge_')
   })
   it('lists the registered engines with their names and tool prefixes', () => {
     expect(AGENT_ENGINES).toEqual(['claude', 'codex', 'antigravity'])

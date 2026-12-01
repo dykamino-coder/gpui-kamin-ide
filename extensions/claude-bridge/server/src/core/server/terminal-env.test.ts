@@ -36,7 +36,7 @@ describe('admin terminal Antigravity sign-in', () => {
     const command = launch.args.at(-1)!
     expect(command).toContain('HOME="$BRIDGE_ANTIGRAVITY_HOME"')
     expect(command).toContain('ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli"')
-    expect(command).toMatch(/AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=1 agy$/)
+    expect(command).toMatch(/AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 AGY_CLI_DISABLE_AUTO_UPDATE=true agy$/)
   })
   it.skipIf(process.platform === 'win32')('runs agy in the shared home from the dashboard console', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-login-'))
@@ -59,7 +59,7 @@ describe('admin terminal Antigravity sign-in', () => {
       const launch = await engine.terminal[engine.loginCommand!]!()
       const out = execFileSync(launch.file, launch.args, { env, encoding: 'utf8' })
       const app = path.join(home, '.gemini', 'antigravity-cli')
-      expect(out.trim()).toBe(`${home}|${app}|1|1`)
+      expect(out.trim()).toBe(`${home}|${app}|1|true`)
       expect(fs.statSync(app).isDirectory()).toBe(true)
     } finally {
       fs.rmSync(root, { recursive: true, force: true })

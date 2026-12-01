@@ -11,12 +11,14 @@ import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
+import { sessionOffersTool } from './mcp-session-catalog'
 import { buildInteractiveEnv } from './session-env'
 import { attachOutputDebounce, sendToClient } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
   ANTIGRAVITY_SIGN_IN_REQUIRED,
@@ -32,6 +34,8 @@ import type { PtySession } from './types'
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const validId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)
+/** The Bridge gateway's name in mcp_config.json; agy names its tools after it. */
+const AGY_MCP_SERVER = 'bridge'
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
@@ -81,7 +85,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const developmentCli = devCli()
   await waitForDevCliStartup(developmentCli, signal)
   const { home, appDir } = prepareAntigravityHome()
-  const toolPrefix = engineDescriptor('antigravity').mcpToolPrefix
   const mcpEndpoint = await mcpIdentity(launch.tokenId, settingsDir)
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
@@ -185,18 +188,22 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     }
     switch (event) {
       case 'PreToolUse': {
-        const call = payload.toolCall
-        const name = record(call) ? call.name : undefined
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
-        const allowed =
-          typeof name === 'string' && session.registeredTools.some((tool) => `${toolPrefix}${tool.name}` === name)
+        // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
+        const tool = bridgeToolName(payload.toolCall, AGY_MCP_SERVER)
+        const allowed = tool !== undefined && sessionOffersTool(session, tool)
         return {
           decision: allowed ? 'auto_approve' : 'deny',
-          reason: allowed ? 'Bridge client permission gateway' : 'Only registered Bridge MCP tools are permitted',
+          reason: allowed ? 'Bridge client permission gateway' : 'Only Bridge MCP gateway tools are permitted',
         }
       }
       case 'PreInvocation':
+        // The first model call of a turn: its error and interruption are not shown yet.
+        if (!inTurn) {
+          drain()
+          if (!failed) transcript?.turnStarted()
+        }
         inTurn = true
         control?.nativeStatus('working')
         return undefined
@@ -262,7 +269,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       path.join(workspace, 'mcp_config.json'),
       JSON.stringify({
         mcpServers: {
-          bridge: {
+          [AGY_MCP_SERVER]: {
             serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${mcpEndpoint.id}`,
             headers: { Authorization: `Bearer ${mcpEndpoint.token}` },
           },

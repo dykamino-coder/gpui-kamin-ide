@@ -1,5 +1,5 @@
-// Только изолированные тесты. Хуки/настройки повторяют документацию Google;
-// схема содержимого transcript.jsonl — гипотеза, которую проверит владелец.
+// Только изолированные тесты. Хуки и настройки — по документации Google;
+// строки transcript.jsonl — шаги траектории в формате agy 1.5.20 (antigravity-steps.ts).
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -22,7 +22,7 @@ if (
 const args = process.argv.slice(2)
 if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Error('Interactive fixture only')
 // Настройки запуска из описания движка (смысл имён подтверждает только живой запуск).
-if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== '1')
+if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true')
   throw new Error('Fake Antigravity expects the engine launch settings')
 const value = (flag) => args[args.indexOf(flag) + 1]
 const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
@@ -74,8 +74,15 @@ const status = (agent_state) =>
     agent_state,
     model: { id: model, display_name: model, effort: null },
   })
-const append = (row) =>
-  fs.appendFileSync(transcript, `${JSON.stringify({ ...row, timestamp: new Date().toISOString(), model })}\n`)
+let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
+// Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
+const step = (type, source, extra = {}) =>
+  fs.appendFileSync(
+    transcript,
+    `${JSON.stringify({ step_index: stepIndex++, source, type, status: 'DONE', created_at: new Date().toISOString(), ...extra })}\n`,
+  )
+const respond = (extra) =>
+  step('PLANNER_RESPONSE', 'MODEL', { model, input_tokens: 120, cache_read_tokens: 30, output_tokens: 15, ...extra })
 let rpcId = 0
 async function rpc(method, params) {
   const response = await fetch(mcp.serverUrl, {
@@ -83,8 +90,12 @@ async function rpc(method, params) {
     headers: { ...mcp.headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }),
   })
-  if (!response.ok) throw new Error('Fake MCP gateway rejected request')
-  return response.json()
+  if (!response.ok) throw new Error(`Fake MCP gateway rejected request: ${response.status}`)
+  const text = await response.text()
+  // Streamable HTTP: долгий вызов приходит потоком SSE, ответ — последний data.
+  if (!response.headers.get('content-type')?.includes('text/event-stream')) return JSON.parse(text)
+  const data = text.split('\n').filter((line) => line.startsWith('data:'))
+  return JSON.parse(data.at(-1).slice(5))
 }
 await hook('SessionStart')
 await rpc('initialize', {
@@ -92,7 +103,8 @@ await rpc('initialize', {
   capabilities: {},
   clientInfo: { name: 'fake-agy', version: '0' },
 })
-await rpc('tools/list', {})
+// Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
+const listed = new Set(((await rpc('tools/list', {})).result?.tools ?? []).map((tool) => tool.name))
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
 process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
@@ -131,9 +143,10 @@ async function turn(text) {
     return
   }
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
-  append({ type: 'user', content: text })
+  step('USER_INPUT', 'USER_EXPLICIT', { content: text })
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
+    step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
     await status('error')
     await hook('Stop', {
       executionNum: 1,
@@ -157,17 +170,33 @@ async function turn(text) {
     return
   }
   if (text.startsWith('tool ') || text === 'native') {
-    const name = text === 'native' ? 'run_command' : 'mcp__bridge__Read'
+    const tool = text === 'tool client' ? 'ClientLookup' : 'Read'
     const input = { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
-    const permission = await hook('PreToolUse', { toolCall: { name, args: input }, stepIdx: 1 })
+    // agy 1.5.20 calls an MCP tool lazily through call_mcp_tool or by its eager
+    // name mcp_<server>_<tool>; run_command is a native tool.
+    const [name, args] =
+      text === 'native'
+        ? ['run_command', { CommandLine: 'ls' }]
+        : text === 'tool client'
+          ? [`mcp_bridge_${tool}`, input]
+          : ['call_mcp_tool', { ServerName: 'bridge', ToolName: tool, Arguments: input }]
+    // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
+    const encoded = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, JSON.stringify(value)]))
+    const permission = await hook('PreToolUse', {
+      toolCall: { name, args, id: `call-${stepIndex}` },
+      stepIdx: stepIndex,
+    })
     if (permission.decision === 'auto_approve') {
-      const callId = randomUUID()
-      append({ type: 'tool_use', id: callId, name, args: input })
-      const result = await rpc('tools/call', { name: 'Read', arguments: input })
-      append({ type: 'tool_result', id: callId, content: JSON.stringify(result.result ?? result.error) })
-    } else append({ type: 'assistant', content: 'Native tool denied by Bridge hook' })
+      respond({ tool_calls: [{ name, args: encoded }] })
+      if (!listed.has(tool)) throw new Error(`Gateway did not list ${tool}`)
+      const result = await rpc('tools/call', { name: tool, arguments: input })
+      step('MCP_TOOL', 'MODEL', { content: JSON.stringify(result.result ?? result.error) })
+    } else {
+      respond({ tool_calls: [{ name, args: encoded }] })
+      step('RUN_COMMAND', 'MODEL', { status: 'CANCELED', error: 'Native tool denied by Bridge hook' })
+    }
   }
-  append({ type: 'assistant', content: `Fake response: ${text}` })
+  respond({ content: `Fake response: ${text}` })
   // Idle не завершает ход, пока Stop.fullyIdle не подтвердит конец.
   await status('idle')
   await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: false })

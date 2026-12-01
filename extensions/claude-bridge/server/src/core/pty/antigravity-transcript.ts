@@ -1,20 +1,51 @@
-// Схема transcript.jsonl Google не опубликована. Это проверяемый договор fixture,
-// а не утверждение о реальном CLI; неизвестные записи сохраняются в диагностике.
+// Проекция transcript.jsonl agy (одна строка — один шаг траектории, схема в
+// antigravity-steps.ts) в единый журнал. Запись шага ключуется его step_index:
+// повтор строки, перечитывание укороченного файла и возобновление не дают
+// дублей. Битые строки и неизвестные статусы — в диагностике.
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
+import {
+  projectStep,
+  type AntigravityEntry,
+  type NoteLevel as Level,
+  type PendingCall,
+} from './antigravity-step-entries'
 
 const MAX_LINE = 1024 * 1024
-export type AntigravityEntry = JsonlEntry & { engine: 'antigravity' }
-type Cursor = { input: number; output: number; parent: string | null }
+/** turnError/turnInterrupted — the turn already shows that note (from a step or
+ *  a hook), so it shows once. */
+type Cursor = {
+  input: number
+  output: number
+  parent: string | null
+  calls?: PendingCall[]
+  turnError?: boolean
+  turnInterrupted?: boolean
+  gaps?: number[]
+}
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const isCall = (c: unknown): c is PendingCall =>
+  object(c) &&
+  typeof c.id === 'string' &&
+  Number.isSafeInteger(c.after) &&
+  (c.k === undefined || Number.isSafeInteger(c.k))
 
 export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
   private pending = Buffer.alloc(0)
   private oversized = false
+  /** Projected steps: step_index → digest of its line, kept in `${output}.steps`. */
+  private steps = new Map<number, string>()
+  /** `${output}.steps` lines not yet written: "<step_index> <digest>". */
+  private stepLog: string[] = []
+  /** A rewritten file read again: the steps projected before, up to the first
+   *  changed one or the input offset rewindUntil. */
+  private previous: Map<number, string> | null = null
+  private rewindUntil = 0
+  private rewriteSteps = false
   /** Реально прочитанные байты: тест проверяет отсутствие повторного чтения. */
   bytesRead = 0
 
@@ -33,15 +64,23 @@ export class AntigravityTranscript {
         !Number.isSafeInteger(saved.output) ||
         Number(saved.input) < 0 ||
         Number(saved.output) < 0 ||
-        !(saved.parent === null || typeof saved.parent === 'string')
+        !(saved.parent === null || typeof saved.parent === 'string') ||
+        !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall))) ||
+        !(saved.gaps === undefined || (Array.isArray(saved.gaps) && saved.gaps.every(Number.isSafeInteger)))
       )
         throw new Error('Invalid cursor')
       if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
       this.cursor = saved as Cursor
       fs.truncateSync(output, this.cursor.output)
+      if (fs.existsSync(`${output}.steps`))
+        for (const line of fs.readFileSync(`${output}.steps`, 'utf8').split('\n')) {
+          const [index, digest] = line.split(' ')
+          if (index && digest) this.steps.set(Number(index), digest)
+        }
     } catch (error) {
       if (fs.existsSync(`${output}.cursor`) || fs.existsSync(output)) throw error
       fs.writeFileSync(output, '', { mode: 0o600 })
+      fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
     }
     this.position = this.cursor.input
   }
@@ -52,8 +91,10 @@ export class AntigravityTranscript {
     const fd = fs.openSync(this.input, 'r')
     let output: number | undefined
     try {
+      // agy rewrote the file (a rewind): read it again from the start; steps
+      // already projected are recognised by step_index and content.
       const size = fs.fstatSync(fd).size
-      if (size < this.position) throw new Error('Native transcript was truncated')
+      if (size < this.position) this.restart(size)
       if (size === this.position) return
       output = fs.openSync(this.output, 'a')
       let chunks: string[] = []
@@ -99,40 +140,97 @@ export class AntigravityTranscript {
       }
       flush()
       this.saveCursor()
+      // After the cursor: a crash before this line loses only the duplicate guard.
+      const steps = `${this.output}.steps`
+      if (this.rewriteSteps) {
+        fs.writeFileSync(steps, [...this.steps].map(([index, digest]) => `${index} ${digest}\n`).join(''))
+        this.rewriteSteps = false
+      } else if (this.stepLog.length) fs.appendFileSync(steps, this.stepLog.join(''))
+      this.stepLog = []
     } finally {
       if (output !== undefined) fs.closeSync(output)
       fs.closeSync(fd)
     }
   }
 
-  /** A Bridge note about the turn (its error or interruption), the system
-   *  entry shape every engine's chat renders; placed after what the CLI wrote.
-   *  Keyed by the native byte offset: a repeated hook adds no second note. */
-  note(kind: string, level: 'info' | 'error', text: string, interruptedByUser = false): void {
+  /** A new turn began (the PreInvocation hook): its error and interruption
+   *  notes are not yet shown. */
+  turnStarted(): void {
+    this.cursor.turnError = false
+    this.cursor.turnInterrupted = false
+    this.saveCursor()
+  }
+
+  /** A Bridge note about the turn from a hook: its error, or its interruption
+   *  (`interruptedByUser`). Shown once per turn, whether the CLI's own step for
+   *  it came before or comes after; placed after what the CLI wrote. */
+  note(kind: string, level: Level, text: string, interruptedByUser = false): void {
     this.drain()
     const uuid = createHash('sha256').update(`${this.nativeId}:note:${kind}:${this.cursor.input}`).digest('hex')
-    if (this.cursor.parent === uuid) return
-    const entry: AntigravityEntry & { level: 'info' | 'error' } = {
-      type: 'system',
-      uuid,
-      parentUuid: this.cursor.parent,
-      sessionId: this.nativeId,
-      engine: 'antigravity',
-      timestamp: new Date().toISOString(),
-      content: text,
-      level,
-      ...(interruptedByUser ? { interruptedByUser } : {}),
-    }
-    const encoded = `${JSON.stringify(entry)}\n`
+    if (!this.claimTurnNote(level, interruptedByUser)) return
+    const encoded = `${JSON.stringify(this.noteEntry(uuid, text, level, interruptedByUser))}\n`
     fs.appendFileSync(this.output, encoded)
     this.cursor.output += Buffer.byteLength(encoded)
     this.cursor.parent = uuid
     this.saveCursor()
   }
 
+  /** False when the turn already shows this kind of note. */
+  private claimTurnNote(level: Level, interrupted: boolean): boolean {
+    const key = interrupted ? 'turnInterrupted' : level === 'error' ? 'turnError' : null
+    if (!key) return true
+    if (this.cursor[key]) return false
+    this.cursor[key] = true
+    return true
+  }
+
+  private noteEntry(uuid: string, text: string, level: Level, interruptedByUser: boolean, timestamp?: string) {
+    return {
+      type: 'system',
+      uuid,
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      timestamp: timestamp ?? new Date().toISOString(),
+      content: text,
+      level,
+      ...(interruptedByUser ? { interruptedByUser } : {}),
+    } satisfies AntigravityEntry
+  }
+
+  private restart(size: number): void {
+    this.diagnostic('native transcript rewritten')
+    this.rewindUntil = size
+    // Only the steps the rewritten file still holds stay projected.
+    this.previous = this.steps
+    this.steps = new Map()
+    this.rewriteSteps = true
+    this.position = 0
+    this.cursor.input = 0
+    this.pending = Buffer.alloc(0)
+    this.oversized = false
+  }
+
   private saveCursor(): void {
     fs.writeFileSync(`${this.output}.cursor.tmp`, JSON.stringify(this.cursor), { mode: 0o600 })
     fs.renameSync(`${this.output}.cursor.tmp`, `${this.output}.cursor`)
+  }
+
+  /** Whether the step at `index` was projected already: a repeated line, or a
+   *  rewritten file read again. In a rewritten file the first changed step is
+   *  where the conversation was rewound to: it and the later steps are new. */
+  private seen(index: number, digest: string, offset: number): boolean {
+    if (this.previous && offset <= this.rewindUntil) {
+      if (this.previous.get(index) === digest) {
+        this.steps.set(index, digest)
+        return true
+      }
+      this.previous = null
+      this.cursor.calls = []
+      this.cursor.gaps = []
+    }
+    this.previous = null
+    return this.steps.has(index)
   }
 
   private consume(line: string, offset: number, emit: (encoded: string) => void): void {
@@ -143,45 +241,51 @@ export class AntigravityTranscript {
       this.diagnostic('invalid JSON')
       return
     }
-    if (!object(row)) {
-      this.diagnostic('non-object record')
+    if (!object(row) || typeof row.type !== 'string' || typeof row.status !== 'string') {
+      this.diagnostic('non-step record')
       return
     }
-    // Обрабатываем только полностью записанные сообщения известного договора.
-    // Частичные/новые виды не угадываем, пользователь видит настоящую консоль.
-    const blocks: ContentBlock[] = []
-    let type: 'user' | 'assistant'
-    if ((row.type === 'user' || row.type === 'assistant') && typeof row.content === 'string') {
-      type = row.type
-      blocks.push({ type: 'text', text: row.content })
-    } else if (
-      row.type === 'tool_use' &&
-      typeof row.id === 'string' &&
-      typeof row.name === 'string' &&
-      object(row.args)
-    ) {
-      type = 'assistant'
-      blocks.push({ type: 'tool_use', id: row.id, name: row.name, input: row.args })
-    } else if (row.type === 'tool_result' && typeof row.id === 'string' && typeof row.content === 'string') {
-      type = 'user'
-      blocks.push({ type: 'tool_result', tool_use_id: row.id, content: row.content })
-    } else {
-      this.diagnostic('unsupported record shape')
+    const status = row.status
+    if (UNFINISHED_STATUSES.has(status)) return
+    const index = Number.isSafeInteger(row.step_index) && Number(row.step_index) >= 0 ? Number(row.step_index) : null
+    // A cleared or invalid step is not shown, but it holds its step_index: the
+    // projection still counts it (projectStep), so it is keyed like any step.
+    if (HIDDEN_STATUSES.has(status) && index === null) return
+    // An unknown status may be a new intermediate one: wait for a final line.
+    if (!FINISHED_STATUSES.has(status) && !HIDDEN_STATUSES.has(status)) {
+      this.diagnostic(`unknown step status ${status.slice(0, 40)}`)
       return
     }
-    const uuid = createHash('sha256').update(`${this.nativeId}:${offset}`).digest('hex')
-    const entry: AntigravityEntry = {
-      type,
-      uuid,
-      parentUuid: this.cursor.parent,
-      sessionId: this.nativeId,
-      engine: 'antigravity',
-      ...(typeof row.timestamp === 'string' ? { timestamp: row.timestamp } : {}),
-      message: { role: type, content: blocks, ...(typeof row.model === 'string' ? { model: row.model } : {}) },
+    if (index !== null) {
+      const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
+      if (this.seen(index, digest, offset)) return
+      this.steps.set(index, digest)
+      this.stepLog.push(`${index} ${digest}\n`)
     }
-    const encoded = `${JSON.stringify(entry)}\n`
-    emit(encoded)
-    this.cursor.output += Buffer.byteLength(encoded)
-    this.cursor.parent = uuid
+    const key = index !== null ? `step:${index}` : `offset:${offset}`
+    const timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
+    const write = (entry: AntigravityEntry, chain = true) => {
+      const encoded = `${JSON.stringify(entry)}\n`
+      emit(encoded)
+      this.cursor.output += Buffer.byteLength(encoded)
+      if (chain) this.cursor.parent = entry.uuid
+    }
+    projectStep(row as Record<string, unknown> & { type: string; status: string }, {
+      nativeId: this.nativeId,
+      key,
+      index,
+      calls: (this.cursor.calls ??= []),
+      gaps: (this.cursor.gaps ??= []),
+      parent: () => this.cursor.parent,
+      write,
+      turnNote: (uuid, text, level, interrupted = false) => {
+        if (this.claimTurnNote(level, interrupted)) write(this.noteEntry(uuid, text, level, interrupted, timestamp))
+      },
+      turnStarted: () => {
+        this.cursor.turnError = false
+        this.cursor.turnInterrupted = false
+      },
+      diagnostic: this.diagnostic,
+    })
   }
 }
