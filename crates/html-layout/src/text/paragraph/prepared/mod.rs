@@ -181,8 +181,9 @@ impl Paragraph {
 
     /// Decorations preserve metrics, bidi resolution and break opportunities.
     pub(super) fn refresh_prepared_decorations(&mut self) {
-        if let Some(prepared) = self.prepared.prepared.get_mut() {
+        if let Some(mut prepared) = self.prepared.prepared.take() {
             prepared.decorations = Intervals::new(self.decor_spans.iter().map(|s| s.range.clone()));
+            let _ = self.prepared.prepared.set(prepared);
         }
     }
 
