@@ -89,7 +89,6 @@ impl Element for ScrollArea {
             });
         }
         let paint_bounds = self.paint_bounds(bounds, child.3, window);
-        child.5.recorded(window.scroll_interest_margin());
         if let (Some(parent), Some(tree)) = (&self.parent_extent, self.tree.as_deref()) {
             parent.record_border_box(
                 tree.node_id,

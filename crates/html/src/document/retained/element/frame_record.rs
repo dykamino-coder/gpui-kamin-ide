@@ -35,13 +35,7 @@ impl Retained {
                 ));
                 let epoch = record.begin(&self.builder.store, window);
                 // A tree the document step built already counted its reason.
-                let preparing = self.builder.state.scrolling.preparing();
-                if preparing {
-                    crate::why::note("scroll_animation.prepare", || {
-                        format!("interest margin {}px", f32::from(margin))
-                    });
-                }
-                let replay = (self.tree.is_none() && !preparing).then(|| {
+                let replay = self.tree.is_none().then(|| {
                     let store = &self.builder.store;
                     let replay = record.replay(&self.slot, self.key.as_ref(), &key, window, store);
                     let boxes = |replay| match self.builder.repaint_boxes(window, cx) {
@@ -86,7 +80,7 @@ impl Retained {
                         self.flow = None;
                     }
                 } else if let Some(flow) = &self.flow
-                    && !flow.validate(window)
+                    && !self.builder.validate_flow(flow, window)
                 {
                     flow.note_rebuild();
                     self.tree = None;

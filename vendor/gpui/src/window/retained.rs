@@ -113,12 +113,23 @@ impl Window {
     /// enclosing transform, opacity, mask, 3D plane, composition group or
     /// segment capture: replayed commands carry their environment baked in.
     pub fn retained_root_environment(&self) -> bool {
+        self.exact_element_offset_depth == 0 && self.retained_translated_environment()
+    }
+
+    /// KaminIDE patch: `retained_root_environment` that also admits exact
+    /// element offsets (`with_exact_element_offset`), such as the translation
+    /// of a scroller's content. They only move what is drawn, so a subtree's
+    /// geometry read here in window coordinates (`layout_origin_unrounded`,
+    /// ink) is that of its own content moved: what lies off the screen there
+    /// can be skipped, as Blink culls by the cull rect mapped through scroll
+    /// translations (`CullRect::ApplyScrollTranslation`). Commands recorded
+    /// here are not replayable as they are (`record_retained_paint`).
+    pub fn retained_translated_environment(&self) -> bool {
         self.transformation_stack.is_empty()
             && self.element_opacity == 1.0
             && self.mask_map.is_none()
             && self.mask_scale.is_none()
             && self.plane_contexts.is_empty()
-            && self.exact_element_offset_depth == 0
             && !self.next_frame.scene.in_group
             && self.next_frame.scene.segment_capture.is_none()
     }

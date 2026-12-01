@@ -27,8 +27,11 @@ impl FlowReuse {
         };
         self.screen.set(Some(screen));
         self.mask.set(Some(mask));
-        let root = window.element_offset() == point(px(0.0), px(0.0));
-        let replayable = root && window.retained_root_environment();
+        // Under the root scroller the flow is moved by the scroll only: its
+        // blocks are placed and skipped in window coordinates all the same.
+        let root = window.retained_translated_environment();
+        let replayable = window.retained_root_environment()
+            && window.element_offset() == point(px(0.0), px(0.0));
         let epoch = self.store.epoch.get();
         let mut refused = std::collections::HashSet::new();
         for slot in self.placeholders.borrow().iter() {

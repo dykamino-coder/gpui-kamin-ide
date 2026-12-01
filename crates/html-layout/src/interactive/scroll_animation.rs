@@ -3,7 +3,6 @@
 mod coverage;
 mod driver;
 mod motion;
-use coverage::Coverage;
 pub(crate) use coverage::Tracker;
 use gpui::{App, Pixels, Point, ScrollHandle, Window, point, px};
 use motion::Motion;
@@ -33,15 +32,11 @@ struct State {
     pending: Cell<bool>,
     last: Cell<Point<Pixels>>,
     tracker: Rc<Tracker>,
-    coverage: Coverage,
-    waiting: Cell<Option<Duration>>,
 }
 
 impl Scroll {
     pub(crate) fn new(handle: ScrollHandle, tracker: Rc<Tracker>) -> Self {
         let scroll = Self(Rc::new(State {
-            coverage: Coverage::new(handle.offset()),
-            waiting: Cell::new(None),
             last: Cell::new(handle.offset()),
             handle,
             tracker,
@@ -71,11 +66,6 @@ impl Scroll {
 
     pub(crate) fn cancel(&self) {
         self.0.motion.replace(None);
-        self.0.waiting.set(None);
-    }
-
-    pub(crate) fn recorded(&self, margin: Pixels) {
-        self.0.coverage.recorded(self.0.handle.offset(), margin);
     }
 
     pub fn to(
@@ -107,7 +97,7 @@ impl Scroll {
         if !changed {
             return false;
         }
-        let now = self.0.waiting.get().unwrap_or_else(|| self.now(cx));
+        let now = self.now(cx);
         let old = self.0.motion.borrow_mut().take();
         let sample = old
             .as_ref()
@@ -118,16 +108,7 @@ impl Scroll {
         });
         let motion = Motion::new(start, velocity, numbers(target), now, source);
         self.0.last.set(self.0.handle.offset());
-        let (low, high) = motion.extent();
-        if !self.0.coverage.contains(low, high) {
-            let at = numbers(self.0.handle.offset());
-            let distance = (0..2)
-                .flat_map(|a| [(low[a] - at[a]).abs(), (high[a] - at[a]).abs()])
-                .fold(0., f64::max);
-            self.0.tracker.reserve(distance as f32);
-            self.0.waiting.set(Some(now));
-            window.refresh();
-        }
+
         self.0.motion.replace(Some(motion));
         self.schedule(window);
         true

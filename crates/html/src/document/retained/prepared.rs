@@ -94,7 +94,7 @@ impl Document {
                             super::window_key::WindowKey::capture(bounds, window, cx, &self.state);
                         let epoch = record.begin(&self.reuse, window);
                         let replay = match self.state.values.resources_unchanged() {
-                            true if !self.state.scrolling.preparing() => {
+                            true => {
                                 let slot = &self.retained;
                                 let candidate = record.inputs.as_ref().map_or_else(
                                     || environment.clone(),
@@ -102,10 +102,7 @@ impl Document {
                                 );
                                 record.replay(slot, Some(&key), &candidate, window, &self.reuse)
                             }
-                            _ if self.state.scrolling.preparing() => {
-                                Err(super::record::FrameMiss::ScrollPrepare.noted())
-                            }
-                            _ => Err(super::record::FrameMiss::Resources.noted()),
+                            false => Err(super::record::FrameMiss::Resources.noted()),
                         };
                         let replay = replay
                             .inspect_err(|miss| self.retained.missed(*miss))

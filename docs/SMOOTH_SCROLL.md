@@ -25,16 +25,19 @@ samples every live scrollport at one shared timestamp, without waiting for vsync
 or rebuilding the document. `current_root_scroll_offset` includes this barrier;
 `scroll_by` computes its relative goal from the current between-frame position.
 
-Before distant motion, the document records the complete curve control hull in
-its interest rectangle. Preparation leaves the offset unchanged and runs through
-`update_rendering` before draw. The normal margin is restored after recording.
-Motion changes only `ScrollHandle`; paint snaps content to whole device pixels
-and replays the record. Replay refusals remain visible in `frame_miss.*`, including
-`frame_miss.scroll_prepare` for path preparation.
+A built frame of a document under its root scroller records a fixed 4000px past
+each side of the scrollport, as Blink expands a scroller's cull rect by
+`kPixelDistanceToExpand` whatever the gesture. Motion never waits for a frame:
+it changes only `ScrollHandle`; paint snaps content to whole device pixels and
+replays the record moved while the step stays in that interest. A step past it
+builds the frame there (`frame_miss.scroll_interest`), as Blink paints again
+once the cull rect changed enough (`CullRect::ChangedEnough`). That build skips
+the settled blocks of the root flow that lie past the new interest
+(`layout::reuse`), so it costs what the new interest shows, not the document.
 
 The `--why` journal reports `scroll_animation.frames` and
 `scroll_animation.builds`; text output includes animation frames / builds.
 Counters record displayed motion frames and actual document builds on those
-frames, including replay refusals. Stationary preparation appears in the ordinary
-build counter and journal reasons. Deterministic viewport tests assert zero
-motion builds and compare replay paint against a fresh tree at the same offset.
+frames, including replay refusals. Deterministic viewport tests bound the motion
+builds by the interest and compare replay paint against a fresh tree at the same
+offset.

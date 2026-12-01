@@ -29,16 +29,9 @@ impl Scroll {
         if self.0.last.get() != self.0.handle.offset() {
             return;
         }
-        if self.0.tracker.preparing() {
-            self.0.waiting.set(self.0.waiting.get().or(Some(now)));
-            self.0.motion.replace(Some(motion));
-            self.schedule(window);
-            window.refresh();
-            return;
-        }
-        if let Some(since) = self.0.waiting.take() {
-            motion.delay(now.saturating_sub(since));
-        }
+        // The motion never waits for a frame: a step past what the last
+        // built frame recorded builds that frame (Blink re-culls by a fixed
+        // interest, `CullRect::ChangedEnough`, and never stalls the scroll).
         let sample = motion.sample(now);
         let target = self.clamp(pixels(motion.target));
         let done = sample.done || cx.reduce_motion() || target != pixels(motion.target);

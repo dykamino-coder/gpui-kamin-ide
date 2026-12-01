@@ -112,8 +112,7 @@ impl Wrap for FarRecorder {
 
     fn prepaint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let callbacks = window.next_frame_callback_count();
-        let root = window.retained_root_environment()
-            && window.element_offset() == point(px(0.0), px(0.0));
+        let root = window.retained_translated_environment();
         let (_, range) = window.record_retained_prepaint(|window| {
             self.inner(|skip, child| match skip {
                 Some(skip) => skip.prepaint(child, bounds, window, cx),

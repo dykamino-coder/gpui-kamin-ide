@@ -223,6 +223,8 @@ mod scroll_replay_tests;
 #[cfg(test)]
 mod scrollbar_convergence_tests;
 #[cfg(test)]
+mod scroll_prepare_tests;
+#[cfg(test)]
 mod smooth_scroll_tests;
 #[cfg(test)]
 mod tests;

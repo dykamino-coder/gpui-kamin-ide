@@ -20,7 +20,18 @@ pub struct Report {
 pub struct Watch {
     frames: FrameCounters,
     path: [u64; crate::paint_path::NAMES.len()],
+    blocks: [(&'static str, u64); 8],
     between: Value,
+}
+
+/// The block reuse counters that moved from `before` to `after`.
+fn blocks(before: &[(&'static str, u64)], after: &[(&'static str, u64)]) -> Value {
+    let moved = before.iter().zip(after).filter(|(b, a)| a.1 != b.1);
+    Value::Object(
+        moved
+            .map(|(b, a)| (a.0.into(), json!(a.1.wrapping_sub(b.1))))
+            .collect(),
+    )
 }
 
 impl Default for Report {
@@ -48,6 +59,7 @@ impl Report {
         Watch {
             frames: doc.frame_counters(),
             path: crate::paint_path::read(),
+            blocks: doc.block_counts(),
             between,
         }
     }
@@ -131,6 +143,7 @@ impl Report {
             "builds_inside_draw": counts.2,
             "verdict": if counts.0 > 0 { "built" } else if counts.1 > 0 { "replayed" } else { "none" },
             "paint_path": path, "group_reasons": group_reasons, "memory": memory, "between": watch.between,
+            "blocks": blocks(&watch.blocks, &doc.block_counts()),
         });
         for (key, value) in common.as_object().into_iter().flatten() {
             entry[key] = value.clone();

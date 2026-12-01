@@ -90,3 +90,13 @@ fn redraws_do_not_walk_owners_and_explicit_snapshots_follow_mutations(cx: &mut T
         );
     }
 }
+
+#[test]
+fn the_block_counters_name_only_what_a_frame_moved() {
+    let before = [("tracked", 4), ("recorded", 2), ("skipped", 0)];
+    let after = [("tracked", 10), ("recorded", 2), ("skipped", 7)];
+    assert_eq!(
+        blocks(&before, &after),
+        serde_json::json!({ "tracked": 6, "skipped": 7 })
+    );
+}

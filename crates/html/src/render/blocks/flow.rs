@@ -64,7 +64,7 @@ pub(super) async fn blocks_flow(
         .contracts
         .reuse
         .as_ref()
-        .and_then(|r| r.claim(inherited, opts));
+        .and_then(|r| r.claim(nodes, inherited, opts));
     let last_element = nodes.iter().rposition(|n| matches!(n, Node::Element(_)));
     let mut first_element = true;
     let mut late_layer =

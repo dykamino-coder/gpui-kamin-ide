@@ -68,7 +68,9 @@ impl Builder {
                     tree.layout_as_root(space, window, cx);
                 })
             });
-            let refused = flow.as_ref().filter(|flow| !flow.validate(window));
+            let refused = flow
+                .as_ref()
+                .filter(|flow| !self.validate_flow(flow, window));
             observe(UpdatePhase::LaidOut);
             if let Some(flow) = refused
                 && allow
@@ -80,6 +82,29 @@ impl Builder {
                 continue;
             }
             return (tree, flow, inputs);
+        }
+    }
+
+    /// `FlowReuse::validate` where this frame's prepaint puts the blocks: a
+    /// flow under the root scroller moves by the scroll translation its frame
+    /// paints (`gpui::ScrollHandle::painted_offset`), as Blink maps the cull
+    /// rect through the scroll translation (`CullRect::ApplyScrollTranslation`).
+    pub(in crate::document::retained) fn validate_flow(
+        &self,
+        flow: &FlowReuse,
+        window: &mut Window,
+    ) -> bool {
+        match &self.state.root_scroll {
+            // What the frame records past the screen, as its prepaint does
+            // (`Retained::prepaint_record`): a scrolled replay shows it.
+            Some(root) => {
+                let shift = root.handle.painted_offset(window.scale_factor());
+                let margin = self.state.scrolling.margin();
+                window.with_scroll_interest_margin(margin, |window| {
+                    window.with_exact_element_offset(shift, |window| flow.validate(window))
+                })
+            }
+            None => flow.validate(window),
         }
     }
 }

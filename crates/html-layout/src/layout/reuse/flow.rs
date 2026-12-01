@@ -50,7 +50,12 @@ impl FlowReuse {
     /// документа (`body` или начальный содержащий блок снятых обёрток) в
     /// обычной сборке: без фрагментации, обрезки строк, руби и отложенных
     /// внепоточных сборок. Ключ, отличный от прошлой сборки, сбрасывает записи.
-    pub fn claim(self: &Rc<Self>, inherited: &BoxStyle, opts: &RenderOpts) -> Option<FlowCx> {
+    pub fn claim(
+        self: &Rc<Self>,
+        nodes: &[crate::dom::Node],
+        inherited: &BoxStyle,
+        opts: &RenderOpts,
+    ) -> Option<FlowCx> {
         let cx = &opts.cx;
         let plain = cx.contracts.document_root == Some(self.doc)
             && cx.fragmentation.lines.is_none()
@@ -62,6 +67,7 @@ impl FlowReuse {
             Root::Body { body, .. } => inherited.self_node == body,
             // Стиль начального содержащего блока есть только у корня.
             Root::TopLevel => inherited.reset_context.icb,
+            Root::Viewport { flow } => (nodes.as_ptr() as usize, nodes.len()) == flow,
         };
         if !target || !plain || self.claimed.replace(true) {
             return None;
@@ -74,7 +80,7 @@ impl FlowReuse {
                 },
                 Some(self.seen.1.get()?.clone()),
             ),
-            Root::TopLevel => (None, None),
+            Root::TopLevel | Root::Viewport { .. } => (None, None),
         };
         let key = FlowKey {
             root: opts.root_style(),
@@ -142,7 +148,7 @@ impl FlowReuse {
         self.resized.set(resized);
         let edges = match self.root {
             Root::Body { .. } => edges_free(key.html.as_ref()) && edges_free(key.body.as_ref()),
-            Root::TopLevel => false,
+            Root::TopLevel | Root::Viewport { .. } => false,
         };
         Some(FlowCx {
             reuse: self.clone(),

@@ -101,8 +101,8 @@ impl Skip<'_> {
             return;
         };
         let callbacks = window.next_frame_callback_count();
-        let root = window.retained_root_environment()
-            && window.element_offset() == point(px(0.0), px(0.0));
+        // A translation (the root scroller's) keeps the geometry read here.
+        let root = window.retained_translated_environment();
         let (_, range) = window.record_retained_prepaint(|window| {
             with_record(self.reuse, self.at, window, |window| {
                 child.prepaint(window, cx)

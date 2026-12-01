@@ -94,6 +94,7 @@ impl FlowReuse {
                 inherited.self_node == body || Some(inherited.self_node) == html
             }
             super::Root::TopLevel => inherited.reset_context.icb,
+            super::Root::Viewport { flow } => (nodes.as_ptr() as usize, nodes.len()) == flow,
         };
         if root
             || nodes.is_empty()
@@ -111,6 +112,11 @@ impl FlowReuse {
             let flow = match self.root {
                 super::Root::Body { body, .. } => boxes.box_of(body),
                 super::Root::TopLevel => Some(crate::dom::BoxId::NONE),
+                // The window box is the one box at the top of the document.
+                super::Root::Viewport { .. } => boxes
+                    .get(parent)
+                    .filter(|p| p.parent == crate::dom::BoxId::NONE)
+                    .map(|_| parent),
             };
             if flow == Some(parent) || boxes.get(parent).is_none() {
                 return None;

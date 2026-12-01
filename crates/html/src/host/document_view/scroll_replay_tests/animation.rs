@@ -1,4 +1,8 @@
-//! Prepare distant motion before moving; every displayed step replays the record.
+//! A far smooth path moves from the first vsync: the motion waits for no
+//! frame. Steps within the fixed interest the last built frame recorded
+//! replay it moved; a step past it builds a frame there, as Blink paints again
+//! once the cull rect changed enough (`CullRect::ChangedEnough`) and never
+//! holds the scroll for it.
 use super::*;
 use crate::document::ScrollBehavior;
 use gpui::AnimationElapsedTime;
@@ -14,7 +18,7 @@ fn at(cx: &mut VisualTestContext, ms: u64) {
 }
 
 #[gpui::test]
-fn far_smooth_path_builds_before_motion_then_only_translates(cx: &mut TestAppContext) {
+fn a_far_smooth_path_moves_at_once_and_builds_only_past_the_interest(cx: &mut TestAppContext) {
     let html = format!(
         "<style>html{{background:#fafafa}}</style>{}",
         rows(&fixed_box())
@@ -22,28 +26,19 @@ fn far_smooth_path_builds_before_motion_then_only_translates(cx: &mut TestAppCon
     let mut app = cx.clone();
     let (view, vcx) = open(&mut app, &html);
     at(vcx, 0);
-    let (_guard, _reader) = crate::why::test_reader();
     let before = frames(&view, vcx);
-    let inside = vcx.update(|_, cx| view.read(cx).document.builds_inside_draw());
     vcx.update(|window, cx| {
         view.read(cx)
             .document
             .scroll_to(0., 6500., ScrollBehavior::Smooth, window, cx);
     });
-    at(vcx, 0);
-    assert_eq!(root(&view, vcx).offset().y, px(0.));
-    assert_eq!(frames(&view, vcx).0, before.0 + 1);
-    assert_eq!(
-        vcx.update(|_, cx| view.read(cx).document.builds_inside_draw()),
-        inside
-    );
-    let prepared = frames(&view, vcx);
-    let preparation = crate::why::take();
-    assert_eq!(preparation.journal.scroll_animation_frames, 0);
     for ms in (16..=560).step_by(16) {
         at(vcx, ms);
-        if frames(&view, vcx).0 != prepared.0 {
-            panic!("vsync {ms}: {:?}", crate::why::take());
+        if ms == 16 {
+            assert!(
+                root(&view, vcx).offset().y < px(0.),
+                "the first vsync moves"
+            );
         }
         if [96, 256, 544].contains(&ms) {
             let offset = root(&view, vcx).offset();
@@ -65,7 +60,8 @@ fn far_smooth_path_builds_before_motion_then_only_translates(cx: &mut TestAppCon
         }
     }
     assert_eq!(root(&view, vcx).offset().y, px(-6500.));
-    let entry = crate::why::take();
-    assert!(entry.journal.scroll_animation_frames > 1);
-    assert_eq!(entry.journal.scroll_animation_builds, 0);
+    let (builds, replays) = frames(&view, vcx);
+    // 6500px past a screen recorded 4000px beyond each side: two builds at most.
+    assert!(builds - before.0 <= 2, "builds {}", builds - before.0);
+    assert!(replays - before.1 >= 25, "replays {}", replays - before.1);
 }

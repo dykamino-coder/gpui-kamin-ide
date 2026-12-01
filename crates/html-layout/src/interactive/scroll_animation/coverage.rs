@@ -1,19 +1,24 @@
-//! Prepare the trajectory hull once, then vsync translates the retained record.
+//! The interest a document records past its scrollport, and the clock of its
+//! animated scrollports.
 
-use gpui::{Pixels, Point, px};
+use gpui::{Pixels, px};
 use std::{
     cell::{Cell, RefCell},
-    rc::{Rc, Weak},
+    rc::Weak,
     time::{Duration, Instant},
 };
 
-/// A document's prepared interest and displayed animation frames.
+/// What a built frame records past each side of the root scrollport, so
+/// wheel and animation steps within it replay the frame moved: a fixed
+/// distance, as Blink expands the cull rect of a scroller by
+/// `kPixelDistanceToExpand` (4000) whatever the gesture, not by its extent.
+const INTEREST: f32 = 4000.;
+
+/// A document's animated scrollports and displayed animation frames.
 pub struct Tracker {
     frame: Cell<bool>,
     origin: Instant,
     elapsed: Cell<Option<Duration>>,
-    margin: Cell<f32>,
-    preparing: Cell<bool>,
     controllers: RefCell<Vec<Weak<super::State>>>,
 }
 
@@ -23,18 +28,16 @@ impl Default for Tracker {
             frame: Cell::new(false),
             origin: Instant::now(),
             elapsed: Cell::new(None),
-            margin: Cell::new(4000.),
-            preparing: Cell::new(false),
             controllers: RefCell::new(Vec::new()),
         }
     }
 }
 
 impl Tracker {
-    pub(super) fn register(&self, state: &Rc<super::State>) {
+    pub(super) fn register(&self, state: &std::rc::Rc<super::State>) {
         let mut controllers = self.controllers.borrow_mut();
         controllers.retain(|weak| weak.strong_count() > 0);
-        controllers.push(Rc::downgrade(state));
+        controllers.push(std::rc::Rc::downgrade(state));
     }
 
     /// Geometry observes every ancestor/nested scrollport at one clock sample.
@@ -61,47 +64,15 @@ impl Tracker {
             .unwrap_or_else(|| self.origin.elapsed())
     }
     pub fn margin(&self) -> Pixels {
-        px(self.margin.get())
-    }
-    pub fn preparing(&self) -> bool {
-        self.preparing.get()
+        px(INTEREST)
     }
     pub(super) fn frame(&self) {
         self.frame.set(true);
     }
 
-    pub(super) fn reserve(&self, distance: f32) {
-        self.margin.set(self.margin.get().max(distance + 4000.));
-        self.preparing.set(true);
-    }
-
     pub fn painted(&self, built: bool) {
-        if built {
-            self.preparing.set(false);
-            self.margin.set(4000.);
-        }
         if self.frame.replace(false) {
             kamin_style::journal::scroll_animation_frame(built);
         }
-    }
-}
-
-/// Coverage stays centred on the last fresh prepaint, also after many replays.
-pub(super) struct Coverage(Cell<(Point<Pixels>, f32)>);
-impl Coverage {
-    pub fn new(offset: Point<Pixels>) -> Self {
-        Self(Cell::new((offset, 0.)))
-    }
-    pub fn recorded(&self, offset: Point<Pixels>, margin: Pixels) {
-        self.0.set((offset, margin.into()));
-    }
-    pub fn contains(&self, low: [f64; 2], high: [f64; 2]) -> bool {
-        let (centre, radius) = self.0.get();
-        [f32::from(centre.x), f32::from(centre.y)]
-            .into_iter()
-            .enumerate()
-            .all(|(axis, at)| {
-                low[axis] >= (at - radius) as f64 && high[axis] <= (at + radius) as f64
-            })
     }
 }

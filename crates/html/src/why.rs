@@ -82,7 +82,6 @@ pub const CODES: &[&str] = &[
     "plan_text.refused",
     "scroll_extent.layout_bars",
     "scroll_extent.relayout",
-    "scroll_animation.prepare",
     "paint_path.rebase_all",
     "paint_path.rebox_unit",
 ];
