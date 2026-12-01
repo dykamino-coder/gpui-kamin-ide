@@ -65,8 +65,8 @@ impl Builder {
         let (w, h) = self.opts.viewport;
         let again = self.counters.get().is_some();
         // The frame's first build lays the whole tree out under the new input.
-        if let Some((source, detail)) = self.relaid.as_ref().filter(|_| !again) {
-            let _source = kamin_style::journal::source(*source);
+        if let Some(&(source, ref detail)) = self.relaid.as_ref().filter(|_| !again) {
+            let _source = kamin_style::journal::source(source);
             let n = self.tree;
             kamin_style::journal::rebuild(
                 kamin_style::journal::Work::Layout,
