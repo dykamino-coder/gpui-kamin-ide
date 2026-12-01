@@ -192,6 +192,12 @@ impl Document {
             layout_keys: key.is_some() && self.state.values.resources_unchanged(),
             phases: Default::default(),
             work: self.root_phases.clone(),
+            relaid: crate::why::enabled()
+                .then(|| {
+                    let old = self.retained.recorded.borrow().upgrade()?;
+                    key.as_ref()?.changed(&old.key)
+                })
+                .flatten(),
         }
     }
 }

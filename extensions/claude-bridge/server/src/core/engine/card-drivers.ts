@@ -82,14 +82,14 @@ export const antigravityCardDriver: EngineAdminDriver = {
     return (await import('../pty/antigravity-home')).antigravityAccount(fresh)
   },
   // The model list of the shared account (`agy models`), the model agy runs
-  // when a chat names none, and the account's quota (agy's `/usage`).
-  // A poll never waits for agy: it shows the last read and refreshes a stale
-  // one in the background (failures are cached); only an explicit refresh
-  // waits for fresh reads.
+  // when a chat names none (agy's `/model`, the source chats use too) and the
+  // account's quota (agy's `/usage`). A poll never waits for agy: it shows the
+  // last read and refreshes a stale one in the background (failures are
+  // cached); only an explicit refresh waits for fresh reads.
   async details(fresh) {
-    const [catalog, status, home, usage] = await Promise.all([
+    const [catalog, defaults, home, usage] = await Promise.all([
       import('../pty/antigravity-catalog'),
-      import('../pty/antigravity-status'),
+      import('../pty/antigravity-default-model'),
       import('../pty/antigravity-home'),
       import('../pty/antigravity-usage'),
     ])
@@ -101,13 +101,16 @@ export const antigravityCardDriver: EngineAdminDriver = {
       const [list] = await Promise.all([
         catalog.loadAntigravityModels(true).catch(() => null),
         signedOut ? null : usage.loadAntigravityUsage(true).catch(() => null),
+        signedOut ? null : defaults.loadAntigravityDefaultModel(true).catch(() => null),
       ])
       models = list ?? models
     } else {
       if (!catalog.cachedAntigravityModels()) void catalog.loadAntigravityModels().catch(() => {})
       if (!signedOut && !usage.cachedAntigravityUsage()) void usage.loadAntigravityUsage().catch(() => {})
+      // Answers from its cache while fresh; a failure is not retried for 30 s.
+      if (!signedOut) void defaults.loadAntigravityDefaultModel().catch(() => {})
     }
-    const defaultModel = status.antigravityDefaultModel(home.prepareAntigravityHome().appDir)
+    const defaultModel = defaults.antigravityDefaultModel()?.id
     const quota = usage.lastAntigravityUsage()
     return {
       ...(models ? { models: models.length } : {}),

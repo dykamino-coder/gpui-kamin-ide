@@ -1,7 +1,7 @@
 //! KaminIDE patch (DevTools `why`): bounded frame events shared by diagnostic readers.
 use std::panic::Location;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 #[cfg(feature = "test-support")]
 mod layout_budget;
@@ -12,6 +12,10 @@ pub use layout_budget::LayoutPassBudget;
 const EVENTS: usize = 1024;
 static READERS: AtomicUsize = AtomicUsize::new(0);
 static LOG: Mutex<(Vec<Event>, u64)> = Mutex::new((Vec::new(), 0));
+/// Events pushed in all (kept or counted), and that number at the last take:
+/// the first kept event is number `TAKEN` (`since`).
+static PUSHED: AtomicU64 = AtomicU64::new(0);
+static TAKEN: AtomicU64 = AtomicU64::new(0);
 
 /// A request of a frame (`notify`, `refresh`, `next-frame`, ...) or a
 /// mark of the work it caused (`draw`, `render`), at its source line.
@@ -87,7 +91,23 @@ pub fn push_with(kind: &'static str, site: &'static Location<'static>, detail: i
             true => log.0.push(Event { kind, site, detail }),
             false => log.1 += 1,
         }
+        PUSHED.fetch_add(1, Relaxed);
     }
+}
+
+/// The number of events pushed so far (a mark for `since`).
+pub fn pushed() -> u64 {
+    PUSHED.load(Relaxed)
+}
+
+/// The kept events of `kind` pushed at or after mark `from` (`pushed`), not yet taken.
+pub fn since(kind: &str, from: u64) -> Vec<Event> {
+    let log = LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let first = TAKEN.load(Relaxed);
+    (log.0.iter().enumerate())
+        .filter(|(i, e)| first + *i as u64 >= from && e.kind == kind)
+        .map(|(_, e)| e.clone())
+        .collect()
 }
 
 /// `push` of a mark made at the caller (`draw`, `render`).
@@ -99,7 +119,9 @@ pub fn mark(kind: &'static str) {
 
 /// The events since the last take and how many were past the bound.
 pub fn take() -> (Vec<Event>, u64) {
-    std::mem::take(&mut *LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+    let mut log = LOG.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    TAKEN.store(PUSHED.load(Relaxed), Relaxed);
+    std::mem::take(&mut *log)
 }
 
 #[cfg(test)]

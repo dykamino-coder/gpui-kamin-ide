@@ -35,6 +35,29 @@ impl ScrollArea {
         paint_bounds: Bounds<Pixels>,
         window: &mut Window,
     ) -> Vec<crate::interactive::scrollbars::interaction::HitBar> {
+        // DevTools `why` geometry: the scroller by node, its scrollport and offset.
+        crate::why::geometry(|| {
+            let point = |p: gpui::Point<Pixels>| [f32::from(p.x), f32::from(p.y)];
+            let rect = |b: Bounds<Pixels>| {
+                let [x, y] = point(b.origin);
+                [x, y, f32::from(b.size.width), f32::from(b.size.height)]
+            };
+            crate::why::Row {
+                node: self.tree.as_deref().map_or(0, |t| t.node_id),
+                kind: if self.root.is_some() {
+                    "root_scroll"
+                } else {
+                    "scroll"
+                },
+                phase: "prepaint",
+                bounds: rect(paint_bounds),
+                // The area the handle scrolls, not the border box with its bars.
+                scrollport: Some(rect(child.1.bounds())),
+                offset: Some(point(child.1.offset()).map(|v| -v + 0.0)),
+                max_offset: Some(point(child.1.max_offset())),
+                ..Default::default()
+            }
+        });
         let bars = RootBars {
             style: self.style.clone(),
             freeze: self.freeze_scrollbars,

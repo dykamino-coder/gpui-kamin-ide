@@ -73,8 +73,8 @@ afterEach(async () => {
   await closeServers()
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
   ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
-  ;(await import('./antigravity-status')).resetAntigravityStatusForTests()
   ;(await import('./antigravity-usage')).resetAntigravityUsageForTests()
+  ;(await import('./antigravity-default-model')).resetAntigravityDefaultModelForTests()
   h.models.clear()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
@@ -534,6 +534,9 @@ interface StartOptions {
   cwd?: string
   /** null: no `--model`, as a resume that restores the chat's pick. */
   model?: string | null
+  effort?: string
+  /** false: do not wait for the prompt (a CLI stopped before it). */
+  prompt?: boolean
 }
 
 /** The test server is Bridge on config.port: the real MCP gateway
@@ -599,6 +602,7 @@ async function start(options: StartOptions = {}) {
     config: {
       engine: 'antigravity',
       ...(options.model === null ? {} : { model: options.model ?? 'fake-google-model' }),
+      ...(options.effort ? { effort: options.effort } : {}),
       ...(options.cwd ? { cwd: options.cwd } : {}),
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
@@ -631,11 +635,18 @@ async function start(options: StartOptions = {}) {
   session.pty.onData((data) => {
     output += data
   })
-  await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
+  if (options.prompt !== false) await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
   return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }
 }
 
 const exited = (session: PtySession) => new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
+
+/** The shared account signed in: agy's token file in the shared home (invented content). */
+const signIn = () => {
+  const file = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'fake-token')
+}
 
 describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
@@ -650,7 +661,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
           .map((file) => [file, fs.statSync(file).mtimeMs]),
       )
     const before = shared()
-    expect(Object.keys(before).length).toBeGreaterThanOrEqual(7)
+    // Five relays and hooks.json; agy's settings.json is not Bridge's.
+    expect(Object.keys(before).length).toBeGreaterThanOrEqual(6)
     const { sessionCliControl } = await import('./session-cli-control')
     cli.session.pty.write('first text\r')
     await expect
@@ -705,6 +717,31 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
   }, 60000)
 
+  it('follows the conversation agy names whatever transcript path its hooks report', async () => {
+    // On the acceptance server (agy 1.5.21) Bridge refused every hook and status
+    // payload: no working state, no transcript, Bridge tools denied.
+    vi.stubEnv('FAKE_AGY_REPORTED_TRANSCRIPT', 'chunk')
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('wait for Stop\r')
+    await expect
+      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-stop.pending')), { timeout: 15000 })
+      .toBe(true)
+    expect(sessionCliControl(cli.session)?.liveWork()).not.toBeNull()
+    fs.writeFileSync(path.join(cli.session.settingsDir, 'fake-stop.release'), '')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    cli.session.pty.write('tool allow\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: tool allow')
+    expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
+    expect(JSON.stringify(chat(cli.projection()))).toContain('Client file content')
+    const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
+    expect(fs.existsSync(diagnostic) ? fs.readFileSync(diagnostic, 'utf8') : '').not.toContain('invalid hook')
+  }, 60000)
+
   it('never hands a chat the sign-in link: it tells the user to ask an administrator and stops the CLI', async () => {
     const home = await import('./antigravity-home')
     const cli = await start({ deferred: true })
@@ -725,6 +762,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     // No message carries the link (or any Google sign-in URL) to the chat.
     expect(JSON.stringify(cli.messages)).not.toMatch(/accounts\.google\.com|antigravity\.google\//)
     expect(cli.messages.some((m) => m.type === 'session:engine-auth')).toBe(false)
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'), 'utf8')).toContain(
+      '"trigger":"output"',
+    )
     // An absent token store remains signed out after a metadata refresh.
     expect(home.antigravityAccount()).toEqual({ loggedIn: false, error: null })
     expect(home.antigravityAccount(true)).toEqual({ loggedIn: false, error: null })
@@ -744,6 +784,88 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       .toBe(false)
   }, 40000)
 
+  it('takes the authenticating state agy reports at start as loading a valid token, not as a sign-in request', async () => {
+    const home = await import('./antigravity-home')
+    signIn()
+    const cli = await start()
+    // The fake starts as agy 1.5.20 does: authenticating, initializing, idle.
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
+      .toBe(2)
+    expect(cli.session.state).not.toBe('exited')
+    expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 15000 }).toBe(true)
+  }, 40000)
+
+  it('tells a chat whose agy never finishes starting with a token so, and keeps the account state', async () => {
+    const home = await import('./antigravity-home')
+    const launch = await import('./antigravity-launch')
+    signIn()
+    vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    launch.setAntigravitySignInGraceForTests(300)
+    try {
+      const cli = await start({ prompt: false })
+      const exit = exited(cli.session)
+      await exit
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_START_UNFINISHED }),
+      )
+      expect(cli.messages).not.toContainEqual(expect.objectContaining({ error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }))
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ reason: 'start refusal', trigger: 'start' }),
+      )
+      // A state alone does not prove a signed-out account: later chats are not locked out.
+      expect(home.antigravityObservedSignIn()).not.toBe(false)
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
+  it('refuses at once, as signed out, an agy that is authenticating without a token in the shared home', async () => {
+    const home = await import('./antigravity-home')
+    const launch = await import('./antigravity-launch')
+    vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    // A long limit: the refusal must not wait for it.
+    launch.setAntigravitySignInGraceForTests(60_000)
+    try {
+      const cli = await start({ prompt: false })
+      await exited(cli.session)
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+      )
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ reason: 'sign-in refusal', trigger: 'token' }),
+      )
+      expect(home.antigravityObservedSignIn()).toBe(false)
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
+  it('keeps a started chat that stays quiet, also when a late authenticating status arrives', async () => {
+    const launch = await import('./antigravity-launch')
+    signIn()
+    // Long enough for a loaded machine to relay agy's start states (each
+    // status is its own relay process); the late state below waits longer.
+    launch.setAntigravitySignInGraceForTests(1500)
+    try {
+      const cli = await start()
+      // A token refresh or a stale status run after the start; then nothing more.
+      cli.session.pty.write('/auth-stuck\r')
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      expect(cli.session.state).toBe('running')
+      expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+      // Only the status line's model shape is recorded, no refusal.
+      const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
+      expect(
+        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter((row) => row.reason !== 'status line model'),
+      ).toEqual([])
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
   it('ends the turn without looping and still refuses tools when the Bridge hook route is down', async () => {
     const cli = await start()
     cli.session.pty.write('/relay-down\r')
@@ -755,19 +877,53 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       .toContain('Native tool denied by Bridge hook')
   }, 40000)
 
-  it("turns off agy's terminal sandbox in the shared settings and keeps the user's other keys", async () => {
-    const { prepareAntigravityHome, releaseAntigravityHomeForTests } = await import('./antigravity-home')
+  it("gives each agy Bridge's settings with --settings and clears an older Bridge's keys from the shared file", async () => {
+    const { prepareAntigravityHome, releaseAntigravityHomeForTests, writeAntigravitySessionSettings } = await import(
+      './antigravity-home'
+    )
     const home = path.join(root, 'sandbox-home')
     const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json')
     fs.mkdirSync(path.dirname(settings), { recursive: true })
-    fs.writeFileSync(settings, JSON.stringify({ enableTerminalSandbox: true, showTips: true }))
+    const oldSession = path.join(root, 'old-session')
+    // What an older Bridge merged in, next to the administrator's own keys and rules.
+    fs.writeFileSync(
+      settings,
+      JSON.stringify({
+        showTips: true,
+        agentMode: '',
+        toolPermission: 'request-review',
+        enableTerminalSandbox: false,
+        permissions: { allow: ['mcp(bridge/*)', 'mcp(own/*)'], deny: ['command(*)', 'unsandboxed(*)'], ask: [] },
+        statusLine: { type: 'command', command: 'replaced below' },
+        trustedWorkspaces: ['/operator/project', oldSession],
+      }),
+    )
+    fs.mkdirSync(path.join(home, '.bridge'), { recursive: true })
+    fs.writeFileSync(path.join(home, '.bridge', 'trusted-sessions.json'), JSON.stringify({ dirs: [oldSession] }))
     releaseAntigravityHomeForTests()
     try {
-      prepareAntigravityHome(home)
-      expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toMatchObject({
-        enableTerminalSandbox: false,
+      const { statusCommand } = prepareAntigravityHome(home)
+      const shared = JSON.parse(fs.readFileSync(settings, 'utf8'))
+      expect(shared).toEqual({
         showTips: true,
+        permissions: { allow: ['mcp(own/*)'], deny: [], ask: [] },
+        statusLine: { type: 'command', command: 'replaced below' },
+        trustedWorkspaces: ['/operator/project'],
       })
+      expect(statusCommand).toContain('agy-hook-Status')
+      const dir = path.join(root, 'sandbox-session')
+      fs.mkdirSync(dir, { recursive: true })
+      const own = JSON.parse(fs.readFileSync(writeAntigravitySessionSettings(dir), 'utf8'))
+      expect(own).toMatchObject({
+        enableTerminalSandbox: false,
+        toolPermission: 'request-review',
+        statusLine: { command: expect.stringContaining('agy-hook-Status') },
+        trustedWorkspaces: expect.arrayContaining([path.resolve(dir)]),
+      })
+      expect(own.permissions.deny).toContain('command(*)')
+      expect(JSON.stringify(own)).not.toContain('unsandboxed')
+      // The shared file is not touched again.
+      expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual(shared)
     } finally {
       releaseAntigravityHomeForTests()
     }
@@ -805,7 +961,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     for (const file of files(home)) expect(fs.readFileSync(file, 'utf8')).not.toContain('fake-local-secret')
     if (process.platform !== 'win32') {
       expect(fs.statSync(home).mode & 0o777).toBe(0o700)
-      expect(fs.statSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json')).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(path.join(home, '.gemini', 'config', 'hooks.json')).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(path.join(root, 'session-a', '.bridge-agy-settings.json')).mode & 0o777).toBe(0o600)
       expect(fs.statSync(path.join(root, 'session-a', '.agents', 'mcp_config.json')).mode & 0o777).toBe(0o600)
     }
   }, 60000)
@@ -890,35 +1047,29 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
 })
 
 describe('Antigravity engine card', () => {
-  it("shows the model list, agy's own quota before any chat and the default model a chat ran", async () => {
+  it("shows the model list, agy's own quota and default model before any chat, the same model a chat runs", async () => {
     const { antigravityCardDriver } = await import('../engine/card-drivers')
     const { prepareAntigravityHome } = await import('./antigravity-home')
     // The shared account is signed in (agy's token file; invented content).
     fs.writeFileSync(path.join(prepareAntigravityHome().appDir, 'antigravity-oauth-token'), 'fake-token')
-    // Before any chat: the model list and agy's `/usage`, no default model yet.
+    // Before any chat: the model list, agy's `/usage` and its `/model`.
     const first = await antigravityCardDriver.details(true)
     expect(first).toMatchObject({
       models: 5,
+      defaultModel: 'fake-google-model',
       quotas: [
         { label: 'Fake weekly', description: 'Fake models — Fake weekly limit', remaining: 75, limit: 100, unit: '%' },
         { label: 'Fake hourly', description: 'Fake models — 5h', remaining: 50, limit: 100, unit: '%' },
       ],
     })
     expect(Date.parse(first.quotasAt!)).toBeGreaterThan(Date.now() - 60_000)
-    expect(first).not.toHaveProperty('defaultModel')
+    // A chat without a model runs the model the card shows.
     const cli = await start({ model: null })
-    cli.session.pty.write('first text\r')
-    await expect
-      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
-      .toBe(2)
-    expect((await antigravityCardDriver.details(false)).defaultModel).toBe('fake-google-model')
-    // The default saved in agy's settings (its `/model`) wins over the observed one.
+    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-google-model')
+    // A model picked with agy's own `/model` is what it reports on a refresh.
     const settings = path.join(prepareAntigravityHome().appDir, 'settings.json')
-    fs.writeFileSync(
-      settings,
-      JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), model: 'fake-flash' }),
-    )
-    expect((await antigravityCardDriver.details(false)).defaultModel).toBe('fake-flash')
+    fs.writeFileSync(settings, JSON.stringify({ model: 'fake-flash' }))
+    expect((await antigravityCardDriver.details(true)).defaultModel).toBe('fake-flash')
     // Signed out: the account's quotas go with it.
     const home = await import('./antigravity-home')
     home.observeAntigravitySignIn(false)
@@ -965,6 +1116,56 @@ describe('Antigravity engine card', () => {
     expect(Date.now() - started).toBeLessThan(2000)
     // An explicit refresh asks again and the card shows the list.
     expect(await antigravityCardDriver.details(true)).toMatchObject({ models: 5 })
+  }, 40000)
+})
+
+describe('Antigravity reaches its prompt in a session directory', () => {
+  const settingsFile = () => path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'settings.json')
+
+  it('trusts the session directory for its own agy only and never extends the shared list', async () => {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
+    // An operator's own folder and key: the shared file stays exactly as it is.
+    const shared = JSON.stringify({ trustedWorkspaces: [path.join(root, 'operator-project')], showTips: true })
+    fs.writeFileSync(settingsFile(), shared)
+    const a = path.join(root, 'session-a')
+    const first = await start({ dir: a })
+    // agy opened the folder without its trust question; nothing was typed into one.
+    expect(first.output()).not.toContain('trust the contents')
+    expect(fs.existsSync(path.join(a, 'fake-dialog-input.txt'))).toBe(false)
+    const own = JSON.parse(fs.readFileSync(path.join(a, 'fake-session-settings.json'), 'utf8'))
+    expect(own.trustedWorkspaces).toContain(path.resolve(a))
+    expect(fs.readFileSync(settingsFile(), 'utf8')).toBe(shared)
+  }, 60000)
+
+  it('tells the chat about a question agy asks before its prompt, types nothing into it and stops agy', async () => {
+    vi.stubEnv('FAKE_AGY_STARTUP_QUESTION', 'Enable the fake feature?')
+    // A CLI held in its question ignores the polite stop: it still ends.
+    vi.stubEnv('FAKE_AGY_HOLD_SIGNALS', '1')
+    const cli = await start({ prompt: false })
+    const exit = exited(cli.session)
+    await expect
+      .poll(() => cli.messages.find((m) => m.type === 'session:error')?.error, { timeout: 15000 })
+      .toContain('("Enable the fake feature?")')
+    await exit
+    const dir = cli.session.settingsDir
+    expect(fs.existsSync(path.join(dir, 'fake-dialog-input.txt'))).toBe(false)
+    expect(rows(path.join(dir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+      expect.objectContaining({
+        reason: 'question before the prompt',
+        kind: 'permission',
+        question: 'Enable the fake feature?',
+      }),
+    )
+  }, 40000)
+
+  it('ends a chat whose agy ignores the polite stop when the client ends the session', async () => {
+    vi.stubEnv('FAKE_AGY_HOLD_SIGNALS', '1')
+    const cli = await start()
+    const core = await import('./session-core')
+    const exit = exited(cli.session)
+    core.destroySession(cli.session.id, 'explicit_end')
+    await exit
+    expect(core.sessions.has(cli.session.id)).toBe(false)
   }, 40000)
 })
 
@@ -1025,6 +1226,9 @@ describe('Antigravity model and effort through its driver', () => {
     expect(cli.session).toMatchObject({ model: 'fake-pro-high', effort: 'high', state: 'running' })
     // Between turns a model change is a restart with the new id (agy's live
     // `/model` would save it as the default of the shared home).
+    await expect
+      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
+      .toBe(true)
     cli.session.pty.write('\x03')
     await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
     expect(await antigravityDriver.changeSettings(cli.session, { model: 'fake-pro-medium' }, sent)).toEqual({
@@ -1067,6 +1271,62 @@ describe('Antigravity model and effort through its driver', () => {
     expect(argv).toEqual(['--model', 'fake-pro-low', '--conversation', id])
     expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
   }, 40000)
+
+  it("takes an effort picked before agy is up as a launch flag, also on agy's default model", async () => {
+    vi.stubEnv('FAKE_AGY_DEFAULT_MODEL', 'fake-pro-high')
+    const { antigravityDriver } = await import('./antigravity-launch')
+    // A chat agy has not named yet (still starting): nothing to lose, not refused.
+    const starting = {
+      model: null,
+      effort: null,
+      cliConversationId: null,
+      isRestarting: false,
+    } as unknown as PtySession
+    const write = vi.fn(() => true)
+    expect(await antigravityDriver.changeSettings(starting, { effort: 'low' }, write)).toEqual({
+      kind: 'restart',
+      model: null,
+      effort: 'low',
+    })
+    expect(write).not.toHaveBeenCalled()
+    // The restart passes no `--effort` (agy refuses it for a model without
+    // variants); the level waits until agy's /model names the model (the
+    // status line of agy 1.5.21 has `model: null` before a turn).
+    const cli = await start({ model: null, effort: 'low' })
+    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toEqual([])
+    // agy's default has a low variant: switched in place with `/effort`.
+    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-pro-low')
+    expect(cli.session.effort).toBe('low')
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:model-changed', model: 'fake-pro-low', effort: 'low' }),
+    )
+  }, 40000)
+
+  it("keeps a chat whose default model has no variant for an effort picked before agy named it", async () => {
+    // fake-google-model, the fake's default, has no effort variants.
+    const cli = await start({ model: null, effort: 'low' })
+    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-google-model')
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    expect(cli.session.state).toBe('running')
+    expect(cli.session.effort).toBeNull()
+    expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+    expect(cli.output()).not.toContain('/effort')
+    // The engine card reads the same value.
+    expect((await import('./antigravity-default-model')).antigravityDefaultModel()?.id).toBe('fake-google-model')
+  }, 40000)
+
+  it("reads agy's default model from its /model command (agy 1.5.21 output)", async () => {
+    const { parseAgyModelCommand } = await import('./antigravity-default-model')
+    expect(
+      parseAgyModelCommand(
+        '{"conversation_id":"","status":"SUCCESS","response":"invented-model-high\\tInvented (High)\\n","duration_seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"command":{"name":"model","data":{"id":"invented-model-high","label":"Invented (High)","effort":"high","is_default":false}}}',
+      ),
+    ).toBe('invented-model-high')
+    expect(parseAgyModelCommand('{"status":"ERROR","command":{"name":"model","data":{"id":"x"}}}')).toBeUndefined()
+    expect(parseAgyModelCommand('{"status":"SUCCESS","command":{"name":"usage","data":{"id":"x"}}}')).toBeUndefined()
+    expect(parseAgyModelCommand('not json')).toBeUndefined()
+  })
 
   it('reads the model list and the fake CLI refuses the flags agy 1.5.20 refuses', async () => {
     const catalog = await import('./antigravity-catalog')

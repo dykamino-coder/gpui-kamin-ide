@@ -170,6 +170,11 @@ export class SessionCliControl {
     return !this.receivedUserInput && !this.busy() && this.osc !== 'error'
   }
 
+  /** A line (Enter) was written to the CLI by the user or Bridge in this process. */
+  inputSubmitted(): boolean {
+    return this.lastPromptSubmission > 0
+  }
+
   private markSubmission(): void {
     this.receivedUserInput = true
     this.lastPromptSubmission = Date.now()
