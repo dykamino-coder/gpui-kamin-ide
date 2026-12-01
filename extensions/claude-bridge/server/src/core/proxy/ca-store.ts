@@ -13,6 +13,9 @@ import { webcrypto } from "node:crypto"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
+// @peculiar/x509 registers its classes with tsyringe at load, which needs the
+// Reflect metadata polyfill first; any entry point that reaches this module gets it.
+import "reflect-metadata"
 import * as x509 from "@peculiar/x509"
 
 export interface BridgeCa {

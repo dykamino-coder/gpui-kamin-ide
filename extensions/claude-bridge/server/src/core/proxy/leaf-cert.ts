@@ -5,6 +5,8 @@
 // rejects such leaves with ECONNRESET on the client handshake.
 // ============================================================================
 
+// @peculiar/x509 needs the Reflect metadata polyfill before it loads (tsyringe).
+import "reflect-metadata"
 import * as x509 from "@peculiar/x509"
 import * as asn1X509 from "@peculiar/asn1-x509"
 import { AsnConvert } from "@peculiar/asn1-schema"
