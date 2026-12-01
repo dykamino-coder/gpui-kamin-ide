@@ -440,7 +440,7 @@ jobs:
       - name: Install Rust quality components
         run: rustup component add rustfmt clippy
 
-      # Only the units the lint commands read (cargo-cache.yml warms and
+      # Only the build units the lint commands read (cargo-cache.yml warms and
       # prunes this cache); the former shared cache is the one-time fallback.
       - name: Restore Cargo inputs and build output
         id: cargo-cache
