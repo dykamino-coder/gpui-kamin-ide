@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  clearSessionInputState,
   getSessionInputSnapshot,
   notifySessionAttachmentChanged,
   prepareAtFirstPrompt,
   requestMaintenanceSubmission,
   setSessionPromptReady,
 } from './session-input-coordinator'
+import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import type { PtySession } from './types'
 
@@ -67,7 +69,7 @@ describe('PTY input coordinator', () => {
     const f = fakePty()
     setSessionPromptReady(f.session, false)
     let done!: () => void
-    const run = vi.fn(() => new Promise<void>((resolve) => (done = resolve)))
+    const run = vi.fn(() => new Promise<PreparationOutcome>((resolve) => (done = () => resolve('done'))))
     prepareAtFirstPrompt(f.session, run)
     submitTextToSession(f.session, 'first message')
     expect(run).not.toHaveBeenCalled()
@@ -87,25 +89,75 @@ describe('PTY input coordinator', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
-  it('aborts a preparation on Ctrl+C and drops what it held when it reports no prompt', async () => {
+  it('keeps the input held after Ctrl+C until the cancelled preparation settles, then prepares the next message', async () => {
     const f = fakePty()
     setSessionPromptReady(f.session, true)
-    let signal!: AbortSignal
-    prepareAtFirstPrompt(f.session, (s) => {
-      signal = s
-      return new Promise<void>(() => {})
+    const controls: PreparationControl[] = []
+    const settle: Array<(outcome: PreparationOutcome) => void> = []
+    prepareAtFirstPrompt(f.session, (control) => {
+      controls.push(control)
+      return new Promise<PreparationOutcome>((resolve) => settle.push(resolve))
     })
+    submitTextToSession(f.session, 'before ctrl+c')
     writeInputToSession(f.session, '\x03')
-    expect(signal.aborted).toBe(true)
-    expect(getSessionInputSnapshot(f.session).activeKind).toBeNull()
+    // Cancelled, not ended; the key is not typed into the driver's screen, and
+    // what was held before it is dropped.
+    expect(controls[0]!.cancelled.aborted).toBe(true)
+    expect(controls[0]!.ended.aborted).toBe(false)
+    expect(getSessionInputSnapshot(f.session)).toMatchObject({ activeKind: 'preparation', queuedSubmissions: 0 })
+    // Sent while the driver restores its screen: held, not typed.
+    submitTextToSession(f.session, 'after ctrl+c')
+    expect(controls[0]!.held()).toEqual(['after ctrl+c'])
+    vi.advanceTimersByTime(5000)
+    expect(f.writes).toEqual([])
+    // The work did not finish: it runs once more before the held message.
+    settle[0]!('again')
+    await vi.waitFor(() => expect(controls).toHaveLength(2))
+    expect(f.writes).toEqual([])
+    settle[1]!('done')
+    await vi.waitFor(() => expect(f.writes[0]).toBe('\x15'))
+    finishSubmission(f, 'after ctrl+c')
+    expect(f.pastes()).toEqual(['\x1b[200~after ctrl+c\x1b[201~'])
+
+    // Cancelled with nothing held: it waits for the next message, not the next prompt.
+    const g = fakePty()
+    setSessionPromptReady(g.session, true)
+    let runs = 0
+    let again!: (outcome: PreparationOutcome) => void
+    prepareAtFirstPrompt(g.session, () => {
+      runs++
+      return new Promise<PreparationOutcome>((resolve) => (again = resolve))
+    })
+    writeInputToSession(g.session, '\x03')
+    again('again')
+    await vi.waitFor(() => expect(getSessionInputSnapshot(g.session).activeKind).toBeNull())
+    setSessionPromptReady(g.session, true)
+    expect(runs).toBe(1)
+    writeInputToSession(g.session, 'k')
+    expect(g.writes).toEqual(['k'])
+    submitTextToSession(g.session, 'next')
+    expect(runs).toBe(2)
+    expect(getSessionInputSnapshot(g.session)).toMatchObject({ activeKind: 'preparation', queuedSubmissions: 1 })
+  })
+
+  it('ends a preparation on teardown and drops what it held when it reports no prompt', async () => {
+    const f = fakePty()
+    setSessionPromptReady(f.session, true)
+    let control!: PreparationControl
+    prepareAtFirstPrompt(f.session, (c) => {
+      control = c
+      return new Promise<PreparationOutcome>(() => {})
+    })
+    clearSessionInputState(f.session)
+    expect(control.ended.aborted).toBe(true)
 
     const g = fakePty()
     setSessionPromptReady(g.session, true)
-    let report!: (deliver: boolean) => void
-    prepareAtFirstPrompt(g.session, () => new Promise<boolean>((resolve) => (report = resolve)))
+    let report!: (outcome: PreparationOutcome) => void
+    prepareAtFirstPrompt(g.session, () => new Promise<PreparationOutcome>((resolve) => (report = resolve)))
     submitTextToSession(g.session, 'first message')
     writeInputToSession(g.session, 'k')
-    report(false)
+    report('drop')
     await vi.waitFor(() => expect(getSessionInputSnapshot(g.session).activeKind).toBeNull())
     vi.advanceTimersByTime(5000)
     expect(g.writes).toEqual([])
