@@ -27,6 +27,9 @@ pub struct Hud {
     /// The session being recorded (`record`).
     #[cfg(feature = "why-profiler")]
     pub recorder: Option<record::Recorder>,
+    /// Spans in which the panel's own tick invalidated the window (recording).
+    #[cfg(feature = "why-profiler")]
+    panel: Vec<(Instant, Instant)>,
     /// The last word about recording (where it goes, where it was saved).
     pub note: Option<String>,
     /// F4 turned the engine journal on.
@@ -51,6 +54,8 @@ impl Hud {
             frames: frames::Frames::new(window, cx),
             #[cfg(feature = "why-profiler")]
             recorder: None,
+            #[cfg(feature = "why-profiler")]
+            panel: Vec::new(),
             note: None,
             journal: false,
         }
@@ -98,9 +103,9 @@ impl Hud {
         let mut lines = Vec::new();
         #[cfg(feature = "why-profiler")]
         {
-            let frames = self.frames.drain(self.recorder.is_some());
+            let mut frames = self.frames.drain(self.recorder.is_some());
             if let Some(r) = self.recorder.as_mut() {
-                r.frames(&frames.rows, frames.skipped, frames.lost);
+                r.frames(frames.for_record(), &std::mem::take(&mut self.panel));
             }
             let fps = elapsed.map_or(0., |seconds| f64::from(frames.presented) / seconds);
             lines.push(format!(
@@ -226,16 +231,18 @@ pub fn start(window: &mut Window, cx: &mut Context<Browser>) -> Task<()> {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             let alive = this.update_in(cx, |this, window, cx| {
                 if !this.hud.visible && !this.hud.recording() {
-                    return false;
+                    return None;
                 }
                 let viewport = this.viewport;
                 this.hud.sample(viewport, window);
+                let notified = Instant::now();
                 cx.notify();
-                true
+                Some(notified)
             });
-            if !matches!(alive, Ok(true)) {
-                break;
-            }
+            // The notify invalidated the window as the update's effects flushed.
+            let Ok(Some(_notified)) = alive else { break };
+            #[cfg(feature = "why-profiler")]
+            let _ = this.update(cx, |this, _| this.hud.panel_notified(_notified));
         }
     })
 }

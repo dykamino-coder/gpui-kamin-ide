@@ -21,7 +21,9 @@ fn the_ledger_and_geometry_have_their_protocol_form_by_draw() {
         reason: "applied",
         ..Default::default()
     });
-    journal::window_frame(false);
+    let mut phases = [std::time::Duration::ZERO; 6];
+    phases[2] = std::time::Duration::from_micros(1500);
+    journal::window_frame(false, Some(phases));
     let mut f = serde_json::json!({});
     f["rebuilds"] = super::to_json(&journal::take_rebuilds());
     f["geometry"] = super::geometry_json(&journal::take_geometry());
@@ -31,6 +33,9 @@ fn the_ledger_and_geometry_have_their_protocol_form_by_draw() {
     assert_eq!(r["nodes"]["paint"], 1);
     assert_eq!(r["draws"][0]["built"], false);
     assert_eq!(r["top"]["reason"], "inh.text_ink");
+    assert_eq!(r["cause"], r["top"]);
+    assert_eq!(r["draws"][0]["phases_ms"]["layout_as_root"], 1.5);
+    assert_eq!(r["draws"][0]["phases_ms"]["paint"], 0.);
     assert_eq!(r["entries"][0]["source"], "state:hover");
     assert_eq!(&r["entries"][0]["draw"], draw);
     assert_eq!(&r["layout_calls"][0]["draw"], draw);
@@ -49,6 +54,10 @@ fn the_ledger_and_geometry_have_their_protocol_form_by_draw() {
          top paint state:hover inh.text_ink (1 nodes); request_layout x1"
     );
     assert!(text.contains(&head), "{text}");
+    assert!(
+        text.contains("    phases ms build=0.000 request_layout=0.000 layout_as_root=1.500 "),
+        "{text}"
+    );
     assert!(
         text.contains("    rebuild paint node 12 x1 state:hover"),
         "{text}"

@@ -86,6 +86,18 @@ impl Attempt {
         self.enter_at(Phase::Prepaint, now)
     }
 
+    /// Wall time by phase so far, the active phase charged until now
+    /// (exclusive: the phases partition the work); `None` when unobserved.
+    pub(crate) fn exclusive_now(&self) -> Option<[std::time::Duration; 6]> {
+        if !self.observed() {
+            return None;
+        }
+        let cell: &RefCell<Data> = self.0.as_deref()?;
+        let mut data = cell.borrow_mut();
+        data.charge(Instant::now());
+        Some(data.exclusive)
+    }
+
     pub(crate) fn painted(&self) {
         if !self.observed() {
             return;

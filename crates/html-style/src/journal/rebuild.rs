@@ -24,12 +24,11 @@ const KEPT: usize = 64;
 mod draws;
 mod marks;
 pub(super) use draws::roll;
-pub use draws::{Draw, Pending, frame_miss, take_frame_summaries};
+pub use draws::{Draw, Pending, ROOT_PHASES, frame_miss, open_draw, take_frame_summaries};
 pub use marks::{LayoutCall, Source, draw_request, layout_call, source};
 
 /// The kinds of work, in the order of `Rebuilds::nodes`.
 pub const WORKS: [&str; 4] = ["style", "layout", "build", "paint"];
-
 /// What was done again for a node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Work {
@@ -94,13 +93,22 @@ impl Counts {
         *self.groups.entry((r.work, r.source, r.reason)).or_default() += r.nodes;
     }
 
-    /// The main reason: the group with the most nodes (ties: the smallest
-    /// key), where a named group comes before `restyle` (the style probe and
-    /// the block records it dropped), which only says that styles were
-    /// computed again.
+    /// The group with the most nodes (ties: the smallest key).
     pub fn top(&self) -> Option<((Work, &'static str, &'static str), u64)> {
         (self.groups.iter())
-            .max_by_key(|&(key, n)| (key.2 != "restyle", *n, std::cmp::Reverse(*key)))
+            .max_by_key(|&(key, n)| (*n, std::cmp::Reverse(*key)))
+            .map(|(k, n)| (*k, *n))
+    }
+
+    /// The cause: the group with the most nodes other than the style probe
+    /// (`Style` `restyle`: every element whose style was computed again,
+    /// which counts work but names no reason), the probe only when nothing
+    /// else was recorded. The block records a restyle dropped (`Layout`
+    /// `restyle`) are blocks laid out again and stay candidates.
+    pub fn cause(&self) -> Option<((Work, &'static str, &'static str), u64)> {
+        let probe = |key: &(Work, &str, &str)| key.0 == Work::Style && key.2 == "restyle";
+        (self.groups.iter())
+            .max_by_key(|&(key, n)| (!probe(key), *n, std::cmp::Reverse(*key)))
             .map(|(k, n)| (*k, *n))
     }
 }
@@ -212,7 +220,6 @@ pub fn take_rebuilds() -> Rebuilds {
 pub(super) fn current_draw() -> u64 {
     LEDGER.lock().draw
 }
-
 /// The last draw that did work, without taking anything.
 pub fn last_rebuild() -> Option<Draw> {
     LEDGER.lock().last.clone()

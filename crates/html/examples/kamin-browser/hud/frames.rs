@@ -5,7 +5,10 @@ use gpui::{
     App, Window, WindowId,
     profiler::{
         Instant, TraceGuard,
-        journal::{ForegroundJournalCollector, ForegroundJournalEntry as Entry, IntervalBoundary},
+        journal::{
+            ForegroundEvent, ForegroundJournalCollector, ForegroundJournalEntry as Entry,
+            IntervalBoundary,
+        },
     },
 };
 use std::time::Duration;
@@ -30,14 +33,30 @@ pub struct Sample {
     pub dirty_to_present: Span,
     /// Each presented frame, only while a session records (`drain`).
     pub rows: Vec<Row>,
+    /// Each platform input dispatch, only while a session records.
+    pub inputs: Vec<Input>,
 }
 
 /// One presented frame of a recorded session.
+#[derive(Clone, Copy, Debug)]
 pub struct Row {
+    /// When the window draw started and ended (the engine's draws that
+    /// closed between them are this frame's).
+    pub draw_start: Instant,
+    pub draw_end: Instant,
+    /// The frame's first invalidation, when it was observed.
+    pub dirty_at: Option<Instant>,
+    pub present_start: Instant,
     pub end: Instant,
-    pub draw: Duration,
-    pub present: Duration,
-    pub dirty: Option<Duration>,
+}
+
+/// One platform input dispatch: when it started and ended, and whether it
+/// invalidated a window (gpui's `InputTiming`).
+#[derive(Clone, Copy, Debug)]
+pub struct Input {
+    pub start: Instant,
+    pub end: Instant,
+    pub invalidated: bool,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -65,6 +84,19 @@ impl Span {
             ms(self.total) / f64::from(self.count),
             ms(self.max)
         )
+    }
+}
+
+impl Sample {
+    /// The rows and inputs a recorder writes, taken out; the counts copied.
+    pub fn for_record(&mut self) -> Self {
+        Self {
+            rows: std::mem::take(&mut self.rows),
+            inputs: std::mem::take(&mut self.inputs),
+            skipped: self.skipped,
+            lost: self.lost,
+            ..Default::default()
+        }
     }
 }
 
@@ -100,9 +132,9 @@ impl Frames {
             .map(|(name, n)| format!("{name} {n}"))
             .collect();
         let top = last
-            .top
+            .cause
             .map_or(String::new(), |((work, source, reason), n)| {
-                format!("   top {} {source} {reason} ({n})", work.name())
+                format!("   cause {} {source} {reason} ({n})", work.name())
             });
         format!(
             "REBUILD draw #{} {}: {}   layout calls {}{top}",
@@ -140,10 +172,11 @@ impl Frames {
                     }
                     if rows {
                         sample.rows.push(Row {
+                            draw_start: draw.draw_start,
+                            draw_end: draw.draw_end,
+                            dirty_at: draw.dirty_at,
+                            present_start: present.present_start,
                             end: present.present_end,
-                            draw: draw.draw_end.duration_since(draw.draw_start),
-                            present: present.present_end.duration_since(present.present_start),
-                            dirty,
                         });
                     }
                     if let Some(last) = self.last_present {
@@ -153,6 +186,11 @@ impl Frames {
                     }
                     self.last_present = Some(present.present_end);
                 }
+                Entry::Event(ForegroundEvent::Input(input)) if rows => sample.inputs.push(Input {
+                    start: input.start,
+                    end: input.end,
+                    invalidated: input.caused_invalidation,
+                }),
                 Entry::Boundary(IntervalBoundary::FrameSkipped(_)) => sample.skipped += 1,
                 // A pause between bursts is not a frame interval.
                 Entry::Boundary(IntervalBoundary::Idle { .. }) => self.last_present = None,

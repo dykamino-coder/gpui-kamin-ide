@@ -21,9 +21,10 @@ pub use element_kinds::to_json as request_layout_kinds;
 mod paint_work;
 pub(crate) mod rebuilds;
 pub use kamin_style::journal::{
-    Draw as RebuildDraw, Request as GeometryRequest, WORKS as REBUILD_WORKS, last_rebuild,
-    request_geometry, take_frame_summaries,
+    Draw as RebuildDraw, ROOT_PHASES, Request as GeometryRequest, WORKS as REBUILD_WORKS,
+    Work as RebuildWork, last_rebuild, open_draw, request_geometry, take_frame_summaries,
 };
+pub use rebuilds::phases_ms as draw_phases_ms;
 mod report;
 pub(crate) mod root;
 mod text;

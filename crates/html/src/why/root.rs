@@ -12,14 +12,8 @@ use std::{
 mod attempt;
 
 const LIMIT: usize = 64;
-const NAMES: [&str; 6] = [
-    "build",
-    "request_layout",
-    "layout_as_root",
-    "host_layout_between_request_and_prepaint",
-    "prepaint",
-    "paint",
-];
+/// One list of names for the root report and the rebuild ledger's draws.
+const NAMES: [&str; 6] = kamin_style::journal::ROOT_PHASES;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Phase {
@@ -131,10 +125,10 @@ impl Journal {
         let mut log = owner.borrow_mut();
         let document = *log.document.get_or_insert(document);
         log.next += 1;
-        if log.attempts.len() == LIMIT {
-            log.dropped += 1;
-            return Attempt::default();
-        }
+        let full = log.attempts.len() == LIMIT;
+        // Past the bound an attempt is not reported, but it is still timed:
+        // its draw closes with its phases in the rebuild ledger.
+        log.dropped += u64::from(full);
         let attempt = Attempt(Some(Rc::new(RefCell::new(Data {
             identity: json!({"document": document, "tree": tree, "attempt": log.next,
                 "prepared": prepared, "viewport": opts.viewport,
@@ -149,7 +143,9 @@ impl Journal {
             live: true,
             painted: false,
         }))));
-        log.attempts.push(attempt.clone());
+        if !full {
+            log.attempts.push(attempt.clone());
+        }
         attempt
     }
 

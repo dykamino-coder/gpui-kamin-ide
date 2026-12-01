@@ -1,6 +1,7 @@
 //! The owner's actions a session records: pointer moves (thinned), hover in
 //! and out of page elements, presses, wheel turns, keys, resizes and page
-//! opens. The window's listeners exist only while a session records.
+//! opens; a session's start and end in the panel. The window's listeners
+//! exist only while a session records.
 
 use super::Recorder;
 use crate::app::Browser;
@@ -63,6 +64,42 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
     )
     .absolute()
     .size_full()
+}
+
+impl crate::hud::Hud {
+    /// Begin recording into `r`: draws and frames from before it are dropped.
+    pub fn begin_record(&mut self, r: Recorder) {
+        self.recorder = Some(r);
+        self.watch();
+        let _ = kamin_html::why::take_frame_summaries();
+        let _ = self.frames.drain(false);
+        self.panel.clear();
+    }
+
+    /// End the session after writing its last frames, draws and waiting
+    /// actions; its last part.
+    pub fn stop_record(&mut self) -> Option<std::path::PathBuf> {
+        let r = self.recorder.as_mut()?;
+        r.frames(self.frames.drain(true), &std::mem::take(&mut self.panel));
+        let path = self.recorder.take().map(Recorder::stop);
+        self.watch();
+        path
+    }
+
+    /// The panel's tick invalidated the window between `from` and now.
+    pub fn panel_notified(&mut self, from: Instant) {
+        if self.recorder.is_some() {
+            self.panel.push((from, Instant::now()));
+        }
+    }
+}
+
+/// A closed window drops its browser: a session still writes its last
+/// frames and its end.
+impl Drop for crate::hud::Hud {
+    fn drop(&mut self) {
+        self.stop_record();
+    }
 }
 
 impl Browser {
@@ -131,20 +168,18 @@ impl Browser {
 
     /// Start or stop a session (button and F9).
     pub fn toggle_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.hud.recorder.take() {
-            Some(r) => self.hud.note = Some(format!("RECORD saved {}", r.stop().display())),
-            None => {
-                let header = super::header(self.current.as_deref(), self.viewport, window, cx);
-                match Recorder::start(header) {
-                    Ok(r) => {
-                        self.hud.note = Some(format!("RECORD to {}", r.path.display()));
-                        self.hud.recorder = Some(r);
-                    }
-                    Err(error) => self.hud.note = Some(format!("RECORD failed: {error}")),
+        if let Some(saved) = self.hud.stop_record() {
+            self.hud.note = Some(format!("RECORD saved {}", saved.display()));
+        } else {
+            let header = super::header(self.current.as_deref(), self.viewport, window, cx);
+            match Recorder::start(header) {
+                Ok(r) => {
+                    self.hud.note = Some(format!("RECORD to {}", r.path.display()));
+                    self.hud.begin_record(r);
                 }
+                Err(error) => self.hud.note = Some(format!("RECORD failed: {error}")),
             }
         }
-        self.hud.watch();
         if self.hud_task.is_none() && self.hud.recorder.is_some() {
             self.hud_task = Some(crate::hud::start(window, cx));
         }

@@ -39,8 +39,9 @@ fn a_hover_records_what_it_rebuilt_and_why() {
         let rebox = rebox.unwrap_or_else(|| panic!("a rebuilt unit: {what}"));
         assert_eq!(rebox.reason, layout.reason, "{what}");
         assert!(rebox.detail.contains(layout.reason), "{what}");
-        // The group, not the style probe, is the main reason.
-        assert_eq!(r.counts.top().map(|t| t.0.2), Some(layout.reason), "{what}");
+        // The cause is a group of work, not the style probe.
+        let ((work, _, reason), _) = r.counts.cause().expect("a cause");
+        assert!(work != Work::Style || reason != "restyle", "{what}");
     }
     // A state no rule reads changes no value: its probe is the only work.
     doc.set_active(Some(&link)).unwrap();

@@ -105,9 +105,14 @@ fn revisions_share_the_bounded_owner_and_report_dropped_attempts() {
     for tree in 2..=LIMIT as u64 + 1 {
         revision.begin(1, tree, false, &opts(), true);
     }
+    // Past the bound an attempt is not reported but still timed: its draw
+    // closes with its phases in the rebuild ledger.
+    let past = revision.begin(1, 99, false, &opts(), true);
+    drop(past.enter(Phase::Paint));
+    assert!(past.exclusive_now().is_some());
     let out = revision.take();
     assert_eq!(out["attempts"].as_array().unwrap().len(), LIMIT);
-    assert_eq!(out["dropped"], 1);
+    assert_eq!(out["dropped"], 2);
     assert_eq!(out["attempts"][0]["painted"], true);
     assert!(journal.take()["attempts"].as_array().unwrap().is_empty());
 }

@@ -3,7 +3,10 @@
 
 use gpui::{App, Window};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 /// The facts a session is read against.
 pub fn header(page: Option<&Path>, viewport: (f32, f32), window: &Window, cx: &App) -> Value {
@@ -23,6 +26,7 @@ pub fn header(page: Option<&Path>, viewport: (f32, f32), window: &Window, cx: &A
             "page_viewport": [viewport.0, viewport.1], "scale": window.scale_factor()},
         "display": display,
         "refresh_hz": refresh_hz(),
+        "os_event_clock_step_ms": os_clock_step_ms(),
         "build": {"version": env!("CARGO_PKG_VERSION"),
             "profile": if cfg!(debug_assertions) { "debug" } else { "release" }},
         "hardware": {
@@ -32,6 +36,57 @@ pub fn header(page: Option<&Path>, viewport: (f32, f32), window: &Window, cx: &A
             "gpu": gpu,
         },
     })
+}
+
+/// When the OS queued the message the UI thread handles now
+/// (`GetMessageTime`, on the tick clock), on the clock of `Instant`; `None`
+/// when that message is a minute old (no input is being handled).
+#[cfg(windows)]
+pub fn os_event_time() -> Option<Instant> {
+    use windows::Win32::{
+        System::SystemInformation::GetTickCount, UI::WindowsAndMessaging::GetMessageTime,
+    };
+    // Both read a clock of this thread or the system; no memory is passed.
+    #[allow(unused_unsafe)]
+    let (queued, tick, now) = unsafe { (GetMessageTime() as u32, GetTickCount(), Instant::now()) };
+    let age = tick.wrapping_sub(queued);
+    (age < 60_000)
+        .then(|| now.checked_sub(Duration::from_millis(age.into())))
+        .flatten()
+}
+
+#[cfg(not(windows))]
+pub fn os_event_time() -> Option<Instant> {
+    None
+}
+
+/// The step of the tick clock OS event times are read on, measured as the
+/// time between two of its changes (at most 100 ms spent).
+#[cfg(windows)]
+fn os_clock_step_ms() -> Option<f64> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    let start = Instant::now();
+    // Reads the system tick count; no memory is passed.
+    #[allow(unused_unsafe)]
+    let tick = || unsafe { GetTickCount() };
+    let next = |from: u32| {
+        let mut now = tick();
+        while now == from {
+            if start.elapsed() > Duration::from_millis(100) {
+                return None;
+            }
+            now = tick();
+        }
+        Some((now, Instant::now()))
+    };
+    let (first, at) = next(tick())?;
+    let (_, then) = next(first)?;
+    Some((then - at).as_secs_f64() * 1000.)
+}
+
+#[cfg(not(windows))]
+fn os_clock_step_ms() -> Option<f64> {
+    None
 }
 
 /// The refresh rate of the primary display's current mode.
