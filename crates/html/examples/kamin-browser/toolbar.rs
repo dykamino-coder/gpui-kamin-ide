@@ -7,14 +7,23 @@ pub fn button(
     label: impl Into<gpui::SharedString>,
     id: impl Into<gpui::ElementId>,
 ) -> gpui::Stateful<gpui::Div> {
+    tinted(label, id, (0x364152, 0x4b5b70))
+}
+
+/// A toolbar button in `colors` (normal, hovered).
+fn tinted(
+    label: impl Into<gpui::SharedString>,
+    id: impl Into<gpui::ElementId>,
+    (normal, hovered): (u32, u32),
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex_shrink_0()
         .px_2()
         .py_1()
         .rounded_sm()
-        .bg(rgb(0x364152))
-        .hover(|style| style.bg(rgb(0x4b5b70)))
+        .bg(rgb(normal))
+        .hover(move |style| style.bg(rgb(hovered)))
         .cursor_pointer()
         .child(label.into())
 }
@@ -31,12 +40,11 @@ impl Browser {
         Some(
             match &self.hud.recorder {
                 None => button("Record (F9)", "record"),
-                Some(r) => button(
+                Some(r) => tinted(
                     format!("\u{25CF} REC {}:{:02}", r.seconds() / 60, r.seconds() % 60),
                     "record",
-                )
-                .bg(rgb(0x8a2b2b))
-                .hover(|style| style.bg(rgb(0xa33b3b))),
+                    (0x8a2b2b, 0xa33b3b),
+                ),
             }
             .on_click(cx.listener(|this, _, window, cx| this.toggle_record(window, cx))),
         )

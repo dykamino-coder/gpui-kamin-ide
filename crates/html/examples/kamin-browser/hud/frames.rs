@@ -87,10 +87,6 @@ impl Frames {
         }
     }
 
-    pub fn watching(&self) -> bool {
-        self.why.is_some()
-    }
-
     /// The last document draw that did work: nodes by kind and the main reason.
     pub fn rebuild_line(&self) -> String {
         if self.why.is_none() {

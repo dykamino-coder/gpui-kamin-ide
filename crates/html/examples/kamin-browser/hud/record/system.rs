@@ -86,7 +86,10 @@ fn cpu_name() -> Option<String> {
         .flat_map(u32::to_le_bytes)
         .collect();
     let name = String::from_utf8_lossy(&bytes);
-    Some(name.trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_owned())
+    Some(
+        name.trim_matches(|c: char| c == '\0' || c.is_whitespace())
+            .to_owned(),
+    )
 }
 
 #[cfg(not(target_arch = "x86_64"))]
