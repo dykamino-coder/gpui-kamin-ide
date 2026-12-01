@@ -279,9 +279,6 @@ export function SingleDashboard() {
       value: engineBreakdown(sessions),
       color: sessions.length > 0 ? 'var(--accent-green)' : 'var(--text-muted)',
     },
-    ...(isLoggedIn
-      ? [{ label: 'Auth', value: 'Authenticated', color: 'var(--accent-green)' }]
-      : [{ label: 'Auth', value: 'Not authenticated', color: 'var(--accent-yellow)' }]),
     {
       label: 'Active Users',
       value: engineBreakdown(sessions, true),
