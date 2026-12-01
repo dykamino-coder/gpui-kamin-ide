@@ -49,7 +49,7 @@ const CATALOG = [
   ['fake-flash', 'Fake Flash'],
   ['fake-google-model', 'Fake Google Model'],
 ]
-const variant =(id, level) => {
+const variant = (id, level) => {
   const family = /^(.+)-(?:low|medium|high|xhigh|max)$/.exec(id)?.[1]
   return family && CATALOG.some(([m]) => m === `${family}-${level}`) ? `${family}-${level}` : null
 }
@@ -226,7 +226,7 @@ await rpc('initialize', {
   clientInfo: { name: 'fake-agy', version: '0' },
 })
 // Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
-// agy 1.5.21 declares to the model directly only the tools a server marks
+// agy (1.5.20 in the image, 1.5.21 alike) declares to the model directly only the tools a server marks
 // `_meta["antigravity/alwaysLoad"]: true`; the rest are loaded on demand, and
 // on the stand the model then saw no Bridge tool at all (live turn, 01.12).
 const listedTools = (await rpc('tools/list', {})).result?.tools ?? []

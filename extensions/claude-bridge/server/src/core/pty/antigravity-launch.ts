@@ -44,10 +44,10 @@ const validId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)
 /** The Bridge gateway's name in mcp_config.json; agy names its tools after it. */
 const AGY_MCP_SERVER = 'bridge'
-/** agy's own tools/list hint (changelog in the 1.5.20 and 1.5.21 binaries): a
+/** agy's own tools/list hint (changelog of the 1.5.20 and 1.5.21 binaries): a
  *  tool marked so is declared to the model directly instead of being
  *  discovered on demand (`call_mcp_tool` plus schema files in agy's shared
- *  home). Unmarked, the model on agy 1.5.21 reported no Bridge tools. */
+ *  home). Unmarked, the model on the image's agy 1.5.20 reported no Bridge tools. */
 const AGY_TOOL_META = Object.freeze({ 'antigravity/alwaysLoad': true })
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
 
@@ -432,7 +432,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       session.model = variant
       session.effort = level
     } else if (!variant) {
-      noteTurn('effort', 'info', `Antigravity's model ${session.model} does not offer ${level} effort; it keeps its own.`)
+      noteTurn(
+        'effort',
+        'info',
+        `Antigravity's model ${session.model} does not offer ${level} effort; it keeps its own.`,
+      )
     }
     sendToClient(session.ws, {
       type: 'session:model-changed',
