@@ -323,7 +323,11 @@ const connect = () =>
 // The /mcp panel takes the keys until Esc closes it.
 let panel = false
 let mcpReady = false
-const panelMode = process.env.FAKE_AGY_MCP_PANEL ?? ''
+// `silent-once`: only the first /mcp of this process is `silent`.
+let panelMode = process.env.FAKE_AGY_MCP_PANEL ?? ''
+let panelsOpened = 0
+const openPanelMode = () =>
+  process.env.FAKE_AGY_MCP_PANEL === 'silent-once' ? (panelsOpened++ ? '' : 'silent') : panelMode
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
 const PROMPT = '? for shortcuts\r\nagy> '
 await status('idle')
@@ -485,6 +489,7 @@ process.stdin.on('data', (chunk) => {
       // Like agy's /mcp: loads the configured servers now, no model turn.
       line = ''
       panel = true
+      panelMode = openPanelMode()
       fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
       process.stdout.write('\r\nMCP Servers\r\n')
       process.stdout.write('  bridge initializing... esc to cancel\r\n')

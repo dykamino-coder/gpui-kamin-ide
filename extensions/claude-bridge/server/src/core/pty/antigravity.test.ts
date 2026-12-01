@@ -813,49 +813,63 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         expect(seen.filter((data) => data === '\x1b')).toHaveLength(3)
         expect(seen.join('')).not.toContain('first text')
         expect(cli.output()).not.toContain('turn-end')
+        // The text is handed back to the chat, not lost.
+        expect(cli.messages).toContainEqual(
+          expect.objectContaining({ type: 'session:output', data: expect.stringContaining('first text') }),
+        )
         expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
           expect.objectContaining({ reason: 'agy panel did not close; first message not sent', listed: 'true' }),
         )
       })
     }, 40000)
 
-    it('types nothing more into agy after a Ctrl+C during the preparation', async () => {
-      // The gateway never answers within the limit: the preparation is still waiting.
-      vi.stubEnv('FAKE_AGY_MCP_PANEL', 'silent')
+    it('closes the /mcp panel on a Ctrl+C during the preparation, and the next message reaches a turn with the tools', async () => {
+      // The first /mcp gets no tools/list within the limit, so the preparation
+      // is still waiting with the panel open when Ctrl+C comes; a later /mcp loads.
+      vi.stubEnv('FAKE_AGY_MCP_PANEL', 'silent-once')
       await withLimit(10_000, async () => {
         const { submitTextToSession, writeInputToSession } = await import('./session-io')
         const { getSessionInputSnapshot } = await import('./session-input-coordinator')
         const cli = await start({ prompt: false })
         const seen = writes(cli.session)
-        await expect.poll(() => seen.includes('/mcp\r'), { timeout: 15000 }).toBe(true)
+        await expect.poll(() => seen.some((data) => data.endsWith('/mcp\r')), { timeout: 15000 }).toBe(true)
+        const cancelledAt = Date.now()
         writeInputToSession(cli.session, '\x03')
-        // The preparation no longer holds the input, long before its limit.
+        // The key stays out of the panel; Bridge closes the panel it opened.
+        await expect.poll(() => seen.at(-1), { timeout: 2000 }).toBe('\x1b')
+        expect(seen).not.toContain('\x03')
         await expect
-          .poll(() => getSessionInputSnapshot(cli.session).activeKind, { timeout: 2000 })
+          .poll(() => getSessionInputSnapshot(cli.session).activeKind, { timeout: 3000 })
           .not.toBe('preparation')
-        submitTextToSession(cli.session, 'after ctrl+c')
-        await expect.poll(() => seen.join(''), { timeout: 5000 }).toContain('after ctrl+c')
-        await new Promise((resolve) => setTimeout(resolve, 1500))
-        const after = seen.slice(seen.indexOf('\x03'))
-        expect(after).not.toContain('/mcp\r')
-        expect(after).not.toContain('\x1b')
+        expect(Date.now() - cancelledAt).toBeLessThan(5000)
+        submitTextToSession(cli.session, 'tool allow')
+        // The message reaches a turn, with Bridge's tools: /mcp ran once more before it.
+        await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
+        expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
+        expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(
+          'opened\nopened\n',
+        )
+        expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
       })
     }, 40000)
 
     it('stops waiting and writing when the chat ends during the preparation', async () => {
       vi.stubEnv('FAKE_AGY_MCP_PANEL', 'silent')
-      await withLimit(10_000, async () => {
+      await withLimit(2000, async () => {
+        const { clearSessionInputState } = await import('./session-input-coordinator')
         const cli = await start({ prompt: false })
         const seen = writes(cli.session)
-        await expect.poll(() => seen.includes('/mcp\r'), { timeout: 15000 }).toBe(true)
+        const opened = () => seen.findIndex((data) => data.endsWith('/mcp\r'))
+        await expect.poll(opened, { timeout: 15000 }).toBeGreaterThanOrEqual(0)
+        // The chat's teardown (session-core) while agy still runs: a write would
+        // still reach agy here, and the gateway's limit passes meanwhile.
+        clearSessionInputState(cli.session)
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+        expect(seen.slice(opened() + 1)).toEqual([])
+        expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
         const exit = exited(cli.session)
         cli.session.pty.kill()
         await exit
-        const started = Date.now()
-        await new Promise((resolve) => setTimeout(resolve, 1500))
-        expect(seen.slice(seen.indexOf('/mcp\r') + 1)).toEqual([])
-        expect(Date.now() - started).toBeLessThan(10_000)
-        expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
       })
     }, 40000)
   })
