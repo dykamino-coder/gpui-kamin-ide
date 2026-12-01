@@ -9,7 +9,18 @@ import type { PtySession } from './types'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { lineEngine, isUsagelessItemLine } from '../../shared/engine-accounting'
 
-const h = vi.hoisted(() => ({ root: '', port: 0, watches: [] as string[], apiErrors: vi.fn(async () => {}) }))
+const h = vi.hoisted(() => ({
+  root: '',
+  port: 0,
+  watches: [] as string[],
+  apiErrors: vi.fn(async () => {}),
+  models: new Map<string, string>(),
+}))
+// The model picked in a chat, kept in memory (the real store is the server's data dir).
+vi.mock('./model-selection', () => ({
+  readModelSelection: (id: string) => (h.models.has(id) ? { model: h.models.get(id)!, at: '' } : null),
+  rememberModelSelection: (id: string, model: string) => h.models.set(id, model),
+}))
 vi.mock('node:os', async (original) => {
   const real = await original<typeof import('node:os')>()
   return { ...real, default: { ...real, homedir: () => h.root }, homedir: () => h.root }
@@ -62,6 +73,8 @@ afterEach(async () => {
   }
   await closeServers()
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+  ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
+  h.models.clear()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
@@ -156,7 +169,8 @@ interface StartOptions {
   deferred?: boolean
   dir?: string
   cwd?: string
-  effort?: string
+  /** null: no `--model`, as a resume that restores the chat's pick. */
+  model?: string | null
 }
 
 /** The test server plays Bridge on config.port: the MCP gateway and the
@@ -235,8 +249,7 @@ async function start(options: StartOptions = {}) {
     settingsDirSource: resume ? 'reuse' : 'fresh',
     config: {
       engine: 'antigravity',
-      model: 'fake-google-model',
-      ...(options.effort ? { effort: options.effort } : {}),
+      ...(options.model === null ? {} : { model: options.model ?? 'fake-google-model' }),
       ...(options.cwd ? { cwd: options.cwd } : {}),
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
@@ -468,25 +481,6 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(rows(cli.projection()).filter((row) => row.level === 'error')).toHaveLength(1)
   }, 40000)
 
-  it('takes model and effort as launch flags and gets none of the Claude effort switching', async () => {
-    const cli = await start({ effort: 'xhigh' })
-    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(expect.arrayContaining(['--model', 'fake-google-model', '--effort', 'xhigh']))
-    expect(cli.session.effort).toBe('xhigh')
-    // No live switch: the core restarts agy with the new flags instead of
-    // typing Claude's `/model`, `/effort` into it.
-    expect(cli.session.liveSwitch).toBeUndefined()
-    const notify = vi.fn()
-    ;(await import('./typed-effort')).applyTypedEffort(cli.session, '/effort low', notify)
-    expect(notify).not.toHaveBeenCalled()
-    expect(cli.session.effort).toBe('xhigh')
-    // No hidden Claude effort block on the next message.
-    expect((await import('./effort-note')).takeEffortNote(cli.session, 'hello')).toBeNull()
-    const { antigravityDriver } = await import('./antigravity-launch')
-    expect(antigravityDriver.switchEffort('max')).toBe('max')
-    expect(antigravityDriver.switchEffort('minimal')).toBeUndefined()
-  }, 40000)
-
   it('interrupts a running turn from the chat Stop path and keeps the CLI for the next turn', async () => {
     const cli = await start()
     const { sessionCliControl } = await import('./session-cli-control')
@@ -529,4 +523,128 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(() => assertBridgeOwnedAntigravityHome(path.dirname(root), root)).toThrow('operator home')
     expect(() => assertBridgeOwnedAntigravityHome(path.join(root, '.kamin-bridge', 'antigravity'), root)).not.toThrow()
   })
+})
+
+describe('Antigravity model and effort through its driver', () => {
+  const write = (session: PtySession) => (text: string) => {
+    session.pty.write(text)
+    return true
+  }
+  const named = async (session: PtySession) =>
+    expect.poll(() => session.cliConversationId, { timeout: 15000 }).toBeTruthy()
+
+  it('launches with the variant id only, never Claude flags, and its effort is the variant level', async () => {
+    const cli = await start({ model: 'fake-pro-high' })
+    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toEqual(['--model', 'fake-pro-high'])
+    expect(cli.session.effort).toBe('high')
+    const { antigravityDriver } = await import('./antigravity-launch')
+    // Another engine's level does not move agy's variant on a switch.
+    expect(antigravityDriver.switchEffort('max')).toBeUndefined()
+    // No hidden Claude effort block on the next message.
+    expect((await import('./effort-note')).takeEffortNote(cli.session, 'hello')).toBeNull()
+  }, 40000)
+
+  it('switches the effort variant live with /effort and refuses a level the model does not offer', async () => {
+    const cli = await start({ model: 'fake-pro-high' })
+    await named(cli.session)
+    const { antigravityDriver } = await import('./antigravity-launch')
+    await expect(antigravityDriver.changeSettings(cli.session, { effort: 'low' }, write(cli.session))).resolves.toEqual(
+      {
+        kind: 'applied',
+      },
+    )
+    expect(cli.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
+    // The CLI itself switched: its model is the variant now.
+    await expect
+      .poll(() => fs.readFileSync(path.join(cli.session.settingsDir, 'fake-model.txt'), 'utf8'), { timeout: 15000 })
+      .toBe('fake-pro-low')
+    const refused = await antigravityDriver.changeSettings(cli.session, { effort: 'xhigh' }, write(cli.session))
+    expect(refused).toMatchObject({ kind: 'refused', reason: expect.stringContaining('does not offer xhigh') })
+    expect(cli.session).toMatchObject({ model: 'fake-pro-low', effort: 'low', state: 'running' })
+  }, 40000)
+
+  it('changes neither model nor effort during a turn and keeps the turn running', async () => {
+    const cli = await start({ model: 'fake-pro-high' })
+    await named(cli.session)
+    const { antigravityDriver } = await import('./antigravity-launch')
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('slow\r')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBe('turn')
+    const sent = vi.fn(() => true)
+    expect(await antigravityDriver.changeSettings(cli.session, { effort: 'low' }, sent)).toMatchObject({
+      kind: 'refused',
+    })
+    expect(await antigravityDriver.changeSettings(cli.session, { model: 'fake-flash' }, sent)).toMatchObject({
+      kind: 'refused',
+    })
+    expect(sent).not.toHaveBeenCalled()
+    expect(cli.session).toMatchObject({ model: 'fake-pro-high', effort: 'high', state: 'running' })
+    // Between turns a model change is a restart with the new id (agy's live
+    // `/model` would save it as the default of the shared home).
+    cli.session.pty.write('\x03')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    expect(await antigravityDriver.changeSettings(cli.session, { model: 'fake-pro-medium' }, sent)).toEqual({
+      kind: 'restart',
+      model: 'fake-pro-medium',
+      effort: 'medium',
+    })
+    expect(sent).not.toHaveBeenCalled()
+  }, 40000)
+
+  it('records a typed /effort in the chat state, as the selector does', async () => {
+    const cli = await start({ model: 'fake-pro-high' })
+    await named(cli.session)
+    const notify = vi.fn()
+    ;(await import('./typed-effort')).applyTypedEffort(cli.session, '/effort medium', notify)
+    await expect.poll(() => notify.mock.calls.length, { timeout: 15000 }).toBe(1)
+    expect(notify).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'session:model-changed', model: 'fake-pro-medium', effort: 'medium' }),
+    )
+    expect(cli.session).toMatchObject({ model: 'fake-pro-medium', effort: 'medium' })
+    expect(h.models.get(cli.session.cliConversationId!)).toBe('fake-pro-medium')
+  }, 40000)
+
+  it('resumes only a written conversation, and with the model last picked in it', async () => {
+    const cli = await start({ model: 'fake-pro-high' })
+    await named(cli.session)
+    const { antigravityDriver } = await import('./antigravity-launch')
+    const id = cli.session.cliConversationId!
+    // Named at start, written by the first turn: an empty chat starts afresh.
+    expect(antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(false)
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    expect(antigravityDriver.hasNativeConversation!(cli.session.settingsDir, id)).toBe(true)
+    h.models.set(id, 'fake-pro-low')
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
+    const resumed = await start({ resume: cli.session, model: null })
+    const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toEqual(['--model', 'fake-pro-low', '--conversation', id])
+    expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
+  }, 40000)
+
+  it('reads the model list and the fake CLI refuses the flags agy 1.5.20 refuses', async () => {
+    const catalog = await import('./antigravity-catalog')
+    const { agyVariant } = await import('./antigravity-models')
+    expect((await catalog.loadAntigravityModels()).map((m) => m.id)).toContain('fake-pro-medium')
+    expect(agyVariant(catalog.cachedAntigravityModels()!, 'fake-pro-high', 'low')).toBe('fake-pro-low')
+    expect(agyVariant(catalog.cachedAntigravityModels()!, 'fake-flash', 'low')).toBeNull()
+    const { execFile } = await import('node:child_process')
+    const cli = catalog.antigravityProcess()
+    const run = (args: string[]) =>
+      new Promise<string>((resolve) =>
+        execFile(cli.command, [...cli.prefix, ...args], { env: cli.env, cwd: root }, (_e, _o, stderr) =>
+          resolve(String(stderr)),
+        ),
+      )
+    expect(await run(['--model', 'fake-pro-high', '--effort', 'low'])).toContain(
+      '--model fake-pro-high conflicts with --effort=low',
+    )
+    expect(await run(['--effort', 'turbo'])).toContain('invalid --effort "turbo"')
+    expect(await run(['--model', 'fake-flash', '--effort', 'low'])).toContain(
+      '--effort is not supported for model "fake-flash"',
+    )
+  }, 40000)
 })

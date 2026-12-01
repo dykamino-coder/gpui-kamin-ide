@@ -1,34 +1,51 @@
-// `/effort <level>` typed as a Claude chat message changes the level in the
-// running CLI exactly like the effort selector's live path (session-ws
+// `/effort <level>` typed as a chat message changes the level in the running
+// CLI exactly like the effort selector's live path (session-ws
 // session:change-effort), but only the selector did Bridge's bookkeeping: the
 // chat kept showing the old level, the model was never told the new one
-// (effort-note.ts) and a respawn restored the old one (INC-2026-0099).
+// (effort-note.ts) and a respawn restored the old one (INC-2026-0099). The
+// engine's driver records it as a change the user already typed.
 
 import type { PtySession } from './types'
-import { armSwitchConfirm, typedEffort } from './live-switch'
-import { noteEffortChanged } from './effort-note'
+import { typedEffort } from './live-switch'
 
-/** Record a typed `/effort <level>` of a Claude chat; `notify` tells the client. */
+/** Record a typed `/effort <level>`; `notify` tells the client. */
 export function applyTypedEffort(
   session: PtySession,
   text: string,
   notify: (msg: Record<string, unknown>) => void,
 ): void {
-  // Bookkeeping only for a CLI whose driver declared how `/effort` switches it.
-  const live = session.liveSwitch
-  if (session.agentInput || !live) return
+  if (session.agentInput) return
   const effort = typedEffort(text)
-  if (!effort || !live.effort(effort)) return
-  // The CLI may ask to confirm the switch (cache warning), as for the selector.
-  if (live.confirms) armSwitchConfirm(session, 'effort', effort)
-  session.effort = effort
-  if (live.notesEffort) noteEffortChanged(session)
-  // Loaded on use: effort-selection pulls the data-dir stack, which the input
-  // path (session-io) must not load for every importer.
-  const conversationId = session.cliConversationId
-  if (conversationId)
-    void import('./effort-selection')
-      .then((m) => m.rememberEffortSelection(conversationId, effort))
-      .catch(() => undefined)
-  notify({ type: 'session:model-changed', sessionId: session.id, model: session.model, effort, inPlace: true })
+  if (!effort) return
+  const before = { model: session.model, effort: session.effort }
+  // Loaded on use: the drivers and the selection stores pull the data-dir
+  // stack, which the input path (session-io) must not load for every importer.
+  void (async () => {
+    const [{ engineDriver }, { engineOrLegacy }] = await Promise.all([
+      import('./engine-drivers'),
+      import('../engine/engines'),
+    ])
+    const outcome = await engineDriver(engineOrLegacy(session.engine)).changeSettings(
+      session,
+      { effort, typed: true },
+      () => true,
+    )
+    if (outcome.kind !== 'applied') return
+    const conversationId = session.cliConversationId
+    if (conversationId) {
+      const [{ rememberEffortSelection }, { rememberModelSelection }] = await Promise.all([
+        import('./effort-selection'),
+        import('./model-selection'),
+      ])
+      if (session.effort && session.effort !== before.effort) rememberEffortSelection(conversationId, session.effort)
+      if (session.model && session.model !== before.model) rememberModelSelection(conversationId, session.model)
+    }
+    notify({
+      type: 'session:model-changed',
+      sessionId: session.id,
+      model: session.model,
+      effort: session.effort,
+      inPlace: true,
+    })
+  })().catch(() => undefined)
 }

@@ -24,7 +24,7 @@
 
 import { debugLog } from '../logging'
 import { writeInputToSession } from './session-io'
-import type { CliLiveSwitch, PtySession } from '../types/pty'
+import type { PtySession } from '../types/pty'
 
 /** Levels the CLI's `/effort` accepts (2.1.111+: xhigh, max). */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -54,15 +54,6 @@ export function effortCommand(level: EffortLevel): string {
 
 export function modelCommand(model: string): string {
   return `\x15/model ${model}\r`
-}
-
-/** Claude Code switches both in place: `/model`, `/effort`, a possible cache
- *  warning dialog, and the model told the new effort by a hidden note. */
-export const CLAUDE_LIVE_SWITCH: CliLiveSwitch = {
-  model: modelCommand,
-  effort: (level) => (isEffortLevel(level) ? effortCommand(level) : null),
-  confirms: true,
-  notesEffort: true,
 }
 
 /** Bridge-owned PreModelSwitch hook: consumes stdin and allows the switch.

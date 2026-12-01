@@ -40,8 +40,8 @@ import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
 import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { SessionCliControl } from './session-cli-control'
-import { CLAUDE_LIVE_SWITCH } from './live-switch'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
+import { changeClaudeSettings } from './claude-turn'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
@@ -67,6 +67,7 @@ export const claudeDriver: EngineDriver = {
   // A codex-only level such as `minimal` has no Claude `--effort`: Claude
   // starts on its default then.
   switchEffort: (effort) => (CLAUDE_EFFORTS.has(effort) ? effort : undefined),
+  changeSettings: changeClaudeSettings,
   // The first engine switch assigns a new logical chat id. The chat's Claude
   // mode must survive returning to another native segment, including a cold
   // resume.
@@ -374,7 +375,6 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     effort: config.effort || 'high',
     model: config.model || DEFAULT_SESSION_MODEL,
     streamingProxy,
-    liveSwitch: CLAUDE_LIVE_SWITCH,
   }
 
   new SessionCliControl(session, cliMod, () => publishClaudePermissions(session))

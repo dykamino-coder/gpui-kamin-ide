@@ -7,7 +7,6 @@ import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
 import { forgetEffortChange, noteEffortChanged } from './effort-note'
 import type { PtySession } from './types'
-import { CLAUDE_LIVE_SWITCH } from './live-switch'
 
 function fakeSession(effort: string) {
   const writes: string[] = []
@@ -23,14 +22,7 @@ function fakeSession(effort: string) {
       return { dispose: () => void (echo = null) }
     },
   }
-  const session = {
-    id: 's',
-    state: 'running',
-    pty,
-    effort,
-    lastActivityAt: new Date(),
-    liveSwitch: CLAUDE_LIVE_SWITCH,
-  } as unknown as PtySession
+  const session = { id: 's', state: 'running', pty, effort, lastActivityAt: new Date() } as unknown as PtySession
   setSessionPromptReady(session, true)
   /** The text of the last bracketed paste the CLI received. */
   const pasted = (): string => {
@@ -101,13 +93,22 @@ describe('Claude effort changed during the chat', () => {
     expect(f.pasted()).toBe('hello')
   })
 
-  it('a /effort typed in the chat is the same live change: chat, model and respawn learn it', () => {
+  it('a /effort typed in the chat is the same live change: chat, model and respawn learn it', async () => {
+    // The engine drivers load on use, off the input path; loaded here on real timers.
+    vi.useRealTimers()
+    await Promise.all([import('./engine-drivers'), import('../engine/engines')])
+    vi.useFakeTimers()
+    const recorded = async () => {
+      await vi.dynamicImportSettled()
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+    }
     const f = fakeSession('high')
     const sent: Array<Record<string, unknown>> = []
     ;(f.session as unknown as { ws: unknown }).ws = { readyState: 1, send: (raw: string) => sent.push(JSON.parse(raw)) }
     send(f.session, '/effort low')
     // The command itself goes to the CLI unchanged.
     expect(f.pasted()).toBe('/effort low')
+    await recorded()
     expect(f.session.effort).toBe('low')
     expect(sent).toContainEqual(
       expect.objectContaining({ type: 'session:model-changed', effort: 'low', inPlace: true }),
@@ -117,6 +118,7 @@ describe('Claude effort changed during the chat', () => {
     // Not a level, or another command: nothing changes.
     send(f.session, '/effort turbo')
     send(f.session, '/effortless high')
+    await recorded()
     expect(f.session.effort).toBe('low')
   })
 })
