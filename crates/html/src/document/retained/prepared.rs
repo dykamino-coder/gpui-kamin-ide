@@ -108,12 +108,13 @@ impl Document {
                             .inspect_err(|miss| self.retained.missed(*miss))
                             .is_ok();
                         if replay {
+                            self.retained.carry.carry_first(window);
                             return;
                         }
                         let mut builder = self.frame_builder(opts, &Some(key.clone()));
                         builder.phases = self.frame_attempt(opts, true);
                         let before = window.next_frame_callback_count();
-                        let (tree, flow, layout_inputs) =
+                        let (tree, flow, layout_inputs, layout) =
                             builder.layout_checked(bounds, window, cx, |phase| {
                                 if phase == UpdatePhase::Built {
                                     self.retained.builds.set(self.retained.builds.get() + 1);
@@ -121,6 +122,7 @@ impl Document {
                                 }
                                 observe(phase);
                             });
+                        self.retained.carry.captured(layout);
                         let checked = CheckedRoot::new(epoch, environment, window);
                         let scheduled = window.next_frame_callback_count().saturating_sub(before);
                         self.retained.prepared.replace(Some(Prepared {

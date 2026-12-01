@@ -24,10 +24,12 @@ impl Retained {
             && let Some(tree) = self.tree.as_mut()
         {
             let keys = self.builder.layout_keys;
+            let start = window.layout_request_position();
             let (id, inputs) = window.record_layout_inputs(|window| {
                 window.with_layout_keys(keys, |window| tree.request_layout(window, cx))
             });
             self.layout_inputs = inputs;
+            self.slot.carry.captured(window.capture_layout(start, id));
             id
         } else {
             let (w, h) = self.builder.opts.viewport;
@@ -72,14 +74,16 @@ impl Retained {
         cx: &mut App,
     ) -> RetainedPrepaint {
         self.tree = None;
-        let (mut tree, flow, inputs) = self.builder.layout_checked(bounds, window, cx, |phase| {
-            if phase == UpdatePhase::Built {
-                self.slot.builds.set(self.slot.builds.get() + 1);
-                kamin_style::journal::window_document_build();
-                self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
-            }
-        });
+        let (mut tree, flow, inputs, layout) =
+            self.builder.layout_checked(bounds, window, cx, |phase| {
+                if phase == UpdatePhase::Built {
+                    self.slot.builds.set(self.slot.builds.get() + 1);
+                    kamin_style::journal::window_document_build();
+                    self.slot.inside_draw.set(self.slot.inside_draw.get() + 1);
+                }
+            });
         self.layout_inputs = inputs;
+        self.slot.carry.captured(layout);
         let (_, prepaint) =
             window.record_retained_prepaint(|w| tree.prepaint_at(bounds.origin, w, cx));
         self.tree = Some(tree);

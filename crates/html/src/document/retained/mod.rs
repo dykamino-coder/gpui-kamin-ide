@@ -180,6 +180,7 @@ pub(super) struct Slot {
     misses: Cell<[u64; record::MISSES]>,
     /// Why the last painted record was not published for replay.
     unsettled: Cell<Option<record::FrameMiss>>,
+    carry: element::LayoutCarry,
 }
 
 /// Опции хоста, от которых зависит кадр. Остальные поля `RenderOpts` хосту

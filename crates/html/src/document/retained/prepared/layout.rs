@@ -47,6 +47,7 @@ impl Builder {
         AnyElement,
         Option<Rc<FlowReuse>>,
         gpui::RetainedLayoutInputs,
+        Option<gpui::RetainedSubtree>,
     ) {
         let space = size(
             AvailableSpace::Definite(bounds.size.width),
@@ -57,15 +58,17 @@ impl Builder {
             let retry = self.counters.get().is_some();
             let (mut tree, flow) = self.build(allow, true, window.hover_view(cx));
             observe(UpdatePhase::Built);
-            let (_, inputs) = window.record_layout_inputs(|window| {
+            let (root, inputs) = window.record_layout_inputs(|window| {
                 window.with_layout_keys(self.layout_keys && !retry, |window| {
-                    {
+                    let start = window.layout_request_position();
+                    let root = {
                         let _phase = self.phases.enter(crate::why::root::Phase::RequestLayout);
-                        tree.request_layout(window, cx);
-                    }
+                        tree.request_layout(window, cx)
+                    };
                     observe(UpdatePhase::Requested);
                     let _phase = self.phases.enter(crate::why::root::Phase::Layout);
                     tree.layout_as_root(space, window, cx);
+                    (start, root)
                 })
             });
             let refused = flow
@@ -81,7 +84,9 @@ impl Builder {
                 allow = !retry;
                 continue;
             }
-            return (tree, flow, inputs);
+            // The frames that replay this layout keep its nodes (`LayoutCarry`).
+            let layout = window.capture_layout(root.0, root.1);
+            return (tree, flow, inputs, layout);
         }
     }
 

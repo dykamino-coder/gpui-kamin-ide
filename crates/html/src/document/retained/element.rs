@@ -3,8 +3,10 @@
 
 use super::{Builder, FrameKey, Slot};
 mod build_in;
+mod carry;
 mod frame_record;
 use crate::layout::reuse::FlowReuse;
+pub(super) use carry::LayoutCarry;
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
     LayoutId, Pixels, Window,
@@ -150,6 +152,7 @@ impl Element for Retained {
             root.hosted.set(true);
         }
         self.prepaint_record(id, bounds, window, cx);
+        self.slot.carry.carry_late(window);
         // After the record: hit areas of the bars at the offset now.
         let bars = self
             .builder
