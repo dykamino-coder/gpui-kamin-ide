@@ -116,7 +116,7 @@ pub(in crate::animation) fn plan(
         })
     };
     let values = {
-        let own = e.style.used().clone();
+        let own = e.style.used();
         let (frames, spec, opts) = (frames.clone(), spec.clone(), opts.clone());
         Rc::new(move |elapsed| {
             let frame = sample_at(&frames, &spec, elapsed, opts.cx.vcx());
