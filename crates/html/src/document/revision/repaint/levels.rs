@@ -15,40 +15,10 @@ use crate::document::revision::mutation::Batch;
 use crate::document::revision::source_index::SourceIndex;
 use crate::dom::ProbedRest;
 use crate::style::computed::Damage;
-use markup5ever_rcdom::Handle;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-/// An element whose boxes change (or the document), with the value that decides it.
-#[derive(Clone)]
-pub(super) struct Deeper {
-    /// The source element; the document node for a document-wide damage.
-    pub(super) handle: Handle,
-    pub(super) why: &'static str,
-}
-
-/// The elements a batch restyles, by their damage: the restyles a box takes
-/// in place (paint or layout values) by box number, and the elements whose
-/// boxes change.
-#[derive(Default)]
-pub(super) struct Levels {
-    pub(super) restyles: HashMap<u64, Restyle>,
-    pub(super) deeper: Vec<Deeper>,
-}
-
-impl Levels {
-    fn deeper(&mut self, handle: &Handle, why: &'static str) {
-        let handle = handle.clone();
-        self.deeper.push(Deeper { handle, why });
-    }
-
-    /// The whole document restyles: its rules or its cascades did not resolve.
-    pub(super) fn document(document: &Handle, why: &'static str) -> Self {
-        let mut levels = Self::default();
-        levels.deeper(document, why);
-        levels
-    }
-}
+mod set;
+pub(super) use set::Levels;
 
 impl Document {
     /// The damage of each element whose style the batch changes.
@@ -106,7 +76,8 @@ impl Document {
                 }
             }
         }
-        crate::paint_path::add(&crate::paint_path::RESTYLED_ELEMENTS, targets.len() as u64);
+        levels.restyled = targets.len() as u64;
+        crate::paint_path::add(&crate::paint_path::RESTYLED_ELEMENTS, levels.restyled);
         // Unwrapped `html`/`body` (`document::unwrap_document`) fold their values into
         // the cascades of their children's boxes: the probe folds them the same way.
         let Some(unwrapped) = fold::Unwrapped::add(&self.nodes, document, &mut targets) else {

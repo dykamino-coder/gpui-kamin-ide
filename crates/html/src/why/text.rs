@@ -93,6 +93,7 @@ pub(super) fn render(out: &Value) -> String {
         roots::render(&mut s, &f["between"]["document_roots"], "root before");
         roots::render(&mut s, &f["document_roots"], "root");
         super::layout_inputs::render(&mut s, &f["layout_inputs"]);
+        super::rebuilds::render(&mut s, f);
         let phases: Vec<String> = f["phases_ms"]
             .as_object()
             .into_iter()
