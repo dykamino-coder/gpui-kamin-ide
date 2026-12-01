@@ -71,7 +71,8 @@ pub(crate) fn root_scroll(handle: &gpui::ScrollHandle) {
 /// The text form of one frame's ledger and geometry.
 pub(super) fn render(s: &mut String, f: &Value) {
     let r = &f["rebuilds"];
-    if let Some(nodes) = r["nodes"].as_object() {
+    // A frame that did nothing again (a replay) prints no ledger line.
+    if let Some(nodes) = (r["nodes"].as_object()).filter(|n| n.values().any(|v| v != 0)) {
         let counts: Vec<String> = (WORKS.iter())
             .map(|k| format!("{k}={}", nodes.get(*k).unwrap_or(&json!(0))))
             .collect();

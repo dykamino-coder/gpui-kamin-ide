@@ -54,14 +54,27 @@ pub fn layout_input(detail: impl FnOnce() -> String) {
     }
 }
 
+/// An input at the caller asked for the next draw (a hover the pointer
+/// changed): the first `request_layout` of that draw names it.
+#[track_caller]
+#[inline]
+pub fn draw_request(detail: impl FnOnce() -> String) {
+    if enabled() && kept_here() {
+        let site = Location::caller();
+        let text = format!("draw after {} at {}:{}", detail(), site.file(), site.line());
+        LEDGER.lock().request = Some(text.replace('\\', "/"));
+    }
+}
+
 /// The document's `call`-th `request_layout` of a draw, made at the caller.
 #[track_caller]
 pub fn layout_call(call: u32) {
     if enabled() && kept_here() {
         let site = Location::caller();
         let mut l = LEDGER.lock();
+        let request = if call == 1 { l.request.take() } else { None };
         let initiator = match (call, l.input.take()) {
-            (1, _) => "draw".to_owned(),
+            (1, _) => request.unwrap_or_else(|| "draw".to_owned()),
             (_, Some(input)) => input,
             (_, None) => "repeat in the same draw, no layout input recorded".to_owned(),
         };

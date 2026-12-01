@@ -21,7 +21,7 @@ use std::panic::Location;
 const KEPT: usize = 64;
 
 mod marks;
-pub use marks::{LayoutCall, Source, layout_call, layout_input, source};
+pub use marks::{LayoutCall, Source, draw_request, layout_call, layout_input, source};
 
 /// The kinds of work, in the order of `Rebuilds::nodes`.
 pub const WORKS: [&str; 4] = ["style", "layout", "build", "paint"];
@@ -124,6 +124,8 @@ struct Ledger {
     source: &'static str,
     /// The last layout input that changed in this draw.
     input: Option<String>,
+    /// The input that asked for the next draw (`draw_request`).
+    request: Option<String>,
 }
 
 static LEDGER: Shared<Ledger> = Shared::new(Ledger {
@@ -134,6 +136,7 @@ static LEDGER: Shared<Ledger> = Shared::new(Ledger {
     frames: 0,
     source: "frame",
     input: None,
+    request: None,
 });
 
 fn add(to: &mut Rebuilds, r: &Rebuild) {
@@ -219,6 +222,7 @@ pub(super) fn clear() {
     l.frame = Rebuilds::new();
     l.frame_calls = 0;
     l.input = None;
+    l.request = None;
 }
 
 #[cfg(test)]

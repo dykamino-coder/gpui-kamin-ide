@@ -28,7 +28,8 @@ fn records_count_exactly_and_keep_a_bounded_list() {
     rebuild(Work::Style, 0, 4, "invalidation", String::new);
     let r = take_rebuilds();
     assert_eq!(r.entries.len(), KEPT);
-    assert_eq!(r.more, 6);
+    // 1 + KEPT + 5 + 1 records, KEPT of them kept.
+    assert_eq!(r.more, 7);
     assert_eq!(r.nodes, [4, 0, 3 * (KEPT as u64 + 5), 1]);
     assert_eq!(r.records, [1, 0, KEPT as u64 + 5, 1]);
     let first = &r.entries[0];
@@ -62,6 +63,16 @@ fn a_repeated_layout_names_the_input_that_changed() {
     );
     assert!(calls[1].initiator.contains("rebuild/tests.rs:"));
     assert!(calls[2].initiator.starts_with("repeat in the same draw"));
+    // The input that asked for a draw names its first call.
+    draw_request(|| "a pointer move changed :hover".into());
+    layout_call(1);
+    let first = &take_rebuilds().layout_calls[0];
+    assert!(
+        first
+            .initiator
+            .starts_with("draw after a pointer move changed :hover at "),
+        "{first:?}"
+    );
 }
 
 #[test]
