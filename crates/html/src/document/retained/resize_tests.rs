@@ -4,6 +4,7 @@
 mod alone_table;
 mod hovered_paragraph;
 mod painted_rows;
+mod refusals;
 mod replay_records;
 
 use super::tests::{View, frame, open};

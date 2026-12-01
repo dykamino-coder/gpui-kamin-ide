@@ -7195,7 +7195,9 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let mut layout_engine = self.layout_engine.take().unwrap();
-        layout_engine.compute_layout(layout_id, available_space, self, cx);
+        crate::taffy::layout_pass_work(|| {
+            layout_engine.compute_layout(layout_id, available_space, self, cx)
+        });
         self.layout_engine = Some(layout_engine);
     }
 

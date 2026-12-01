@@ -34,6 +34,9 @@ pub use final_geometry::{FinalLayout, LayoutEpoch, LayoutSpace, LayoutTreeId};
 pub use measured_box::MeasuredBox;
 pub use measured_content::{LineFit, MeasuredContent, MeasuredStaticPosition};
 pub use measurement::LayoutMeasurement;
+mod work;
+pub(crate) use work::{nested as nested_layout_work, pass as layout_pass_work};
+pub use work::{LayoutWork, layout_work, time_layout_work};
 
 impl TaffyLayoutEngine {
     /// KaminIDE patch: the layout tree and the engine's maps for the engine bench's memory
@@ -128,6 +131,12 @@ pub trait Measure: 'static {
     fn line_fit(&self) -> Option<LineFit> {
         None
     }
+
+    /// The leaf this measure joins as its new function (claimed by its key
+    /// for a new pass) had `fit` from its last performed layout. A pass that
+    /// takes the leaf's size from the cache performs no measure, so the lines
+    /// of that layout stay the leaf's until this function performs one.
+    fn inherit_line_fit(&mut self, _fit: Option<LineFit>) {}
 }
 
 /// KaminIDE patch: a host measure that may give a smaller form of itself

@@ -118,6 +118,10 @@ pub(super) struct Retained {
     /// Host values derived from a node's subtree (`Window::set_layout_memo`),
     /// valid while the node keeps its stamp.
     memos: FxHashMap<NodeId, Rc<dyn Any>>,
+    /// Line fits of the measured leaves whose functions retired at the end of
+    /// a pass (`retire`): the lines of their last performed layout, which a
+    /// pass that takes the leaf's size from its cache does not measure again.
+    fits: FxHashMap<NodeId, super::LineFit>,
     /// Requested styles of nodes a pass overrode in place (shrink-to-fit caps,
     /// root stretch): restored at the end of the pass, so the next request
     /// with the same style claims the node again.
@@ -229,6 +233,7 @@ impl TaffyLayoutEngine {
     /// The previous measured leaf that a keyed request claims. The new
     /// measure function replaces the old one; the leaf's measured outputs
     /// (static positions, line baselines) and cache stay.
+    #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
     pub(super) fn claim_measured(
         &mut self,
         key: u64,
@@ -271,6 +276,10 @@ impl TaffyLayoutEngine {
         self.unlist(key, node);
         let fresh = context.take()?;
         if let Some(old) = self.taffy.get_node_context_mut(node) {
+            // The cached layout of the leaf stays valid for the new function,
+            // and so do the lines of it (`Measure::inherit_line_fit`).
+            let fit = self.retained.fits.remove(&node).or_else(|| old.measure.borrow().line_fit());
+            fresh.measure.borrow_mut().inherit_line_fit(fit);
             old.measure = fresh.measure;
             old.kept = false;
         }
@@ -325,6 +334,9 @@ impl TaffyLayoutEngine {
         if let Some(key) = self.retained.keys.remove(&node) {
             self.unlist(key, node);
         }
+        // The storage takes a new leaf, which has no lines yet.
+        self.retained.fits.remove(&node);
+        super::work::count(|work| work.nodes_recycled += 1);
         Some(node)
     }
 
@@ -335,12 +347,15 @@ impl TaffyLayoutEngine {
         let adopted = self.taffy.adopt_equal_style(node, style);
         debug_assert!(adopted, "a claimed node has the requested style");
         self.retained.claimed += 1;
+        super::work::count(|work| work.nodes_claimed += 1);
         self.retained.note(node);
         LayoutId(node)
     }
 
     /// Register a node created in this pass; `key` is its layout key.
     pub(super) fn created(&mut self, node: LayoutId, key: Option<u64>) -> LayoutId {
+        // Recycled storage is counted by `recycle`.
+        super::work::count(|work| work.nodes_created += 1);
         if self.frame_tree {
             self.retained.astray = true;
             self.retained.note(node.0);
@@ -357,6 +372,8 @@ impl TaffyLayoutEngine {
 
     /// End a pass of the frame tree: drop the nodes this pass did not request
     /// and make its requests the candidates of the next pass.
+    // Reads the line fits of the leaves' functions (`StackSafe`).
+    #[cfg_attr(feature = "stacker", stacksafe::stacksafe)]
     pub(super) fn retire(&mut self) {
         if self.retained.stale.get() {
             self.forget();
@@ -378,10 +395,14 @@ impl TaffyLayoutEngine {
             self.taffy.retain_nodes(|node| live.contains(&node));
         }
         retained.memos.retain(|node, _| live.contains(node));
+        retained.fits.retain(|node, _| live.contains(node));
         // A kept leaf is measured again only by the function of the request
         // that claims it, so the old function and everything it captured (a
         // whole paragraph probe) need not outlive the frame. Leaves the host
         // keeps (`keep_measures`) keep their functions for one more pass.
+        // The line fit of the leaf's last performed layout is the leaf's, not
+        // the function's: it stays in `fits` (a retired function has none, so
+        // a leaf retired twice keeps the entry of its last real function).
         let stub = retired_measure(retained.stale.clone());
         for node in &live {
             if self.taffy.has_node_context(*node)
@@ -390,6 +411,9 @@ impl TaffyLayoutEngine {
                 context.remeasured = false;
                 context.kept = std::mem::take(&mut context.keep_measure);
                 if !context.kept {
+                    if let Some(fit) = context.measure.borrow().line_fit() {
+                        retained.fits.insert(*node, fit);
+                    }
                     context.measure = stub.clone();
                 }
             }
@@ -521,6 +545,7 @@ impl TaffyLayoutEngine {
             self.retained.note(node);
         }
         self.retained.claimed += u64::from(subtree.len);
+        super::work::count(|work| work.nodes_claimed_whole += u64::from(subtree.len));
         subtree.pass = self.retained.pass.0;
         subtree.start = start;
         Some(LayoutId(root))
@@ -617,6 +642,11 @@ impl TaffyLayoutEngine {
     /// Nodes claimed from previous passes since the engine was created.
     pub fn claimed_nodes(&self) -> u64 {
         self.retained.claimed
+    }
+
+    /// The line fit of a measured leaf whose function retired (`fits`).
+    pub(super) fn retired_line_fit(&self, node: NodeId) -> Option<super::LineFit> {
+        self.retained.fits.get(&node).copied()
     }
 }
 

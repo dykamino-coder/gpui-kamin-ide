@@ -43,6 +43,7 @@ mod recorder;
 test_pub_mod! { mod replay; }
 mod source;
 mod stats;
+pub use stats::REFUSALS;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -69,11 +70,16 @@ pub use store::{Damage, Store};
 /// анонимного бокса окна (`html-viewport`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Root {
-    Body { html: Option<u64>, body: u64 },
+    Body {
+        html: Option<u64>,
+        body: u64,
+    },
     TopLevel,
     /// The children of the window box, by the address and length of the list:
     /// the anonymous box has no node of its own to name it.
-    Viewport { flow: (usize, usize) },
+    Viewport {
+        flow: (usize, usize),
+    },
 }
 
 /// The nodes under the window box of a document under its root scroller

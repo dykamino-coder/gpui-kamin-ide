@@ -112,7 +112,8 @@ fn a_build_after_replayed_frames_claims_the_kept_layout(cx: &mut TestAppContext)
         let built = now.0.0 > last.0.0;
         if built && replayed {
             claims.push(now.1 - last.1);
-        }        replayed = now.0.1 > last.0.1 && !built;
+        }
+        replayed = now.0.1 > last.0.1 && !built;
         last = now;
     }
     assert!(!claims.is_empty(), "the path leaves the recorded interest");

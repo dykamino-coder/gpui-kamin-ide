@@ -88,6 +88,7 @@ pub(super) fn render(out: &Value) -> String {
         work::window_frames(&mut s, &f["window_frames"], &f["between"]["window_frames"]);
         pairs(&mut s, "path ", &f["paint_path"]);
         pairs(&mut s, "blocks", &f["blocks"]);
+        pairs(&mut s, "layout_engine", &f["layout_engine"]);
         super::paint_work::render_frame(&mut s, f);
         super::layout_work::render(&mut s, &f["layout_work"]);
         super::element_kinds::render(&mut s, &f["request_layout_kinds"]);

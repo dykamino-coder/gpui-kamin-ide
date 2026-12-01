@@ -2,7 +2,33 @@
 //! box fails, by name: the `why` journal of a refused paragraph names it
 //! (`paragraph.subtree`).
 
+use super::CounterOrigin;
 use crate::dom::Element;
+
+/// The counter origin of a skip record of `e` (`plain::skip_origin`), or
+/// which condition its first element that is not inert fails, as an index
+/// of `REFUSALS` (the `why` journal counts the refused root-flow blocks).
+pub(in crate::layout::reuse) fn skip_check(
+    e: &Element,
+    vcx: crate::values::ValueCx<'_>,
+) -> Result<CounterOrigin, usize> {
+    use crate::layout::reuse::stats::refusal;
+    let mut origin = CounterOrigin::Relative;
+    let mut why = 0;
+    let all = super::all_elements(e, |node| {
+        if origin == CounterOrigin::Relative && super::super::content::inert_node(node, vcx) {
+            return true;
+        }
+        origin = CounterOrigin::Fixed;
+        why = match () {
+            _ if !super::flow_kind(node) => const { refusal("refused_subtree_not_flow") },
+            _ if !super::unlayered(node) => const { refusal("refused_subtree_layered") },
+            _ => return true,
+        };
+        false
+    });
+    if all { Ok(origin) } else { Err(why) }
+}
 
 /// The first element of the subtree of `e` that is not inert, and the first
 /// condition it fails; `None` if all are inert.

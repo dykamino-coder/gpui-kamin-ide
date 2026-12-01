@@ -139,7 +139,9 @@ impl Window {
     /// KaminIDE patch: temporary independent layout for intrinsic queries.
     /// Use `with_retained_layout` when the element must survive until paint.
     pub fn with_nested_layout<R>(&mut self, f: impl FnOnce(&mut Window) -> R) -> R {
-        self.with_retained_layout(&mut RetainedLayout::default(), f)
+        crate::taffy::nested_layout_work(|| {
+            self.with_retained_layout(&mut RetainedLayout::default(), f)
+        })
     }
 
     /// Activate a prepared subtree, restoring both engines even on unwind.

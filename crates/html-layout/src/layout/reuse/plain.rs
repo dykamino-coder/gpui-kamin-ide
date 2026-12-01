@@ -14,18 +14,6 @@ pub(super) enum CounterOrigin {
     Relative,
 }
 
-pub(super) fn skip_origin(e: &Element, vcx: crate::values::ValueCx<'_>) -> Option<CounterOrigin> {
-    let mut origin = CounterOrigin::Relative;
-    all_elements(e, |node| {
-        if origin == CounterOrigin::Relative && super::content::inert_node(node, vcx) {
-            return true;
-        }
-        origin = CounterOrigin::Fixed;
-        inert(node)
-    })
-    .then_some(origin)
-}
-
 /// Элемент `e` сам инертен: обычный поток или таблица, без собственного слоя.
 fn inert(e: &Element) -> bool {
     flow_kind(e) && unlayered(e)
@@ -237,7 +225,7 @@ mod tests;
 
 mod edges;
 mod image;
-mod reason;
+pub(super) mod reason;
 pub(super) use edges::edges_free;
 pub(super) use image::store_image;
 pub(super) use reason::not_inert;

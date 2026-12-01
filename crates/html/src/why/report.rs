@@ -20,8 +20,27 @@ pub struct Report {
 pub struct Watch {
     frames: FrameCounters,
     path: [u64; crate::paint_path::NAMES.len()],
-    blocks: [(&'static str, u64); 8],
+    blocks: Vec<(&'static str, u64)>,
+    layout: gpui::LayoutWork,
     between: Value,
+}
+
+/// The layout work of the frame (`gpui::LayoutWork`): nodes made, claimed
+/// with their caches, measured, the Taffy cache's answers, nested engines,
+/// and inclusive times while a report reads them.
+pub(super) fn layout_engine(w: &gpui::LayoutWork) -> Value {
+    let ms = |ns: u64| ns as f64 / 1e6;
+    json!({
+        "nodes_created": w.nodes_created, "nodes_recycled": w.nodes_recycled,
+        "nodes_claimed": w.nodes_claimed, "nodes_claimed_whole": w.nodes_claimed_whole,
+        "measures_performed": w.measures_performed, "measures_probed": w.measures_probed,
+        "cache_leaf_hits": w.cache.leaf_hits, "cache_leaf_misses": w.cache.leaf_misses,
+        "cache_parent_hits": w.cache.parent_hits, "cache_parent_misses": w.cache.parent_misses,
+        "layouts": w.layouts, "nested_layouts": w.nested_layouts,
+        "nested_in_layout": w.nested_in_layout,
+        "layout_ms": ms(w.layout_ns), "measure_ms": ms(w.measure_ns),
+        "nested_ms": ms(w.nested_ns), "nested_in_layout_ms": ms(w.nested_in_layout_ns),
+    })
 }
 
 /// The block reuse counters that moved from `before` to `after`.
@@ -34,6 +53,12 @@ fn blocks(before: &[(&'static str, u64)], after: &[(&'static str, u64)]) -> Valu
     )
 }
 
+impl Drop for Report {
+    fn drop(&mut self) {
+        gpui::time_layout_work(false);
+    }
+}
+
 impl Default for Report {
     fn default() -> Self {
         Self::new()
@@ -42,6 +67,8 @@ impl Default for Report {
 
 impl Report {
     pub fn new() -> Self {
+        // The layout engines read the clock for `layout_work` while a report lives.
+        gpui::time_layout_work(true);
         Self {
             frames: Vec::new(),
             owners: super::memory::Owners::default(),
@@ -60,6 +87,7 @@ impl Report {
             frames: doc.frame_counters(),
             path: crate::paint_path::read(),
             blocks: doc.block_counts(),
+            layout: gpui::layout_work(),
             between,
         }
     }
@@ -144,6 +172,7 @@ impl Report {
             "verdict": if counts.0 > 0 { "built" } else if counts.1 > 0 { "replayed" } else { "none" },
             "paint_path": path, "group_reasons": group_reasons, "memory": memory, "between": watch.between,
             "blocks": blocks(&watch.blocks, &doc.block_counts()),
+            "layout_engine": layout_engine(&gpui::layout_work().since(&watch.layout)),
         });
         for (key, value) in common.as_object().into_iter().flatten() {
             entry[key] = value.clone();

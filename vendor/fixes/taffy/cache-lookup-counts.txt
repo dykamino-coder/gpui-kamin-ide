@@ -1,0 +1,1 @@
+`tree::kamin_work` counts the layout cache lookups of the thread's `TaffyTree`s (leaves and nodes with children, answered or missed) with a plain thread-local add per lookup. The host's frame journal keeps the differences per frame, to tell a layout pass that reuses its caches from one laid out cold. No behaviour changes.

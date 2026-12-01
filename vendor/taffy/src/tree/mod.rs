@@ -45,6 +45,8 @@ mod kamin_output;
 pub use kamin_calc::calc_value;
 #[cfg(all(feature = "taffy_tree", feature = "std"))]
 pub use kamin_calc::{calc_handle, CalcScope};
+#[cfg(all(feature = "taffy_tree", feature = "std"))]
+pub mod kamin_work;
 
 pub use layout::DetailedLayoutInfo;
 

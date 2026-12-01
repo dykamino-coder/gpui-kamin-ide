@@ -11,6 +11,7 @@ use std::rc::Rc;
 mod far;
 mod held;
 pub(crate) mod mark;
+mod refusal;
 mod replay;
 mod skip;
 mod substitute;
@@ -198,31 +199,30 @@ impl FlowCx {
         opts: &RenderOpts,
         out: &mut Vec<AnyElement>,
     ) {
+        use super::stats::refusal;
         let now = mark_of(opts, out.len());
-        let single = !self.floats.get()
-            && e.node_id != 0
-            && now.out == mark.out + 1
-            && now.outlines == mark.outlines
-            && now.coordinates == mark.coordinates
-            && now.late == mark.late
-            && now.queued == mark.queued
-            && out.last().is_some_and(|el| el.paint_metadata().is_none());
-        if !single {
+        if let Some(why) = self.not_single(e, &mark, &now, out) {
+            self.refuse(why);
             return;
         }
         if self.restyled(e) {
             // A run of restyles records only the replays of blocks that paint
             // nothing in their colour: a recolour replays them (`unread_color`).
+            self.refuse(const { refusal("refused_restyled") });
             self.record_replay(e, mark, now.start, opts, out);
             return;
         }
-        if (self.settled || self.resized) && (!edge || self.edges) {
-            mark.skip_origin = super::plain::skip_origin(e, opts.cx.vcx());
-        }
+        let check = self.skip_check(e, edge, opts);
+        mark.skip_origin = check.ok();
         let skip_at = mark
             .skip_origin
             .and_then(|origin| self.record_skip(e, &mark, now.start, origin, opts, out));
         let skip = skip_at.is_some();
+        match check.err() {
+            Some(why) => self.refuse(why),
+            None if !skip => self.refuse(const { refusal("refused_skip_declined") }),
+            None => {}
+        }
         // Блок, обёрнутый для пропуска, не пишется для повтора:
         // - первой устоявшейся сборкой: она собирает весь поток, а ближние
         //   блоки для повтора запишет следующая (`mark::replay_worth_recording`);

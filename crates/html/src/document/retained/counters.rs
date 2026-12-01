@@ -77,8 +77,10 @@ impl Document {
     /// The block reuse counters by name, for the journal's per-frame
     /// difference (`why::Report`): which blocks a built frame recorded,
     /// skipped, replayed or laid out from a kept subtree.
-    pub(crate) fn block_counts(&self) -> [(&'static str, u64); 8] {
+    pub(crate) fn block_counts(&self) -> Vec<(&'static str, u64)> {
         let s = self.reuse.stats.get();
+        let refused = crate::layout::reuse::REFUSALS.iter().zip(s.refused);
+        let refused = refused.map(|(name, n)| (*name, n));
         [
             ("tracked", s.tracked),
             ("recorded", s.recorded),
@@ -89,6 +91,9 @@ impl Document {
             ("contents", s.contents),
             ("refused_frames", s.rebuilt_frames),
         ]
+        .into_iter()
+        .chain(refused)
+        .collect()
     }
 
     /// Far blocks laid out from their kept layout subtree (`layout::reuse::far`).

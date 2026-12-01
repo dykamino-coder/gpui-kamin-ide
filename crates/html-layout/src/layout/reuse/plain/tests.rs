@@ -4,6 +4,10 @@ use super::*;
 use crate::dom::{Marks, Text};
 use crate::style::computed::Computed;
 
+fn skip_origin(e: &Element, vcx: crate::values::ValueCx<'_>) -> Option<CounterOrigin> {
+    reason::skip_check(e, vcx).ok()
+}
+
 fn el(tag: &str, children: Vec<Node>) -> Element {
     Element::synthetic(tag, Computed::default(), Marks::default(), children)
 }

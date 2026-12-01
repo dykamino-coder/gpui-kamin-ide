@@ -193,7 +193,13 @@ pub(super) fn leaf(
                 height: input.known_dimensions.height.is_some(),
             };
         }
+        let start = super::work::start();
         let measured = context.measure.borrow_mut().measure(known, available, geometry, window, cx);
+        super::work::spent(start, |work| &mut work.measure_ns);
+        super::work::count(|work| match performed {
+            true => work.measures_performed += 1,
+            false => work.measures_probed += 1,
+        });
         let output = measured.to_native(scale);
         // Intrinsic probes must not replace metadata belonging to a cached full layout.
         if performed {

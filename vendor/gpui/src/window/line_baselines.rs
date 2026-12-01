@@ -144,4 +144,8 @@ impl<M: crate::CompactMeasure> crate::Measure for Scoped<M> {
     fn line_fit(&self) -> Option<crate::LineFit> {
         self.fit
     }
+
+    fn inherit_line_fit(&mut self, fit: Option<crate::LineFit>) {
+        self.fit = fit;
+    }
 }

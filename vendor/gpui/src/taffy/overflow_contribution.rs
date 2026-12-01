@@ -60,7 +60,8 @@ impl TaffyLayoutEngine {
     ) -> bool {
         use taffy::TraversePartialTree;
         let node = id.into();
-        if let Some(fit) = self.taffy.get_node_context(node).and_then(|c| c.measure.borrow().line_fit()) {
+        let fit = self.taffy.get_node_context(node).and_then(|c| c.measure.borrow().line_fit());
+        if let Some(fit) = fit.or_else(|| self.retired_line_fit(node)) {
             let width = self.taffy.unrounded_layout(node).size.width / scale;
             return f(Pixels(width), fit);
         }

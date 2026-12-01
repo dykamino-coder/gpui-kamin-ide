@@ -91,6 +91,61 @@ fn redraws_do_not_walk_owners_and_explicit_snapshots_follow_mutations(cx: &mut T
     }
 }
 
+/// A built frame tells what its layout did (`layout_engine`): the nodes it
+/// made or claimed, its measures and Taffy cache answers, and its times.
+#[gpui::test]
+fn a_built_frame_records_the_work_of_its_layout(cx: &mut TestAppContext) {
+    let (_one, reader) = crate::why::test_reader();
+    drop(reader);
+    let mut report = Report::new();
+    let (host, cx) = cx.add_window_view(|window, cx| {
+        let page = format!("<main>{}</main>", "<p>new text</p>".repeat(20));
+        let mut doc = Document::builder(&page, "");
+        Host(DocumentView::open(&mut doc, size(px(400.), px(300.)), window, cx).unwrap())
+    });
+    let page = cx.update(|_, cx| host.read(cx).0.clone());
+    // An edit lays the document out again; the sample spans its draws.
+    let watch = cx.update(|_, cx| report.watch(page.read(cx).document()));
+    cx.update(|_, cx| {
+        page.update(cx, |page, cx| {
+            let edited = format!("<main>{}</main>", "<p>other words</p>".repeat(30));
+            page.document_mut().update(&edited, "").unwrap();
+            cx.notify();
+        })
+    });
+    for _ in 0..3 {
+        draw(cx);
+    }
+    cx.update(|_, cx| {
+        report
+            .record(watch, page.read(cx).document(), false, json!({}))
+            .unwrap();
+    });
+    let work = &report.to_json()["frames"][0]["layout_engine"];
+    let made = work["nodes_created"].as_u64().unwrap() + work["nodes_claimed"].as_u64().unwrap();
+    assert!(made >= 20, "{work}");
+    assert!(work["layouts"].as_u64().unwrap() >= 1, "{work}");
+    assert!(work["measures_performed"].as_u64().unwrap() >= 20, "{work}");
+    assert!(
+        work["layout_ms"].as_f64().unwrap() > 0.,
+        "timed while a report lives: {work}"
+    );
+    let lookups = [
+        "cache_leaf_hits",
+        "cache_leaf_misses",
+        "cache_parent_hits",
+        "cache_parent_misses",
+    ];
+    assert!(
+        lookups
+            .iter()
+            .map(|k| work[k].as_u64().unwrap())
+            .sum::<u64>()
+            > 0,
+        "{work}"
+    );
+}
+
 #[test]
 fn the_block_counters_name_only_what_a_frame_moved() {
     let before = [("tracked", 4), ("recorded", 2), ("skipped", 0)];

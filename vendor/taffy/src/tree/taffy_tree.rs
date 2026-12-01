@@ -554,7 +554,10 @@ impl<NodeContext> TraverseTree for TaffyTree<NodeContext> {}
 // CacheTree impl for TaffyTree
 impl<NodeContext> CacheTree for TaffyTree<NodeContext> {
     fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.nodes[node_id.into()].cache.get(input)
+        let found = self.nodes[node_id.into()].cache.get(input);
+        #[cfg(feature = "std")]
+        super::kamin_work::note_lookup(self.children[node_id.into()].is_empty(), found.is_some());
+        found
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {
@@ -893,7 +896,10 @@ where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
     fn cache_get(&mut self, node_id: NodeId, input: &LayoutInput) -> Option<LayoutOutput> {
-        self.taffy.nodes[node_id.into()].cache.get(input)
+        let found = self.taffy.nodes[node_id.into()].cache.get(input);
+        #[cfg(feature = "std")]
+        super::kamin_work::note_lookup(self.taffy.children[node_id.into()].is_empty(), found.is_some());
+        found
     }
 
     fn cache_store(&mut self, node_id: NodeId, input: &LayoutInput, layout_output: LayoutOutput) {

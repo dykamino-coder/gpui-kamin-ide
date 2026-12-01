@@ -57,10 +57,6 @@ impl LayoutCarry {
         };
         let kept = window.request_retained_layout(&mut layout).is_some();
         if kept {
-            // The leaves keep the functions of their last measure: a build
-            // that claims a leaf by its key and finds its size cached reads
-            // the lines of that measure (`Window::subtree_line_fits`).
-            window.keep_retained_measures(&layout, false);
             self.layout.set(Some(layout));
         }
         kept
