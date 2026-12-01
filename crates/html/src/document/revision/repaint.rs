@@ -24,6 +24,7 @@ mod rebox;
 pub(in crate::document) mod roots;
 mod shadow_scope;
 mod transition_start;
+mod why_rebuild;
 mod why_value;
 
 use super::boxes::Boxes;
@@ -102,6 +103,7 @@ impl Document {
             values.traversal.retain(input);
             return roots::fall_back_document("index");
         };
+        why_rebuild::levels(&levels);
         let at = std::time::Instant::now();
         let boxes = kept.boxes(&self.nodes);
         why::add_since(&why::BOXES_NS, at);

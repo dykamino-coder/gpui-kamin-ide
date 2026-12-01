@@ -20,6 +20,7 @@ use super::mutation::{Batch, States};
 use super::{ApplyError, BuildReport, Document, RevisionStatus};
 use crate::dom::shadow::flat::flat_chain;
 use crate::style::css::ElementState;
+use kamin_style::journal::Work::Build;
 use markup5ever_rcdom::Handle;
 use std::rc::Rc;
 
@@ -187,6 +188,7 @@ impl Document {
         (key, revision): (u64, crate::budget::RevisionBudget),
         started: crate::work::Clock,
     ) -> Result<BuildReport, ApplyError> {
+        let _source = crate::why::enabled().then(|| kamin_style::journal::source(batch.source()));
         let plan = planned
             .then(|| self.plan(batch, theme_css, None, invalidation.as_ref(), &revision))
             .flatten();
@@ -209,6 +211,7 @@ impl Document {
             return Ok(self.report());
         }
         crate::paint_path::add(&crate::paint_path::REFUSED_REBUILT, 1);
+        kamin_style::journal::rebuild(Build, 0, 1, "plan_refused", || "the document".into());
         let _rebuild = Since(&crate::paint_path::REBUILD_NS, std::time::Instant::now());
         self.rebuild(batch, invalidation, theme_css, key, revision)
             .map_err(ApplyError::Rejected)

@@ -49,6 +49,8 @@ impl Drop for Subscription {
     fn drop(&mut self) {
         if READERS.fetch_sub(1, Relaxed) == 1 {
             take();
+            rebuild::clear();
+            take_geometry();
             crate::resources::css_images::forget_why();
         }
     }
@@ -153,6 +155,9 @@ impl Journal {
 
 mod frames;
 pub use frames::{scroll_animation_frame, window_document_build, window_frame};
+mod geometry;
+mod rebuild;
+pub use {geometry::*, rebuild::*};
 
 fn with(f: impl FnOnce(&mut Journal)) {
     f(&mut JOURNAL.lock());

@@ -44,6 +44,8 @@ impl Hud {
 
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
+        #[cfg(feature = "why-profiler")]
+        self.frames.watch(self.visible);
         // A hidden panel takes no samples; the next one starts a fresh interval.
         self.last = None;
         self.lines = vec!["Profiler: first sample in one second".into()];
@@ -76,6 +78,7 @@ impl Hud {
                 frames.skipped,
                 frames.lost
             ));
+            lines.push(self.frames.rebuild_line());
         }
         #[cfg(not(feature = "why-profiler"))]
         lines.push("FRAMES  built without engine journal (why-profiler)".to_owned());

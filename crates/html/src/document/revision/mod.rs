@@ -31,6 +31,7 @@ pub use mutation::{Mutation, SourceNode};
 pub(super) use repaint::Kept;
 
 use super::{BuildReport, Document, DocumentFailure, RevisionStatus, base_url};
+use kamin_style::journal::Work::Build;
 
 impl Document {
     /// Ledger сохраняется при update и разделяется всеми views документа.
@@ -55,6 +56,7 @@ impl Document {
     /// рубеж: пока пришедший кусок не изменил разметку, дерево остаётся тем
     /// же, и кадр стоит ровно столько же, сколько нативный.
     pub fn update(&mut self, html: &str, theme_css: &str) -> Result<BuildReport, DocumentFailure> {
+        let _source = crate::why::enabled().then(|| kamin_style::journal::source("markup"));
         let revision = self.budget().revision();
         revision.source(html, theme_css).map_err(|error| {
             let mut failure = DocumentFailure::new(super::FailureReason::Budget(error));
@@ -124,6 +126,7 @@ impl Document {
             #[cfg(feature = "engine-bench")]
             let parse = source.parse;
             drop(source);
+            kamin_style::journal::rebuild(Build, 0, 1, "plan_refused", || "the document".into());
             let report = self.rebuild(&mut batch, invalidation, theme_css, key, revision)?;
             #[cfg(feature = "engine-bench")]
             {
@@ -133,6 +136,7 @@ impl Document {
             return Ok(report);
         }
         crate::paint_path::add(&crate::paint_path::REFUSED_SHAPE, 1);
+        kamin_style::journal::rebuild(Build, 0, 1, "shape", || "a new document".into());
         let media = self.state.media();
         let fonts = self.state.text.metrics.font_context();
         let state = super::state::DocState::continuing(media, &self.state);

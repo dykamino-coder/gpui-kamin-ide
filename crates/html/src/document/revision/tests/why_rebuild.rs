@@ -1,0 +1,36 @@
+//! The rebuild ledger of a `:hover` change: every record names the hover as
+//! its source, a style group as its reason and the element it reached.
+
+use super::states::source;
+use crate::document::Document;
+use kamin_style::journal::take_rebuilds;
+
+const LINK: &str = "<!doctype html><style>a{color:#00f;text-decoration:none}\
+    a:hover{color:#f00;text-decoration:underline}</style>\
+    <body><p>before <a id=l href=#x>link</a> after</p><p>other</p></body>";
+
+#[test]
+fn a_hover_records_what_it_rebuilt_and_why() {
+    let mut doc = Document::builder(LINK, "").build().unwrap();
+    let (_one, _reader) = crate::why::test_reader();
+    take_rebuilds();
+    let link = source(&doc.source_dom(), "l").unwrap();
+    for target in [Some(&link), None] {
+        doc.set_hovered(target).unwrap();
+        let r = take_rebuilds();
+        let what = format!("hovered {}: {r:#?}", target.is_some());
+        assert!(!r.entries.is_empty(), "{what}");
+        assert!(
+            r.entries.iter().all(|e| e.source == "state:hover"),
+            "{what}"
+        );
+        assert!(r.entries.iter().all(|e| !e.reason.is_empty()), "{what}");
+        assert!(r.nodes.iter().sum::<u64>() >= 1, "{what}");
+        let ((_, source, _), nodes) = r.top().expect("a main reason");
+        assert_eq!(source, "state:hover", "{what}");
+        assert!(nodes >= 1, "{what}");
+    }
+    // A state no rule reads restyles nothing and records nothing.
+    doc.set_active(Some(&link)).unwrap();
+    assert!(take_rebuilds().entries.is_empty());
+}

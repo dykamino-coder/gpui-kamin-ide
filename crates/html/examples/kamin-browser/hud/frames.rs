@@ -15,6 +15,8 @@ pub struct Frames {
     window: WindowId,
     last_present: Option<Instant>,
     _trace: TraceGuard,
+    /// The engine journal records while the panel shows (rebuild ledger).
+    why: Option<kamin_html::why::Subscription>,
 }
 
 #[derive(Default)]
@@ -63,7 +65,34 @@ impl Frames {
             collector: cx.foreground_journal().collector(),
             window: window.window_handle().window_id(),
             last_present: None,
+            why: Some(kamin_html::why::subscribe()),
         }
+    }
+
+    /// A hidden panel lets the journal go quiet (it costs nothing then).
+    pub fn watch(&mut self, on: bool) {
+        self.why = on.then(kamin_html::why::subscribe);
+    }
+
+    /// The last document frame that did work again: nodes by kind and the main reason.
+    pub fn rebuild_line(&self) -> String {
+        let Some(last) = kamin_html::why::last_rebuild() else {
+            return "REBUILD no frame rebuilt anything yet".to_owned();
+        };
+        let counts: Vec<String> = (kamin_html::why::REBUILD_WORKS.iter().zip(last.nodes))
+            .map(|(name, n)| format!("{name} {n}"))
+            .collect();
+        let top = last
+            .top
+            .map_or(String::new(), |((work, source, reason), n)| {
+                format!("   top {} {source} {reason} ({n})", work.name())
+            });
+        format!(
+            "REBUILD frame #{}: {}   layout calls {}{top}",
+            last.frame,
+            counts.join("  "),
+            last.layout_calls
+        )
     }
 
     pub fn drain(&mut self) -> Sample {

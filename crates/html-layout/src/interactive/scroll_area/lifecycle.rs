@@ -159,6 +159,9 @@ impl Element for ScrollArea {
                     .into_iter()
                     .any(|input| window.update_layout_input(input, || true))
             {
+                crate::why::layout_input(|| {
+                    format!("scrollbars of box {} {:?}", tree.node_id, child.2.bars())
+                });
                 return (paint_bounds, hitbox, Vec::new());
             }
             // Invalidation during prepaint is ignored by GPUI. Rebuild after

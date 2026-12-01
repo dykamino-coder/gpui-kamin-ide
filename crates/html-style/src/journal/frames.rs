@@ -6,6 +6,7 @@ use super::{enabled, kept_here, with};
 pub fn window_frame() {
     if enabled() && kept_here() {
         with(|journal| journal.window_frames += 1);
+        super::rebuild::roll();
     }
 }
 

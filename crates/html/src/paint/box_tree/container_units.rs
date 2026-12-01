@@ -57,6 +57,7 @@ impl LayoutObserver for ContainerInput {
         if window.update_layout_input(self.slot.container_input_id(), || {
             self.slot.set_container_size(input)
         }) {
+            kamin_style::journal::layout_input(|| format!("container size {input:?}"));
             // Геометрия потомков посчитана с прежним входом предка.
             return false;
         }

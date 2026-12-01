@@ -20,6 +20,7 @@
 
 use crate::document::{Document, bound_contract};
 use crate::{dom::Node, paint::box_tree::styled, style::computed::Damage};
+use kamin_style::journal::Work::Build;
 use std::rc::Rc;
 
 mod adopt;
@@ -100,7 +101,15 @@ impl Document {
                 );
                 self.replace_with(next);
             }
-            Plan::Restyled(edited, restyled, ..) => {
+            Plan::Restyled(edited, restyled, _, damage) => {
+                // DevTools `why`: the next frame builds the elements of these boxes again.
+                let why = if damage == Damage::Paint {
+                    "no_layer"
+                } else {
+                    "new_frame"
+                };
+                let n = restyled.len() as u64;
+                kamin_style::journal::rebuild(Build, 0, n, why, || format!("{damage:?}"));
                 let next = self.adopted(
                     edited.nodes,
                     Some(&restyled),
