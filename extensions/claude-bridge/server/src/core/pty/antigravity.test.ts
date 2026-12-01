@@ -74,6 +74,7 @@ afterEach(async () => {
   ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
   ;(await import('./antigravity-catalog')).resetAntigravityModelsForTests()
   ;(await import('./antigravity-status')).resetAntigravityStatusForTests()
+  ;(await import('./antigravity-usage')).resetAntigravityUsageForTests()
   h.models.clear()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
@@ -889,32 +890,28 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
 })
 
 describe('Antigravity engine card', () => {
-  it('shows the model list, the default model and the quota buckets the status line reported', async () => {
+  it("shows the model list, agy's own quota before any chat and the default model a chat ran", async () => {
     const { antigravityCardDriver } = await import('../engine/card-drivers')
     const { prepareAntigravityHome } = await import('./antigravity-home')
-    // Before any status line: the model list only.
-    const empty = await antigravityCardDriver.details(true)
-    expect(empty).toMatchObject({ models: 5 })
-    expect(empty).not.toHaveProperty('quotas')
-    expect(empty).not.toHaveProperty('defaultModel')
     // The shared account is signed in (agy's token file; invented content).
     fs.writeFileSync(path.join(prepareAntigravityHome().appDir, 'antigravity-oauth-token'), 'fake-token')
+    // Before any chat: the model list and agy's `/usage`, no default model yet.
+    const first = await antigravityCardDriver.details(true)
+    expect(first).toMatchObject({
+      models: 5,
+      quotas: [
+        { label: 'Fake weekly', description: 'Fake models — Fake weekly limit', remaining: 75, limit: 100, unit: '%' },
+        { label: 'Fake hourly', description: 'Fake models — 5h', remaining: 50, limit: 100, unit: '%' },
+      ],
+    })
+    expect(Date.parse(first.quotasAt!)).toBeGreaterThan(Date.now() - 60_000)
+    expect(first).not.toHaveProperty('defaultModel')
     const cli = await start({ model: null })
     cli.session.pty.write('first text\r')
     await expect
       .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
       .toBe(2)
-    const details = await antigravityCardDriver.details(false)
-    expect(details).toMatchObject({
-      models: 5,
-      defaultModel: 'fake-google-model',
-      // A disabled bucket has no share to show.
-      quotas: [
-        { label: 'Fake pool weekly', remaining: 75, limit: 100, unit: '%' },
-        { label: 'Fake pool hourly', remaining: 50, limit: 100, unit: '%' },
-      ],
-    })
-    expect(Date.parse(details.quotasAt!)).toBeGreaterThan(Date.now() - 60_000)
+    expect((await antigravityCardDriver.details(false)).defaultModel).toBe('fake-google-model')
     // The default saved in agy's settings (its `/model`) wins over the observed one.
     const settings = path.join(prepareAntigravityHome().appDir, 'settings.json')
     fs.writeFileSync(
@@ -928,17 +925,29 @@ describe('Antigravity engine card', () => {
     expect(await antigravityCardDriver.details(false)).not.toHaveProperty('quotas')
   }, 40000)
 
-  it("names agy's live quota keys by what they count", async () => {
-    const status = await import('./antigravity-status')
-    status.observeAntigravityStatus(
-      { quota: { '3p_5h': { remaining_fraction: 1 }, gemini_weekly: { remaining_fraction: 0.5 } } },
-      false,
-    )
-    expect(status.antigravityQuotas()?.buckets).toEqual([
-      { label: '3p 5h', description: 'Third-party models, 5-hour window', remaining: 100, limit: 100, unit: '%' },
-      { label: 'Gemini weekly', description: 'Gemini models, weekly window', remaining: 50, limit: 100, unit: '%' },
+  it("reads the quota buckets of agy's /usage JSON and ignores anything else", async () => {
+    const { parseAgyUsage } = await import('./antigravity-usage')
+    const answer = {
+      num_turns: 0,
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Pool A',
+              buckets: [
+                { id: 'a_5h', name: 'A 5h', window: '5h', remaining_fraction: 1.2 },
+                { id: 'a_x', name: 'A amount only', remaining_amount: 3 },
+              ],
+            },
+          ],
+        },
+      },
+    }
+    expect(parseAgyUsage(`Loading...\n${JSON.stringify(answer)}`)).toEqual([
+      { label: 'A 5h', description: 'Pool A — 5h', remaining: 100, limit: 100, unit: '%' },
     ])
-    status.resetAntigravityStatusForTests()
+    expect(parseAgyUsage('not json')).toEqual([])
   })
 
   it('never waits for or repeats a failing model list in a dashboard poll', async () => {

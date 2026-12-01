@@ -67,7 +67,6 @@ export function engineDetailItems(engine: DashboardEngine) {
       title: data.quotas?.length
         ? [
             ...engineQuotaItems(engine).map((q) => `${q.label}: ${q.value}`),
-            ...(data.quotasAt ? [`As of ${new Date(data.quotasAt).toLocaleString()}`] : []),
           ].join('\n')
         : undefined,
     },
@@ -106,10 +105,16 @@ export function quotaSummary(quotas: readonly Quota[] | undefined): string | und
 
 /** Each quota bucket with its name (and what it counts), as Account details lists them. */
 export function engineQuotaItems(engine: DashboardEngine) {
-  return (engine.details?.quotas ?? []).map((q) => ({
-    label: q.description ? `${q.label} (${q.description})` : q.label,
-    value: `${q.remaining} / ${q.limit}${q.unit} remaining`,
-  }))
+  const quotas = engine.details?.quotas ?? []
+  const at = engine.details?.quotasAt
+  return [
+    ...quotas.map((q) => ({
+      label: q.description ? `${q.label} (${q.description})` : q.label,
+      value: `${q.remaining} / ${q.limit}${q.unit} remaining`,
+    })),
+    // The age of the numbers, visible without hovering (touch, keyboard).
+    ...(quotas.length && at ? [{ label: 'Quotas as of', value: new Date(at).toLocaleString() }] : []),
+  ]
 }
 
 export function EngineCard({

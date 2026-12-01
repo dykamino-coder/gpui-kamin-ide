@@ -17,7 +17,14 @@ vi.mock('preact/compat', () => ({
   useRef: () => ({ current: 0 }),
 }))
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
-import { EngineCardsView, engineCardState, engineInventoryItems, engineDetailItems, quotaSummary } from './EngineCards'
+import {
+  EngineCardsView,
+  engineCardState,
+  engineInventoryItems,
+  engineDetailItems,
+  engineQuotaItems,
+  quotaSummary,
+} from './EngineCards'
 import { confirmSignOut } from './CodexAccountCard'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
@@ -141,7 +148,12 @@ it('names the bucket with the least left in one line and every bucket, with what
   const at = '2026-12-01T12:00:00.000Z'
   const row = engineDetailItems({ ...engines[0], details: { quotas, quotasAt: at } }).find((r) => r.label === 'Quotas')!
   expect(row.title).toContain('Gemini 5h (Gemini models, 5-hour window): 42 / 100% remaining')
-  expect(row.title).toContain(`As of ${new Date(at).toLocaleString()}`)
+  expect(row.title).toContain(`Quotas as of: ${new Date(at).toLocaleString()}`)
+  // The age is also a row of Account details, visible without hovering.
+  expect(engineQuotaItems({ ...engines[0], details: { quotas, quotasAt: at } }).at(-1)).toEqual({
+    label: 'Quotas as of',
+    value: new Date(at).toLocaleString(),
+  })
 })
 
 it('asks the same sign-out question for every engine', () => {

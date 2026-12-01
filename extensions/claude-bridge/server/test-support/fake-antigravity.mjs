@@ -25,6 +25,45 @@ if (
   throw new Error('Fake Antigravity requires an isolated session home')
 }
 const args = process.argv.slice(2)
+// agy's `/usage` in print mode with JSON output: no model turn (agy 1.5.21
+// answers num_turns 0). The one print-mode command Bridge runs.
+if (args.join(' ') === '--output-format json -p /usage') {
+  if (process.env.FAKE_AGY_SIGNED_OUT === '1') {
+    process.stderr.write('Error: Please sign in\n')
+    process.exit(1)
+  }
+  const bucket = (id, name, description, window, remaining_fraction) => ({
+    id,
+    name,
+    description,
+    window,
+    remaining_fraction,
+    reset_time: '2026-01-01T00:00:00Z',
+  })
+  process.stdout.write(
+    `${JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      num_turns: 0,
+      command: {
+        name: 'usage',
+        data: {
+          description: 'Invented quota',
+          groups: [
+            {
+              name: 'Fake models',
+              buckets: [
+                bucket('fake_weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
+                bucket('fake_5h', 'Fake hourly', '', '5h', 0.5),
+              ],
+            },
+          ],
+        },
+      },
+    })}\n`,
+  )
+  process.exit(0)
+}
 if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Error('Interactive fixture only')
 // Настройки запуска из описания движка (смысл имён подтверждает только живой запуск).
 if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true')

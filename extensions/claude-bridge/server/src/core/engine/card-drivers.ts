@@ -82,23 +82,33 @@ export const antigravityCardDriver: EngineAdminDriver = {
     return (await import('../pty/antigravity-home')).antigravityAccount(fresh)
   },
   // The model list of the shared account (`agy models`), the model agy runs
-  // when a chat names none, and the quota its status line last reported.
-  // A poll never waits for `agy models`: it shows the last list and refreshes
-  // a stale one in the background (a failure is cached by the catalog); only
-  // an explicit refresh waits for a fresh read.
+  // when a chat names none, and the account's quota (agy's `/usage`).
+  // A poll never waits for agy: it shows the last read and refreshes a stale
+  // one in the background (failures are cached); only an explicit refresh
+  // waits for fresh reads.
   async details(fresh) {
-    const [catalog, status, home] = await Promise.all([
+    const [catalog, status, home, usage] = await Promise.all([
       import('../pty/antigravity-catalog'),
       import('../pty/antigravity-status'),
       import('../pty/antigravity-home'),
+      import('../pty/antigravity-usage'),
     ])
-    let models = catalog.lastAntigravityModels()
-    if (fresh) models = (await catalog.loadAntigravityModels(true).catch(() => null)) ?? models
-    else if (!catalog.cachedAntigravityModels()) void catalog.loadAntigravityModels().catch(() => {})
+    const signedOut = home.antigravityAccount().loggedIn === false
     // Quotas belong to the signed-in account: none once it is signed out.
-    if (home.antigravityAccount().loggedIn === false) status.forgetAntigravityQuota()
+    if (signedOut) usage.forgetAntigravityUsage()
+    let models = catalog.lastAntigravityModels()
+    if (fresh) {
+      const [list] = await Promise.all([
+        catalog.loadAntigravityModels(true).catch(() => null),
+        signedOut ? null : usage.loadAntigravityUsage(true).catch(() => null),
+      ])
+      models = list ?? models
+    } else {
+      if (!catalog.cachedAntigravityModels()) void catalog.loadAntigravityModels().catch(() => {})
+      if (!signedOut && !usage.cachedAntigravityUsage()) void usage.loadAntigravityUsage().catch(() => {})
+    }
     const defaultModel = status.antigravityDefaultModel(home.prepareAntigravityHome().appDir)
-    const quota = status.antigravityQuotas()
+    const quota = usage.lastAntigravityUsage()
     return {
       ...(models ? { models: models.length } : {}),
       ...(defaultModel ? { defaultModel } : {}),
