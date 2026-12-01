@@ -121,6 +121,7 @@ pub use paint_snapshot::{PaintCtx, PaintState, RasterCaptures, RasterPaintCtx};
 pub use raster_frame::RasterFrame;
 mod line_baselines;
 mod prepaint_receiver;
+mod static_source;
 mod text_rendering;
 mod plane3d;
 mod render_context;

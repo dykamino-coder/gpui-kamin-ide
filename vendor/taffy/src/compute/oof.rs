@@ -845,8 +845,14 @@ pub(crate) fn perform_oof_layout(
 
     let mut index = 0;
     while index < worklist.len() {
-        let candidate = worklist[index];
+        let mut candidate = worklist[index];
         index += 1;
+        // KaminIDE patch: a box the host keeps as a direct child of its containing block takes
+        // its static position from the in-flow node that marks its place, laid out by now
+        // (`LayoutContainingBlock::kamin_static_position`).
+        if let Some(static_position) = tree.kamin_static_position(candidate.node, node_id) {
+            candidate.static_position = static_position;
+        }
         hoisted.push(candidate.node);
 
         let OofBoxLayout {

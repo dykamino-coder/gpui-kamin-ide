@@ -68,7 +68,14 @@ pub(crate) fn finish_element(
     // вне строки, а в абзаце она рвёт строку (вся семья
     // `vertical-align-0NN`, `floats-wrap-bfc-outside-001`). Вернуться
     // можно только с настоящей статической позицией внутри строки.
-    if !ordered_context && (at_static_position(&e.style.used()) || below_free_axis) {
+    // A fixed box whose containing block is this parent (a transformed or
+    // contained box) has its static position in the parent's flow, as an
+    // absolute box of a positioned parent does.
+    let fixed_here = under_tf
+        && crate::paint::stacking::fixed_cb_layer_box(inherited)
+        && crate::layout::positioned::static_position::fixed_at_static_position(&e.style.used());
+    if !ordered_context && (at_static_position(&e.style.used()) || below_free_axis || fixed_here)
+    {
         (below.start, below.end) = static_position_layer(
             e,
             inherited,

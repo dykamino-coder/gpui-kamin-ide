@@ -30,6 +30,9 @@ mod final_geometry;
 mod overflow_reach;
 mod overflow_contribution;
 mod subtree_bounds;
+// KaminIDE patch: out-of-flow static positions read in layout from in-flow nodes.
+mod static_source;
+pub use static_source::{StaticAxis, StaticEdge, StaticSource};
 pub use final_geometry::{FinalLayout, LayoutEpoch, LayoutSpace, LayoutTreeId};
 pub use measured_box::MeasuredBox;
 pub use measured_content::{LineFit, MeasuredContent, MeasuredStaticPosition};

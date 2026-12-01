@@ -76,4 +76,18 @@ pub trait LayoutContainingBlock: LayoutPartialTree {
         let _ = node_id;
         false
     }
+
+    /// KaminIDE patch: the static position of out-of-flow `node_id`, relative to the border box
+    /// of its containing block `containing_block`, taken from an in-flow node the host marked
+    /// (`TaffyTree::kamin_set_static_source`). `None` keeps the candidate's own static position.
+    /// The tree may record whether the source was read (`kamin_static_source_applied`).
+    #[inline(always)]
+    fn kamin_static_position(
+        &mut self,
+        node_id: NodeId,
+        containing_block: NodeId,
+    ) -> Option<crate::geometry::Point<crate::tree::AxisStaticPosition>> {
+        let _ = (node_id, containing_block);
+        None
+    }
 }

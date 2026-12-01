@@ -41,6 +41,11 @@ pub use taffy_tree::{LayoutDependencyEvent, SharedStyle, TaffyError, TaffyResult
 mod kamin_calc;
 #[cfg(feature = "taffy_tree")]
 mod kamin_output;
+// KaminIDE patch: static positions read from laid-out in-flow nodes.
+#[cfg(feature = "taffy_tree")]
+mod kamin_static_source;
+#[cfg(feature = "taffy_tree")]
+pub use kamin_static_source::{KaminStaticAxis, KaminStaticSource};
 #[cfg(feature = "taffy_tree")]
 pub use kamin_calc::calc_value;
 #[cfg(all(feature = "taffy_tree", feature = "std"))]
@@ -177,6 +182,9 @@ mod leaf_xy_baselines_tests;
 
 #[cfg(all(test, feature = "taffy_tree", feature = "flexbox"))]
 mod oof_borrow_tests;
+
+#[cfg(all(test, feature = "taffy_tree", feature = "flexbox"))]
+mod kamin_static_source_tests;
 
 #[cfg(all(test, feature = "taffy_tree", feature = "grid"))]
 mod grid_abspos_fit_tests;

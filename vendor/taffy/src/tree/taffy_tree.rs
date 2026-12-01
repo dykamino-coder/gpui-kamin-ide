@@ -296,6 +296,11 @@ pub struct TaffyTree<NodeContext = ()> {
     /// (`kamin_scrollbars`).
     kamin_root_gutter: Option<(crate::geometry::Rect<f32>, f32)>,
 
+    /// KaminIDE patch: the in-flow source of each out-of-flow box whose static position the
+    /// host marked (`kamin_set_static_source`). Sparse: only such boxes have an entry.
+    /// The flag is whether the last positioning pass of the box's containing block read it.
+    kamin_static_sources: SecondaryMap<DefaultKey, (super::KaminStaticSource, bool)>,
+
     /// KaminIDE patch: tests switch the grid contribution memos (contribution_memo) off and read their
     /// use; a build keeps them on and holds nothing for them in the tree.
     #[cfg(all(test, feature = "grid"))]
@@ -892,6 +897,19 @@ where
     fn kamin_oof_is_proxy(&self, node_id: NodeId) -> bool {
         self.taffy.nodes[node_id.into()].style.kamin_scrollbars.proxy()
     }
+
+    fn kamin_static_position(
+        &mut self,
+        node_id: NodeId,
+        containing_block: NodeId,
+    ) -> Option<crate::geometry::Point<crate::tree::AxisStaticPosition>> {
+        let (source, _) = *self.taffy.kamin_static_sources.get(node_id.into())?;
+        let resolved = self.taffy.kamin_source_box(source.source, containing_block);
+        if let Some((_, applied)) = self.taffy.kamin_static_sources.get_mut(node_id.into()) {
+            *applied = resolved.is_some();
+        }
+        resolved.map(|(origin, size)| source.resolve(origin, size))
+    }
 }
 
 impl<NodeContext, MeasureFunction> CacheTree for TaffyView<'_, NodeContext, MeasureFunction>
@@ -1160,6 +1178,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
             calc: Default::default(),
             swept: Vec::new(),
             kamin_root_gutter: None,
+            kamin_static_sources: SecondaryMap::new(),
             #[cfg(all(test, feature = "grid"))]
             contribution_memo_use: ContributionMemoStats::default(),
         }
@@ -1254,6 +1273,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
         // user data -- for a measure function, a boxed closure and everything it
         // captures -- alive after the node it belonged to is gone.
         self.node_context_data.clear();
+        self.kamin_static_sources.clear();
         #[cfg(feature = "std")]
         self.calc
             .lock()
@@ -1311,6 +1331,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
         let data = &mut self.nodes[key];
         *data = NodeData::new(style);
         data.has_context = context.is_some();
+        let _ = self.kamin_static_sources.remove(key);
         match context {
             Some(context) => {
                 self.node_context_data.insert(key, context);
@@ -1349,6 +1370,7 @@ impl<NodeContext> TaffyTree<NodeContext> {
             let _ = self.parents.remove(key);
             let _ = self.nodes.remove(key);
             let _ = self.node_context_data.remove(key);
+            let _ = self.kamin_static_sources.remove(key);
         }
         // A sweep of a whole document is rare: its list is not worth keeping.
         if dropped.capacity() <= 1024 {
@@ -1394,8 +1416,65 @@ impl<NodeContext> TaffyTree<NodeContext> {
         let _ = self.parents.remove(key);
         let _ = self.nodes.remove(key);
         let _ = self.node_context_data.remove(key);
+        let _ = self.kamin_static_sources.remove(key);
 
         Ok(node)
+    }
+
+    /// KaminIDE patch: take the static position of out-of-flow `node` from the border box of
+    /// in-flow `source` (`KaminStaticSource`), or from the node's own candidate (`None`).
+    /// A change marks `node` dirty, so its containing block runs its positioning pass again.
+    pub fn kamin_set_static_source(&mut self, node: NodeId, source: Option<super::KaminStaticSource>) {
+        let key = node.into();
+        let before = self.kamin_static_sources.get(key).map(|(source, _)| *source);
+        if before == source {
+            return;
+        }
+        match source {
+            Some(source) => {
+                let _ = self.kamin_static_sources.insert(key, (source, false));
+            }
+            None => {
+                let _ = self.kamin_static_sources.remove(key);
+            }
+        }
+        let _ = self.mark_dirty(node);
+    }
+
+    /// KaminIDE patch: the static-position source `kamin_set_static_source` gave `node`.
+    pub fn kamin_static_source(&self, node: NodeId) -> Option<super::KaminStaticSource> {
+        self.kamin_static_sources.get(node.into()).map(|(source, _)| *source)
+    }
+
+    /// KaminIDE patch: whether the last positioning pass that laid `node` out placed it at its
+    /// source (false: no source, or the source is outside its containing block's subtree).
+    pub fn kamin_static_source_applied(&self, node: NodeId) -> bool {
+        self.kamin_static_sources.get(node.into()).is_some_and(|(_, applied)| *applied)
+    }
+
+    /// KaminIDE patch: the border box (origin, size) of `source` in the border box of its
+    /// ancestor `containing_block`: the sum of the locations up to it, which the containing
+    /// block's in-flow layout has placed by its positioning pass. `None` for a source outside
+    /// the containing block's subtree (another layout root) or a removed one.
+    fn kamin_source_box(
+        &self,
+        source: NodeId,
+        containing_block: NodeId,
+    ) -> Option<(crate::geometry::Point<f32>, Size<f32>)> {
+        let layout = self.nodes.get(source.into())?.unrounded_layout;
+        let mut origin = layout.location;
+        let mut node = source;
+        while node != containing_block {
+            let parent = (*self.parents.get(node.into())?)?;
+            let data = &self.nodes[parent.into()];
+            if parent != containing_block {
+                origin.x += data.unrounded_layout.location.x;
+                origin.y += data.unrounded_layout.location.y;
+            }
+            origin.y += data.content_shift;
+            node = parent;
+        }
+        Some((origin, layout.size))
     }
 
     /// Sets the context data associated with the node

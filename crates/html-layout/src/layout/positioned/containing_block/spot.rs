@@ -42,6 +42,9 @@ pub struct Spot {
     pub layout_only: bool,
     /// Static coordinates must leave any enclosing fragmentation contexts.
     pub viewport_static: bool,
+    /// The probe's hole was moved out of a fragmentation context in prepaint
+    /// (`static_coordinates::map`): layout coordinates are not where it paints.
+    pub fragmented: bool,
     /// A fixed box of the root scrollport's ICB layer that hangs on the
     /// viewport (`viewport_anchor`): the layer lays it out in a box of the
     /// scrollport's own size, so it adds nothing to the scroll range.

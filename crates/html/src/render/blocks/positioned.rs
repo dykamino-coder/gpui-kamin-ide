@@ -8,7 +8,7 @@ use crate::dom::Element;
 use crate::layout::block::struts::margin_px;
 use crate::layout::positioned::static_position::{static_line_align, static_self_align};
 use crate::paint::stacking::layered;
-use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px};
+use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn static_position_layer(
@@ -77,10 +77,7 @@ pub(crate) fn static_position_layer(
     let probe =
         crate::layout::positioned::containing_block::spot_probe(spot.clone(), true, None, cx);
     // Поля сдвигают абсолютный элемент ОТ статической позиции
-    // (CSS 2.1 §10.3.7: auto-края = static + margin). Раскладка
-    // под нами поля у absolute без краёв не считает — сдвиг
-    // даёт absolute-обёртка (clip-path-rectangle-ref и родня:
-    // эталонный зелёный стоял без своих margin: 50px).
+    // (CSS 2.1 §10.3.7: auto-края = static + margin).
     let ml = margin_px(
         e.style.used().reset_box_layout.margin.left,
         &e.style.used(),
@@ -93,38 +90,18 @@ pub(crate) fn static_position_layer(
         cx.vcx(),
     )
     .unwrap_or(0.0);
-    // Под потоком (`below`) коробка остаётся абсолютной на месте
-    // распорки, и поле от статической позиции ей уже даёт сама
-    // раскладка (taffy: `static_position + margin`); обёртка
-    // прибавляла его второй раз (`tab-size-inheritance-001`:
-    // красная подложка на 50 точек правее).
-    // Обёртка — содержащий блок коробки для раскладки, и её ширина
-    // — доступная ширина shrink-to-fit (CSS 2.1 §10.3.7: ширина
-    // содержащего блока минус статическое смещение и поля;
-    // Blink `absolute_utils.cc` ComputeAbsoluteInlineSize берёт
-    // `available_size` от края до края содержащего блока). Без
-    // правого края обёртка была нулевой ширины, и `<h1>` с
-    // полями по умолчанию ломался после каждого слова
-    // (min-content). Правый край — только при ltr в
-    // горизонтальном письме: rtl ставит коробку от правого края
-    // обёртки, вертикальный заместитель нулевой и так.
-    let mr = margin_px(
-        e.style.used().reset_box_layout.margin.right,
-        &e.style.used(),
-        cx.vcx(),
-    )
-    .unwrap_or(0.0);
-    let stretch = !inherited.wm().rtl() && !inherited.wm().vertical();
-    // In place (`below`, or source geometry recorded without paint, see
-    // `taken`) the layout gives the margin itself.
+    // In the late layer the box is a direct child of its parent, placed at
+    // the strut by the parent's positioning pass (`late::source`): the
+    // margins move it off the static position there, and the shrink-to-fit
+    // width is the inset-modified containing block from that position
+    // (css-position-3 §4.1). The margins are kept for a box the paint step
+    // still moves (`placed_bounds` adds `free_margin`).
     let in_place = below || cx.position.geometry_record.is_some();
-    let built = if (ml != 0.0 || mt != 0.0) && !in_place {
-        let wrap = div().absolute().left(px(ml)).top(px(mt));
-        let wrap = if stretch { wrap.right(px(mr)) } else { wrap };
-        wrap.child(built).into_any_element()
-    } else {
-        built
-    };
+    if !in_place {
+        let mut state = spot.get();
+        state.free_margin = (ml, mt);
+        spot.set(state);
+    }
     // A positive `z-index` orders the box above the auto/0
     // positioned boxes (CSS 2.1 §9.9 steps 8–9), as on the
     // CB-layer path above: `scalex` — a static-position abspos

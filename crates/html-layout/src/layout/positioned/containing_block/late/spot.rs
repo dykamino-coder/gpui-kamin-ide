@@ -16,6 +16,11 @@ pub fn spot_probe(
     line: Option<super::super::LineBoxSlot>,
     cx: &crate::layout::cx::LayoutCx,
 ) -> AnyElement {
+    // The kind of probe is known when the box is built, before its layer places it
+    // (`spot_place`): a block strut is the static-position source of a block-level box.
+    let mut state = spot.get();
+    state.block_strut = full;
+    spot.set(state);
     let mut probe = gpui::div().h_0().flex_shrink_0();
     if full && spot.get().vertical {
         // Вертикальное письмо: блочный поток горизонтален (контейнер — ряд),
@@ -58,6 +63,13 @@ pub(crate) fn spot_place(spot: SpotCell, child: AnyElement) -> AnyElement {
     // родителя — при письме справа налево содержимое такой коробки уезжало за
     // её край на всю эту ширину.
     let now = spot.get();
+    // A block-level box placed by layout at its block strut (`source::static_source`) is a
+    // direct child of the layer's owner: that box's padding box is the containing block the
+    // insets, percentages and the static-position rectangle resolve against (css-position-3
+    // §2.1), and no wrapper of its own may stand in for it.
+    if now.block_strut && now.next_line.is_none() {
+        return LatePlace { child, spot }.hooked();
+    }
     // Спан с СОБСТВЕННЫМ вертикальным письмом в горизонтальном содержащем
     // блоке и с заданной осью: нулевая обёртка вставала после абзаца и сама
     // становилась точкой отсчёта (`abs-pos-non-replaced-vlr-121`: зелёный

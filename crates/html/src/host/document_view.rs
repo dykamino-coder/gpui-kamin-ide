@@ -229,6 +229,8 @@ mod scroll_placed_box_tests;
 #[cfg(test)]
 mod scroll_placed_tests;
 #[cfg(test)]
+mod static_source_tests;
+#[cfg(test)]
 mod scroll_reach_tests;
 #[cfg(test)]
 mod scroll_record_tests;

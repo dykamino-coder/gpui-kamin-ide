@@ -79,11 +79,13 @@ impl Hooks for Probe {
             now.line_box = self.line.as_ref().and_then(|slot| slot.take());
         }
         let hole = self.paint_context.map(bounds, px(now.line_thickness));
-        now.hole = Some(if now.viewport_static {
+        let mapped = if now.viewport_static {
             crate::layout::fragment::static_coordinates::map(&self.fragments, hole)
         } else {
             hole
-        });
+        };
+        now.fragmented = mapped != hole;
+        now.hole = Some(mapped);
         self.spot.set(now);
         self.child.prepaint(window, cx);
     }
