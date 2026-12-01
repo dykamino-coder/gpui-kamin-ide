@@ -9,6 +9,7 @@ import { registerWsRoute } from './ws'
 import { eventBus } from '../events/bus'
 import { terminalEnv } from './terminal-env'
 import { launchEngineCommand } from '../engine/admin-commands'
+import type { EngineTerminalLaunch } from '../engine/admin-driver'
 import { warnLog } from '../logging'
 
 const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
