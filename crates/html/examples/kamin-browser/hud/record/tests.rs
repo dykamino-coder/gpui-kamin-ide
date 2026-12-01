@@ -1,8 +1,8 @@
 //! A session's file: the ring of parts at the bound, the end line, the
 //! flush off the UI thread, and the joins of actions and frames.
 
+use super::sample::{Input, Row, Sample};
 use super::*;
-use crate::hud::frames::{Input, Row, Sample};
 use kamin_html::why::RebuildWork as Work;
 use kamin_style::journal;
 use std::sync::Mutex;
@@ -24,11 +24,11 @@ pub(super) fn lines(path: &std::path::Path) -> Vec<Value> {
         .collect()
 }
 
-fn kinds(lines: &[Value]) -> Vec<&str> {
+pub(super) fn kinds(lines: &[Value]) -> Vec<&str> {
     lines.iter().map(|l| l["kind"].as_str().unwrap()).collect()
 }
 
-fn never() -> Option<Instant> {
+pub(super) fn never() -> Option<Instant> {
     None
 }
 
@@ -102,34 +102,6 @@ fn lines_reach_the_disk_within_a_second_without_a_stop() {
     // A recorder dropped without a stop still ends its file.
     let l = lines(&path);
     assert_eq!(l.last().unwrap()["stopped_by"], "drop", "{l:#?}");
-}
-
-#[test]
-fn a_stalled_writer_drops_lines_past_the_queue_and_writes_their_count() {
-    let started = Instant::now();
-    let (mut w, parts, rx) =
-        writer::Writer::open(temp("queue"), json!({"kind": "header"}), LIMIT, started, 2).unwrap();
-    // Nothing drains the channel yet, as when the disk stalls.
-    for n in 0..5 {
-        w.line(json!({"t": 0., "kind": "load", "n": n}));
-    }
-    assert_eq!(w.queue_dropped.load(Ordering::Relaxed), 3);
-    w.spawn(parts, rx).unwrap();
-    let l = lines(&w.finish(json!({})));
-    assert_eq!(
-        kinds(&l),
-        ["header", "queue_dropped", "load", "load", "end"],
-        "{l:#?}"
-    );
-    assert_eq!(
-        (l[1]["lines"].as_u64(), l[3]["n"].as_u64()),
-        (Some(3), Some(1))
-    );
-    assert_eq!(l[4]["queue_dropped"], 3);
-    // The panel shows the loss.
-    let mut r = Recorder::create(temp("queue-panel"), 1, json!({}), LIMIT, never).unwrap();
-    r.writer.queue_dropped.store(7, Ordering::Relaxed);
-    assert!(r.load(json!({})).contains("7 lines LOST"));
 }
 
 #[test]

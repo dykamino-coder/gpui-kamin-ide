@@ -216,8 +216,6 @@ jobs:
           $live = Join-Path $env:RUNNER_TEMP 'live-test.jsonl'
           cargo test --workspace --no-run --message-format=json-render-diagnostics > $live
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -p kamin-html --example kamin-browser --features why-profiler --no-run --message-format=json-render-diagnostics >> $live
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Drop build units the test job does not read
         if: steps.build-cache.outputs.cache-hit != 'true'

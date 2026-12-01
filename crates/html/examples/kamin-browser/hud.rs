@@ -8,7 +8,8 @@ mod frames;
 mod gpu;
 #[path = "hud/process.rs"]
 mod process;
-#[cfg(feature = "why-profiler")]
+#[cfg(any(test, feature = "why-profiler"))]
+#[cfg_attr(not(feature = "why-profiler"), allow(dead_code))]
 #[path = "hud/record.rs"]
 pub mod record;
 

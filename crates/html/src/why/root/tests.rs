@@ -125,20 +125,28 @@ fn attempts_past_the_bound_reuse_storage_no_frame_holds() {
     for tree in 0..LIMIT as u64 {
         journal.begin(1, tree, false, &opts(), true);
     }
-    let ptr = |a: &Attempt| Rc::as_ptr(a.0.as_ref().unwrap());
+    // A weak handle keeps a storage's memory allocated after its last frame
+    // drops it, so a freed storage and a new one never share an address:
+    // the distinct handles count the storages frames were given.
+    let storage = |a: &Attempt| Rc::downgrade(a.0.as_ref().unwrap());
+    let mut storages: Vec<std::rc::Weak<_>> = Vec::new();
+    let mut count = |a: &Attempt| {
+        let s = storage(a);
+        if !storages.iter().any(|w| w.ptr_eq(&s)) {
+            storages.push(s);
+        }
+        storages.len()
+    };
     // A frame still holds its attempt while the next begins.
     let held = journal.begin(1, 100, false, &opts(), true);
     let next = journal.begin(1, 101, false, &opts(), true);
-    assert_ne!(ptr(&held), ptr(&next));
-    let (held_at, next_at) = (ptr(&held), ptr(&next));
+    count(&held);
+    assert_eq!(count(&next), 2);
     drop((held, next));
-    // Every later frame takes a released one: no allocation per frame.
+    // Every later frame takes a released one: no storage per frame.
     for tree in 102..200 {
         let a = journal.begin(1, tree, false, &opts(), true);
-        assert!(
-            [held_at, next_at].contains(&ptr(&a)),
-            "frame {tree} allocated"
-        );
+        assert_eq!(count(&a), 2, "frame {tree} was given a new storage");
         drop(a.enter(Phase::Paint));
         // Reused storage starts clean: only this frame's call is counted.
         assert_eq!(

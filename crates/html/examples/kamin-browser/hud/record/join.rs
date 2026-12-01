@@ -6,8 +6,8 @@
 //! the wait as input delay, processing and presentation; Gecko carries the
 //! input's time into the composition as a payload.
 
+use super::sample::{Input, Row, Sample};
 use super::{Recorder, merge, ms};
-use crate::hud::frames::{Input, Row, Sample};
 use kamin_html::why::{RebuildDraw as Draw, RebuildWork, draw_phases_ms};
 use serde_json::{Map, Value, json};
 use std::time::{Duration, Instant};

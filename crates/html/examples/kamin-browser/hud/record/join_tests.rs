@@ -1,9 +1,9 @@
 //! A frame asked for by inputs and the panel together, two actions sharing
 //! one draw, and the place of the draw's phases on the session's clock.
 
+use super::sample::{Input, Row, Sample};
 use super::tests::{JOURNAL, lines, temp};
 use super::*;
-use crate::hud::frames::{Input, Row, Sample};
 use kamin_html::why::RebuildWork as Work;
 use kamin_style::journal;
 

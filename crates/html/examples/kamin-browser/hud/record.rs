@@ -16,7 +16,12 @@
 //! - `rebuild`: a draw that did work: nodes by kind, `top` (most nodes),
 //!   `cause`, its phases; `load`: process and GPU once a second;
 //! - `cut`: an older part was deleted at the size bound; `queue_dropped`:
-//!   lines dropped while the disk was behind (`writer`); `end`.
+//!   lines dropped while the disk was behind, placed where they are
+//!   missing (`writer`); `end`.
+//!
+//! Every line the UI thread sends carries `seq`, its number from 1 counted
+//! also for lines dropped: a gap in `seq` is exactly the lines lost (by the
+//! `cut` of an older part or by a `queue_dropped` at the gap).
 //!
 //! Phases (`phases_ms`) are the document root's wall time from its attempt's
 //! start, `phases_from_t`, to the close of its draw. gpui runs the document's
@@ -26,7 +31,11 @@
 //! Actions are held until the panel's tick and written joined, after that
 //! tick's frames, so `t` is not monotonic in the file: sort by it. Everything
 //! is written on the writer's thread. Nothing listens or writes while off.
+//!
+//! Built and tested without `why-profiler`; only `input` (listeners, F9) needs it.
 
+// The panel's listeners and F9: the only part that needs `why-profiler`.
+#[cfg(feature = "why-profiler")]
 #[path = "record/input.rs"]
 pub mod input;
 #[path = "record/join.rs"]
@@ -34,12 +43,19 @@ mod join;
 #[cfg(test)]
 #[path = "record/join_tests.rs"]
 mod join_tests;
+#[path = "record/parts.rs"]
+mod parts;
+#[cfg(test)]
+#[path = "record/queue_tests.rs"]
+mod queue_tests;
+#[path = "sample.rs"]
+pub mod sample;
 #[path = "record/system.rs"]
 mod system;
 #[cfg(test)]
 #[path = "record/tests.rs"]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "why-profiler"))]
 pub use tests::JOURNAL;
 #[path = "record/writer.rs"]
 mod writer;
@@ -69,7 +85,7 @@ pub struct Recorder {
     pending: Vec<join::Pending>,
     /// The previous sample's input dispatches (a frame drawn after a tick
     /// was invalidated by an input of the sample before).
-    inputs: Vec<super::frames::Input>,
+    inputs: Vec<sample::Input>,
     /// When the OS queued the event being handled now.
     os_time: fn() -> Option<Instant>,
     /// Set once the `end` line is written: the last part.
@@ -105,8 +121,18 @@ impl Recorder {
             "limit_bytes": limit, "engine_journal": true});
         merge(&mut line, header);
         let started = Instant::now();
-        Ok(Self {
-            writer: writer::Writer::start(path.clone(), line, limit, started)?,
+        let writer = writer::Writer::start(path.clone(), line, limit, started)?;
+        Ok(Self::with_writer(writer, path, started, os_time))
+    }
+
+    fn with_writer(
+        writer: writer::Writer,
+        path: PathBuf,
+        started: Instant,
+        os_time: fn() -> Option<Instant>,
+    ) -> Self {
+        Self {
+            writer,
             path,
             actions: 0,
             started,
@@ -116,7 +142,7 @@ impl Recorder {
             inputs: Vec::new(),
             os_time,
             closed: None,
-        })
+        }
     }
 
     /// Milliseconds of `at` since the session started; negative for an
@@ -185,6 +211,10 @@ impl Recorder {
         if let Some(path) = &self.closed {
             return path.clone();
         }
+        // The last actions are why the session stops (right after a
+        // slowdown): they wait for room instead of being dropped, as the
+        // `end` line does; the writer is joined next anyway.
+        self.writer.wait_for_room();
         self.answer(&[], &[], true);
         let t = self.ms(Instant::now());
         let path =
@@ -216,4 +246,5 @@ fn merge(line: &mut Value, fields: Value) {
     }
 }
 
+#[cfg(feature = "why-profiler")]
 pub use system::header;
