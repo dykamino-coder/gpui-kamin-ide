@@ -94,33 +94,17 @@ impl Window {
     }
 
     /// The clip of the children of a box with `style` at `bounds` for hits
-    /// when it clips its overflow on both axes with rounded corners: its
-    /// overflow clip edge with the inner radii (css-backgrounds-3 §5.3,
-    /// circular: the horizontal radius less the wider adjoining border).
+    /// when it clips its overflow on both axes with rounded corners: the
+    /// curve its pixels are clipped by (`Style::overflow_corner_clip`), a
+    /// circular corner of the smaller of an elliptical corner's radii.
     #[inline(never)]
     pub(crate) fn rounded_overflow_hit_clip(&self, style: &Style, bounds: Bounds<Pixels>) -> Option<std::rc::Rc<HitClip>> {
-        if self.hit_space == 0
-            || !matches!(self.invalidator.phase(), DrawPhase::Paint)
-            || style.overflow.x == crate::Overflow::Visible
-            || style.overflow.y == crate::Overflow::Visible
-        {
+        if self.hit_space == 0 || !matches!(self.invalidator.phase(), DrawPhase::Paint) {
             return None;
         }
-        let rem = self.rem_size();
-        let radii = style.corner_radii.to_pixels(rem).clamp_radii_for_quad_size(bounds.size);
-        if [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left].iter().all(|r| r.0 <= 0.) {
-            return None;
-        }
-        let edge = style.overflow_mask(bounds, rem)?.bounds;
-        let w = &style.border_widths;
-        let (t, r, bo, l) = (w.top.to_pixels(rem), w.right.to_pixels(rem), w.bottom.to_pixels(rem), w.left.to_pixels(rem));
-        let inner = |radius: Pixels, a: Pixels, c: Pixels| (radius - a.max(c)).max(Pixels::ZERO);
-        let radii = Corners {
-            top_left: inner(radii.top_left, l, t),
-            top_right: inner(radii.top_right, r, t),
-            bottom_right: inner(radii.bottom_right, r, bo),
-            bottom_left: inner(radii.bottom_left, l, bo),
-        };
+        let (edge, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
+        let r = |i: usize| crate::px(rx[i].min(ry[i]));
+        let radii = Corners { top_left: r(0), top_right: r(1), bottom_right: r(2), bottom_left: r(3) };
         self.group_hit_clip(edge, radii, &[], None)
     }
 

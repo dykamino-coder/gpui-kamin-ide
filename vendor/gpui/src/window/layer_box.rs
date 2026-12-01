@@ -38,6 +38,7 @@ impl Window {
             painter,
             hover,
             node: self.next_frame.scene_node(self.scale_factor()),
+            curve: self.corner_clip,
         };
         let area = self.box_area(&env);
         if !self.next_frame.scene.open_box(owner, area, env) {
@@ -248,6 +249,7 @@ impl Window {
         let restored = if unit { Vec::new() } else { vec![env.transformation] };
         let transforms = mem::replace(&mut self.transformation_stack, restored);
         self.box_fill = env.fill;
+        let curve = mem::replace(&mut self.corner_clip, env.curve);
         // The unrounded box its border snapping read when it was recorded.
         let exact = mem::replace(&mut self.raster_frame.exact_bounds, env.exact.map(|exact| (env.bounds, exact)));
         self.next_frame.scene.scroll.run_node = env.node.filter(|_| landed);
@@ -259,6 +261,7 @@ impl Window {
         self.next_frame.scene.scroll.run_node = None;
         self.raster_frame.exact_bounds = exact;
         self.box_fill = None;
+        self.corner_clip = curve;
         self.transformation_stack = transforms;
         self.element_opacity = opacity;
         self.content_mask_stack.pop();

@@ -962,6 +962,42 @@ impl Style {
         }
     }
 
+    /// KaminIDE patch: the rounded overflow clip of a box at `bounds` (its
+    /// border box): the overflow clip edge with each corner's radii, outer
+    /// radii less the adjoining border on the same axis (css-overflow-3
+    /// §corner-clipping; css-backgrounds-3 §corner-shaping: the padding edge
+    /// radius is the outer radius minus the corresponding border width),
+    /// moved by `overflow_clip_offset` with its edge. `None` unless overflow
+    /// is clipped on both axes (a single-axis clip has no corners, Gecko
+    /// nsIFrame.cpp ShouldApplyOverflowClipping + Blink
+    /// paint_property_tree_builder `NeedsOverflowClip`) and a corner is
+    /// rounded. Radii in the order top left, top right, bottom right, bottom
+    /// left; horizontal then vertical.
+    pub fn overflow_corner_clip(&self, bounds: Bounds<Pixels>, rem_size: Pixels) -> Option<(Bounds<Pixels>, [f32; 4], [f32; 4])> {
+        if self.overflow.x == Overflow::Visible || self.overflow.y == Overflow::Visible {
+            return None;
+        }
+        let (rx, ry) = match self.corner_ellipse.as_deref() {
+            Some(e) => e.to_pixels(bounds.size, rem_size),
+            None => {
+                let c = self.corner_radii.to_pixels(rem_size).clamp_radii_for_quad_size(bounds.size);
+                let r = [c.top_left, c.top_right, c.bottom_right, c.bottom_left];
+                (r, r)
+            }
+        };
+        if rx.iter().zip(&ry).all(|(x, y)| x.0 <= 0. || y.0 <= 0.) {
+            return None;
+        }
+        let w = &self.border_widths;
+        let [t, r, b, l] = [w.top, w.right, w.bottom, w.left].map(|w| w.to_pixels(rem_size).0);
+        let [ot, or, ob, ol] = self.overflow_clip_offset.unwrap_or_default();
+        // Horizontal radii meet the left or right side, vertical ones the top or bottom.
+        let (sx, sy) = ([ol - l, or - r, or - r, ol - l], [ot - t, ot - t, ob - b, ob - b]);
+        let shift = |radii: [Pixels; 4], by: [f32; 4]| std::array::from_fn(|i| (radii[i].0 + by[i]).max(0.));
+        let edge = self.overflow_mask(bounds, rem_size)?.bounds;
+        Some((edge, shift(rx, sx), shift(ry, sy)))
+    }
+
     /// KaminIDE patch: `overflow_mask` of an HTML box (`snap_to_device_pixels`)
     /// computed from its unrounded geometry, each edge snapped to the device
     /// pixel grid like its border edges (`border_snap`): Blink clips to the

@@ -573,6 +573,8 @@ impl Window {
 }
 
 #[cfg(test)]
+mod corner_clip_tests;
+#[cfg(test)]
 mod kinds_tests;
 #[cfg(test)]
 mod tests;

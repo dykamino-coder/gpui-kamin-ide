@@ -1554,6 +1554,11 @@ pub struct Window {
     /// (paint_live_group), which sizes the group by its ink and reach.
     pub(crate) live_reach: Option<std::rc::Rc<dyn LiveEffect>>,
     pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
+    /// KaminIDE patch: the rounded overflow clip of the innermost box that
+    /// has one, in device pixels, stamped on every primitive painted now
+    /// (`insert_scene_primitive`), with the number of paint nodes open when
+    /// it was set (`corner_clip_scope`).
+    pub(crate) corner_clip: Option<(crate::CornerClip, usize)>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -2527,6 +2532,7 @@ impl Window {
             hit_space: 0,
             live_reach: None,
             hit_clip: None,
+            corner_clip: None,
             hit_scope: None,
             element_opacity: 1.0,
             corner_ellipse: None,
@@ -3526,13 +3532,13 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CornerClip::default(),
             transformation,
             order: 0,
             pad: 0,
             grayscale: false.into(),
             bounds,
             content_mask,
-            corner_clip: crate::CornerClip::default(),
             corner_radii,
             tile: texture.0.clone(),
             opacity,
@@ -3571,13 +3577,13 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CornerClip::default(),
             transformation,
             order: 0,
             pad: 0,
             grayscale: false.into(),
             bounds,
             content_mask,
-            corner_clip: crate::CornerClip::default(),
             corner_radii,
             tile: texture.0.clone(),
             opacity,
@@ -3854,13 +3860,13 @@ impl Window {
         Underline {
             order: 0,
             pad: 0,
+            corner_clip: crate::CornerClip::default(),
             bounds: self.underline_bounds(origin, width, style),
             content_mask: self.snapped_content_mask(),
             color: style
                 .color
                 .unwrap_or_default()
                 .opacity(self.element_opacity()),
-            corner_clip: crate::CornerClip::default(),
             thickness: self.snap_stroke(style.thickness),
             wavy: style.wavy.into(),
         }
@@ -4914,12 +4920,16 @@ impl Window {
         if let Some(text) = style.text_style() {
             self.push_text_style_ref(text);
         }
-        let _clip_scope = self.push_content_mask(style.overflow_mask_snapped(bounds, self));
+        let mask = style.overflow_mask_snapped(bounds, self);
+        let _clip_scope = self.push_content_mask(mask);
         // KaminIDE patch: a rounded overflow clip clips the hit entries of
         // the children by its curve (the content mask is its rectangle).
         // Deep documents paint through this frame once per level: the clip
         // is computed out of line and only a clipping box nests a scope.
-        let outer = self.rounded_overflow_hit_clip(style, bounds).map(|clip| self.hit_clip.replace(clip));
+        let outer = mask.and_then(|_| self.rounded_overflow_hit_clip(style, bounds)).map(|clip| self.hit_clip.replace(clip));
+        // KaminIDE patch: and the pixels of the children by the same curve.
+        let curve = mask.and_then(|mask| self.rounded_overflow_corner_clip(style, bounds, mask.bounds));
+        let outer_curve = curve.map(|curve| self.corner_clip.replace(curve));
         let result = self.with_restore(depth, |window, depth| {
             window.text_style_stack = std::mem::take(&mut depth.0);
             window.content_mask_stack.truncate(depth.1);
@@ -4927,7 +4937,31 @@ impl Window {
         if let Some(outer) = outer {
             self.hit_clip = outer;
         }
+        if let Some(outer) = outer_curve {
+            self.corner_clip = outer;
+        }
         result
+    }
+
+    /// KaminIDE patch: the rounded overflow clip of the children of a box
+    /// with `style` at `bounds` whose clip rectangle is `rect` (the snapped
+    /// content mask, so the curve's straight sides fall on the mask's), in
+    /// device pixels; the number of paint nodes open now goes with it.
+    /// Through a matrix that is not a scale and a translation the curve is
+    /// not a rounded rectangle on the device and only the mask clips.
+    #[inline(never)]
+    fn rounded_overflow_corner_clip(&self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> Option<(crate::CornerClip, usize)> {
+        if !matches!(self.invalidator.phase(), DrawPhase::Paint) {
+            return None;
+        }
+        let (_, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
+        let scale = self.scale_factor();
+        let mut clip = crate::CornerClip { bounds: rect.scale(scale), radii_x: rx.map(|r| r * scale), radii_y: ry.map(|r| r * scale) };
+        let m = self.current_transformation();
+        if m != TransformationMatrix::unit() {
+            clip = crate::scene::affine_transform::corner_mapped(clip, &m);
+        }
+        (!clip.is_none()).then(|| (clip, self.next_frame.scroll_paint.open.len()))
     }
 
     #[inline(never)]
@@ -5772,6 +5806,7 @@ impl Window {
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
             self.insert_scene_primitive(Shadow {
                 order: 0,
+                corner_clip: crate::CornerClip::default(),
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(shadow_bounds),
                 content_mask,
@@ -5806,7 +5841,6 @@ impl Window {
                 continue;
             }
             let hole = (bounds + shadow.offset).dilate(-shadow.spread_radius);
-                corner_clip: crate::CornerClip::default(),
             // Clamp at zero so a large spread can't produce negative radii, which would
             // break the SDF in the shader.
             let zero = Pixels::ZERO;
@@ -5818,6 +5852,7 @@ impl Window {
             };
             self.insert_scene_primitive(Shadow {
                 order: 0,
+                corner_clip: crate::CornerClip::default(),
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(hole),
                 content_mask,
@@ -5852,7 +5887,6 @@ impl Window {
         // Rounded corners need only be excluded on one axis. Either candidate
         // is empty of border pixels, so use the larger interior.
         let horizontal_band = inset_bounds(
-                corner_clip: crate::CornerClip::default(),
             point(widths.left, widths.top.max(edge_radii.top)),
             point(widths.right, widths.bottom.max(edge_radii.bottom)),
         );
@@ -5894,6 +5928,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let quad = Quad {
             transformation,
+            corner_clip: crate::CornerClip::default(),
             order: 0,
             bounds: quad.bounds.scale(scale_factor),
             content_mask: self.content_mask().scale(scale_factor),
@@ -5928,7 +5963,6 @@ impl Window {
 
         // Splitting a border-only quad around its empty interior avoids shading
         // every transparent pixel inside large outlines.
-            corner_clip: crate::CornerClip::default(),
         let outer_bounds = quad.bounds;
         let inner_bounds = Self::largest_border_interior(&quad);
 
@@ -6024,6 +6058,7 @@ impl Window {
         self.insert_scene_primitive(Underline {
             order: 0,
             pad: 0,
+            corner_clip: crate::CornerClip::default(),
             bounds,
             content_mask: self.snapped_content_mask(),
             thickness: self.snap_stroke(style.thickness),
@@ -6058,7 +6093,6 @@ impl Window {
         color: Hsla,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
-            corner_clip: crate::CornerClip::default(),
 
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
@@ -6129,6 +6163,7 @@ impl Window {
             if subpixel_rendering {
                 self.insert_scene_primitive(SubpixelSprite {
                     order: 0,
+                    corner_clip: crate::CornerClip::default(),
                     pad: 0,
                     bounds,
                     content_mask,
@@ -6139,6 +6174,7 @@ impl Window {
             } else {
                 self.insert_scene_primitive(MonochromeSprite {
                     order: 0,
+                    corner_clip: crate::CornerClip::default(),
                     pad: 0,
                     bounds,
                     content_mask,
@@ -6163,7 +6199,6 @@ impl Window {
         &mut self,
         origin: Point<Pixels>,
         font_id: FontId,
-                    corner_clip: crate::CornerClip::default(),
         glyph_id: GlyphId,
         font_size: Pixels,
     ) -> Result<()> {
@@ -6174,7 +6209,6 @@ impl Window {
     /// multiplied into the sprite opacity (a color glyph is painted with the
     /// paint's alpha, like Skia's color-font path).
     pub fn paint_emoji_alpha(
-                    corner_clip: crate::CornerClip::default(),
         &mut self,
         origin: Point<Pixels>,
         font_id: FontId,
@@ -6219,6 +6253,7 @@ impl Window {
             let transformation = self.current_transformation();
             self.insert_scene_primitive(PolychromeSprite {
                 pattern: crate::Size::default(),
+                corner_clip: crate::CornerClip::default(),
                 transformation,
                 order: 0,
                 pad: 0,
@@ -6253,7 +6288,6 @@ impl Window {
         let params = RenderSvgParams {
             path,
             size: bounds.size.map(|pixels| {
-                corner_clip: crate::CornerClip::default(),
                 DevicePixels::from((pixels.0 * SMOOTH_SVG_SCALE_FACTOR).ceil() as i32)
             }),
         };
@@ -6288,6 +6322,7 @@ impl Window {
 
         self.insert_scene_primitive(MonochromeSprite {
             order: 0,
+            corner_clip: crate::CornerClip::default(),
             pad: 0,
             bounds: final_bounds,
             content_mask,
@@ -6322,7 +6357,6 @@ impl Window {
         if visible_bounds.size.width <= Pixels::ZERO || visible_bounds.size.height <= Pixels::ZERO {
             return Ok(());
         }
-            corner_clip: crate::CornerClip::default(),
         if image_bounds.size.width <= Pixels::ZERO || image_bounds.size.height <= Pixels::ZERO {
             return Ok(());
         }
@@ -6396,6 +6430,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CornerClip::default(),
             transformation,
             order: 0,
             pad: 0,
@@ -6430,7 +6465,6 @@ impl Window {
         region: Bounds<DevicePixels>,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
-            corner_clip: crate::CornerClip::default(),
 
         let scale_factor = self.scale_factor();
         let bounds = bounds.scale(scale_factor);
@@ -6469,6 +6503,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CornerClip::default(),
             transformation,
             order: 0,
             pad: 0,
@@ -6503,7 +6538,6 @@ impl Window {
     /// KaminIDE patch: то же с заданным радиусом размытия (`blur(N)`).
     pub fn paint_backdrop_blur_radius(
         &mut self,
-            corner_clip: crate::CornerClip::default(),
         bounds: Bounds<Pixels>,
         corner_radii: Corners<Pixels>,
         blur_radius: f32,

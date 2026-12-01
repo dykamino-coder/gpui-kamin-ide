@@ -54,6 +54,7 @@ pub(super) fn env() -> super::BoxEnv {
         painter: crate::scene::RunPainter::Box(crate::scene::BoxContents::Own),
         hover: None,
         node: None,
+        curve: None,
     }
 }
 

@@ -113,10 +113,25 @@ impl Window {
         let scale = self.scale_factor();
         // The flat transform painted now, for a mark's move (`TransformPivot`).
         let pivot = self.transform_pivot.clone();
+        let mut primitive = primitive.into();
+        // KaminIDE patch: the rounded overflow clip of the innermost box that
+        // has one (`Window::corner_clip`). Set outside the open paint node, it
+        // stays where the node's clip is while a scroll step moves the
+        // node's paint: the step is refused there, as for a matrix without
+        // its pivot, and the node paints again.
+        let mut fixed = false;
+        if let Some((clip, nodes)) = self.corner_clip
+            && let Some(slot) = primitive.corner_clip_mut()
+            && slot.is_none()
+        {
+            *slot = clip;
+            fixed = self.next_frame.scroll_paint.open.len() > nodes;
+        }
         self.next_frame.with_scene_node(scale, |scene| {
             scene.scroll.pivot = pivot;
             scene.insert_primitive(primitive);
             scene.scroll.pivot = None;
+            scene.scroll.unpivoted |= fixed;
         });
     }
 
