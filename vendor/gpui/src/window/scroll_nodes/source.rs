@@ -24,9 +24,10 @@ impl Window {
             1 => sources.pop(),
             _ => {
                 let scale = self.scale_factor();
-                Some(NodeSource::Anchor(Rc::new(move || {
-                    sources.iter().fold(Point::default(), |sum, source| sum + source.offset(scale))
-                })))
+                // A sum of offsets on the device grid stays on it.
+                let device_grid = sources.iter().all(NodeSource::device_grid);
+                let offset = Rc::new(move || sources.iter().fold(Point::default(), |sum, source| sum + source.offset(scale)));
+                Some(NodeSource::Anchor { offset, device_grid })
             }
         }
     }
@@ -40,7 +41,15 @@ pub(crate) enum NodeSource {
     Viewport {
         anchored: bool,
     },
-    Anchor(Rc<dyn Fn() -> Point<Pixels>>),
+    /// An anchor's offset against the enclosing node. `device_grid`: it is
+    /// whole device pixels by construction (minus a handle's painted
+    /// translation, `with_scroll_counter_anchor_prepaint`), so a replay moves
+    /// it by the difference of device positions, not of its CSS values, which
+    /// lose low bits far down a long document.
+    Anchor {
+        offset: Rc<dyn Fn() -> Point<Pixels>>,
+        device_grid: bool,
+    },
     /// Retained paint selected by live spatial state (scrollbar end buttons).
     Visible(Rc<dyn Fn() -> bool>),
     /// A follower (`with_scroll_follower_prepaint`): its offset is `at` of
@@ -58,7 +67,10 @@ impl NodeSource {
     /// These sources paint positions on the device grid, even when their CSS
     /// representation loses low bits far down a long document.
     pub(crate) fn device_grid(&self) -> bool {
-        matches!(self, Self::Handle(_) | Self::Viewport { .. } | Self::Visible(_) | Self::Follow { device_grid: true, .. })
+        matches!(
+            self,
+            Self::Handle(_) | Self::Viewport { .. } | Self::Visible(_) | Self::Follow { device_grid: true, .. } | Self::Anchor { device_grid: true, .. }
+        )
     }
 
     /// The offset now at device `scale`: a handle's clamped to its scroll
@@ -73,7 +85,7 @@ impl NodeSource {
                 ScrollHandle::painted(handle.offset(), handle.max_offset(), scale)
             }
             NodeSource::Viewport { .. } | NodeSource::Visible(_) => Point::default(),
-            NodeSource::Anchor(offset) => offset(),
+            NodeSource::Anchor { offset, .. } => offset(),
             NodeSource::Follow { on, base, at, .. } => at(on.offset(scale) - *base),
         }
     }

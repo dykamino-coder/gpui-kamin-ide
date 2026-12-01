@@ -228,9 +228,36 @@ impl Window {
         offset: Rc<dyn Fn() -> Point<Pixels>>,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        self.scroll_anchor_prepaint(id, offset, false, f)
+    }
+
+    /// Open a scroll anchor that cancels `handle`'s painted translation
+    /// (`ScrollHandle::painted_offset`): a box that hangs on the viewport
+    /// while the content of `handle` scrolls. Its offset is minus whole device
+    /// pixels, so a replay moves it on the device grid as it moves the handle
+    /// (cc snaps scroll translations in screen space, `UpdateSnapping`).
+    #[track_caller]
+    pub fn with_scroll_counter_anchor_prepaint<R>(
+        &mut self,
+        id: ScrollNodeId,
+        handle: &ScrollHandle,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let (handle, scale) = (handle.clone(), self.scale_factor());
+        self.scroll_anchor_prepaint(id, Rc::new(move || -handle.painted_offset(scale)), true, f)
+    }
+
+    #[track_caller]
+    fn scroll_anchor_prepaint<R>(
+        &mut self,
+        id: ScrollNodeId,
+        offset: Rc<dyn Fn() -> Point<Pixels>>,
+        device_grid: bool,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
         let chain = self.content_mask().bounds;
         let now = offset();
-        let index = self.open_scroll_node(id, chain, now, NodeSource::Anchor(offset));
+        let index = self.open_scroll_node(id, chain, now, NodeSource::Anchor { offset, device_grid });
         // KaminIDE patch (DevTools `why`): the anchor, where its host opened it.
         crate::dirty_sources::trace::push_with("scroll_node.open_anchor", core::panic::Location::caller(), || {
             let node = &self.next_frame.scroll_nodes[index as usize];
@@ -325,7 +352,7 @@ impl Window {
     }
 
     pub(super) fn open_scroll_node(&mut self, id: ScrollNodeId, chain: Bounds<Pixels>, offset: Point<Pixels>, source: NodeSource) -> u32 {
-        let anchored = matches!(source, NodeSource::Anchor(_) | NodeSource::Viewport { anchored: true });
+        let anchored = matches!(source, NodeSource::Anchor { .. } | NodeSource::Viewport { anchored: true });
         let index = self.next_frame.scroll_nodes.len() as u32;
         let parent = self.next_frame.scroll_node_stack.last().copied();
         let clip = match parent {

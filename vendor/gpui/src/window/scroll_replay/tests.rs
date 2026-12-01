@@ -506,3 +506,54 @@ fn a_node_painted_in_a_group_replays_step_after_step(cx: &mut TestAppContext) {
         })
         .unwrap();
 }
+
+/// Far down a long document at a fractional scale, a wheel step moves the
+/// scroller by whole device pixels (18088.8 -> 18101.6 CSS px is 22611 -> 22627
+/// at 1.25), but the difference of the CSS values loses low bits (12.7988 CSS
+/// px). An anchor that cancels the scroller (a fixed box) moved by that
+/// difference lands between device pixels and refuses the replay; one that
+/// counters the handle moves on the device grid and stays where it was.
+#[crate::test]
+fn a_counter_anchor_stays_put_far_down_at_a_fractional_scale(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    window
+        .update(cx, |_, window, _| {
+            window.set_scale_factor(1.25);
+            window.scroll_interest_margin = px(100.);
+            let tall = rect(0., 0., 100., 100.);
+            for counter in [true, false] {
+                let (outer, token) = (ScrollHandle::new(), Rc::new(()));
+                outer.set_max_offset(point(px(0.), px(40000.)));
+                outer.set_offset(point(px(0.), px(-18088.8)));
+                let anchor = ScrollNodeId::of_token(&token);
+                window.invalidator.set_phase(DrawPhase::Prepaint);
+                let (_, prepaint) = window.record_retained_prepaint(|window| {
+                    window.with_scroll_node_prepaint(&outer, tall, |window| match counter {
+                        true => window.with_scroll_counter_anchor_prepaint(anchor, &outer, |_| {}),
+                        false => {
+                            let (outer, scale) = (outer.clone(), window.scale_factor());
+                            let offset: Rc<dyn Fn() -> Point<Pixels>> = Rc::new(move || -outer.painted_offset(scale));
+                            window.with_scroll_anchor_prepaint(anchor, offset, |_| {})
+                        }
+                    });
+                });
+                window.invalidator.set_phase(DrawPhase::Paint);
+                let (_, paint) = window.record_retained_paint(|window| {
+                    window.with_scroll_node_paint(ScrollNodeId::of(&outer), |window| {
+                        quad(window, 10.);
+                        window.with_scroll_node_paint(anchor, |window| quad(window, 20.));
+                    });
+                });
+                next_frame(window);
+                outer.set_offset(point(px(0.), px(-18101.6)));
+                let plan = window.plan_scrolled_replay(&prepaint, &paint, None);
+                assert_eq!(plan.is_some(), counter, "counter anchor {counter}");
+                if let Some(plan) = plan {
+                    let at = plan.by_id[&anchor];
+                    assert_eq!(plan.nodes[at].shift, Point::default(), "the fixed box stays put");
+                }
+                window.next_frame.clear();
+            }
+        })
+        .unwrap();
+}

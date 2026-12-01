@@ -36,12 +36,10 @@ impl Wrap for Stationary {
         // move for the decorations, as the exact offset below does here (a
         // fixed box hangs on the viewport the same way, `ViewportAnchor`).
         // The translation the frame paints (`ScrollHandle::painted_offset`).
-        let (handle, scale) = (self.handle.clone(), window.scale_factor());
-        let counter: Rc<dyn Fn() -> gpui::Point<Pixels>> =
-            Rc::new(move || -handle.painted_offset(scale));
+        let scale = window.scale_factor();
         let id = gpui::ScrollNodeId::of_token(&self.token);
         let (child, shift) = (&mut self.child, -self.handle.painted_offset(scale));
-        window.with_scroll_anchor_prepaint(id, counter, |window| {
+        window.with_scroll_counter_anchor_prepaint(id, &self.handle, |window| {
             window.with_content_mask_replaced(clip, |window| {
                 window.with_exact_element_offset(shift, |window| child.prepaint(window, cx));
             });
