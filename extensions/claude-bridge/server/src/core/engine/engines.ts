@@ -69,7 +69,9 @@ export interface EngineDescriptor {
 // until the owner's live run: the container has no keyring/D-Bus, so sign-in
 // is kept in files on the Antigravity volume; the operator, not the CLI,
 // decides when its version changes.
-const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: '1' } as const
+// Значения сверены с кодом agy 1.5.20: файловое хранение включает ровно "1",
+// отключение автообновления — ровно "true" ("1" agy игнорирует).
+const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } as const
 const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
 const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" && HOME="$BRIDGE_ANTIGRAVITY_HOME" ANTIGRAVITY_APP_DATA_DIR="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli" ${Object.entries(
   AGY_LAUNCH_ENV,

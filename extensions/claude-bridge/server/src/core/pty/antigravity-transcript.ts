@@ -1,13 +1,24 @@
-// Схема transcript.jsonl Google не опубликована. Это проверяемый договор fixture,
-// а не утверждение о реальном CLI; неизвестные записи сохраняются в диагностике.
+// Проекция transcript.jsonl agy (одна строка — один шаг траектории, схема в
+// antigravity-steps.ts) в единый журнал. Шаг неизвестного типа или статуса виден
+// в чате записью «Unsupported Antigravity step»; битые строки — в диагностике.
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry, ToolResultBlock } from '../../shared/jsonl-types'
+import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
+import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES, stepKind } from './antigravity-steps'
 
 const MAX_LINE = 1024 * 1024
-export type AntigravityEntry = JsonlEntry & { engine: 'antigravity' }
-type Cursor = { input: number; output: number; parent: string | null }
+export type AntigravityEntry = JsonlEntry & {
+  engine: 'antigravity'
+  subtype?: string
+  level?: 'info' | 'error'
+  model?: string
+  usage?: EngineUsageBlock
+}
+/** calls — tool calls still waiting for their result step; turnError — the turn
+ *  already shows an error (from a step or the Stop hook), so it is shown once. */
+type Cursor = { input: number; output: number; parent: string | null; calls?: string[]; turnError?: boolean }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 export class AntigravityTranscript {
@@ -33,7 +44,12 @@ export class AntigravityTranscript {
         !Number.isSafeInteger(saved.output) ||
         Number(saved.input) < 0 ||
         Number(saved.output) < 0 ||
-        !(saved.parent === null || typeof saved.parent === 'string')
+        !(saved.parent === null || typeof saved.parent === 'string') ||
+        !(
+          saved.calls === undefined ||
+          (Array.isArray(saved.calls) && saved.calls.every((c) => typeof c === 'string'))
+        ) ||
+        !(saved.turnError === undefined || typeof saved.turnError === 'boolean')
       )
         throw new Error('Invalid cursor')
       if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
@@ -112,6 +128,9 @@ export class AntigravityTranscript {
     this.drain()
     const uuid = createHash('sha256').update(`${this.nativeId}:note:${kind}:${this.cursor.input}`).digest('hex')
     if (this.cursor.parent === uuid) return
+    // The CLI may already have written the turn's error as a step.
+    if (level === 'error' && this.cursor.turnError) return
+    if (level === 'error') this.cursor.turnError = true
     const entry: AntigravityEntry & { level: 'info' | 'error' } = {
       type: 'system',
       uuid,
@@ -143,45 +162,142 @@ export class AntigravityTranscript {
       this.diagnostic('invalid JSON')
       return
     }
-    if (!object(row)) {
-      this.diagnostic('non-object record')
+    if (!object(row) || typeof row.type !== 'string' || typeof row.status !== 'string') {
+      this.diagnostic('non-step record')
       return
     }
-    // Обрабатываем только полностью записанные сообщения известного договора.
-    // Частичные/новые виды не угадываем, пользователь видит настоящую консоль.
-    const blocks: ContentBlock[] = []
-    let type: 'user' | 'assistant'
-    if ((row.type === 'user' || row.type === 'assistant') && typeof row.content === 'string') {
-      type = row.type
-      blocks.push({ type: 'text', text: row.content })
-    } else if (
-      row.type === 'tool_use' &&
-      typeof row.id === 'string' &&
-      typeof row.name === 'string' &&
-      object(row.args)
-    ) {
-      type = 'assistant'
-      blocks.push({ type: 'tool_use', id: row.id, name: row.name, input: row.args })
-    } else if (row.type === 'tool_result' && typeof row.id === 'string' && typeof row.content === 'string') {
-      type = 'user'
-      blocks.push({ type: 'tool_result', tool_use_id: row.id, content: row.content })
-    } else {
-      this.diagnostic('unsupported record shape')
-      return
-    }
-    const uuid = createHash('sha256').update(`${this.nativeId}:${offset}`).digest('hex')
-    const entry: AntigravityEntry = {
+    const id = (suffix: string) => createHash('sha256').update(`${this.nativeId}:${offset}${suffix}`).digest('hex')
+    const base = (uuid: string, type: AntigravityEntry['type']): AntigravityEntry => ({
       type,
       uuid,
       parentUuid: this.cursor.parent,
       sessionId: this.nativeId,
       engine: 'antigravity',
-      ...(typeof row.timestamp === 'string' ? { timestamp: row.timestamp } : {}),
-      message: { role: type, content: blocks, ...(typeof row.model === 'string' ? { model: row.model } : {}) },
+      ...(typeof row.created_at === 'string' ? { timestamp: row.created_at } : {}),
+    })
+    const write = (entry: AntigravityEntry, chain = true) => {
+      const encoded = `${JSON.stringify(entry)}\n`
+      emit(encoded)
+      this.cursor.output += Buffer.byteLength(encoded)
+      if (chain) this.cursor.parent = entry.uuid
     }
-    const encoded = `${JSON.stringify(entry)}\n`
-    emit(encoded)
-    this.cursor.output += Buffer.byteLength(encoded)
-    this.cursor.parent = uuid
+    const note = (text: string, level: 'info' | 'error', suffix = '') =>
+      write({ ...base(id(suffix), 'system'), content: text, level })
+    const status = row.status
+    if (UNFINISHED_STATUSES.has(status) || HIDDEN_STATUSES.has(status)) return
+    const kind = stepKind(row.type)
+    if (!kind || !FINISHED_STATUSES.has(status)) {
+      note(`Unsupported Antigravity step: ${row.type} (${status})`, 'info')
+      return
+    }
+    const text = typeof row.content === 'string' ? row.content : ''
+    const failure = typeof row.error === 'string' && row.error ? row.error : ''
+    const failed = status === 'ERROR' || status === 'CANCELED' || status === 'INTERRUPTED'
+    const calls = (this.cursor.calls ??= [])
+    // An unanswered call before the next response or user message never gets a result.
+    const closeCalls = () => {
+      for (const callId of calls.splice(0))
+        write({
+          ...base(id(`:closed:${callId}`), 'user'),
+          message: {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: callId, content: 'No result recorded' }],
+          },
+        })
+    }
+    switch (kind) {
+      case 'silent':
+        return
+      case 'user':
+        closeCalls()
+        this.cursor.turnError = false
+        write({ ...base(id(''), 'user'), message: { role: 'user', content: [{ type: 'text', text }] } })
+        return
+      case 'planner': {
+        closeCalls()
+        const blocks: ContentBlock[] = []
+        if (typeof row.thinking === 'string' && row.thinking) blocks.push({ type: 'thinking', thinking: row.thinking })
+        if (text) blocks.push({ type: 'text', text })
+        const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : []
+        toolCalls.forEach((call, k) => {
+          if (!object(call) || typeof call.name !== 'string') return
+          const callId = `${this.nativeId}:${offset}:${k}`
+          calls.push(callId)
+          blocks.push({ type: 'tool_use', id: callId, name: call.name, input: object(call.args) ? call.args : {} })
+        })
+        const model = typeof row.model === 'string' ? row.model : undefined
+        if (blocks.length)
+          write({
+            ...base(id(''), 'assistant'),
+            message: { role: 'assistant', content: blocks, ...(model ? { model } : {}) },
+          })
+        const tokens = (key: string) => (Number.isSafeInteger(row[key]) && Number(row[key]) > 0 ? Number(row[key]) : 0)
+        const usage = {
+          input_tokens: tokens('input_tokens'),
+          cache_read_input_tokens: tokens('cache_read_tokens'),
+          output_tokens: tokens('output_tokens'),
+        }
+        // Bookkeeping, not conversation: like codex, it does not become the parent.
+        if (usage.input_tokens + usage.cache_read_input_tokens + usage.output_tokens > 0)
+          write(
+            { ...base(id(':usage'), 'system'), subtype: ENGINE_USAGE_SUBTYPE, ...(model ? { model } : {}), usage },
+            false,
+          )
+        if (failed) this.turnFailure(failure || text, status, note)
+        return
+      }
+      case 'context':
+        note(text || failure, 'info')
+        return
+      case 'error':
+        this.cursor.turnError = true
+        note(failure || text || 'Antigravity reported an error', 'error')
+        return
+      case 'compact':
+        write({
+          ...base(id(''), 'system'),
+          subtype: 'compact_boundary',
+          content: 'Conversation compacted',
+          level: 'info',
+          compactMetadata: { trigger: 'auto' },
+        })
+        return
+      case 'tool': {
+        const exit = Number.isSafeInteger(row.exit_code) ? `\nExit code: ${String(row.exit_code)}` : ''
+        const result = [text, failure].filter(Boolean).join('\n') + exit || (failed ? status.toLowerCase() : '')
+        let callId = calls.shift()
+        // A step without a call (injected by a hook or the CLI) shows as its own tool card.
+        if (!callId) {
+          callId = `${this.nativeId}:${offset}`
+          write({
+            ...base(id(':call'), 'assistant'),
+            message: {
+              role: 'assistant',
+              content: [{ type: 'tool_use', id: callId, name: row.type.toLowerCase(), input: {} }],
+            },
+          })
+        }
+        const block: ToolResultBlock & { is_error?: boolean } = {
+          type: 'tool_result',
+          tool_use_id: callId,
+          content: result,
+        }
+        if (failed) block.is_error = true
+        write({ ...base(id(''), 'user'), message: { role: 'user', content: [block] } })
+      }
+    }
+  }
+
+  /** A response that ended in error or was canceled, once per turn. */
+  private turnFailure(
+    text: string,
+    status: string,
+    note: (text: string, level: 'info' | 'error', suffix?: string) => void,
+  ) {
+    if (status === 'ERROR') {
+      if (this.cursor.turnError) return
+      this.cursor.turnError = true
+      note(text || 'Antigravity reported an error', 'error', ':failed')
+    } else note('Interrupted', 'info', ':failed')
   }
 }

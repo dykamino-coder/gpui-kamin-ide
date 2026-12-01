@@ -11,6 +11,7 @@ import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
+import { sessionOffersTool } from './mcp-session-catalog'
 import { buildInteractiveEnv } from './session-env'
 import { attachOutputDebounce, sendToClient } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
@@ -189,11 +190,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         const name = record(call) ? call.name : undefined
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
+        // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
         const allowed =
-          typeof name === 'string' && session.registeredTools.some((tool) => `${toolPrefix}${tool.name}` === name)
+          typeof name === 'string' &&
+          name.startsWith(toolPrefix) &&
+          sessionOffersTool(session, name.slice(toolPrefix.length))
         return {
           decision: allowed ? 'auto_approve' : 'deny',
-          reason: allowed ? 'Bridge client permission gateway' : 'Only registered Bridge MCP tools are permitted',
+          reason: allowed ? 'Bridge client permission gateway' : 'Only Bridge MCP gateway tools are permitted',
         }
       }
       case 'PreInvocation':

@@ -1,0 +1,177 @@
+// How each Antigravity trajectory step type appears in the unified journal.
+// transcript.jsonl writes one line per step: {step_index, source, type, status,
+// created_at, model, input_tokens, cache_read_tokens, output_tokens, content,
+// thinking, error, error_code, exit_code, tool_calls[{name, args}], media,
+// truncated_fields}. type/status/source are the CLI's enum names without the
+// CORTEX_STEP_TYPE_/STATUS_/SOURCE_ prefix (agy 1.5.20).
+
+export type StepKind =
+  /** The user's message. */
+  | 'user'
+  /** A model response: text, thinking, tool calls and the response's tokens. */
+  | 'planner'
+  /** Context the CLI put into the conversation (system/agent messages, rules). */
+  | 'context'
+  /** An error the CLI reported in the conversation. */
+  | 'error'
+  /** The conversation was compacted here. */
+  | 'compact'
+  /** Bookkeeping without content for the reader. */
+  | 'silent'
+  /** The result of a tool: pairs with the earliest unanswered tool call. */
+  | 'tool'
+
+const SPECIAL: Record<string, StepKind> = {
+  USER_INPUT: 'user',
+  PLANNER_RESPONSE: 'planner',
+  SYSTEM_MESSAGE: 'context',
+  EPHEMERAL_MESSAGE: 'context',
+  DIRECTORY_RULES: 'context',
+  CONVERSATION_HISTORY: 'context',
+  KNOWLEDGE_ARTIFACTS: 'context',
+  KI_INSERTION: 'context',
+  ERROR_MESSAGE: 'error',
+  CHECKPOINT: 'compact',
+  FINISH: 'silent',
+  DUMMY: 'silent',
+  CIDER_AGENT_DUMMY: 'silent',
+}
+
+/** Every step type agy 1.5.20 defines; the rest are tool steps. */
+export const ANTIGRAVITY_STEP_TYPES: readonly string[] = [
+  'DUMMY',
+  'FINISH',
+  'MQUERY',
+  'CODE_ACTION',
+  'GIT_COMMIT',
+  'GREP_SEARCH',
+  'VIEW_CODE_ITEM',
+  'ERROR_MESSAGE',
+  'RUN_COMMAND',
+  'FIND',
+  'SUGGESTED_RESPONSES',
+  'COMMAND_STATUS',
+  'READ_URL_CONTENT',
+  'VIEW_CONTENT_CHUNK',
+  'SEARCH_WEB',
+  'MCP_TOOL',
+  'CLIPBOARD',
+  'VIEW_FILE_OUTLINE',
+  'LIST_RESOURCES',
+  'READ_RESOURCE',
+  'LINT_DIFF',
+  'RUN_EXTENSION_CODE',
+  'TRAJECTORY_SEARCH',
+  'READ_TERMINAL',
+  'CODE_SEARCH',
+  'NOTIFY_USER',
+  'CODE_ACKNOWLEDGEMENT',
+  'INTERNAL_SEARCH',
+  'GENERATE_IMAGE',
+  'CONVERSATION_HISTORY',
+  'KNOWLEDGE_ARTIFACTS',
+  'SEND_COMMAND_INPUT',
+  'SYSTEM_MESSAGE',
+  'WAIT',
+  'KI_INSERTION',
+  'INVOKE_SUBAGENT',
+  'GENERIC',
+  'RPC_ACTION',
+  'ASK_QUESTION',
+  'DIRECTORY_RULES',
+  'TOOL_SEARCH',
+  'USER_INPUT',
+  'PLANNER_RESPONSE',
+  'VIEW_FILE',
+  'LIST_DIRECTORY',
+  'CHECKPOINT',
+  'FILE_CHANGE',
+  'DELETE_DIRECTORY',
+  'MOVE',
+  'EPHEMERAL_MESSAGE',
+  'COMPILE_APPLET',
+  'INSTALL_APPLET_DEPENDENCIES',
+  'INSTALL_APPLET_PACKAGE',
+  'RESTART_DEV_SERVER',
+  'SHELL_EXEC',
+  'LINT_APPLET',
+  'WRITE_BLOB',
+  'SET_UP_FIREBASE',
+  'DEPLOY_FIREBASE',
+  'SET_UP_CLOUD_SQL',
+  'CLOUD_SQL_UPDATE_SCHEMA',
+  'CLOUD_SQL_EXECUTE_SQL',
+  'AGENCY_TOOL_CALL',
+  'CIDER_AGENT_DUMMY',
+  'BUILD_CLEANER',
+  'EDIT_NOTEBOOK',
+  'READ_NOTEBOOK',
+  'EXECUTE_NOTEBOOK',
+  'PROPOSE_AI_COMMENTS',
+  'START_CODE_REVIEW',
+  'BLAZE_BUILD_TARGETS',
+  'BLAZE_TEST_TARGETS',
+  'MOMA',
+  'RETRIEVE_CONTENT',
+  'CRITIQUE',
+  'FINDINGS',
+  'PLAN_INPUT',
+  'COMPILE',
+  'PROPOSE_CODE',
+  'MEMORY',
+  'RETRIEVE_MEMORY',
+  'MANAGER_FEEDBACK',
+  'TOOL_CALL_PROPOSAL',
+  'TOOL_CALL_CHOICE',
+  'TRAJECTORY_CHOICE',
+  'POST_PR_REVIEW',
+  'FIND_ALL_REFERENCES',
+  'BRAIN_UPDATE',
+  'OPEN_BROWSER_URL',
+  'PROPOSAL_FEEDBACK',
+  'EXECUTE_BROWSER_JAVASCRIPT',
+  'LIST_BROWSER_PAGES',
+  'CAPTURE_BROWSER_SCREENSHOT',
+  'CLICK_BROWSER_PIXEL',
+  'CAPTURE_BROWSER_CONSOLE_LOGS',
+  'READ_BROWSER_PAGE',
+  'BROWSER_GET_DOM',
+  'BROWSER_INPUT',
+  'BROWSER_MOVE_MOUSE',
+  'BROWSER_SELECT_OPTION',
+  'BROWSER_SCROLL_UP',
+  'BROWSER_SCROLL_DOWN',
+  'BROWSER_CLICK_ELEMENT',
+  'BROWSER_PRESS_KEY',
+  'TASK_BOUNDARY',
+  'BROWSER_SUBAGENT',
+  'BROWSER_SCROLL',
+  'KNOWLEDGE_GENERATION',
+  'BROWSER_RESIZE_WINDOW',
+  'BROWSER_DRAG_PIXEL_TO_PIXEL',
+  'BROWSER_MOUSE_WHEEL',
+  'BROWSER_MOUSE_UP',
+  'BROWSER_MOUSE_DOWN',
+  'WORKSPACE_API',
+  'BROWSER_LIST_NETWORK_REQUESTS',
+  'BROWSER_GET_NETWORK_REQUEST',
+  'BROWSER_REFRESH_PAGE',
+]
+const KNOWN = new Set(ANTIGRAVITY_STEP_TYPES)
+
+/** The kind of a known step type; null for a type this Bridge does not know. */
+export function stepKind(type: string): StepKind | null {
+  return KNOWN.has(type) ? (SPECIAL[type] ?? 'tool') : null
+}
+
+/** A step still being produced: its final line follows. */
+export const UNFINISHED_STATUSES: ReadonlySet<string> = new Set([
+  'GENERATING',
+  'QUEUED',
+  'PENDING',
+  'RUNNING',
+  'WAITING',
+])
+/** A finished step; CLEARED (rewound away) and INVALID are not shown. */
+export const FINISHED_STATUSES: ReadonlySet<string> = new Set(['DONE', 'ERROR', 'CANCELED', 'INTERRUPTED'])
+export const HIDDEN_STATUSES: ReadonlySet<string> = new Set(['CLEARED', 'INVALID'])

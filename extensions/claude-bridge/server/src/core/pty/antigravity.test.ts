@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { lineEngine, isUsagelessItemLine } from '../../shared/engine-accounting'
+import { isEngineUsageLine, isUsagelessItemLine, lineEngine } from '../../shared/engine-accounting'
+import { ANTIGRAVITY_STEP_TYPES, stepKind } from './antigravity-steps'
 
 const h = vi.hoisted(() => ({ root: '', port: 0, watches: [] as string[], apiErrors: vi.fn(async () => {}) }))
 vi.mock('node:os', async (original) => {
@@ -21,15 +22,14 @@ vi.mock('../config', () => ({
     },
   },
 }))
-vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn() }))
+vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 vi.mock('../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
 vi.mock('../stats/api-errors', async (original) => ({
   ...(await original<typeof import('../stats/api-errors')>()),
   recordApiError: h.apiErrors,
 }))
-vi.mock('./mcp-tasks', () => ({ mcpIdentity: async () => ({ id: 'fake-endpoint', token: 'fake-local-secret' }) }))
 vi.mock('./session-env', () => ({ buildInteractiveEnv: () => ({ ...process.env }) }))
-// Изолируем индексирование DuckDB; реальные проекция, PTY, relay и MCP gateway.
+// Изолируем индексирование DuckDB; реальные проекция, PTY, relay, шлюз MCP и маршрут хуков.
 vi.mock('./session-jsonl-wiring', () => ({
   attachSessionJsonlWatcher: (_s: unknown, _c: unknown, _t: unknown, hooks: { fixedTranscript: string }) =>
     h.watches.push(hooks.fixedTranscript),
@@ -38,7 +38,6 @@ vi.mock('./session-jsonl-wiring', () => ({
 let root = ''
 const sessions: PtySession[] = []
 const servers: http.Server[] = []
-let gatewaySession: PtySession
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
   h.root = root
@@ -89,43 +88,195 @@ const rows = (file: string) =>
     .split('\n')
     .filter(Boolean)
     .map((line) => JSON.parse(line))
+/** The chat's entries, without the usage bookkeeping lines. */
+const chat = (file: string) => rows(file).filter((row) => row.subtype !== 'api_usage')
 
-describe('Antigravity incremental transcript projection (unverified native schema)', () => {
-  it('keeps split UTF-8, skips unknown records and resumes from the committed byte offset', () => {
+/** A transcript.jsonl line as agy 1.5.20 writes it (invented content). */
+const stepLine = (type: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    step_index: 0,
+    source: 'MODEL',
+    type,
+    status: 'DONE',
+    created_at: '2026-12-01T00:00:00Z',
+    ...extra,
+  }) + '\n'
+
+describe('Antigravity transcript projection', () => {
+  const project = (lines: string) => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(input, lines)
+    const diagnostic = vi.fn()
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    return { rows: rows(output), diagnostic }
+  }
+
+  it('maps a turn: user text, thinking, text, tool calls with their results and the response tokens', () => {
+    const { rows: out } = project(
+      stepLine('USER_INPUT', { source: 'USER_EXPLICIT', content: 'Read two files' }) +
+        stepLine('PLANNER_RESPONSE', {
+          model: 'invented-model',
+          thinking: 'plan',
+          content: 'Reading',
+          input_tokens: 100,
+          cache_read_tokens: 40,
+          output_tokens: 7,
+          tool_calls: [
+            { name: 'view_file', args: { AbsolutePath: '/w/a.txt' } },
+            { name: 'run_command', args: { CommandLine: 'false' } },
+          ],
+        }) +
+        stepLine('VIEW_FILE', { content: 'alpha' }) +
+        stepLine('RUN_COMMAND', { status: 'ERROR', error: 'failed', exit_code: 1 }) +
+        stepLine('PLANNER_RESPONSE', { content: 'Done' }),
+    )
+    expect(out.map((r) => [r.type, r.subtype ?? null])).toEqual([
+      ['user', null],
+      ['assistant', null],
+      ['system', 'api_usage'],
+      ['user', null],
+      ['user', null],
+      ['assistant', null],
+    ])
+    expect(out[0].message.content).toEqual([{ type: 'text', text: 'Read two files' }])
+    const [thinking, text, view, run] = out[1].message.content
+    expect([thinking, text]).toEqual([
+      { type: 'thinking', thinking: 'plan' },
+      { type: 'text', text: 'Reading' },
+    ])
+    expect(view).toMatchObject({ type: 'tool_use', name: 'view_file', input: { AbsolutePath: '/w/a.txt' } })
+    expect(out[3].message.content[0]).toEqual({ type: 'tool_result', tool_use_id: view.id, content: 'alpha' })
+    expect(out[4].message.content[0]).toEqual({
+      type: 'tool_result',
+      tool_use_id: run.id,
+      content: 'failed\nExit code: 1',
+      is_error: true,
+    })
+    expect(out[2]).toMatchObject({
+      engine: 'antigravity',
+      model: 'invented-model',
+      usage: { input_tokens: 100, cache_read_input_tokens: 40, output_tokens: 7 },
+    })
+    expect(isEngineUsageLine(out[2])).toBe(true)
+    expect(isUsagelessItemLine(out[1])).toBe(true)
+    expect(out[1].message.model).toBe('invented-model')
+    // Usage hangs off the chain: the next entry follows the response, not the usage line.
+    expect(out[3].parentUuid).toBe(out[1].uuid)
+    expect(out.every((r) => lineEngine(r) === 'antigravity' && r.timestamp === '2026-12-01T00:00:00Z')).toBe(true)
+  })
+
+  it('places every step type of agy 1.5.20 and shows an unknown one as an unsupported step', () => {
+    for (const type of ANTIGRAVITY_STEP_TYPES) {
+      fs.rmSync(path.join(root, 'projected.jsonl'), { force: true })
+      fs.rmSync(path.join(root, 'projected.jsonl.cursor'), { force: true })
+      const { rows: out, diagnostic } = project(stepLine(type, { content: `body of ${type}` }))
+      const kind = stepKind(type)
+      expect(diagnostic, type).not.toHaveBeenCalled()
+      if (kind === 'silent') expect(out, type).toEqual([])
+      else if (kind === 'user')
+        expect(
+          out.map((r) => r.type),
+          type,
+        ).toEqual(['user'])
+      else if (kind === 'planner')
+        expect(
+          out.map((r) => r.type),
+          type,
+        ).toEqual(['assistant'])
+      else if (kind === 'compact') expect(out[0], type).toMatchObject({ subtype: 'compact_boundary' })
+      else if (kind === 'context' || kind === 'error')
+        expect(out[0], type).toMatchObject({
+          type: 'system',
+          level: kind === 'error' ? 'error' : 'info',
+          content: `body of ${type}`,
+        })
+      else {
+        // A tool step without a call shows as its own tool card with its result.
+        expect(kind, type).toBe('tool')
+        expect(out[0].message.content[0], type).toMatchObject({ type: 'tool_use', name: type.toLowerCase() })
+        expect(out[1].message.content[0], type).toMatchObject({ type: 'tool_result', content: `body of ${type}` })
+      }
+      expect(JSON.stringify(out), type).not.toContain('Unsupported')
+    }
+    fs.rmSync(path.join(root, 'projected.jsonl'), { force: true })
+    fs.rmSync(path.join(root, 'projected.jsonl.cursor'), { force: true })
+    const { rows: out } = project(stepLine('NEW_GOOGLE_STEP') + stepLine('VIEW_FILE', { status: 'NEW_STATUS' }))
+    expect(out.map((r) => [r.type, r.content])).toEqual([
+      ['system', 'Unsupported Antigravity step: NEW_GOOGLE_STEP (DONE)'],
+      ['system', 'Unsupported Antigravity step: VIEW_FILE (NEW_STATUS)'],
+    ])
+  })
+
+  it('waits for unfinished steps, hides rewound ones and closes calls that never got a result', () => {
+    const { rows: out } = project(
+      stepLine('PLANNER_RESPONSE', { status: 'GENERATING', content: 'partial' }) +
+        stepLine('PLANNER_RESPONSE', { tool_calls: [{ name: 'run_command', args: {} }] }) +
+        stepLine('RUN_COMMAND', { status: 'RUNNING' }) +
+        stepLine('USER_INPUT', { status: 'CLEARED', content: 'rewound' }) +
+        stepLine('USER_INPUT', { content: 'next' }),
+    )
+    expect(out.map((r) => r.type)).toEqual(['assistant', 'user', 'user'])
+    const call = out[0].message.content[0]
+    expect(out[1].message.content[0]).toEqual({
+      type: 'tool_result',
+      tool_use_id: call.id,
+      content: 'No result recorded',
+    })
+    expect(JSON.stringify(out)).not.toContain('partial')
+    expect(JSON.stringify(out)).not.toContain('rewound')
+  })
+
+  it('keeps split UTF-8, reports broken lines and resumes from the committed offset with pending calls', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')
     const diagnostic = vi.fn()
     const mapper = new AntigravityTranscript(input, output, 'native', diagnostic)
-    const line = Buffer.from(JSON.stringify({ type: 'assistant', content: 'Привет', unknown: { safe: true } }) + '\n')
+    const line = Buffer.from(stepLine('PLANNER_RESPONSE', { content: 'Привет', tool_calls: [{ name: 'x', args: {} }] }))
     fs.writeFileSync(input, line.subarray(0, line.length - 4))
     mapper.drain()
     expect(rows(output)).toEqual([])
     fs.appendFileSync(input, line.subarray(line.length - 4))
     fs.appendFileSync(input, '{"new_google_event":true}\ninvalid\n')
     mapper.drain()
-    expect(rows(output)[0].message.content).toEqual([{ type: 'text', text: 'Привет' }])
+    expect(rows(output)[0].message.content[0]).toEqual({ type: 'text', text: 'Привет' })
     expect(diagnostic).toHaveBeenCalledTimes(2)
     const resumed = new AntigravityTranscript(input, output, 'native', diagnostic)
     resumed.drain()
     expect(resumed.bytesRead).toBe(0)
-    fs.appendFileSync(input, '{"type":"user","content":"next"}\n')
+    fs.appendFileSync(input, stepLine('MCP_TOOL', { content: 'result' }))
     resumed.drain()
-    expect(rows(output)).toHaveLength(2)
-    expect(rows(output)[1].parentUuid).toBe(rows(output)[0].uuid)
-    expect(lineEngine(rows(output)[0])).toBe('antigravity')
-    expect(isUsagelessItemLine(rows(output)[0])).toBe(true)
+    const out = rows(output)
+    expect(out).toHaveLength(2)
+    expect(out[1].message.content[0]).toMatchObject({ tool_use_id: out[0].message.content[1].id, content: 'result' })
+    expect(out[1].parentUuid).toBe(out[0].uuid)
+  })
+
+  it('shows a turn error once whether the CLI wrote it as a step or only the Stop hook reported it', () => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(input, stepLine('USER_INPUT', { content: 'a' }) + stepLine('ERROR_MESSAGE', { error: 'quota' }))
+    const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+    mapper.note('error', 'error', 'quota from hook')
+    fs.appendFileSync(input, stepLine('USER_INPUT', { content: 'b' }))
+    mapper.note('error', 'error', 'second turn error')
+    expect(
+      rows(output)
+        .filter((r) => r.level === 'error')
+        .map((r) => r.content),
+    ).toEqual(['quota', 'second turn error'])
   })
 
   it('measures throughput and memory on 30,000 records without retaining the log', () => {
     const input = path.join(root, 'native.jsonl'),
       output = path.join(root, 'projection.jsonl')
     const count = 30000
-    const line = JSON.stringify({ type: 'assistant', content: 'bounded synthetic message' }) + '\n'
-    fs.writeFileSync(input, line.repeat(count))
+    fs.writeFileSync(input, stepLine('PLANNER_RESPONSE', { content: 'bounded synthetic message' }).repeat(count))
     const mapper = new AntigravityTranscript(input, output, 'benchmark', () => {})
     const before = process.memoryUsage().heapUsed
     const start = performance.now()
-    mapper.drain()
+    // One pass reads at most 4 MiB; the watcher drains again on the next change.
+    while (mapper.bytesRead < fs.statSync(input).size) mapper.drain()
     const elapsed = performance.now() - start
     const memory = Math.max(0, process.memoryUsage().heapUsed - before)
     console.info(`Antigravity mapper: ${Math.round(count / (elapsed / 1000))} records/s; heap delta ${memory} bytes`)
@@ -141,7 +292,7 @@ describe('Antigravity incremental transcript projection (unverified native schem
     const input = path.join(root, 'native.jsonl'),
       output = path.join(root, 'projection.jsonl')
     const diagnostic = vi.fn()
-    fs.writeFileSync(input, 'x'.repeat(1100000) + '\n{"type":"user","content":"ok"}\n')
+    fs.writeFileSync(input, 'x'.repeat(1100000) + '\n' + stepLine('USER_INPUT', { content: 'ok' }))
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()
     expect(diagnostic).toHaveBeenCalledWith('oversized record')
     const original = fs.readFileSync(output, 'utf8')
@@ -150,7 +301,6 @@ describe('Antigravity incremental transcript projection (unverified native schem
     expect(fs.readFileSync(output, 'utf8')).toBe(original)
   })
 })
-
 interface StartOptions {
   resume?: PtySession
   deferred?: boolean
@@ -158,50 +308,36 @@ interface StartOptions {
   cwd?: string
 }
 
-/** The test server plays Bridge on config.port: the MCP gateway and the
- *  shared hook route (hooks/routes.ts) that agy hooks reach through the relay. */
+/** The test server is Bridge on config.port: the real MCP gateway
+ *  (mcp-http-handler.ts) and the shared hook route (hooks/routes.ts) that agy
+ *  hooks reach through the relay. */
 async function bridgeServer() {
   if (servers.length) return
-  const gateway = await import('./session-mcp-call')
-  const hooksApp = (await import('../hooks/routes')).createHooksRoutes()
+  const { Hono } = await import('hono')
+  const { handleMcpRequest } = await import('./mcp-http-handler')
+  const { startMcpTaskDelivery } = await import('./mcp-tasks')
+  const core = await import('./session-core')
+  startMcpTaskDelivery(() => [...core.sessions.values()])
+  const app = new Hono()
+  app.post('/mcp/:sessionId', handleMcpRequest)
+  app.route('/', (await import('../hooks/routes')).createHooksRoutes())
   const server = http.createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
-    if (req.url?.startsWith('/api/hooks/')) {
-      const response = await hooksApp.fetch(
-        new Request(`http://127.0.0.1${req.url}`, {
-          method: req.method,
-          headers: req.headers as Record<string, string>,
-          body: raw,
-        }),
-      )
-      res.writeHead(response.status, { 'content-type': 'application/json' })
-      res.end(await response.text())
-      return
-    }
-    const body = JSON.parse(raw)
-    expect(req.headers.authorization).toBe('Bearer fake-local-secret')
-    let result
-    try {
-      if (body.method === 'initialize')
-        result = {
-          protocolVersion: body.params.protocolVersion,
-          capabilities: { tools: {} },
-          serverInfo: { name: 'fake-bridge', version: '0' },
-        }
-      else if (body.method === 'tools/list') result = { tools: gatewaySession.registeredTools }
-      else result = await gateway.sendMcpCall(gatewaySession, body.params.name, body.params.arguments)
-    } catch (error) {
-      result = { isError: true, content: [{ type: 'text', text: (error as Error).message }] }
-    }
-    res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
+    const response = await app.fetch(
+      new Request(`http://127.0.0.1${req.url}`, {
+        method: req.method,
+        headers: req.headers as Record<string, string>,
+        ...(raw ? { body: raw } : {}),
+      }),
+    )
+    res.writeHead(response.status, Object.fromEntries(response.headers))
+    res.end(await response.text())
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   servers.push(server)
   h.port = (server.address() as { port: number }).port
 }
-
 async function start(options: StartOptions = {}) {
   const { resume, deferred = false } = options
   const { antigravityDriver } = await import('./antigravity-launch')
@@ -239,7 +375,8 @@ async function start(options: StartOptions = {}) {
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
       carryRegistrations: {
-        registeredTools: [{ name: 'Read', description: 'Client read', inputSchema: { type: 'object' } }],
+        // Внешний инструмент клиента; Read — встроенный инструмент шлюза.
+        registeredTools: [{ name: 'ClientLookup', description: 'Client lookup', inputSchema: { type: 'object' } }],
         registeredResources: [],
         registeredResourceTemplates: [],
         registeredPrompts: [],
@@ -251,11 +388,11 @@ async function start(options: StartOptions = {}) {
     host: {
       register: (s) => {
         session = s
-        gatewaySession = s
         s.engine = 'antigravity'
         core.sessions.set(s.id, s)
       },
-      finalizeExit: () => {},
+      // Как ядро: вышедшая сессия покидает реестр (шлюз ищет живую по endpoint).
+      finalizeExit: (id) => void core.sessions.delete(id),
       recordCompactLink: () => {},
       followCompactLinks: (id) => id,
       cleanupSessionDir: () => {},
@@ -289,24 +426,29 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     const { sessionCliControl } = await import('./session-cli-control')
     cli.session.pty.write('first text\r')
     await expect
-      .poll(() => fs.existsSync(cli.projection()) && rows(cli.projection()).length, { timeout: 15000 })
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
       .toBe(2)
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
     const dir = cli.session.settingsDir
     cli.session.pty.write('wait for Stop\r')
     await expect.poll(() => fs.existsSync(path.join(dir, 'fake-stop.pending')), { timeout: 15000 }).toBe(true)
     expect(sessionCliControl(cli.session)?.liveWork()).not.toBeNull()
     fs.writeFileSync(path.join(dir, 'fake-stop.release'), '')
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
-    for (const command of ['tool allow', 'tool deny', 'native']) {
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    // Встроенный Read и внешний ClientLookup идут через настоящий шлюз к клиенту.
+    for (const command of ['tool allow', 'tool deny', 'tool client', 'native']) {
       cli.session.pty.write(command + '\r')
       await expect
-        .poll(() => rows(cli.projection()).at(-1)?.message.content?.[0]?.text, { timeout: 15000 })
+        .poll(() => chat(cli.projection()).at(-1)?.message.content?.[0]?.text, { timeout: 15000 })
         .toBe(`Fake response: ${command}`)
-      await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+      await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
     }
-    expect(cli.messages.filter((m) => m.type === 'mcp:call')).toHaveLength(2)
-    const saved = rows(cli.projection())
+    expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual([
+      'Read',
+      'Read',
+      'ClientLookup',
+    ])
+    const saved = chat(cli.projection())
     expect(JSON.stringify(saved)).toContain('Client file content')
     expect(JSON.stringify(saved)).toContain('Denied on client')
     expect(JSON.stringify(saved)).toContain('Native tool denied')
@@ -314,14 +456,14 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     cli.session.pty.write('/exit\r')
     await exit
     const resumed = await start({ resume: cli.session })
-    expect(rows(resumed.projection())).toEqual(saved)
+    expect(chat(resumed.projection())).toEqual(saved)
     resumed.session.pty.write('after resume\r')
-    await expect.poll(() => rows(resumed.projection()).length, { timeout: 15000 }).toBe(saved.length + 2)
-    expect(rows(resumed.projection()).slice(0, saved.length)).toEqual(saved)
+    await expect.poll(() => chat(resumed.projection()).length, { timeout: 15000 }).toBe(saved.length + 2)
+    expect(chat(resumed.projection()).slice(0, saved.length)).toEqual(saved)
     resumed.session.pty.write('tool deny\r')
     await expect.poll(() => resumed.messages.filter((m) => m.type === 'mcp:call').length, { timeout: 15000 }).toBe(1)
-    await expect.poll(() => sessionCliControl(resumed.session)?.liveWork()).toBeNull()
-    expect(JSON.stringify(rows(resumed.projection()).slice(saved.length + 2))).toContain('Denied on client')
+    await expect.poll(() => sessionCliControl(resumed.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    expect(JSON.stringify(chat(resumed.projection()).slice(saved.length + 2))).toContain('Denied on client')
     expect(shared()).toEqual(before)
     // Completed turns are the observed proof of the shared sign-in.
     expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
@@ -373,7 +515,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end native')
     expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-stop-loops'), 'utf8')).toBe('0')
     await expect
-      .poll(() => JSON.stringify(rows(cli.projection())), { timeout: 15000 })
+      .poll(() => JSON.stringify(chat(cli.projection())), { timeout: 15000 })
       .toContain('Native tool denied by Bridge hook')
   }, 40000)
 
@@ -434,18 +576,19 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     h.apiErrors.mockClear()
     cli.session.pty.write('fail now\r')
     await expect
-      .poll(() => fs.existsSync(cli.projection()) && rows(cli.projection()).at(-1), { timeout: 15000 })
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1), { timeout: 15000 })
       .toMatchObject({ type: 'system', level: 'error', content: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
-    expect(h.apiErrors).toHaveBeenCalledWith(
-      expect.objectContaining({ engine: 'antigravity', errorType: '429', sessionId: cli.session.cliConversationId }),
-    )
+    // The CLI's error step reaches the chat first; the Stop hook books the error.
+    await expect
+      .poll(() => h.apiErrors.mock.calls.at(-1)?.at(0), { timeout: 15000 })
+      .toMatchObject({ engine: 'antigravity', errorType: '429', sessionId: cli.session.cliConversationId })
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
     // A repeated hook adds no second note; the next turn still works.
     cli.session.pty.write('after error\r')
     await expect
-      .poll(() => rows(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
+      .poll(() => chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
       .toBe('Fake response: after error')
-    expect(rows(cli.projection()).filter((row) => row.level === 'error')).toHaveLength(1)
+    expect(chat(cli.projection()).filter((row) => row.level === 'error')).toHaveLength(1)
   }, 40000)
 
   it('interrupts a running turn from the chat Stop path and keeps the CLI for the next turn', async () => {
@@ -464,13 +607,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       (_id, data) => writeInputToSession(cli.session, data),
     )
     await expect
-      .poll(() => rows(cli.projection()).at(-1), { timeout: 15000 })
+      .poll(() => chat(cli.projection()).at(-1), { timeout: 15000 })
       .toMatchObject({ type: 'system', level: 'info', content: 'Interrupted by user', interruptedByUser: true })
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
     expect(cli.session.state).toBe('running')
     cli.session.pty.write('after interrupt\r')
     await expect
-      .poll(() => rows(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
+      .poll(() => chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
       .toBe('Fake response: after interrupt')
   }, 40000)
 
