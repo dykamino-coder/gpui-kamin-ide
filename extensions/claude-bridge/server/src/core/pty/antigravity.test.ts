@@ -377,6 +377,24 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       .toContain('Native tool denied by Bridge hook')
   }, 40000)
 
+  it("turns off agy's terminal sandbox in the shared settings and keeps the user's other keys", async () => {
+    const { prepareAntigravityHome, releaseAntigravityHomeForTests } = await import('./antigravity-home')
+    const home = path.join(root, 'sandbox-home')
+    const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json')
+    fs.mkdirSync(path.dirname(settings), { recursive: true })
+    fs.writeFileSync(settings, JSON.stringify({ enableTerminalSandbox: true, showTips: true }))
+    releaseAntigravityHomeForTests()
+    try {
+      prepareAntigravityHome(home)
+      expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toMatchObject({
+        enableTerminalSandbox: false,
+        showTips: true,
+      })
+    } finally {
+      releaseAntigravityHomeForTests()
+    }
+  })
+
   it('keeps one sign-in for every session and across a server restart, never inside session data', async () => {
     const home = path.join(root, 'antigravity-home')
     const marker = `FAKE-AGY-CREDENTIAL-${Math.random().toString(36).slice(2)}`
