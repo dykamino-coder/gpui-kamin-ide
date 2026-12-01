@@ -109,7 +109,9 @@ it('renders every registry engine with the same rows, icon button and accessible
 
 it('omits unknown values and uses the same data rows for every engine, including zero usage', () => {
   for (const engine of engines) {
-    expect(engineDetailItems({ ...engine, details: {} })).toEqual([])
+    expect(engineDetailItems({ ...engine, details: {} })).toEqual(
+      ['Models', 'Default model', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
+    )
     const rows = engineDetailItems({
       ...engine,
       details: {
@@ -120,8 +122,10 @@ it('omits unknown values and uses the same data rows for every engine, including
     })
     expect(rows).toEqual([
       { label: 'Models', value: '0' },
+      { label: 'Default model', value: '—' },
       { label: 'Quotas', value: 'Weekly: 75 / 100% remaining' },
       { label: 'Usage', value: '0 tokens today' },
+      { label: 'Network', value: '—' },
     ])
   }
 })
