@@ -9,7 +9,8 @@ const INPUT_HARD_MAX_MS = 2000
 const MAINTENANCE_INPUT_QUIET_MS = 300
 
 interface QueuedSubmission {
-  kind: 'user' | 'maintenance'
+  /** `preparation`: a driver's own work at the CLI's first prompt (prepareAtFirstPrompt). */
+  kind: 'user' | 'maintenance' | 'preparation'
   text: string
   maintenanceKey?: string
   maintenanceRevision?: number
@@ -48,6 +49,8 @@ interface SessionInputState {
   pendingMaintenance: Map<string, PendingMaintenance>
   maintenanceRevision: number
   maintenanceTimer: ReturnType<typeof setTimeout> | null
+  /** Registered by the driver, started at the first prompt, then cleared. */
+  preparation: (() => Promise<void>) | null
 }
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
@@ -69,6 +72,7 @@ function inputState(session: PtySession): SessionInputState {
       pendingMaintenance: new Map(),
       maintenanceRevision: 0,
       maintenanceTimer: null,
+      preparation: null,
     }
     sessionInputStates.set(session, state)
   }
@@ -88,6 +92,7 @@ function canRunMaintenance(session: PtySession, state: SessionInputState): boole
     state.promptReady &&
     !state.rawInputDirty &&
     !state.active &&
+    !state.preparation &&
     state.queue.length === 0 &&
     state.pendingMaintenance.size > 0
   )
@@ -352,8 +357,42 @@ export function submitCoordinatedText(session: PtySession, text: string): void {
   const queued: QueuedSubmission = { kind: 'user', text }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
-  if (!state.promptObserved || state.active) state.queue.push(queued)
+  if (!state.promptObserved || state.active || state.preparation) state.queue.push(queued)
   else startSubmission(session, state, queued)
+}
+
+/**
+ * Work a CLI driver does at the CLI's first prompt before any message reaches
+ * it, such as typing a command of the CLI and waiting for what it causes.
+ * It holds the input like a submission does: messages queue, typed keys are
+ * buffered, and both follow once `run` settles (or is interrupted by Ctrl+C).
+ * `run` writes to the PTY itself; its writes are not user input.
+ */
+export function prepareAtFirstPrompt(session: PtySession, run: () => Promise<void>): void {
+  const state = inputState(session)
+  state.preparation = run
+  if (state.promptReady && !state.active) startPreparation(session, state)
+}
+
+function startPreparation(session: PtySession, state: SessionInputState): void {
+  const run = state.preparation
+  state.preparation = null
+  if (!run || session.state !== 'running') return
+  cancelMaintenanceTimer(state)
+  const active: ActiveSubmission = {
+    kind: 'preparation',
+    text: '',
+    clearTimer: null,
+    quietTimer: null,
+    hardTimer: null,
+    postEnterTimer: null,
+    outputSubscription: null,
+    fired: false,
+  }
+  state.active = active
+  void run()
+    .catch(() => {})
+    .finally(() => finishSubmission(session, state, active, false))
 }
 
 export function setSessionPromptReady(session: PtySession, promptReady: boolean): void {
@@ -361,7 +400,8 @@ export function setSessionPromptReady(session: PtySession, promptReady: boolean)
   state.promptReady = promptReady
   if (promptReady) {
     state.promptObserved = true
-    if (!state.active) {
+    if (!state.active && state.preparation) startPreparation(session, state)
+    else if (!state.active) {
       const queued = state.queue.shift()
       if (queued) startSubmission(session, state, queued)
     }
@@ -436,7 +476,7 @@ export function getSessionInputSnapshot(session: PtySession): {
   promptReady: boolean
   promptObserved: boolean
   rawInputDirty: boolean
-  activeKind: 'user' | 'maintenance' | null
+  activeKind: QueuedSubmission['kind'] | null
   queuedSubmissions: number
   pendingMaintenance: string[]
 } {

@@ -79,7 +79,7 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
   .map(([key, value]) => `${key}=${value}`)
   .join(' ')} agy`
 // Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
-const AGY_PROMPT_READY = 'for shortcuts'
+export const AGY_PROMPT_READY = 'for shortcuts'
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).

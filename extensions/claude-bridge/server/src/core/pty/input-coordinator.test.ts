@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getSessionInputSnapshot,
   notifySessionAttachmentChanged,
+  prepareAtFirstPrompt,
   requestMaintenanceSubmission,
   setSessionPromptReady,
 } from './session-input-coordinator'
@@ -62,6 +63,30 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it("holds messages and typed keys while a driver's preparation runs at the first prompt", async () => {
+    const f = fakePty()
+    setSessionPromptReady(f.session, false)
+    let done!: () => void
+    const run = vi.fn(() => new Promise<void>((resolve) => (done = resolve)))
+    prepareAtFirstPrompt(f.session, run)
+    submitTextToSession(f.session, 'first message')
+    expect(run).not.toHaveBeenCalled()
+    setSessionPromptReady(f.session, true)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(getSessionInputSnapshot(f.session)).toMatchObject({ activeKind: 'preparation', queuedSubmissions: 1 })
+    // A later prompt report does not start the message or a second preparation.
+    setSessionPromptReady(f.session, true)
+    writeInputToSession(f.session, 'k')
+    vi.advanceTimersByTime(5000)
+    expect(f.writes).toEqual([])
+    done()
+    await vi.waitFor(() => expect(f.writes[0]).toBe('k'))
+    expect(f.writes[1]).toBe('\x15')
+    finishSubmission(f, 'first message')
+    expect(f.pastes()).toEqual(['\x1b[200~first message\x1b[201~'])
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores split terminal replies without losing pasted or restored drafts', () => {
     const f = fakePty()
     setSessionPromptReady(f.session, true)

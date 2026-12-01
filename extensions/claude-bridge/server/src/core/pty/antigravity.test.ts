@@ -635,7 +635,16 @@ async function start(options: StartOptions = {}) {
   session.pty.onData((data) => {
     output += data
   })
-  if (options.prompt !== false) await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
+  if (options.prompt !== false) {
+    await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
+    // Bridge's own /mcp at agy's first prompt (loadBridgeTools) ends before a test types into agy.
+    const { getSessionInputSnapshot } = await import('./session-input-coordinator')
+    await expect
+      .poll(() => session.mcpInitialized === true && getSessionInputSnapshot(session).activeKind === null, {
+        timeout: 15000,
+      })
+      .toBe(true)
+  }
   return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }
 }
 
@@ -716,6 +725,45 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(shared()).toEqual(before)
     // Completed turns are the observed proof of the shared sign-in.
     expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
+  }, 60000)
+
+  it('gives the first message of a new and of a resumed agy Bridge tools: /mcp loads them before it', async () => {
+    // agy loads its MCP servers for /mcp or while a turn is prepared, and that
+    // turn does not wait for them (fake-antigravity.mjs, as agy 1.5.20 live).
+    const { submitTextToSession } = await import('./session-io')
+    const first = async (resume?: PtySession) => {
+      const cli = await start({ resume, prompt: false })
+      // Sent at once, before agy's prompt: Bridge holds it until /mcp loaded the gateway.
+      submitTextToSession(cli.session, 'tool allow')
+      // A resumed chat already ends with the same answer: its turn ends with Stop.
+      await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
+      expect(chat(cli.projection()).at(-1)?.message.content?.[0]?.text).toBe('Fake response: tool allow')
+      expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
+      expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(
+        resume ? 'opened\nopened\n' : 'opened\n',
+      )
+      return cli
+    }
+    const cli = await first()
+    const exit = exited(cli.session)
+    cli.session.pty.write('/exit\r')
+    await exit
+    const resumed = await first(cli.session)
+    expect(JSON.stringify(chat(resumed.projection()))).not.toContain('No Bridge MCP tools')
+    expect(cli.messages.concat(resumed.messages).filter((m) => m.type === 'session:error')).toEqual([])
+  }, 60000)
+
+  it('does not take agy\'s "Sign in required" report while it loads a valid token for a question', async () => {
+    signIn()
+    vi.stubEnv('FAKE_AGY_SIGNING_IN_BLOCKED', '1')
+    const cli = await start()
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
   }, 60000)
 
   it('follows the conversation agy names whatever transcript path its hooks report', async () => {
