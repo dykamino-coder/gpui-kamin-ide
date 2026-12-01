@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { stripVTControlCharacters } from 'node:util'
 import { config as serverConfig } from '../config'
 import { nativeTranscriptPath } from '../conversation/conversation'
 import { warnLog } from '../logging'
@@ -46,6 +47,10 @@ const validId = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v)
 /** The Bridge gateway's name in mcp_config.json; agy names its tools after it. */
 const AGY_MCP_SERVER = 'bridge'
+/** The gateway's row in agy 1.5.20's /mcp panel once it is loaded (live 01.12). */
+const AGY_MCP_LOADED = `✓ ${AGY_MCP_SERVER}`
+/** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
+const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
@@ -476,20 +481,52 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // the panel at agy's prompt, waits until this agy has listed the gateway's
   // tools, and closes it; no model turn is spent (live probe 01.12: tools/list
   // 0.34 s after `/mcp`, the panel closed by Esc, then typed text reached the prompt).
-  const loadBridgeTools = async (prompt: Promise<void>) => {
-    const shown = await Promise.race([
-      prompt.then(() => true),
-      new Promise<boolean>((resolve) => setTimeout(resolve, AGY_STARTUP_TIMEOUT_MS, false).unref()),
-    ])
+  // The panel is closed only once it shows the loaded server: an Esc while it
+  // still loads only cancels that step, the panel stays and takes the message
+  // (live turn 12). The message goes on when agy's prompt footer is back.
+  const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
+  // The next time agy's screen shows `text` (styles stripped: agy colors parts
+  // of a line), or false after `ms`.
+  const nextOutput = (text: string, ms: number) =>
+    new Promise<boolean>((resolve) => {
+      const waiter = {
+        text,
+        tail: '',
+        seen: (found: boolean) => {
+          outputWaiters.delete(waiter)
+          clearTimeout(timer)
+          resolve(found)
+        },
+      }
+      const timer = setTimeout(() => waiter.seen(false), ms)
+      timer.unref()
+      outputWaiters.add(waiter)
+    })
+  const outputArrived = (data: string) => {
+    for (const waiter of [...outputWaiters]) {
+      waiter.tail = (waiter.tail + data).slice(-2048)
+      if (stripVTControlCharacters(waiter.tail).includes(waiter.text)) waiter.seen(true)
+    }
+  }
+  const loadBridgeTools = async (prompt: Promise<boolean>) => {
+    if (!(await prompt)) {
+      if (session && !refused && !cliExited)
+        diagnostic('agy prompt not seen; bridge tools not loaded before the first message')
+      return
+    }
     if (!session || refused || cliExited) return
-    if (!shown) return diagnostic('agy prompt not seen; bridge tools not loaded before the first message')
     const listed = whenMcpToolsListed(session, AGY_STARTUP_TIMEOUT_MS)
+    const shown = nextOutput(AGY_MCP_LOADED, AGY_STARTUP_TIMEOUT_MS)
     session.pty.write('/mcp\r')
-    const loaded = await listed
-    if (cliExited) return
-    session.pty.write('\x1b')
-    if (loaded) return
-    diagnostic('bridge tools not loaded before the first message')
+    const loaded = (await listed) && (await shown)
+    let back = false
+    for (let attempt = 0; attempt < 3 && !back && !cliExited; attempt++) {
+      const footer = nextOutput(AGY_PROMPT_READY, AGY_PANEL_CLOSE_MS)
+      session.pty.write('\x1b')
+      back = await footer
+    }
+    if (cliExited || (loaded && back)) return
+    diagnostic('bridge tools not loaded before the first message', { listed: String(loaded), prompt: String(back) })
     sendToClient(session.ws, {
       type: 'session:output',
       sessionId: session.id,
@@ -575,11 +612,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // в выводе. Слушатель стоит ДО пересылки вывода клиенту: на признаке
     // пересылка закрывается раньше, чем этот фрагмент консоли уйдёт в чат.
     let authTail = ''
-    let promptShown: () => void = () => {}
-    const prompt = new Promise<void>((resolve) => (promptShown = resolve))
+    const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)
     pty.onData((data) => {
+      outputArrived(data)
       authTail = (authTail + data).slice(-8192)
-      if (authTail.includes(AGY_PROMPT_READY)) promptShown()
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''
         refuseStart('output')
