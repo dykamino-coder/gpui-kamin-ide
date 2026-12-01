@@ -1,4 +1,4 @@
-//! Ленивое разрешение bidi: исходный текст, RTL и нейтральные замены spacers.
+//! Lazy bidi resolution for original text, RTL and neutral spacer replacements.
 
 use super::{
     Paragraph,

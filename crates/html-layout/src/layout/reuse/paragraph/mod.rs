@@ -122,7 +122,7 @@ impl Records {
 }
 
 struct ParaRecord {
-    /// Узлы для точного удаления членства при замене и удалении записи.
+    /// Nodes whose memberships must be removed with the replaced or deleted record.
     nodes: Box<[u64]>,
     key: ParaKey,
     owner: BoxId,

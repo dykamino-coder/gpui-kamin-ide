@@ -1,7 +1,7 @@
-//! Строка абзаца — один прогон слоя, включая глифы, фон и оформление
-//! в исходном порядке CSS. Изменение оформления переписывает затронутые
-//! строки, как display item текстового фрагмента в Blink; число прогонов
-//! не зависит от числа слов, bidi-кусков и мест рисования оформления.
+//! One layer run per paragraph line keeps glyphs, backgrounds and decorations
+//! in their original CSS paint order. A decoration change repaints affected
+//! lines, like Blink's text fragment display item; run count is independent
+//! of words, bidi fragments and decoration paint positions.
 use super::*;
 use crate::text::inline::{DecorPiece, decor_pieces, decor_spans};
 use gpui::{Bounds, HostRun, Pixels, Point, Window, point};
@@ -28,12 +28,12 @@ pub(crate) struct PaintPlaces {
     pub(super) number: Cell<u32>,
     /// The paint selected text: its runs are not the paragraph's own.
     pub(super) selected: Cell<bool>,
-    /// Номер рисуемой строки и её полоса.
+    /// The current line number and its band.
     pub(super) at: Cell<u32>,
     band: Cell<Bounds<Pixels>>,
     /// The bounds of the paragraph in that paint.
     bounds: Cell<Bounds<Pixels>>,
-    /// Повторное рисование строки не меняет сохранённые данные её записи.
+    /// Replaying a line preserves the inputs of its recorded paint.
     pub(super) repainting: Cell<bool>,
 }
 
@@ -176,7 +176,7 @@ impl Paragraph {
         }
     }
 
-    /// Записать всю строку одним прогоном, сохраняя порядок её команд.
+    /// Record the entire line as one run in its original command order.
     pub(crate) fn decor_line_run<R>(
         &self,
         window: &mut Window,
@@ -186,8 +186,8 @@ impl Paragraph {
             return paint(window);
         };
         let places = &source.paint;
-        // Полосы inline-коробок уже имеют собственные прогоны. Вложенный
-        // host отнял бы их удержание; оформление такой строки строит кадр.
+        // Inline box bands already own runs. A nested host would unhold
+        // them, so changing this line's decoration rebuilds the frame.
         if places.repainting.get() || places.lines.borrow().is_empty() || self.prepared().has_bands
         {
             return paint(window);
@@ -196,7 +196,7 @@ impl Paragraph {
         window.with_host_run(source.owner, places.band.get(), key, paint)
     }
 
-    /// Оформление до или после глифов внутри общего прогона строки.
+    /// Paint decorations before or after glyphs within the shared line run.
     pub(crate) fn decor_place(&self, window: &mut Window, paint: impl FnOnce(&Self, &mut Window)) {
         if self.decor_on() {
             paint(self, window);

@@ -1,4 +1,4 @@
-//! Отказ прогона текста не снимает удержание собственного фона абзаца.
+//! Refusing a text run preserves the paragraph's own retained background.
 
 use super::*;
 use crate::document::retained::tests::{frame, open};

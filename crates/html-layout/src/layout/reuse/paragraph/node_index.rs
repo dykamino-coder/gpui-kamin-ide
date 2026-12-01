@@ -1,5 +1,5 @@
-//! Членство строчных узлов в живых абзацах. Редкие неоднозначные узлы
-//! хранят точный набор записей; удаление последней не оставляет tombstone.
+//! Inline nodes belong to live paragraph records. Ambiguous nodes keep
+//! their exact memberships; removing the last record leaves no tombstone.
 use std::collections::HashMap;
 
 pub(super) const SEVERAL: u64 = u64::MAX;

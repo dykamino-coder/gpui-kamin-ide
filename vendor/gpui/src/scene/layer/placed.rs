@@ -22,7 +22,7 @@ use super::{Binding, BoxRange, ink_of};
 use crate::{Bounds, Point, Window};
 use std::sync::atomic::Ordering::Relaxed;
 
-/// Отказ host не отменяет собственные прогоны и bindings фона владельца.
+/// Refusing a host preserves its owner's own runs and background bindings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Unheld {
     Owner(u32),
@@ -244,7 +244,7 @@ fn empty_run(run: &BoxRange, map: &PlacedMap, dest: &Scene) -> Option<BoxRange> 
     if !host && !placed.clip.is_some_and(|clip| area.intersect(&clip).is_empty()) {
         return None;
     }
-    // Пустое место остаётся перед следующей перенесённой командой.
+    // Keep an empty position before the next carried command.
     let end = map.ops.iter().skip(run.ops.start as usize).find(|m| m.op < MANY)
         .map_or(dest.paint_operations.len() as u32, |m| m.op);
     let (env, replaceable) = landed(run, dest);

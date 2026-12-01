@@ -1,4 +1,4 @@
-//! Снимок живых прогонов документа: только по запросу общего журнала why.
+//! Live document runs, collected only when the common why journal requests them.
 
 use crate::Document;
 use serde_json::{Value, json};

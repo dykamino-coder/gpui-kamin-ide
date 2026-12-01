@@ -1,5 +1,5 @@
-//! Регрессия: перенос записанного абзаца при прокрутке не теряет места,
-//! где оформление появится после наведения. Эталон строится заново.
+//! Scrolling a recorded paragraph preserves positions where hover adds
+//! decorations. The reference document is painted from scratch.
 
 use super::*;
 use crate::document::retained::tests::{View, frame, open};
@@ -35,8 +35,8 @@ fn page(other: bool) -> String {
 
 fn scroll(view: &Entity<View>, cx: &mut VisualTestContext) {
     frame(cx);
-    // Новый размер требует сборки кадра: записи неизменных блоков
-    // переносятся в новый слой, а не повторяется прежний слой целиком.
+    // Resizing builds a frame and places unchanged block recordings into
+    // its new layer instead of replaying the previous layer as a whole.
     cx.update(|_, cx| {
         view.update(cx, |v, _| {
             v.doc.set_root_scroll_offset((0., 80.));

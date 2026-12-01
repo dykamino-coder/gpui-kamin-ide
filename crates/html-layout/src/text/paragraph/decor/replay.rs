@@ -17,8 +17,8 @@ impl Paragraph {
         })
     }
 
-    /// Частичный набор строк нельзя переписать: отсутствующие копии
-    /// сохранили бы прежнее оформление. Повторные размещения допустимы.
+    /// Reject partial line sets: missing copies would keep stale decorations.
+    /// Repeated placements of the same line are allowed.
     pub(crate) fn decor_runs_complete(&self, keys: &[HostRun]) -> bool {
         let Some(places) = self.places() else {
             return false;

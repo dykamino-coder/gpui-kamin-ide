@@ -218,8 +218,8 @@ impl Scene {
         for operation in &self.paint_operations[ops.clone()] {
             match operation {
                 PaintOperation::Primitive(p) => {
-                    // Scene::finish сохраняет порядок рисования внутри order,
-                    // в том числе у глифов с разными atlas tiles.
+                    // Scene::finish preserves paint order within an order,
+                    // including glyphs with different atlas tiles.
                     ink = union(ink, ink_of(p));
                 }
                 _ => {},

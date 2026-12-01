@@ -1,6 +1,6 @@
-//! Сбалансированные слои глифов внутри одного host-прогона строки.
-//! Их прямоугольники участвуют в дереве порядка как при свежей краске;
-//! примитивы внутри берут порядок своего внутреннего слоя.
+//! Balanced glyph layers inside a line's host run. Their rectangles enter
+//! the order tree as in a fresh paint; inner primitives inherit their
+//! enclosing layer's order.
 
 use super::boxes::ink_of;
 use super::order::plain_kind;
@@ -20,8 +20,8 @@ pub(super) fn plain_run(ops: &[PaintOperation], layered: bool) -> bool {
     depth == 0
 }
 
-/// Прямоугольники дерева и индекс порядка каждой команды; закрытие слоя
-/// не имеет порядка. Вложенный слой вставляет свой прямоугольник в дерево.
+/// Tree rectangles and each command's order slot; closing a layer has no
+/// order. Each nested layer inserts its rectangle into the tree.
 pub(super) fn run_rects(ops: &[PaintOperation]) -> Option<(Vec<Bounds<ScaledPixels>>, Vec<usize>)> {
     let mut rects = Vec::new();
     let mut orders = Vec::with_capacity(ops.len());

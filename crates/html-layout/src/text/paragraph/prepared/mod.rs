@@ -179,7 +179,7 @@ impl Paragraph {
         self.prepared.prepared.take();
     }
 
-    /// Оформление не меняет метрики, bidi и возможности разрыва строки.
+    /// Decorations preserve metrics, bidi resolution and break opportunities.
     pub(super) fn refresh_prepared_decorations(&mut self) {
         if let Some(prepared) = self.prepared.prepared.get_mut() {
             prepared.decorations = Intervals::new(self.decor_spans.iter().map(|s| s.range.clone()));

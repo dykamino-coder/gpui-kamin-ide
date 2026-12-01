@@ -1,4 +1,4 @@
-//! Живые прогоны слоя и размер их собственного хранилища для журнала why.
+//! Live layer runs and their own storage size for the why journal.
 
 use super::{BoxRange, RunPainter, SceneLayer};
 
