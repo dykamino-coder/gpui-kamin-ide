@@ -105,13 +105,18 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
         settingsDir: segment.settingsDir,
         model: segment.model,
       }
-      const delivery = prepareDelivery(target, items, {
-        conversationId: manifest.id,
-        engine: running.engine,
-        model: running.model,
-        engines: [...new Set(manifest.segments.map((s) => s.engine))],
-        target: segment.engine,
-      })
+      const delivery = prepareDelivery(
+        target,
+        items,
+        {
+          conversationId: manifest.id,
+          engine: running.engine,
+          model: running.model,
+          engines: [...new Set(manifest.segments.map((s) => s.engine))],
+          target: segment.engine,
+        },
+        continuation.budget,
+      )
       // Only the session's own late entries since: nothing to write.
       const outcome =
         hasTurns(delivery.items) || delivery.earlier
