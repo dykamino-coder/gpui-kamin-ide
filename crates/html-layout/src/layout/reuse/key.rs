@@ -1,4 +1,4 @@
-//! Ключ корневого потока и счётчики сборки, которые продвигает его ребёнок.
+//! Ключ потока с повтором и счётчики сборки, которые продвигает его ребёнок.
 
 use crate::dom::{Children, Element};
 use crate::layout::cx::{BoxConstraints, LayoutCx};
@@ -46,8 +46,16 @@ pub(super) fn box_only(e: &Element) -> Element {
     }
 }
 
-/// Окружение корневого потока, от которого зависит раскладка его детей.
+/// Окружение потока с повтором, от которого зависит раскладка его детей:
+/// корневого потока или вложенного — потока блока, собранного в таком
+/// потоке (`FlowCx::seat`).
 pub(crate) struct FlowKey {
+    /// The box whose children the flow lays out: `body`, a nested owner, or
+    /// 0 for the blocks of unwrapped roots. Records name their flow by it.
+    pub(super) owner: u64,
+    /// The key of the flow a nested owner is built in, and the owner's box:
+    /// the nested children are laid out by what both hold.
+    pub(super) outer: Option<(std::rc::Rc<FlowKey>, Element)>,
     /// Стиль начального содержащего блока: в него сложены снятые обёртки.
     pub(super) root: BoxStyle,
     /// Коробки `html` и `body`, если они не сняты.
@@ -81,8 +89,19 @@ impl FlowKey {
     /// available widths of its children and the viewport width.
     pub(super) fn same_outside_widths(&self, other: &Self) -> bool {
         let (a, b) = (&self.constraints, &other.constraints);
+        // The outer widths reach nested children only through their own
+        // constraints, compared here; the rest of the outer key must hold.
+        let outer = match (&self.outer, &other.outer) {
+            (None, None) => true,
+            (Some((a, x)), Some((b, y))) => {
+                a.same_outside_widths(b) && crate::dom::same_layout_box(x, y)
+            }
+            _ => false,
+        };
         // The root style folds the unwrapped `html`/`body` (see `same_boxes`).
-        self.root.same_layout(&other.root)
+        self.owner == other.owner
+            && outer
+            && self.root.same_layout(&other.root)
             && (self.stripped(other)
                 || same_boxes(&self.html, &other.html) && same_boxes(&self.body, &other.body))
             && a.avail_h == b.avail_h
@@ -118,7 +137,13 @@ impl FlowKey {
             (Some(a), Some(b)) => crate::dom::same_box(a, b),
             _ => false,
         };
-        *self.root == *other.root
+        let outer = match (&self.outer, &other.outer) {
+            (None, None) => true,
+            (Some((a, x)), Some((b, y))) => a.same_paint(b) && crate::dom::same_box(x, y),
+            _ => false,
+        };
+        outer
+            && *self.root == *other.root
             && (self.stripped(other)
                 || boxes(&self.html, &other.html) && boxes(&self.body, &other.body))
     }

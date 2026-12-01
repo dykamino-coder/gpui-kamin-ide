@@ -187,6 +187,11 @@ pub(super) async fn blocks_flow(
                 .as_ref()
                 .zip(mark.as_ref())
                 .and_then(|(flow, mark)| flow.child_opts(mark, opts));
+            // A built block may host a nested flow of its own children.
+            let seated = reuse
+                .as_ref()
+                .zip(mark.as_ref())
+                .map(|(f, _)| f.seat(e, opts));
             paint_element(
                 stk,
                 e,
@@ -201,7 +206,8 @@ pub(super) async fn blocks_flow(
                 &mut below,
             )
             .await;
-            if let (Some(flow), Some(mark)) = (&reuse, mark) {
+            if let (Some(flow), Some(mut mark), Some(seated)) = (&reuse, mark, seated) {
+                flow.unseat(seated, &mut mark);
                 flow.give_back(&mark, opts);
                 flow.record(e, edge, mark, opts, &mut out);
                 flow.built(n);

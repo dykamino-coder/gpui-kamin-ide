@@ -39,6 +39,9 @@ pub struct Store {
     /// screen costs no far wrapper per frame. Two slots cover the single
     /// on-screen root block of a page; more near blocks just record again.
     pub(super) far_near: Cell<[u64; 2]>,
+    /// States of the nested flows the last build claimed, by owner node
+    /// (`flow::claim`); the root flow's are `last`, `prev`, `settled`, `warm`.
+    pub(super) nested: Cell<HashMap<u64, super::flow::FlowState>>,
     /// Blocks whose replay failed the frame check (moved, new measurement): built until it changes.
     pub(super) banned: Cell<HashSet<u64>>,
     /// Blocks whose last replay recording read an outside width: records fit only it.
@@ -155,7 +158,8 @@ impl Store {
     pub(super) fn keep_width_independent(&self, key: &FlowKey) {
         // Записи держат стили: карта меняется целиком, без `&mut` на них.
         let mut records = self.records.take();
-        records.retain(|_, r| r.fits_width(key));
+        // Records of other flows answer to their own flow's width.
+        records.retain(|_, r| r.key.owner != key.owner || r.fits_width(key));
         self.records.replace(records);
     }
 
@@ -194,23 +198,6 @@ impl Store {
         let found = banned.contains(&node);
         self.banned.set(banned);
         found
-    }
-
-    /// The last far recording of block `node` failed (`far_near`).
-    pub(super) fn far_near(&self, node: u64) -> bool {
-        node != 0 && self.far_near.get().contains(&node)
-    }
-
-    pub(super) fn note_near(&self, node: u64) {
-        let [a, b] = self.far_near.get();
-        if node != 0 && a != node && b != node {
-            self.far_near.set([node, a]);
-        }
-    }
-
-    pub(super) fn forget_near(&self, node: u64) {
-        let near = self.far_near.get().map(|n| if n == node { 0 } else { n });
-        self.far_near.set(near);
     }
 
     pub(super) fn reads_widths(&self, node: u64) -> bool {
