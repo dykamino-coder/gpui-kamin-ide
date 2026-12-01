@@ -6,7 +6,14 @@
 import { codexRuntime } from '../codex/codex-runtime'
 import { restartSegmentFresh } from '../conversation/conversation'
 import type { EngineDriver } from './engine-driver'
-import { createCodexSession } from './session-codex'
+import {
+  codexBinding,
+  codexEffort,
+  codexModel,
+  createCodexSession,
+  effectiveEffort,
+  saveCodexChoice,
+} from './session-codex'
 
 export const codexDriver: EngineDriver = {
   id: 'codex',
@@ -40,4 +47,32 @@ export const codexDriver: EngineDriver = {
   },
   // Codex reads the selector's levels; its top level is `xhigh`.
   switchEffort: (effort) => (effort === 'max' ? 'xhigh' : effort),
+  // codex takes model and effort per turn on the same thread: both apply from
+  // the next turn, never by a restart. An unsupported choice leaves a warning
+  // in the chat and the session as it was.
+  async changeSettings(session, change) {
+    const binding = codexBinding(session)
+    if (!binding) return { kind: 'refused', reason: 'The ChatGPT session is not ready' }
+    if ('model' in change) {
+      // A chat keeps its engine, so a Claude id here leaves the model unchanged.
+      const next = codexModel(change.model)
+      if (next) {
+        await binding.agent.setModel(next)
+        binding.modelChanged(next)
+        session.model = next
+        const level = effectiveEffort(next, session.effort, codexRuntime())
+        binding.agent.setEffort(level)
+        session.effort = level ?? null
+        saveCodexChoice(session, { model: next, effort: level })
+      }
+      return { kind: 'applied' }
+    }
+    const level = codexEffort(change.effort, codexRuntime().knownModel(session.model)?.reasoningEfforts)
+    if (level) {
+      binding.agent.setEffort(level)
+      session.effort = level
+      saveCodexChoice(session, { effort: level })
+    } else binding.appendSystem('The selected Codex model does not support that reasoning effort.', 'warning')
+    return { kind: 'applied' }
+  },
 }

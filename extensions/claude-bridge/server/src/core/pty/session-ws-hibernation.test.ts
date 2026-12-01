@@ -83,6 +83,10 @@ vi.mock('./session-manager', () => ({
   countUserSessions: () => 0,
   restartWithEffort: h.restartEffort,
   restartWithModel: h.restartModel,
+  restartWithSettings: (id: string, s: { model: string | null; effort: string | null }, ...rest: unknown[]) =>
+    s.model !== h.sessions.get(id)?.model
+      ? h.restartModel(id, s.model, ...rest)
+      : h.restartEffort(id, s.effort, ...rest),
   getSessionTree: () => [],
   deleteSessionByConversationId: h.deleteData,
   hibernateSession: h.hibernate,

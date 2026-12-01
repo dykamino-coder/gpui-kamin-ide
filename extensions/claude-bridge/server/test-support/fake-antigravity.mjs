@@ -25,9 +25,40 @@ if (args.some((a) => ['-p', '--output-format', 'acp'].includes(a))) throw new Er
 if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1' || process.env.AGY_CLI_DISABLE_AUTO_UPDATE !== 'true')
   throw new Error('Fake Antigravity expects the engine launch settings')
 const value = (flag) => args[args.indexOf(flag) + 1]
+// Выдуманный каталог в формате `agy models`: вариант усилия — суффикс id.
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+const CATALOG = [
+  ['fake-pro-low', 'Fake Pro (Low)'],
+  ['fake-pro-medium', 'Fake Pro (Medium)'],
+  ['fake-pro-high', 'Fake Pro (High)'],
+  ['fake-flash', 'Fake Flash'],
+  ['fake-google-model', 'Fake Google Model'],
+]
+const variant = (id, level) => {
+  const family = /^(.+)-(?:low|medium|high|xhigh|max)$/.exec(id)?.[1]
+  return family && CATALOG.some(([m]) => m === `${family}-${level}`) ? `${family}-${level}` : null
+}
+const fail = (message) => {
+  process.stderr.write(`Error: ${message}\n`)
+  process.exit(1)
+}
+if (args[0] === 'models') {
+  process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
+  process.exit(0)
+}
+// Отказы настоящего agy 1.5.20 на флагах запуска (строки его ошибок).
+if (args.includes('--effort')) {
+  const effort = value('--effort')
+  const flagModel = args.includes('--model') ? value('--model') : 'fake-google-model'
+  const own = /-(low|medium|high|xhigh|max)$/.exec(flagModel)?.[1]
+  if (!LEVELS.includes(effort)) fail(`invalid --effort "${effort}" (valid: ${LEVELS.join(', ')})`)
+  if (own && own !== effort) fail(`--model ${flagModel} conflicts with --effort=${effort}`)
+  if (!own) fail(`--effort is not supported for model "${flagModel}"`)
+  if (!variant(flagModel, effort)) fail(`--effort=${effort} is not supported for model "${flagModel}"`)
+}
 const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
 if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid fake native id')
-const model = args.includes('--model') ? value('--model') : 'fake-google-model'
+let model = args.includes('--model') ? value('--model') : 'fake-google-model'
 // Общий дом сервера: настройки, хуки, вход и журналы. Каталог сессии (cwd) — workspace.
 const app = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
 const globalConfig = path.join(home, '.gemini', 'config')
@@ -39,6 +70,8 @@ const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_conf
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
 const credentials = path.join(app, 'fake-oauth-token.json')
 const state = (name) => path.join(workspace, name)
+// Тесты сверяют флаги запуска (--model, --effort, --conversation).
+fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })
@@ -134,6 +167,16 @@ async function turn(text) {
   if (text.startsWith('/login ')) {
     fs.writeFileSync(credentials, JSON.stringify({ refresh_token: text.slice(7) }), { mode: 0o600 })
     process.stdout.write('\r\nsigned-in\r\nagy> ')
+    return
+  }
+  if (text.startsWith('/effort ')) {
+    // agy ≥ 1.1.5: `/effort <level>` switches the model's effort variant in place.
+    const next = variant(model, text.slice(8).trim())
+    if (next) {
+      model = next
+      fs.writeFileSync(state('fake-model.txt'), model)
+    }
+    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\nagy> `)
     return
   }
   if (text === '/whoami') {
@@ -263,7 +306,8 @@ process.stdin.on('data', (chunk) => {
             process.stderr.write(`Fake agy failed: ${error.message}\n`)
             process.exit(1)
           })
-    } else if (char === '\x7f') line = line.slice(0, -1)
+    } else if (char === '\x15') line = ''
+    else if (char === '\x7f') line = line.slice(0, -1)
     else line += char
   }
 })

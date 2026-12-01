@@ -69,6 +69,12 @@ vi.mock('./session-manager', () => ({
   countUserSessions: () => 0,
   restartWithEffort: h.restartEffort,
   restartWithModel: h.restartModel,
+  // One restart for every engine (engine-driver.ts changeSettings); the
+  // assertions below name the change it carries.
+  restartWithSettings: (id: string, s: { model: string | null; effort: string | null }, ...rest: unknown[]) =>
+    s.model !== h.sessions.get(id)?.model
+      ? h.restartModel(id, s.model, ...rest)
+      : h.restartEffort(id, s.effort, ...rest),
   getSessionTree: () => [],
   deleteSessionByConversationId: h.deleteData,
 }))
@@ -396,7 +402,9 @@ describe('INC-2026-0013 actual WebSocket startup ownership', () => {
           release = resolve
         }),
     )
-    const request = socket.message({ type, effort: 'high', model: 'test' })
+    const request = socket.message({ type, effort: 'high', model: 'next-model' })
+    // The engine's driver decides first; the restart it asks for is in flight.
+    await vi.waitFor(() => expect(restart).toHaveBeenCalled())
     socket.close()
     const late = makeSession(`restart-${type}`, socket)
     release(late)

@@ -33,24 +33,19 @@ import path from 'path'
 import { subagentTranscriptPath } from './subagent-transcript-path'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { SessionAdmissionError } from './session-admission'
-import { armSwitchConfirm, effortCommand, isEffortLevel, isSafeModelId } from './live-switch'
-import { interruptClaudeTurn, switchClaudeModelInPlace } from './claude-turn'
+import { isSafeModelId } from './live-switch'
+import { interruptClaudeTurn } from './claude-turn'
 import { rememberEffortSelection } from './effort-selection'
-import { noteEffortChanged } from './effort-note'
+import { rememberModelSelection } from './model-selection'
+import { engineDriver } from './engine-drivers'
 import type { SessionConfig } from '../types/pty'
 
 /** A client's per-chat thinking display, validated: unknown values keep the default. */
 function thinkingDisplayChoice(value: unknown): Pick<SessionConfig, 'thinkingDisplay'> {
   return value === 'summarized' || value === 'updates' ? { thinkingDisplay: value } : {}
 }
-import {
-  codexBinding,
-  codexEffort as codexReasoningEffort,
-  effectiveEffort,
-  codexModel as toCodexModel,
-  saveCodexChoice,
-} from './session-codex'
-import { isAgentEngineId, requestedEngine } from '../engine/engines'
+import { codexBinding, saveCodexChoice } from './session-codex'
+import { engineOrLegacy, isAgentEngineId, requestedEngine } from '../engine/engines'
 import { broadcastAgentPreferences, handleAgentWsMessage, sendAgentPreferences } from './session-ws-agent'
 import { chooseEngineForNewChat, mainAgentRefusal } from '../engine/engine-auth'
 import { codexRuntime } from '../codex/codex-runtime'
@@ -76,8 +71,7 @@ import {
   resizeTerminal,
   handleElicitationResponse,
   getSession,
-  restartWithEffort,
-  restartWithModel,
+  restartWithSettings,
   switchSessionEngine,
   getSessionTree,
   deleteSessionByConversationId,
@@ -1204,102 +1198,91 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           return
         }
 
-        case 'session:change-effort': {
+        // The chat's model or effort: the engine's driver decides how it
+        // applies (engine-driver.ts changeSettings) — in place, or a restart
+        // with launch flags that this handler runs for every engine alike.
+        case 'session:change-effort':
+        case 'session:change-model': {
           if (!authenticatedSessionId) {
             sendError(ws, 'Not authenticated — send session:create first')
             return
           }
-
           const session = getSession(authenticatedSessionId)
           if (!session) {
             sendError(ws, 'Session not found')
             return
           }
-          const codexEffort = codexBinding(session)
-          if (codexEffort) {
-            // codex takes the effort per turn: it applies from the next turn, no restart.
-            const supported = codexRuntime().knownModel(session.model)?.reasoningEfforts
-            const level = codexReasoningEffort(msg.effort, supported)
-            if (level) {
-              codexEffort.agent.setEffort(level)
-              session.effort = level
-              saveCodexChoice(session, { effort: level })
-            } else {
-              codexEffort.appendSystem('The selected Codex model does not support that reasoning effort.', 'warning')
+          const isModel = msg.type === 'session:change-model'
+          const value: unknown = msg.type === 'session:change-model' ? msg.model : msg.effort
+          if (isModel && !isSafeModelId(value)) {
+            sendError(ws, 'Unsupported model id')
+            return
+          }
+          if (typeof value !== 'string') {
+            sendError(ws, `Unsupported effort level: ${String(value).slice(0, 32)}`)
+            return
+          }
+          const sessionId = authenticatedSessionId
+          const before = { model: session.model, effort: session.effort }
+          // Success is reported only when a live command really reached the
+          // CLI's stdin (INC-2026-0053): a lost write goes to the restart.
+          const outcome = await engineDriver(engineOrLegacy(session.engine)).changeSettings(
+            session,
+            isModel ? { model: value } : { effort: value },
+            (text) => writeInput(sessionId, text),
+          )
+          if (outcome.kind === 'refused') {
+            sendError(ws, outcome.reason)
+            return
+          }
+          if (outcome.kind === 'applied') {
+            // A live change reaches only this process; a respawn reads the
+            // choice back from here (INC-2026-0099, INC-2026-0053).
+            const conversationId = session.cliConversationId
+            if (conversationId && session.effort && session.effort !== before.effort)
+              rememberEffortSelection(conversationId, session.effort)
+            if (session.model && session.model !== before.model) {
+              if (conversationId) rememberModelSelection(conversationId, session.model)
+              if (session.conversation) noteSegmentModel(session.conversation, session.model)
             }
             ws.send(
               JSON.stringify({
                 type: 'session:model-changed',
-                sessionId: authenticatedSessionId,
+                sessionId,
                 model: session.model,
                 effort: session.effort,
+                // An in-place change does not restart: no console to clear.
                 inPlace: true,
               }),
             )
+            debugLog('Model or effort changed in place', { sessionId, model: session.model, effort: session.effort })
             return
           }
-          if (!isEffortLevel(msg.effort)) {
-            sendError(ws, `Unsupported effort level: ${String(msg.effort).slice(0, 32)}`)
+          // The client left while the driver decided: nobody waits for a restart.
+          if (socketGone || ws.readyState !== WS.OPEN) return
+          // A restart ends the CLI process: never in the middle of a turn.
+          const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
+          if (work === 'turn') {
+            sendError(ws, 'The model and effort can change when this turn ends.')
             return
           }
-          // Live path: `/effort <level>` in the running CLI keeps the PTY, the
-          // console and the warm transcript. The CLI's cache-warning dialog for
-          // this level is confirmed by the responder (live-switch.ts) only if
-          // it actually appears. The restart below stays as the fallback for
-          // empty chats (CLI may still be starting) and a dead PTY.
-          if (session.cliConversationId && !session.isRestarting) {
-            if (writeInput(authenticatedSessionId, effortCommand(msg.effort))) {
-              // Armed right after the write: PTY output arrives on a later
-              // tick, so the dialog cannot slip past the responder.
-              armSwitchConfirm(session, 'effort', msg.effort)
-              session.effort = msg.effort
-              noteEffortChanged(session)
-              // The live `/effort` reaches only this process; a respawn reads
-              // the choice back from here (INC-2026-0099).
-              rememberEffortSelection(session.cliConversationId, msg.effort)
-              ws.send(
-                JSON.stringify({
-                  type: 'session:model-changed',
-                  sessionId: authenticatedSessionId,
-                  model: session.model,
-                  effort: msg.effort,
-                  inPlace: true,
-                }),
-              )
-              debugLog('Effort changed in place', { sessionId: authenticatedSessionId, effort: msg.effort })
-              return
-            }
-          }
-          const operation = beginStartup('effort_restart')
+          const reason = isModel ? 'model' : 'effort'
+          const operation = beginStartup(isModel ? 'model_restart' : 'effort_restart')
           try {
-            const oldSessionId = authenticatedSessionId
+            const oldSessionId = sessionId
             // Preserve the negotiated stream protocol across the PTY restart —
             // the same client is still on this WS, it just won't re-handshake.
             const preservedProto = session.streamProtocol ?? 0
-
             // Remove old session from WS map
             sessionWsMap.delete(oldSessionId)
             authenticatedSessionId = null
-
-            let newSession: PtySession
-            if (session.cliConversationId) {
-              // Has conversation → restart with resume + new effort
-              newSession = await restartWithEffort(oldSessionId, msg.effort, ws, authenticatedUser!, session.tokenId)
-            } else {
-              // No conversation yet (empty chat) → recreate fresh with effort, preserve model
-              session.isRestarting = true
-              const preservedModel = session.model
-              destroySession(oldSessionId, 'effort_restart')
-              newSession = await createSession(ws, authenticatedUser!, session.tokenId, {
-                cwd: session.cwd,
-                cols: 120,
-                rows: 40,
-                effort: msg.effort,
-                model: preservedModel || undefined,
-                protocolVersion: preservedProto,
-                host: session.host,
-              })
-            }
+            const newSession = await restartWithSettings(
+              oldSessionId,
+              { model: outcome.model, effort: outcome.effort },
+              ws,
+              authenticatedUser!,
+              session.tokenId,
+            )
             if (!ownsStartup(operation)) {
               releaseLateSession(newSession, operation)
               return
@@ -1319,22 +1302,23 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 type: 'session:restarted',
                 sessionId: newSession.id,
                 mcpTaskOwner: newSession.mcpEndpoint?.id,
-                effort: newSession.effort || msg.effort,
-                model: newSession.model,
+                effort: newSession.effort || outcome.effort,
+                model: newSession.model || outcome.model,
               }),
             )
 
             publishClaudePermissions(newSession)
-            debugLog('Session restarted with new effort', {
+            debugLog(`Session restarted with new ${reason}`, {
               oldSessionId,
               newSessionId: newSession.id,
-              effort: msg.effort,
+              model: outcome.model,
+              effort: outcome.effort,
             })
           } catch (err) {
             if (!ownsStartup(operation)) return
             const errMsg = err instanceof Error ? err.message : String(err)
-            errorLog('Failed to change effort', { error: errMsg })
-            sendError(ws, `Failed to change effort: ${errMsg}`)
+            errorLog(`Failed to change ${reason}`, { error: errMsg })
+            sendError(ws, `Failed to change ${reason}: ${errMsg}`)
           } finally {
             if (startup === operation) startup = undefined
           }
@@ -1443,142 +1427,6 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (operation && startup === operation) startup = undefined
             engineSwitch = null
             switched()
-          }
-          break
-        }
-
-        case 'session:change-model': {
-          if (!authenticatedSessionId) {
-            sendError(ws, 'Not authenticated — send session:create first')
-            return
-          }
-
-          const session = getSession(authenticatedSessionId)
-          if (!session) {
-            sendError(ws, 'Session not found')
-            return
-          }
-          // Горячий путь (CLI умеет менять модель на лету slash-командой):
-          // живой PTY с беседой — шлём `/model <id>` в stdin ВМЕСТО
-          // killPtyAndWait+resume. Ctrl+U чистит строку ввода CLI (чат-ввод
-          // идёт из вебвью целыми строками, так что строка пуста; черновик,
-          // набранный прямо в панели Terminal, при этом потеряется —
-          // осознанный компромисс). Если CLI сейчас стримит — команда встанет
-          // в его очередь и применится после витка. Фоллбэк на рестарт — для
-          // пустых сессий (нет беседы) и умершего PTY.
-          if (!isSafeModelId(msg.model)) {
-            sendError(ws, 'Unsupported model id')
-            return
-          }
-          // Успех объявляется ТОЛЬКО если команда действительно легла в stdin.
-          // На неживом PTY запись молча терялась, а плашка уже показывала новую
-          // модель (INC-2026-0053) — такой случай уходит на честный перезапуск ниже.
-          const codexModel = codexBinding(session)
-          if (codexModel) {
-            // Same thread, next turn: codex applies turn/start.model itself. A chat
-            // keeps its engine, so a Claude id here leaves the model unchanged.
-            const next = toCodexModel(msg.model)
-            if (next) {
-              await codexModel.agent.setModel(next)
-              codexModel.modelChanged(next)
-              session.model = next
-              const level = effectiveEffort(next, session.effort, codexRuntime())
-              codexModel.agent.setEffort(level)
-              session.effort = level ?? null
-              saveCodexChoice(session, { model: next, effort: level })
-              if (session.conversation) noteSegmentModel(session.conversation, next)
-            }
-            ws.send(
-              JSON.stringify({
-                type: 'session:model-changed',
-                sessionId: authenticatedSessionId,
-                model: session.model,
-                effort: session.effort,
-                inPlace: true,
-              }),
-            )
-            return
-          }
-          if (switchClaudeModelInPlace(session, authenticatedSessionId, msg.model, writeInput)) {
-            if (session.conversation) noteSegmentModel(session.conversation, msg.model)
-            ws.send(
-              JSON.stringify({
-                type: 'session:model-changed',
-                sessionId: authenticatedSessionId,
-                model: msg.model,
-                effort: session.effort,
-                // Горячая смена PTY не перезапускает — консоль чистить нечего.
-                inPlace: true,
-              }),
-            )
-            return
-          }
-          const operation = beginStartup('model_restart')
-          try {
-            const oldSessionId = authenticatedSessionId
-            // Preserve the negotiated stream protocol across the PTY restart.
-            const preservedProto = session.streamProtocol ?? 0
-
-            // Remove old session from WS map
-            sessionWsMap.delete(oldSessionId)
-            authenticatedSessionId = null
-
-            let newSession: PtySession
-            if (session.cliConversationId) {
-              // Has conversation → restart with resume + new model
-              newSession = await restartWithModel(oldSessionId, msg.model, ws, authenticatedUser!, session.tokenId)
-            } else {
-              // No conversation yet (empty chat) → recreate fresh with model, preserve effort
-              session.isRestarting = true
-              const preservedEffort = session.effort
-              destroySession(oldSessionId, 'model_restart')
-              newSession = await createSession(ws, authenticatedUser!, session.tokenId, {
-                cwd: session.cwd,
-                cols: 120,
-                rows: 40,
-                model: msg.model,
-                effort: preservedEffort || undefined,
-                protocolVersion: preservedProto,
-                host: session.host,
-              })
-            }
-            if (!ownsStartup(operation)) {
-              releaseLateSession(newSession, operation)
-              return
-            }
-            newSession.streamProtocol = preservedProto
-
-            // Update tracked session
-            authenticatedSessionId = newSession.id
-            sessionWsMap.set(newSession.id, ws)
-            authenticatedTokenId = session.tokenId
-            if (!tokenWsMap.has(session.tokenId)) tokenWsMap.set(session.tokenId, new Set())
-            tokenWsMap.get(session.tokenId)!.add(ws)
-
-            // Notify client about the restart (include both effort + model for UI sync)
-            ws.send(
-              JSON.stringify({
-                type: 'session:restarted',
-                sessionId: newSession.id,
-                mcpTaskOwner: newSession.mcpEndpoint?.id,
-                effort: newSession.effort,
-                model: newSession.model || msg.model,
-              }),
-            )
-
-            publishClaudePermissions(newSession)
-            debugLog('Session restarted with new model', {
-              oldSessionId,
-              newSessionId: newSession.id,
-              model: msg.model,
-            })
-          } catch (err) {
-            if (!ownsStartup(operation)) return
-            const errMsg = err instanceof Error ? err.message : String(err)
-            errorLog('Failed to change model', { error: errMsg })
-            sendError(ws, `Failed to change model: ${errMsg}`)
-          } finally {
-            if (startup === operation) startup = undefined
           }
           break
         }
