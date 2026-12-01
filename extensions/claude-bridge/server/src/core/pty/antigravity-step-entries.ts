@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import type { ContentBlock, JsonlEntry, ToolResultBlock } from '../../shared/jsonl-types'
 import { ENGINE_USAGE_SUBTYPE, type EngineUsageBlock } from '../../shared/engine-accounting'
-import { stepKind, toolArgs, userRequest, withoutStepTimes } from './antigravity-steps'
+import { HIDDEN_STATUSES, stepKind, toolArgs, userRequest, withoutStepTimes } from './antigravity-steps'
 
 export type AntigravityEntry = JsonlEntry & {
   engine: 'antigravity'
@@ -81,18 +81,32 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
   const failed = status === 'ERROR' || status === 'CANCELED' || status === 'INTERRUPTED'
   const error = () => ctx.turnNote(id(':note'), failure || text || 'Antigravity reported an error', 'error')
   // An unanswered call before the next response or user message never gets a result.
+  const closeCall = (call: PendingCall) =>
+    write({
+      ...base(id(`:closed:${call.id}`), 'user'),
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: call.id, content: 'No result recorded' }],
+      },
+    })
   const closeCalls = () => {
     ctx.gaps.splice(0)
-    for (const call of calls.splice(0))
-      write({
-        ...base(id(`:closed:${call.id}`), 'user'),
-        message: {
-          role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: call.id, content: 'No result recorded' }],
-        },
-      })
+    for (const call of calls.splice(0)) closeCall(call)
   }
   const kind = stepKind(row.type)
+  // A cleared or invalid step is not shown, but it holds its step_index, so a
+  // later result's position counts it by its kind: any other step is a gap; a
+  // tool step is its call's result, and that call is answered with nothing.
+  if (HIDDEN_STATUSES.has(status)) {
+    if (index === null) return
+    if (kind && kind !== 'tool') {
+      if (!ctx.gaps.includes(index)) ctx.gaps.push(index)
+      return
+    }
+    const at = resultOwner(calls, ctx.gaps, index)
+    if (at >= 0) closeCall(calls.splice(at, 1)[0]!)
+    return
+  }
   if (!kind) ctx.diagnostic(`unknown step type ${row.type.slice(0, 60)}`)
   if (index !== null && kind && kind !== 'tool' && kind !== 'user' && kind !== 'planner') ctx.gaps.push(index)
   switch (kind ?? 'tool') {

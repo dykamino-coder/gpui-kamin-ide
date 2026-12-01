@@ -246,13 +246,16 @@ export class AntigravityTranscript {
       return
     }
     const status = row.status
-    if (UNFINISHED_STATUSES.has(status) || HIDDEN_STATUSES.has(status)) return
+    if (UNFINISHED_STATUSES.has(status)) return
+    const index = Number.isSafeInteger(row.step_index) && Number(row.step_index) >= 0 ? Number(row.step_index) : null
+    // A cleared or invalid step is not shown, but it holds its step_index: the
+    // projection still counts it (projectStep), so it is keyed like any step.
+    if (HIDDEN_STATUSES.has(status) && index === null) return
     // An unknown status may be a new intermediate one: wait for a final line.
-    if (!FINISHED_STATUSES.has(status)) {
+    if (!FINISHED_STATUSES.has(status) && !HIDDEN_STATUSES.has(status)) {
       this.diagnostic(`unknown step status ${status.slice(0, 40)}`)
       return
     }
-    const index = Number.isSafeInteger(row.step_index) && Number(row.step_index) >= 0 ? Number(row.step_index) : null
     if (index !== null) {
       const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
       if (this.seen(index, digest, offset)) return

@@ -298,6 +298,43 @@ describe('Antigravity transcript projection', () => {
     expect(results).toEqual({ [run.id]: 'cmd output', [view.id]: 'file body', [grep.id]: 'matches' })
   })
 
+  it('counts a cleared or invalid step between a response and its results by its kind', () => {
+    const results = (out: any[]) =>
+      Object.fromEntries(
+        out
+          .flatMap((r) => r.message?.content ?? [])
+          .filter((b: any) => b.type === 'tool_result')
+          .map((b: any) => [b.tool_use_id, b.content]),
+      )
+    const calls = (index: number, n: number) =>
+      stepLine('PLANNER_RESPONSE', {
+        step_index: index,
+        tool_calls: Array.from({ length: n }, (_, k) => ({ name: `tool_${k}`, args: {} })),
+      })
+    // A context step, not shown: still a step between the response and its results.
+    let { rows: out } = project(
+      calls(10, 3) +
+        stepLine('EPHEMERAL_MESSAGE', { step_index: 11, status: 'CLEARED', content: 'gone' }) +
+        stepLine('GENERIC', { step_index: 12, content: 'a' }) +
+        stepLine('VIEW_FILE', { step_index: 13, content: 'b' }) +
+        stepLine('GREP_SEARCH', { step_index: 14, content: 'c' }),
+    )
+    let [a, b, c] = out[0].message.content
+    expect(results(out)).toEqual({ [a.id]: 'a', [b.id]: 'b', [c.id]: 'c' })
+    expect(JSON.stringify(out)).not.toContain('gone')
+    fs.rmSync(path.join(root, 'projected.jsonl'), { force: true })
+    fs.rmSync(path.join(root, 'projected.jsonl.cursor'), { force: true })
+    // A tool step, not shown: its call is answered with nothing, the next gets the next result.
+    ;({ rows: out } = project(
+      calls(20, 2) +
+        stepLine('VIEW_FILE', { step_index: 21, status: 'INVALID', content: 'gone' }) +
+        stepLine('GENERIC', { step_index: 22, content: 'b' }),
+    ))
+    ;[a, b] = out[0].message.content
+    expect(results(out)).toEqual({ [a.id]: 'No result recorded', [b.id]: 'b' })
+    expect(JSON.stringify(out)).not.toContain('gone')
+  })
+
   it('names the Bridge tool of both MCP call forms of agy 1.5.20 and nothing else', () => {
     const lazy = (ServerName: string) => ({
       name: 'call_mcp_tool',
