@@ -66,9 +66,9 @@ const workspace = process.cwd()
 const hooks = JSON.parse(fs.readFileSync(path.join(globalConfig, 'hooks.json'), 'utf8')).bridge
 const settings = JSON.parse(fs.readFileSync(path.join(app, 'settings.json'), 'utf8'))
 const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_config.json'), 'utf8')).mcpServers.bridge
-// Поддельная учётная запись: файловое хранение в общем доме, как ожидается от
-// AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
-const credentials = path.join(app, 'fake-oauth-token.json')
+// Поддельная учётная запись: файловое хранение в общем доме под
+// AGY_CLI_FORCE_FILE_TOKEN_STORAGE, тот же путь, что у agy 1.5.20 после входа.
+const credentials = path.join(app, 'antigravity-oauth-token')
 const state = (name) => path.join(workspace, name)
 // Тесты сверяют флаги запуска (--model, --effort, --conversation).
 fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
@@ -132,7 +132,9 @@ async function rpc(method, params) {
 }
 // agy 1.5.20 reports its starting state as `authenticating` (the zero value of
 // its UI state) while it loads a valid token, then `initializing`, then idle.
-await status('authenticating')
+// Test option: a start that never gets past it (no link, no other state).
+if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') await status('authenticating')
+if (process.env.FAKE_AGY_STUCK_AUTH === '1') await new Promise(() => setInterval(() => {}, 1000))
 await hook('SessionStart')
 await status('initializing')
 await rpc('initialize', {

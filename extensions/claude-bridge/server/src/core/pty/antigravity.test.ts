@@ -532,6 +532,8 @@ interface StartOptions {
   cwd?: string
   /** null: no `--model`, as a resume that restores the chat's pick. */
   model?: string | null
+  /** false: do not wait for the prompt (a CLI stopped before it). */
+  prompt?: boolean
 }
 
 /** The test server is Bridge on config.port: the real MCP gateway
@@ -629,11 +631,18 @@ async function start(options: StartOptions = {}) {
   session.pty.onData((data) => {
     output += data
   })
-  await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
+  if (options.prompt !== false) await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
   return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }
 }
 
 const exited = (session: PtySession) => new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
+
+/** The shared account signed in: agy's token file in the shared home (invented content). */
+const signIn = () => {
+  const file = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'fake-token')
+}
 
 describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
   it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
@@ -747,6 +756,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
 
   it('takes the authenticating state agy reports at start as loading a valid token, not as a sign-in request', async () => {
     const home = await import('./antigravity-home')
+    signIn()
     const cli = await start()
     // The fake starts as agy 1.5.20 does: authenticating, initializing, idle.
     cli.session.pty.write('first text\r')
@@ -758,29 +768,63 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 15000 }).toBe(true)
   }, 40000)
 
-  it('refuses a chat whose CLI stays authenticating without a link, logs why and keeps the account state', async () => {
+  it('tells a chat whose agy never finishes starting with a token so, and keeps the account state', async () => {
     const home = await import('./antigravity-home')
     const launch = await import('./antigravity-launch')
+    signIn()
+    vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    launch.setAntigravitySignInGraceForTests(300)
     try {
-      const cli = await start()
-      // Past the start: a short limit for the state that never ends.
-      launch.setAntigravitySignInGraceForTests(300)
+      const cli = await start({ prompt: false })
       const exit = exited(cli.session)
-      cli.session.pty.write('/auth-stuck\r')
       await exit
       expect(cli.messages).toContainEqual(
-        expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+        expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_START_UNFINISHED }),
       )
-      const log = fs
-        .readFileSync(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'), 'utf8')
-        .trim()
-        .split('\n')
-        .map((line) => JSON.parse(line))
-      expect(log).toContainEqual(
-        expect.objectContaining({ reason: 'sign-in refusal', trigger: 'status', agentState: 'authenticating' }),
+      expect(cli.messages).not.toContainEqual(expect.objectContaining({ error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }))
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ reason: 'start refusal', trigger: 'start' }),
       )
       // A state alone does not prove a signed-out account: later chats are not locked out.
       expect(home.antigravityObservedSignIn()).not.toBe(false)
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
+  it('refuses at once, as signed out, an agy that is authenticating without a token in the shared home', async () => {
+    const home = await import('./antigravity-home')
+    const launch = await import('./antigravity-launch')
+    vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    // A long limit: the refusal must not wait for it.
+    launch.setAntigravitySignInGraceForTests(60_000)
+    try {
+      const cli = await start({ prompt: false })
+      await exited(cli.session)
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+      )
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ reason: 'sign-in refusal', trigger: 'token' }),
+      )
+      expect(home.antigravityObservedSignIn()).toBe(false)
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
+  it('keeps a started chat that stays quiet, also when a late authenticating status arrives', async () => {
+    const launch = await import('./antigravity-launch')
+    signIn()
+    launch.setAntigravitySignInGraceForTests(300)
+    try {
+      const cli = await start()
+      // A token refresh or a stale status run after the start; then nothing more.
+      cli.session.pty.write('/auth-stuck\r')
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      expect(cli.session.state).toBe('running')
+      expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+      expect(fs.existsSync(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toBe(false)
     } finally {
       launch.setAntigravitySignInGraceForTests(undefined)
     }
