@@ -79,13 +79,18 @@ export interface JsonlEntry {
   cwd?: string
   version?: string
   permissionMode?: string
+  /** Claude CLI: who typed a user turn (`external` for the person at the CLI). */
+  userType?: string
 
   message?: {
+    /** Claude CLI: the Messages API object type of an assistant turn (`message`). */
+    type?: string
     role?: string
     content?: string | ContentBlock[]
     model?: string
     id?: string
     stop_reason?: string | null
+    stop_sequence?: string | null
     usage?: {
       input_tokens: number
       output_tokens: number

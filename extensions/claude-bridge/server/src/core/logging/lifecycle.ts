@@ -3,6 +3,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { CONTINUATION_FALLBACKS } from '../conversation/continuation'
 
 export const LIFECYCLE_FILE_BYTES = 1024 * 1024
 export const LIFECYCLE_BACKUPS = 4
@@ -30,7 +31,16 @@ const EVENTS = new Set([
   // Idle hibernation: the CLI process stops, the chat stays; a message wakes it.
   'session_hibernate',
   'session_wake',
+  // An engine switch: how the joining engine got the conversation; and the
+  // background sync of the conversation's other engines (continuation.ts).
+  'engine_continue',
+  'native_sync',
 ])
+const CONTINUATIONS = new Set(['resume', 'fresh'])
+const DELIVERIES = new Set(['native', 'block', 'none'])
+const FALLBACKS = CONTINUATION_FALLBACKS
+/** An engine registry id (engine/engines.ts): a short lowercase name. */
+const ENGINE_ID = /^[a-z][a-z0-9-]{0,31}$/
 const REQUEST_KINDS = new Set(['create', 'resume'])
 // How createSession chose the settings directory: `found` = lookup located the
 // requested transcript, `fresh` = no resume requested, `fresh_not_found` =
@@ -161,6 +171,11 @@ export function lifecycleLog(event: string, fields: Record<string, unknown> = {}
   if (typeof fields.idSource === 'string' && ID_SOURCES.has(fields.idSource)) record.idSource = fields.idSource
   if (typeof fields.tool === 'string' && ACCESS_TOOLS.has(fields.tool)) record.tool = fields.tool
   if (typeof fields.outcome === 'string' && ACCESS_OUTCOMES.has(fields.outcome)) record.outcome = fields.outcome
+  if (typeof fields.engine === 'string' && ENGINE_ID.test(fields.engine)) record.engine = fields.engine
+  if (typeof fields.continuation === 'string' && CONTINUATIONS.has(fields.continuation))
+    record.continuation = fields.continuation
+  if (typeof fields.delivery === 'string' && DELIVERIES.has(fields.delivery)) record.delivery = fields.delivery
+  if (typeof fields.fallback === 'string' && FALLBACKS.has(fields.fallback)) record.fallback = fields.fallback
   // No queue, handles or timer survive a write. Low-frequency lifecycle writes
   // are synchronous so a normal process exit cannot lose a queued termination.
   try {
