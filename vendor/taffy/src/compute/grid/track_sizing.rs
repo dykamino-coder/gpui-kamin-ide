@@ -455,10 +455,14 @@ fn initialize_track_sizes(
         //     Note: Indefinite lengths cannot occur, as they’re treated as auto.
         // - An intrinsic sizing function
         //     Use an initial base size of zero.
+        // KaminIDE patch: a `<track-breadth>` is `[0,∞]` (css-grid-2), and a
+        // calculation past the range is clamped to it (css-values-4 §10.12):
+        // `calc(10% - 50px)` in a narrow grid is 0, not negative.
         track.base_size = track
             .min_track_sizing_function
             .definite_value(axis_inner_node_size, |val, basis| tree.calc(val, basis))
-            .unwrap_or(0.0);
+            .unwrap_or(0.0)
+            .max(0.0);
 
         // For each track, if the track’s max track sizing function is:
         // - A fixed sizing function
@@ -470,7 +474,8 @@ fn initialize_track_sizes(
         track.growth_limit = track
             .max_track_sizing_function
             .definite_value(axis_inner_node_size, |val, basis| tree.calc(val, basis))
-            .unwrap_or(f32::INFINITY);
+            .unwrap_or(f32::INFINITY)
+            .max(0.0);
 
         // KaminIDE patch: края подсетки в дорожке с внутренним минимумом
         // (см. `GridTrack::subgrid_floor`).
