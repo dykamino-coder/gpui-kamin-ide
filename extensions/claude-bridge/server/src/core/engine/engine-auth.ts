@@ -267,8 +267,12 @@ const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number)
   // shared account; the probe never starts agy). Signed out → new chats fall
   // back like Claude's, with the administrator hint.
   antigravity: async () => {
-    const account = await engineDescriptor('antigravity').account?.(false)
-    return { loggedIn: account?.loggedIn ?? null, reason: account?.error ?? null }
+    const account = await engineDescriptor('antigravity').driver.account(false)
+    const { ANTIGRAVITY_SIGN_IN_REQUIRED } = await import('../pty/antigravity-home')
+    return {
+      loggedIn: account.loggedIn,
+      reason: account.error ?? (account.loggedIn === false ? ANTIGRAVITY_SIGN_IN_REQUIRED : null),
+    }
   },
 }
 

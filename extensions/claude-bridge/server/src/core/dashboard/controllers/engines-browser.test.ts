@@ -30,6 +30,15 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
     let missing = false
     let failed = false
     let signedIn = false
+    let loading = false
+    let releaseInventory = () => {}
+    app.use('/api/dashboard/engines', async (_c, next) => {
+      if (loading)
+        await new Promise<void>((resolve) => {
+          releaseInventory = resolve
+        })
+      await next()
+    })
     registerEngineRoutes(app, {
       cli: async () => ({
         available: !missing,
@@ -39,9 +48,15 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       enabled: engineEnabled,
       setEnabled: setEngineEnabled,
       account: async (id) => ({
-        loggedIn: id === 'antigravity' ? null : signedIn,
+        loggedIn: id === 'antigravity' ? false : signedIn,
         error: failed ? 'Account check failed; try refreshing' : null,
       }),
+      details: async (id) => ({
+        ...(id !== 'antigravity' ? { models: 4, defaultModel: 'fixture-default-model' } : {}),
+        ...(id === 'claude' ? { quotas: [{ label: '5-hour', remaining: 75, limit: 100, unit: '%' }] } : {}),
+        network: { proxy: false, tlsVerify: true },
+      }),
+      usage: async () => ({ inputTokens: 1200, outputTokens: 300 }),
     })
     app.get('/api/engines/:id/account/status', (c) =>
       c.json({
@@ -68,6 +83,8 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         sessions: { sessions: [] },
         requests: [],
         users: [],
+        'stats/timeseries': [],
+        'mcp-report': { rows: [], servers: [], sessionLimit: 1000, observedSessions: 0, wastedBytes: 0 },
         'users/time-series': [],
         'auth-status': { loggedIn: false },
         usage: { state: 'complete', windows: [], observedAt: '2026-11-30T12:00:00Z' },
@@ -113,12 +130,29 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       if (artifacts) fs.mkdirSync(artifacts, { recursive: true })
       for (const width of [1920, 1440, 1024, 390]) {
         await page.setViewport({ width, height: 1100 })
+        loading = true
         await page.goto(origin + '/ui/')
+        await page.waitForFunction("document.body.textContent.includes('Loading engines…')")
+        expect(await page.evaluate("document.body.textContent.includes('No enabled engines')")).toBe(false)
+        if (artifacts)
+          await page.screenshot({ path: path.join(artifacts, `dashboard-loading-${width}.png`), fullPage: true })
+        loading = false
+        releaseInventory()
         await page.waitForFunction("document.body.textContent.includes('Sign in with Antigravity')")
         await page.evaluate('document.fonts.ready')
         if (!baseline) {
           expect(await page.$$eval('[data-engine-card]', (cards) => cards.length)).toBe(engines.length)
           expect(await page.$$eval('[role=switch]', (switches) => switches.length)).toBe(engines.length)
+          expect(await page.$eval('[data-engine-card="antigravity"]', (card) => card.textContent)).toContain(
+            'Not signed in',
+          )
+          expect(await page.$eval('[data-engine-card="codex"]', (card) => card.textContent)).not.toContain('Quotas')
+          expect(await page.$eval('[data-engine-card="claude"]', (card) => card.textContent)).toContain(
+            '75 / 100% remaining',
+          )
+          expect(
+            await page.$$eval('[data-engine-card] dd', (cells) => cells.some((cell) => cell.textContent === '—')),
+          ).toBe(false)
           const sizes = await page.$$eval('[data-engine-card]', (cards) =>
             cards.map((card) => {
               const box = card.getBoundingClientRect()
@@ -126,7 +160,6 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
             }),
           )
           expect(new Set(sizes.map((box) => Math.round(box.width))).size).toBe(1)
-          expect(new Set(sizes.map((box) => Math.round(box.height))).size).toBe(1)
           expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
           expect(
             await page.$$eval('[data-engine-sign-in]', (buttons) => buttons.every((b) => !!b.querySelector('i,svg'))),
@@ -146,15 +179,20 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           ).not.toBe('none')
         }
         if (artifacts) await page.screenshot({ path: path.join(artifacts, `dashboard-${width}.png`), fullPage: true })
-        if (artifacts && !baseline && width === 390) {
+        if (artifacts && width === 390) {
           for (const engine of engines) {
             const card = await page.$(`[data-engine-card="${engine.id}"]`)
             await card!.screenshot({ path: path.join(artifacts, `card-${engine.id}-${width}.png`) })
           }
-          await page.$eval('[data-engine-card]:last-child', (el) => el.scrollIntoView({ block: 'start' }))
-          await page.screenshot({ path: path.join(artifacts, `dashboard-${width}-lower.png`), fullPage: true })
         }
+        loading = true
         await page.goto(origin + '/ui/console')
+        await page.waitForFunction("document.body.textContent.includes('Loading engines…')")
+        expect(await page.evaluate("document.body.textContent.includes('No enabled engines')")).toBe(false)
+        if (artifacts)
+          await page.screenshot({ path: path.join(artifacts, `console-loading-${width}.png`), fullPage: true })
+        loading = false
+        releaseInventory()
         await page.waitForSelector('[aria-label="Terminal engine"]')
         for (const engine of engines) {
           const label = baseline && engine.id === 'codex' ? 'Codex' : engine.displayName
@@ -220,7 +258,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
               expect(distinction.focusBorder).not.toBe(distinction.selectedBorder)
             }
           }
-          if (artifacts)
+          if (artifacts && engine.id === 'antigravity')
             await page.screenshot({ path: path.join(artifacts, `console-${engine.id}-${width}.png`), fullPage: true })
         }
       }

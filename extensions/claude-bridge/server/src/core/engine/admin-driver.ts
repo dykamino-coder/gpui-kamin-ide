@@ -1,5 +1,12 @@
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../shared/engine-account'
 import type { CodexRateLimits } from '../../shared/codex-rate-limits'
+import type { DashboardEngine, EngineCardDetails } from '../../shared/dashboard-engines'
+
+/** Shared read contract; interactive sign-in remains with the CLI driver. */
+export interface EngineAdminDriver {
+  account(fresh: boolean): Promise<DashboardEngine['account']>
+  details(fresh: boolean): Promise<EngineCardDetails>
+}
 
 export interface EngineTerminalLaunch {
   file: string

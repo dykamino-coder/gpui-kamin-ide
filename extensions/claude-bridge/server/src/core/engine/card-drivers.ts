@@ -1,0 +1,85 @@
+import type { EngineAdminDriver } from './admin-driver'
+import type { EngineCardDetails } from '../../shared/dashboard-engines'
+import { DEFAULT_SESSION_MODEL } from '../config'
+import { tlsVerificationEnabled } from '../proxy/outbound-tls'
+
+async function network(tlsVerify: boolean): Promise<NonNullable<EngineCardDetails['network']>> {
+  const { injectProxyEnv } = await import('../config/settings')
+  const env = { ...process.env } as Record<string, string>
+  injectProxyEnv(env)
+  return {
+    proxy: !!(env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy),
+    tlsVerify,
+  }
+}
+
+export const claudeCardDriver: EngineAdminDriver = {
+  async account(fresh) {
+    const status = await (await import('./engine-auth')).claudeAuth().status({ fresh })
+    return {
+      loggedIn: status.loggedIn,
+      error: status.loggedIn === null ? 'Claude auth status check failed; try refreshing' : null,
+    }
+  },
+  async details() {
+    const { currentAccountLimits } = await import('../pty/account-limits')
+    const windows = currentAccountLimits()?.windows
+    return {
+      defaultModel: DEFAULT_SESSION_MODEL,
+      ...(windows?.length
+        ? { quotas: windows.map((w) => ({ label: w.label, remaining: 100 - w.percent, limit: 100, unit: '%' })) }
+        : {}),
+      network: await network(tlsVerificationEnabled()),
+    }
+  },
+}
+
+export const codexCardDriver: EngineAdminDriver = {
+  async account(fresh) {
+    const status = await (await import('../codex/codex-runtime')).codexRuntime().accountStatus({ fresh })
+    return {
+      loggedIn: status.checkFailed ? null : status.loggedIn,
+      error: status.checkFailed ? (status.error?.message ?? 'ChatGPT account check failed') : null,
+    }
+  },
+  async details(fresh) {
+    const runtime = (await import('../codex/codex-runtime')).codexRuntime()
+    const [models, limits] = await Promise.all([
+      runtime.recentModels().catch(() => null),
+      (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh).catch(() => null),
+    ])
+    const { limitWindowLabel } = await import('../../shared/codex-rate-limits')
+    const quotas = limits?.buckets.flatMap((b) =>
+      [b.primary, b.secondary].flatMap((w, i) =>
+        w
+          ? [
+              {
+                label: [b.name, limitWindowLabel(w.windowMinutes, i ? 'Secondary' : 'Primary')]
+                  .filter(Boolean)
+                  .join(' '),
+                remaining: 100 - w.usedPercent,
+                limit: 100,
+                unit: '%',
+              },
+            ]
+          : [],
+      ),
+    )
+    const defaultModel = models?.find((m) => m.isDefault)?.model
+    return {
+      ...(models ? { models: models.length } : {}),
+      ...(defaultModel ? { defaultModel } : {}),
+      ...(quotas?.length ? { quotas } : {}),
+      network: await network(true),
+    }
+  },
+}
+
+export const antigravityCardDriver: EngineAdminDriver = {
+  async account(fresh) {
+    return (await import('../pty/antigravity-home')).antigravityAccount(fresh)
+  },
+  async details() {
+    return { network: await network(true) }
+  },
+}

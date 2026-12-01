@@ -26,9 +26,17 @@ export type EngineConsoleCommand = {
 } & ({ launch: string } | { account: 'login' | 'logout' })
 
 export interface EnginePresentation {
-  /** Собственные векторные начертания в координатах 0–24, без внешних ресурсов. */
+  /** Embedded licensed SVG paths in 0–24 coordinates. */
   icon: { paths: readonly string[] }
   console: { title: string; commands: EngineConsoleCommand[] }
+}
+
+export interface EngineCardDetails {
+  models?: number
+  defaultModel?: string
+  quotas?: { label: string; remaining: number; limit: number; unit: string }[]
+  usage?: { inputTokens: number; outputTokens: number }
+  network?: { proxy: boolean; tlsVerify: boolean }
 }
 
 export interface DashboardEngine extends EnginePresentation {
@@ -42,4 +50,5 @@ export interface DashboardEngine extends EnginePresentation {
   capabilities: EngineAdminCapabilities
   cli: EngineCliStatus
   account: { loggedIn: boolean | null; error: string | null }
+  details?: EngineCardDetails
 }

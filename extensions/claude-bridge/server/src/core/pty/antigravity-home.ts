@@ -188,11 +188,33 @@ export function observeAntigravitySignIn(value: boolean): void {
   signedIn = value
 }
 
-/** Dashboard account state. A refresh after the administrator signed in
- *  forgets a stale "signed out": unknown until the next chat shows it. */
+/** Refresh the dashboard account state using token storage metadata only. */
 export function antigravityAccount(fresh = false): { loggedIn: boolean | null; error: string | null } {
-  if (fresh && signedIn === false) signedIn = null
-  return { loggedIn: signedIn, error: signedIn === false ? ANTIGRAVITY_SIGN_IN_REQUIRED : null }
+  if (!fresh && signedIn !== null) return { loggedIn: signedIn, error: null }
+  // Metadata only: never read credentials or launch the CLI.
+  // The agy 1.5.20 keyring name is known; file variants await an owner sign-in check.
+  const dirs = [defaultAntigravityHome(), path.join(defaultAntigravityHome(), '.gemini/antigravity-cli')]
+  try {
+    for (const dir of dirs) {
+      let names: string[]
+      try {
+        names = fs.readdirSync(dir)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+        throw error
+      }
+      for (const name of names.filter((n) =>
+        /^(?:jetski-standalone-oauth-token|(?:oauth[-_]|auth[-_])?tokens?(?:\.(?:json|pb|bin))?)$/.test(n),
+      )) {
+        const metadata = fs.statSync(path.join(dir, name))
+        if (metadata.isFile() && metadata.size > 0) return { loggedIn: true, error: null }
+      }
+    }
+    return { loggedIn: false, error: null }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? 'IO_ERROR'
+    return { loggedIn: null, error: `Antigravity token storage metadata check failed (${code})` }
+  }
 }
 
 /** What a chat is told; no link or code — the administrator signs in. */

@@ -38,6 +38,15 @@ export const dashboardEngine = z.object({
   }),
   cli: z.object({ available: bool, version: nullableString, reason: nullableString }),
   account: z.object({ loggedIn: bool.nullable(), error: nullableString }),
+  details: z
+    .object({
+      models: num.optional(),
+      defaultModel: str.optional(),
+      quotas: z.array(z.object({ label: str, remaining: num, limit: num, unit: str })).optional(),
+      usage: z.object({ inputTokens: num, outputTokens: num }).optional(),
+      network: z.object({ proxy: bool, tlsVerify: bool }).optional(),
+    })
+    .optional(),
 }) satisfies z.ZodType<DashboardEngine>
 // Values arrive through JSON.parse (or Response.json), so {} is precisely the
 // JSON-valued extension contract, without recursive local $refs in OpenAPI.
