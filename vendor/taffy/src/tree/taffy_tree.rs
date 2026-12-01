@@ -1186,6 +1186,13 @@ impl<NodeContext> TaffyTree<NodeContext> {
         self.calc = source.calc.clone();
     }
 
+    /// KaminIDE patch: the calculations this tree's registry holds; `clear`
+    /// drops them. A host keeping the tree across passes bounds it by this.
+    #[cfg(feature = "std")]
+    pub fn calc_entries(&self) -> usize {
+        self.calc.lock().unwrap_or_else(|error| error.into_inner()).len()
+    }
+
     /// Enable rounding of layout values. Rounding is enabled by default.
     pub fn enable_rounding(&mut self) {
         self.config.use_rounding = true;

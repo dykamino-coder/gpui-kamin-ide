@@ -219,10 +219,15 @@ fn position(
     vcx: ValueCx<'_>,
 ) -> gpui::Img {
     if let Some(position) = style.reset_shapes.object_position {
-        image = image.object_position(gpui::point(
-            crate::paint::apply::len_to_gpui(position.x.unwrap_or(Len::Pct(0.5)), vcx),
-            crate::paint::apply::len_to_gpui(position.y.unwrap_or(Len::Pct(0.5)), vcx),
-        ));
+        // The image's style keeps the math function lengths of its position.
+        let (at, leases) = gpui::MathLength::collect_leases(|| {
+            gpui::point(
+                crate::paint::apply::len_to_gpui(position.x.unwrap_or(Len::Pct(0.5)), vcx),
+                crate::paint::apply::len_to_gpui(position.y.unwrap_or(Len::Pct(0.5)), vcx),
+            )
+        });
+        image = image.object_position(at);
+        crate::paint::apply::keep_math_leases(&mut image, leases);
     }
     image
 }

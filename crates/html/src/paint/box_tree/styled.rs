@@ -187,7 +187,7 @@ fn built_div(
     ) {
         d = d.child(probe);
     }
-    if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx, *cx.contracts.build) {
+    if let Some(probe) = absolute_overflow::probe(c, &cx.position.state, vcx) {
         d = d.child(probe);
     }
     let mut d = clamp::apply(d, e, c, cx);
