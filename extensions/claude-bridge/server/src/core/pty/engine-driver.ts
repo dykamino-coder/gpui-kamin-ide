@@ -87,6 +87,9 @@ export interface EngineDriver {
    *  the unified log (conversation/continuation.ts). Absent: what it missed
    *  reaches it as a hidden block with the next user turn. */
   readonly continuation?: ConversationContinuation
+  /** The native session a started session has open (its own new one
+   *  included), for a continuation that writes it then (syncOpen). */
+  openedNativeId?(session: PtySession): string | null
   /** The chat's effort as this engine takes it after a switch; undefined: the
    *  engine's own default. */
   switchEffort(effort: string): string | undefined

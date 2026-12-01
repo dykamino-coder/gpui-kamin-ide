@@ -71,9 +71,10 @@ export type ContinuationOutcome = { kind: 'delivered' } | Fallback
 export type SeedOutcome = { kind: 'seeded'; nativeId: string } | Fallback
 
 /** What a driver can do to bring its engine's native session up to the
- *  unified log. Every operation runs only while that session's process is not
- *  running, inside that session's write queue (`nativeSerialized`): nothing
- *  else writes the session meanwhile.
+ *  unified log. Every operation runs while nothing else writes that session,
+ *  inside that session's write queue (`nativeSerialized`): its process is not
+ *  running, or (syncOpen) the joining Bridge session holds it before its
+ *  first turn.
  *
  *  A write must be idempotent: the position it brings the session to is saved
  *  after it, so a crash between the two repeats it with the same items. The
@@ -84,6 +85,17 @@ export interface ConversationContinuation {
   /** Append the log items (in order; a tool call may still wait for its
    *  result at the end) to the idle native session, natively. */
   sync?(target: NativeSession, items: readonly LogItem[], context: ContinuationContext): Promise<ContinuationOutcome>
+  /** Append the log items to the native session the joining Bridge session
+   *  has just opened — resumed, or started new for this conversation — before
+   *  its first turn: for an engine whose session cannot be written while
+   *  closed (a codex thread loads with the MCP servers only a running Bridge
+   *  session provides). Used when there is neither sync nor seed; nothing is
+   *  then written in the background. */
+  syncOpen?(
+    target: NativeSession,
+    items: readonly LogItem[],
+    context: ContinuationContext,
+  ): Promise<ContinuationOutcome>
   /** Create a native session in `settingsDir` that holds the conversation
    *  `items` (the engine joins it for the first time); the engine resumes it. */
   seed?(
@@ -266,6 +278,13 @@ export function prepareDelivery(
   return { items: fit.items, ...(digest ? { earlier: digest.text } : {}) }
 }
 
+/** Whether the driver writes its native session only once the joining session
+ *  has it open (syncOpen alone): nothing then in the background or in the
+ *  plan, everything when the session opens. */
+export function opensToWrite(continuation: ConversationContinuation | undefined): boolean {
+  return Boolean(continuation?.syncOpen && !continuation.sync && !continuation.seed)
+}
+
 /** Run a driver's sync; a missing operation or a failure is a fallback with a
  *  reason, never an exception. */
 export async function syncNative(
@@ -273,10 +292,12 @@ export async function syncNative(
   target: NativeSession,
   items: readonly LogItem[],
   context: ContinuationContext,
+  op: 'sync' | 'syncOpen' = 'sync',
 ): Promise<ContinuationOutcome> {
-  if (!continuation?.sync) return { kind: 'fallback', reason: 'no_native_sync' }
+  const write = continuation?.[op]
+  if (!write) return { kind: 'fallback', reason: 'no_native_sync' }
   try {
-    return await continuation.sync(target, items, context)
+    return await write.call(continuation, target, items, context)
   } catch (err) {
     return { kind: 'fallback', reason: 'native_sync_failed', detail: err instanceof Error ? err.message : String(err) }
   }

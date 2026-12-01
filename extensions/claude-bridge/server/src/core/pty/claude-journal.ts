@@ -3,13 +3,9 @@
 // CLI's own transcript — the JSONL file `--resume` reads — while no CLI
 // process runs on it.
 //
-// Turns of the other engines become ordinary records of that file: user
-// messages, assistant text, and gateway tool calls with their full results as
-// `tool_use` / `tool_result` (every engine calls the same Bridge gateway; only
-// the MCP prefix differs, engines.ts). What Claude cannot be given natively is
-// left out of the file and stays in the unified log: the other engines'
-// reasoning (Claude accepts only its own signed thinking) and their side
-// chains. A call to a tool Claude does not have becomes assistant text; a call
+// Turns of the other engines (conversation/portable-turns.ts) become ordinary
+// records of that file: user messages, assistant text, images, and gateway
+// tool calls with their full results as `tool_use` / `tool_result`. A call
 // Claude itself made (its earlier, lost session) stays its own tool call.
 //
 // The records take the shape of the CLI's own lines (fixtures/claude-cli-lines.jsonl:
@@ -33,9 +29,8 @@ import { BRIDGE_MESSAGE_ID_PREFIX, lineEngine } from '../../shared/engine-accoun
 import { isTurnEntry, type ContinuationContext, type ConversationContinuation } from '../conversation/continuation'
 import { CLAUDE_DELIVERY_BUDGET, estimateTokens } from './claude-tokens'
 import { nativeTranscriptPath } from '../conversation/native-paths'
+import { portableTurns } from '../conversation/portable-turns'
 import { cutTornTail, lastUuidIn, visitLinesBackwards, type LogItem } from '../conversation/unified-log'
-import { gatewayToolFor } from '../engine/engines'
-import { withoutContextBlocks } from '../engine/handoff'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { repairJsonlTail } from './jsonl-repair'
 
@@ -99,94 +94,27 @@ function claudeImage(block: ContentBlock): ContentBlock {
   return { type: 'image', source: { type: 'base64', media_type: m[1]!, data: m[2]! } } as unknown as ContentBlock
 }
 
-function claudeContent(blocks: readonly ContentBlock[]): ContentBlock[] {
-  return blocks.map((b) => ((b.type as string) === 'image' ? claudeImage(b) : b))
-}
-
-function resultContent(content: string | ContentBlock[]): string | ContentBlock[] {
-  return typeof content === 'string' ? content : claudeContent(content)
-}
-
-function text(content: string | ContentBlock[]): string {
+/** Content in the CLI's form: images (a tool result's too) as it writes them. */
+function claudeContent(content: string | ContentBlock[]): string | ContentBlock[] {
   if (typeof content === 'string') return content
-  return content
-    .map((b) => (b.type === 'text' ? b.text : b.type === 'tool_result' ? text(b.content) : `[${b.type}]`))
-    .join('\n')
+  return content.map((b) =>
+    (b.type as string) === 'image'
+      ? claudeImage(b)
+      : b.type === 'tool_result'
+        ? { ...b, content: claudeContent(b.content) }
+        : b,
+  )
 }
 
-/** The turns of the log items for Claude. A tool call whose result the items
- *  do not hold (a turn cut by the switch) is left out. Every record of one
- *  log entry gets its own uuid: the k-th one derived from `<uuid>#k`. */
+/** The turns of the log items for Claude, each with its record's uuid
+ *  (derived from the turn's key, portable-turns.ts). */
 function claudeTurns(items: readonly LogItem[], earlier: string | undefined): Turn[] {
-  const answered = new Set<string>()
-  const results = new Set<string>()
-  for (const { entry } of items)
-    if (isTurnEntry(entry) && Array.isArray(entry.message?.content))
-      for (const b of entry.message.content) if (b.type === 'tool_result') results.add(b.tool_use_id)
-  // Calls Claude has no tool for: their result is told as text, like the call.
-  const asText = new Map<string, string>()
-  const out: Turn[] = []
-  if (earlier) {
-    const first = items.find((i) => isTurnEntry(i.entry))?.entry
-    out.push({
-      uuid: recordUuid(`earlier:${first?.uuid ?? ''}`),
-      timestamp: first?.timestamp ?? new Date().toISOString(),
-      role: 'user',
-      content: earlier,
-    })
-  }
-  for (const { entry } of items) {
-    if (!isTurnEntry(entry) || entry.isMeta) continue
-    const content = entry.message?.content
-    if (content === undefined) continue
-    let k = 0
-    const push = (role: 'user' | 'assistant', c: string | ContentBlock[]) => {
-      out.push({
-        uuid: recordUuid(k === 0 ? entry.uuid : `${entry.uuid}#${k}`),
-        timestamp: entry.timestamp ?? new Date().toISOString(),
-        role,
-        content: c,
-      })
-      k++
-    }
-    if (typeof content === 'string') {
-      const own = withoutContextBlocks(content).trim()
-      if (own)
-        push(entry.type as 'user' | 'assistant', entry.type === 'assistant' ? [{ type: 'text', text: own }] : own)
-      continue
-    }
-    // Claude's own calls (an earlier session of it) keep their names.
-    const ownEngine = lineEngine(entry) === ENGINE
-    const blocks: ContentBlock[] = []
-    for (const b of content) {
-      if (b.type === 'text') {
-        const own = withoutContextBlocks(b.text).trim()
-        if (own) blocks.push({ type: 'text', text: own })
-      } else if (b.type === 'tool_use' && b.id && results.has(b.id)) {
-        const name = ownEngine ? b.name : gatewayToolFor(b.name, ENGINE)
-        if (name) {
-          answered.add(b.id)
-          blocks.push({ type: 'tool_use', id: toolUseId(b.id), name, input: b.input ?? {} })
-        } else {
-          asText.set(b.id, b.name)
-          blocks.push({ type: 'text', text: `[tool ${b.name}] ${JSON.stringify(b.input ?? {})}` })
-        }
-      } else if (b.type === 'tool_result') {
-        if (answered.has(b.tool_use_id))
-          blocks.push({ type: 'tool_result', tool_use_id: toolUseId(b.tool_use_id), content: resultContent(b.content) })
-        else if (asText.has(b.tool_use_id))
-          push('assistant', [{ type: 'text', text: `[${asText.get(b.tool_use_id)} result] ${text(b.content)}` }])
-      } else if ((b.type as string) === 'image') {
-        blocks.push(claudeImage(b))
-      }
-      // Thinking of another engine is not Claude's own signed reasoning.
-    }
-    if (blocks.length === 0) continue
-    // A tool result is the user side of the API exchange; the rest keeps its role.
-    const role = blocks.some((b) => b.type === 'tool_result') ? 'user' : (entry.type as 'user' | 'assistant')
-    push(role, role === 'user' && blocks.every((b) => b.type === 'text') ? text(blocks) : blocks)
-  }
-  return out
+  return portableTurns(items, ENGINE, { callId: toolUseId, ...(earlier ? { earlier } : {}) }).map((t) => ({
+    uuid: recordUuid(t.key),
+    timestamp: t.entry?.timestamp ?? new Date().toISOString(),
+    role: t.role,
+    content: claudeContent(t.content),
+  }))
 }
 
 /** Chain the turns into records of the session: each onto the one before,

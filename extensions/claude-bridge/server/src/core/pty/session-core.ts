@@ -30,6 +30,7 @@ import {
   planSwitch,
   restartSegmentFresh,
   resumeLostInPlan,
+  deliverOpened,
 } from '../conversation/conversation'
 import { holdConversationSync, nativeStoreFree, noteRetiring } from './conversation-sync'
 import type { AgentEngineId } from '../../shared/agent-events'
@@ -1001,10 +1002,12 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   // (a codex thread it no longer has): that one gets the whole conversation.
   if (plan?.segment.nativeId && (session.resumeNotFound || session.resumedOnFreshThread)) {
     await discardSeeded(plan, continuation)
-    await resumeLostInPlan(plan, 'native_session_lost')
+    await resumeLostInPlan(plan, 'native_session_lost', continuation)
     session.resumeNotFound = false
     session.resumedOnFreshThread = false
   }
+  // Its native session is open now: the turns left to this moment go in.
+  if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
 
   // Commit: the conversation moves to the new segment; should that fail, the
   // new session goes and the leaving engine keeps the chat.

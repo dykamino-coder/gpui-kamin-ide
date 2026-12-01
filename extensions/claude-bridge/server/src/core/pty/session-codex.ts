@@ -535,9 +535,11 @@ export async function createCodexSession(
   agent.setEffort(resolved)
   session.effort = resolved ?? null
   session.cliConversationId = resumed ? threadId : null
-  // A new thread's initial context holds the instructions and the start line;
-  // a resumed one keeps what its record says it was given.
-  if (!resumed) {
+  // A new thread's initial context holds the instructions and the start line,
+  // as does that of a thread which has not run a turn yet (one Bridge wrote
+  // the conversation into, pty/codex-continuation.ts): codex builds it with the
+  // first turn. A resumed one keeps what its record says it was given.
+  if (!resumed || !transcriptHasTurns(transcript)) {
     const choice = loadCodexChoice(settingsDir, threadId)
     writeCodexChoice(settingsDir, threadId, {
       ...choice,
