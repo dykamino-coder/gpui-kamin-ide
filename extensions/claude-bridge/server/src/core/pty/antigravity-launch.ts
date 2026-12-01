@@ -6,13 +6,14 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { config as serverConfig } from '../config'
 import { nativeTranscriptPath } from '../conversation/conversation'
-import { infoLog, warnLog } from '../logging'
+import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool } from './mcp-session-catalog'
-import { attachOutputDebounce, sendToClient } from './session-io'
-import { AGY_EFFORTS, agyEffortOf, changeAntigravitySettings } from './antigravity-models'
+import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
+import { AGY_EFFORTS, agyEffortOf, agyVariant, changeAntigravitySettings } from './antigravity-models'
+import { observeAntigravityDefaultModel, statusLineModel } from './antigravity-default-model'
 import { antigravityProcess, cachedAntigravityModels, loadAntigravityModels } from './antigravity-catalog'
 import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
@@ -25,7 +26,7 @@ import {
   ANTIGRAVITY_SIGN_IN_REQUIRED,
   observeAntigravitySignIn,
   prepareAntigravityHome,
-  trustAntigravityWorkspace,
+  writeAntigravitySessionSettings,
 } from './antigravity-home'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
@@ -103,8 +104,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
   let inTurn = false
-  // A user turn has begun (PreInvocation) in this process.
-  let turned = false
+  // An effort level picked for agy's default model before agy named it.
+  let pendingEffort: string | undefined
   let committed = !config.deferTranscript
   let watching = false
   let failed = false
@@ -194,8 +195,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!session) throw new Error('Session not registered')
     try {
       adopt(payload)
-    } catch {
-      diagnostic('invalid hook or status payload')
+    } catch (error) {
+      // Bridge's own fixed message says which check refused the payload.
+      diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
       if (event === 'PreToolUse') return { decision: 'deny', reason: 'Bridge rejected hook payload' }
       return undefined
     }
@@ -218,7 +220,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           if (!failed) transcript?.turnStarted()
         }
         inTurn = true
-        turned = true
         control?.nativeStatus('working')
         return undefined
       case 'Stop': {
@@ -231,13 +232,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (payload.fullyIdle === true || reason === 'ERROR' || reason === 'USER_CANCELED') {
           inTurn = false
           control?.nativeStatus(reason === 'ERROR' ? 'error' : 'done')
+          applyPendingEffort()
           // Завершённый ход — доказательство входа общего аккаунта.
           if (reason !== 'ERROR' && reason !== 'USER_CANCELED') observeAntigravitySignIn(true)
         }
         return undefined
       }
       case 'Status': {
-        learnModel(payload.model)
+        learnModel(payload)
         const state = payload.agent_state
         if (state === 'authenticating') signInRequired()
         else if (state === 'error') control?.nativeStatus('error')
@@ -281,11 +283,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   }
   // agy reports its own questions (the folder trust dialog, a permission) as
   // Program Status `state=blocked` with the question text in `msg` (base64).
-  // Before the first turn nobody in the chat sees or answers such a question,
-  // and the user's message would be typed into it: Bridge says why the chat
-  // stopped, records it and ends the CLI instead.
+  // Before anything was typed into agy nobody in the chat sees or answers such
+  // a question, and the user's message would go into it: Bridge says why the
+  // chat stopped, records it and ends the CLI instead. "Typed" is Bridge's own
+  // knowledge (the input it wrote), not a hook that may not arrive.
   const questionBeforePrompt = (fields: ReadonlyMap<string, string>) => {
-    if (turned || refused || !session || fields.get('app') !== 'antigravity' || fields.get('state') !== 'blocked')
+    if (
+      control?.inputSubmitted() ||
+      refused ||
+      !session ||
+      fields.get('app') !== 'antigravity' ||
+      fields.get('state') !== 'blocked'
+    )
       return
     refused = true
     let question = ''
@@ -314,37 +323,66 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // names it (agy 1.5.20 StatusLineData.model {id, display_name, effort}).
   // Taken only when the id is one of `agy models`, so a later restart or a
   // wake can pass it as --model and an effort change checks its variants.
-  let modelShapeLogged = false
-  const learnModel = (info: unknown) => {
-    if (!session || !record(info)) return
-    if (!modelShapeLogged) {
-      modelShapeLogged = true
-      const text = (v: unknown) => (typeof v === 'string' ? v.slice(0, 120) : typeof v)
-      infoLog('Antigravity status line model', {
-        sessionId: session.id,
-        id: text(info.id),
-        displayName: text(info.display_name),
-        effort: text(info.effort),
-      })
+  // Every new shape of the status line's model is recorded once: key names
+  // and value types, and the id only when it is one of `agy models`.
+  const modelShapes = new Set<string>()
+  let catalogAsked = false
+  const learnModel = (status: Record<string, unknown>) => {
+    if (!session) return
+    const info = status.model
+    const models = cachedAntigravityModels()
+    // One read of the list per chat when nothing is cached (a failing
+    // `agy models` must not start the CLI again on every status line).
+    if (!models && !catalogAsked) {
+      catalogAsked = true
+      void loadAntigravityModels().catch(() => {})
     }
-    const id = info.id
-    if (session.model || typeof id !== 'string' || !id) return
-    const running = session
-    const take = (models: readonly { id: string }[]) => {
-      if (running.model || running.state !== 'running' || !models.some((m) => m.id === id)) return
-      running.model = id
-      running.effort = agyEffortOf(id)?.level ?? null
-      sendToClient(running.ws, {
-        type: 'session:model-changed',
-        sessionId: running.id,
-        model: running.model,
-        effort: running.effort,
-        inPlace: true,
-      })
+    const id = statusLineModel(info, models)
+    const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
+    const shape = record(info)
+      ? Object.entries(info)
+          .map(([k, v]) => `${k.slice(0, 40)}:${typeOf(v)}`)
+          .slice(0, 20)
+          .join(',')
+      : typeOf(info)
+    if (!modelShapes.has(shape) && modelShapes.size < 8) {
+      modelShapes.add(shape)
+      diagnostic('status line model', { model: shape, ...(id ? { catalogId: id } : {}) })
     }
-    const cached = cachedAntigravityModels()
-    if (cached) take(cached)
-    else void loadAntigravityModels().then(take, () => {})
+    if (!id || session.model || session.state !== 'running') return
+    session.model = id
+    session.effort = agyEffortOf(id)?.level ?? null
+    if (!pendingEffort) observeAntigravityDefaultModel(id)
+    sendToClient(session.ws, {
+      type: 'session:model-changed',
+      sessionId: session.id,
+      model: session.model,
+      effort: session.effort,
+      inPlace: true,
+    })
+    applyPendingEffort()
+  }
+  // A level picked before agy named its default model: agy switches the
+  // variant in place with `/effort` (agy ≥ 1.1.5) between turns; a model
+  // without the level keeps its own, and the chat is told so.
+  const applyPendingEffort = () => {
+    const level = pendingEffort
+    if (!level || !session?.model || inTurn) return
+    pendingEffort = undefined
+    const variant = agyVariant(cachedAntigravityModels() ?? [], session.model, level)
+    if (variant && variant !== session.model && writeInputToSession(session, `\x15/effort ${level}\r`)) {
+      session.model = variant
+      session.effort = level
+    } else if (!variant) {
+      noteTurn('effort', 'info', `Antigravity's model ${session.model} does not offer ${level} effort; it keeps its own.`)
+    }
+    sendToClient(session.ws, {
+      type: 'session:model-changed',
+      sessionId: session.id,
+      model: session.model,
+      effort: session.effort,
+      inPlace: true,
+    })
   }
   let timer: NodeJS.Timeout | undefined
   const stop = () => {
@@ -374,8 +412,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }),
       { mode: 0o600 },
     )
-    // agy's working directory is the session directory: trusted before it starts.
-    trustAntigravityWorkspace(settingsDir)
+    // Bridge's settings for this agy only, its session directory trusted in them.
+    const sessionSettings = writeAntigravitySessionSettings(settingsDir)
     const cli = antigravityProcess()
     // The model list for the effort selector and the status line model, read
     // while agy starts instead of at the first change (10-minute cache).
@@ -388,13 +426,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!config.model && config.resumeConversationId)
       config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
     // A named model carries its level in the id, and `--effort` would conflict
-    // with it. Only agy's own default model takes agy's `--effort`, which picks
-    // that model's variant (agy itself refuses a level the model lacks).
+    // with it. agy's own default model is not known before its status line
+    // names it, and agy refuses to start with `--effort` for a model without
+    // effort variants: a level picked for it waits for the model (learnModel).
     if (config.model) config.effort = agyEffortOf(config.model)?.level || undefined
     else if (!(AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)) config.effort = undefined
-    const args: string[] = []
+    pendingEffort = config.model ? undefined : config.effort
+    const args: string[] = ['--settings', sessionSettings]
     if (config.model) args.push('--model', config.model)
-    else if (config.effort) args.push('--effort', config.effort)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     pty.onExit(stop)

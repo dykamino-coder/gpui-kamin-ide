@@ -71,7 +71,18 @@ const app = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', '
 const globalConfig = path.join(home, '.gemini', 'config')
 const workspace = process.cwd()
 const hooks = JSON.parse(fs.readFileSync(path.join(globalConfig, 'hooks.json'), 'utf8')).bridge
-const settings = JSON.parse(fs.readFileSync(path.join(app, 'settings.json'), 'utf8'))
+// Like agy: its settings.json, with the `--settings` keys of this session on top.
+const readJson = (file) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+const settings = {
+  ...readJson(path.join(app, 'settings.json')),
+  ...(args.includes('--settings') ? JSON.parse(fs.readFileSync(value('--settings'), 'utf8')) : {}),
+}
 const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_config.json'), 'utf8')).mcpServers.bridge
 // Поддельная учётная запись: файловое хранение в общем доме, как ожидается от
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
@@ -106,14 +117,20 @@ async function ask(question, onYes) {
 }
 if (!(settings.trustedWorkspaces ?? []).includes(workspace))
   await ask('Do you trust the contents of this project?', () => {
-    const saved = JSON.parse(fs.readFileSync(path.join(app, 'settings.json'), 'utf8'))
+    const saved = readJson(path.join(app, 'settings.json'))
     saved.trustedWorkspaces = [...(saved.trustedWorkspaces ?? []), workspace]
     fs.writeFileSync(path.join(app, 'settings.json'), JSON.stringify(saved, null, 2))
   })
 // Any other question before the prompt (test option): Bridge cannot answer it in the chat.
 if (process.env.FAKE_AGY_STARTUP_QUESTION) await ask(process.env.FAKE_AGY_STARTUP_QUESTION, () => {})
 // Тесты сверяют флаги запуска (--model, --effort, --conversation).
-fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
+// The --settings file is recorded on its own (fake-session-settings.json).
+const settingsAt = args.indexOf('--settings')
+fs.writeFileSync(
+  state('fake-args.json'),
+  JSON.stringify(settingsAt < 0 ? args : [...args.slice(0, settingsAt), ...args.slice(settingsAt + 2)]),
+)
+if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-settings.json'))
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })

@@ -65,7 +65,8 @@ export async function changeAntigravitySettings(
   if (inTurn) return refused('Antigravity changes the effort between turns: wait for this turn to end.')
   if (session.cliConversationId && !session.isRestarting && write(`\x15/effort ${level}\r`)) return applied()
   // No conversation yet (agy may still be starting, nothing to lose) or a dead
-  // CLI: the level is a launch flag — the variant id, or for agy's own default
-  // model (not known to Bridge yet) agy's `--effort`, which agy checks itself.
+  // CLI: the level is a launch flag — the variant id. For agy's own default
+  // model, not known yet, the restarted agy keeps the level until its status
+  // line names the model (antigravity-launch.ts applyPendingEffort).
   return { kind: 'restart', model: variant, effort: level }
 }

@@ -14,11 +14,12 @@
 // Per-session data never enters this home: the MCP gateway URL and token go
 // to the session directory, agy's working directory, as the documented
 // workspace file .agents/mcp_config.json (docs/mcp). Here Bridge writes only
-// bytes identical for every session — the hook relays, its `bridge` entry of
-// hooks.json and its settings.json keys — as prepareCodexHome does, so
-// concurrent sessions cannot corrupt each other. The one exception is agy's
-// own list of trusted folders, which names each session directory
-// (trustAntigravityWorkspace). Hooks reach the shared Bridge
+// bytes identical for every session — the hook relays and its `bridge` entry of
+// hooks.json — as prepareCodexHome does, so concurrent sessions cannot corrupt
+// each other. agy's settings.json stays the CLI's own: each chat's agy gets
+// Bridge's settings, its trusted session directory included, from a
+// `--settings` file in its session directory (writeAntigravitySessionSettings).
+// Hooks reach the shared Bridge
 // hook route (hooks/routes.ts) through the shared command relay; the session
 // route base and credential travel in each agy process's environment. Two
 // servers on one volume are refused by the shared home lock (codex-home-lock.ts).
@@ -65,8 +66,12 @@ export function agyRelayScript(event: AgyHookEvent): string {
   })
 }
 
-/** Bridge's keys of the CLI settings; the rest of the file stays the CLI's. */
-export function bridgeSettings(statusCommand: string): Record<string, unknown> {
+/** Bridge's settings of one chat's agy, passed with `--settings` ("Settings
+ *  for this session only, never saved: a JSON object of settings.json keys",
+ *  agy --help). agy rewrites its shared settings.json itself and dropped
+ *  Bridge's keys there (seen on the acceptance server: toolPermission and
+ *  enableTerminalSandbox were gone), so none of them is written to it. */
+export function bridgeSettings(statusCommand: string, trusted: readonly string[] = []): Record<string, unknown> {
   return {
     agentMode: '',
     toolPermission: 'request-review',
@@ -74,19 +79,58 @@ export function bridgeSettings(statusCommand: string): Record<string, unknown> {
     // failed with "connection reset" and the model retried them unsandboxed.
     // The container is the isolation boundary.
     enableTerminalSandbox: false,
+    // agy 1.5.20+ has no `unsandboxed` rule ("Invalid "unsandboxed" permission
+    // rules found; they are ignored and grant nothing"): command(*) denies the
+    // terminal, sandboxed or not.
     permissions: {
       allow: ['mcp(bridge/*)'],
-      deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'unsandboxed(*)', 'read_url(*)', 'execute_url(*)'],
+      deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)'],
       ask: [],
     },
     statusLine: { type: 'command', command: statusCommand, stack_with_default: true },
+    // agy asks "Do you trust the contents of this project?" before it opens a
+    // working directory missing from this list (types.CliSetting.TrustedWorkspaces).
+    // The session directory Bridge created and runs agy in is trusted for
+    // this process only: the shared list is never extended.
+    trustedWorkspaces: [...trusted],
   }
+}
+
+/** Every Bridge key a previous Bridge version merged into the shared
+ *  settings.json, recognised by its value: removed once, the administrator's
+ *  own keys and list entries stay. */
+function forgetSharedBridgeSettings(home: string, appDir: string, statusCommand: string): void {
+  const file = path.join(appDir, 'settings.json')
+  const settings = readJson(file)
+  if (!Object.keys(settings).length) return
+  const next: Record<string, unknown> = { ...settings }
+  const ours = bridgeSettings(statusCommand) as { permissions: { allow: string[]; deny: string[] } }
+  if (record(next.statusLine) && next.statusLine.command === statusCommand) delete next.statusLine
+  if (next.agentMode === '') delete next.agentMode
+  if (next.toolPermission === 'request-review') delete next.toolPermission
+  if (next.enableTerminalSandbox === false) delete next.enableTerminalSandbox
+  if (record(next.permissions)) {
+    const legacy = new Set([...ours.permissions.allow, ...ours.permissions.deny, 'unsandboxed(*)'])
+    const kept = Object.fromEntries(
+      Object.entries(next.permissions).map(([k, v]) => [k, Array.isArray(v) ? v.filter((r) => !legacy.has(r)) : v]),
+    )
+    if (Object.values(kept).every((v) => Array.isArray(v) && v.length === 0)) delete next.permissions
+    else next.permissions = kept
+  }
+  const ownFile = path.join(home, '.bridge', 'trusted-sessions.json')
+  const owned = new Set(list(readJson(ownFile).dirs))
+  if (Array.isArray(next.trustedWorkspaces) && owned.size)
+    next.trustedWorkspaces = next.trustedWorkspaces.filter((d) => !owned.has(d))
+  if (JSON.stringify(next) !== JSON.stringify(settings)) writeAtomic(file, JSON.stringify(next))
+  fs.rmSync(ownFile, { force: true })
 }
 
 export interface PreparedAntigravityHome {
   home: string
   /** agy's app data dir: settings.json and brain/<conversationId>/… */
   appDir: string
+  /** The statusLine command of every chat's agy (the shared Status relay). */
+  statusCommand: string
 }
 
 let held: { home: string; lock: CodexHomeLock } | undefined
@@ -155,8 +199,9 @@ export function prepareAntigravityHome(home: string = defaultAntigravityHome()):
       Stop: [hook('Stop')],
     },
   })
-  mergeJson(path.join(appDir, 'settings.json'), bridgeSettings(command('Status')))
-  prepared = { home: resolved, appDir }
+  const statusCommand = command('Status')
+  forgetSharedBridgeSettings(resolved, appDir, statusCommand)
+  prepared = { home: resolved, appDir, statusCommand }
   return prepared
 }
 
@@ -183,36 +228,18 @@ function directoryForms(dir: string): string[] {
   }
 }
 
-/** agy 1.5.20 asks "Do you trust the contents of this project?" before it
- *  opens a working directory missing from `trustedWorkspaces` of its settings
- *  (`types.CliSetting.TrustedWorkspaces`, the list its own "Yes" extends), and
- *  the question would stop the chat before its prompt. Bridge trusts the
- *  session directory it created and launches agy in, the same way. Entries of
- *  anyone else stay. The ones Bridge added are listed in its own file, and one
- *  whose directory is gone (a deleted session, a failed start) leaves both
- *  lists at the next launch, so the list grows only with existing sessions. */
-export function trustAntigravityWorkspace(dir: string): void {
-  const { home, appDir } = prepareAntigravityHome()
-  const ownFile = path.join(home, '.bridge', 'trusted-sessions.json')
-  const target = directoryForms(dir)
-  const owned = list(readJson(ownFile).dirs).filter((d): d is string => typeof d === 'string')
-  const gone = new Set(owned.filter((d) => !target.includes(d) && !fs.existsSync(d)))
-  const nextOwned = [...new Set([...owned.filter((d) => !gone.has(d)), ...target])]
-  const settingsFile = path.join(appDir, 'settings.json')
-  const settings = readJson(settingsFile)
-  const trusted = list(settings.trustedWorkspaces)
-  const kept = trusted.filter((d) => !(typeof d === 'string' && gone.has(d)))
-  const nextTrusted = [...kept, ...target.filter((d) => !kept.includes(d))]
-  // Unchanged lists are not rewritten: a resume touches no shared file.
-  if (nextTrusted.length !== trusted.length || nextTrusted.some((d, i) => d !== trusted[i]))
-    writeAtomic(settingsFile, JSON.stringify({ ...settings, trustedWorkspaces: nextTrusted }))
-  if (nextOwned.length !== owned.length || nextOwned.some((d, i) => d !== owned[i]))
-    writeAtomic(ownFile, JSON.stringify({ dirs: nextOwned }))
+export const AGY_SESSION_SETTINGS_FILE = '.bridge-agy-settings.json'
+
+/** Writes the `--settings` file of a chat's agy into its session directory
+ *  (agy's working directory, trusted in it) and returns its path. */
+export function writeAntigravitySessionSettings(dir: string): string {
+  const { statusCommand } = prepareAntigravityHome()
+  const file = path.join(dir, AGY_SESSION_SETTINGS_FILE)
+  writeAtomic(file, JSON.stringify(bridgeSettings(statusCommand, directoryForms(dir))))
+  return file
 }
 
-/** Sets Bridge's top-level keys of a CLI JSON file and keeps the CLI's own.
- *  `permissions` lists are united: an administrator's own rules stay, and
- *  Bridge's deny rules are always present (Deny wins over Allow in agy). */
+/** Sets Bridge's top-level keys of a CLI JSON file and keeps the CLI's own. */
 function mergeJson(file: string, keys: Record<string, unknown>): void {
   let current: Record<string, unknown> = {}
   try {

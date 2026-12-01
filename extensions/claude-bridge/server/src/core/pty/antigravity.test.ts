@@ -652,7 +652,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
           .map((file) => [file, fs.statSync(file).mtimeMs]),
       )
     const before = shared()
-    expect(Object.keys(before).length).toBeGreaterThanOrEqual(7)
+    // Five relays and hooks.json; agy's settings.json is not Bridge's.
+    expect(Object.keys(before).length).toBeGreaterThanOrEqual(6)
     const { sessionCliControl } = await import('./session-cli-control')
     cli.session.pty.write('first text\r')
     await expect
@@ -757,19 +758,53 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       .toContain('Native tool denied by Bridge hook')
   }, 40000)
 
-  it("turns off agy's terminal sandbox in the shared settings and keeps the user's other keys", async () => {
-    const { prepareAntigravityHome, releaseAntigravityHomeForTests } = await import('./antigravity-home')
+  it("gives each agy Bridge's settings with --settings and clears an older Bridge's keys from the shared file", async () => {
+    const { prepareAntigravityHome, releaseAntigravityHomeForTests, writeAntigravitySessionSettings } = await import(
+      './antigravity-home'
+    )
     const home = path.join(root, 'sandbox-home')
     const settings = path.join(home, '.gemini', 'antigravity-cli', 'settings.json')
     fs.mkdirSync(path.dirname(settings), { recursive: true })
-    fs.writeFileSync(settings, JSON.stringify({ enableTerminalSandbox: true, showTips: true }))
+    const oldSession = path.join(root, 'old-session')
+    // What an older Bridge merged in, next to the administrator's own keys and rules.
+    fs.writeFileSync(
+      settings,
+      JSON.stringify({
+        showTips: true,
+        agentMode: '',
+        toolPermission: 'request-review',
+        enableTerminalSandbox: false,
+        permissions: { allow: ['mcp(bridge/*)', 'mcp(own/*)'], deny: ['command(*)', 'unsandboxed(*)'], ask: [] },
+        statusLine: { type: 'command', command: 'replaced below' },
+        trustedWorkspaces: ['/operator/project', oldSession],
+      }),
+    )
+    fs.mkdirSync(path.join(home, '.bridge'), { recursive: true })
+    fs.writeFileSync(path.join(home, '.bridge', 'trusted-sessions.json'), JSON.stringify({ dirs: [oldSession] }))
     releaseAntigravityHomeForTests()
     try {
-      prepareAntigravityHome(home)
-      expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toMatchObject({
-        enableTerminalSandbox: false,
+      const { statusCommand } = prepareAntigravityHome(home)
+      const shared = JSON.parse(fs.readFileSync(settings, 'utf8'))
+      expect(shared).toEqual({
         showTips: true,
+        permissions: { allow: ['mcp(own/*)'], deny: [], ask: [] },
+        statusLine: { type: 'command', command: 'replaced below' },
+        trustedWorkspaces: ['/operator/project'],
       })
+      expect(statusCommand).toContain('agy-hook-Status')
+      const dir = path.join(root, 'sandbox-session')
+      fs.mkdirSync(dir, { recursive: true })
+      const own = JSON.parse(fs.readFileSync(writeAntigravitySessionSettings(dir), 'utf8'))
+      expect(own).toMatchObject({
+        enableTerminalSandbox: false,
+        toolPermission: 'request-review',
+        statusLine: { command: expect.stringContaining('agy-hook-Status') },
+        trustedWorkspaces: expect.arrayContaining([path.resolve(dir)]),
+      })
+      expect(own.permissions.deny).toContain('command(*)')
+      expect(JSON.stringify(own)).not.toContain('unsandboxed')
+      // The shared file is not touched again.
+      expect(JSON.parse(fs.readFileSync(settings, 'utf8'))).toEqual(shared)
     } finally {
       releaseAntigravityHomeForTests()
     }
@@ -807,7 +842,8 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     for (const file of files(home)) expect(fs.readFileSync(file, 'utf8')).not.toContain('fake-local-secret')
     if (process.platform !== 'win32') {
       expect(fs.statSync(home).mode & 0o777).toBe(0o700)
-      expect(fs.statSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json')).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(path.join(home, '.gemini', 'config', 'hooks.json')).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(path.join(root, 'session-a', '.bridge-agy-settings.json')).mode & 0o777).toBe(0o600)
       expect(fs.statSync(path.join(root, 'session-a', '.agents', 'mcp_config.json')).mode & 0o777).toBe(0o600)
     }
   }, 60000)
@@ -893,36 +929,20 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
 
 describe('Antigravity reaches its prompt in a session directory', () => {
   const settingsFile = () => path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli', 'settings.json')
-  const trusted = () => JSON.parse(fs.readFileSync(settingsFile(), 'utf8')).trustedWorkspaces as string[]
-  const stopped = async (cli: { session: PtySession }) => {
-    if (cli.session.state === 'exited') return
-    const exit = exited(cli.session)
-    cli.session.pty.kill()
-    await exit
-  }
 
-  it('trusts the session directory before agy starts, keeps foreign entries and drops a deleted session', async () => {
+  it('trusts the session directory for its own agy only and never extends the shared list', async () => {
     fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
-    // An operator's own folder (absent here) and key: never Bridge's to remove.
-    const foreign = path.join(root, 'operator-project')
-    fs.writeFileSync(settingsFile(), JSON.stringify({ trustedWorkspaces: [foreign], showTips: true }))
+    // An operator's own folder and key: the shared file stays exactly as it is.
+    const shared = JSON.stringify({ trustedWorkspaces: [path.join(root, 'operator-project')], showTips: true })
+    fs.writeFileSync(settingsFile(), shared)
     const a = path.join(root, 'session-a')
     const first = await start({ dir: a })
     // agy opened the folder without its trust question; nothing was typed into one.
     expect(first.output()).not.toContain('trust the contents')
     expect(fs.existsSync(path.join(a, 'fake-dialog-input.txt'))).toBe(false)
-    expect(trusted()[0]).toBe(foreign)
-    expect(trusted()).toContain(path.resolve(a))
-    expect(JSON.parse(fs.readFileSync(settingsFile(), 'utf8')).showTips).toBe(true)
-    await stopped(first)
-    // The session is deleted: its folder leaves the list at the next launch.
-    fs.rmSync(a, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-    const b = path.join(root, 'session-b')
-    const second = await start({ dir: b })
-    expect(trusted()).toContain(path.resolve(b))
-    expect(trusted()).not.toContain(path.resolve(a))
-    expect(trusted()[0]).toBe(foreign)
-    await stopped(second)
+    const own = JSON.parse(fs.readFileSync(path.join(a, 'fake-session-settings.json'), 'utf8'))
+    expect(own.trustedWorkspaces).toContain(path.resolve(a))
+    expect(fs.readFileSync(settingsFile(), 'utf8')).toBe(shared)
   }, 60000)
 
   it('tells the chat about a question agy asks before its prompt, types nothing into it and stops agy', async () => {
@@ -1074,16 +1094,28 @@ describe('Antigravity model and effort through its driver', () => {
       effort: 'low',
     })
     expect(write).not.toHaveBeenCalled()
-    // The restart: agy's own `--effort` picks its default model's variant.
+    // The restart passes no `--effort` (agy refuses it for a model without
+    // variants); the level waits until the status line names the model.
     const cli = await start({ model: null, effort: 'low' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--effort', 'low'])
-    // Its status line names the model it runs: the chat knows it from then on.
+    expect(argv).toEqual([])
+    // agy's default has a low variant: switched in place with `/effort`.
     await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-pro-low')
     expect(cli.session.effort).toBe('low')
     expect(cli.messages).toContainEqual(
       expect.objectContaining({ type: 'session:model-changed', model: 'fake-pro-low', effort: 'low' }),
     )
+  }, 40000)
+
+  it("keeps a chat whose default model has no variant for an effort picked before agy named it", async () => {
+    // fake-google-model, the fake's default, has no effort variants.
+    const cli = await start({ model: null, effort: 'low' })
+    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-google-model')
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    expect(cli.session.state).toBe('running')
+    expect(cli.session.effort).toBeNull()
+    expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+    expect(cli.output()).not.toContain('/effort')
   }, 40000)
 
   it('reads the model list and the fake CLI refuses the flags agy 1.5.20 refuses', async () => {
