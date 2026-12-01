@@ -68,30 +68,33 @@ describe('terminal output at process exit', () => {
     }
   })
 
-  it.each(['', '?engine=codex&command=interactive'])('delivers the PTY tail once before exit for %s', async (query) => {
-    const { ws, pty, process } = await connect(query)
-    vi.useFakeTimers()
-    process.emit('data', 'last diagnostic: ')
-    process.emit('data', 'startup failed\r\n')
-    expect(ws.send).not.toHaveBeenCalled()
-    process.emit('exit', { exitCode: 1 })
-    expect(ws.send.mock.calls.map(([frame]) => JSON.parse(frame))).toEqual([
-      { type: 'output', data: 'last diagnostic: startup failed\r\n' },
-      { type: 'exit', code: 1 },
-    ])
-    expect(ws.send.mock.invocationCallOrder.at(-1)).toBeLessThan(ws.close.mock.invocationCallOrder[0]!)
-    expect(vi.getTimerCount()).toBe(0)
-    vi.runAllTimers()
-    process.emit('data', 'late event')
-    expect(ws.send).toHaveBeenCalledTimes(2)
-    ws.emit('close')
-    expect(pty.kill).not.toHaveBeenCalled()
-    if (query) expect(mocks.release).toHaveBeenCalledOnce()
-    else expect(mocks.acquire).not.toHaveBeenCalled()
-  })
+  it.each(['?engine=claude&command=interactive', '?engine=codex&command=interactive'])(
+    'delivers the PTY tail once before exit for %s',
+    async (query) => {
+      const { ws, pty, process } = await connect(query)
+      vi.useFakeTimers()
+      process.emit('data', 'last diagnostic: ')
+      process.emit('data', 'startup failed\r\n')
+      expect(ws.send).not.toHaveBeenCalled()
+      process.emit('exit', { exitCode: 1 })
+      expect(ws.send.mock.calls.map(([frame]) => JSON.parse(frame))).toEqual([
+        { type: 'output', data: 'last diagnostic: startup failed\r\n' },
+        { type: 'exit', code: 1 },
+      ])
+      expect(ws.send.mock.invocationCallOrder.at(-1)).toBeLessThan(ws.close.mock.invocationCallOrder[0]!)
+      expect(vi.getTimerCount()).toBe(0)
+      vi.runAllTimers()
+      process.emit('data', 'late event')
+      expect(ws.send).toHaveBeenCalledTimes(2)
+      ws.emit('close')
+      expect(pty.kill).not.toHaveBeenCalled()
+      if (query.includes('codex')) expect(mocks.release).toHaveBeenCalledOnce()
+      else expect(mocks.acquire).not.toHaveBeenCalled()
+    },
+  )
 
   it('does not repeat output already sent by the debounce timer', async () => {
-    const { ws, process } = await connect()
+    const { ws, process } = await connect('?engine=claude&command=interactive')
     vi.useFakeTimers()
     process.emit('data', 'already delivered')
     vi.advanceTimersByTime(8)
@@ -124,7 +127,7 @@ describe('terminal output at process exit', () => {
   })
 
   it('clears pending timers even if the socket closed before its close handler', async () => {
-    const { ws, process } = await connect()
+    const { ws, process } = await connect('?engine=claude&command=interactive')
     vi.useFakeTimers()
     process.emit('data', 'unsendable')
     ws.readyState = 3
@@ -166,6 +169,7 @@ async function connect(query = '') {
 
 describe('terminal launch contract', () => {
   it.each([
+    '',
     'engine=unknown&command=interactive',
     'engine=claude&command=unknown',
     'engine=codex',

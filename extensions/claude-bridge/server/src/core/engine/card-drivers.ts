@@ -50,7 +50,7 @@ export const codexCardDriver: EngineAdminDriver = {
       runtime.recentModels().catch(() => null),
       (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh).catch(() => null),
     ])
-    const { limitWindowLabel } = await import('../../shared/codex-rate-limits')
+    const { limitWindowLabel } = await import('../../shared/engine-rate-limits')
     const quotas = limits?.buckets.flatMap((b) =>
       [b.primary, b.secondary].flatMap((w, i) =>
         w

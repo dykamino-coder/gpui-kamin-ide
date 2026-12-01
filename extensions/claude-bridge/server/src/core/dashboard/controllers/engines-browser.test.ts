@@ -57,6 +57,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         network: { proxy: false, tlsVerify: true },
       }),
       usage: async () => ({ inputTokens: 1200, outputTokens: 300 }),
+      historyModels: async () => 4,
     })
     app.get('/api/engines/:id/account/status', (c) =>
       c.json({

@@ -1,7 +1,7 @@
 import { warnLog } from '../logging'
 // Provider errors of an agent turn → `api_errors` (dashboard Errors card).
-// Claude CLI errors are parsed from its terminal output (session-io.ts); a
-// codex turn reports them as events, recorded here with engine 'codex'.
+// Claude CLI errors are parsed from its terminal output (session-io.ts); other
+// engines report them through their driver (codex events, agy Stop hook) here.
 
 import type { AgentEngineId } from '../../shared/agent-events'
 import { getDb } from './database/lifecycle'
@@ -16,7 +16,7 @@ export interface ApiErrorRow {
 }
 
 /** Short error class for the chart: `429`, `timeout`, … or the first words. */
-export function codexErrorType(message: string): string {
+export function providerErrorType(message: string): string {
   const status = /\b(4\d\d|5\d\d)\b/.exec(message)?.[1]
   if (status) return status
   if (/timed? ?out|timeout/i.test(message)) return 'timeout'

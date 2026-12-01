@@ -21,6 +21,7 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
+import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
   DashboardEngine,
   DashboardEngineId,
@@ -55,6 +56,9 @@ export interface EngineDescriptor {
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
   readonly mcpToolPrefix: string
+  /** How Bridge's standing session rules name this engine's CLI and its
+   *  server-side settings directory (pty/session-instructions.ts). */
+  readonly runtimeText: EngineRuntimeText
   /** Whether a runnable engine starts enabled before an administrator chooses
    *  (engine-enablement.ts). Default true; a runnable engine still awaiting
    *  live verification starts disabled. */
@@ -121,6 +125,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     },
     driver: claudeCardDriver,
     mcpToolPrefix: 'mcp__user-tools__',
+    runtimeText: CLAUDE_RUNTIME_TEXT,
     runnable: true,
     admin: {
       ...COMMON_ADMIN,
@@ -175,6 +180,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     },
     driver: codexCardDriver,
     mcpToolPrefix: 'mcp__bridge__',
+    runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
     runnable: true,
     admin: {
       ...COMMON_ADMIN,
@@ -227,6 +233,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     driver: antigravityCardDriver,
     // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts).
     mcpToolPrefix: 'mcp__bridge__',
+    runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
     runnable: true,
     // Off until the owner's live verification of the real CLI (PR "Live
     // verification" list); an administrator enables it on the dashboard.
