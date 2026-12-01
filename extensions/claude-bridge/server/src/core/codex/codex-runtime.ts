@@ -10,7 +10,9 @@
 // ============================================================================
 
 import { execFile } from 'node:child_process'
+import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 import { injectProxyEnv } from '../config/settings'
 import { debugLog, infoLog, warnLog } from '../logging'
 import { resolveCodexCommand, type CodexCommand } from './binary'
@@ -112,6 +114,21 @@ export interface CodexRuntimeOptions {
   probeNetwork?: (env: NodeJS.ProcessEnv) => Promise<CodexNetworkReport>
 }
 
+/** Which sign-in auth.json holds — the auth mode and the ChatGPT account id,
+ *  never a token — to tell whether a terminal session changed the account. */
+export function codexAuthIdentity(home: string): string {
+  try {
+    const auth = JSON.parse(fs.readFileSync(path.join(home, 'auth.json'), 'utf8')) as {
+      auth_mode?: unknown
+      OPENAI_API_KEY?: unknown
+      tokens?: { account_id?: unknown } | null
+    }
+    return JSON.stringify([auth.auth_mode ?? null, Boolean(auth.OPENAI_API_KEY), auth.tokens?.account_id ?? null])
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'signed-out' : 'unreadable'
+  }
+}
+
 const ACCOUNT_TTL_MS = 60_000
 /** Repeated health/dashboard asks within this window share one probe. */
 const NETWORK_REPORT_TTL_MS = 30_000
@@ -144,6 +161,8 @@ export class CodexRuntime {
   private readonly accountListeners = new Set<(status: CodexAccountStatus) => void>()
   private probe: { value: Promise<CodexAvailability>; at: number; ok: boolean } | undefined
   private network: { value: Promise<CodexNetworkReport>; at: number } | undefined
+  /** Interactive Codex CLIs open on this home. */
+  private consoles = 0
 
   constructor(private readonly options: CodexRuntimeOptions = {}) {
     this.env = options.env ?? process.env
@@ -355,6 +374,7 @@ export class CodexRuntime {
 
   /** Starts the ChatGPT device-code login; the admin opens the URL and enters the code. */
   async startDeviceLogin(): Promise<CodexDeviceLogin> {
+    this.refuseWhileConsoleOpen('sign in')
     const host = await this.host()
     if (this.pending) {
       await host.rpc.request('account/login/cancel', { loginId: this.pending.loginId }).catch(() => undefined)
@@ -386,6 +406,7 @@ export class CodexRuntime {
   }
 
   async logout(): Promise<void> {
+    this.refuseWhileConsoleOpen('sign out')
     const host = await this.host()
     await host.rpc.request('account/logout')
     this.account = {
@@ -399,34 +420,39 @@ export class CodexRuntime {
     await this.accountStatus({ fresh: true })
   }
 
-  /** The interactive CLI is another auth/store writer. Lease the same lock,
-   *  pause app-server acquisition, and refresh the shared account on exit. */
+  /** The interactive CLI runs next to the shared app-server and its chats.
+   *  codex 0.170.0 itself keeps the two apart where they would collide: one
+   *  writer per thread (rollout/src/writer_lock.rs, "already has an active
+   *  writer") and an auth reload only for the same account id
+   *  (login/src/auth/manager.rs). A sign-in changed in the console is picked
+   *  up on exit: the app-server is replaced as soon as no chat is on it. */
   async acquireTerminal(): Promise<() => Promise<void>> {
     if (this.pending) throw new Error('Finish or cancel Codex login before opening the terminal')
     // Use the normal home migration/preparation path even before the dashboard
-    // has opened the account card. suspend() then waits for this writer to exit.
+    // has opened the account card.
     await this.host()
-    const resume = await this.registry.suspend(this.home)
-    let lock: ReturnType<typeof acquireCodexHomeLock>
-    try {
-      assertBridgeOwnedHome(this.home, os.homedir(), this.env)
-      lock = acquireCodexHomeLock(this.home)
-    } catch (error) {
-      resume()
-      throw error
-    }
+    assertBridgeOwnedHome(this.home, os.homedir(), this.env)
+    const before = codexAuthIdentity(this.home)
+    this.consoles++
     let released = false
     return async () => {
       if (released) return
       released = true
-      lock.release()
-      resume()
+      this.consoles--
+      if (codexAuthIdentity(this.home) !== before) {
+        infoLog('codex sign-in changed in the terminal; the app-server is replaced once idle', { home: this.home })
+        this.registry.replaceWhenIdle(this.home)
+      }
       this.account = undefined
       this.limits = undefined
       this.readingLimits = undefined
       const status = await this.accountStatus({ fresh: true })
       for (const listener of this.accountListeners) listener(status)
     }
+  }
+
+  private refuseWhileConsoleOpen(action: string): void {
+    if (this.consoles > 0) throw new Error(`Exit the Codex terminal before you ${action}`)
   }
 
   // ── Models ─────────────────────────────────────────────────────────────

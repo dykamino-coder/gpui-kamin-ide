@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { transcriptEngine } from '../pty/transcript-engine'
-import { classifyCodexError, describeCodexError, loginRequired } from './codex-errors'
+import { classifyCodexError, describeCodexError, loginRequired, THREAD_WRITER_BUSY } from './codex-errors'
 import { VirtualPty } from './virtual-pty'
 
 describe('classifyCodexError', () => {
@@ -32,6 +32,13 @@ describe('classifyCodexError', () => {
     expect(describeCodexError(info)).toBe(`${info.message} (unexpected status 407 Proxy Authentication Required)`)
     expect(describeCodexError(classifyCodexError('plain failure'))).toBe('plain failure')
     expect(loginRequired().message).toContain('dashboard')
+  })
+
+  it('explains a thread another Codex process writes instead of passing the raw store error', () => {
+    const info = classifyCodexError('thread 0000-fixture already has an active writer')
+    expect(info.message).toBe(THREAD_WRITER_BUSY)
+    expect(info.detail).toContain('active writer')
+    expect(describeCodexError(info)).toBe(THREAD_WRITER_BUSY)
   })
 })
 

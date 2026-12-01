@@ -24,7 +24,7 @@ import { config as bridgeConfig } from '../config'
 import { CodexAgentSession, type TurnContext } from '../codex/codex-session'
 import { collaborationModes, isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
-import { classifyCodexError, describeCodexError, loginRequired } from '../codex/codex-errors'
+import { classifyCodexError, describeCodexError, isThreadWriterBusy, loginRequired } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
 import { limitWindowLabel, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig } from '../codex/config-toml'
@@ -482,7 +482,13 @@ export async function createCodexSession(
       agent = await CodexAgentSession.start({ ...startOptions, resumeThreadId: placement.resumeThreadId })
     } catch (error) {
       // The transcript survived but codex no longer has the thread's rollout.
-      if (!placement.resumeThreadId || !(error instanceof JsonRpcError)) {
+      // A thread another Codex process writes (the terminal) is not lost: it
+      // is refused with a plain reason, never replaced by a fresh thread.
+      if (
+        !placement.resumeThreadId ||
+        !(error instanceof JsonRpcError) ||
+        isThreadWriterBusy((error as Error).message)
+      ) {
         throw new Error(describeCodexError(classifyCodexError((error as Error).message)), { cause: error })
       }
       // A chat that never ran a turn has no rollout (codex writes it with the

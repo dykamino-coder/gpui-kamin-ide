@@ -47,8 +47,19 @@ const PATTERNS: Array<[Exclude<CodexErrorKind, 'other' | 'login-required' | 'pro
   ],
 ]
 
+/** codex keeps one writer per thread across processes (0.170.0
+ *  rollout/src/writer_lock.rs): a thread open in the Codex terminal is refused
+ *  to the app-server with "thread <id> already has an active writer". */
+export function isThreadWriterBusy(text: string): boolean {
+  return /already has an active writer/i.test(text)
+}
+
+export const THREAD_WRITER_BUSY =
+  'This ChatGPT conversation is open in another Codex process, such as the Codex terminal. Exit it there, then open the chat again.'
+
 export function classifyCodexError(text: string): CodexErrorInfo {
   const detail = text.trim()
+  if (isThreadWriterBusy(detail)) return { kind: 'other', message: THREAD_WRITER_BUSY, detail }
   for (const [kind, re] of PATTERNS) if (re.test(detail)) return { kind, message: HINTS[kind], detail }
   return { kind: 'other', message: detail || 'codex failed', detail }
 }

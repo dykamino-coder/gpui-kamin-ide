@@ -16,32 +16,28 @@ function sink() {
 
 afterEach(() => vi.useRealTimers())
 
-describe('exclusive Codex terminal lease', () => {
-  it('waits for the app-server exit, blocks account/chat acquisition and allows restart on release', async () => {
-    const processes: FakeCodexProcess[] = []
-    const registry = new CodexHostRegistry(async () => {
-      const proc = new FakeCodexProcess()
-      processes.push(proc)
-      return new CodexHost(proc)
-    })
+describe('app-server replaced after an outside sign-in change', () => {
+  it('keeps the outdated app-server while a thread is on it and replaces it once idle', async () => {
+    const registry = new CodexHostRegistry(async () => new CodexHost(new FakeCodexProcess()))
     const old = await registry.acquire('/bridge-home')
-    const resume = await registry.suspend('/bridge-home')
+    const detach = old.attach('active', sink().s)
+    registry.replaceWhenIdle('/bridge-home')
+    expect(await registry.acquire('/bridge-home')).toBe(old)
+    expect(old.alive).toBe(true)
+    detach()
+    const next = await registry.acquire('/bridge-home')
+    expect(next).not.toBe(old)
     expect(old.alive).toBe(false)
-    await expect(registry.acquire('/bridge-home')).rejects.toThrow('Codex terminal')
-    await expect(registry.suspend('/bridge-home')).rejects.toThrow('already running')
-    resume()
-    expect(await registry.acquire('/bridge-home')).not.toBe(old)
+    expect(await registry.acquire('/bridge-home')).toBe(next)
     await registry.closeAll()
   })
-  it('refuses to interrupt an active thread and leaves its app-server available', async () => {
-    const host = new CodexHost(new FakeCodexProcess())
-    const registry = new CodexHostRegistry(async () => host)
-    await registry.acquire('/bridge-home')
-    const detach = host.attach('active', sink().s)
-    await expect(registry.suspend('/bridge-home')).rejects.toThrow('Exit active Codex chats')
+  it('ignores a home with no app-server yet', async () => {
+    const start = vi.fn(async () => new CodexHost(new FakeCodexProcess()))
+    const registry = new CodexHostRegistry(start)
+    registry.replaceWhenIdle('/bridge-home')
+    const host = await registry.acquire('/bridge-home')
     expect(await registry.acquire('/bridge-home')).toBe(host)
-    expect(host.alive).toBe(true)
-    detach()
+    expect(start).toHaveBeenCalledOnce()
     await registry.closeAll()
   })
 })

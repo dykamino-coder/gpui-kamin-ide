@@ -226,7 +226,8 @@ export interface RestartPolicy {
 /** One host per CODEX_HOME; concurrent acquirers share the same start. Dead
  *  hosts are restarted on the next acquire, within the restart policy. */
 export class CodexHostRegistry {
-  private readonly suspended = new Set<string>()
+  /** Homes whose app-server holds an outdated account: replaced once idle. */
+  private readonly outdated = new Set<string>()
   private readonly hosts = new Map<string, Promise<CodexHost>>()
   private readonly history = new Map<
     string,
@@ -239,35 +240,29 @@ export class CodexHostRegistry {
   ) {}
 
   acquire(home: string): Promise<CodexHost> {
-    if (this.suspended.has(home))
-      return Promise.reject(
-        new Error('Codex terminal is using this account; exit it before starting a chat or changing the account'),
-      )
     const existing = this.hosts.get(home)
     if (existing) {
-      return existing.then((host) => (host.alive ? host : this.restart(home, existing)))
+      return existing.then(async (host) => {
+        if (host.alive && this.outdated.has(home) && host.threadCount === 0) {
+          this.outdated.delete(home)
+          await host.close()
+        }
+        return host.alive ? host : this.restart(home, existing)
+      })
     }
+    this.outdated.delete(home)
     const paused = this.pausedUntil(home)
     if (paused) return Promise.reject(new CodexRestartPausedError(this.history.get(home)!.crashes.length, paused))
     return this.launch(home)
   }
 
-  /** Hand the home to a CLI only after the app-server has fully exited. */
-  async suspend(home: string): Promise<() => void> {
-    if (this.suspended.has(home)) throw new Error('A Codex terminal is already running')
-    this.suspended.add(home)
-    try {
-      const host = await this.hosts.get(home)
-      if (host?.alive && host.threadCount > 0)
-        throw new Error('Exit active Codex chats before opening the Codex terminal')
-      await host?.close()
-      return () => {
-        this.suspended.delete(home)
-      }
-    } catch (error) {
-      this.suspended.delete(home)
-      throw error
-    }
+  /** Another process changed the home's sign-in (an interactive Codex CLI):
+   *  the app-server keeps the account it loaded (codex 0.170.0 reloads auth
+   *  from disk only for the same account id, login/src/auth/manager.rs
+   *  `reload_if_account_id_matches`). Its chats keep running; the next
+   *  acquire with no thread open starts a new app-server on the new account. */
+  replaceWhenIdle(home: string): void {
+    if (this.hosts.has(home)) this.outdated.add(home)
   }
 
   private pausedUntil(home: string): number | null {
