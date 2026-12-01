@@ -282,6 +282,18 @@ export function engineDisplayName(engine: AgentEngineId): string {
   return DESCRIPTORS[engine].displayName
 }
 
+/** A Bridge gateway tool as `target` calls it, from the name any engine's
+ *  transcript recorded (every engine calls the same gateway, only the MCP
+ *  prefix differs); null when `name` is not a gateway tool. */
+export function gatewayToolFor(name: string, target: AgentEngineId): string | null {
+  for (const engine of ADMIN_ENGINES) {
+    const prefix = engine.mcpToolPrefix
+    if (prefix && name.startsWith(prefix) && name.length > prefix.length)
+      return `${DESCRIPTORS[target].mcpToolPrefix}${name.slice(prefix.length)}`
+  }
+  return null
+}
+
 export type ParsedEngineId =
   { kind: 'absent' } | { kind: 'known'; engine: AgentEngineId } | { kind: 'unknown'; value: string }
 

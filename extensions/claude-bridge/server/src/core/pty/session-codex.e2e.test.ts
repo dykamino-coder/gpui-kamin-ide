@@ -2170,12 +2170,12 @@ describe('engine switch inside one chat', () => {
     client.close()
   }, 30_000)
 
-  it('carries a history far over 128 KiB in the first turn, within the byte budget (B2)', async () => {
+  it('carries a history far over 128 KiB whole, in Claude own transcript, with no hidden block (B2)', async () => {
     const client = await Client.open(port)
     await createChat(client, { engine: 'codex' })
     for (let i = 0; i < 3; i++) {
       const mark = client.frames.length
-      await say(client, `bulk ${i} ${'ж'.repeat(30_000)}`, `b${i}`)
+      await say(client, `bulk ${i} BULKMARK-${i} ${'ж'.repeat(30_000)}`, `b${i}`)
       await after(client, mark)((e) => text(e).startsWith(`echo: bulk ${i}`))
     }
     let mark = client.frames.length
@@ -2184,11 +2184,8 @@ describe('engine switch inside one chat', () => {
 
     const toClaude = await switchTo(client, 'claude', 'claude-sonnet-5-5')
     expect(toClaude.restarted).toMatchObject({ type: 'session:restarted', engine: 'claude' })
-    const { HANDOFF_BUDGET_BYTES } = await import('../engine/handoff')
-    // The bulk turns do not fit whole: the newest turns verbatim, the end of the
-    // last bulk turn, the earlier requests listed.
-    expect(toClaude.restarted.engineSwitch.contextBytes).toBeGreaterThan(30_000)
-    expect(toClaude.restarted.engineSwitch.contextBytes).toBeLessThanOrEqual(HANDOFF_BUDGET_BYTES)
+    // The conversation is Claude's own resumed session: nothing rides the first turn.
+    expect(toClaude.restarted.engineSwitch.contextBytes).toBe(0)
     const id = (await client.next((f) => f.type === 'session:conversation-id', 15_000, toClaude.from)).conversationId
     const { SESSIONS_BASE, sanitizeDirName } = await import('./session-settings')
     const { unifiedLogPath } = await import('../conversation/conversation')
@@ -2200,6 +2197,11 @@ describe('engine switch inside one chat', () => {
     expect(text(await after(client, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:')))).toContain(
       'OKAPI-3',
     )
+    // The oldest bulk turn too, verbatim: no budget cut it.
+    mark = client.frames.length
+    await say(client, '/fake-recall BULKMARK-0', 'b11')
+    const oldest = text(await after(client, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:')))
+    expect(oldest).toContain('BULKMARK-0 ' + 'ж'.repeat(30_000))
     client.send({ type: 'session:end' })
     client.close()
   }, 90_000)

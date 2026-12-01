@@ -136,7 +136,7 @@ describe('engine switch: plan and commit', () => {
       target: { engine: 'antigravity', model: 'fake-google-model' },
     }))!
     expect(next.existing).toBe(true)
-    expect(next.continuation).toEqual({ session: 'fresh', delivery: 'block' })
+    expect(next.continuation).toEqual({ session: 'fresh', delivery: 'block', reason: 'no_native_seed' })
     expect(next.segment.nativeId).toBeNull()
     expect(next.segment.pendingContext).toContain('FALCON')
     expect(next.segment.pendingContext).toContain('teal')

@@ -22,6 +22,7 @@ import type { SessionConfig } from '../types/pty'
 import {
   hasTurns,
   lastNativeSegment,
+  seedNative,
   serialized,
   syncNative,
   syncedEnd,
@@ -181,11 +182,62 @@ export async function planSwitch(opts: {
     if ('segment' in resumed) return { ...base, label, ...resumed }
     reason = resumed.reason
   }
+  const seeded = await seedSegment(base, manifest, target, opts.driver)
+  if ('segment' in seeded) return { ...base, label, ...seeded }
+  // A seed the driver never tried does not hide why its own session failed.
+  if (seeded.reason && !(seeded.reason === 'no_native_seed' && reason)) reason = seeded.reason
   return {
     ...base,
     label,
     segment: await freshSegment(base, manifest, target),
     continuation: { session: 'fresh', delivery: 'block', ...(reason ? { reason } : {}) },
+  }
+}
+
+/** The engine joins the conversation for the first time: its driver creates a
+ *  native session that holds the whole conversation, which the engine resumes.
+ *  Null reason: there is nothing to seed (an empty conversation). */
+async function seedSegment(
+  plan: Pick<SwitchPlan, 'ref' | 'from' | 'sessionsDir'>,
+  manifest: ConversationManifest | null,
+  target: { engine: AgentEngineId; model: string | null },
+  driver: SwitchDriver | undefined,
+): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation } | { reason?: ContinuationFallback }> {
+  const source = manifest
+    ? unifiedLogPath(plan.ref)
+    : path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
+  const items = readLogEntries(source)
+  if (!hasTurns(items)) return {}
+  const settingsDir = path.join(plan.sessionsDir, randomUUID())
+  const outcome = await seedNative(
+    driver?.continuation,
+    { engine: target.engine, settingsDir, model: target.model },
+    items,
+    { conversationId: plan.ref.id, log: source },
+  )
+  if (outcome.kind === 'fallback') {
+    if (outcome.detail)
+      warnLog('Conversation: native seed failed, the history goes as a hidden block', {
+        id: plan.ref.id,
+        engine: target.engine,
+        error: outcome.detail,
+      })
+    return { reason: outcome.reason }
+  }
+  const file = nativeTranscriptPath({ settingsDir, nativeId: outcome.nativeId })
+  return {
+    segment: {
+      engine: target.engine,
+      nativeId: outcome.nativeId,
+      settingsDir,
+      model: target.model,
+      startedAt: new Date().toISOString(),
+      // What the driver wrote is the conversation the log holds already.
+      pump: { file, pos: file ? fileSize(file) : 0 },
+      pendingContext: null,
+      contextBytes: 0,
+    },
+    continuation: { session: 'fresh', delivery: 'native' },
   }
 }
 
