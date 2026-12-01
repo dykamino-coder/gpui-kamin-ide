@@ -53,10 +53,10 @@ pub(in crate::style::computed) fn auto_fill_body(v: &str, vcx: ValueCx<'_>) -> u
         .max(1)
 }
 
-/// Максимум первого `minmax(lo, hi)` тела авто-повтора: `auto` или доля
-/// `fr`. Берётся из разобранного тела (`auto_fill_body_tracks`), а не из
-/// строки: аргумент с запятой или скобкой (`minmax(min(100%, 25ch), 1fr)`)
-/// резал строковый разбор посередине.
+/// The max of the first `minmax(lo, hi)` of the auto-repeat body: `auto` or
+/// an `fr` share. Read from the parsed body (`auto_fill_body_tracks`), not
+/// from the text: an argument with a comma or a parenthesis
+/// (`minmax(min(100%, 25ch), 1fr)`) cut a string split in the middle.
 pub(in crate::style::computed) fn auto_fill_max(body: Option<&[TrackSize]>) -> (bool, Option<f32>) {
     let hi = body.and_then(|b| {
         b.iter().find_map(|t| match t {
