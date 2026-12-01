@@ -46,10 +46,14 @@ pub(in crate::style::computed) fn parse_tracks(
             Some(l @ (Len::Em(_) | Len::Ch(_) | Len::Ex(_) | Len::Ic(_))) => Some(Track::Font(l)),
             // `calc(100% - 2rem)`, `min(100%, 25ch)`: the grid's size is known
             // only to layout (css-grid-2 §7.2.1 `<length-percentage>`).
-            Some(l @ (Len::Calc(_) | Len::Math(_))) => Some(Track::Len(l)),
+            // Viewport and container units are not folded into track sizes
+            // (no viewport step for tracks yet): such a size stays invalid.
+            Some(l @ (Len::Calc(_) | Len::Math(_))) if !viewport_terms(l, vcx) => {
+                Some(Track::Len(l))
+            }
             // A percentage mixed with a length keeps its sum to layout.
             None => match Len::parse_mixed(t, vcx) {
-                Some(l @ Len::Calc(_)) => Some(Track::Len(l)),
+                Some(l @ Len::Calc(_)) if !viewport_terms(l, vcx) => Some(Track::Len(l)),
                 _ => None,
             },
             _ => None,
@@ -143,6 +147,15 @@ pub(in crate::style::computed) fn parse_tracks(
 /// Use the same boundaries for sizes and names so their positions agree.
 pub(super) fn tokenize_tracks(v: &str) -> Vec<String> {
     line_name_tokens(v)
+}
+
+/// Whether a calc sum or a math tree has viewport or container terms.
+fn viewport_terms(l: Len, vcx: ValueCx<'_>) -> bool {
+    match l {
+        Len::Calc(i) => crate::style::values::value::calc_get(i, vcx).has_viewport_terms(),
+        Len::Math(_) => l.math_any(vcx, |s| s.has_viewport_terms()),
+        _ => false,
+    }
 }
 
 /// The two arguments of a function split at the comma outside nested
