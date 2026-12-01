@@ -184,20 +184,43 @@ function mergeJson(file: string, keys: Record<string, unknown>): void {
 // before either. Reported on the dashboard and used to refuse new chats.
 let signedIn: boolean | null = null
 
+let signedInAt = 0
+
 export function observeAntigravitySignIn(value: boolean): void {
   signedIn = value
+  signedInAt = Date.now()
 }
 
 /** What a session last saw; null until one has run. Chats are admitted on this alone. */
 export function antigravityObservedSignIn(): boolean | null {
+  // A token written after the CLI asked for a sign-in means the administrator
+  // has signed in since: the refusal no longer stands.
+  if (signedIn === false && tokenWrittenAt() > signedInAt) signedIn = null
   return signedIn
+}
+
+// File token storage of agy 1.5.20 under AGY_CLI_FORCE_FILE_TOKEN_STORAGE, seen
+// after a real sign-in: <home>/.gemini/antigravity-cli/antigravity-oauth-token.
+const ANTIGRAVITY_TOKEN_FILES = new Set(['antigravity-oauth-token'])
+
+/** When the token file was last written (metadata only); 0 when absent or unreadable. */
+function tokenWrittenAt(): number {
+  let latest = 0
+  for (const name of ANTIGRAVITY_TOKEN_FILES) {
+    try {
+      const file = path.join(defaultAntigravityHome(), '.gemini/antigravity-cli', name)
+      latest = Math.max(latest, fs.statSync(file).mtimeMs)
+    } catch {
+      // absent
+    }
+  }
+  return latest
 }
 
 /** Refresh the dashboard account state using token storage metadata only. */
 export function antigravityAccount(fresh = false): { loggedIn: boolean | null; error: string | null } {
-  if (!fresh && signedIn !== null) return { loggedIn: signedIn, error: null }
+  if (!fresh && antigravityObservedSignIn() !== null) return { loggedIn: signedIn, error: null }
   // Metadata only: never read credentials or launch the CLI.
-  // The agy 1.5.20 keyring name is known; file variants await an owner sign-in check.
   const dirs = [defaultAntigravityHome(), path.join(defaultAntigravityHome(), '.gemini/antigravity-cli')]
   try {
     for (const dir of dirs) {
@@ -208,9 +231,7 @@ export function antigravityAccount(fresh = false): { loggedIn: boolean | null; e
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
         throw error
       }
-      for (const name of names.filter((n) =>
-        /^(?:jetski-standalone-oauth-token|(?:oauth[-_]|auth[-_])?tokens?(?:\.(?:json|pb|bin))?)$/.test(n),
-      )) {
+      for (const name of names.filter((n) => ANTIGRAVITY_TOKEN_FILES.has(n))) {
         const metadata = fs.statSync(path.join(dir, name))
         if (metadata.isFile() && metadata.size > 0) return { loggedIn: true, error: null }
       }

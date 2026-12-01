@@ -82,7 +82,11 @@ export function engineDetailItems(engine: DashboardEngine) {
         : undefined,
     },
   ]
-  return rows.filter((row): row is { label: string; value: string } => row.value !== undefined && row.value !== '')
+  // Every engine shows the same rows; a value the engine does not report is a dash.
+  // Quotas appear only where an account reports them.
+  return rows
+    .filter((row) => row.label !== 'Quotas' || !!row.value)
+    .map((row) => ({ label: row.label, value: row.value || '—' }))
 }
 
 export function EngineCard({

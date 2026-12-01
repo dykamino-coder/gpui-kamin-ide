@@ -196,14 +196,25 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     icon: ENGINE_ICONS.antigravity,
     console: {
       title: 'Antigravity CLI',
-      commands: [{ label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' }],
+      // What the agy 1.5.20 CLI itself offers (its --help): it has no auth
+      // status, usage or logout command, so those actions are not listed.
+      commands: [
+        { label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' },
+        { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
+        { label: 'Models', icon: 'fa-solid fa-list', launch: 'models' },
+        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'interactive' },
+      ],
     },
     // The administrator signs the server's shared Google account in from the
     // dashboard console (chats never do): the interactive CLI in the shared
     // home (BRIDGE_ANTIGRAVITY_HOME, set by terminal-env.ts) with the same
     // launch settings as sessions; agy has no separate login subcommand.
     loginCommand: 'interactive',
-    terminal: { interactive: shellCommand(AGY_TERMINAL) },
+    terminal: {
+      interactive: shellCommand(AGY_TERMINAL),
+      resume: shellCommand(`${AGY_TERMINAL} --continue`),
+      models: shellCommand(`${AGY_TERMINAL} models`),
+    },
     accountSource: null,
     pricing: 'unpriced',
     cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },
