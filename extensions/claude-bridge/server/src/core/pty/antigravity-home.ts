@@ -68,6 +68,10 @@ export function bridgeSettings(statusCommand: string): Record<string, unknown> {
   return {
     agentMode: '',
     toolPermission: 'request-review',
+    // agy's terminal sandbox does not run inside the Bridge container: commands
+    // failed with "connection reset" and the model retried them unsandboxed.
+    // The container is the isolation boundary.
+    enableTerminalSandbox: false,
     permissions: {
       allow: ['mcp(bridge/*)'],
       deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'unsandboxed(*)', 'read_url(*)', 'execute_url(*)'],
