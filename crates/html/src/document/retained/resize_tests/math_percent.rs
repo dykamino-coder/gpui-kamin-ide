@@ -3,7 +3,7 @@
 //! `<length-percentage>` property and on every width: each page lays out as
 //! the linear page its branch selects at that width.
 
-use super::tests::{View, frame, open};
+use super::super::tests::{View, frame, open};
 use gpui::{Bounds, ScaledPixels, TestAppContext};
 
 const HEAD: &str = "<!doctype html><style>html,body{margin:0}</style>";

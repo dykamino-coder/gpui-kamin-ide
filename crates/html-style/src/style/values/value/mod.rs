@@ -22,6 +22,7 @@ mod calc_arguments;
 mod calc_expression;
 mod calc_function;
 mod calc_tree;
+mod sum_folds;
 pub use calc_tree::{MathEval, MathId, MathTree};
 mod calc_value;
 pub use calc_expression::LengthExpression;
