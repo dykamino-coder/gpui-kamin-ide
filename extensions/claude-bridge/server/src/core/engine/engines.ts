@@ -190,13 +190,27 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     icon: ENGINE_ICONS.antigravity,
     console: {
       title: 'Antigravity CLI',
-      // What the agy 1.5.20 CLI itself offers (its --help): it has no auth
-      // status, usage or logout command, so those actions are not listed.
+      // agy 1.5.20 has usage and logout only as slash commands of its TUI (a
+      // slash command given on the command line is sent to the model as a
+      // prompt), so those actions open the CLI and say what to type.
       commands: [
         { label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' },
         { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
+        { label: 'Auth Status', icon: 'fa-solid fa-circle-check', launch: 'status' },
+        {
+          label: 'Usage',
+          icon: 'fa-solid fa-chart-pie',
+          launch: 'interactive',
+          notice: 'Type /usage in the Antigravity TUI to see quota and limits (/credits for credits).',
+        },
         { label: 'Models', icon: 'fa-solid fa-list', launch: 'models' },
         { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'interactive' },
+        {
+          label: 'Logout',
+          icon: 'fa-solid fa-right-from-bracket',
+          launch: 'interactive',
+          notice: 'Type /logout in the Antigravity TUI to sign the shared account out.',
+        },
       ],
     },
     // The administrator signs the server's shared Google account in from the
@@ -208,6 +222,10 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       interactive: shellCommand(AGY_TERMINAL),
       resume: shellCommand(`${AGY_TERMINAL} --continue`),
       models: shellCommand(`${AGY_TERMINAL} models`),
+      // Token file metadata only, like the card's probe; never its content.
+      status: shellCommand(
+        'f="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli/antigravity-oauth-token"; if [ -s "$f" ]; then echo "Antigravity: signed in (token written $(date -r "$f" "+%Y-%m-%d %H:%M"))"; else echo "Antigravity: not signed in"; fi',
+      ),
     },
     accountSource: null,
     pricing: 'unpriced',
