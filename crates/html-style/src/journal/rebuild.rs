@@ -94,10 +94,13 @@ impl Counts {
         *self.groups.entry((r.work, r.source, r.reason)).or_default() += r.nodes;
     }
 
-    /// The group with the most nodes (ties: the smallest key): the main reason.
+    /// The main reason: the group with the most nodes (ties: the smallest
+    /// key), where a named group comes before `restyle` (the style probe and
+    /// the block records it dropped), which only says that styles were
+    /// computed again.
     pub fn top(&self) -> Option<((Work, &'static str, &'static str), u64)> {
         (self.groups.iter())
-            .max_by_key(|&(key, n)| (*n, std::cmp::Reverse(*key)))
+            .max_by_key(|&(key, n)| (key.2 != "restyle", *n, std::cmp::Reverse(*key)))
             .map(|(k, n)| (*k, *n))
     }
 }

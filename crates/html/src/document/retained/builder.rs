@@ -29,11 +29,14 @@ pub(super) struct Builder {
 }
 
 impl super::FrameKey {
-    /// The host input that differs from `old`, with its old and new value.
+    /// The host input that differs from `old`, and what changed.
     pub(super) fn changed(&self, old: &Self) -> Option<(&'static str, String)> {
         let (a, b) = (old.viewport, self.viewport);
         let what = if a != b {
-            return Some(("viewport", format!("{}x{} -> {}x{}", a.0, a.1, b.0, b.1)));
+            return Some((
+                "viewport",
+                format!("viewport {}x{} -> {}x{}", a.0, a.1, b.0, b.1),
+            ));
         } else if self.text != old.text {
             "text_style"
         } else if self.normal_line_height != old.normal_line_height {
@@ -43,7 +46,7 @@ impl super::FrameKey {
         } else {
             return None;
         };
-        Some((what, String::new()))
+        Some((what, what.to_owned()))
     }
 }
 
@@ -73,7 +76,7 @@ impl Builder {
                 0,
                 n,
                 "host_input",
-                || format!("{source} {detail}: the document's {n} nodes are laid out under it"),
+                || format!("{detail}: the document's {n} nodes are laid out under it"),
             );
         }
         match self.counters.get() {

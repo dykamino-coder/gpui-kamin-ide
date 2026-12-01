@@ -51,6 +51,23 @@ fn records_count_exactly_and_keep_a_bounded_list() {
 }
 
 #[test]
+fn the_main_reason_is_a_group_not_the_style_probe() {
+    let (_one, _sub) = test_reader();
+    take_rebuilds();
+    let _hover = source("state:hover");
+    rebuild(Work::Style, 0, 5, "restyle", String::new);
+    rebuild(Work::Layout, 0, 3, "restyle", String::new);
+    rebuild(Work::Layout, 15, 1, "text_box", String::new);
+    let r = take_rebuilds();
+    let main = Some(((Work::Layout, "state:hover", "text_box"), 1));
+    assert_eq!(r.counts.top(), main, "{r:#?}");
+    // Only the probe: it is the main reason.
+    rebuild(Work::Style, 0, 2, "restyle", String::new);
+    let top = take_rebuilds().counts.top();
+    assert_eq!(top, Some(((Work::Style, "state:hover", "restyle"), 2)));
+}
+
+#[test]
 fn a_plan_keeps_its_records_only_when_it_holds() {
     let (_one, _sub) = test_reader();
     take_rebuilds();
