@@ -132,6 +132,86 @@ describe('background sync of the other engines', () => {
     expect(manifest.segments[0]!.syncFallback).toBe('native_sync_failed')
   })
 
+  it('a tool call the switch cut never stops the sync: the marker closes it', async () => {
+    const { ref, manifest, log } = await codexRunning()
+    log.append([
+      line('c1', 'user', 'Read it.') as never,
+      {
+        type: 'assistant',
+        uuid: 'c2',
+        message: { role: 'assistant', content: [{ type: 'tool_use', id: 'call_cut', name: 'x', input: {} }] },
+      } as never,
+    ])
+    log.appendSwitchMarker({ engine: 'antigravity', model: null, label: 'Gemini' }, ref.id)
+    log.append([line('g1', 'user', 'Gemini now.') as never])
+    await syncConversation(ref)
+    expect(uuids()).toEqual(['c1', 'c2', 'g1'])
+    expect(manifest.segments[0]!.syncedTo).toBe(log.size())
+  })
+
+  it('never gives a session its own entries back, even those that land after the switch', async () => {
+    const { ref, manifest, log } = await codexRunning()
+    // Claude was left mid-answer: its last entry reached the log after the marker.
+    log.append([
+      { ...line('late', 'assistant', 'Claude, late.'), sessionId: NATIVE } as never,
+      line('c1', 'user', 'teal') as never,
+    ])
+    await syncConversation(ref)
+    expect(uuids()).toEqual(['c1'])
+    expect(manifest.segments[0]!.syncedTo).toBe(log.size())
+    // Only its own entries since: the position moves on with no write.
+    holder.sync.mockClear()
+    log.append([{ ...line('late2', 'assistant', 'Claude, later.'), sessionId: NATIVE } as never])
+    await syncConversation(ref)
+    expect(holder.sync).not.toHaveBeenCalled()
+    expect(manifest.segments[0]!.syncedTo).toBe(log.size())
+  })
+
+  it('gives the newest turns within the budget natively and the older ones as a digest', async () => {
+    const { ref, log } = await codexRunning()
+    const big = 'ж'.repeat(250_000) // ~62k tokens by the CLI estimate
+    log.append([
+      line('c1', 'user', `OLDEST-FACT ${big} OLDEST-FACT`) as never,
+      line('c2', 'assistant', `noted ${big}`) as never,
+      line('c3', 'user', 'NEWEST-FACT') as never,
+      line('c4', 'assistant', 'ok') as never,
+    ])
+    await syncConversation(ref)
+    expect(uuids()).toEqual(['c2', 'c3', 'c4'])
+    const context = holder.sync.mock.calls[0]![2] as { earlier?: string }
+    expect(context.earlier).toContain('OLDEST-FACT')
+    expect(context.earlier).toContain('too long to be given in full')
+  })
+
+  it('a switch readies a session for resume only after a write into it ended', async () => {
+    const { ref, manifest, log } = await codexRunning()
+    log.append([line('c1', 'user', 'teal') as never])
+    let release!: () => void
+    holder.sync.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ kind: 'delivered' }))))
+    const background = syncConversation(ref)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(holder.sync).toHaveBeenCalledTimes(1)
+    const order: string[] = []
+    const switching = planSwitch({
+      manifest,
+      sessionsDir: path.dirname(manifest.dir),
+      from: { engine: 'codex', nativeId: 'thread-1', settingsDir: manifest.dir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: {
+        prepareSegmentResume: async () => {
+          order.push('repair')
+          return true
+        },
+      },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    order.push('write ends')
+    release()
+    await background
+    await switching
+    expect(order).toEqual(['write ends', 'repair'])
+  })
+
   it('waits while a switch runs and while the stopping process still writes', async () => {
     const { ref, settingsDir, log } = await codexRunning()
     log.append([line('c1', 'user', 'teal') as never])

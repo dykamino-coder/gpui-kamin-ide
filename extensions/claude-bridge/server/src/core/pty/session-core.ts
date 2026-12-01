@@ -20,6 +20,7 @@ import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
 import { EngineResumeUnsupportedError } from './engine-driver'
 import { activeSegment, loadManifest, saveManifest, type ConversationManifest } from '../conversation/manifest'
+import { nativeSerialized } from '../conversation/continuation'
 import {
   archiveConversation,
   commitSwitch,
@@ -232,8 +233,11 @@ async function createAdmittedSession(
     config.conversation = { id: manifest.id, dir: manifest.dir }
     // The segment's engine readies its native transcript; one that is gone
     // continues in a new session that gets the whole conversation.
+    // Through the session's write queue: a write into it never meets the repair.
     const prepare = engineDriver(segment.engine).prepareSegmentResume
-    if (segment.nativeId && prepare && !(await prepare(segment, config))) segment = await restartSegmentFresh(manifest)
+    const ready = (nativeId: string) =>
+      nativeSerialized({ engine: segment.engine, nativeId }, () => prepare!(segment, config))
+    if (segment.nativeId && prepare && !(await ready(segment.nativeId))) segment = await restartSegmentFresh(manifest)
     settingsDir = segment.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
     config.resumeConversationId = segment.nativeId ?? undefined
