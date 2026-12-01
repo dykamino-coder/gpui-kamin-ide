@@ -39,26 +39,29 @@ pub struct LayoutWork {
     pub nested_in_layout_ns: u64,
     /// Taffy cache lookups (`taffy::kamin_work`).
     pub cache: taffy::kamin_work::CacheLookups,
-    /// Measured leaf requests of the frame tree without a layout key (they
-    /// are never claimed), and keyed ones that claimed no previous leaf.
+    /// Measured leaf requests of the frame tree without a layout key: they
+    /// are never claimed (`unkeyed_measure_sites` names their hosts).
     pub measured_unkeyed: u64,
+    /// Keyed measured leaf requests that claimed no previous leaf.
     pub keyed_unclaimed: u64,
     /// Of `nodes_created`, those of the frame tree requested while a layout
-    /// pass runs (by a measure function or a host laying a subtree out within
-    /// the pass), and those of temporary engines.
+    /// pass runs (by a measure function or a host laying a subtree out).
     pub nodes_created_in_layout: u64,
+    /// Of `nodes_created`, those of temporary engines (no frame tree).
     pub nodes_created_nested: u64,
     /// Measured leaf requests of the frame tree while the host vouches for
     /// no keys (`Window::with_layout_keys(false)`).
     pub measured_keys_off: u64,
     /// Nodes a frame-tree pass left to the next one (its request sequence at
-    /// `retire`), and passes whose tree was dropped instead (`stale`).
+    /// `retire`).
     pub nodes_retired: u64,
+    /// Passes whose frame tree was dropped instead (`stale`).
     pub stale_drops: u64,
     /// Subtree captures refused (the root was not requested last, or has no
-    /// stamp), and whole claims refused (`claim_subtree`: the capture is of
-    /// an older pass, its root lost the stamp, or a node of it was requested).
+    /// stamp).
     pub captures_refused: u64,
+    /// Whole claims refused (`claim_subtree`: the capture is of an older
+    /// pass, its root lost the stamp, or a node of it was requested).
     pub whole_claims_refused: u64,
 }
 

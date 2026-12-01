@@ -122,6 +122,9 @@ pub(super) struct Retained {
     /// a pass (`retire`): the lines of their last performed layout, which a
     /// pass that takes the leaf's size from its cache does not measure again.
     fits: FxHashMap<NodeId, super::LineFit>,
+    /// What the retired functions of measured leaves made for their paint
+    /// (`Measure::retire_outputs`), kept with the leaf like its line fit.
+    outputs: FxHashMap<NodeId, Rc<dyn Any>>,
     /// Requested styles of nodes a pass overrode in place (shrink-to-fit caps,
     /// root stretch): restored at the end of the pass, so the next request
     /// with the same style claims the node again.
@@ -280,6 +283,11 @@ impl TaffyLayoutEngine {
             // and so do the lines of it (`Measure::inherit_line_fit`).
             let fit = self.retained.fits.remove(&node).or_else(|| old.measure.borrow().line_fit());
             fresh.measure.borrow_mut().inherit_line_fit(fit);
+            let outputs = (self.retained.outputs.remove(&node))
+                .or_else(|| old.measure.borrow_mut().retire_outputs());
+            if let Some(outputs) = outputs {
+                fresh.measure.borrow_mut().inherit_outputs(outputs);
+            }
             old.measure = fresh.measure;
             old.kept = false;
         }
@@ -336,6 +344,7 @@ impl TaffyLayoutEngine {
         }
         // The storage takes a new leaf, which has no lines yet.
         self.retained.fits.remove(&node);
+        self.retained.outputs.remove(&node);
         super::work::count(|work| work.nodes_recycled += 1);
         Some(node)
     }
@@ -402,6 +411,7 @@ impl TaffyLayoutEngine {
         }
         retained.memos.retain(|node, _| live.contains(node));
         retained.fits.retain(|node, _| live.contains(node));
+        retained.outputs.retain(|node, _| live.contains(node));
         // A kept leaf is measured again only by the function of the request
         // that claims it, so the old function and everything it captured (a
         // whole paragraph probe) need not outlive the frame. Leaves the host
@@ -419,6 +429,9 @@ impl TaffyLayoutEngine {
                 if !context.kept {
                     if let Some(fit) = context.measure.borrow().line_fit() {
                         retained.fits.insert(*node, fit);
+                    }
+                    if let Some(outputs) = context.measure.borrow_mut().retire_outputs() {
+                        retained.outputs.insert(*node, outputs);
                     }
                     context.measure = stub.clone();
                 }

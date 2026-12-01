@@ -1,3 +1,6 @@
+mod measure;
+#[cfg(test)]
+mod measure_tests;
 mod shaping;
 
 use crate::{
@@ -631,6 +634,7 @@ enum TextPaintPass {
     Foreground,
 }
 
+#[derive(Clone)]
 struct TextLayoutInner {
     break_ligatures: bool,
     len: usize,
@@ -672,10 +676,46 @@ impl TextLayout {
         // базовой: css-inline-3 §3 «Line Box Sizing» требует, чтобы короб
         // строки вмещал ОБЕ половины (A′ над базовой и D′ под ней,
         // §Calculating the Logical Height Contributions).
-        window.request_measured_layout_with_baseline(Default::default(), {
-            let element_state = self.clone();
+        //
+        // KaminIDE patch: the leaf is keyed (`measure::text_key`), so a pass
+        // that requests the same text again claims the previous leaf with its
+        // layout cache and lines (`TextMeasure::inherit_outputs`) instead of
+        // shaping it again.
+        if let Some(key) =
+            measure::text_key(&text, &runs, &text_style, font_size, line_height, break_ligatures)
+        {
+            window.set_next_layout_key(key);
+        }
+        window.request_measured_layout_with_measure(
+            Default::default(),
+            measure::TextMeasure {
+                element_state: self.clone(),
+                text,
+                runs,
+                text_style,
+                font_size,
+                line_height,
+                break_ligatures,
+            },
+        )
+    }
+}
 
-            move |known_dimensions, available_space, window, cx| {
+impl measure::TextMeasure {
+    /// The size and first baseline of the text at the given constraints.
+    fn measure_text(
+        &mut self,
+        known_dimensions: Size<Option<Pixels>>,
+        available_space: Size<crate::AvailableSpace>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Size<Pixels>, Option<Pixels>) {
+        let (font_size, line_height, break_ligatures) =
+            (self.font_size, self.line_height, self.break_ligatures);
+        let (element_state, text, runs, text_style) =
+            (&self.element_state, &self.text, &self.runs, &self.text_style);
+        {
+            {
                 let wrap_width = if text_style.white_space == WhiteSpace::Normal {
                     known_dimensions.width.or(match available_space.width {
                         crate::AvailableSpace::Definite(x) => Some(x),
@@ -784,7 +824,7 @@ impl TextLayout {
                         // whenever the honestly-shaped text fits; the shaping result
                         // comes from the line layout cache when the same text was
                         // already measured untruncated this frame.
-                        (text.clone(), Cow::Borrowed(&*runs))
+                        (text.clone(), Cow::Borrowed(runs.as_slice()))
                     } else {
                         line_wrapper.truncate_line(
                             text.clone(),
@@ -795,7 +835,7 @@ impl TextLayout {
                         )
                     }
                 } else {
-                    (text.clone(), Cow::Borrowed(&*runs))
+                    (text.clone(), Cow::Borrowed(runs.as_slice()))
                 };
                 let len = text.len();
 
@@ -893,9 +933,11 @@ impl TextLayout {
 
                 (size, baseline)
             }
-        })
+        }
     }
+}
 
+impl TextLayout {
     fn prepaint(&self, bounds: Bounds<Pixels>, text: &str) {
         let mut element_state = self.0.borrow_mut();
         let element_state = element_state

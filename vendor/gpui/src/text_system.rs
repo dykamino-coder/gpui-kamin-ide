@@ -1390,7 +1390,8 @@ impl Display for FontStyle {
 }
 
 /// A styled run of text, for use in [`crate::TextLayout`].
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+/// KaminIDE patch: `Hash` (the layout key of a text leaf, `elements::text`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
 pub struct TextRun {
     /// A number of utf8 bytes
     pub len: usize,

@@ -179,7 +179,9 @@ impl Paragraph {
             (!self.box_spans.is_empty(), "box_spans"),
             (!self.edge_spans.is_empty(), "edge_spans"),
         ];
-        reads.into_iter().find_map(|(read, name)| read.then_some(name))
+        reads
+            .into_iter()
+            .find_map(|(read, name)| read.then_some(name))
     }
 }
 

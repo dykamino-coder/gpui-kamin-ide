@@ -458,7 +458,9 @@ impl LineLayout {
 }
 
 /// A line of text that has been shaped, decorated, and wrapped by the text layout system.
-#[derive(Default, Debug, Deref, DerefMut)]
+/// KaminIDE patch: `Clone` (shared layout, copied runs): a text leaf kept
+/// across passes hands its lines to the element that claims it.
+#[derive(Clone, Default, Debug, Deref, DerefMut)]
 pub struct WrappedLine {
     #[deref]
     #[deref_mut]

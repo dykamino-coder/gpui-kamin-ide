@@ -137,6 +137,19 @@ pub trait Measure: 'static {
     /// takes the leaf's size from the cache performs no measure, so the lines
     /// of that layout stay the leaf's until this function performs one.
     fn inherit_line_fit(&mut self, _fit: Option<LineFit>) {}
+
+    /// The function retires at the end of its pass (`retained`): what its
+    /// measures made for the leaf's paint (a host's measured state, such as
+    /// a text's shaped lines), kept with the leaf. A pass that claims the
+    /// leaf by its key and takes its size from the cache performs no measure,
+    /// so the new function paints from it (`inherit_outputs`), as Blink paints
+    /// a box from its cached layout result (layout_box_hot.cc:72).
+    fn retire_outputs(&mut self) -> Option<std::rc::Rc<dyn std::any::Any>> {
+        None
+    }
+
+    /// The leaf this function joins kept `outputs` from its last function.
+    fn inherit_outputs(&mut self, _outputs: std::rc::Rc<dyn std::any::Any>) {}
 }
 
 /// KaminIDE patch: a host measure that may give a smaller form of itself
@@ -161,6 +174,14 @@ pub trait CompactMeasure: 'static {
 
     /// See [`Measure::prepare`].
     fn prepare(&mut self) {}
+
+    /// See [`Measure::retire_outputs`].
+    fn retire_outputs(&mut self) -> Option<std::rc::Rc<dyn std::any::Any>> {
+        None
+    }
+
+    /// See [`Measure::inherit_outputs`].
+    fn inherit_outputs(&mut self, _outputs: std::rc::Rc<dyn std::any::Any>) {}
 }
 
 impl<F> Measure for F

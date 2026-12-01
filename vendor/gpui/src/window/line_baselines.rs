@@ -156,4 +156,12 @@ impl<M: crate::CompactMeasure> crate::Measure for Scoped<M> {
     fn inherit_line_fit(&mut self, fit: Option<crate::LineFit>) {
         self.fit = fit;
     }
+
+    fn retire_outputs(&mut self) -> Option<std::rc::Rc<dyn std::any::Any>> {
+        self.inner.retire_outputs()
+    }
+
+    fn inherit_outputs(&mut self, outputs: std::rc::Rc<dyn std::any::Any>) {
+        self.inner.inherit_outputs(outputs);
+    }
 }
