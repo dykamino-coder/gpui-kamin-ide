@@ -49,6 +49,8 @@ const h = vi.hoisted(() => {
     container,
     clipboard,
     refs: 0,
+    states: 0,
+    stateOverrides: {} as Record<number, unknown>,
     effects: [] as Array<() => void>,
     term: null as any,
     window: new Node(),
@@ -74,10 +76,10 @@ vi.mock('preact/jsx-dev-runtime', () => ({
   jsxDEV: (type: unknown, props: unknown) => ({ type, props }),
 }))
 vi.mock('preact/hooks', () => ({
-  useRef: () => ({ current: h.refs++ === 0 ? h.container : null }),
-  useState: (value: unknown) => [value, vi.fn()],
+  useRef: (value: unknown) => ({ current: h.refs++ === 0 ? h.container : value }),
+  useState: (value: unknown) => [h.stateOverrides[h.states++] ?? value, vi.fn()],
   useEffect: (fn: () => () => void) => {
-    h.effects.push(fn())
+    h.effects.push(fn() ?? (() => {}))
   },
 }))
 vi.mock('@xterm/xterm', () => ({
@@ -146,11 +148,23 @@ vi.mock('@xterm/addon-clipboard', () => ({
     }
   },
 }))
+vi.mock('../dashboard/EngineCards', () => ({ EngineCard: () => null, EngineIcon: () => null }))
 import { Terminal } from './Terminal'
+import { dashboardEngines } from '../../signals/engines'
+import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 
 beforeEach(() => {
   vi.useFakeTimers()
   h.refs = 0
+  h.states = 0
+  h.stateOverrides = {}
+  dashboardEngines.value = ADMIN_ENGINES.map((entry) => ({
+    ...entry,
+    capabilities: entry.admin,
+    enabled: true,
+    cli: { available: true, version: 'fixture', reason: null },
+    account: { loggedIn: false, error: null },
+  }))
   h.term = null
   h.osc52 = null
   h.ws = null
@@ -176,12 +190,12 @@ beforeEach(() => {
       readyState = 1
       send = vi.fn()
       onclose?: () => void
-      constructor() {
+      constructor(public url: string) {
         h.ws = this
       }
-      close() {
+      close = vi.fn(() => {
         this.onclose?.()
-      }
+      })
     },
   )
 })
@@ -198,11 +212,35 @@ const event = (fields = {}) => ({
   ...fields,
 })
 async function mount() {
-  Terminal()
+  const tree = Terminal()
   await vi.dynamicImportSettled()
+  return tree
 }
 
 describe('dashboard terminal shared console integration', () => {
+  it('keeps console-owned Exit enabled while connecting, busy and missing a CLI, and closes the socket', async () => {
+    dashboardEngines.value = dashboardEngines.value.map((entry) => ({
+      ...entry,
+      cli: { ...entry.cli, available: false },
+    }))
+    h.stateOverrides = { 0: 'connecting', 6: true }
+    const tree = await mount()
+    const buttons: any[] = []
+    const visit = (node: any) => {
+      if (!node || typeof node !== 'object') return
+      if (node.type === 'button' && node.props.title) buttons.push(node)
+      const children = node.props?.children
+      for (const child of [children].flat(Infinity)) visit(child)
+    }
+    visit(tree)
+    const exit = buttons.find((button) => button.props.title === 'Exit')
+    expect(exit.props.disabled).toBe(false)
+    expect(buttons.filter((button) => button !== exit).every((button) => button.props.disabled)).toBe(true)
+    h.window.listeners.get('terminal:command')!({ detail: { engine: 'claude', command: 'interactive' } })
+    expect(h.ws.url).toContain('/ws/terminal?engine=claude&command=interactive')
+    exit.props.onClick()
+    expect(h.ws.close).toHaveBeenCalledOnce()
+  })
   it('shows only terminal-owned history, including a normal-buffer CLI repainting with mouse reporting', async () => {
     await mount()
     h.term.buffer.active.baseY = 25

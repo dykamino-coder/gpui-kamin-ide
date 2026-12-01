@@ -14,7 +14,7 @@ import { cards, cardsError, fetchCard, statsBuilding, subscribeUserStats, users 
 import type { CardData, StatsRange } from '../../signals/users-stats'
 
 type Range = StatsRange
-import { ENGINE_LABEL, EngineBadge, EngineFilterTabs, asEngine, engineFilter, engineParam, type Engine } from './engine'
+import { engineLabel, EngineBadge, EngineFilterTabs, asEngine, engineFilter, engineParam, type Engine } from './engine'
 
 interface SessionRow {
   sessionId: string
@@ -267,7 +267,7 @@ const StatsCardView = memo(function StatsCardView({ data, range, onRange, loadin
                         }}
                       >
                         {shortModel(m.name)}
-                        {m.engine === 'codex' && <EngineBadge engine="codex" />}
+                        <EngineBadge engine={asEngine(m.engine)} />
                       </span>
                       <span style={{ color: 'var(--text-muted)' }}>
                         {fmtNum(m.in)} in · {fmtNum(m.out)} out
@@ -287,17 +287,17 @@ const StatsCardView = memo(function StatsCardView({ data, range, onRange, loadin
   )
 })
 
-/** Claude vs ChatGPT share of the same counters; hidden while one engine has
+/** Registered engines' share of the same counters; hidden while one engine has
  *  all the activity (nothing to split). */
 function EngineSplit({ engines }: { engines: CardData['engines'] }) {
-  const rows = (['claude', 'codex'] as Engine[]).flatMap((e) => (engines?.[e] ? [{ engine: e, v: engines[e]! }] : []))
+  const rows = Object.entries(engines ?? {}).flatMap(([engine, v]) => (v ? [{ engine, v }] : []))
   if (rows.length < 2) return null
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 14 }}>
       {rows.map(({ engine, v }) => (
         <div
           key={engine}
-          title={`${ENGINE_LABEL[engine]}: a chat continued on the other engine counts under both`}
+          title={`${engineLabel(engine)}: a chat continued on the other engine counts under both`}
           style={{ display: 'grid', gridTemplateColumns: '70px 1fr', gap: 8, alignItems: 'center', fontSize: 12 }}
         >
           <EngineBadge engine={engine} />
@@ -629,7 +629,7 @@ export function TokenSessionsList({ tokenId, onCountChange }: TokenSessionsListP
       {error && !loading && <div style={{ padding: 12, color: 'var(--accent-red)', fontSize: 12 }}>{error}</div>}
       {sorted && !loading && sorted.length === 0 && (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
-          {engine === 'all' ? 'No sessions for this token yet.' : `No ${ENGINE_LABEL[engine]} sessions for this token.`}
+          {engine === 'all' ? 'No sessions for this token yet.' : `No ${engineLabel(engine)} sessions for this token.`}
         </div>
       )}
       {sorted && sorted.length > 0 && (

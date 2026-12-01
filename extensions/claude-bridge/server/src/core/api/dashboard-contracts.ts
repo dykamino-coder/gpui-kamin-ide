@@ -8,6 +8,42 @@ const d = (method: string, path: string, summary: string, response?: z.ZodType, 
 const admin = { security: ['basicAuth', 'adminBearer'] }
 const building = z.looseObject({ ready: s.bool, pct: s.num })
 export const dashboardContracts: Contract[] = [
+  op('GET', '/api/engines/:id/account/status', 'Read the registered engine account', s.codexAccount, {
+    ...admin,
+    query: s.forceQuery,
+  }),
+  op('GET', '/api/engines/:id/account/limits', 'Read the registered engine account limits', s.codexLimits, {
+    ...admin,
+    query: s.forceQuery,
+  }),
+  op('POST', '/api/engines/:id/account/login', 'Start the registered engine device login', s.deviceLogin, admin),
+  op('POST', '/api/engines/:id/account/logout', 'Sign out of the registered engine account', s.ok, admin),
+  op('POST', '/api/engines/:id/account/cancel', 'Cancel the registered engine device login', s.ok, admin),
+  d(
+    'GET',
+    '/engines',
+    'Registered engine administration capabilities and state',
+    z.object({ engines: z.array(s.dashboardEngine) }),
+    {
+      ...admin,
+      query: s.forceQuery,
+      description:
+        'Includes staged engines. Account and CLI failures are reported per engine; no credentials are returned.',
+    },
+  ),
+  d(
+    'PUT',
+    '/engines/:id',
+    'Enable or disable an engine for new sessions',
+    z.object({ id: s.dashboardEngineId, enabled: s.bool }),
+    {
+      ...admin,
+      body: z.object({ enabled: s.bool }),
+      statuses: [200, 409],
+      description:
+        'Persists the preference. Existing sessions continue. Staged engines still require their driver before execution.',
+    },
+  ),
   d(
     'GET',
     '/terminal',

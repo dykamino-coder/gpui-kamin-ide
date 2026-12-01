@@ -1,0 +1,312 @@
+import { useEffect, useRef, useState } from 'preact/compat'
+import type { ComponentChildren } from 'preact'
+import type { DashboardEngine } from '../../../../shared/dashboard-engines'
+import { api } from '../../services/api-client'
+import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
+import { ptySessions } from '../../signals/server'
+import { StatusCard } from './StatusCard'
+import { DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
+import styles from './EngineCards.module.css'
+import { navigateToConsole } from '../../router'
+
+export function engineCardState(engine: DashboardEngine): 'ok' | 'warning' | 'error' {
+  if (engine.account.error || !engine.cli.available) return 'error'
+  return engine.enabled && engine.runnable && engine.account.loggedIn ? 'ok' : 'warning'
+}
+
+export function engineInventoryItems(engine: DashboardEngine, activeSessions = 0) {
+  const signedIn = engine.account.error ? null : engine.account.loggedIn
+  return [
+    {
+      label: 'Status',
+      value: signedIn === null ? 'Unknown' : signedIn ? 'Signed in' : 'Not signed in',
+      color: signedIn === null ? 'var(--text-secondary)' : signedIn ? 'var(--accent-green)' : 'var(--accent-yellow)',
+    },
+    { label: 'CLI', value: engine.cli.available ? 'Installed' : (engine.cli.reason ?? 'Not installed') },
+    { label: 'Version', value: engine.cli.version ?? '—' },
+    { label: 'Active sessions', value: String(activeSessions) },
+  ]
+}
+
+export interface EngineAccountDetails {
+  items?: { label: string; value: string; color?: string }[]
+  content?: ComponentChildren
+  quotaSummary?: string
+}
+type AccountDetails = (engine: DashboardEngine) => EngineAccountDetails | undefined
+
+export function EngineIcon({ engine, size = 24 }: { engine: DashboardEngine; size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      {engine.icon.paths.map((d, i) => (
+        <path key={i} d={d} />
+      ))}
+    </svg>
+  )
+}
+
+export function EngineCard({
+  engine,
+  refresh,
+  accountDetails,
+}: {
+  engine: DashboardEngine
+  refresh: () => Promise<void>
+  accountDetails?: EngineAccountDetails
+}) {
+  const deviceLogin = engine.capabilities.login === 'device-code'
+  const device = useDeviceAccount(deviceLogin && engine.cli.available && engine.runnable, engine)
+  const [saving, setSaving] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const account =
+    deviceLogin && (device.status || device.view.error)
+      ? { loggedIn: device.status?.loggedIn ?? null, error: device.view.error?.message ?? null }
+      : engine.account
+  const inventory = { ...engine, account }
+  const canLogin =
+    engine.enabled &&
+    engine.runnable &&
+    engine.cli.available &&
+    (deviceLogin ? device.view.canSignIn : !!engine.loginCommand)
+  const refreshAll = async () => {
+    setRefreshing(true)
+    setError(null)
+    try {
+      await Promise.all([refresh(), device.refresh(true)])
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+  const toggle = async () => {
+    setSaving(true)
+    setError(null)
+    try {
+      await api.setEngineEnabled(engine.id, !engine.enabled)
+      await refresh()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const login = () => {
+    if (!canLogin) return
+    if (deviceLogin) {
+      void device.signIn()
+      return
+    }
+    requestedTerminalCommand.value = { engine: engine.id, command: engine.loginCommand! }
+    navigateToConsole()
+  }
+  const details = [
+    {
+      label: 'Models',
+      value:
+        engine.capabilities.models === 'pending'
+          ? '—'
+          : engine.capabilities.models === 'history'
+            ? 'Model table below'
+            : 'Client model selector',
+    },
+    { label: 'Default model', value: engine.capabilities.models === 'pending' ? '—' : 'Managed in the client' },
+    { label: 'Quotas', value: device.limits ? 'Account details' : (accountDetails?.quotaSummary ?? '—') },
+    { label: 'Usage', value: engine.capabilities.usage === 'pending' ? '—' : 'Charts below' },
+    { label: 'Proxy / TLS', value: engine.capabilities.settings === 'shared' ? 'Server configuration' : '—' },
+  ]
+  const hasDetails = device.status?.loggedIn || accountDetails?.items?.length || accountDetails?.content
+  return (
+    <section class={styles.card} data-engine-card={engine.id} aria-label={engine.displayName}>
+      <StatusCard
+        icon={<EngineIcon engine={engine} />}
+        iconColor={engine.color}
+        title={engine.displayName}
+        status={engineCardState(inventory)}
+        items={engineInventoryItems(inventory, ptySessions.value.filter((s) => s.engine === engine.id).length)}
+        action={{
+          icon: 'fa-solid fa-rotate',
+          label: `Refresh ${engine.displayName}`,
+          onClick: () => void refreshAll(),
+          loading: refreshing || (deviceLogin && device.refreshing),
+        }}
+      >
+        <div class={styles.actions}>
+          <button
+            class={styles.signIn}
+            data-engine-sign-in
+            data-primary={!!account.error || !account.loggedIn}
+            type="button"
+            disabled={!canLogin || !!account.loggedIn || device.busy || !!device.view.pending}
+            onClick={login}
+          >
+            <i
+              class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'}
+              aria-hidden="true"
+            />
+            Sign in with {engine.displayName}
+          </button>
+          <div class={styles.enabled}>
+            <span>Enabled</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={engine.enabled}
+              aria-label={`Enable ${engine.displayName}`}
+              class={styles.switch}
+              disabled={saving}
+              onClick={() => void toggle()}
+            >
+              <span />
+            </button>
+          </div>
+        </div>
+        <dl class={styles.details}>
+          {details.map((item) => (
+            <div key={item.label}>
+              <dt>{item.label}</dt>
+              <dd>{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {(error || (!deviceLogin && account.error)) && (
+          <p class={styles.error} role="alert">
+            {error || account.error}
+          </p>
+        )}
+        {deviceLogin && !device.status?.loggedIn && <DeviceAccountDetails account={device} />}
+        <details class={styles.accountDetails}>
+          <summary>
+            <i class="fa-solid fa-circle-info" aria-hidden="true" /> Account details
+          </summary>
+          {!hasDetails && <p>No data yet</p>}
+          <dl class={styles.details}>
+            {(deviceLogin
+              ? device.view.items.filter((item) => item.label !== 'Status')
+              : (accountDetails?.items ?? [])
+            ).map((item) => (
+              <div key={item.label}>
+                <dt>{item.label}</dt>
+                <dd>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {deviceLogin ? device.status?.loggedIn && <DeviceAccountDetails account={device} /> : accountDetails?.content}
+          {deviceLogin && device.status?.loggedIn && (
+            <button type="button" class={styles.secondary} onClick={device.signOut} disabled={!device.view.canSignOut}>
+              <i class="fa-solid fa-right-from-bracket" aria-hidden="true" /> Sign out
+            </button>
+          )}
+        </details>
+      </StatusCard>
+    </section>
+  )
+}
+
+export function EngineCards({
+  accountDetails,
+  refreshAccount,
+}: {
+  accountDetails?: AccountDetails
+  refreshAccount?: (engine: DashboardEngine) => void
+}) {
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const seq = useRef(0)
+  const refresh = async (force = false) => {
+    const request = ++seq.current
+    try {
+      const result = await api.getEngines(force)
+      if (request !== seq.current) return
+      dashboardEngines.value = result.engines
+      setError(null)
+    } catch (err) {
+      if (request === seq.current) setError((err as Error).message)
+    } finally {
+      if (request === seq.current) setLoading(false)
+    }
+  }
+  useEffect(() => {
+    void refresh()
+    const timer = setInterval(() => void refresh(), 60_000)
+    return () => {
+      clearInterval(timer)
+      ++seq.current
+    }
+  }, [])
+  return (
+    <EngineCardsView
+      engines={dashboardEngines.value}
+      loading={loading}
+      error={error}
+      refresh={refresh}
+      accountDetails={accountDetails}
+      refreshAccount={refreshAccount}
+    />
+  )
+}
+
+export function EngineCardsView({
+  engines,
+  loading,
+  error,
+  refresh,
+  accountDetails,
+  refreshAccount,
+}: {
+  engines: DashboardEngine[]
+  loading: boolean
+  error: string | null
+  refresh: (force?: boolean) => Promise<void>
+  accountDetails?: AccountDetails
+  refreshAccount?: (engine: DashboardEngine) => void
+}) {
+  if (!engines.length)
+    return (
+      <StatusCard
+        icon="fa-solid fa-microchip"
+        title="Engines"
+        status={error ? 'error' : 'warning'}
+        items={[{ label: 'Status', value: loading ? 'Loading engines…' : (error ?? 'No engines registered') }]}
+        action={{
+          icon: 'fa-solid fa-rotate',
+          label: 'Retry loading engines',
+          onClick: () => void refresh(true),
+          loading,
+        }}
+      />
+    )
+  return (
+    <>
+      {error && (
+        <p class={styles.error} role="alert">
+          Engine refresh failed: {error}
+        </p>
+      )}
+      <div class={styles.grid}>
+        {engines.map((engine) => (
+          <EngineCard
+            key={engine.id}
+            engine={engine}
+            refresh={async () => {
+              refreshAccount?.(engine)
+              await refresh(true)
+            }}
+            accountDetails={accountDetails?.(engine)}
+          />
+        ))}
+      </div>
+    </>
+  )
+}

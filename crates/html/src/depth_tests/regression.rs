@@ -37,6 +37,40 @@ fn box_builder_keeps_2052_levels_on_eight_mib() {
     });
 }
 
+#[test]
+fn computed_cursor_builds_2000_levels_without_ancestor_reads() {
+    on_eight_mib(|| {
+        let markup = format!(
+            "<!doctype html>{}leaf{}",
+            "<div>text".repeat(2000),
+            "</div>".repeat(2000)
+        );
+        let document = Document::builder(&markup, "").build().unwrap();
+        assert!(document.traversal_limit().is_none());
+        let hosts = &document.values().doc.element_states.hosts;
+        hosts.take_parent_reads();
+        let boxes = document.render(&options());
+        assert!(!boxes.is_empty());
+        assert_eq!(
+            hosts.take_parent_reads(),
+            0,
+            "construction must not walk ancestors"
+        );
+    });
+}
+
+#[test]
+fn computed_cursor_style_sizes_do_not_grow() {
+    assert_eq!(
+        (
+            size_of::<Computed>(),
+            size_of::<BoxStyle>(),
+            size_of::<crate::style::computed::TreeFacts>()
+        ),
+        (152, 464, 124),
+    );
+}
+
 fn frame(stage: &str) {
     let mut cx = gpui::TestAppContext::single();
     let document = Document::builder(&markup(1026), "").build().unwrap();

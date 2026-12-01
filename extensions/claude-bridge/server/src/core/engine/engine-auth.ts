@@ -16,6 +16,8 @@ import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
+import { AGENT_ENGINES, engineDescriptor, engineDisplayName } from './engines'
+import { engineEnabled } from './engine-enablement'
 
 export interface EngineAuth {
   loggedIn: boolean | null
@@ -23,7 +25,7 @@ export interface EngineAuth {
   reason: string | null
 }
 
-export type EngineAuthState = Record<AgentEngineId, EngineAuth>
+export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
 
 export interface ClaudeAuthResult {
   loggedIn: boolean
@@ -34,7 +36,6 @@ export interface ClaudeAuthResult {
 
 export const CLAUDE_SIGNED_OUT = 'Claude is not signed in on this Bridge server.'
 export const CODEX_SIGNED_OUT = 'ChatGPT is not signed in on this Bridge server.'
-const ENGINE_NAME: Record<AgentEngineId, string> = { claude: 'Claude', codex: 'ChatGPT' }
 
 type CliOutput = { stdout: string; stderr: string }
 
@@ -234,19 +235,46 @@ export interface EngineAuthDeps {
   runtime: CodexRuntime
 }
 
+function disabledEngine(engine: AgentEngineId): EngineAuth | null {
+  return engineEnabled(engine)
+    ? null
+    : { loggedIn: false, reason: `${engineDisplayName(engine)} is disabled by the administrator.` }
+}
+
 /** Both engines; `probe` asks codex (see codexEngineAuth), Claude is waited for briefly. */
 export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitMs = 2000): Promise<EngineAuthState> {
   const claude = deps.claude ?? claudeAuth()
-  const [claudeLoggedIn, codex] = await Promise.all([
+  const [claudeLoggedIn, codex, antigravity] = await Promise.all([
     claude.loggedInWithin(waitMs),
     codexEngineAuth(deps.runtime, probe).catch(() => ({ loggedIn: null, reason: null }) as EngineAuth),
+    ENGINE_STATE.antigravity(deps, waitMs),
   ])
-  return { claude: claudeEngineAuth(claudeLoggedIn), codex }
+  const states: Record<AgentEngineId, EngineAuth> = {
+    claude: claudeEngineAuth(claudeLoggedIn),
+    codex,
+    antigravity,
+  }
+  return Object.fromEntries(
+    AGENT_ENGINES.map((engine) => [engine, disabledEngine(engine) ?? states[engine]]),
+  ) as EngineAuthState
 }
 
-async function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {
-  if (engine === 'claude') return claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs))
-  return codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null }))
+/** Each engine's sign-in probe, waiting at most `waitMs` where it can. */
+const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number) => Promise<EngineAuth>> = {
+  claude: async (deps, waitMs) => claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs)),
+  codex: (deps) => codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null })),
+  // The account state of the engine descriptor (last observed sign-in of the
+  // shared account; the probe never starts agy). Signed out → new chats fall
+  // back like Claude's, with the administrator hint.
+  antigravity: async () => {
+    const account = await engineDescriptor('antigravity').account?.(false)
+    return { loggedIn: account?.loggedIn ?? null, reason: account?.error ?? null }
+  },
+}
+
+function engineState(engine: AgentEngineId, deps: EngineAuthDeps, waitMs: number): Promise<EngineAuth> {
+  const disabled = disabledEngine(engine)
+  return disabled ? Promise.resolve(disabled) : ENGINE_STATE[engine](deps, waitMs)
 }
 
 export interface EngineChoice {
@@ -255,9 +283,9 @@ export interface EngineChoice {
   notice: string | null
 }
 
-/** Engine for a brand-new chat: the requested one, or the other engine when
- *  the requested one is signed out and the other is signed in. With both
- *  signed out (or unknown) the request stands and fails with its own reason. */
+/** Engine for a brand-new chat: the requested one, or — when it is signed out —
+ *  the first other registered engine that is signed in. With none signed in
+ *  (or their state unknown) the request stands and fails with its own reason. */
 export async function chooseEngineForNewChat(
   requested: AgentEngineId,
   deps: EngineAuthDeps,
@@ -265,13 +293,17 @@ export async function chooseEngineForNewChat(
 ): Promise<EngineChoice> {
   const own = await engineState(requested, deps, waitMs)
   if (own.loggedIn !== false) return { engine: requested, notice: null }
-  const other: AgentEngineId = requested === 'claude' ? 'codex' : 'claude'
-  const alt = await engineState(other, deps, waitMs)
-  if (alt.loggedIn !== true) return { engine: requested, notice: null }
-  return {
-    engine: other,
-    notice: `${own.reason ?? `${ENGINE_NAME[requested]} is not signed in.`} This chat runs ${ENGINE_NAME[other]} instead; sign ${ENGINE_NAME[requested]} in from the Bridge dashboard.`,
+  for (const other of AGENT_ENGINES) {
+    if (other === requested) continue
+    const alt = await engineState(other, deps, waitMs)
+    if (alt.loggedIn !== true) continue
+    const asked = engineDisplayName(requested)
+    return {
+      engine: other,
+      notice: `${own.reason ?? `${asked} is not signed in.`} This chat runs ${engineDisplayName(other)} instead; check ${asked} in the Bridge dashboard.`,
+    }
   }
+  return { engine: requested, notice: null }
 }
 
 /** Why `engine` cannot be the main agent, or null when it can. */

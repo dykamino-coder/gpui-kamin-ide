@@ -24,7 +24,7 @@ pub(super) fn select(e: &Element, style: &BoxStyle, vcx: ValueCx<'_>) -> AnyElem
     // `<select style="width:100px; contain:size">` растягивался по самому
     // длинному `option`.
     if style.contains_width() {
-        return field_box(style, vcx)
+        return field_box(e, style, vcx)
             .relative()
             .justify_between()
             .child(
@@ -45,11 +45,11 @@ pub(super) fn select(e: &Element, style: &BoxStyle, vcx: ValueCx<'_>) -> AnyElem
     // `appearance: none` drops the drop-down arrow, the native part of the
     // menulist (css-ui-4 §7.2); the label stays as the box's content.
     if style.appearance_none() {
-        return field_box(style, vcx)
+        return field_box(e, style, vcx)
             .child(SharedString::from(label))
             .into_any_element();
     }
-    let mut b = field_box(style, vcx);
+    let mut b = field_box(e, style, vcx);
     // Пол `min_h(24)` у поля — для ПУСТОГО списка. С подписью он лишь
     // подменял автоминимум элемента гибкого контейнера (css-flexbox-1 §4.5:
     // `min-height: auto` = высота содержимого) явным 24, и в колонке высоты 0

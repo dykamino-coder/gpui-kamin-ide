@@ -156,3 +156,31 @@ fn a_decoration_the_layer_cannot_take_names_its_reason(cx: &mut TestAppContext) 
         cause.detail
     );
 }
+
+/// A hover restyle under unwrapped `html`/`body` (no box of their own)
+/// places its element in its flow block: only that block is compared, not
+/// every block of the document (`paint_path.rebase_all`).
+#[gpui::test]
+fn a_hover_under_unwrapped_roots_compares_only_its_block(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, point, px};
+    let html = "<!doctype html><html><head><style>html,body{margin:0;color:#000}\
+        p{font:16px/20px sans-serif;margin:0;height:20px} p:hover{font-size:30px}</style></head>\
+        <body><div><p>one</p></div><div><p>two</p></div></body></html>";
+    let doc = crate::Document::builder(html, "").build().unwrap();
+    let (_view, vcx) = super::tests::open_document(cx, doc);
+    vcx.simulate_mouse_move(point(px(500.), px(500.)), None, Modifiers::default());
+    frame(vcx);
+    frame(vcx);
+    let (_one, _sub) = crate::why::test_reader();
+    vcx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
+    frame(vcx);
+    let causes = crate::why::take().journal.causes;
+    assert!(
+        causes.iter().any(|c| c.code == "paint_path.rebox_unit"),
+        "the hover must restyle: {causes:#?}"
+    );
+    assert!(
+        causes.iter().all(|c| c.code != "paint_path.rebase_all"),
+        "{causes:#?}"
+    );
+}

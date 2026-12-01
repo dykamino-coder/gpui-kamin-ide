@@ -3,6 +3,8 @@
 use crate::hooks::Wrap;
 use gpui::{AnyElement, App, Bounds, Pixels, Window, px};
 
+mod diagnostics;
+
 /// Что липкому элементу известно о родителе и о видимой части ленты.
 ///
 /// Оба прямоугольника снимает распорка, которую сборщик дерева кладёт первым
@@ -24,6 +26,7 @@ pub type StickyCell = std::rc::Rc<std::cell::Cell<StickyFrame>>;
 /// отложенный проход: иначе содержимое, идущее ниже по разметке, закрашивало
 /// бы прилипший заголовок.
 pub struct Sticky {
+    pub(crate) node: u64,
     pub(crate) child: AnyElement,
     /// Пороги прилипания в точках; `None` — сторона не задана.
     pub top: Option<f32>,
@@ -36,6 +39,7 @@ pub struct Sticky {
 impl Sticky {
     pub(crate) fn new(child: AnyElement, frame: StickyCell) -> Self {
         Sticky {
+            node: 0,
             child,
             top: None,
             bottom: None,
@@ -117,8 +121,8 @@ impl Wrap for Sticky {
     }
 
     fn prepaint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let (edges, frame) = (self.edges(), self.frame.get());
-        let shift = edges.shift(frame, bounds);
+        let (edges, frame, node) = (self.edges(), self.frame.get(), self.node);
+        let shift = edges.logged_shift(node, "prepaint", frame, bounds);
         // The shift follows the scroller's offset (css-position-3
         // §stickypos-scroll): a follower node moves the subtree when only
         // that offset changes, the box and its scrollport as recorded now.
@@ -128,7 +132,7 @@ impl Wrap for Sticky {
             if let Some(container) = &mut box_frame.container {
                 container.origin += change;
             }
-            edges.shift(box_frame, at) - shift
+            edges.logged_shift(node, "replay", box_frame, at) - shift
         };
         let id = gpui::ScrollNodeId::of_token(&self.frame);
         let child = &mut self.child;

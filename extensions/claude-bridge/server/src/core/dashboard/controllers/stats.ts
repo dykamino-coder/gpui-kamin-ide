@@ -21,6 +21,7 @@ import { clearAll, deleteRequestsByFilter } from '../../stats/database/crud'
 import { getAllSessions } from '../../pty/session-manager'
 import { denyApiToken, denyForeignUser, denyForeignSubject } from '../authz'
 import { engineClause, nullableEngineClause, parseEngineFilter } from '../../stats/engine-filter'
+import { ADMIN_ENGINES } from '../../engine/engines'
 import { clearRevisionCaches, createRevisionCache } from '../../stats/database/revision-cache'
 import type { CardData } from '../../stats/database/cards-overview'
 import { warnLog } from '../../logging'
@@ -571,23 +572,31 @@ export function registerStatsRoutes(api: Hono): void {
     const db = await getDb()
     const since = new Date(Date.now() - 86_400_000).toISOString()
     const engine = parseEngineFilter(c.req.query('engine'))
-    const row = (
+    const rows = (
       await db.runAndReadAll(
         `SELECT
+         COALESCE(engine, 'claude') AS engine,
          COUNT(*) AS total,
          SUM(CASE WHEN timestamp >= ? THEN 1 ELSE 0 END) AS last24h,
-         MAX(timestamp) AS last_at,
-         SUM(CASE WHEN COALESCE(engine, 'claude') = 'codex' THEN 1 ELSE 0 END) AS codex
-       FROM api_errors WHERE TRUE${nullableEngineClause('engine', engine)}`,
+         MAX(timestamp) AS last_at
+       FROM api_errors WHERE TRUE${nullableEngineClause('engine', engine)}
+       GROUP BY COALESCE(engine, 'claude')`,
         [since],
       )
-    ).getRowObjects()[0] as any
-    return c.json({
-      total: Number(row?.total ?? 0),
-      last24h: Number(row?.last24h ?? 0),
-      lastAt: row?.last_at ?? null,
-      byEngine: { claude: Number(row?.total ?? 0) - Number(row?.codex ?? 0), codex: Number(row?.codex ?? 0) },
-    })
+    ).getRowObjects()
+    const byEngine: Record<string, number> = Object.fromEntries(ADMIN_ENGINES.map((e) => [e.id, 0]))
+    let total = 0
+    let last24h = 0
+    let lastAt: string | null = null
+    for (const row of rows) {
+      const count = Number(row.total ?? 0)
+      byEngine[String(row.engine)] = count
+      total += count
+      last24h += Number(row.last24h ?? 0)
+      const at = row.last_at == null ? null : String(row.last_at)
+      if (at && (!lastAt || at > lastAt)) lastAt = at
+    }
+    return c.json({ total, last24h, lastAt, byEngine })
   })
 
   // ── GET /api/dashboard/errors/timeseries?period=hour|day&days=N

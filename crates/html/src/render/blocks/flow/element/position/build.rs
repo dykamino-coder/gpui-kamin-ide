@@ -94,7 +94,7 @@ pub(super) async fn build(
         _ => built,
     };
     let built = vertical_hug(built, e, inherited);
-    let built = sticky_wrap(built, &e.style.used(), frame, layer_ok);
+    let built = sticky_wrap(built, e.node_id, &e.style.used(), frame, layer_ok);
     // Таблица сжимается по содержимому (§17.5.2.2), и выражено это у
     // нас гибким рядом. В контейнере с БЛОЧНОЙ раскладкой гибкого
     // ряда нет, `align_self` мёртв, и таблица растягивалась на всю

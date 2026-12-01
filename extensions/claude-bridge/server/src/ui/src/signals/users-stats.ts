@@ -22,7 +22,7 @@ export interface CardData {
   models: Array<{ name: string; engine?: string; in: number; out: number; pct: number }>
   engines?: Partial<
     Record<
-      'claude' | 'codex',
+      string,
       {
         sessions: number
         userMessages: number

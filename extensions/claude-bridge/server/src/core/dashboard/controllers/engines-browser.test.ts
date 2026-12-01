@@ -1,0 +1,302 @@
+import { expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { Hono } from 'hono'
+import { ADMIN_ENGINES } from '../../engine/engines'
+import { registerEngineRoutes } from './engines'
+import { engineEnabled, setEngineEnabled } from '../../engine/engine-enablement'
+
+const settings = vi.hoisted(() => ({ value: '{}' }))
+vi.mock('../../config/settings', () => ({
+  getSetting: () => settings.value,
+  setSetting: async (_key: string, value: string) => {
+    settings.value = value
+  },
+}))
+
+// Изолированная проверка собранной панели: синтетические API и WebSocket,
+// временный профиль Chrome; работающий Bridge и CLI не используются.
+it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
+  'keeps registry cards and console usable at desktop and phone widths',
+  async () => {
+    const { serve } = await import('@hono/node-server')
+    const { serveStatic } = await import('@hono/node-server/serve-static')
+    const { default: puppeteer } = await import('puppeteer-core')
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-dashboard-'))
+    const app = new Hono()
+    const engines = ADMIN_ENGINES
+    settings.value = JSON.stringify(Object.fromEntries(engines.map((e) => [e.id, true])))
+    let missing = false
+    let failed = false
+    let signedIn = false
+    registerEngineRoutes(app, {
+      cli: async () => ({
+        available: !missing,
+        version: missing ? null : '1.5.20',
+        reason: missing ? 'CLI is not installed' : null,
+      }),
+      enabled: engineEnabled,
+      setEnabled: setEngineEnabled,
+      account: async (id) => ({
+        loggedIn: id === 'antigravity' ? null : signedIn,
+        error: failed ? 'Account check failed; try refreshing' : null,
+      }),
+    })
+    app.get('/api/engines/:id/account/status', (c) =>
+      c.json({
+        loggedIn: signedIn,
+        email: null,
+        planType: null,
+        accountType: null,
+        pendingLogin: null,
+        error: failed ? { kind: 'other', message: 'Account check failed; try refreshing', detail: '' } : null,
+      }),
+    )
+    app.get('/api/engines/:id/account/limits', (c) => c.json({ limits: null }))
+    app.get('/api/dashboard/*', (c) => {
+      const route = c.req.path.replace('/api/dashboard/', '')
+      const fixtures: Record<string, unknown> = {
+        'auth/session': { enabled: false, authenticated: true },
+        status: {
+          version: '0.3.2',
+          nodeVersion: 'v22.14.0',
+          os: 'Linux',
+          codex: { available: true },
+          db: { type: 'duckdb', version: '1.4.1', sizeBytes: 8388608 },
+        },
+        sessions: { sessions: [] },
+        requests: [],
+        users: [],
+        'users/time-series': [],
+        'auth-status': { loggedIn: false },
+        usage: { state: 'complete', windows: [], observedAt: '2026-11-30T12:00:00Z' },
+        'codex/account': {
+          loggedIn: signedIn,
+          email: null,
+          planType: null,
+          accountType: null,
+          pendingLogin: null,
+          error: failed ? { code: 'CHECK_FAILED', message: 'Account check failed; try refreshing' } : null,
+        },
+        'codex/limits': { limits: null },
+      }
+      return route in fixtures ? c.json(fixtures[route]) : c.json({ error: 'No fixture data' }, 503)
+    })
+    app.use('/ui/*', serveStatic({ root: './dist/dashboard', rewriteRequestPath: (p) => p.replace(/^\/ui/, '') }))
+    app.get('/ui/*', (c) => c.html(fs.readFileSync('dist/dashboard/index.html', 'utf8')))
+    const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 })
+    await new Promise<void>((resolve) => server.once('listening', resolve))
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+    const browser = await puppeteer.launch({
+      executablePath: process.env.BRIDGE_BROWSER_EXECUTABLE,
+      headless: true,
+      userDataDir: path.join(root, 'profile'),
+    })
+    try {
+      const page = await browser.newPage()
+      const errors: string[] = []
+      page.on('pageerror', (error) => errors.push(String(error)))
+      await page.evaluateOnNewDocument(`(() => {
+        // Ни одно соединение с терминалом не покидает фикстуру.
+        Object.assign(window, { WebSocket: class {
+          static OPEN = 1
+          readyState = 1
+          onopen
+          constructor() { setTimeout(() => this.onopen?.(), 10) }
+          send() {}
+          close() { this.readyState = 3 }
+        } })
+      })()`)
+      const artifacts = process.env.BRIDGE_ENGINE_GATE_ARTIFACTS
+      const baseline = process.env.BRIDGE_ENGINE_GATE_BASELINE === '1'
+      if (artifacts) fs.mkdirSync(artifacts, { recursive: true })
+      for (const width of [1920, 1440, 1024, 390]) {
+        await page.setViewport({ width, height: 1100 })
+        await page.goto(origin + '/ui/')
+        await page.waitForFunction("document.body.textContent.includes('Sign in with Antigravity')")
+        await page.evaluate('document.fonts.ready')
+        if (!baseline) {
+          expect(await page.$$eval('[data-engine-card]', (cards) => cards.length)).toBe(engines.length)
+          expect(await page.$$eval('[role=switch]', (switches) => switches.length)).toBe(engines.length)
+          const sizes = await page.$$eval('[data-engine-card]', (cards) =>
+            cards.map((card) => {
+              const box = card.getBoundingClientRect()
+              return { width: box.width, height: box.height }
+            }),
+          )
+          expect(new Set(sizes.map((box) => Math.round(box.width))).size).toBe(1)
+          expect(new Set(sizes.map((box) => Math.round(box.height))).size).toBe(1)
+          expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+          expect(
+            await page.$$eval('[data-engine-sign-in]', (buttons) => buttons.every((b) => !!b.querySelector('i,svg'))),
+          ).toBe(true)
+          expect(
+            await page.$$eval('[data-engine-sign-in]', (buttons) =>
+              buttons.every((b) => b.getAttribute('data-primary') === 'true'),
+            ),
+          ).toBe(true)
+          await page.focus('[role=switch]')
+          await page.keyboard.press('Tab')
+          await page.keyboard.down('Shift')
+          await page.keyboard.press('Tab')
+          await page.keyboard.up('Shift')
+          expect(
+            await page.evaluate('getComputedStyle(document.querySelector("[role=switch]")).outlineStyle'),
+          ).not.toBe('none')
+        }
+        if (artifacts) await page.screenshot({ path: path.join(artifacts, `dashboard-${width}.png`), fullPage: true })
+        if (artifacts && !baseline && width === 390) {
+          for (const engine of engines) {
+            const card = await page.$(`[data-engine-card="${engine.id}"]`)
+            await card!.screenshot({ path: path.join(artifacts, `card-${engine.id}-${width}.png`) })
+          }
+          await page.$eval('[data-engine-card]:last-child', (el) => el.scrollIntoView({ block: 'start' }))
+          await page.screenshot({ path: path.join(artifacts, `dashboard-${width}-lower.png`), fullPage: true })
+        }
+        await page.goto(origin + '/ui/console')
+        await page.waitForSelector('[aria-label="Terminal engine"]')
+        for (const engine of engines) {
+          const label = baseline && engine.id === 'codex' ? 'Codex' : engine.displayName
+          const clicked = await page.$$eval(
+            '[aria-label="Terminal engine"] button',
+            (buttons, name) => {
+              const button = buttons.find((b) => b.textContent?.trim() === name) as unknown as
+                { click(): void } | undefined
+              button?.click()
+              return !!button
+            },
+            label,
+          )
+          if (!baseline) {
+            expect(clicked).toBe(true)
+            await page.waitForFunction(
+              `document.querySelector('[data-terminal-title]')?.getAttribute('aria-label') === ${JSON.stringify(engine.console.title)}`,
+            )
+            expect(await page.$eval('[data-terminal-title]', (el) => el.textContent)).toContain('██')
+            expect(
+              await page.$$eval(
+                '[aria-label="Terminal engine"] button[aria-pressed="true"]',
+                (buttons) => buttons.length,
+              ),
+            ).toBe(1)
+            expect(
+              await page.evaluate(`(() => {
+              const buttons = [...document.querySelectorAll('[aria-label="Terminal engine"] button')]
+              const selected = buttons.find(button => button.getAttribute('aria-pressed') === 'true')
+              return buttons.filter(button => getComputedStyle(button).borderColor === getComputedStyle(selected).borderColor).length
+            })()`),
+            ).toBe(1)
+            expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+            expect(
+              await page.$$eval('[aria-label="Terminal actions"] > button', (buttons) =>
+                buttons.map((b) => b.textContent?.trim()),
+              ),
+            ).toEqual([...engine.console.commands.map((command) => command.label), 'Exit'])
+            if (engine.id === 'antigravity') {
+              await page.focus('[aria-label="Terminal engine"] button:first-child')
+              await page.keyboard.press('Tab')
+              const distinction = (await page.evaluate(`(() => {
+                const switcher = document.querySelector('[aria-label="Terminal engine"]')
+                const active = switcher.querySelector('[aria-pressed="true"]')
+                const focused = switcher.querySelector(':focus-visible')
+                return {
+                  same: active === focused,
+                  selectedBorder: getComputedStyle(active).borderColor,
+                  focusBorder: getComputedStyle(focused).borderColor,
+                  focusOutline: getComputedStyle(focused).outlineStyle,
+                  focusColor: getComputedStyle(focused).outlineColor,
+                }
+              })()`)) as {
+                same: boolean
+                selectedBorder: string
+                focusBorder: string
+                focusOutline: string
+                focusColor: string
+              }
+              expect(distinction.same).toBe(false)
+              expect(distinction.focusOutline).toBe('dashed')
+              expect(distinction.focusColor).not.toBe(distinction.selectedBorder)
+              expect(distinction.focusBorder).not.toBe(distinction.selectedBorder)
+            }
+          }
+          if (artifacts)
+            await page.screenshot({ path: path.join(artifacts, `console-${engine.id}-${width}.png`), fullPage: true })
+        }
+      }
+      if (!baseline) {
+        await page.goto(origin + '/ui/')
+        await page.waitForSelector('[role=switch]')
+        await page.focus('[aria-label="Enable Claude"]')
+        await page.keyboard.press('Space')
+        await page.waitForFunction(
+          'document.querySelector(\'[aria-label="Enable Claude"]\')?.getAttribute("aria-checked") === "false"',
+        )
+        expect(engineEnabled('claude')).toBe(false)
+        await page.click('[aria-label="Enable Antigravity"]')
+        await page.waitForFunction(
+          'document.querySelector(\'[aria-label="Enable Antigravity"]\')?.getAttribute("aria-checked") === "false"',
+        )
+        await page.click('[aria-label="Enable ChatGPT"]')
+        await page.waitForFunction(
+          'document.body.textContent.includes("at least one runnable engine must remain enabled")',
+        )
+        expect(engineEnabled('codex')).toBe(true)
+        await page.goto(origin + '/ui/console')
+        await page.waitForSelector('[aria-label="Terminal engine"]')
+        expect(
+          await page.$$eval('[aria-label="Terminal engine"] button', (buttons) =>
+            buttons.map((b) => b.textContent?.trim()),
+          ),
+        ).toEqual(['ChatGPT'])
+        settings.value = JSON.stringify(Object.fromEntries(engines.map((e) => [e.id, true])))
+        await page.goto(origin + '/ui/')
+        await page.waitForSelector('[data-engine-card="antigravity"] [data-engine-sign-in]')
+        await page.click('[data-engine-card="antigravity"] [data-engine-sign-in]')
+        await page.waitForFunction(
+          'document.querySelector(\'[aria-label="Terminal engine"] button[aria-pressed="true"]\')?.textContent?.trim() === "Antigravity"',
+        )
+        for (const state of ['missing', 'error', 'signed-in'] as const) {
+          missing = state === 'missing'
+          failed = state === 'error'
+          signedIn = state === 'signed-in'
+          await page.goto(origin + '/ui/')
+          await page.waitForSelector('[data-engine-card]')
+          const needle = missing ? 'CLI is not installed' : failed ? 'Unknown' : 'Signed in'
+          await page.waitForFunction(
+            `document.querySelector('[data-engine-card="claude"]')?.textContent?.includes(${JSON.stringify(needle)})`,
+          )
+          if (missing)
+            expect(
+              await page.$$eval('[data-engine-sign-in]', (buttons) =>
+                buttons.every((b) => (b as unknown as { disabled: boolean }).disabled),
+              ),
+            ).toBe(true)
+          if (artifacts)
+            await page.screenshot({ path: path.join(artifacts, `dashboard-${state}-390.png`), fullPage: true })
+          if (missing) {
+            await page.goto(origin + '/ui/console')
+            await page.waitForSelector('[aria-label="Terminal actions"] > button')
+            expect(
+              await page.$$eval('[aria-label="Terminal actions"] > button', (buttons) =>
+                buttons.map((button) => ({
+                  label: button.textContent?.trim(),
+                  disabled: (button as unknown as { disabled: boolean }).disabled,
+                })),
+              ),
+            ).toEqual(
+              engines[0]!.console.commands
+                .map((command) => ({ label: command.label, disabled: true }))
+                .concat({ label: 'Exit', disabled: false }),
+            )
+          }
+        }
+      }
+      expect(errors).toEqual([])
+    } finally {
+      await browser.close()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  },
+  90_000,
+)

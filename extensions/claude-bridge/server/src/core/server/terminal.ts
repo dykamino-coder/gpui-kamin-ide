@@ -8,9 +8,8 @@ import os from 'os'
 import { registerWsRoute } from './ws'
 import { eventBus } from '../events/bus'
 import { terminalEnv } from './terminal-env'
-import { codexRuntime } from '../codex/codex-runtime'
-import { resolveCodexCommand } from '../codex/binary'
-import { codexTerminalArgs } from './terminal-codex'
+import { launchEngineCommand } from '../engine/admin-commands'
+import type { EngineTerminalLaunch } from '../engine/admin-driver'
 import { warnLog } from '../logging'
 
 const sessions = new Set<{ pty: ReturnType<typeof import('node-pty').spawn>; ws: WS }>()
@@ -19,7 +18,7 @@ function broadcastSessionCount(): void {
   eventBus.emit('terminal:sessions', { count: sessions.size })
 }
 
-function getShell(): { file: string; args: string[] } {
+function getShell(): EngineTerminalLaunch {
   if (process.platform === 'win32') {
     return { file: 'cmd.exe', args: [] }
   }
@@ -45,25 +44,28 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       disconnected = true
     })
     try {
-      // Dynamic import — node-pty is a native module (ESM-compatible)
-      const nodePty = await import('node-pty')
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
-      const runtime = codexRuntime()
-      const codex = params.get('engine') === 'codex'
-      const args = codex ? codexTerminalArgs(params.get('command') ?? 'interactive') : []
-      if (codex) release = await runtime.acquireTerminal()
+      const engine = params.get('engine')
+      const command = params.get('command')
+      const launch =
+        engine !== null || command !== null ? await launchEngineCommand(engine ?? '', command ?? '') : getShell()
+      release = launch.release
       if (disconnected) {
         await release?.()
         return
       }
-      const binary = codex ? resolveCodexCommand() : null
-      const shell = binary ? { file: binary.command, args: [...binary.args, ...args] } : getShell()
-      pty = nodePty.spawn(shell.file, shell.args, {
+      // Resolve the registry pair before loading the native PTY module.
+      const nodePty = await import('node-pty')
+      if (disconnected) {
+        await release?.()
+        return
+      }
+      pty = nodePty.spawn(launch.file, launch.args, {
         name: 'xterm-256color',
         cols: 80,
         rows: 24,
         cwd: os.homedir(),
-        env: terminalEnv(process.env, runtime.home),
+        env: launch.env ?? terminalEnv(),
       })
     } catch (err) {
       await release?.()
@@ -120,7 +122,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       if (exited) return
       exited = true
       // kill() is asynchronous: keep the lease until the CLI actually exits.
-      void release?.().catch((error) => warnLog('Codex terminal account refresh failed', { reason: String(error) }))
+      void release?.().catch((error) => warnLog('Terminal account refresh failed', { reason: String(error) }))
       // Flush and cancel both debounce timers before the final frame closes the socket.
       flushOutput()
       if (!disconnected && ws.readyState === WS.OPEN) {

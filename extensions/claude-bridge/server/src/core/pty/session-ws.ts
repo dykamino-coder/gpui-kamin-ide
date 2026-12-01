@@ -50,7 +50,7 @@ import {
   codexModel as toCodexModel,
   saveCodexChoice,
 } from './session-codex'
-import { isAgentEngineId } from '../engine/engines'
+import { isAgentEngineId, requestedEngine } from '../engine/engines'
 import { broadcastAgentPreferences, handleAgentWsMessage, sendAgentPreferences } from './session-ws-agent'
 import { chooseEngineForNewChat, mainAgentRefusal } from '../engine/engine-auth'
 import { codexRuntime } from '../codex/codex-runtime'
@@ -97,6 +97,7 @@ export const SWITCH_RETURNED_WARNING =
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
 import { sendSessionError as sendError } from './session-error'
+import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
 import { noteSegmentModel } from '../conversation/conversation'
@@ -683,9 +684,11 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             // Admission reservations in createSession cover pending startups too.
             try {
               // A new chat on a signed-out engine opens on the signed-in one,
-              // with a notice. Older clients send no engine and keep Claude.
-              const engineChoice = isAgentEngineId(msg.engine)
-                ? await chooseEngineForNewChat(msg.engine, { runtime: codexRuntime() })
+              // with a notice. Older clients send no engine and keep Claude;
+              // an engine this server does not run is refused.
+              const requested = requestedEngine(msg.engine)
+              const engineChoice = requested
+                ? await chooseEngineForNewChat(requested, { runtime: codexRuntime() })
                 : null
               if (!ownsStartup(operation)) return
               const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
@@ -1060,6 +1063,9 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             }
 
             try {
+              // The client's engine of a chat this server does not have; any
+              // engine it does not run is refused, not resumed as Claude.
+              const resumeEngine = requestedEngine(msg.engine)
               const bearerHash = crypto.createHash('sha256').update(msg.token).digest('hex').slice(0, 16)
               const session = await createSession(ws, resolved.userName, resolved.tokenId, {
                 cwd: msg.cwd,
@@ -1067,7 +1073,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 rows: msg.rows,
                 resumeConversationId: msg.conversationId,
                 noSpawnOnNotFound: msg.noSpawnOnNotFound === true,
-                ...(isAgentEngineId(msg.engine) ? { engine: msg.engine } : {}),
+                ...(resumeEngine ? { engine: resumeEngine } : {}),
                 // A resumed session respawns the CLI, so it must carry the
                 // prompt too — otherwise the instructions only ever applied to
                 // brand-new sessions.
@@ -1154,6 +1160,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               const errMsg = err instanceof Error ? err.message : String(err)
               if (err instanceof ResumeNotFoundError) {
                 ws.send(JSON.stringify({ type: 'session:resume-not-found' }))
+                return
+              }
+              if (err instanceof EngineDisabledError) {
+                sendError(ws, err.message)
                 return
               }
               errorLog('Failed to resume session', { error: errMsg })

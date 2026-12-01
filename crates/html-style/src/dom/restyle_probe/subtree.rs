@@ -16,8 +16,8 @@ impl RestyleCache {
     /// The subtree of each of `roots` at the current state of the source DOM,
     /// as the walk of a full build gives it (`walk::subtree`). `mutated` —
     /// the elements of the batch: a kept context whose ancestor records hold
-    /// one of them holds its attributes in one state of the DOM only, and the
-    /// walk enters the chain again.
+    /// one of them holds its attributes and element states in one state of
+    /// the DOM only, and the walk enters the chain again.
     pub fn subtrees(
         &mut self,
         probe: &RestyleProbe,

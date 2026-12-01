@@ -4,7 +4,7 @@ use super::*;
 use gpui::AnimationElapsedTime;
 use std::time::Duration;
 
-fn at(cx: &mut VisualTestContext, ms: u64) {
+pub(super) fn at(cx: &mut VisualTestContext, ms: u64) {
     cx.update(|window, cx| {
         cx.set_global(AnimationElapsedTime(Duration::from_millis(ms)));
         window.simulate_next_frame(cx);

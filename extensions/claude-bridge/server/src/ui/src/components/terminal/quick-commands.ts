@@ -1,53 +1,68 @@
-export type TerminalEngine = 'claude' | 'codex'
-export type CodexTerminalCommand = 'interactive' | 'resume' | 'status' | 'usage'
-export type QuickCommand = {
-  label: string
-  icon: string
-  color: string
-} & ({ cmd: string } | { codex: CodexTerminalCommand } | { account: 'login' | 'logout' })
+import type { DashboardEngine, DashboardEngineId, EngineConsoleCommand } from '../../../../shared/dashboard-engines'
+export type TerminalEngine = DashboardEngineId
+export type QuickCommand = EngineConsoleCommand | { label: string; icon: string; exit: true }
 
-const labels = ['Resume', 'Auth Status', 'Usage', 'Login', 'Logout']
-const icons = ['rocket', 'rotate-left', 'circle-check', 'chart-pie', 'right-to-bracket', 'right-from-bracket']
-const colors = ['blue', 'purple', 'green', 'yellow', 'cyan', 'red']
-
-export function terminalEngines(codexAvailable: boolean): TerminalEngine[] {
-  return codexAvailable ? ['claude', 'codex'] : ['claude']
+// The dashboard's block-letter banner, composed from the selected registry title.
+const bannerLetters: Record<string, string> = {
+  A: ' █████╗ /██╔══██╗/███████║/██╔══██║/██║  ██║/╚═╝  ╚═╝',
+  B: '██████╗ /██╔══██╗/██████╔╝/██╔══██╗/██████╔╝/╚═════╝ ',
+  C: ' ██████╗/██╔════╝/██║     /██║     /╚██████╗/ ╚═════╝',
+  D: '██████╗ /██╔══██╗/██║  ██║/██║  ██║/██████╔╝/╚═════╝ ',
+  E: '███████╗/██╔════╝/█████╗  /██╔══╝  /███████╗/╚══════╝',
+  F: '███████╗/██╔════╝/█████╗  /██╔══╝  /██║     /╚═╝     ',
+  G: ' ██████╗ /██╔════╝ /██║  ███╗/██║   ██║/╚██████╔╝/ ╚═════╝ ',
+  H: '██╗  ██╗/██║  ██║/███████║/██╔══██║/██║  ██║/╚═╝  ╚═╝',
+  I: '██╗/██║/██║/██║/██║/╚═╝',
+  J: '     ██╗/     ██║/     ██║/██   ██║/╚█████╔╝/ ╚════╝ ',
+  K: '██╗  ██╗/██║ ██╔╝/█████╔╝ /██╔═██╗ /██║  ██╗/╚═╝  ╚═╝',
+  L: '██╗     /██║     /██║     /██║     /███████╗/╚══════╝',
+  M: '███╗   ███╗/████╗ ████║/██╔████╔██║/██║╚██╔╝██║/██║ ╚═╝ ██║/╚═╝     ╚═╝',
+  N: '███╗   ██╗/████╗  ██║/██╔██╗ ██║/██║╚██╗██║/██║ ╚████║/╚═╝  ╚═══╝',
+  O: ' ██████╗ /██╔═══██╗/██║   ██║/██║   ██║/╚██████╔╝/ ╚═════╝ ',
+  P: '██████╗ /██╔══██╗/██████╔╝/██╔═══╝ /██║     /╚═╝     ',
+  Q: ' ██████╗ /██╔═══██╗/██║   ██║/██║▄▄ ██║/╚██████╔╝/ ╚══▀▀═╝ ',
+  R: '██████╗ /██╔══██╗/██████╔╝/██╔══██╗/██║  ██║/╚═╝  ╚═╝',
+  S: '███████╗/██╔════╝/███████╗/╚════██║/███████║/╚══════╝',
+  T: '████████╗/╚══██╔══╝/   ██║   /   ██║   /   ██║   /   ╚═╝   ',
+  U: '██╗   ██╗/██║   ██║/██║   ██║/██║   ██║/╚██████╔╝/ ╚═════╝ ',
+  V: '██╗   ██╗/██║   ██║/██║   ██║/╚██╗ ██╔╝/ ╚████╔╝ /  ╚═══╝  ',
+  W: '██╗    ██╗/██║    ██║/██║ █╗ ██║/██║███╗██║/╚███╔███╔╝/ ╚══╝╚══╝ ',
+  X: '██╗  ██╗/╚██╗██╔╝/ ╚███╔╝ / ██╔██╗ /██╔╝ ██╗/╚═╝  ╚═╝',
+  Y: '██╗   ██╗/╚██╗ ██╔╝/ ╚████╔╝ /  ╚██╔╝  /   ██║   /   ╚═╝   ',
+  Z: '███████╗/╚══███╔╝/  ███╔╝ / ███╔╝  /███████╗/╚══════╝',
+  ' ': '    /    /    /    /    /    ',
 }
 
-export function quickCommands(engine: TerminalEngine): QuickCommand[] {
-  const actions =
-    engine === 'claude'
-      ? ['', ' --resume', ' auth status', ' /usage', ' /login', ' /logout'].map((suffix) => ({
-          cmd: `claude --dangerously-skip-permissions${suffix}`,
-        }))
-      : [
-          { codex: 'interactive' as const },
-          { codex: 'resume' as const },
-          { codex: 'status' as const },
-          { codex: 'usage' as const },
-          { account: 'login' as const },
-          { account: 'logout' as const },
-        ]
-  return actions.map((action, i) => ({
-    ...action,
-    label: [engine === 'claude' ? 'Claude' : 'Codex', ...labels][i],
-    icon: `fa-solid fa-${icons[i]}`,
-    color: `var(--accent-${colors[i]})`,
-  }))
+export function terminalTitleBanner(title: string): string {
+  const letters = [...title.toUpperCase()].map((letter) => {
+    const rows = bannerLetters[letter]?.split('/') ?? [letter, '', '', '', '', '']
+    const width = Math.max(...rows.map((row) => row.length))
+    return rows.map((row) => row.padEnd(width))
+  })
+  return Array.from({ length: 6 }, (_, row) => letters.map((letter) => letter[row]).join(' ')).join('\n')
 }
 
-/** Auth mutations deliberately use the shared app-server, never terminal input. */
-export async function codexAccountAction(
+export function terminalEngines(engines: DashboardEngine[]): DashboardEngine[] {
+  return engines.filter((engine) => engine.enabled && engine.runnable && engine.console.commands.length > 0)
+}
+
+export function quickCommands(engine: DashboardEngine | undefined): QuickCommand[] {
+  return [...(engine?.console.commands ?? []), { label: 'Exit', icon: 'fa-solid fa-xmark', exit: true }]
+}
+
+/** Account mutations use the selected engine's server driver. */
+export async function engineAccountAction(
+  engine: string,
   action: 'login' | 'logout',
   api: {
-    startCodexLogin(): Promise<unknown>
-    logoutCodex(): Promise<unknown>
-    getCodexAccount(force: boolean): Promise<unknown>
+    startEngineLogin(id: string): Promise<unknown>
+    logoutEngine(id: string): Promise<unknown>
+    getEngineAccount(id: string, force: boolean): Promise<unknown>
   },
 ): Promise<void> {
   try {
-    await (action === 'login' ? api.startCodexLogin() : api.logoutCodex())
+    await (action === 'login' ? api.startEngineLogin(engine) : api.logoutEngine(engine))
   } finally {
-    await api.getCodexAccount(true)
+    await api.getEngineAccount(engine, true)
   }
 }

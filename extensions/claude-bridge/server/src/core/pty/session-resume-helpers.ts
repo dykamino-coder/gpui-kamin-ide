@@ -206,10 +206,12 @@ export function reverseSlugToPath(slug: string, tokenId?: string): string | null
  * corruption model and why the whole file is never read here.
  */
 export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> {
-  // A codex chat's transcript is Bridge's own projection: its assistant ids are
-  // codex item ids and it has no stop_reason, which the Claude repair would read
-  // as synthetic/broken entries and cut. codex resumes from its rollout anyway.
-  if (transcriptEngine(jsonlPath) === 'codex') return NO_REPAIR
+  // Only a Claude CLI transcript is repaired. Any other is Bridge's own
+  // projection (codex: its assistant ids are codex item ids and it has no
+  // stop_reason, which the Claude repair would read as synthetic/broken entries
+  // and cut); that engine resumes from its own store anyway.
+  const engine = transcriptEngine(jsonlPath)
+  if (engine !== null && engine !== 'claude') return NO_REPAIR
   return repairJsonlTail(jsonlPath)
 }
 

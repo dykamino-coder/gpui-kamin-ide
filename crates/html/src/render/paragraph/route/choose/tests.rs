@@ -15,7 +15,7 @@ fn physical_rows_keep_overlay_only_content_out_of_the_turned_paragraph() {
             };
             opts.cx.inline.pure_atom_paragraph = physical;
             let mut inherited = BoxStyle::default();
-            inherited.tree.no_select = Some(true);
+            inherited.tree.selection.set_no_select(Some(true));
             let pieces = vec![
                 inline::Piece::Text {
                     text: text.into(),

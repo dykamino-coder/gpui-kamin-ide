@@ -14,7 +14,12 @@
 // Shared by the server and the webview.
 // ============================================================================
 
-export type AccountingEngine = 'claude' | 'codex'
+// Only a line WITHOUT `engine` is Claude's. Any other value — a registered
+// engine, a newer server's engine, a typo — keeps its own name (non-string or
+// blank: 'unknown') and never lands in Claude's usage or Anthropic pricing.
+// Only Claude bills on `assistant` lines; every other engine's assistant lines
+// are content and its usage comes from `system/api_usage` lines.
+export type AccountingEngine = string
 
 /** System subtype of a codex line with one model response's usage. */
 export const ENGINE_USAGE_SUBTYPE = 'api_usage'
@@ -34,15 +39,16 @@ interface Line {
 }
 
 export function lineEngine(line: Line | null | undefined): AccountingEngine {
-  return line?.engine === 'codex' ? 'codex' : 'claude'
+  if (line?.engine === undefined || line.engine === null) return 'claude'
+  return typeof line.engine === 'string' && line.engine.trim() ? line.engine : 'unknown'
 }
 
-/** A codex `system/api_usage` line: one model response with its tokens. */
+/** A non-Claude `system/api_usage` line: one model response with its tokens. */
 export function isEngineUsageLine(line: Line | null | undefined): boolean {
-  return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && lineEngine(line) === 'codex'
+  return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && lineEngine(line) !== 'claude'
 }
 
-/** A codex item line (`assistant`, no usage): content only, never a response. */
+/** A non-Claude item line (`assistant`, no usage): content only, never a response. */
 export function isUsagelessItemLine(line: Line | null | undefined): boolean {
-  return line?.type === 'assistant' && lineEngine(line) === 'codex'
+  return line?.type === 'assistant' && lineEngine(line) !== 'claude'
 }

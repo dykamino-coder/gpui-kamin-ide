@@ -5,6 +5,8 @@
 
 use super::*;
 
+mod computed;
+
 fn cursor_at(
     view: &gpui::Entity<View>,
     vcx: &mut VisualTestContext,

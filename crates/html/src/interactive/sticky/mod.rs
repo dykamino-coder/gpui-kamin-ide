@@ -39,6 +39,7 @@ pub(crate) fn sticky_probe(frame: crate::interactive::sticky::element::StickyCel
 /// Обернуть элемент липкой рамкой, если `position: sticky`.
 pub(crate) fn sticky_wrap(
     el: AnyElement,
+    node: u64,
     c: &Computed,
     frame: &crate::interactive::sticky::element::StickyCell,
     allowed: bool,
@@ -54,6 +55,7 @@ pub(crate) fn sticky_wrap(
         Some(_) => Some(0.0),
     };
     let mut wrapper = crate::interactive::sticky::element::Sticky::new(el, frame.clone());
+    wrapper.node = node;
     wrapper.top = side(c.reset_positioned.inset.top);
     wrapper.bottom = side(c.reset_positioned.inset.bottom);
     wrapper.left = side(c.reset_positioned.inset.left);

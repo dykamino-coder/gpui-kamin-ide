@@ -15,14 +15,19 @@ on:
       - '*rustfmt.toml'
       - 'scripts/check_vendor_gpui.py'
       - 'scripts/ci/cargo-cache-size.mjs'
+      - 'scripts/ci/cargo-live-target.mjs'
       - 'scripts/ci/age-unchanged-sources.ps1'
       - '.github/workflows/cargo-cache.yml'
       - '.github/workflows/pr-checks.yml'
 
-# Obsolete warmers may stop; exact main quality/release runs never share this group.
+# One warmer at a time, and a running warmer is never cancelled: cancelling it
+# threw away up to 25 minutes of build and upload (16 of 60 runs) and, with
+# merges closer than a warmer run, left the cache behind. Pushes that arrive
+# meanwhile wait; GitHub keeps only the newest waiting run, so the next warmer
+# builds the latest main. Exact main quality/release runs never share this group.
 concurrency:
   group: trusted-cargo-cache-main
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -55,15 +60,101 @@ jobs:
               workspace) pattern='^(Cargo\.(toml|lock)$|rust-toolchain(\.toml)?$|\.cargo/|crates/|vendor/|(clippy|rustfmt)\.toml$)' ;;
               standalone) pattern='^(vendor/(gpui|gpui-windows|gpui-base|gpui-component|taffy|resvg|usvg|tendril|xml-rs)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|scripts/check_vendor_gpui\.py$)' ;;
             esac
-            if grep -Eq "$pattern|^\.github/workflows/(cargo-cache|pr-checks)\.yml$|^scripts/ci/(cargo-cache-size\.mjs|age-unchanged-sources\.ps1)$" "$files"; then
+            if grep -Eq "$pattern|^\.github/workflows/(cargo-cache|pr-checks)\.yml$|^scripts/ci/(cargo-cache-size\.mjs|cargo-live-target\.mjs|age-unchanged-sources\.ps1)$" "$files"; then
               echo "$name=true" >> "$GITHUB_OUTPUT"
             else
               echo "$name=false" >> "$GITHUB_OUTPUT"
             fi
           done
 
-  workspace:
-    name: Warm workspace Cargo cache
+  # The lint and test jobs read disjoint build products: clippy and check
+  # write metadata-only units, the tests need linked libraries and test
+  # binaries. Each pull request job restores only its own cache, and each
+  # cache is warmed by its own job here, in parallel, with the commands of
+  # that pull request job. Both keep the path list of the former shared
+  # `windows-cargo-v2` cache, so they can start from it once.
+  lint:
+    name: Warm Windows lint Cargo cache
+    needs: scope
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.scope.outputs.workspace == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_OPT_LEVEL: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      # Full history: the next step compares the tree with the commit the
+      # restored build was made from.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Restore previous trusted lint build
+        id: build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-lint-v3-
+            windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-v2-
+
+      # The same rule as in the pull request jobs, so the build saved here and
+      # the builds that restore it see the same times for the same content.
+      - name: Mark sources unchanged since the restored build
+        shell: pwsh
+        env:
+          CACHE_KEY: ${{ steps.build-cache.outputs.cache-matched-key }}
+        run: ./scripts/ci/age-unchanged-sources.ps1 -CacheKey "$env:CACHE_KEY"
+
+      # The commands of the pull request lint job. Diagnostics print as usual;
+      # stdout carries the JSON list of every unit they use, fresh or rebuilt.
+      - name: Warm the lint job's build products
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $live = Join-Path $env:RUNNER_TEMP 'live-lint.jsonl'
+          $format = '--message-format=json-render-diagnostics'
+          cargo clippy --workspace --all-targets -j 4 $format -- -D warnings > $live
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 $format -- -D warnings >> $live
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check -p engine-bench --all-targets --features engine-bench -j 4 $format >> $live
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4 $format >> $live
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy -p kamin-layout -p kamin-html --lib -j 4 $format -- -D warnings >> $live
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Drop build units the lint job does not read
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        run: node scripts/ci/cargo-live-target.mjs --dir target/debug --live "lint=${{ runner.temp }}/live-lint.jsonl" --prune
+
+      - name: Measure uncompressed cache bytes
+        run: node scripts/ci/cargo-cache-size.mjs target
+
+      - name: Save trusted lint build outside the quality and release critical paths
+        if: success() && steps.build-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: windows-cargo-lint-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+
+  tests:
+    name: Warm Windows tests Cargo cache
     needs: scope
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.scope.outputs.workspace == 'true'
     runs-on: windows-latest
@@ -79,14 +170,12 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "4"
     steps:
-      # Full history: the next step compares the tree with the commit the
-      # restored build was made from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Restore previous trusted build
+      - name: Restore previous trusted test build
         id: build-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -94,13 +183,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
+            windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-
+            windows-cargo-test-v3-
             windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-
             windows-cargo-v2-
 
-      # The same rule as in the pull request jobs, so the build saved here and
-      # the builds that restore it see the same times for the same content.
       - name: Mark sources unchanged since the restored build
         shell: pwsh
         env:
@@ -117,22 +206,18 @@ jobs:
           key: windows-cargo-inputs-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
           lookup-only: true
 
-      - name: Warm the quality job's build products
+      # The build of the pull request test job (`cargo test --workspace`).
+      - name: Warm the test job's build products
         if: steps.build-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          cargo clippy --workspace --all-targets -j 4 -- -D warnings
+          $live = Join-Path $env:RUNNER_TEMP 'live-test.jsonl'
+          cargo test --workspace --no-run --message-format=json-render-diagnostics > $live
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 -- -D warnings
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check -p engine-bench --all-targets --features engine-bench -j 4
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo clippy -p kamin-layout -p kamin-html --lib -j 4 -- -D warnings
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --workspace --no-run
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Drop build units the test job does not read
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        run: node scripts/ci/cargo-live-target.mjs --dir target/debug --live "test=${{ runner.temp }}/live-test.jsonl" --prune
 
       - name: Measure uncompressed cache bytes
         run: node scripts/ci/cargo-cache-size.mjs target
@@ -147,7 +232,7 @@ jobs:
             ~/.cargo/git
           key: windows-cargo-inputs-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
 
-      - name: Save trusted build outside the quality and release critical paths
+      - name: Save trusted test build outside the quality and release critical paths
         if: success() && steps.build-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -156,7 +241,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: windows-cargo-v2-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: windows-cargo-test-v3-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
   standalone:
     name: Warm standalone GPUI Cargo cache

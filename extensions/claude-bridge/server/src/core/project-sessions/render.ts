@@ -6,6 +6,8 @@
 // it, tools summarised) and `full` (every block: thinking, tool arguments, tool
 // results, attachments, system rows and any other row as JSON).
 
+import type { AgentEngineId } from '../../shared/agent-events'
+import { LEGACY_AGENT_ENGINE, parseEngineId } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/handoff'
 
 export const KINDS = [
@@ -36,9 +38,11 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
  *  chat, repeats what the log already holds, and is left out here too. */
 const visible = (v: unknown): string => withoutContextBlocks(str(v))
 
-/** Engine that wrote an entry: codex lines are marked, Claude CLI lines are not. */
-export function engineOf(entry: Entry): 'claude' | 'codex' {
-  return entry.engine === 'codex' ? 'codex' : 'claude'
+/** Engine that wrote an entry: Bridge marks the lines of other engines, Claude
+ *  CLI lines are unmarked. A mark this server does not know stays `unknown`. */
+export function engineOf(entry: Entry): AgentEngineId | 'unknown' {
+  const parsed = parseEngineId(entry.engine)
+  return parsed.kind === 'known' ? parsed.engine : parsed.kind === 'absent' ? LEGACY_AGENT_ENGINE : 'unknown'
 }
 
 /** Model of an assistant entry, or null. */

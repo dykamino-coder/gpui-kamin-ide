@@ -2,6 +2,36 @@
 
 use super::*;
 
+impl Window {
+    /// KaminIDE patch: relative spatial nodes (axis projections and sticky
+    /// ancestors) add to the scroller's movement; none replaces its source.
+    /// Stop at the nearest scrollport, whose own movement belongs to its parent.
+    pub(super) fn scroll_content_source(&self) -> Option<NodeSource> {
+        let mut sources = Vec::new();
+        // Deferred prepaint reopens only its owner, not the owner's stack.
+        // The recorded parent links retain the complete spatial ancestry.
+        let mut parent = self.next_frame.scroll_node_stack.last().copied();
+        while let Some(index) = parent {
+            let node = &self.next_frame.scroll_nodes[index as usize];
+            sources.push(node.source.clone());
+            if matches!(node.source, NodeSource::Handle(_) | NodeSource::Viewport { .. }) {
+                break;
+            }
+            parent = node.parent;
+        }
+        match sources.len() {
+            0 => None,
+            1 => sources.pop(),
+            _ => {
+                let scale = self.scale_factor();
+                Some(NodeSource::Anchor(Rc::new(move || {
+                    sources.iter().fold(Point::default(), |sum, source| sum + source.offset(scale))
+                })))
+            }
+        }
+    }
+}
+
 /// The offset of a scroll node in the current state (`plan_scrolled_replay`).
 #[derive(Clone)]
 pub(crate) enum NodeSource {
@@ -48,6 +78,9 @@ impl NodeSource {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 impl NodeSource {
     pub(crate) fn visible(&self) -> bool {

@@ -1,0 +1,428 @@
+import 'reflect-metadata'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import http from 'node:http'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EngineLaunch } from './engine-driver'
+import type { PtySession } from './types'
+import { AntigravityTranscript } from './antigravity-transcript'
+import { lineEngine, isUsagelessItemLine } from '../../shared/engine-accounting'
+
+const h = vi.hoisted(() => ({ root: '', port: 0, watches: [] as string[] }))
+vi.mock('node:os', async (original) => {
+  const real = await original<typeof import('node:os')>()
+  return { ...real, default: { ...real, homedir: () => h.root }, homedir: () => h.root }
+})
+vi.mock('../config', () => ({
+  config: {
+    get port() {
+      return h.port
+    },
+  },
+}))
+vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn() }))
+vi.mock('../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
+vi.mock('./mcp-tasks', () => ({ mcpIdentity: async () => ({ id: 'fake-endpoint', token: 'fake-local-secret' }) }))
+vi.mock('./session-env', () => ({ buildInteractiveEnv: () => ({ ...process.env }) }))
+// Изолируем индексирование DuckDB; реальные проекция, PTY, relay и MCP gateway.
+vi.mock('./session-jsonl-wiring', () => ({
+  attachSessionJsonlWatcher: (_s: unknown, _c: unknown, _t: unknown, hooks: { fixedTranscript: string }) =>
+    h.watches.push(hooks.fixedTranscript),
+}))
+
+let root = ''
+const sessions: PtySession[] = []
+const servers: http.Server[] = []
+let gatewaySession: PtySession
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
+  h.root = root
+  h.watches.length = 0
+  vi.stubEnv('NODE_ENV', 'test')
+  vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
+  vi.stubEnv('BRIDGE_FAKE_CLI_HOME', root)
+  // Общий дом сервера (в образе — отдельный том /home/bridge/.antigravity).
+  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(root, 'antigravity-home'))
+})
+afterEach(async () => {
+  const core = await import('./session-core')
+  for (const session of sessions.splice(0)) {
+    session.outputDebounce?.dispose()
+    core.sessions.delete(session.id)
+    if (session.state !== 'exited') {
+      const exit = new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
+      session.pty.kill()
+      await exit
+    }
+  }
+  await closeServers()
+  ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+  vi.unstubAllEnvs()
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+})
+
+async function closeServers() {
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+}
+
+/** Every file under `dir`, for leak checks. */
+const files = (dir: string): string[] =>
+  fs.existsSync(dir)
+    ? fs.readdirSync(dir, { withFileTypes: true, recursive: true }).flatMap((entry) => {
+        const file = path.join(entry.parentPath, entry.name)
+        return entry.isFile() ? [file] : []
+      })
+    : []
+
+const rows = (file: string) =>
+  fs
+    .readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+
+describe('Antigravity incremental transcript projection (unverified native schema)', () => {
+  it('keeps split UTF-8, skips unknown records and resumes from the committed byte offset', () => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    const diagnostic = vi.fn()
+    const mapper = new AntigravityTranscript(input, output, 'native', diagnostic)
+    const line = Buffer.from(JSON.stringify({ type: 'assistant', content: 'Привет', unknown: { safe: true } }) + '\n')
+    fs.writeFileSync(input, line.subarray(0, line.length - 4))
+    mapper.drain()
+    expect(rows(output)).toEqual([])
+    fs.appendFileSync(input, line.subarray(line.length - 4))
+    fs.appendFileSync(input, '{"new_google_event":true}\ninvalid\n')
+    mapper.drain()
+    expect(rows(output)[0].message.content).toEqual([{ type: 'text', text: 'Привет' }])
+    expect(diagnostic).toHaveBeenCalledTimes(2)
+    const resumed = new AntigravityTranscript(input, output, 'native', diagnostic)
+    resumed.drain()
+    expect(resumed.bytesRead).toBe(0)
+    fs.appendFileSync(input, '{"type":"user","content":"next"}\n')
+    resumed.drain()
+    expect(rows(output)).toHaveLength(2)
+    expect(rows(output)[1].parentUuid).toBe(rows(output)[0].uuid)
+    expect(lineEngine(rows(output)[0])).toBe('antigravity')
+    expect(isUsagelessItemLine(rows(output)[0])).toBe(true)
+  })
+
+  it('measures throughput and memory on 30,000 records without retaining the log', () => {
+    const input = path.join(root, 'native.jsonl'),
+      output = path.join(root, 'projection.jsonl')
+    const count = 30000
+    const line = JSON.stringify({ type: 'assistant', content: 'bounded synthetic message' }) + '\n'
+    fs.writeFileSync(input, line.repeat(count))
+    const mapper = new AntigravityTranscript(input, output, 'benchmark', () => {})
+    const before = process.memoryUsage().heapUsed
+    const start = performance.now()
+    mapper.drain()
+    const elapsed = performance.now() - start
+    const memory = Math.max(0, process.memoryUsage().heapUsed - before)
+    console.info(`Antigravity mapper: ${Math.round(count / (elapsed / 1000))} records/s; heap delta ${memory} bytes`)
+    expect(mapper.bytesRead).toBe(fs.statSync(input).size)
+    expect(memory).toBeLessThan(64 * 1024 * 1024)
+    expect(elapsed).toBeLessThan(30000)
+    expect(rows(output)).toHaveLength(count)
+    mapper.drain()
+    expect(mapper.bytesRead).toBe(fs.statSync(input).size)
+  }, 40000)
+
+  it('bounds oversized and torn records and recovers the last checkpoint after a crash', () => {
+    const input = path.join(root, 'native.jsonl'),
+      output = path.join(root, 'projection.jsonl')
+    const diagnostic = vi.fn()
+    fs.writeFileSync(input, 'x'.repeat(1100000) + '\n{"type":"user","content":"ok"}\n')
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    expect(diagnostic).toHaveBeenCalledWith('oversized record')
+    const original = fs.readFileSync(output, 'utf8')
+    fs.appendFileSync(output, '{crash')
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    expect(fs.readFileSync(output, 'utf8')).toBe(original)
+  })
+})
+
+interface StartOptions {
+  resume?: PtySession
+  deferred?: boolean
+  dir?: string
+}
+
+/** The test server plays Bridge on config.port: the MCP gateway and the
+ *  shared hook route (hooks/routes.ts) that agy hooks reach through the relay. */
+async function bridgeServer() {
+  if (servers.length) return
+  const gateway = await import('./session-mcp-call')
+  const hooksApp = (await import('../hooks/routes')).createHooksRoutes()
+  const server = http.createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    if (req.url?.startsWith('/api/hooks/')) {
+      const response = await hooksApp.fetch(
+        new Request(`http://127.0.0.1${req.url}`, {
+          method: req.method,
+          headers: req.headers as Record<string, string>,
+          body: raw,
+        }),
+      )
+      res.writeHead(response.status, { 'content-type': 'application/json' })
+      res.end(await response.text())
+      return
+    }
+    const body = JSON.parse(raw)
+    expect(req.headers.authorization).toBe('Bearer fake-local-secret')
+    let result
+    try {
+      if (body.method === 'initialize')
+        result = {
+          protocolVersion: body.params.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: 'fake-bridge', version: '0' },
+        }
+      else if (body.method === 'tools/list') result = { tools: gatewaySession.registeredTools }
+      else result = await gateway.sendMcpCall(gatewaySession, body.params.name, body.params.arguments)
+    } catch (error) {
+      result = { isError: true, content: [{ type: 'text', text: (error as Error).message }] }
+    }
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  servers.push(server)
+  h.port = (server.address() as { port: number }).port
+}
+
+async function start(options: StartOptions = {}) {
+  const { resume, deferred = false } = options
+  const { antigravityDriver } = await import('./antigravity-launch')
+  const gateway = await import('./session-mcp-call')
+  const core = await import('./session-core')
+  await bridgeServer()
+  const messages: Record<string, any>[] = []
+  let session!: PtySession
+  const ws = {
+    readyState: 1,
+    bufferedAmount: 0,
+    send: (raw: string) => {
+      const message = JSON.parse(raw)
+      messages.push(message)
+      if (message.type === 'mcp:call')
+        queueMicrotask(() => {
+          if (message.input.path === 'denied.txt') gateway.handleMcpDenied(message.requestId, 'Denied on client')
+          else
+            gateway.handleMcpResponse(message.requestId, { content: [{ type: 'text', text: 'Client file content' }] })
+        })
+    },
+  }
+  let output = ''
+  const launch: EngineLaunch = {
+    ws: ws as never,
+    userName: 'fixture',
+    tokenId: 'fixture',
+    sessionId: `fake-${sessions.length}-${Math.random().toString(36).slice(2)}`,
+    settingsDir: resume?.settingsDir ?? options.dir ?? path.join(root, 'session'),
+    settingsDirSource: resume ? 'reuse' : 'fresh',
+    config: {
+      engine: 'antigravity',
+      model: 'fake-google-model',
+      resumeConversationId: resume?.cliConversationId ?? undefined,
+      deferTranscript: deferred,
+      carryRegistrations: {
+        registeredTools: [{ name: 'Read', description: 'Client read', inputSchema: { type: 'object' } }],
+        registeredResources: [],
+        registeredResourceTemplates: [],
+        registeredPrompts: [],
+      },
+    },
+    requestedResumeId: resume?.cliConversationId ?? undefined,
+    resumeNotFound: false,
+    manifest: null,
+    host: {
+      register: (s) => {
+        session = s
+        gatewaySession = s
+        s.engine = 'antigravity'
+        core.sessions.set(s.id, s)
+      },
+      finalizeExit: () => {},
+      recordCompactLink: () => {},
+      followCompactLinks: (id) => id,
+      cleanupSessionDir: () => {},
+    },
+  }
+  session = await antigravityDriver.launch(launch)
+  sessions.push(session)
+  session.pty.onData((data) => {
+    output += data
+  })
+  await expect.poll(() => output, { timeout: 15000 }).toContain('agy>')
+  return { session, messages, output: () => output, projection: () => h.watches.at(-1)! }
+}
+
+const exited = (session: PtySession) => new Promise<void>((resolve) => session.pty.onExit(() => resolve()))
+
+describe('Antigravity interactive driver through a real PTY and fake CLI', () => {
+  it('runs text and client tools, denies native tools, finishes only on Stop and resumes without duplicates', async () => {
+    const cli = await start()
+    // The shared home is prepared once: hooks, statuses, a resume and another
+    // launch never rewrite the files that running agy processes read.
+    const home = path.join(root, 'antigravity-home')
+    const shared = () =>
+      Object.fromEntries(
+        files(home)
+          .filter((file) => !file.includes(`${path.sep}brain${path.sep}`) && !file.endsWith('.lock'))
+          .map((file) => [file, fs.statSync(file).mtimeMs]),
+      )
+    const before = shared()
+    expect(Object.keys(before).length).toBeGreaterThanOrEqual(7)
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && rows(cli.projection()).length, { timeout: 15000 })
+      .toBe(2)
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    const dir = cli.session.settingsDir
+    cli.session.pty.write('wait for Stop\r')
+    await expect.poll(() => fs.existsSync(path.join(dir, 'fake-stop.pending')), { timeout: 15000 }).toBe(true)
+    expect(sessionCliControl(cli.session)?.liveWork()).not.toBeNull()
+    fs.writeFileSync(path.join(dir, 'fake-stop.release'), '')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    for (const command of ['tool allow', 'tool deny', 'native']) {
+      cli.session.pty.write(command + '\r')
+      await expect
+        .poll(() => rows(cli.projection()).at(-1)?.message.content?.[0]?.text, { timeout: 15000 })
+        .toBe(`Fake response: ${command}`)
+      await expect.poll(() => sessionCliControl(cli.session)?.liveWork()).toBeNull()
+    }
+    expect(cli.messages.filter((m) => m.type === 'mcp:call')).toHaveLength(2)
+    const saved = rows(cli.projection())
+    expect(JSON.stringify(saved)).toContain('Client file content')
+    expect(JSON.stringify(saved)).toContain('Denied on client')
+    expect(JSON.stringify(saved)).toContain('Native tool denied')
+    const exit = exited(cli.session)
+    cli.session.pty.write('/exit\r')
+    await exit
+    const resumed = await start({ resume: cli.session })
+    expect(rows(resumed.projection())).toEqual(saved)
+    resumed.session.pty.write('after resume\r')
+    await expect.poll(() => rows(resumed.projection()).length, { timeout: 15000 }).toBe(saved.length + 2)
+    expect(rows(resumed.projection()).slice(0, saved.length)).toEqual(saved)
+    resumed.session.pty.write('tool deny\r')
+    await expect.poll(() => resumed.messages.filter((m) => m.type === 'mcp:call').length, { timeout: 15000 }).toBe(1)
+    await expect.poll(() => sessionCliControl(resumed.session)?.liveWork()).toBeNull()
+    expect(JSON.stringify(rows(resumed.projection()).slice(saved.length + 2))).toContain('Denied on client')
+    expect(shared()).toEqual(before)
+    // Completed turns are the observed proof of the shared sign-in.
+    expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
+  }, 60000)
+
+  it('never hands a chat the sign-in link: it tells the user to ask an administrator and stops the CLI', async () => {
+    const home = await import('./antigravity-home')
+    const cli = await start({ deferred: true })
+    expect(h.watches).toHaveLength(0)
+    cli.session.attachTranscript?.()
+    expect(h.watches).toHaveLength(1)
+    cli.session.pty.write('/child\r')
+    const pidFile = path.join(cli.session.settingsDir, 'fake-child.pid')
+    await expect.poll(() => fs.existsSync(pidFile)).toBe(true)
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+    expect(cli.session.nativeHooks).toBeTypeOf('function')
+    const exit = exited(cli.session)
+    cli.session.pty.write('/auth\r')
+    await exit
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+    )
+    // No message carries the link (or any Google sign-in URL) to the chat.
+    expect(JSON.stringify(cli.messages)).not.toMatch(/accounts\.google\.com|antigravity\.google\//)
+    expect(cli.messages.some((m) => m.type === 'session:engine-auth')).toBe(false)
+    // The dashboard sees an honest "signed out"; a refresh after the
+    // administrator's sign-in forgets it until a chat shows otherwise.
+    expect(home.antigravityAccount()).toEqual({ loggedIn: false, error: home.ANTIGRAVITY_SIGN_IN_REQUIRED })
+    expect(home.antigravityAccount(true)).toEqual({ loggedIn: null, error: null })
+    expect(cli.session.nativeHooks).toBeUndefined()
+    await expect
+      .poll(
+        () => {
+          try {
+            process.kill(pid, 0)
+            return true
+          } catch {
+            return false
+          }
+        },
+        { timeout: 10000 },
+      )
+      .toBe(false)
+  }, 40000)
+
+  it('ends the turn without looping and still refuses tools when the Bridge hook route is down', async () => {
+    const cli = await start()
+    cli.session.pty.write('/relay-down\r')
+    cli.session.pty.write('native\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end native')
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-stop-loops'), 'utf8')).toBe('0')
+    await expect
+      .poll(() => JSON.stringify(rows(cli.projection())), { timeout: 15000 })
+      .toContain('Native tool denied by Bridge hook')
+  }, 40000)
+
+  it('keeps one sign-in for every session and across a server restart, never inside session data', async () => {
+    const home = path.join(root, 'antigravity-home')
+    const marker = `FAKE-AGY-CREDENTIAL-${Math.random().toString(36).slice(2)}`
+    const first = await start({ dir: path.join(root, 'session-a') })
+    expect(first.output()).toContain('signed-out')
+    first.session.pty.write(`/login ${marker}\r`)
+    await expect.poll(() => first.output(), { timeout: 15000 }).toContain('\r\nsigned-in')
+    // A concurrent second chat sees the same account without signing in.
+    const second = await start({ dir: path.join(root, 'session-b') })
+    expect(second.output()).toContain('signed-in')
+    first.session.pty.write('first text\r')
+    second.session.pty.write('second text\r')
+    await expect.poll(() => first.output(), { timeout: 15000 }).toContain('turn-end first text')
+    await expect.poll(() => second.output(), { timeout: 15000 }).toContain('turn-end second text')
+    for (const cli of [first, second]) {
+      const exit = exited(cli.session)
+      cli.session.pty.kill()
+      await exit
+    }
+    // Container recreation: a new server process, the same volume directory.
+    await closeServers()
+    ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+    vi.resetModules()
+    const third = await start({ dir: path.join(root, 'session-c') })
+    expect(third.output()).toContain('signed-in')
+    const sessionFiles = ['session-a', 'session-b', 'session-c'].flatMap((dir) => files(path.join(root, dir)))
+    expect(sessionFiles.length).toBeGreaterThan(0)
+    for (const file of sessionFiles) expect(fs.readFileSync(file, 'utf8')).not.toContain(marker)
+    // Per-session data stays out of the shared home.
+    for (const file of files(home)) expect(fs.readFileSync(file, 'utf8')).not.toContain('fake-local-secret')
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(home).mode & 0o777).toBe(0o700)
+      expect(fs.statSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json')).mode & 0o777).toBe(0o600)
+      expect(fs.statSync(path.join(root, 'session-a', '.agents', 'mcp_config.json')).mode & 0o777).toBe(0o600)
+    }
+  }, 60000)
+
+  it('refuses a second server on the same Antigravity home and the operator home', async () => {
+    const { prepareAntigravityHome, assertBridgeOwnedAntigravityHome } = await import('./antigravity-home')
+    const home = path.join(root, 'antigravity-home')
+    prepareAntigravityHome(home)
+    const lock = JSON.parse(fs.readFileSync(path.join(home, 'bridge-antigravity.lock'), 'utf8'))
+    ;(await import('./antigravity-home')).releaseAntigravityHomeForTests()
+    // A live server in another container: its heartbeat is fresh.
+    fs.writeFileSync(
+      path.join(home, 'bridge-antigravity.lock'),
+      JSON.stringify({ ...lock, host: 'another-container', pid: 1 }),
+    )
+    expect(() => prepareAntigravityHome(home)).toThrow('Another Bridge server already uses this Antigravity home')
+    expect(() => assertBridgeOwnedAntigravityHome(root, root)).toThrow('operator home')
+    expect(() => assertBridgeOwnedAntigravityHome(path.dirname(root), root)).toThrow('operator home')
+    expect(() => assertBridgeOwnedAntigravityHome(path.join(root, '.kamin-bridge', 'antigravity'), root)).not.toThrow()
+  })
+})

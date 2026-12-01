@@ -82,6 +82,21 @@ describe('transcriptEngine', () => {
       expect(transcriptEngine(path.join(dir, 'missing.jsonl'))).toBeNull()
       fs.writeFileSync(claude, '')
       expect(transcriptEngine(claude)).toBeNull()
+      // Another server's engine is reported as such, never as Claude.
+      fs.writeFileSync(codex, '{"type":"user","engine":"future-engine"}\n')
+      expect(transcriptEngine(codex)).toEqual({ unknown: 'future-engine' })
+      fs.writeFileSync(codex, `{"engine":"future-engine","text":"${'x'.repeat(70 * 1024)}"}\n`)
+      expect(transcriptEngine(codex)).toEqual({ unknown: 'future-engine' })
+      // A cut first line: only a top-level marker counts. A Claude line whose
+      // tool input has its own `engine` key stays Claude.
+      const big = 'x'.repeat(70 * 1024)
+      fs.writeFileSync(codex, `{"type":"user","uuid":"u","engine":"codex","message":{"content":"${big}"}}\n`)
+      expect(transcriptEngine(codex)).toBe('codex')
+      fs.writeFileSync(
+        claude,
+        `{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"engine":"antigravity","s":"a\\"}","t":"${big}"}}]}}\n`,
+      )
+      expect(transcriptEngine(claude)).toBe('claude')
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

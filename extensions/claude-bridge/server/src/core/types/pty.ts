@@ -67,7 +67,8 @@ export interface ConversationBinding {
 
 export interface PtySession {
   id: string
-  /** Agent engine; absent = 'claude' (the PTY-hosted Claude CLI). */
+  /** Agent engine; the core sets it when it registers the session
+   *  (session-core.ts). Optional only for sessions built by tests. */
   engine?: AgentEngineId
   /** Present when the engine is not a PTY CLI (see SessionAgentInput). */
   agentInput?: SessionAgentInput
@@ -104,6 +105,12 @@ export interface PtySession {
   /** Secret token for MCP HTTP auth (per-session) */
   mcpEndpoint?: { id: string; token: string }
   mcpToken: string
+  /** Set by an engine driver whose CLI speaks its own hook protocol (not
+   *  Claude Code's): the shared hook route (hooks/routes.ts) hands it the
+   *  engine's event and payload, and the returned object is the hook's stdout
+   *  JSON (undefined: nothing). A throw answers HTTP 500, so the relay applies
+   *  its per-event failure answer. */
+  nativeHooks?: (event: string, payload: Record<string, unknown>) => object | undefined | Promise<object | undefined>
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else
