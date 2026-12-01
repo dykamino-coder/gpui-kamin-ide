@@ -81,7 +81,7 @@ it('renders every registry engine with the same rows, icon button and accessible
       nodes(card)
         .filter((node) => node.type === 'dt')
         .map(text),
-    ).toEqual(['Models', 'Default model', 'Usage', 'Proxy / TLS'])
+    ).toEqual(['Models', 'Default model', 'Usage', 'Network'])
     const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
     expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
     expect(button.props['data-primary']).toBe(true)

@@ -71,7 +71,7 @@ export function engineDetailItems(engine: DashboardEngine) {
         : undefined,
     },
     {
-      label: 'Proxy / TLS',
+      label: 'Network',
       value: data.network
         ? [
             `Proxy ${data.network.proxy ? 'on' : 'off'}`,
