@@ -135,6 +135,8 @@ mod builder;
 #[cfg(test)]
 mod line_split_tests;
 #[cfg(test)]
+mod math_percent_tests;
+#[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
 mod resize_tests;

@@ -1,0 +1,1 @@
+Calc evaluators: a tree's calc registry also holds evaluators of non-linear calculations (`calc_eval_handle`, a CSS math function with a percentage such as `max(24px, 50% - 630px)`, css-values-4 section 10.10), interned by the host's key and resolved with the percentage basis like the linear `(px, fraction)` pairs; `TaffyTree::clear` drops them with the pairs.

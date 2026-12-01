@@ -1536,6 +1536,9 @@ impl ToTaffy<taffy::style::LengthPercentage> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::LengthPercentage::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::LengthPercentage::calc(math_handle(*math, scale_factor))
+            }
         }
     }
 }
@@ -1550,6 +1553,9 @@ impl ToTaffy<taffy::style::LengthPercentageAuto> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::LengthPercentageAuto::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::LengthPercentageAuto::calc(math_handle(*math, scale_factor))
+            }
         }
     }
 }
@@ -1562,8 +1568,22 @@ impl ToTaffy<taffy::style::Dimension> for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => taffy::style::Dimension::calc(
                 taffy::tree::calc_handle(add * scale_factor, *fraction),
             ),
+            DefiniteLength::Math(math) => {
+                taffy::style::Dimension::calc(math_handle(*math, scale_factor))
+            }
         }
     }
+}
+
+/// KaminIDE patch: the calc handle of a math function length. Taffy works in
+/// device pixels: the evaluator gets the basis back in logical pixels and its
+/// length is scaled again.
+fn math_handle(math: crate::MathLength, scale_factor: f32) -> *const () {
+    let eval = math.evaluator();
+    taffy::tree::calc_eval_handle(
+        (math.key(), scale_factor.to_bits()),
+        std::sync::Arc::new(move |basis: f32| eval(basis / scale_factor) * scale_factor),
+    )
 }
 
 impl ToTaffy<taffy::style::LengthPercentage> for AbsoluteLength {

@@ -129,6 +129,10 @@ fn natural_content_box(holder: &mut Div, style: &BoxStyle, vcx: ValueCx<'_>) -> 
                 };
                 Some(DefiniteLength::Calc(pixels - offset, percentage).into())
             }
+            Some(value @ Len::Math(_)) => match crate::paint::apply::len_to_gpui(value, vcx) {
+                DefiniteLength::Math(math) => Some(DefiniteLength::Math(math.plus(-offset)).into()),
+                _ => return false,
+            },
             _ => return false,
         };
     }

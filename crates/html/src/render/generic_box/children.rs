@@ -90,6 +90,7 @@ pub(crate) async fn generic_children(
                             &merged,
                             &BoxDimensions::for_element(e, &merged),
                             true,
+                            opts.cx.vcx(),
                         ),
                         &merged,
                         reverse,
@@ -109,6 +110,7 @@ pub(crate) async fn generic_children(
                     &merged,
                     &BoxDimensions::for_element(e, &merged),
                     false,
+                    opts.cx.vcx(),
                 ),
                 &merged,
             )

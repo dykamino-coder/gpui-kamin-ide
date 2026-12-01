@@ -3,13 +3,14 @@
 
 use super::len_cx::LenCx;
 use super::len_px::FontCx;
-use crate::style::values::value::{Len, Sum};
+use crate::style::values::value::{Len, MathEval, Sum};
 use crate::values::ValueCx;
 
 impl LenCx<'_> {
     /// The length-percentage terms of a tree the cascade did not fold (a node
-    /// outside inheritance): the context viewport and font are substituted
-    /// without arena writes.
+    /// outside inheritance, or a percentage leaf): the context viewport, font
+    /// and percentage basis are substituted without arena writes. Without a
+    /// basis a tree that compares a percentage with a length stays unresolved.
     pub(super) fn math_terms(self, l: Len, vcx: ValueCx<'_>) -> Option<(f32, f32)> {
         let mut viewport = false;
         let sum = l.math_sum(vcx, |s| {
@@ -21,12 +22,24 @@ impl LenCx<'_> {
                 s.fold_font(f.font_px, || glyph_units(f, vcx))
                     | f.line_px.is_some_and(|line| s.fold_line(line))
             });
-            folded | font
+            let percent = self.basis.is_some_and(|b| s.fold_percent(b));
+            folded | font | percent
         });
         if viewport {
             crate::values::viewport_reads::note(vcx);
         }
         sum?.length_percentage()
+    }
+}
+
+impl Len {
+    /// A tree with a percentage leaf for layout (`Len::math_evaluator`), the
+    /// font-relative leaves folded by `font`.
+    pub fn math_layout(self, font: FontCx<'_>, vcx: ValueCx<'_>) -> Option<(u64, MathEval)> {
+        self.math_evaluator(vcx, |s| {
+            s.fold_font(font.font_px, || glyph_units(font, vcx))
+                | font.line_px.is_some_and(|line| s.fold_line(line))
+        })
     }
 }
 

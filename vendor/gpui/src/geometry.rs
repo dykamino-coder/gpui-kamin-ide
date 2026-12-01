@@ -20,6 +20,9 @@ use taffy::prelude::{TaffyGridLine, TaffyGridSpan};
 
 use crate::{App, DisplayId};
 
+mod math_length;
+pub use math_length::{MathEval, MathLength};
+
 /// Axis in a 2D cartesian space.
 #[derive(Copy, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
 pub enum Axis {
@@ -3478,6 +3481,10 @@ pub enum DefiniteLength {
     /// уходит calc-дескриптором taffy (`taffy::tree::calc_handle`), решается как
     /// точки + доля × база (css-values-4 §10.9: доля доживает до used-value).
     Calc(f32, f32),
+    /// KaminIDE patch: a math function over the percentage basis
+    /// (`max(24px, 50% - 630px)`, css-values-4 §10): not linear, so it reaches
+    /// layout as its evaluator (`MathLength`, `taffy::tree::calc_eval_handle`).
+    Math(MathLength),
 }
 
 impl DefiniteLength {
@@ -3523,6 +3530,13 @@ impl DefiniteLength {
                 };
                 base * fraction + Pixels::from(add)
             }
+            DefiniteLength::Math(math) => {
+                let base = match base_size {
+                    AbsoluteLength::Pixels(px) => px,
+                    AbsoluteLength::Rems(rems) => rems * rem_size,
+                };
+                Pixels::from(math.eval(f32::from(base)))
+            }
         }
     }
 }
@@ -3541,6 +3555,7 @@ impl Display for DefiniteLength {
             DefiniteLength::Calc(add, fraction) => {
                 write!(f, "calc({}% + {}px)", fraction * 100.0, add)
             }
+            DefiniteLength::Math(math) => write!(f, "math(#{:x})", math.key()),
         }
     }
 }
@@ -4089,6 +4104,8 @@ impl IsZero for DefiniteLength {
             DefiniteLength::Absolute(length) => length.is_zero(),
             DefiniteLength::Fraction(fraction) => *fraction == 0.,
             DefiniteLength::Calc(add, fraction) => *add == 0. && *fraction == 0.,
+            // Zero only for some bases; never assumed zero.
+            DefiniteLength::Math(_) => false,
         }
     }
 }

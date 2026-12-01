@@ -34,6 +34,13 @@ use crate::style::computed::FontCx;
 
 /// Ширина/высота/отступ: доля родителя или пиксели.
 pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
+    // A math function with a percentage (`max(24px, 50% - 630px)`) keeps its
+    // tree to used-value time (css-values-4 §10.10): layout evaluates it with
+    // the percentage basis of the box (Gecko `MinMax` in
+    // `LengthPercentage::resolve`, Blink `CalculationExpressionNode`).
+    if let Some((key, eval)) = l.math_layout(FontCx::FALLBACK, vcx) {
+        return gpui::DefiniteLength::Math(gpui::MathLength::intern(key, move |b| eval(b)));
+    }
     match l {
         Len::Px(v) => px(v).into(),
         Len::Pct(v) => relative(v),

@@ -13,44 +13,84 @@
 #[cfg(feature = "std")]
 use std::sync::{Arc, Mutex};
 
-/// The `(px, fraction)` pairs of one tree, deduplicated by bit pattern.
+/// KaminIDE patch: an evaluator of a non-linear calculation (a CSS math
+/// function with a percentage, `max(24px, 50% - 630px)`): the basis to the
+/// value, both in the tree's units.
+#[cfg(feature = "std")]
+pub type CalcEval = Arc<dyn Fn(f32) -> f32 + Send + Sync>;
+
+/// KaminIDE patch: one registered calculation.
+#[cfg(feature = "std")]
+#[derive(Clone)]
+enum Entry {
+    /// `px + fraction × basis`.
+    Pair(f32, f32),
+    /// Any function of the basis.
+    Eval(CalcEval),
+}
+
+#[cfg(feature = "std")]
+impl core::fmt::Debug for Entry {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Pair(px, fraction) => write!(f, "Pair({px}, {fraction})"),
+            Self::Eval(_) => write!(f, "Eval"),
+        }
+    }
+}
+
+/// The calculations of one tree: `(px, fraction)` pairs deduplicated by bit
+/// pattern, evaluators by the host's key.
 #[cfg(feature = "std")]
 #[derive(Debug, Default)]
 pub(crate) struct CalcRegistry {
-    /// KaminIDE patch: Registered pixel and percentage coefficient pairs.
-    pairs: std::vec::Vec<(f32, f32)>,
+    /// KaminIDE patch: Registered calculations.
+    entries: std::vec::Vec<Entry>,
     /// KaminIDE patch: Deduplicated handles indexed by coefficient bit patterns.
     index: std::collections::HashMap<(u32, u32), usize>,
+    /// KaminIDE patch: Deduplicated handles of evaluators by the host's key.
+    evals: std::collections::HashMap<(u64, u32), usize>,
 }
 
 #[cfg(feature = "std")]
 impl CalcRegistry {
     /// KaminIDE patch: Intern a coefficient pair and return its opaque handle.
     fn handle(&mut self, px: f32, fraction: f32) -> *const () {
-        let pairs = &mut self.pairs;
+        let entries = &mut self.entries;
         let at = *self
             .index
             .entry((px.to_bits(), fraction.to_bits()))
             .or_insert_with(|| {
-                pairs.push((px, fraction));
-                pairs.len()
+                entries.push(Entry::Pair(px, fraction));
+                entries.len()
             });
         at.checked_mul(8).expect("calc handle registry overflow") as *const ()
     }
 
-    /// KaminIDE patch: Read coefficients associated with an opaque calc handle.
-    fn pair(&self, handle: *const ()) -> Option<(f32, f32)> {
+    /// KaminIDE patch: Intern an evaluator under the host's key.
+    fn eval_handle(&mut self, key: (u64, u32), eval: CalcEval) -> *const () {
+        let entries = &mut self.entries;
+        let at = *self.evals.entry(key).or_insert_with(|| {
+            entries.push(Entry::Eval(eval));
+            entries.len()
+        });
+        at.checked_mul(8).expect("calc handle registry overflow") as *const ()
+    }
+
+    /// KaminIDE patch: The calculation of an opaque calc handle.
+    fn entry(&self, handle: *const ()) -> Option<Entry> {
         let address = handle as usize;
         if address == 0 || address & 7 != 0 {
             return None;
         }
-        self.pairs.get((address >> 3) - 1).copied()
+        self.entries.get((address >> 3) - 1).cloned()
     }
 
-    /// KaminIDE patch: Remove all registered coefficients and handles.
+    /// KaminIDE patch: Remove all registered calculations and handles.
     pub(crate) fn clear(&mut self) {
-        self.pairs.clear();
+        self.entries.clear();
         self.index.clear();
+        self.evals.clear();
     }
 }
 
@@ -116,31 +156,45 @@ pub fn calc_handle(px: f32, fraction: f32) -> *const () {
     handle.unwrap_or(core::ptr::null())
 }
 
+/// Register an evaluator of a non-linear calculation under the host's `key`
+/// (the expression and the scale it was converted with) in the current
+/// tree's registry; an equal key reuses the handle. Outside a scope: as
+/// `calc_handle`.
 #[cfg(feature = "std")]
-/// KaminIDE patch: Read coefficients associated with an opaque calc handle.
-fn pair(handle: *const ()) -> (f32, f32) {
-    let found = with_current(|r| r.pair(handle)).flatten();
+pub fn calc_eval_handle(key: (u64, u32), eval: CalcEval) -> *const () {
+    let handle = with_current(|r| r.eval_handle(key, eval));
+    debug_assert!(
+        handle.is_some(),
+        "calc handle registered outside TaffyTree::calc_scope"
+    );
+    handle.unwrap_or(core::ptr::null())
+}
+
+#[cfg(feature = "std")]
+/// KaminIDE patch: Resolve an opaque calc handle with a basis.
+fn resolve(handle: *const (), basis: f32) -> f32 {
+    let found = with_current(|r| r.entry(handle)).flatten();
     debug_assert!(
         found.is_some() || handle.is_null(),
         "calc handle unknown to the current tree: {handle:?}"
     );
-    found.unwrap_or((0.0, 0.0))
+    match found {
+        Some(Entry::Pair(px, fraction)) if fraction == 0.0 => px,
+        Some(Entry::Pair(px, fraction)) => px + fraction * basis,
+        Some(Entry::Eval(eval)) => eval(basis),
+        None => 0.0,
+    }
 }
 
 #[cfg(not(feature = "std"))]
-fn pair(_handle: *const ()) -> (f32, f32) {
-    (0.0, 0.0)
+fn resolve(_handle: *const (), _basis: f32) -> f32 {
+    0.0
 }
 
 /// Resolve an opaque registered handle without dereferencing it. An unknown
 /// handle is a broken link (debug assertion); it resolves to 0 explicitly.
 pub fn calc_value(handle: *const (), basis: f32) -> f32 {
-    let (px, fraction) = pair(handle);
-    if fraction == 0.0 {
-        px
-    } else {
-        px + fraction * basis
-    }
+    resolve(handle, basis)
 }
 
 #[cfg(all(test, feature = "std"))]
@@ -199,8 +253,21 @@ mod tests {
         let tree = registry();
         let _scope = enter(&tree);
         calc_handle(1.0, 0.5);
+        calc_eval_handle((7, 0), Arc::new(|basis| basis));
         tree.lock().unwrap().clear();
-        assert!(tree.lock().unwrap().pairs.is_empty());
+        let cleared = tree.lock().unwrap();
+        assert!(cleared.entries.is_empty() && cleared.evals.is_empty());
+    }
+
+    #[test]
+    fn an_evaluator_resolves_with_the_basis_and_is_shared_by_its_key() {
+        let tree = registry();
+        let _scope = enter(&tree);
+        let max = calc_eval_handle((1, 0), Arc::new(|basis| (0.5 * basis - 630.0).max(24.0)));
+        assert_eq!(max, calc_eval_handle((1, 0), Arc::new(|_| unreachable!())));
+        assert_ne!(max, calc_handle(24.0, 0.0));
+        assert_eq!(calc_value(max, 2000.0), 370.0);
+        assert_eq!(calc_value(max, 800.0), 24.0);
     }
 
     #[test]
