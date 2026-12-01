@@ -27,11 +27,6 @@ pub struct RetainedPaint {
     pub(super) allowed: (u32, u32),
     /// The composition groups it made: an index range of the frame's list.
     pub(super) groups: (u32, u32),
-    /// KaminIDE patch: painted inside a rounded overflow clip at its scroll
-    /// level (`Window::level_corner_clip`), whose curve its primitives carry
-    /// with their own: a copy moved apart from that box would move the box's
-    /// corners with it, so it is not movable (`retained_movable`).
-    pub(super) curved: bool,
 }
 
 impl RetainedPrepaint {
@@ -70,7 +65,7 @@ impl RetainedPaint {
     }
 
     pub(super) fn of(range: Range<PaintIndex>, replayable: bool, allowed: (u32, u32)) -> Self {
-        Self { range: range.start.pack()..range.end.pack(), replayable, allowed, groups: (0, 0), curved: false }
+        Self { range: range.start.pack()..range.end.pack(), replayable, allowed, groups: (0, 0) }
     }
 
     pub(crate) fn range(&self) -> Range<PaintIndex> {
@@ -87,7 +82,7 @@ impl RetainedPaint {
         range.end.scene_index = layer.end.scene_index;
         (range.start.hit_at, range.end.hit_at) = (layer.start.hit_at, layer.end.hit_at);
         (range.start.hit_index, range.end.hit_index) = (layer.start.hit_index, layer.end.hit_index);
-        RetainedPaint { groups: self.groups, curved: self.curved || inner.curved, ..RetainedPaint::of(range, self.replayable && inner.replayable, self.allowed) }
+        RetainedPaint { groups: self.groups, ..RetainedPaint::of(range, self.replayable && inner.replayable, self.allowed) }
     }
 
     /// Whether these commands can be copied into a later frame unchanged and
@@ -106,7 +101,6 @@ impl RetainedPaint {
             return false;
         }
         self.range.end = next.range.end;
-        self.curved |= next.curved;
         self.replayable &= next.replayable && self.join_groups(next);
         self.allowed.0 = self.allowed.0.wrapping_add(next.allowed.0);
         self.allowed.1 = self.allowed.1.wrapping_add(next.allowed.1);
@@ -244,7 +238,6 @@ impl Window {
     /// Run the paint of a subtree and return its range in this frame.
     pub fn record_retained_paint<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, RetainedPaint) {
         let root = self.retained_root_environment();
-        let curved = !self.level_corner_clip().is_none();
         let groups = self.next_frame.scene.groups.len();
         let start = self.paint_index();
         let before = self.next_frame.scene.ink_allowed;
@@ -255,9 +248,7 @@ impl Window {
         let after = self.next_frame.scene.ink_allowed;
         let allowed = (after.0.wrapping_sub(before.0), after.1.wrapping_sub(before.1));
         let made = groups..self.next_frame.scene.groups.len();
-        let mut paint = RetainedPaint::of(start..self.paint_index(), replayable, allowed).grouped(made);
-        paint.curved = curved;
-        (result, paint)
+        (result, RetainedPaint::of(start..self.paint_index(), replayable, allowed).grouped(made))
     }
 
     /// Copy replayable paint output recorded in the previous frame into this one.
@@ -293,7 +284,6 @@ impl Window {
         let (a, b) = (&paints.start, &paints.end);
         let hitboxes = &self.next_frame.hitboxes[p.hitboxes_index..q.hitboxes_index];
         paint.replayable()
-            && !paint.curved
             && hitboxes
                 .iter()
                 .all(|h| h.content_mask.bounds.intersect(&h.bounds) == h.bounds)
