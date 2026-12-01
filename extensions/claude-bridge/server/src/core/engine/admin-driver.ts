@@ -13,6 +13,8 @@ export interface EngineTerminalLaunch {
   args: string[]
   env?: Record<string, string>
   release?: () => Promise<void>
+  /** Typed into the CLI once its output shows `ready` (its input prompt): a slash command of the TUI. */
+  typeWhenReady?: { ready: string; text: string }
 }
 
 /** Execution belongs to the registered driver, never to a public capability name. */
@@ -30,9 +32,14 @@ export class EngineAccountActionError extends Error {
   }
 }
 
-export function shellCommand(command: string): () => Promise<EngineTerminalLaunch> {
-  return async () =>
-    process.platform === 'win32'
+export function shellCommand(
+  command: string,
+  typeWhenReady?: EngineTerminalLaunch['typeWhenReady'],
+): () => Promise<EngineTerminalLaunch> {
+  return async () => ({
+    ...(process.platform === 'win32'
       ? { file: 'cmd.exe', args: ['/d', '/s', '/c', command] }
-      : { file: process.env.SHELL || '/bin/bash', args: ['-c', command] }
+      : { file: process.env.SHELL || '/bin/bash', args: ['-c', command] }),
+    ...(typeWhenReady ? { typeWhenReady } : {}),
+  })
 }

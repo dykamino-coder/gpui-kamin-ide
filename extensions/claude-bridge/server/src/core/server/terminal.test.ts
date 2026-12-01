@@ -221,3 +221,41 @@ describe('terminal launch contract', () => {
     expect(JSON.parse(ws.send.mock.calls[0]![0]).data).toContain('home is busy')
   })
 })
+
+describe('a console action that types a TUI command', () => {
+  it('types the command once, after the CLI shows its prompt, through escape sequences', async () => {
+    const events = new EventEmitter()
+    const write = vi.fn()
+    mocks.spawn.mockReturnValue({
+      kill: vi.fn(),
+      write,
+      onData: (fn: (...args: any[]) => void) => events.on('data', fn),
+      onExit: (fn: (...args: any[]) => void) => events.on('exit', fn),
+    })
+    const server = createServer()
+    attachTerminalWebSocket(server)
+    const route = mocks.route
+    server.on('upgrade', (request, socket, head) => {
+      route.handleUpgrade(request, socket, head, (ws: WebSocket) => route.emit('connection', ws, request))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const port = (server.address() as { port: number }).port
+    const client = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal?engine=antigravity&command=usage`)
+    try {
+      await new Promise<void>((resolve, reject) => client.once('open', resolve).once('error', reject))
+      await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce())
+      events.emit('data', 'Signing in...')
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(write).not.toHaveBeenCalled()
+      events.emit('data', '\x1b[2m? for \x1b[0mshortcuts')
+      events.emit('data', '? for shortcuts')
+      await vi.waitFor(() => expect(write).toHaveBeenCalledWith('/usage\r'))
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      expect(write).toHaveBeenCalledOnce()
+    } finally {
+      client.terminate()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      route.close()
+    }
+  })
+})

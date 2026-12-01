@@ -48,8 +48,11 @@ describe('terminal engine actions', () => {
     expect(quickCommands(engines[2]).map((command) => command.label)).toEqual([
       'Antigravity',
       'Resume',
+      'Auth Status',
+      'Usage',
       'Models',
       'Login',
+      'Logout',
       'Exit',
     ])
     expect(

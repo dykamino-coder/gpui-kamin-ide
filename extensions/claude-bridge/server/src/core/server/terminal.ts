@@ -29,6 +29,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
 
   wss.on('connection', async (ws: WS, request) => {
     let pty: ReturnType<typeof import('node-pty').spawn>
+    let pendingType: EngineTerminalLaunch['typeWhenReady']
     let release: (() => Promise<void>) | undefined
     let disconnected = false
     ws.once('close', () => {
@@ -40,6 +41,7 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
       const params = new URL(request.url ?? '/', 'http://localhost').searchParams
       const launch = await launchEngineCommand(params.get('engine') ?? '', params.get('command') ?? '')
       release = launch.release
+      pendingType = launch.typeWhenReady
       if (disconnected) {
         await release?.()
         return
@@ -95,8 +97,20 @@ export function attachTerminalWebSocket(_server: HttpServer): void {
         ws.send(JSON.stringify({ type: 'output', data }))
       }
     }
+    // A launch may name a TUI command to type once the CLI shows its input prompt.
+    let seen = ''
     pty.onData((data: string) => {
       if (exited || disconnected) return
+      if (pendingType) {
+        seen = (seen + data.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')).slice(-4000)
+        if (seen.includes(pendingType.ready)) {
+          const text = pendingType.text
+          pendingType = undefined
+          setTimeout(() => {
+            if (!exited) pty.write(`${text}\r`)
+          }, 300)
+        }
+      }
       outputBuffer += data
       // Reset trailing timer on each chunk — wait for gap in output
       if (trailTimer) clearTimeout(trailTimer)
