@@ -22,6 +22,26 @@ pub(crate) enum Mode {
 }
 
 impl Mode {
+    /// The mode named by `--mode`.
+    pub(crate) fn parse(name: &str) -> Result<Self, &'static str> {
+        Ok(match name {
+            "cold" => Self::Cold,
+            "warm" => Self::Warm,
+            "both" => Self::Both,
+            "relayout" => Self::Relayout,
+            "scroll" => Self::Scroll,
+            "smooth-scroll" => Self::Smooth,
+            "edit" => Self::Edit,
+            "pointer" => Self::Pointer,
+            "hover-scroll" => Self::HoverScroll,
+            _ => {
+                return Err(
+                    "mode must be cold, warm, both, relayout, scroll, smooth-scroll, edit, pointer or hover-scroll",
+                );
+            }
+        })
+    }
+
     /// Modes on the live clock: no deterministic animation elapsed is set.
     pub(crate) fn live(self) -> bool {
         matches!(self, Self::Smooth | Self::HoverScroll)

@@ -60,6 +60,8 @@ pub(super) struct Args {
     pub(super) fresh_check_dir: Option<PathBuf>,
     /// DevTools `why` journal of each sampled frame into this directory (`why`).
     pub(super) why: Option<PathBuf>,
+    /// `--why-geometry`: the journal also records frame geometry by node.
+    pub(super) why_geometry: bool,
     /// One platform pointer move to this CSS point before the cold frame (`--pointer X,Y`).
     pub(super) pointer: Option<(f32, f32)>,
     pub(super) surface: Surface,
@@ -107,6 +109,7 @@ impl Args {
             frame_diff_dir: None,
             fresh_check_dir: None,
             why: None,
+            why_geometry: false,
             pointer: None,
             surface: Surface::Offscreen,
             plan: None,
@@ -124,8 +127,9 @@ impl Args {
                 out.scroll_back = true;
                 continue;
             }
-            if flag == "--trace-frames" {
-                out.trace_frames = true;
+            if flag == "--trace-frames" || flag == "--why-geometry" {
+                out.trace_frames |= flag == "--trace-frames";
+                out.why_geometry |= flag == "--why-geometry";
                 continue;
             }
             let value = args.next().ok_or("missing option value")?;
@@ -154,24 +158,7 @@ impl Args {
                         return Err("runs must be 1..100000".into());
                     }
                 }
-                "--mode" => {
-                    out.mode = match value.as_str() {
-                        "cold" => Mode::Cold,
-                        "warm" => Mode::Warm,
-                        "both" => Mode::Both,
-                        "relayout" => Mode::Relayout,
-                        "scroll" => Mode::Scroll,
-                        "smooth-scroll" => Mode::Smooth,
-                        "edit" => Mode::Edit,
-                        "pointer" => Mode::Pointer,
-                        "hover-scroll" => Mode::HoverScroll,
-                        _ => {
-                            return Err(
-                                "mode must be cold, warm, both, relayout, scroll, smooth-scroll, edit, pointer or hover-scroll".into()
-                            );
-                        }
-                    };
-                }
+                "--mode" => out.mode = Mode::parse(&value)?,
                 "--edit" => out.edit = super::edit::Edit::parse(&value)?,
                 "--edit-markup" => {
                     if out.edit_markup.replace(value.into()).is_some() {

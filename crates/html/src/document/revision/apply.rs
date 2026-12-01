@@ -87,15 +87,17 @@ impl Document {
         )
     }
 
-    /// Записать пакет в исходный DOM и собрать его заново в свежем состоянии.
+    /// Write the batch into the source DOM and build it anew in a fresh state;
+    /// `why` is the rebuild ledger's reason (`plan_refused`, `children`, `media`).
     pub(super) fn rebuild(
         &mut self,
         batch: &mut Batch,
-        invalidation: Option<crate::dom::invalidation::Changed>,
+        (invalidation, why): (Option<crate::dom::invalidation::Changed>, &'static str),
         theme_css: &str,
         key: u64,
         revision: crate::budget::RevisionBudget,
     ) -> Result<BuildReport, DocumentFailure> {
+        use kamin_style::journal::Work;
         let mut input = self
             .state
             .values
@@ -158,6 +160,13 @@ impl Document {
                     .and_then(crate::dom::invalidation::Invalidation::finish);
                 self.hand_over_reuse(&mut next, restyled);
                 *self = next;
+                // DevTools `why`: every element was styled and built again.
+                if crate::why::enabled() {
+                    let n = self.state.values.traversal.elements().len() as u64;
+                    let detail = || format!("the document ({n} elements)");
+                    kamin_style::journal::rebuild(Work::Style, 0, n, why, detail);
+                    kamin_style::journal::rebuild(Work::Build, 0, n, why, detail);
+                }
                 Ok(self.report())
             }
             Err((failure, source)) => {
