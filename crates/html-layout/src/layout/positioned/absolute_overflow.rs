@@ -19,7 +19,6 @@ pub fn probe(
     style: &BoxStyle,
     positioning: &Rc<Positioning>,
     vcx: ValueCx<'_>,
-    build: ChildBuild,
 ) -> Option<AnyElement> {
     let display = style.reset_box_layout.display;
     if !matches!(display, Some(Display::Flex | Display::InlineFlex)) || style.self_node == 0 {
@@ -29,14 +28,10 @@ pub fn probe(
     let padding = style.reset_box_layout.padding;
     let sink = positioning.flex_content.clone();
     let values = vcx.keep();
-    Some(sink.record_with(move |g, window| {
+    Some(sink.record_with(move |g, _| {
         let bounds = g.bounds;
         let vcx = values.vcx();
-        let side = |length: Option<Len>| {
-            build
-                .length(length.unwrap_or(Len::Px(0.0)), vcx)
-                .to_pixels(bounds.size.width.into(), window.rem_size())
-        };
+        let side = |length: Option<Len>| px(used_px(length, f32::from(bounds.size.width), vcx));
         let left = side(padding.left);
         let top = side(padding.top);
         let content = Bounds::new(
@@ -145,14 +140,12 @@ impl Plan {
         child: AnyElement,
         vcx: ValueCx<'_>,
         layout: &std::rc::Rc<crate::layout::layout_state::LayoutState>,
-        build: ChildBuild,
     ) -> AnyElement {
         SafePlace {
             child,
             plan: self,
             values: vcx.keep(),
             layout: layout.clone(),
-            build,
         }
         .hooked()
     }
@@ -162,7 +155,6 @@ impl Plan {
         window: &Window,
         vcx: ValueCx<'_>,
         anchors: &crate::layout::positioned::anchor::AnchorState,
-        build: ChildBuild,
     ) -> gpui::Point<Pixels> {
         let Some(flex) = self.positioning.flex_content(self.flex) else {
             return point(px(0.0), px(0.0));
@@ -185,13 +177,9 @@ impl Plan {
         let (origin, extent) = axis(bounds);
         let (start, size) = axis(flex);
         let (cb_start, cb_size) = axis(cb);
-        let margin = self.margin.map(|length| {
-            f32::from(
-                build
-                    .length(length.unwrap_or(Len::Px(0.0)), vcx)
-                    .to_pixels(cb.size.width.into(), window.rem_size()),
-            )
-        });
+        let margin = self
+            .margin
+            .map(|length| used_px(length, f32::from(cb.size.width), vcx));
         let placed = place(
             (extent + margin[0] + margin[1]).max(0.0),
             origin - margin[0],
@@ -221,7 +209,20 @@ struct SafePlace {
     values: crate::values::ValueDoc,
     /// Layout state of the same document: containing-block registry.
     layout: std::rc::Rc<crate::layout::layout_state::LayoutState>,
-    build: ChildBuild,
+}
+
+/// A padding or margin of the probe or the plan in pixels against `basis`,
+/// computed now: no layout length (`DefiniteLength::Math`) is made, so a
+/// math function with a percentage interns nothing outside a style's
+/// leases. The cascade already folded viewport units; a leftover one, or a
+/// value that is not a length, adds nothing.
+fn used_px(length: Option<Len>, basis: f32, vcx: ValueCx<'_>) -> f32 {
+    let lengths = crate::style::computed::LenCx {
+        basis: Some(basis),
+        font: Some(crate::style::computed::FontCx::FALLBACK),
+        viewport: None,
+    };
+    length.and_then(|l| lengths.px(l, vcx)).unwrap_or(0.0)
 }
 impl Wrap for SafePlace {
     fn child(&mut self) -> &mut AnyElement {
@@ -229,13 +230,9 @@ impl Wrap for SafePlace {
     }
 
     fn prepaint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let shift = self.plan.shift(
-            bounds,
-            window,
-            self.values.vcx(),
-            &self.layout.anchors,
-            self.build,
-        );
+        let shift = self
+            .plan
+            .shift(bounds, window, self.values.vcx(), &self.layout.anchors);
         window.with_exact_element_offset(shift, |window| self.child.prepaint(window, cx));
     }
 }

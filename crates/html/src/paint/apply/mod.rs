@@ -34,6 +34,15 @@ use crate::style::computed::FontCx;
 
 /// Ширина/высота/отступ: доля родителя или пиксели.
 pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
+    // A math function with a percentage (`max(24px, 50% - 630px)`) keeps its
+    // tree to used-value time (css-values-4 §10.10): layout evaluates it with
+    // the percentage basis of the box (Gecko `MinMax` in
+    // `LengthPercentage::resolve`, Blink `CalculationExpressionNode`).
+    if let Len::Math(_) = l
+        && let Some(math) = math_length(l, vcx)
+    {
+        return math;
+    }
     match l {
         Len::Px(v) => px(v).into(),
         Len::Pct(v) => relative(v),
@@ -77,6 +86,36 @@ pub(crate) fn len_to_gpui(l: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
         Len::Anchor(_) => px(0.0).into(),
         Len::Auto | Len::MinContent | Len::MaxContent | Len::FitContent => relative(1.0),
     }
+}
+
+/// The layout evaluator of a math tree with a percentage; kept out of line so
+/// the frames of the recursive box builders that inline `len_to_gpui` stay
+/// small (deep documents run on a fixed stack).
+#[inline(never)]
+fn math_length(l: Len, vcx: ValueCx<'_>) -> Option<gpui::DefiniteLength> {
+    let expr = l.math_layout(FontCx::FALLBACK, vcx)?;
+    Some(gpui::DefiniteLength::Math(gpui::MathLength::intern(
+        std::sync::Arc::new(expr),
+    )))
+}
+
+/// Run `build` on `d` and keep the leases of the math function lengths it
+/// interned with `d`'s style (`gpui::Style::math_leases`): their
+/// expressions live while the style does.
+pub(crate) fn with_math_leases(d: Div, build: impl FnOnce(Div) -> Div) -> Div {
+    let (mut d, leases) = gpui::MathLength::collect_leases(|| build(d));
+    keep_math_leases(&mut d, leases);
+    d
+}
+
+/// Add `leases` to those `d`'s style keeps.
+pub(crate) fn keep_math_leases(d: &mut impl gpui::Styled, leases: gpui::MathLeases) {
+    if leases.is_empty() {
+        return;
+    }
+    let style = d.style();
+    let kept = style.math_leases.take().unwrap_or_default();
+    style.math_leases = Some(kept.merged(leases));
 }
 
 /// Заливка градиентом: радиальный — своим тегом (патч GPUI), линейный —
@@ -159,8 +198,17 @@ pub(crate) fn apply_for_decorations_with_dimensions(
     dimensions: Option<crate::layout::block::sizing::BoxDimensions>,
     vcx: ValueCx<'_>,
 ) -> Div {
-    let mut d = d;
-    d = match dimensions {
+    // The math function lengths of every step live with this style.
+    with_math_leases(d, |d| apply_steps(d, c, dimensions, vcx))
+}
+
+fn apply_steps(
+    d: Div,
+    c: &BoxStyle,
+    dimensions: Option<crate::layout::block::sizing::BoxDimensions>,
+    vcx: ValueCx<'_>,
+) -> Div {
+    let mut d = match dimensions {
         Some(sizes) => apply_layout_with_dimensions(d, c, sizes, vcx),
         None => apply_layout(d, c, vcx),
     };

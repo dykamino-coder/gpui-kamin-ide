@@ -3268,6 +3268,13 @@ impl Window {
             .render_to_image(&self.rendered_frame.scene)
     }
 
+    /// KaminIDE patch: the calculations the window's layout tree registers
+    /// (`calc()` pairs and math function uses), for tests of their bound.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn layout_calc_entries(&self) -> usize {
+        self.layout_engine.as_ref().map_or(0, |engine| engine.calc_entries())
+    }
+
     /// Returns the quads in the most recently rendered frame's scene, so tests can assert on
     /// painted output without rasterizing the frame. Quad bounds are in scaled pixels and are
     /// not clipped; each quad carries the content mask it will be clipped to when drawn. Quads
