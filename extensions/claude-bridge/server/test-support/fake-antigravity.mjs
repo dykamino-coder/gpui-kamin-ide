@@ -226,7 +226,14 @@ await rpc('initialize', {
   clientInfo: { name: 'fake-agy', version: '0' },
 })
 // Как настоящий клиент MCP: вызывает только инструменты из tools/list шлюза.
-const listed = new Set(((await rpc('tools/list', {})).result?.tools ?? []).map((tool) => tool.name))
+// agy 1.5.21 declares to the model directly only the tools a server marks
+// `_meta["antigravity/alwaysLoad"]: true`; the rest are loaded on demand, and
+// on the stand the model then saw no Bridge tool at all (live turn, 01.12).
+const listedTools = (await rpc('tools/list', {})).result?.tools ?? []
+const listed = new Set(listedTools.map((tool) => tool.name))
+const declared = new Set(
+  listedTools.filter((tool) => tool._meta?.['antigravity/alwaysLoad'] === true).map((tool) => tool.name),
+)
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
 process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
@@ -307,17 +314,16 @@ async function turn(text) {
     process.stdout.write('\r\nInterrupted\r\nagy> ')
     return
   }
-  if (text.startsWith('tool ') || text === 'native') {
-    const tool = text === 'tool client' ? 'ClientLookup' : 'Read'
+  const wanted = text === 'tool client' ? 'ClientLookup' : 'Read'
+  if (text.startsWith('tool ') && !declared.has(wanted)) {
+    // The model has no declaration for the tool: it answers without calling it.
+    respond({ content: `No Bridge MCP tools are available: ${text}` })
+  } else if (text.startsWith('tool ') || text === 'native') {
+    const tool = wanted
     const input = { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
-    // agy 1.5.20 calls an MCP tool lazily through call_mcp_tool or by its eager
-    // name mcp_<server>_<tool>; run_command is a native tool.
-    const [name, args] =
-      text === 'native'
-        ? ['run_command', { CommandLine: 'ls' }]
-        : text === 'tool client'
-          ? [`mcp_bridge_${tool}`, input]
-          : ['call_mcp_tool', { ServerName: 'bridge', ToolName: tool, Arguments: input }]
+    // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
+    // format string mcp_%s_%s); run_command is a native tool.
+    const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]
     // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
     const encoded = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, JSON.stringify(value)]))
     const permission = await hook('PreToolUse', {
