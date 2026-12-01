@@ -42,7 +42,10 @@ export const dashboardEngine = z.object({
     .object({
       models: num.optional(),
       defaultModel: str.optional(),
-      quotas: z.array(z.object({ label: str, remaining: num, limit: num, unit: str })).optional(),
+      quotas: z
+        .array(z.object({ label: str, description: str.optional(), remaining: num, limit: num, unit: str }))
+        .optional(),
+      quotasAt: str.optional(),
       usage: z.object({ inputTokens: num, outputTokens: num }).optional(),
       network: z.object({ proxy: bool, tlsVerify: bool.optional() }).optional(),
     })

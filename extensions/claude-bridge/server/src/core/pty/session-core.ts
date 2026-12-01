@@ -711,9 +711,18 @@ export async function restartWithSettings(
   const id = session.cliConversationId
   if (id && (session.conversation || driver.hasNativeConversation?.(session.settingsDir, id) !== false))
     return restartResumed(sessionId, settings, ws, userName, tokenId)
+  // The client registered its tools and sent the chat's context once, at
+  // create: the fresh start keeps them (a copy, the old session is torn down).
+  const carried = {
+    registeredTools: [...session.registeredTools],
+    registeredResources: [...session.registeredResources],
+    registeredResourceTemplates: [...session.registeredResourceTemplates],
+    registeredPrompts: [...session.registeredPrompts],
+  }
   session.isRestarting = true
   destroySession(sessionId, settings.model !== session.model ? 'model_restart' : 'effort_restart')
   return createSession(ws, userName, tokenId, {
+    ...engineSwitchLaunchContext(session.launchConfig),
     engine: session.engine,
     cwd: session.cwd,
     cols: 120,
@@ -722,6 +731,8 @@ export async function restartWithSettings(
     effort: settings.effort || undefined,
     protocolVersion: session.streamProtocol ?? 0,
     host: session.host,
+    bearerHash: session.bearerHash,
+    carryRegistrations: carried,
   })
 }
 

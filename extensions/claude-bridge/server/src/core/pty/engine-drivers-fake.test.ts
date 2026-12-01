@@ -64,6 +64,8 @@ vi.mock('./engine-drivers', async (original) => {
         registeredResourceTemplates: [],
         registeredPrompts: [],
         cliConversationId: null,
+        bearerHash: launch.config.bearerHash,
+        launchConfig: { ...launch.config, carryRegistrations: undefined },
         pty: {
           pid: 0,
           kill: () => {
@@ -164,9 +166,17 @@ describe('a third engine through the driver registry', () => {
   })
 
   it('restarts a chat its engine never wrote afresh, on the same engine, with the new settings', async () => {
-    const session = await core.createSession(socket, 'alice', 'tid-a', { engine: 'fake' as never, cwd: '/work' })
+    const session = await core.createSession(socket, 'alice', 'tid-a', {
+      engine: 'fake' as never,
+      cwd: '/work',
+      basePrompt: 'Standing rules',
+      bearerHash: 'bearer-hash',
+    })
     // Named by the CLI's start, before any turn wrote the conversation.
     session.cliConversationId = '0b6f3f3e-1c1a-4c55-9e1b-7a1d2c3b4a59'
+    // The client registered its tools once, at create; the fresh start keeps them.
+    const tool = { name: 'ClientLookup', description: 'Client lookup', inputSchema: { type: 'object' as const } }
+    session.registeredTools.push(tool)
     const next = await core.restartWithSettings(
       session.id,
       { model: 'another-model', effort: 'low' },
@@ -178,5 +188,7 @@ describe('a third engine through the driver registry', () => {
     expect(next.engine).toBe('fake')
     expect(h.launches[1]!.config).toMatchObject({ engine: 'fake', model: 'another-model', effort: 'low', cwd: '/work' })
     expect(h.launches[1]!.config.resumeConversationId).toBeUndefined()
+    expect(h.launches[1]!.config).toMatchObject({ basePrompt: 'Standing rules', bearerHash: 'bearer-hash' })
+    expect(h.launches[1]!.config.carryRegistrations?.registeredTools).toEqual([tool])
   })
 })

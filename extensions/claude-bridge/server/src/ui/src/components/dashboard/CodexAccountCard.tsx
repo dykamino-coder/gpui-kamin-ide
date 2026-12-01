@@ -19,6 +19,14 @@ function actionError(error: unknown): CodexErrorInfo {
     : toCodexError(null, (error as Error)?.message ?? String(error))
 }
 
+/** Every engine's Sign out asks first: the account is the server's, shared by
+ *  every chat, and the button sits where Sign in was a moment ago. */
+export function confirmSignOut(displayName: string): boolean {
+  return confirm(
+    `Sign out of the ${displayName} account?\nChats using this engine will stop working until an administrator signs in again.`,
+  )
+}
+
 /** Общий контроллер device-code входа; представление карточки находится в EngineCard. */
 export function useDeviceAccount(active: boolean, engine: { id: string; displayName: string }) {
   const [status, setStatus] = useState<CodexAccountStatus | null>(null)
@@ -109,12 +117,7 @@ export function useDeviceAccount(active: boolean, engine: { id: string; displayN
     )
   const cancel = () => run(() => api.cancelEngineLogin(engine.id))
   const signOut = () => {
-    if (
-      !confirm(
-        `Sign out of the ${engine.displayName} account?\nChats using this engine will stop working until an administrator signs in again.`,
-      )
-    )
-      return
+    if (!confirmSignOut(engine.displayName)) return
     void run(() => api.logoutEngine(engine.id))
   }
 

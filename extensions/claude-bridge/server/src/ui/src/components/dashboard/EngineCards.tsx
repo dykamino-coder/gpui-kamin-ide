@@ -5,7 +5,7 @@ import { api } from '../../services/api-client'
 import { dashboardEngines, engineInventoryState, requestedTerminalCommand } from '../../signals/engines'
 import { ptySessions } from '../../signals/server'
 import { StatusCard } from './StatusCard'
-import { DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
+import { confirmSignOut, DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
 import styles from './EngineCards.module.css'
 import { navigateToConsole } from '../../router'
 
@@ -59,9 +59,13 @@ export function engineDetailItems(engine: DashboardEngine) {
     { label: 'Models', value: data.models === undefined ? undefined : String(data.models) },
     { label: 'Default model', value: data.defaultModel },
     {
+      // One line on every card, so the rows below stay level across cards: the
+      // bucket with the least left, by name, and how many more there are; every
+      // bucket with what it counts is in the tooltip and in Account details.
       label: 'Quotas',
-      value: data.quotas?.length
-        ? data.quotas.map((q) => `${q.label}: ${q.remaining} / ${q.limit}${q.unit} remaining`).join('; ')
+      value: quotaSummary(data.quotas),
+      title: data.quotas?.length
+        ? [...engineQuotaItems(engine).map((q) => `${q.label}: ${q.value}`)].join('\n')
         : undefined,
     },
     {
@@ -82,11 +86,33 @@ export function engineDetailItems(engine: DashboardEngine) {
         : undefined,
     },
   ]
-  // Every engine shows the same rows; a value the engine does not report is a dash.
-  // Quotas appear only where an account reports them.
-  return rows
-    .filter((row) => row.label !== 'Quotas' || !!row.value)
-    .map((row) => ({ label: row.label, value: row.value || '—' }))
+  // Every engine shows the same rows, so the cards line up; a value the engine
+  // does not report (yet) is a dash.
+  return rows.map((row) => ({ label: row.label, value: row.value || '—', ...(row.title ? { title: row.title } : {}) }))
+}
+
+type Quota = NonNullable<NonNullable<DashboardEngine['details']>['quotas']>[number]
+const quotaShare = (q: Quota) => (q.unit === '%' ? `${q.remaining}%` : `${q.remaining} / ${q.limit}${q.unit}`)
+
+/** `Gemini 5h 42% · 3 more`: the bucket with the smallest share left. */
+export function quotaSummary(quotas: readonly Quota[] | undefined): string | undefined {
+  if (!quotas?.length) return undefined
+  const lowest = quotas.reduce((a, b) => (b.remaining / b.limit < a.remaining / a.limit ? b : a))
+  return `${lowest.label} ${quotaShare(lowest)}${quotas.length > 1 ? ` · ${quotas.length - 1} more` : ''}`
+}
+
+/** Each quota bucket with its name (and what it counts), as Account details lists them. */
+export function engineQuotaItems(engine: DashboardEngine) {
+  const quotas = engine.details?.quotas ?? []
+  const at = engine.details?.quotasAt
+  return [
+    ...quotas.map((q) => ({
+      label: q.description ? `${q.label} (${q.description})` : q.label,
+      value: `${q.remaining} / ${q.limit}${q.unit} remaining`,
+    })),
+    // The age of the numbers, visible without hovering (touch, keyboard).
+    ...(quotas.length && at ? [{ label: 'Quotas as of', value: new Date(at).toLocaleString() }] : []),
+  ]
 }
 
 export function EngineCard({
@@ -145,8 +171,31 @@ export function EngineCard({
     requestedTerminalCommand.value = { engine: engine.id, command: engine.loginCommand! }
     navigateToConsole()
   }
+  // The engine's own Logout from its console commands: an account action
+  // (device sign-in) or a CLI launch run in the console, as the console runs it.
+  const logoutCommand = engine.console.commands.find(
+    (command) =>
+      ('account' in command && command.account === 'logout') || ('launch' in command && command.launch === 'logout'),
+  )
+  const canLogout =
+    !!logoutCommand &&
+    engine.cli.available &&
+    (deviceLogin ? device.view.canSignOut : engine.enabled && engine.runnable)
+  const logout = () => {
+    if (!canLogout || !logoutCommand) return
+    // The device account asks in its own signOut, the same question.
+    if ('account' in logoutCommand) {
+      void device.signOut()
+      return
+    }
+    if (!confirmSignOut(engine.displayName)) return
+    requestedTerminalCommand.value = { engine: engine.id, command: logoutCommand.launch }
+    navigateToConsole()
+  }
+  const signedIn = !!account.loggedIn
   const details = engineDetailItems(engine)
   const hasDetails = device.status?.loggedIn || accountDetails?.items?.length || accountDetails?.content
+  const quotaItems = engineQuotaItems(engine)
   return (
     <section class={styles.card} data-engine-card={engine.id} aria-label={engine.displayName}>
       <StatusCard
@@ -163,20 +212,38 @@ export function EngineCard({
         }}
       >
         <div class={styles.actions}>
-          <button
-            class={styles.signIn}
-            data-engine-sign-in
-            data-primary={!!account.error || !account.loggedIn}
-            type="button"
-            disabled={!canLogin || !!account.loggedIn || device.busy || !!device.view.pending}
-            onClick={login}
-          >
-            <i
-              class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'}
-              aria-hidden="true"
-            />
-            Sign in with {engine.displayName}
-          </button>
+          {/* One account slot of one size on every card: sign in, or sign out once signed in. */}
+          {signedIn ? (
+            <button
+              class={styles.signIn}
+              data-engine-sign-out
+              data-primary={false}
+              type="button"
+              disabled={!canLogout || device.busy}
+              onClick={logout}
+            >
+              <i
+                class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-from-bracket'}
+                aria-hidden="true"
+              />
+              Sign out
+            </button>
+          ) : (
+            <button
+              class={styles.signIn}
+              data-engine-sign-in
+              data-primary={true}
+              type="button"
+              disabled={!canLogin || device.busy || !!device.view.pending}
+              onClick={login}
+            >
+              <i
+                class={device.busy ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-right-to-bracket'}
+                aria-hidden="true"
+              />
+              Sign in with {engine.displayName}
+            </button>
+          )}
           <div class={styles.enabled}>
             <span>Enabled</span>
             <button
@@ -197,7 +264,7 @@ export function EngineCard({
             {details.map((item) => (
               <div key={item.label}>
                 <dt>{item.label}</dt>
-                <dd>{item.value}</dd>
+                <dd title={'title' in item ? item.title : undefined}>{item.value}</dd>
               </div>
             ))}
           </dl>
@@ -212,24 +279,19 @@ export function EngineCard({
           <summary>
             <i class="fa-solid fa-circle-info" aria-hidden="true" /> Account details
           </summary>
-          {!hasDetails && <p>No data yet</p>}
+          {!hasDetails && !quotaItems.length && <p>No data yet</p>}
           <dl class={styles.details}>
-            {(deviceLogin
-              ? device.view.items.filter((item) => item.label !== 'Status')
-              : (accountDetails?.items ?? [])
-            ).map((item) => (
-              <div key={item.label}>
-                <dt>{item.label}</dt>
-                <dd>{item.value}</dd>
-              </div>
-            ))}
+            {(deviceLogin ? device.view.items.filter((item) => item.label !== 'Status') : (accountDetails?.items ?? []))
+              // An engine without an account view of its own lists its quota buckets by name.
+              .concat(hasDetails ? [] : quotaItems)
+              .map((item) => (
+                <div key={item.label}>
+                  <dt>{item.label}</dt>
+                  <dd>{item.value}</dd>
+                </div>
+              ))}
           </dl>
           {deviceLogin ? device.status?.loggedIn && <DeviceAccountDetails account={device} /> : accountDetails?.content}
-          {deviceLogin && device.status?.loggedIn && (
-            <button type="button" class={styles.secondary} onClick={device.signOut} disabled={!device.view.canSignOut}>
-              <i class="fa-solid fa-right-from-bracket" aria-hidden="true" /> Sign out
-            </button>
-          )}
         </details>
       </StatusCard>
     </section>

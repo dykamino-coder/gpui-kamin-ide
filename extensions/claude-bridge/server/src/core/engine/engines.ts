@@ -89,7 +89,7 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
   .map(([key, value]) => `${key}=${value}`)
   .join(' ')} "\${${AGY_CLI_ENV}:-agy}"`
 // Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
-const AGY_PROMPT_READY = 'for shortcuts'
+export const AGY_PROMPT_READY = 'for shortcuts'
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
@@ -249,9 +249,13 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     cli: {
       command: 'agy',
       args: ['--version'],
-      // The version of the binary chats run, not of whichever `agy` PATH finds first.
-      invocation: async () => ({ command: agyCommand(), args: ['--version'] }),
       env: AGY_LAUNCH_ENV,
+      // The agy chats run — the pinned binary (BRIDGE_AGY_CLI), not whichever
+      // `agy` PATH finds first; the dev harness's fake agy, as Claude's probe.
+      invocation: async () => {
+        const cli = (await import('../pty/antigravity-catalog')).antigravityCli()
+        return { command: cli.command, args: [...cli.prefix, '--version'], shell: cli.command === 'agy.cmd' }
+      },
     },
     driver: antigravityCardDriver,
     // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts):
@@ -265,8 +269,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     admin: {
       ...COMMON_ADMIN,
       login: 'terminal',
-      models: 'pending',
-      quotas: 'pending',
+      models: 'catalog',
+      quotas: 'available',
       usage: 'pending',
       settings: 'pending',
     },
