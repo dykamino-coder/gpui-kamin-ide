@@ -72,6 +72,8 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
 )
   .map(([key, value]) => `${key}=${value}`)
   .join(' ')} agy`
+// Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
+const AGY_PROMPT_READY = 'for shortcuts'
 const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { readonly id: K } } = {
   claude: {
     id: 'claude',
@@ -192,25 +194,15 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       title: 'Antigravity CLI',
       // agy 1.5.20 has usage and logout only as slash commands of its TUI (a
       // slash command given on the command line is sent to the model as a
-      // prompt), so those actions open the CLI and say what to type.
+      // prompt), so those actions open the CLI and type the command at its prompt.
       commands: [
         { label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' },
         { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
         { label: 'Auth Status', icon: 'fa-solid fa-circle-check', launch: 'status' },
-        {
-          label: 'Usage',
-          icon: 'fa-solid fa-chart-pie',
-          launch: 'interactive',
-          notice: 'Type /usage in the Antigravity TUI to see quota and limits (/credits for credits).',
-        },
+        { label: 'Usage', icon: 'fa-solid fa-chart-pie', launch: 'usage' },
         { label: 'Models', icon: 'fa-solid fa-list', launch: 'models' },
         { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'interactive' },
-        {
-          label: 'Logout',
-          icon: 'fa-solid fa-right-from-bracket',
-          launch: 'interactive',
-          notice: 'Type /logout in the Antigravity TUI to sign the shared account out.',
-        },
+        { label: 'Logout', icon: 'fa-solid fa-right-from-bracket', launch: 'logout' },
       ],
     },
     // The administrator signs the server's shared Google account in from the
@@ -222,6 +214,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       interactive: shellCommand(AGY_TERMINAL),
       resume: shellCommand(`${AGY_TERMINAL} --continue`),
       models: shellCommand(`${AGY_TERMINAL} models`),
+      usage: shellCommand(AGY_TERMINAL, { ready: AGY_PROMPT_READY, text: '/usage' }),
+      logout: shellCommand(AGY_TERMINAL, { ready: AGY_PROMPT_READY, text: '/logout' }),
       // Token file metadata only, like the card's probe; never its content.
       status: shellCommand(
         'f="$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli/antigravity-oauth-token"; if [ -s "$f" ]; then echo "Antigravity: signed in (token written $(date -r "$f" "+%Y-%m-%d %H:%M"))"; else echo "Antigravity: not signed in"; fi',
