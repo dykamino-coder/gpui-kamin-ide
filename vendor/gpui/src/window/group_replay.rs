@@ -180,6 +180,12 @@ impl Window {
         self.rendered_frame.scene.groups.iter().filter(|group| !group.bounds.is_empty()).map(|group| group.projection).collect()
     }
 
+    /// The sampled opacity of each live group of the rendered frame, in group order.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_live_opacities(&self) -> Vec<f32> {
+        self.rendered_frame.scene.groups.iter().filter_map(|group| Some(group.live.as_ref()?.opacity())).collect()
+    }
+
     /// The draw sequence of each group of the rendered frame (`painted_sequence`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn painted_group_sequences(&self) -> Vec<Vec<(String, Bounds<ScaledPixels>)>> {

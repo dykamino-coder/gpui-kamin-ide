@@ -15,7 +15,10 @@ pub(crate) use boxes::Edge;
 /// what the copy shows; `node` is the scroll node unmarked entries landed
 /// under; `bottom`: the copy was painted in the bottom layer; `depth`: the
 /// copy is a plane of a 3D rendering context, ordered among the context's
-/// planes by its depth at the point.
+/// planes by its depth at the point; `live`: the copy is a live composition
+/// group (`LiveGroup`), whose transform the frame sampled after recording:
+/// its entries are seen through the inverse the frame holds for it
+/// (`FrameNodes::live`), about where they lie after their scroll shifts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Place {
     pub(crate) offset: Point<ScaledPixels>,
@@ -24,6 +27,7 @@ pub(crate) struct Place {
     pub(crate) projection: Option<PlaneMap>,
     pub(crate) bottom: bool,
     pub(crate) depth: Option<Depth>,
+    pub(crate) live: Option<u64>,
 }
 
 /// The depth of a 3D plane over the scene: `z = a·x + b·y + c` at a scene
@@ -77,10 +81,11 @@ impl Place {
     /// map after a move, a plane's depth seen through a move or another
     /// plane).
     pub(crate) fn then(self, inner: Place) -> Option<Place> {
-        if self.projection.is_some() && (inner.offset != Point::default() || inner.clip.is_some() || inner.projection.is_some()) {
+        let moves = inner.offset != Point::default() || inner.clip.is_some() || inner.projection.is_some() || inner.live.is_some();
+        if (self.projection.is_some() || self.live.is_some()) && moves {
             return None;
         }
-        if inner.depth.is_some() && (self.offset != Point::default() || self.projection.is_some() || self.depth.is_some()) {
+        if inner.depth.is_some() && (self.offset != Point::default() || self.projection.is_some() || self.depth.is_some() || self.live.is_some()) {
             return None;
         }
         let moved = inner.clip.map(|c| Bounds { origin: c.origin + self.offset, size: c.size });
@@ -95,6 +100,7 @@ impl Place {
             projection: inner.projection.or(self.projection),
             bottom: self.bottom || inner.bottom,
             depth: self.depth.or(inner.depth),
+            live: inner.live.or(self.live),
         })
     }
 }
@@ -333,6 +339,21 @@ impl SceneHits {
         let (r, t) = (inverse.rotation_scale, inverse.translation);
         let map = PlaneMap([r[0][0], r[0][1], t[0], r[1][0], r[1][1], t[1], 0., 0., 1.]);
         self.append_list(&list, 0, Place { projection: Some(map), ..Place::default() });
+    }
+
+    /// The chunks recorded since the scene was cleared or sealed, the open
+    /// leaf sealed first: every chunk after them is recorded later.
+    pub(crate) fn pending(&mut self) -> usize {
+        self.seal_open();
+        self.chunks.len()
+    }
+
+    /// The chunks recorded after the first `before` (`pending`) hold the
+    /// entries of live group `id` (`Window::paint_live_group`).
+    pub(crate) fn mark_live(&mut self, before: usize, id: u64) {
+        for chunk in self.chunks.iter_mut().skip(before) {
+            chunk.place.live = Some(id);
+        }
     }
 
     /// Bytes this scene's own leaves hold (shared lists are counted once,

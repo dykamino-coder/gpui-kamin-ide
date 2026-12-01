@@ -11,7 +11,7 @@ pub(super) fn prepare(
     args: &Args,
     index: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let elapsed = (args.mode != super::args::Mode::Smooth)
+    let elapsed = (!args.mode.live())
         .then_some(())
         .and_then(|()| args.animation_time(index));
     window.update(cx, |view, _, _| {
