@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/compat'
 import type { ComponentChildren } from 'preact'
 import type { DashboardEngine } from '../../../../shared/dashboard-engines'
 import { api } from '../../services/api-client'
-import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
+import { dashboardEngines, engineInventoryState, requestedTerminalCommand } from '../../signals/engines'
 import { ptySessions } from '../../signals/server'
 import { StatusCard } from './StatusCard'
 import { DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
@@ -20,6 +20,7 @@ export function engineInventoryItems(engine: DashboardEngine, activeSessions = 0
     {
       label: 'Status',
       value: signedIn === null ? 'Unknown' : signedIn ? 'Signed in' : 'Not signed in',
+      hint: engine.account.error ?? undefined,
       color: signedIn === null ? 'var(--text-secondary)' : signedIn ? 'var(--accent-green)' : 'var(--accent-yellow)',
     },
     { label: 'CLI', value: engine.cli.available ? 'Installed' : (engine.cli.reason ?? 'Not installed') },
@@ -41,11 +42,8 @@ export function EngineIcon({ engine, size = 24 }: { engine: DashboardEngine; siz
       viewBox="0 0 24 24"
       width={size}
       height={size}
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.6"
-      stroke-linecap="round"
-      stroke-linejoin="round"
+      fill="currentColor"
+      style={{ display: 'block', flexShrink: 0 }}
       aria-hidden="true"
     >
       {engine.icon.paths.map((d, i) => (
@@ -53,6 +51,42 @@ export function EngineIcon({ engine, size = 24 }: { engine: DashboardEngine; siz
       ))}
     </svg>
   )
+}
+
+export function engineDetailItems(engine: DashboardEngine) {
+  const data = engine.details ?? {}
+  const rows = [
+    { label: 'Models', value: data.models === undefined ? undefined : String(data.models) },
+    { label: 'Default model', value: data.defaultModel },
+    {
+      label: 'Quotas',
+      value: data.quotas?.length
+        ? data.quotas.map((q) => `${q.label}: ${q.remaining} / ${q.limit}${q.unit} remaining`).join('; ')
+        : undefined,
+    },
+    {
+      label: 'Usage',
+      value: data.usage
+        ? `${(data.usage.inputTokens + data.usage.outputTokens).toLocaleString('en-US')} tokens today`
+        : undefined,
+    },
+    {
+      label: 'Network',
+      value: data.network
+        ? [
+            `Proxy ${data.network.proxy ? 'on' : 'off'}`,
+            ...(data.network.tlsVerify === undefined
+              ? []
+              : [`TLS verification ${data.network.tlsVerify ? 'on' : 'off'}`]),
+          ].join(' · ')
+        : undefined,
+    },
+  ]
+  // Every engine shows the same rows; a value the engine does not report is a dash.
+  // Quotas appear only where an account reports them.
+  return rows
+    .filter((row) => row.label !== 'Quotas' || !!row.value)
+    .map((row) => ({ label: row.label, value: row.value || '—' }))
 }
 
 export function EngineCard({
@@ -111,21 +145,7 @@ export function EngineCard({
     requestedTerminalCommand.value = { engine: engine.id, command: engine.loginCommand! }
     navigateToConsole()
   }
-  const details = [
-    {
-      label: 'Models',
-      value:
-        engine.capabilities.models === 'pending'
-          ? '—'
-          : engine.capabilities.models === 'history'
-            ? 'Model table below'
-            : 'Client model selector',
-    },
-    { label: 'Default model', value: engine.capabilities.models === 'pending' ? '—' : 'Managed in the client' },
-    { label: 'Quotas', value: device.limits ? 'Account details' : (accountDetails?.quotaSummary ?? '—') },
-    { label: 'Usage', value: engine.capabilities.usage === 'pending' ? '—' : 'Charts below' },
-    { label: 'Proxy / TLS', value: engine.capabilities.settings === 'shared' ? 'Server configuration' : '—' },
-  ]
+  const details = engineDetailItems(engine)
   const hasDetails = device.status?.loggedIn || accountDetails?.items?.length || accountDetails?.content
   return (
     <section class={styles.card} data-engine-card={engine.id} aria-label={engine.displayName}>
@@ -172,14 +192,16 @@ export function EngineCard({
             </button>
           </div>
         </div>
-        <dl class={styles.details}>
-          {details.map((item) => (
-            <div key={item.label}>
-              <dt>{item.label}</dt>
-              <dd>{item.value}</dd>
-            </div>
-          ))}
-        </dl>
+        {details.length > 0 && (
+          <dl class={styles.details}>
+            {details.map((item) => (
+              <div key={item.label}>
+                <dt>{item.label}</dt>
+                <dd>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         {(error || (!deviceLogin && account.error)) && (
           <p class={styles.error} role="alert">
             {error || account.error}
@@ -230,9 +252,13 @@ export function EngineCards({
       const result = await api.getEngines(force)
       if (request !== seq.current) return
       dashboardEngines.value = result.engines
+      engineInventoryState.value = 'ready'
       setError(null)
     } catch (err) {
-      if (request === seq.current) setError((err as Error).message)
+      if (request === seq.current) {
+        setError((err as Error).message)
+        engineInventoryState.value = 'error'
+      }
     } finally {
       if (request === seq.current) setLoading(false)
     }

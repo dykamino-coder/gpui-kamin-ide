@@ -18,6 +18,9 @@
 
 import type { AgentEngineId } from '../../shared/agent-events'
 import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } from './admin-driver'
+import type { EngineAdminDriver } from './admin-driver'
+import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
+import { ENGINE_ICONS } from '../../shared/engine-icons'
 import type {
   DashboardEngine,
   DashboardEngineId,
@@ -47,7 +50,7 @@ export interface EngineDescriptor {
     /** Launch settings of every process of this CLI (version probe and sessions). */
     readonly env?: Readonly<Record<string, string>>
   }
-  readonly account?: (fresh: boolean) => Promise<DashboardEngine['account']>
+  readonly driver: EngineAdminDriver
   /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
@@ -74,7 +77,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     id: 'claude',
     displayName: 'Claude',
     color: 'var(--accent-orange)',
-    icon: { paths: ['M12 2v20M2 12h20M5 5l14 14M5 19L19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18'] },
+    icon: ENGINE_ICONS.claude,
     console: {
       title: 'Claude Code CLI',
       commands: [
@@ -114,10 +117,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
         return { ...cli, shell: process.platform === 'win32' && cli.command === 'claude.cmd' }
       },
     },
-    account: async (fresh) => {
-      const { claudeAuth } = await import('./engine-auth')
-      return { loggedIn: (await claudeAuth().status({ fresh })).loggedIn, error: null }
-    },
+    driver: claudeCardDriver,
     mcpToolPrefix: 'mcp__user-tools__',
     runnable: true,
     admin: {
@@ -133,13 +133,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     id: 'codex',
     displayName: 'ChatGPT',
     color: 'var(--accent-green)',
-    icon: {
-      paths: [
-        'M12 3a5 5 0 0 1 5 5v8l-5 3-5-3V8a5 5 0 0 1 5-5Z',
-        'M4.2 7.5a5 5 0 0 1 6.8-1.8l7 4v5.8l-5 2.9-7-4a5 5 0 0 1-1.8-6.9Z',
-        'M4.2 16.5a5 5 0 0 1 1.8-6.9l7-4 5 2.9v5.8l-7 4a5 5 0 0 1-6.8-1.8Z',
-      ],
-    },
+    icon: ENGINE_ICONS.codex,
     console: {
       title: 'Codex CLI',
       commands: [
@@ -177,10 +171,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       args: ['--version'],
       status: async (fresh) => (await import('../codex/codex-runtime')).codexRuntime().availability({ fresh }),
     },
-    account: async (fresh) => {
-      const status = await (await import('../codex/codex-runtime')).codexRuntime().accountStatus({ fresh })
-      return { loggedIn: status.checkFailed ? null : status.loggedIn, error: status.error?.message ?? null }
-    },
+    driver: codexCardDriver,
     mcpToolPrefix: 'mcp__bridge__',
     runnable: true,
     admin: {
@@ -196,24 +187,32 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     id: 'antigravity',
     displayName: 'Antigravity',
     color: 'var(--accent-blue)',
-    icon: { paths: ['M4 20 12 3l8 17M7 14h10M3 21c5-4 13-4 18 0'] },
+    icon: ENGINE_ICONS.antigravity,
     console: {
       title: 'Antigravity CLI',
-      commands: [{ label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' }],
+      // What the agy 1.5.20 CLI itself offers (its --help): it has no auth
+      // status, usage or logout command, so those actions are not listed.
+      commands: [
+        { label: 'Antigravity', icon: 'fa-solid fa-rocket', launch: 'interactive' },
+        { label: 'Resume', icon: 'fa-solid fa-rotate-left', launch: 'resume' },
+        { label: 'Models', icon: 'fa-solid fa-list', launch: 'models' },
+        { label: 'Login', icon: 'fa-solid fa-right-to-bracket', launch: 'interactive' },
+      ],
     },
     // The administrator signs the server's shared Google account in from the
     // dashboard console (chats never do): the interactive CLI in the shared
     // home (BRIDGE_ANTIGRAVITY_HOME, set by terminal-env.ts) with the same
     // launch settings as sessions; agy has no separate login subcommand.
     loginCommand: 'interactive',
-    terminal: { interactive: shellCommand(AGY_TERMINAL) },
+    terminal: {
+      interactive: shellCommand(AGY_TERMINAL),
+      resume: shellCommand(`${AGY_TERMINAL} --continue`),
+      models: shellCommand(`${AGY_TERMINAL} models`),
+    },
     accountSource: null,
     pricing: 'unpriced',
     cli: { command: 'agy', args: ['--version'], env: AGY_LAUNCH_ENV },
-    account: async (fresh) => {
-      const { antigravityAccount } = await import('../pty/antigravity-home')
-      return antigravityAccount(fresh)
-    },
+    driver: antigravityCardDriver,
     // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts).
     mcpToolPrefix: 'mcp__bridge__',
     runnable: true,

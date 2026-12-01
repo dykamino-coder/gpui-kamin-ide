@@ -6,7 +6,12 @@ import styles from './Terminal.module.css'
 import { api } from '../../services/api-client'
 import { codexAccountEventAt } from '../../signals/server'
 import { EngineCard, EngineIcon } from '../dashboard/EngineCards'
-import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
+import {
+  dashboardEngines,
+  engineInventoryState,
+  emptyEngineInventoryMessage,
+  requestedTerminalCommand,
+} from '../../signals/engines'
 import {
   quickCommands,
   terminalEngines,
@@ -43,9 +48,14 @@ export function Terminal() {
       api
         .getEngines()
         .then((data) => {
-          if (!disposed) dashboardEngines.value = data.engines
+          if (!disposed) {
+            dashboardEngines.value = data.engines
+            engineInventoryState.value = 'ready'
+          }
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (!disposed) engineInventoryState.value = 'error'
+        })
     void refresh()
     const timer = setInterval(() => void refresh(), 30_000)
     return () => {
@@ -461,7 +471,7 @@ export function Terminal() {
               {titleBanner}
             </pre>
           ) : (
-            <div>No enabled engines</div>
+            <div role="status">{emptyEngineInventoryMessage()}</div>
           )}
           <div class={styles.placeholderHints}>
             <span>Use the quick actions above to get started</span>

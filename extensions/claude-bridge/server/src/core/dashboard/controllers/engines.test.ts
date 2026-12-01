@@ -13,9 +13,13 @@ function fixture(kind?: 'api') {
     setEnabled: vi.fn(async (id, value) => {
       enabled[id] = value
     }),
-    account: vi.fn(async (id) =>
-      id === 'antigravity' ? engineAdminDeps.account(id, false) : { loggedIn: id === 'claude', error: null },
-    ),
+    account: vi.fn(async (id) => ({ loggedIn: id === 'claude', error: null })),
+    details: vi.fn(async () => ({
+      models: 3,
+      defaultModel: 'fixture-model',
+      network: { proxy: false, tlsVerify: true },
+    })),
+    usage: vi.fn(async () => ({ inputTokens: 100, outputTokens: 20 })),
   }
   const app = new Hono()
   if (kind)
@@ -59,9 +63,14 @@ describe('registry-driven administrative inventory', () => {
       runnable: true,
       capabilities: { login: 'terminal', models: 'pending', quotas: 'pending' },
       cli: { available: true, version: 'fixture-1' },
-      account: { loggedIn: null },
+      account: { loggedIn: false },
     })
     expect(isAgentEngineId('antigravity')).toBe(true)
+    expect(engines[2].details).toMatchObject({
+      models: 3,
+      defaultModel: 'fixture-model',
+      usage: { inputTokens: 100, outputTokens: 20 },
+    })
   })
   it('retains missing CLI and account errors as distinct states; refresh reaches the probes', async () => {
     const { app, deps } = fixture()

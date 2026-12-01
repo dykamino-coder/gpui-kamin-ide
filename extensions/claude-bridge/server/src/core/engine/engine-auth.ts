@@ -16,7 +16,7 @@ import type { CodexRuntime } from '../codex/codex-runtime'
 import { eventBus } from '../events/bus'
 import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
-import { AGENT_ENGINES, engineDescriptor, engineDisplayName } from './engines'
+import { AGENT_ENGINES, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
 
 export interface EngineAuth {
@@ -263,12 +263,14 @@ export async function engineAuthState(deps: EngineAuthDeps, probe = false, waitM
 const ENGINE_STATE: Record<AgentEngineId, (deps: EngineAuthDeps, waitMs: number) => Promise<EngineAuth>> = {
   claude: async (deps, waitMs) => claudeEngineAuth(await (deps.claude ?? claudeAuth()).loggedInWithin(waitMs)),
   codex: (deps) => codexEngineAuth(deps.runtime, true).catch(() => ({ loggedIn: null, reason: null })),
-  // The account state of the engine descriptor (last observed sign-in of the
-  // shared account; the probe never starts agy). Signed out → new chats fall
-  // back like Claude's, with the administrator hint.
+  // Last observed sign-in of the shared account (the probe never starts agy).
+  // Signed out → new chats fall back like Claude's, with the administrator hint.
   antigravity: async () => {
-    const account = await engineDescriptor('antigravity').account?.(false)
-    return { loggedIn: account?.loggedIn ?? null, reason: account?.error ?? null }
+    // Only what a session saw refuses a chat: the dashboard's token-file check
+    // is a guess about agy's storage and must not lock out a signed-in account.
+    const { ANTIGRAVITY_SIGN_IN_REQUIRED, antigravityObservedSignIn } = await import('../pty/antigravity-home')
+    const loggedIn = antigravityObservedSignIn()
+    return { loggedIn, reason: loggedIn === false ? ANTIGRAVITY_SIGN_IN_REQUIRED : null }
   },
 }
 

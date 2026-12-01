@@ -341,10 +341,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     // No message carries the link (or any Google sign-in URL) to the chat.
     expect(JSON.stringify(cli.messages)).not.toMatch(/accounts\.google\.com|antigravity\.google\//)
     expect(cli.messages.some((m) => m.type === 'session:engine-auth')).toBe(false)
-    // The dashboard sees an honest "signed out"; a refresh after the
-    // administrator's sign-in forgets it until a chat shows otherwise.
-    expect(home.antigravityAccount()).toEqual({ loggedIn: false, error: home.ANTIGRAVITY_SIGN_IN_REQUIRED })
-    expect(home.antigravityAccount(true)).toEqual({ loggedIn: null, error: null })
+    // An absent token store remains signed out after a metadata refresh.
+    expect(home.antigravityAccount()).toEqual({ loggedIn: false, error: null })
+    expect(home.antigravityAccount(true)).toEqual({ loggedIn: false, error: null })
     expect(cli.session.nativeHooks).toBeUndefined()
     await expect
       .poll(
