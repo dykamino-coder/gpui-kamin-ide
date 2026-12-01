@@ -54,8 +54,8 @@ pub fn spot_probe(
     )
 }
 
-/// Заместитель в конце списка: рисуется последним, но встаёт туда, где стояла
-/// распорка. The box is a direct child of the layer's owner: that box's padding box is the
+/// The placeholder at the end of the list: painted last, it stands where its probe stood.
+/// The box is a direct child of the layer's owner: that box's padding box is the
 /// containing block the insets, percentages and the static-position rectangle resolve against
 /// (css-position-3 §2.1), and no wrapper of its own may stand in for it. Layout places it at
 /// its probe (`source::static_source`); `LatePlace` shifts it in prepaint only where the

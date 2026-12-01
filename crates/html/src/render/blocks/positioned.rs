@@ -60,19 +60,20 @@ pub(crate) fn static_position_layer(
     } else {
         wm.rtl()
     };
-    spot.set(crate::layout::positioned::containing_block::Spot {
-        node: e.node_id,
-        rtl,
-        vertical: wm.vertical(),
-        vertical_rl: wm.block_rl(),
-        own_vertical: e.style.cascaded().wm().vertical(),
-        replaced: matches!(
+    spot.set({
+        let mut s = crate::layout::positioned::containing_block::Spot::default();
+        s.node = e.node_id;
+        s.rtl = rtl;
+        s.vertical = wm.vertical();
+        s.vertical_rl = wm.block_rl();
+        s.own_vertical = e.style.cascaded().wm().vertical();
+        s.replaced = matches!(
             e.tag.as_str(),
             "img" | "iframe" | "video" | "canvas" | "object" | "embed" | "svg"
-        ),
-        line_align: static_line_align(e, inherited),
-        self_align: static_self_align(e, inherited),
-        ..Default::default()
+        );
+        s.line_align = static_line_align(e, inherited);
+        s.self_align = static_self_align(e, inherited);
+        s
     });
     let probe =
         crate::layout::positioned::containing_block::spot_probe(spot.clone(), true, None, cx);

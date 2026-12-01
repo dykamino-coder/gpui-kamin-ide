@@ -47,17 +47,18 @@ pub(crate) fn place_element(
     );
     let built = if to_icb || to_cb {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
-        spot.set(crate::layout::positioned::containing_block::Spot {
-            node: e.node_id,
-            fixed_axes: (x_set, y_set),
-            preserve_cb_geometry: to_cb,
-            viewport_static: to_icb,
-            viewport_fixed: crate::layout::positioned::viewport_anchor::anchor_of(
+        spot.set({
+            let mut s = crate::layout::positioned::containing_block::Spot::default();
+            s.node = e.node_id;
+            s.fixed_axes = (x_set, y_set);
+            s.preserve_cb_geometry = to_cb;
+            s.viewport_static = to_icb;
+            s.viewport_fixed = crate::layout::positioned::viewport_anchor::anchor_of(
                 to_icb && fixed && opts.paged_build().is_none(),
                 &opts.cx.position.state,
             )
-            .is_some(),
-            free_margin: (
+            .is_some();
+            s.free_margin = (
                 if x_set {
                     0.0
                 } else {
@@ -78,23 +79,24 @@ pub(crate) fn place_element(
                     )
                     .unwrap_or(0.0)
                 },
-            ),
-            rtl: inherited.wm().rtl(),
-            vertical: inherited.wm().vertical(),
-            vertical_rl: inherited.wm().block_rl(),
-            own_vertical: e.style.cascaded().wm().vertical(),
-            replaced: matches!(
+            );
+            s.rtl = inherited.wm().rtl();
+            s.vertical = inherited.wm().vertical();
+            s.vertical_rl = inherited.wm().block_rl();
+            s.own_vertical = e.style.cascaded().wm().vertical();
+            s.replaced = matches!(
                 e.tag.as_str(),
                 "img" | "iframe" | "video" | "canvas" | "object" | "embed" | "svg"
-            ),
+            );
             // The static-position rectangle and the box's self-alignment in
             // it (css-position-3 §staticpos-rect, css-align-3 §justify-abspos)
             // belong to the static position, not to the layer that carries
             // the box: a CB layer above a non-positioned parent aligns the
             // same way as the parent's own late layer
             // (`justify-self-static-position-001`).
-            self_align: crate::layout::positioned::static_position::static_self_align(e, inherited),
-            ..Default::default()
+            s.self_align =
+                crate::layout::positioned::static_position::static_self_align(e, inherited);
+            s
         });
         if let Some(recorder) = &opts.cx.position.geometry_record {
             recorder.spot(

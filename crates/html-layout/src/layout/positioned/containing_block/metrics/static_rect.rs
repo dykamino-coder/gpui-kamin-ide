@@ -5,7 +5,7 @@ use crate::layout::fragment::geometry::Node;
 use gpui::{LayoutSpace, Window};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum LineGeometry {
+pub(crate) enum LineGeometry {
     Paragraph { node: Node, key: usize },
     Row(Node),
 }
