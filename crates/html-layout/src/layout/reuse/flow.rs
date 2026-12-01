@@ -61,13 +61,12 @@ impl FlowCx {
         self.restyled || self.reuse.store.restyled_block(e.node_id)
     }
 
-    /// Ребёнок `n` собран (или ушёл в анонимный абзац): запомнить флоаты,
-    /// выходящие за его край (`plain::escaping_floats`); флоаты внутри корня
-    /// контекста форматирования следующих детей не трогают.
+    /// Ребёнок `n` собран (или ушёл в анонимный абзац): запомнить, что его
+    /// флоаты достают следующих детей потока (`floats_reach_later`).
     pub fn built(&self, n: &crate::dom::Node) {
         if let crate::dom::Node::Element(e) = n
             && !self.floats.get()
-            && super::plain::escaping_floats(e)
+            && floats_reach_later(e)
         {
             self.floats.set(true);
         }
@@ -139,4 +138,43 @@ impl FlowCx {
             self.record_replay(e, mark, now.start, opts, out);
         }
     }
+}
+
+/// Floats of the built child `e` of a flow change the layout of its later
+/// children. CSS 2.1 §9.5 (css2 Overview.bs «floats»): a block after a float
+/// is placed as if the float did not exist, but its line boxes next to the
+/// float's margin box are shortened, so the later blocks depend on every
+/// float that reaches below their top (Blink: `layout_utils.cc`
+/// `MaySkipLayoutWithinBlockFormattingContext`, a cached block is reused only
+/// when its BFC block offset is at or below the clearance offset of the
+/// exclusion space; Gecko: `nsBlockFrame::PropagateFloatDamage`, a line that
+/// intersects float damage is reflowed). This layout gives every float of a
+/// block container to a band host together with all content after it that
+/// may flow beside it (`float::wrap::wrap_floats`: the run's tail up to the
+/// next float, or the blocks after a block with floats, `band_host_nested`),
+/// and the host's box holds its floats (`BandFlow::new` contains them unless
+/// `inflow_height`). So a later child of a flow follows a float only below
+/// the box that holds it, and its layout depends on no float. Floats get out
+/// of a child's box only:
+/// - from a host sized by its in-flow content alone (`inflow_height`) or from
+///   a block whose floats reach nothing after it (`float_tail`): set only on
+///   the last boxes of their context, kept here for a later child all the same;
+/// - from a float not lowered into a host, or from inline content, whose
+///   floats a paragraph places: the CSS rule above, as before.
+fn floats_reach_later(e: &Element) -> bool {
+    if e.marks.shape_flow.is_some() {
+        return e.marks.inflow_height;
+    }
+    if !super::plain::escaping_floats(e) {
+        return false;
+    }
+    let floating = e
+        .style
+        .used()
+        .reset_box_layout
+        .float
+        .is_some_and(|f| f != 0);
+    floating
+        || !crate::layout::box_kind::block_level_in_flow(e)
+        || e.style.used().reset_context.float_tail
 }

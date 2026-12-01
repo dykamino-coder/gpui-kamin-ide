@@ -26,6 +26,33 @@ pub(super) fn quads(cx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
+/// The painted quads by everything but their place, and their place with
+/// the translation folded in, in order of both. A replay far down the page
+/// adds its offset to the recorded place in f32: the sum may differ from a
+/// fresh place in the last bits, which `quads` compares exactly.
+pub(super) fn placed_quads(cx: &mut VisualTestContext) -> Vec<(String, f32, f32)> {
+    let mut list: Vec<(String, f32, f32)> = cx.update(|window, _| {
+        window
+            .painted_quads()
+            .into_iter()
+            .map(|mut q| {
+                let t = q.transformation.translation;
+                let at = (q.bounds.origin.x.0 + t[0], q.bounds.origin.y.0 + t[1]);
+                q.order = 0;
+                q.transformation.translation = [0., 0.];
+                q.bounds.origin = gpui::point(gpui::ScaledPixels(0.), gpui::ScaledPixels(0.));
+                (format!("{q:?}"), at.0, at.1)
+            })
+            .collect()
+    });
+    list.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.2.total_cmp(&b.2))
+            .then(a.1.total_cmp(&b.1))
+    });
+    list
+}
+
 /// The painted quads with their draw orders and drawn areas (`quads`).
 pub(super) fn painted(
     cx: &mut VisualTestContext,

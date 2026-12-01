@@ -42,6 +42,8 @@ mod rebase;
 mod record;
 mod recorder;
 test_pub_mod! { mod replay; }
+mod root;
+use root::{Root, under_viewport};
 mod source;
 mod stats;
 pub use stats::REFUSALS;
@@ -65,33 +67,6 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 pub use store::{Damage, Store};
-
-/// Какой поток документа корневой: дети `body`, блоки верхнего уровня или,
-/// у документа под корневым скроллером, блоки снятых обёрток внутри
-/// анонимного бокса окна (`html-viewport`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Root {
-    Body {
-        html: Option<u64>,
-        body: u64,
-    },
-    TopLevel,
-    /// The children of the window box, by the address and length of the list:
-    /// the anonymous box has no node of its own to name it.
-    Viewport {
-        flow: (usize, usize),
-    },
-}
-
-/// The nodes under the window box of a document under its root scroller
-/// (`document::viewport::wrap`), else `nodes`: the root flow is found below
-/// it, as Blink finds the root flow below its `LayoutView`.
-fn under_viewport(nodes: &[Node]) -> (&[Node], bool) {
-    match nodes {
-        [Node::Element(e)] if e.tag == "html-viewport" => (e.children.as_slice(), true),
-        _ => (nodes, false),
-    }
-}
 
 /// Повтор блоков одной сборки документа.
 pub struct FlowReuse {
@@ -201,6 +176,10 @@ impl FlowReuse {
                     body: body.node_id,
                 },
                 None if wrapped => Root::Viewport {
+                    node: match nodes {
+                        [Node::Element(e)] => e.node_id,
+                        _ => 0,
+                    },
                     flow: (top.as_ptr() as usize, top.len()),
                 },
                 None => Root::TopLevel,

@@ -58,13 +58,7 @@ impl FlowReuse {
             self.store.nested.set(flows);
             return Some(flow);
         }
-        let target = match self.root {
-            Root::Body { body, .. } => inherited.self_node == body,
-            // Стиль начального содержащего блока есть только у корня.
-            Root::TopLevel => inherited.reset_context.icb,
-            Root::Viewport { flow } => (nodes.as_ptr() as usize, nodes.len()) == flow,
-        };
-        if !target || self.claimed.replace(true) {
+        if !self.root.holds(nodes, inherited) || self.claimed.replace(true) {
             return None;
         }
         let (html, body) = match self.root {

@@ -89,13 +89,9 @@ impl FlowReuse {
         fresh: bool,
     ) -> Option<Content> {
         // The root flow has its own records (`FlowCx`).
-        let root = match self.root {
-            super::Root::Body { html, body } => {
-                inherited.self_node == body || Some(inherited.self_node) == html
-            }
-            super::Root::TopLevel => inherited.reset_context.icb,
-            super::Root::Viewport { flow } => (nodes.as_ptr() as usize, nodes.len()) == flow,
-        };
+        let root = self.root.holds(nodes, inherited)
+            || matches!(self.root, super::Root::Body { html: Some(html), .. }
+                if inherited.self_node == html);
         if root
             || nodes.is_empty()
             || outer.cx.contracts.document_root != Some(self.doc)
