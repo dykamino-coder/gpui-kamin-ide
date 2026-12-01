@@ -26,6 +26,20 @@ impl ArenaKey {
     /// Ручка без записи: так выглядит переполнение арены; читается запасным
     /// значением.
     pub const INVALID: ArenaKey = ArenaKey { owner: 0, slot: 0 };
+
+    /// Compact slot for a consumer already retaining this document's owner.
+    pub fn document_slot(self, vcx: ValueCx<'_>) -> u32 {
+        debug_assert_eq!(self.owner, vcx.doc.owner.get());
+        self.slot
+    }
+
+    /// Reattach a compact slot to the explicitly retained document owner.
+    pub fn in_document(slot: u32, vcx: ValueCx<'_>) -> Self {
+        Self {
+            owner: vcx.doc.owner.get(),
+            slot,
+        }
+    }
 }
 
 /// Записи одного рода: область документа и область текущего кадра.

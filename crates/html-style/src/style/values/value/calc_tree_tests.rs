@@ -38,7 +38,7 @@ fn bases_arrive_in_separate_steps() {
 }
 
 #[test]
-fn deferred_trees_check_types_and_reject_percentages() {
+fn deferred_trees_check_types_and_preserve_percentages() {
     let doc = crate::values::DocumentValues::detached(crate::style::css::Media::default());
     let vcx = doc.values();
     for raw in [
@@ -46,11 +46,13 @@ fn deferred_trees_check_types_and_reject_percentages() {
         "clamp(1px, 2vw)",
         "max(1em, 1deg)",
         "min(1em * 1vw, 2px)",
-        // A percentage basis is known only to layout.
-        "min(300px, 50%)",
     ] {
         assert_eq!(Len::parse(raw, vcx), None, "{raw}");
     }
+    assert!(matches!(
+        Len::parse("min(300px, 50%)", vcx),
+        Some(Len::Math(_))
+    ));
     // Homogeneous comparisons still fold at parse time.
     assert_eq!(Len::parse("max(1em, 2em, 3em)", vcx), Some(Len::Em(3.0)));
     assert_eq!(

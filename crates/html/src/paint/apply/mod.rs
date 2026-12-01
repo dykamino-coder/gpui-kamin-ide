@@ -18,6 +18,7 @@ mod flex_cross_default;
 pub(super) mod grid;
 mod grid_flow_axes;
 mod inset_percent;
+mod math_lengths;
 mod size_percent;
 pub(crate) use crate::paint::apply::grid::*;
 pub(super) mod layout;
@@ -160,6 +161,10 @@ pub(crate) fn apply_for_decorations_with_dimensions(
     vcx: ValueCx<'_>,
 ) -> Div {
     let mut d = d;
+    // Reapplying a computed style replaces every previously deferred property.
+    if let Some(map) = &mut d.style().layout_calculations {
+        map.values = None;
+    }
     d = match dimensions {
         Some(sizes) => apply_layout_with_dimensions(d, c, sizes, vcx),
         None => apply_layout(d, c, vcx),
@@ -175,6 +180,7 @@ pub(crate) fn apply_for_decorations_with_dimensions(
         d.style().baseline_unavailable = Some(true);
     }
     d = apply_box(d, c, vcx);
+    d = math_lengths::apply(d, c, dimensions, vcx);
     d = apply_paint(d, c, vcx);
     apply_text(
         d,

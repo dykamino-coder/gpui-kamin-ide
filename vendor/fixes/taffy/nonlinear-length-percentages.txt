@@ -1,0 +1,5 @@
+Extend the existing tree-owned calc registry to hold owned nonlinear resolvers alongside
+deduplicated linear coefficient pairs. Resolve both through the existing calc callback
+with the percentage basis supplied by each layout algorithm. Handles remain opaque indices;
+no supplied address is dereferenced. Clearing the layout tree drops the expressions as well.
+Covered by the HTML math_length_percentages native-layout regressions.

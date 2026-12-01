@@ -4,9 +4,10 @@ use super::Sum;
 use super::calc::{Calc, Val};
 use super::calc_function::{Arguments, Function};
 use crate::values::ValueCx;
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct LengthExpression(Node);
+pub struct LengthExpression(Arc<Node>);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Node {
@@ -16,6 +17,13 @@ pub(super) enum Node {
 }
 
 impl LengthExpression {
+    pub(super) fn from_node(node: Node) -> Self {
+        Self(Arc::new(node))
+    }
+    pub(super) fn into_node(self) -> Node {
+        Arc::unwrap_or_clone(self.0)
+    }
+
     pub fn parse(raw: &str, vcx: ValueCx<'_>) -> Option<Self> {
         let mut calc = Calc::new(raw);
         calc.recording = Some(Vec::new());
@@ -24,7 +32,7 @@ impl LengthExpression {
         }
         let mut nodes = calc.recording?;
         let node = nodes.pop()?;
-        nodes.is_empty().then_some(Self(node))
+        nodes.is_empty().then_some(Self::from_node(node))
     }
 
     pub fn evaluate(&self, basis: f32) -> Option<f32> {
@@ -36,11 +44,17 @@ impl LengthExpression {
     }
 
     pub fn offset_from_end(self) -> Self {
-        Self(Node::Binary(
+        Self::from_node(Node::Binary(
             '-',
             Box::new(Node::Value(Val::Len(Sum::of_nature(1, 1.0)))),
-            Box::new(self.0),
+            Box::new(Arc::unwrap_or_clone(self.0)),
         ))
+    }
+}
+
+impl std::hash::Hash for LengthExpression {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash_into(state);
     }
 }
 

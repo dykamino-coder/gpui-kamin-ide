@@ -27,6 +27,10 @@ pub(in crate::text::paragraph::element::layout) struct Settings {
     vertical_ccw: bool,
     tab_stop: crate::text::paragraph::tabs::TabStops,
     indent: Indent,
+    anchor_values: Option<(
+        crate::values::ValueDoc,
+        Rc<crate::layout::layout_state::LayoutState>,
+    )>,
     hanging: crate::style::computed::Hanging,
     flow: std::sync::Arc<(
         Vec<crate::layout::float::shapes::FloatShape>,
@@ -63,6 +67,7 @@ impl Settings {
             vertical_ccw: p.vertical_ccw,
             tab_stop: p.tab_stop.clone(),
             indent: p.indent,
+            anchor_values: p.anchor_values.clone(),
             hanging: p.hanging,
             flow: p.flow.clone(),
             ruby_trim: p.ruby_trim,
@@ -102,6 +107,7 @@ impl Settings {
                 crate::text::paragraph::tabs::TabStops::uniform(0.0),
             ),
             indent: p.indent,
+            anchor_values: p.anchor_values.take(),
             hanging: p.hanging,
             flow: std::mem::take(&mut p.flow),
             ruby_trim: p.ruby_trim,
@@ -142,6 +148,7 @@ impl Settings {
         p.vertical_ccw = self.vertical_ccw;
         p.tab_stop = self.tab_stop;
         p.indent = self.indent;
+        p.anchor_values = self.anchor_values;
         p.hanging = self.hanging;
         p.flow = self.flow;
         p.ruby_trim = self.ruby_trim;
@@ -155,5 +162,43 @@ impl Settings {
         p.run_metrics = self.run_metrics;
         p.strut = self.strut;
         p
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn math_length_percentages_probe_retains_expression_owner() {
+        let doc = crate::values::DocumentValues::detached(Default::default());
+        let expression = crate::style::values::value::LengthExpression::parse(
+            "max(24px, calc(50% - 630px))",
+            doc.values(),
+        )
+        .unwrap();
+        let mut p = Paragraph::new(
+            "x".into(),
+            vec![],
+            gpui::px(16.),
+            gpui::px(20.),
+            Align::Left,
+            Wrap::default(),
+        );
+        p.indent = Indent::default().nonlinear(expression, doc.frame_values());
+        p.anchor_values = Some((doc.values().keep(), Rc::new(Default::default())));
+        let settings = Settings::of(&p);
+        drop(p);
+        drop(doc);
+        let probe = settings.into_probe();
+        assert_eq!(
+            probe.indent_of(true, true, Some(gpui::px(2000.))),
+            gpui::px(370.)
+        );
+        let probe = Settings::from_probe(probe).into_probe();
+        assert_eq!(
+            probe.indent_of(true, true, Some(gpui::px(1000.))),
+            gpui::px(24.)
+        );
     }
 }

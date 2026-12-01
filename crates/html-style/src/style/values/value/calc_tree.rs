@@ -13,11 +13,10 @@
 //! (`CSSMathExpressionNode` -> `CalculationExpressionNode`) and Gecko
 //! (`GenericCalcNode`) do the same: only percentages survive the computed value.
 //!
-//! Percentages inside a tree are not accepted yet: only layout knows their
-//! basis, so such a value is still dropped.
+//! Percentage branches survive until layout supplies their basis.
 
 use super::calc::{Calc, Val};
-use super::calc_expression::Node;
+use super::calc_expression::{LengthExpression, Node};
 use super::calc_function::Arguments;
 use super::{Len, Sum};
 use crate::values::ValueCx;
@@ -29,10 +28,10 @@ pub struct MathId(crate::values::ArenaKey);
 
 /// Body of `Len::Math`: an expression tree whose leaves are sums.
 #[derive(Clone, Debug, PartialEq)]
-pub struct MathTree(Node);
+pub struct MathTree(LengthExpression);
 
 /// Parses a value `eval_calc` could not fold, as a type-checked tree.
-/// `None`: the value is invalid or holds a percentage (only layout has its basis).
+/// `None` means the value is invalid; percentages remain in the expression.
 pub(super) fn deferred(raw: &str, vcx: ValueCx<'_>) -> Option<Len> {
     let mut calc = Calc::new(raw);
     calc.recording = Some(Vec::new());
@@ -42,7 +41,7 @@ pub(super) fn deferred(raw: &str, vcx: ValueCx<'_>) -> Option<Len> {
     }
     let mut nodes = calc.recording?;
     let node = nodes.pop()?;
-    if !nodes.is_empty() || node.any_leaf(&|s| s.has_percentage || s.pct != 0.0) {
+    if !nodes.is_empty() {
         return None;
     }
     Some(finish(node.simplified(), vcx))
@@ -55,7 +54,7 @@ fn finish(node: Node, vcx: ValueCx<'_>) -> Len {
         tree => {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             tree.hash_into(&mut h);
-            let tree = MathTree(tree);
+            let tree = MathTree(LengthExpression::from_node(tree));
             Len::Math(MathId(crate::values::store_once(
                 vcx,
                 |d| &d.math,
@@ -66,8 +65,28 @@ fn finish(node: Node, vcx: ValueCx<'_>) -> Len {
     }
 }
 
+impl LengthExpression {
+    /// Keep a computed expression in the shared document arena, returning its slot.
+    pub fn document_slot(self, vcx: ValueCx<'_>) -> u32 {
+        let vcx = vcx.persistent();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.hash(&mut h);
+        crate::values::store_once(vcx, |d| &d.math, MathTree(self), h.finish()).document_slot(vcx)
+    }
+
+    /// Read a slot only through the document owner retained by its consumer.
+    pub fn from_document_slot(slot: u32, vcx: ValueCx<'_>) -> Option<Self> {
+        crate::values::load(
+            vcx,
+            |d| &d.math,
+            crate::values::ArenaKey::in_document(slot, vcx),
+        )
+        .map(|tree| tree.0)
+    }
+}
+
 fn load(id: MathId, vcx: ValueCx<'_>) -> Option<Node> {
-    crate::values::load(vcx, |d| &d.math, id.0).map(|t| t.0)
+    crate::values::load(vcx, |d| &d.math, id.0).map(|t| t.0.into_node())
 }
 
 impl Node {
@@ -89,6 +108,7 @@ impl Node {
                 let args: Vec<Node> = args.into_iter().map(Node::simplified).collect();
                 let mut arguments = Arguments::new(function);
                 let folded = args.iter().try_for_each(|a| match a {
+                    Node::Value(Val::Len(s)) if s.has_percentage || s.pct != 0.0 => None,
                     Node::Value(v) => arguments.push(*v),
                     _ => None,
                 });
@@ -118,7 +138,7 @@ impl Node {
         }
     }
 
-    fn hash_into(&self, h: &mut impl Hasher) {
+    pub(super) fn hash_into(&self, h: &mut impl Hasher) {
         match self {
             Node::Value(v) => {
                 0u8.hash(h);
@@ -142,6 +162,18 @@ impl Node {
 }
 
 impl Len {
+    /// Share the expression after substituting known units, without arena writes.
+    pub fn math_expression(
+        self,
+        vcx: ValueCx<'_>,
+        mut f: impl FnMut(&mut Sum) -> bool,
+    ) -> Option<LengthExpression> {
+        let Len::Math(id) = self else { return None };
+        let mut node = load(id, vcx)?;
+        node.map_leaves(&mut f);
+        Some(LengthExpression::from_node(node.simplified()))
+    }
+
     /// A cascade step over the tree: `f` substitutes known bases into a leaf
     /// and reports whether it changed it. The tree is simplified and becomes
     /// a length when one leaf remains. Without changes the handle is kept: the

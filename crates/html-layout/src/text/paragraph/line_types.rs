@@ -84,11 +84,13 @@ pub(crate) struct Line {
 
 /// `text-indent`: отступ первой строки блока.
 ///
-/// Значение хранится ДВУМЯ частями. Абсолютную (`px`) считает разбор стилей,
-/// а доля (`pct`) берётся от ширины содержащего блока и известна только там,
-/// где ширина уже решена, — в раскладке строк.
+/// Linear values retain their pixel and percentage terms. Rare comparisons use
+/// the percentage word as an opaque arena slot, tagged in existing padding;
+/// the paragraph's existing document context owns the shared expression.
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 pub struct Indent {
+    /// When true, `pct` contains an opaque document slot, never a float term.
+    pub expression: bool,
     /// Абсолютная часть в точках; отрицательная выводит строку за край.
     pub px: f32,
     /// Доля ширины строки: `10%` — это `0.1`.
@@ -113,5 +115,55 @@ impl Line {
             hyphen: false,
             indent: gpui::px(0.0),
         }
+    }
+}
+
+impl Indent {
+    /// Attach a rare expression without enlarging the common linear value.
+    pub fn nonlinear(
+        mut self,
+        expression: crate::style::values::value::LengthExpression,
+        vcx: crate::values::ValueCx<'_>,
+    ) -> Self {
+        self.px = expression.evaluate(0.0).unwrap_or(0.0);
+        self.pct = f32::from_bits(expression.document_slot(vcx));
+        self.expression = true;
+        self
+    }
+
+    pub(super) fn resolve(&self, basis: f32, vcx: Option<crate::values::ValueCx<'_>>) -> f32 {
+        if self.expression {
+            vcx.and_then(|vcx| {
+                crate::style::values::value::LengthExpression::from_document_slot(
+                    self.pct.to_bits(),
+                    vcx,
+                )
+            })
+            .and_then(|expression| expression.evaluate(basis))
+            .unwrap_or(self.px)
+        } else {
+            self.px + self.pct * basis
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn math_length_percentages_text_indent_waits_for_inline_size() {
+        let doc = crate::values::DocumentValues::detached(crate::style::css::Media::default());
+        let expression = crate::style::values::value::LengthExpression::parse(
+            "max(24px, calc(50% - 630px))",
+            doc.values(),
+        )
+        .unwrap();
+        let indent = Indent::default().nonlinear(expression, doc.frame_values());
+        assert_eq!(size_of::<Indent>(), 12);
+        assert_eq!(size_of::<crate::text::paragraph::Paragraph>(), 1600);
+        assert_eq!(indent.resolve(0.0, Some(doc.values())), 24.0);
+        assert_eq!(indent.resolve(2000.0, Some(doc.values())), 370.0);
+        assert_eq!(indent.resolve(1000.0, Some(doc.values())), 24.0);
     }
 }

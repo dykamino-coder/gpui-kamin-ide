@@ -1382,6 +1382,40 @@ impl ToTaffy<taffy::style::Style> for Style {
         if let Some(names) = self.grid_line_names.as_deref() {
             apply_grid_line_names(&mut out, names);
         }
+        // KaminIDE patch: All length-percentage slots share the tree-owned calc resolver.
+        if let Some(values) = &self.layout_calculations.values {
+            for (slot, expression) in values.iter() {
+                let expression = expression.clone();
+                let handle = taffy::tree::CalcScope::expression_handle(move |basis| {
+                    expression.resolve(basis / scale_factor) * scale_factor
+                });
+                use taffy::style::{Dimension as D, LengthPercentage as P, LengthPercentageAuto as A};
+                match slot {
+                    0 => out.size.width = D::calc(handle),
+                    1 => out.size.height = D::calc(handle),
+                    2 => out.min_size.width = A::calc(handle),
+                    3 => out.min_size.height = A::calc(handle),
+                    4 => out.max_size.width = A::calc(handle),
+                    5 => out.max_size.height = A::calc(handle),
+                    6 => out.inset.top = A::calc(handle),
+                    7 => out.inset.right = A::calc(handle),
+                    8 => out.inset.bottom = A::calc(handle),
+                    9 => out.inset.left = A::calc(handle),
+                    10 => out.margin.top = A::calc(handle),
+                    11 => out.margin.right = A::calc(handle),
+                    12 => out.margin.bottom = A::calc(handle),
+                    13 => out.margin.left = A::calc(handle),
+                    14 => out.padding.top = P::calc(handle),
+                    15 => out.padding.right = P::calc(handle),
+                    16 => out.padding.bottom = P::calc(handle),
+                    17 => out.padding.left = P::calc(handle),
+                    18 => out.gap.width = P::calc(handle),
+                    19 => out.gap.height = P::calc(handle),
+                    20 => out.flex_basis = D::calc(handle),
+                    _ => unreachable!("unknown layout calculation slot"),
+                }
+            }
+        }
         out
     }
 }

@@ -152,6 +152,11 @@ fn apply_sides(mut d: Div, s: &Sides, kind: SideKind, vcx: ValueCx<'_>) -> Div {
             continue;
         }
         let g = len_to_gpui(l, vcx);
+        match kind {
+            SideKind::Padding => math_lengths::set(&mut d, 14 + side as usize, Some(l), 0.0, vcx),
+            SideKind::Margin => math_lengths::set(&mut d, 10 + side as usize, Some(l), 0.0, vcx),
+            SideKind::Border => {}
+        }
         d = match (&kind, side) {
             (SideKind::Padding, 0) => d.pt(g),
             (SideKind::Padding, 1) => d.pr(g),

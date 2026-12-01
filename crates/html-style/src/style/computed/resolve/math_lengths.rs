@@ -3,7 +3,7 @@
 
 use super::len_cx::LenCx;
 use super::len_px::FontCx;
-use crate::style::values::value::{Len, Sum};
+use crate::style::values::value::{Len, LengthExpression, Sum};
 use crate::values::ValueCx;
 
 impl LenCx<'_> {
@@ -11,8 +11,18 @@ impl LenCx<'_> {
     /// outside inheritance): the context viewport and font are substituted
     /// without arena writes.
     pub(super) fn math_terms(self, l: Len, vcx: ValueCx<'_>) -> Option<(f32, f32)> {
+        if self.basis.is_none() && l.math_any(vcx, |s| s.has_percentage || s.pct != 0.0) {
+            return None;
+        }
+        self.math_expression(l, vcx)?
+            .evaluate(self.basis.unwrap_or(0.0))
+            .map(|px| (0.0, px))
+    }
+
+    /// Preserve the computed expression for consumers whose basis is known only at layout.
+    pub fn math_expression(self, l: Len, vcx: ValueCx<'_>) -> Option<LengthExpression> {
         let mut viewport = false;
-        let sum = l.math_sum(vcx, |s| {
+        let expression = l.math_expression(vcx, |s| {
             let folded = self
                 .viewport
                 .is_some_and(|vp| s.fold_viewport(vp.size, vp.vertical, vp.container));
@@ -26,7 +36,7 @@ impl LenCx<'_> {
         if viewport {
             crate::values::viewport_reads::note(vcx);
         }
-        sum?.length_percentage()
+        expression
     }
 }
 

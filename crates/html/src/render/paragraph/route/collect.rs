@@ -98,10 +98,7 @@ pub(crate) fn paragraph_pieces_routed(
                 } else {
                     crate::text::paragraph::RubyExtents::default()
                 };
-                // Абсолютная замещаемая — атом строки только РЯДОМ с текстом в
-                // потоке: строка из одних внепоточных коробок нулевая (CSS 2.1
-                // §9.4.2), а атом завёл бы ей струт (`clear-applies-to-001-ref`:
-                // `<div>` с одной абсолютной картинкой вырастал на строку).
+                // An OOF atom alone must not create an in-flow strut (CSS 2.1 §9.4.2).
                 let lone_abs = !flow_text
                     && matches!(
                         e.style.used().reset_positioned.position,
@@ -122,9 +119,7 @@ pub(crate) fn paragraph_pieces_routed(
         keep.into_iter().for_each(|keep| keep.empty(opts));
         return div().into_any_element();
     }
-    // Ряд пробелов через границу строчной коробки — один пробел (§16.6.1).
-    // Проход идёт ПЕРВЫМ: всё дальше считает байтовые смещения по готовому
-    // тексту кусков.
+    // Collapse across inline boundaries before computing byte offsets (§16.6.1).
     inline::collapse_across_pieces(&mut pieces);
     // Точка переноса показывается знаком по СОСЕДЯМ, а они лежат в других
     // кусках — проход идёт по всему абзацу сразу.
@@ -163,22 +158,26 @@ pub(crate) fn paragraph_pieces_routed(
         opts.cx.text_fonts(),
         opts.cx.vcx(),
     );
-    // Межсловный интервал и отступ первой строки требуют строки из слов, а
-    // единый текстовый блок их не умеет — поэтому решение принимается ДО
-    // сборки блока, иначе оба свойства молча пропадали.
-    // Отступ первой строки. Абсолютную часть разбор уже свёл к точкам, доля
-    // же берётся от ширины содержащего блока и здесь ещё неизвестна — её
-    // считает раскладка строк, когда ширина решена.
-    // `calc(50% - 3px)` несёт обе части разом: `Paragraph` складывает
-    // `px + pct × ширина строки` сам (`lines.rs`, css-text-3 §2.1).
+    // Percentages and nonlinear branches wait for the containing inline size.
     let mixed = match inherited.inh.text_flow.text_indent {
         Some(Len::Calc(i)) => crate::style::values::value::calc_get(i, vcx).pct_px(),
         _ => None,
     };
-    let indent = crate::text::paragraph::Indent {
+    let expression = inherited.inh.text_flow.text_indent.and_then(|l| {
+        crate::style::computed::LenCx {
+            font: Some(crate::style::computed::FontCx::FALLBACK),
+            ..Default::default()
+        }
+        .math_expression(l, vcx)
+    });
+    let mut indent = crate::text::paragraph::Indent {
+        expression: false,
         px: match inherited.inh.text_flow.text_indent {
             Some(Len::Px(v)) => v,
-            _ => mixed.map_or(0.0, |(_, px)| px),
+            _ => expression
+                .as_ref()
+                .and_then(|e| e.evaluate(0.0))
+                .unwrap_or_else(|| mixed.map_or(0.0, |(_, px)| px)),
         },
         pct: match inherited.inh.text_flow.text_indent {
             Some(Len::Pct(k)) => k,
@@ -187,8 +186,9 @@ pub(crate) fn paragraph_pieces_routed(
         each_line: inherited.inh.text_flow.text_indent_each_line == Some(true),
         hanging: inherited.inh.text_flow.text_indent_hanging == Some(true),
     };
-    // Word spacing and the first-line indent (negative ones included)
-    // are computed by the line layout itself (`lines::rules`): no row of words is made for them.
+    if let Some(expression) = expression {
+        indent = indent.nonlinear(expression, vcx);
+    }
     // Атомы — В СТРОКУ абзаца (CSS 2.1 §9.2.2, §10.8): каждый становится
     // распоркой (U+FEFF), её продвижение — ширина атома, а сам элемент
     // раскладывает и ставит на базовую линию своей строки `Paragraph`. Для
