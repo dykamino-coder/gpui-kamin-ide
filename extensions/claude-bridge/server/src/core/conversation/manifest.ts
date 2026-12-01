@@ -17,6 +17,9 @@
 // with their own session stores, so the neutral list is Bridge's own normalized
 // transcript (JsonlEntry, one shape for both engines); a new segment starts
 // with that history as a hidden block in its first user turn (handoff.ts).
+// An engine that already ran in the conversation continues ITS native session
+// on return, and only what happened since it left is delivered to it — by the
+// engine's driver natively, else as a hidden block (continuation.ts).
 //
 // The manifest lives next to the conversation's own settings directory
 // (`conversation.json`), on the same persistent volume as the sessions.
@@ -48,6 +51,13 @@ export interface ConversationSegment {
   pendingContext?: string | null
   /** Size of the history the segment started with (UTF-8 bytes). */
   contextBytes?: number
+  /** Byte offset in the unified log up to which the segment's native session
+   *  holds the conversation: its own turns and what Bridge delivered to it
+   *  since (continuation.ts). Absent: where the next segment begins. */
+  syncedTo?: number
+  /** Why the native session could not be brought up to date natively the last
+   *  time it was tried (diagnostics; cleared once it is). */
+  syncFallback?: string | null
 }
 
 export interface ConversationManifest {

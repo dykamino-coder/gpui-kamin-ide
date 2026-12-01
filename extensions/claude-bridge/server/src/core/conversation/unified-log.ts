@@ -231,23 +231,31 @@ export interface LogItem {
   end: number
 }
 
-/** Entries of a log from byte `from` on, each with its own byte range. */
+/** Entries of a log from byte `from` on, each with its own byte range. Only
+ *  that part of the file is read. */
 export function readLogEntries(file: string, from = 0): LogItem[] {
+  const start = Math.max(0, from)
   let buf: Buffer
+  let fd: number | undefined
   try {
-    buf = fs.readFileSync(file)
+    fd = fs.openSync(file, 'r')
+    const size = fs.fstatSync(fd).size
+    buf = Buffer.alloc(Math.max(0, size - start))
+    if (buf.length) fs.readSync(fd, buf, 0, buf.length, start)
   } catch {
     return []
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
   }
   const out: LogItem[] = []
-  let pos = Math.max(0, from)
+  let pos = 0
   while (pos < buf.length) {
     const nl = buf.indexOf(0x0a, pos)
     if (nl < 0) break // torn last line
     const line = buf.subarray(pos, nl).toString('utf8')
     if (line.trim()) {
       try {
-        out.push({ entry: JSON.parse(line) as JsonlEntry, offset: pos, end: nl + 1 })
+        out.push({ entry: JSON.parse(line) as JsonlEntry, offset: start + pos, end: start + nl + 1 })
       } catch {
         /* torn line */
       }
@@ -255,6 +263,27 @@ export function readLogEntries(file: string, from = 0): LogItem[] {
     pos = nl + 1
   }
   return out
+}
+
+/** Number of lines that end before byte `offset` (the line number there). */
+export function lineCountBefore(file: string, offset: number): number {
+  let count = 0
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(file, 'r')
+    const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+    for (let pos = 0; pos < offset;) {
+      const n = fs.readSync(fd, buf, 0, Math.min(SCAN_CHUNK, offset - pos), pos)
+      if (n === 0) break
+      for (let i = buf.indexOf(10, 0); i !== -1 && i < n; i = buf.indexOf(10, i + 1)) count++
+      pos += n
+    }
+  } catch {
+    /* no log */
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+  return count
 }
 
 /** First segment of a conversation that becomes multi-engine: the log starts
@@ -271,20 +300,37 @@ export function seedUnifiedLog(file: string, source: string): void {
   }
   fs.chmodSync(file, 0o600)
   // A torn last line (process killed mid-write) is dropped, not copied.
-  let keep = 0
   const fd = fs.openSync(file, 'r+')
   try {
-    const size = fs.fstatSync(fd).size
-    const buf = Buffer.allocUnsafe(SCAN_CHUNK)
-    for (let pos = size; pos > 0 && keep === 0;) {
-      const len = Math.min(SCAN_CHUNK, pos)
-      pos -= len
-      fs.readSync(fd, buf, 0, len, pos)
-      const nl = buf.subarray(0, len).lastIndexOf(10)
-      if (nl !== -1) keep = pos + nl + 1
-    }
-    if (keep < size) fs.ftruncateSync(fd, keep)
+    const keep = wholeLinesEndOf(fd)
+    if (keep < fs.fstatSync(fd).size) fs.ftruncateSync(fd, keep)
   } finally {
     fs.closeSync(fd)
   }
+}
+
+/** Byte where the whole lines of `file` end (a torn last line excluded); 0
+ *  when there is no file. A position a reader of the file has reached. */
+export function wholeLinesEnd(file: string): number {
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(file, 'r')
+    return wholeLinesEndOf(fd)
+  } catch {
+    return 0
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+function wholeLinesEndOf(fd: number): number {
+  const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+  for (let pos = fs.fstatSync(fd).size; pos > 0;) {
+    const len = Math.min(SCAN_CHUNK, pos)
+    pos -= len
+    fs.readSync(fd, buf, 0, len, pos)
+    const nl = buf.subarray(0, len).lastIndexOf(10)
+    if (nl !== -1) return pos + nl + 1
+  }
+  return 0
 }

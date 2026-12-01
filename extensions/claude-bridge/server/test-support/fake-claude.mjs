@@ -320,12 +320,12 @@ async function execute(command) {
     case '/fake-note': {
       // A synthetic fact the answer carries (user input itself is never captured).
       const row = rec.assistant([{ type: 'text', text: `noted: ${parameter ?? ''}` }])
-      if (permissionReceipts) {
-        // Native resume repair keeps provider message IDs with the msg_ prefix.
-        row.message.id = 'msg_' + row.uuid
-        row.timestamp = new Date().toISOString()
-        row.message.stop_reason = 'end_turn'
-      }
+      // A finished answer as the real CLI records it: native resume repair
+      // keeps provider message IDs with the msg_ prefix and a stop reason, so
+      // the note survives when this session is resumed later.
+      row.message.id = 'msg_' + row.uuid
+      row.message.stop_reason = 'end_turn'
+      if (permissionReceipts) row.timestamp = new Date().toISOString()
       emit(row)
       break
     }

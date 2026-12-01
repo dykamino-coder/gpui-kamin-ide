@@ -122,23 +122,25 @@ describe('engine switch: plan and commit', () => {
     expect(activeSegment(manifest).logStart).toBe(Buffer.byteLength(log.slice(0, 2).join('\n') + '\n'))
   })
 
-  it('a later switch carries the whole conversation, both engines included', async () => {
+  it('a later switch to a new engine carries the whole conversation, both engines included', async () => {
     const { chat, plan } = await planFirst()
     const manifest = commitSwitch(plan)
     UnifiedLog.of(unifiedLogPath(plan.ref)).append([
       JSON.parse(line('c1', null, 'user', 'And the colour is teal.')),
       JSON.parse(line('c2', 'c1', 'assistant', 'Teal, noted.')),
     ])
-    const back = (await planSwitch({
+    const next = (await planSwitch({
       manifest,
       sessionsDir: chat.sessionsDir,
       from: { engine: 'codex', nativeId: 'thread-1', settingsDir: plan.segment.settingsDir, model: 'gpt-6-luna' },
-      target: { engine: 'claude', model: 'claude-haiku-5-5' },
+      target: { engine: 'antigravity', model: 'fake-google-model' },
     }))!
-    expect(back.existing).toBe(true)
-    expect(back.segment.pendingContext).toContain('FALCON')
-    expect(back.segment.pendingContext).toContain('teal')
-    expect(back.segment.pendingContext).toContain('with\nClaude and ChatGPT')
+    expect(next.existing).toBe(true)
+    expect(next.continuation).toEqual({ session: 'fresh', delivery: 'block' })
+    expect(next.segment.nativeId).toBeNull()
+    expect(next.segment.pendingContext).toContain('FALCON')
+    expect(next.segment.pendingContext).toContain('teal')
+    expect(next.segment.pendingContext).toContain('with\nClaude and ChatGPT')
   })
 
   it('refuses a manifest with an unknown engine in any segment as it is read, and still deletes it', async () => {
@@ -168,6 +170,228 @@ describe('engine switch: plan and commit', () => {
     fs.writeFileSync(file, JSON.stringify(stored))
     resetManifestCacheForTests()
     expect(loadManifest(plan.ref.dir)!.segments.map((s) => s.engine)).toEqual(['claude', 'codex'])
+  })
+})
+
+/** Claude A → ChatGPT, which answers one turn with a tool call; then the plan
+ *  back to Claude. */
+async function planReturn(driver?: Parameters<typeof planSwitch>[0]['driver']) {
+  const { chat, plan } = await planFirst()
+  const manifest = commitSwitch(plan)
+  activeSegment(manifest).nativeId = 'thread-1'
+  UnifiedLog.of(unifiedLogPath(plan.ref)).append([
+    // Claude was left mid-answer: its last line reached the log after the marker.
+    { ...JSON.parse(line('late-own', null, 'assistant', 'CLAUDE-LATE-LINE')), sessionId: NATIVE },
+    JSON.parse(line('c1', null, 'user', 'And the colour is teal.')),
+    {
+      type: 'assistant',
+      uuid: 'c2',
+      parentUuid: 'c1',
+      message: {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 'call_1', name: 'mcp__bridge__Read', input: {} }],
+      },
+    } as never,
+    {
+      type: 'user',
+      uuid: 'c3',
+      parentUuid: 'c2',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: 'file body' }] },
+    } as never,
+    JSON.parse(line('c4', 'c3', 'assistant', 'Teal, noted.')),
+  ])
+  const back = (await planSwitch({
+    manifest,
+    sessionsDir: chat.sessionsDir,
+    from: { engine: 'codex', nativeId: 'thread-1', settingsDir: plan.segment.settingsDir, model: 'gpt-6-luna' },
+    target: { engine: 'claude', model: 'claude-haiku-5-5' },
+    ...(driver ? { driver } : {}),
+  }))!
+  return { chat, plan, manifest, back }
+}
+
+describe('engine switch: return to the engine its own session', () => {
+  it('continues the earlier native session and hands over only what happened since it left', async () => {
+    const { chat, manifest, back } = await planReturn()
+    expect(back.segment).toMatchObject({ engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir })
+    expect(back.segment.pump).toEqual(manifest.segments[0]!.pump)
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'block', reason: 'no_native_sync' })
+    const block = back.segment.pendingContext!
+    expect(block).toContain('while you were away')
+    expect(block).toContain('teal')
+    expect(block).toContain('[mcp__bridge__Read result] file body')
+    expect(block).toContain('everything since your last turn')
+    // Its own turns are in its native session: not repeated, the late one neither.
+    expect(block).not.toContain('FALCON')
+    expect(block).not.toContain('CLAUDE-LATE-LINE')
+    // The conversation keeps one chain: [claude A][codex][claude A].
+    const next = commitSwitch(back)
+    expect(next.segments.map((s) => [s.engine, s.nativeId])).toEqual([
+      ['claude', NATIVE],
+      ['codex', 'thread-1'],
+      ['claude', NATIVE],
+    ])
+    expect(takeTurnContext(back.ref)).toBe(block)
+  })
+
+  it('delivers the delta natively through the driver, then sends no block', async () => {
+    const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+    const { manifest, back } = await planReturn({ continuation: { sync } })
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
+    expect(back.segment.pendingContext).toBeNull()
+    const [target, items] = sync.mock.calls[0] as unknown as [{ nativeId: string }, Array<{ entry: { uuid: string } }>]
+    expect(target.nativeId).toBe(NATIVE)
+    // The codex segment's marker and turns, nothing of Claude's own.
+    expect(items.map((i) => i.entry.uuid).filter((u) => /^c\d$/.test(u))).toEqual(['c1', 'c2', 'c3', 'c4'])
+    expect(items.some((i) => i.entry.uuid === 'a1' || i.entry.uuid === 'late-own')).toBe(false)
+    // Recorded on the native session even before the switch commits.
+    const size = fs.statSync(unifiedLogPath(back.ref)).size
+    expect(manifest.segments[0]!.syncedTo).toBe(size)
+    resetManifestCacheForTests()
+    expect(loadManifest(back.ref.dir)!.segments[0]!.syncedTo).toBe(size)
+  })
+
+  it('falls back to the delta block with a named reason when the driver fails', async () => {
+    const { back } = await planReturn({
+      continuation: {
+        sync: async () => {
+          throw new Error('disk full')
+        },
+      },
+    })
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'block', reason: 'native_sync_failed' })
+    expect(back.segment.pendingContext).toContain('teal')
+  })
+
+  it('sends nothing when the engine missed nothing', async () => {
+    const { chat, plan } = await planFirst()
+    const manifest = commitSwitch(plan)
+    const sync = vi.fn()
+    const back = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: null, settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: { continuation: { sync } },
+    }))!
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'none' })
+    expect(back.segment.pendingContext).toBeNull()
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  it('starts a new session with the whole conversation when the earlier one is gone', async () => {
+    const { back } = await planReturn({ prepareSegmentResume: async () => false })
+    expect(back.continuation).toEqual({ session: 'fresh', delivery: 'block', reason: 'native_session_gone' })
+    expect(back.segment.nativeId).toBeNull()
+    expect(back.segment.pendingContext).toContain('FALCON')
+    expect(back.segment.pendingContext).toContain('teal')
+  })
+
+  it('a later return delivers only what came after the last delivery', async () => {
+    const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+    const { chat, plan, back } = await planReturn({ continuation: { sync } })
+    const manifest = commitSwitch(back)
+    // Claude A runs again, then the chat goes to ChatGPT and back once more.
+    const toCodex = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir, model: null },
+      target: { engine: 'codex', model: null },
+    }))!
+    expect(toCodex.segment).toMatchObject({ nativeId: 'thread-1', settingsDir: plan.segment.settingsDir })
+    commitSwitch(toCodex)
+    UnifiedLog.of(unifiedLogPath(plan.ref)).append([JSON.parse(line('d1', null, 'user', 'Third: owl.'))])
+    sync.mockClear()
+    await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: 'thread-1', settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: { continuation: { sync } },
+    })
+    const items = (sync.mock.calls[0] as unknown as [unknown, Array<{ entry: { uuid: string } }>])[1]
+    expect(items.map((i) => i.entry.uuid)).toContain('d1')
+    expect(items.map((i) => i.entry.uuid)).not.toContain('c1')
+  })
+
+  it("the leaving engine's tail reaches the joining session at its next return (B2)", async () => {
+    const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+    const { chat, plan, back } = await planReturn({ continuation: { sync } })
+    const log = UnifiedLog.of(unifiedLogPath(plan.ref))
+    const codexLine = (uuid: string, text: string) => ({
+      ...JSON.parse(line(uuid, null, 'assistant', text)),
+      sessionId: 'thread-1',
+      engine: 'codex',
+    })
+    // ChatGPT was left mid-answer and writes on: once between the plan and
+    // the commit, once after the switch marker.
+    log.append([codexLine('tail-before', 'CODEX-BEFORE-COMMIT')])
+    const manifest = commitSwitch(back)
+    log.append([
+      codexLine('tail-after', 'CODEX-AFTER-MARKER'),
+      { ...JSON.parse(line('own-2', null, 'assistant', 'Claude again.')), sessionId: NATIVE },
+    ])
+    // Claude A → ChatGPT → Claude A once more.
+    const toCodex = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir, model: null },
+      target: { engine: 'codex', model: null },
+    }))!
+    commitSwitch(toCodex)
+    sync.mockClear()
+    await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: 'thread-1', settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: { continuation: { sync } },
+    })
+    const uuids = (sync.mock.calls[0] as unknown as [unknown, Array<{ entry: { uuid: string } }>])[1].map(
+      (i) => i.entry.uuid,
+    )
+    expect(uuids).toContain('tail-before')
+    expect(uuids).toContain('tail-after')
+    // Its own entries and what it was given before do not come again.
+    expect(uuids).not.toContain('own-2')
+    expect(uuids).not.toContain('c1')
+  })
+
+  it("a new session also gets the leaving engine's tail written after its plan read (B2)", async () => {
+    const { chat, plan } = await planFirst()
+    // Claude writes on after the plan read the chat for ChatGPT's block.
+    fs.appendFileSync(chat.native, line('claude-tail', 'a1', 'assistant', 'CLAUDE-AFTER-PLAN') + '\n')
+    const manifest = commitSwitch(plan)
+    activeSegment(manifest).nativeId = 'thread-1'
+    const toClaude = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: 'thread-1', settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+    }))!
+    commitSwitch(toClaude)
+    const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+    await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'claude', nativeId: NATIVE, settingsDir: chat.settingsDir, model: null },
+      target: { engine: 'codex', model: null },
+      driver: { continuation: { sync } },
+    })
+    const uuids = (sync.mock.calls[0] as unknown as [unknown, Array<{ entry: { uuid: string } }>])[1].map(
+      (i) => i.entry.uuid,
+    )
+    expect(uuids).toContain('claude-tail')
+    expect(uuids).not.toContain('a1') // in ChatGPT's first block already
+  })
+
+  it('an engine that cannot continue a native session starts a new one with the whole conversation', async () => {
+    const sync = vi.fn(async () => ({ kind: 'delivered' as const }))
+    const { back } = await planReturn({ resume: 'unsupported', continuation: { sync } })
+    expect(back.continuation).toEqual({ session: 'fresh', delivery: 'block', reason: 'no_native_resume' })
+    expect(back.segment.nativeId).toBeNull()
+    expect(back.segment.pendingContext).toContain('FALCON')
+    expect(sync).not.toHaveBeenCalled()
   })
 })
 

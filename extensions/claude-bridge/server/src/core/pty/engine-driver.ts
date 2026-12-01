@@ -13,6 +13,7 @@
 
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
+import type { ConversationContinuation } from '../conversation/continuation'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
 
@@ -82,6 +83,10 @@ export interface EngineDriver {
   /** Ready a segment's native transcript before it is resumed. False: it is
    *  gone, the segment continues in a new session with the conversation. */
   prepareSegmentResume?(segment: ConversationSegment, config: SessionConfig): Promise<boolean>
+  /** How the engine's idle native session of a conversation is brought up to
+   *  the unified log (conversation/continuation.ts). Absent: what it missed
+   *  reaches it as a hidden block with the next user turn. */
+  readonly continuation?: ConversationContinuation
   /** The chat's effort as this engine takes it after a switch; undefined: the
    *  engine's own default. */
   switchEffort(effort: string): string | undefined
