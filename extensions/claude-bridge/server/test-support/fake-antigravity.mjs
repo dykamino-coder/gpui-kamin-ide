@@ -75,6 +75,8 @@ const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_conf
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
 const credentials = path.join(app, 'fake-oauth-token.json')
 const state = (name) => path.join(workspace, name)
+// Тесты сверяют флаги запуска (--model, --effort, --conversation).
+fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })
@@ -167,6 +169,16 @@ async function turn(text) {
   if (text.startsWith('/login ')) {
     fs.writeFileSync(credentials, JSON.stringify({ refresh_token: text.slice(7) }), { mode: 0o600 })
     process.stdout.write('\r\nsigned-in\r\nagy> ')
+    return
+  }
+  if (text.startsWith('/effort ')) {
+    // agy ≥ 1.1.5: `/effort <level>` switches the model's effort variant in place.
+    const next = variant(model, text.slice(8).trim())
+    if (next) {
+      model = next
+      fs.writeFileSync(state('fake-model.txt'), model)
+    }
+    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\nagy> `)
     return
   }
   if (text === '/whoami') {
@@ -296,7 +308,8 @@ process.stdin.on('data', (chunk) => {
             process.stderr.write(`Fake agy failed: ${error.message}\n`)
             process.exit(1)
           })
-    } else if (char === '\x7f') line = line.slice(0, -1)
+    } else if (char === '\x15') line = ''
+    else if (char === '\x7f') line = line.slice(0, -1)
     else line += char
   }
 })

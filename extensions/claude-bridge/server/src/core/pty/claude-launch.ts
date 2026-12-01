@@ -41,6 +41,7 @@ import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-hand
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { SessionCliControl } from './session-cli-control'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
+import { changeClaudeSettings } from './claude-turn'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
@@ -66,6 +67,7 @@ export const claudeDriver: EngineDriver = {
   // A codex-only level such as `minimal` has no Claude `--effort`: Claude
   // starts on its default then.
   switchEffort: (effort) => (CLAUDE_EFFORTS.has(effort) ? effort : undefined),
+  changeSettings: changeClaudeSettings,
   // The first engine switch assigns a new logical chat id. The chat's Claude
   // mode must survive returning to another native segment, including a cold
   // resume.

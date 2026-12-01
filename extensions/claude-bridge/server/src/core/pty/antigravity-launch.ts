@@ -4,7 +4,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
 import { config as serverConfig } from '../config'
 import { nativeTranscriptPath } from '../conversation/conversation'
 import { warnLog } from '../logging'
@@ -12,8 +11,10 @@ import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool } from './mcp-session-catalog'
-import { buildInteractiveEnv } from './session-env'
 import { attachOutputDebounce, sendToClient } from './session-io'
+import { agyEffortOf, changeAntigravitySettings } from './antigravity-models'
+import { antigravityProcess } from './antigravity-catalog'
+import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
@@ -26,7 +27,6 @@ import {
   observeAntigravitySignIn,
   prepareAntigravityHome,
 } from './antigravity-home'
-import { engineDescriptor } from '../engine/engines'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -64,7 +64,17 @@ export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
   resume: 'native',
   liveSource: 'transcript',
+  // agy's effort is the variant named by its model id (antigravity-models.ts):
+  // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
+  changeSettings: changeAntigravitySettings,
+  // SessionStart names the conversation before agy writes its transcript: an
+  // empty chat has nothing to resume yet.
+  hasNativeConversation(dir, id) {
+    const { appDir } = prepareAntigravityHome()
+    const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
+    return !!input && fs.existsSync(input)
+  },
   async prepareSegmentResume(segment) {
     const { appDir } = prepareAntigravityHome()
     const input =
@@ -83,9 +93,8 @@ export const antigravityDriver: EngineDriver = {
 
 async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const { config, settingsDir, host, signal } = launch
-  const developmentCli = devCli()
-  await waitForDevCliStartup(developmentCli, signal)
-  const { home, appDir } = prepareAntigravityHome()
+  await waitForDevCliStartup(devCli(), signal)
+  const { appDir } = prepareAntigravityHome()
   const mcpEndpoint = await mcpIdentity(launch.tokenId, settingsDir)
   // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
   const mcpToken = randomUUID()
@@ -280,28 +289,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }),
       { mode: 0o600 },
     )
-    const env = { ...buildInteractiveEnv(), ...engineDescriptor('antigravity').cli.env }
-    // Общий дом сервера: вход один раз на сервер. Поддержку HOME и
-    // ANTIGRAVITY_APP_DATA_DIR (имя из бинарника) реальным agy проверит владелец.
-    env.HOME = home
-    env.USERPROFILE = home
-    env.ANTIGRAVITY_APP_DATA_DIR = appDir
-    // agy — Go, а не Node: доверенный CA Bridge передаём и под его именем
-    // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
-    if (env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
+    const cli = antigravityProcess()
+    const env = cli.env
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
     env[AGY_HOOK_BASE_ENV] = `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
+    // A resumed chat runs the model last picked in it (a wake, a server
+    // restart); its id names the effort variant, so the level comes back too.
+    if (!config.model && config.resumeConversationId)
+      config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
+    // Only `--model`: `--effort` would conflict with the variant in the id.
+    config.effort = (config.model && agyEffortOf(config.model)?.level) || undefined
     const args: string[] = []
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
-    const fixture = fileURLToPath(new URL('../../../test-support/fake-antigravity.mjs', import.meta.url))
-    if (developmentCli && !fs.existsSync(fixture)) throw new Error('Antigravity fake CLI unavailable')
-    const pty = await spawnInteractivePty(
-      launch,
-      developmentCli?.command ?? (process.platform === 'win32' ? 'agy.cmd' : 'agy'),
-      [...(developmentCli ? [fixture] : []), ...args],
-      env,
-    )
+    const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     pty.onExit(stop)
     session = { ...interactiveSession(launch, pty, mcpToken, mcpEndpoint), nativeHooks }
     control = new SessionCliControl(session)
