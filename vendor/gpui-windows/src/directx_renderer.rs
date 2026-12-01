@@ -177,6 +177,8 @@ struct BlurScratch {
     group_slots: Vec<usize>,
     /// Режим смешивания каждой группы (`mix-blend-mode`).
     group_blend: Vec<u32>,
+    /// KaminIDE patch: sampled live opacity of each group (`PaintGroup::live`).
+    group_alpha: Vec<f32>,
     /// Обрезающий многоугольник каждой группы: вершины парами и их число.
     group_poly: Vec<([[f32; 4]; 4], u32)>,
     /// Маска-изображение каждой группы: SRV плитки, её прямоугольник
@@ -1082,6 +1084,7 @@ impl DirectXRenderer {
             self.blur.group_regions.clear();
             self.blur.group_slots.clear();
             self.blur.group_blend.clear();
+            self.blur.group_alpha.clear();
             self.blur.group_poly.clear();
             self.blur.group_mask.clear();
             self.blur.group_clip.clear();
@@ -1100,6 +1103,7 @@ impl DirectXRenderer {
         self.clear_group_stage()?;
         self.blur.group_slots.clear();
         self.blur.group_blend.clear();
+        self.blur.group_alpha.clear();
         self.blur.group_poly.clear();
         self.blur.group_mask.clear();
         self.blur.group_clip.clear();
@@ -1110,6 +1114,7 @@ impl DirectXRenderer {
         for (i, group) in scene.groups.iter().enumerate() {
             self.blur.group_slots.push(i);
             self.blur.group_blend.push(group.blend);
+            self.blur.group_alpha.push(group.live.as_ref().map_or(1.0, |live| live.opacity()));
             let mut poly = [[0.0f32; 4]; 4];
             for (i, point) in group.polygon.iter().take(8).enumerate() {
                 poly[i / 2][(i % 2) * 2] = point.x.0;
@@ -1123,7 +1128,11 @@ impl DirectXRenderer {
                         | if group.polygon_inverse { 16 } else { 0 },
                 ));
             self.blur.group_proj.push(match group.projection {
-                Some(h) => [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], 0.0], [h[6], h[7], h[8], 1.0]],
+                // proj[1][3]: a live group, sampled bilinearly (shaders.hlsl).
+                Some(h) => {
+                    let live = if group.live.is_some() { 1.0 } else { 0.0 };
+                    [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], live], [h[6], h[7], h[8], 1.0]]
+                }
                 None => [[0.0; 4]; 3],
             });
             self.blur
@@ -2156,6 +2165,7 @@ impl DirectXRenderer {
         let place = *self.blur.group_place.get(slot)?;
         self.blur.groups.get(place.page)?;
         let blend_mode = self.blur.group_blend.get(g).copied().unwrap_or(0);
+        let alpha = self.blur.group_alpha.get(g).copied().unwrap_or(1.0);
         let (poly, poly_count) = self
             .blur
             .group_poly
@@ -2204,7 +2214,7 @@ impl DirectXRenderer {
             src_scale: [s.bounds.size.width.0 / vw, s.bounds.size.height.0 / vh],
             texel: [1.0 / vw, 1.0 / vh],
             blur_pass: 3.0,
-            pad: s.opacity,
+            pad: s.opacity * alpha,
             blend_mode,
             poly_count,
             pad2: [0.0, 0.0],

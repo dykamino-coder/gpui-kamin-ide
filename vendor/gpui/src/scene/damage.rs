@@ -502,6 +502,7 @@ impl Compare<'_> {
             && a.mask_once == b.mask_once
             && bits(a.mask_clip) == bits(b.mask_clip)
             && bits(a.projection) == bits(b.projection)
+            && a.live.as_ref().map(|l| l.opacity().to_bits()) == b.live.as_ref().map(|l| l.opacity().to_bits())
             && a.fragments == b.fragments
             && if std::rc::Rc::ptr_eq(&a.scene, &b.scene) && a.scene.book.layers.is_empty() {
                 // One shared content: equal unless a group it labels changed.

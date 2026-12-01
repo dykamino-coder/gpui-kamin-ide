@@ -39,6 +39,9 @@ impl Scene {
             }).collect(),
             label_dropped: group.label_dropped,
             host_quad: group.host_quad.clone(),
+            // Its anchor stays: the offset moved the content, and the
+            // next sample moves the transform by it.
+            live: group.live.clone(),
         }
     }
 

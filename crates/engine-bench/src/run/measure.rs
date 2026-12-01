@@ -29,7 +29,13 @@ pub(crate) async fn measure(
     let mut snapshot_pending = args.snapshot.as_deref();
     if matches!(
         args.mode,
-        Mode::Warm | Mode::Relayout | Mode::Scroll | Mode::Smooth | Mode::Edit | Mode::Pointer
+        Mode::Warm
+            | Mode::Relayout
+            | Mode::Scroll
+            | Mode::Smooth
+            | Mode::Edit
+            | Mode::Pointer
+            | Mode::HoverScroll
     ) {
         sample(cx, window, fonts, args, Step::Cold(None), capture, luid).await?;
     }
@@ -45,6 +51,12 @@ pub(crate) async fn measure(
         modes.insert(
             "smooth-scroll".into(),
             super::smooth::run(cx, window, args, capture).await?,
+        );
+    }
+    if args.mode == Mode::HoverScroll {
+        modes.insert(
+            "hover-scroll".into(),
+            super::hover_wheel::run(cx, window, args, capture).await?,
         );
     }
     if args.mode == Mode::Edit {

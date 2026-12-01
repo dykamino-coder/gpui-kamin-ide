@@ -46,9 +46,10 @@ fn mode(name: &str) -> Result<Mode> {
         "scroll" => Mode::Scroll,
         "smooth-scroll" => Mode::Smooth,
         "edit" => Mode::Edit,
+        "hover-scroll" => Mode::HoverScroll,
         _ => {
             return Err(format!(
-                "plan phase mode must be cold, warm, relayout, scroll or edit, not {name:?}"
+                "plan phase mode must be cold, warm, relayout, scroll, smooth-scroll, edit or hover-scroll, not {name:?}"
             )
             .into());
         }
