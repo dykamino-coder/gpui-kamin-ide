@@ -26,6 +26,18 @@ pub(in crate::document::revision) struct States {
     transitions: Vec<(u64, Kept, Kept)>,
 }
 
+impl super::Batch {
+    /// The `why` source of the batch's marks (`kamin_style::journal::source`).
+    pub(in crate::document::revision) fn source(&self) -> &'static str {
+        match () {
+            _ if !self.states.changes.is_empty() => self.states.source(),
+            _ if !self.elements.is_empty() => "attr",
+            _ if !self.texts.is_empty() => "text",
+            _ => "dom",
+        }
+    }
+}
+
 /// An element's transition, if any (`None`: none, or cancelled).
 type Kept = Option<Rc<Transition>>;
 
@@ -71,6 +83,23 @@ impl States {
         (self.changes.iter()).fold(ElementState::NONE, |all, c| {
             all.union(c.old.difference(c.new))
         })
+    }
+
+    /// The `why` source of the batch's marks: the first state that changes.
+    pub(in crate::document::revision) fn source(&self) -> &'static str {
+        let changed = self.changed();
+        [
+            (ElementState::HOVER, "state:hover"),
+            (ElementState::ACTIVE, "state:active"),
+            (ElementState::FOCUS, "state:focus"),
+            (ElementState::FOCUS_VISIBLE, "state:focus-visible"),
+            (ElementState::FOCUS_WITHIN, "state:focus-within"),
+            (ElementState::TARGET, "state:target"),
+            (ElementState::TARGET_WITHIN, "state:target-within"),
+        ]
+        .into_iter()
+        .find_map(|(bit, name)| changed.intersects(bit).then_some(name))
+        .unwrap_or("state")
     }
 
     /// Write the new (`true`) or the old states.

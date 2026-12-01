@@ -191,6 +191,8 @@ impl Document {
                 }
             }
         }
+        // The ledger records the units with their causes once the plan
+        // holds (`why_rebuild::reboxed`).
         if crate::why::enabled() {
             for u in &units {
                 let tag = super::super::adopt::tag_of(&u.handle);
@@ -218,7 +220,7 @@ fn top(handle: &Handle, restyled: &HashSet<usize>) -> Handle {
 }
 
 /// `handle` is `root` or lies under it.
-fn within(handle: &Handle, root: &Handle) -> bool {
+pub(super) fn within(handle: &Handle, root: &Handle) -> bool {
     let mut at = Some(handle.clone());
     while let Some(node) = at {
         if Rc::ptr_eq(&node, root) {

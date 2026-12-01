@@ -42,6 +42,8 @@ struct Log {
     attempts: Vec<Attempt>,
     dropped: u64,
     work: [u64; 5],
+    /// The draw of the last `request_layout` and its calls in that draw.
+    draw: Option<(gpui::PaintPassId, u32)>,
 }
 
 /// Actual engine entry points, including replay. A host-only frame calls none.
@@ -87,6 +89,27 @@ impl Journal {
                 .clone();
             owner.borrow_mut().work[work as usize] += 1;
         }
+    }
+
+    /// The number of this `request_layout` of the document in the draw `pass`
+    /// (1: the first), recorded in the rebuild ledger with its initiator.
+    #[track_caller]
+    pub(crate) fn layout_call(&self, pass: gpui::PaintPassId) {
+        let owner: Rc<RefCell<Log>> = (self.0.borrow_mut())
+            .get_or_insert_with(Default::default)
+            .clone();
+        let mut log = owner.borrow_mut();
+        let call = match &mut log.draw {
+            Some((last, calls)) if *last == pass => {
+                *calls += 1;
+                *calls
+            }
+            draw => {
+                *draw = Some((pass, 1));
+                1
+            }
+        };
+        kamin_style::journal::layout_call(call);
     }
 
     pub(crate) fn begin(

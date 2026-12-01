@@ -42,8 +42,20 @@ impl Hud {
         }
     }
 
+    /// F4: the engine journal on or off; the panel's frame and CPU numbers
+    /// are those of an engine with the journal on while it is.
+    pub fn toggle_journal(&mut self) {
+        #[cfg(feature = "why-profiler")]
+        self.frames.watch(!self.frames.watching());
+    }
+
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
+        // A hidden panel turns the journal off.
+        #[cfg(feature = "why-profiler")]
+        if !self.visible {
+            self.frames.watch(false);
+        }
         // A hidden panel takes no samples; the next one starts a fresh interval.
         self.last = None;
         self.lines = vec!["Profiler: first sample in one second".into()];
@@ -76,6 +88,7 @@ impl Hud {
                 frames.skipped,
                 frames.lost
             ));
+            lines.push(self.frames.rebuild_line());
         }
         #[cfg(not(feature = "why-profiler"))]
         lines.push("FRAMES  built without engine journal (why-profiler)".to_owned());
@@ -132,7 +145,7 @@ impl Hud {
             viewport.1,
             window.scale_factor()
         ));
-        lines.push("F3 - hide. The panel itself draws 1 frame/s.".to_owned());
+        lines.push("F3 - hide, F4 - engine journal. The panel itself draws 1 frame/s.".to_owned());
         self.lines = lines.into_iter().map(SharedString::from).collect();
         if let Some(process) = process {
             self.last = Some((now, process));

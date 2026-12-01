@@ -120,6 +120,9 @@ impl Element for Retained {
         self.builder
             .work
             .called(crate::why::root::Work::RequestLayout);
+        if crate::why::enabled() {
+            self.builder.work.layout_call(window.paint_pass_id());
+        }
         let id = {
             let _phase = self
                 .builder
@@ -174,7 +177,11 @@ impl Element for Retained {
         let _phase = self.builder.phases.enter(crate::why::root::Phase::Paint);
         let Some(id) = id else { return };
         self.paint_record(id, window, cx);
-        kamin_style::journal::window_frame();
+        // A built frame's scroller prepaint recorded the root already.
+        if let Some(root) = (self.builder.state.root_scroll.as_ref()).filter(|_| self.replay) {
+            crate::why::rebuilds::root_scroll(&root.handle);
+        }
+        kamin_style::journal::window_frame(!self.replay);
         self.builder.state.scrolling.painted(!self.replay);
         if let Some((bars, hits)) = self.root_bars.take() {
             bars.paint(&hits, window, cx);

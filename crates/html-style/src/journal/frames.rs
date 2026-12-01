@@ -2,10 +2,13 @@
 
 use super::{enabled, kept_here, with};
 
-/// Count a document painted in a window, including a retained replay.
-pub fn window_frame() {
+/// Count a document painted in a window, `built` or a retained replay: the
+/// rebuild ledger's draw closes (`rebuild::roll`).
+#[track_caller]
+pub fn window_frame(built: bool) {
     if enabled() && kept_here() {
         with(|journal| journal.window_frames += 1);
+        super::rebuild::roll(built);
     }
 }
 
