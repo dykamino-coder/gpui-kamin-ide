@@ -1913,6 +1913,29 @@ describe('engine switch inside one chat', () => {
       client.close()
     }
   }, 60_000)
+
+  it('an app-server without thread/inject_items: ChatGPT gets the Claude turns as the hidden block', async () => {
+    const client = await Client.open(port)
+    const working = runtimeMod.codexRuntime()
+    try {
+      await createChat(client, { engine: 'claude' })
+      await say(client, '/fake-note EGRET-1', 'e1')
+      await client.entry((e) => e.type === 'assistant' && text(e) === 'noted: EGRET-1', 15_000)
+      // Like an app-server before 0.170: the native write fails, the block goes instead.
+      runtimeMod.setCodexRuntimeForTests(newRuntime({ FAKE_CODEX_NO_INJECT: '1' }))
+      const join = await switchTo(client, 'codex', 'gpt-fake')
+      expect(join.restarted).toMatchObject({ type: 'session:restarted' })
+      expect(join.restarted.engineSwitch.contextBytes).toBeGreaterThan(0)
+      const mark = client.frames.length
+      await say(client, '/fake-recall EGRET-1', 'e2')
+      expect(text(await answerAfter(client, mark, 'recall:'))).toContain('noted: EGRET-1')
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+      await runtimeMod.codexRuntime().close()
+      runtimeMod.setCodexRuntimeForTests(working)
+    }
+  }, 60_000)
   it('REAL120: the effort the chat shows is the one turn/start names and the model line states', async () => {
     const rpcFile = path.join(state.home, 'codex-home', 'fake-state', 'rpc.jsonl')
     const rpcCount = () =>

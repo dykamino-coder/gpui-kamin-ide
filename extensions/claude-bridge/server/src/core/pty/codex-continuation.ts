@@ -25,7 +25,12 @@
 
 import type { ContentBlock } from '../../shared/jsonl-types'
 import { codexRuntime } from '../codex/codex-runtime'
-import type { ContinuationContext, ContinuationOutcome, ConversationContinuation } from '../conversation/continuation'
+import type {
+  ContinuationContext,
+  ContinuationOutcome,
+  ConversationContinuation,
+  DeliveryBudget,
+} from '../conversation/continuation'
 import { contentText, portableTurns } from '../conversation/portable-turns'
 import type { LogItem } from '../conversation/unified-log'
 import { engineDescriptor } from '../engine/engines'
@@ -47,12 +52,16 @@ function callName(name: string): { namespace?: string; name: string } {
   return { name }
 }
 
-/** An image block's URL as codex takes it (a data URL for inline bytes). */
-function imageUrl(block: ContentBlock): string | null {
+/** An image block as codex takes it: inline bytes as a data URL. The
+ *  app-server refuses a whole call that holds a remote (http/https) image URL
+ *  (codex rust-v0.170.0 app-server image_url.rs, turn_processor.rs), so such
+ *  an image — or one without a source — is told as text instead. */
+function codexImage(block: ContentBlock): { url: string } | { text: string } {
   const source = (block as { source?: { type?: string; url?: string; media_type?: string; data?: string } }).source
-  if (source?.type === 'base64' && source.data) return `data:${source.media_type ?? 'image/png'};base64,${source.data}`
-  if (source?.type === 'url' && source.url) return source.url
-  return null
+  if (source?.type === 'base64' && source.data)
+    return { url: `data:${source.media_type ?? 'image/png'};base64,${source.data}` }
+  if (source?.type === 'url' && source.url?.startsWith('data:')) return { url: source.url }
+  return { text: source?.type === 'url' && source.url ? `[image: ${source.url}]` : '[image]' }
 }
 
 function resultOutput(content: string | ContentBlock[]): string | OutputPart[] {
@@ -60,8 +69,8 @@ function resultOutput(content: string | ContentBlock[]): string | OutputPart[] {
   if (!content.some((b) => (b.type as string) === 'image')) return contentText(content)
   return content.flatMap((b): OutputPart[] => {
     if ((b.type as string) === 'image') {
-      const url = imageUrl(b)
-      return url ? [{ type: 'input_image', image_url: url }] : []
+      const image = codexImage(b)
+      return ['url' in image ? { type: 'input_image', image_url: image.url } : { type: 'input_text', text: image.text }]
     }
     const text = contentText([b])
     return text ? [{ type: 'input_text', text }] : []
@@ -85,10 +94,10 @@ export function codexItems(items: readonly LogItem[], earlier?: string): CodexIt
     for (const b of content) {
       if (b.type === 'text') parts.push({ type: kind, text: b.text })
       else if ((b.type as string) === 'image') {
-        const url = imageUrl(b)
+        const image = codexImage(b)
         // Codex takes images as user input; an assistant's is told.
-        if (url && role === 'user') parts.push({ type: 'input_image', image_url: url })
-        else parts.push({ type: kind, text: `[image${url && !url.startsWith('data:') ? `: ${url}` : ''}]` })
+        if ('url' in image && role === 'user') parts.push({ type: 'input_image', image_url: image.url })
+        else parts.push({ type: kind, text: 'text' in image ? image.text : '[image]' })
       } else if (b.type === 'tool_use') {
         flush()
         out.push({ type: 'function_call', ...callName(b.name), arguments: JSON.stringify(b.input), call_id: b.id! })
@@ -102,7 +111,39 @@ export function codexItems(items: readonly LogItem[], earlier?: string): CodexIt
   return out
 }
 
+// Codex's own estimate of content it has no usage for (rust-v0.170.0):
+// UTF-8 bytes / 4, rounded up (utils/string truncate.rs approx_token_count),
+// an image 7373 bytes (core context_manager/history.rs
+// RESIZED_IMAGE_BYTES_ESTIMATE).
+const CODEX_BYTES_PER_TOKEN = 4
+const CODEX_IMAGE_BYTES = 7373
+
+function codexBytes(content: string | readonly ContentBlock[] | undefined): number {
+  if (!content) return 0
+  if (typeof content === 'string') return Buffer.byteLength(content)
+  let n = 0
+  for (const b of content) {
+    if ((b.type as string) === 'image') n += CODEX_IMAGE_BYTES
+    else if (b.type === 'text') n += Buffer.byteLength(b.text)
+    else if (b.type === 'tool_result') n += codexBytes(b.content)
+    else if (b.type === 'tool_use') n += Buffer.byteLength(b.name + JSON.stringify(b.input ?? {}))
+    else if (b.type === 'thinking') n += Buffer.byteLength(b.thinking ?? '')
+    else n += Buffer.byteLength(JSON.stringify(b))
+  }
+  return n
+}
+
+/** One delivery into a codex thread: at most 100k tokens by codex's own
+ *  estimate. The thread's window comes from the model catalog at run time
+ *  (model/list `context_window`); this share leaves the thread room for its
+ *  own instructions, tools and a compaction. */
+export const CODEX_DELIVERY_BUDGET: DeliveryBudget = {
+  tokens: 100_000,
+  estimate: (content) => Math.ceil(codexBytes(content) / CODEX_BYTES_PER_TOKEN),
+}
+
 export const codexContinuation: ConversationContinuation = {
+  budget: CODEX_DELIVERY_BUDGET,
   async syncOpen(target, items, context: ContinuationContext): Promise<ContinuationOutcome> {
     const host = await codexRuntime().host()
     if (!host.isAttached(target.nativeId))

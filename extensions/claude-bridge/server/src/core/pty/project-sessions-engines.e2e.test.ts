@@ -473,12 +473,14 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     return id
   }
 
-  it('after a switch the joining engine finds an early fact the handoff block left out, both ways', async () => {
-    // Claude first: the fact is only in an early answer, then the chat outgrows the block.
+  it('after a switch the joining engine finds an early fact in its own native history, both ways', async () => {
+    // Claude first: the fact is only in an early answer, a few turns back. The
+    // joining engine gets the conversation natively, not as a block, so the
+    // chat need not outgrow a block to prove the fact arrives verbatim.
     const c = await chat('claude')
     await say(c, '/fake-note KESTREL-4417', 'k0')
     await c.entry((e) => e.type === 'assistant' && text(e) === 'noted: KESTREL-4417', 15_000)
-    for (let i = 1; i <= 36; i++) {
+    for (let i = 1; i <= 3; i++) {
       await say(c, `/fake-note filler${i}-${'x'.repeat(2000)}`, `k${i}`)
       await c.entry((e) => e.type === 'assistant' && text(e).startsWith(`noted: filler${i}-`), 15_000)
     }
@@ -526,7 +528,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     const x = await chat('codex')
     await say(x, `${'p'.repeat(250)} OSPREY-9157`, 'o0')
     await x.entry((e) => text(e).startsWith('echo: ') && text(e).includes('OSPREY-9157'), 15_000)
-    for (let i = 1; i <= 18; i++) {
+    for (let i = 1; i <= 3; i++) {
       await say(x, `filler${i} ${'y'.repeat(2000)}`, `o${i}`)
       await x.entry((e) => text(e).startsWith(`echo: filler${i} `), 15_000)
     }

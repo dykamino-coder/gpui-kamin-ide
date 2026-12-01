@@ -18,6 +18,7 @@ import {
   archiveConversation,
   commitSwitch,
   deleteConversationFiles,
+  deliverOpened,
   ensureSegmentTranscript,
   noteSegmentModel,
   planSwitch,
@@ -420,6 +421,30 @@ describe('engine switch: return to the engine its own session', () => {
     )
     expect(uuids).toContain('claude-tail')
     expect(uuids).not.toContain('a1') // seeded already
+  })
+
+  it('a driver that writes once the session opens: no block in the plan, built only when that write fails', async () => {
+    const syncOpen = vi.fn(async () => ({ kind: 'fallback' as const, reason: 'native_sync_failed' as const }))
+    const { back } = await planReturn({ continuation: { syncOpen } })
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
+    expect(back.segment.pendingContext).toBeNull()
+    expect(back.segment.contextBytes).toBe(0)
+    // The session will hold what the plan read, the same range it is given.
+    expect(back.segment.syncedTo).toBe(back.segment.nativeDelivery!.to)
+    await deliverOpened(back, { syncOpen }, null)
+    expect(syncOpen).toHaveBeenCalledTimes(1)
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'block', reason: 'native_sync_failed' })
+    expect(back.segment.pendingContext).toContain('teal')
+    expect(back.segment.pendingContext).not.toContain('CLAUDE-LATE-LINE')
+    expect(back.segment.contextBytes).toBe(Buffer.byteLength(back.segment.pendingContext!))
+  })
+
+  it('a driver that writes once the session opens sends no block when the write succeeds', async () => {
+    const syncOpen = vi.fn(async () => ({ kind: 'delivered' as const }))
+    const { back } = await planReturn({ continuation: { syncOpen } })
+    await deliverOpened(back, { syncOpen }, null)
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
+    expect(back.segment.pendingContext).toBeNull()
   })
 
   it('an engine that cannot continue a native session starts a new one with the whole conversation', async () => {

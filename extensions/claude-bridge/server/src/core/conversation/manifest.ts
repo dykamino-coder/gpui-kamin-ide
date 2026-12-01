@@ -60,8 +60,8 @@ export interface ConversationSegment {
   syncFallback?: string | null
   /** Log range [from, to) the segment's native session — resumed, or started
    *  new by the joining session — is to take once that session has it open
-   *  (continuation syncOpen); pendingContext holds the same turns as the block
-   *  sent only if that fails. `file`: the chat's transcript the log is about
+   *  (continuation syncOpen); the block of the same turns is built only if
+   *  that fails. `file`: the chat's transcript the log is about
    *  to be copied from (a first switch), else the log. Cleared once tried,
    *  before the switch commits. */
   nativeDelivery?: { file?: string; from: number; to: number } | null

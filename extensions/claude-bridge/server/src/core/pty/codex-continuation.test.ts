@@ -147,6 +147,44 @@ describe('codex thread history of the other engines turns', () => {
     })
   })
 
+  it('tells an image by a remote URL as text: the app-server refuses a whole call holding one', () => {
+    const remote = { type: 'image', source: { type: 'url', url: 'https://example.com/p.png' } }
+    const inline = { type: 'image', source: { type: 'url', url: 'data:image/png;base64,iVBORw0KGgo=' } }
+    const items = [
+      entry('u0', 'user', [{ type: 'text', text: 'look' }, remote, inline] as unknown as ContentBlock[]),
+      entry('a1', 'assistant', [
+        { type: 'tool_use', id: 'toolu_3', name: 'mcp__user-tools__Read', input: { file_path: '/w/p.png' } },
+      ]),
+      entry('u1', 'user', [
+        { type: 'tool_result', tool_use_id: 'toolu_3', content: [remote] as unknown as ContentBlock[] },
+      ]),
+    ].map((e, i) => ({ entry: e, offset: i, end: i + 1 }))
+    const out = codexItems(items)
+    expect(out[0]).toEqual({
+      type: 'message',
+      role: 'user',
+      content: [
+        { type: 'input_text', text: 'look' },
+        { type: 'input_text', text: '[image: https://example.com/p.png]' },
+        { type: 'input_image', image_url: 'data:image/png;base64,iVBORw0KGgo=' },
+      ],
+    })
+    expect(out[2]).toEqual({
+      type: 'function_call_output',
+      call_id: 'toolu_3',
+      output: [{ type: 'input_text', text: '[image: https://example.com/p.png]' }],
+    })
+    expect(JSON.stringify(out)).not.toMatch(/"image_url":"https?:/)
+  })
+
+  it("counts a delivery by codex's own estimate: UTF-8 bytes / 4, an image 7373 bytes", () => {
+    const { budget } = codexContinuation
+    expect(budget!.tokens).toBe(100_000)
+    expect(budget!.estimate('жжжж')).toBe(2) // 8 bytes
+    expect(budget!.estimate([{ type: 'text', text: 'abcde' }])).toBe(2)
+    expect(budget!.estimate([{ type: 'image', source: {} } as unknown as ContentBlock])).toBe(1844)
+  })
+
   it('gives every block of one log entry its own key, the same on every delivery', () => {
     const items = [
       entry('a1', 'assistant', [
