@@ -341,17 +341,17 @@ impl SceneHits {
         self.append_list(&list, 0, Place { projection: Some(map), ..Place::default() });
     }
 
-    /// The chunks recorded since the scene was cleared or sealed.
-    pub(crate) fn pending(&self) -> usize {
+    /// The chunks recorded since the scene was cleared or sealed, the open
+    /// leaf sealed first: every chunk after them is recorded later.
+    pub(crate) fn pending(&mut self) -> usize {
+        self.seal_open();
         self.chunks.len()
     }
 
-    /// The last chunk, recorded after `before` others, holds the entries of
-    /// live group `id` (`Window::paint_live_group`).
+    /// The chunks recorded after the first `before` (`pending`) hold the
+    /// entries of live group `id` (`Window::paint_live_group`).
     pub(crate) fn mark_live(&mut self, before: usize, id: u64) {
-        if self.chunks.len() > before
-            && let Some(chunk) = self.chunks.last_mut()
-        {
+        for chunk in self.chunks.iter_mut().skip(before) {
             chunk.place.live = Some(id);
         }
     }

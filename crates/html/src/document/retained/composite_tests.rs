@@ -174,3 +174,5 @@ fn reduced_motion_shows_the_end_without_compositing(cx: &mut TestAppContext) {
         "no frame is asked for"
     );
 }
+
+mod from_load;

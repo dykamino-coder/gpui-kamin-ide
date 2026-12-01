@@ -117,6 +117,8 @@ impl Window {
     /// by the effect stays covered while the record replays.
     pub fn paint_live_group<R>(&mut self, effect: Rc<dyn LiveEffect>, f: impl FnOnce(&mut Self) -> R) -> R {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        // A name per painting: replayed copies of the group share it, a
+        // repaint takes a new one, so it holds within a frame, not across builds.
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let area = self.content_mask().bounds;
         let before = self.next_frame.scene.hits.pending();
