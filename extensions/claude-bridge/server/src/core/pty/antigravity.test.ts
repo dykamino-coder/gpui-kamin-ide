@@ -708,6 +708,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     // No message carries the link (or any Google sign-in URL) to the chat.
     expect(JSON.stringify(cli.messages)).not.toMatch(/accounts\.google\.com|antigravity\.google\//)
     expect(cli.messages.some((m) => m.type === 'session:engine-auth')).toBe(false)
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'), 'utf8')).toContain(
+      '"trigger":"output"',
+    )
     // An absent token store remains signed out after a metadata refresh.
     expect(home.antigravityAccount()).toEqual({ loggedIn: false, error: null })
     expect(home.antigravityAccount(true)).toEqual({ loggedIn: false, error: null })
@@ -725,6 +728,47 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         { timeout: 10000 },
       )
       .toBe(false)
+  }, 40000)
+
+  it('takes the authenticating state agy reports at start as loading a valid token, not as a sign-in request', async () => {
+    const home = await import('./antigravity-home')
+    const cli = await start()
+    // The fake starts as agy 1.5.20 does: authenticating, initializing, idle.
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
+      .toBe(2)
+    expect(cli.session.state).not.toBe('exited')
+    expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 15000 }).toBe(true)
+  }, 40000)
+
+  it('refuses a chat whose CLI stays authenticating without a link, logs why and keeps the account state', async () => {
+    const home = await import('./antigravity-home')
+    const launch = await import('./antigravity-launch')
+    try {
+      const cli = await start()
+      // Past the start: a short limit for the state that never ends.
+      launch.setAntigravitySignInGraceForTests(300)
+      const exit = exited(cli.session)
+      cli.session.pty.write('/auth-stuck\r')
+      await exit
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+      )
+      const log = fs
+        .readFileSync(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+      expect(log).toContainEqual(
+        expect.objectContaining({ reason: 'sign-in refusal', trigger: 'status', agentState: 'authenticating' }),
+      )
+      // A state alone does not prove a signed-out account: later chats are not locked out.
+      expect(home.antigravityObservedSignIn()).not.toBe(false)
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
   }, 40000)
 
   it('ends the turn without looping and still refuses tools when the Bridge hook route is down', async () => {

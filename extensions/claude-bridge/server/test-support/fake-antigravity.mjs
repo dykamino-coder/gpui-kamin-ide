@@ -97,7 +97,11 @@ async function rpc(method, params) {
   const data = text.split('\n').filter((line) => line.startsWith('data:'))
   return JSON.parse(data.at(-1).slice(5))
 }
+// agy 1.5.20 reports its starting state as `authenticating` (the zero value of
+// its UI state) while it loads a valid token, then `initializing`, then idle.
+await status('authenticating')
 await hook('SessionStart')
+await status('initializing')
 await rpc('initialize', {
   protocolVersion: '2025-03-26',
   capabilities: {},
@@ -119,6 +123,11 @@ async function turn(text) {
   if (text === '/auth') {
     // Сначала ссылка в консоли (худший порядок для Bridge), затем состояние.
     process.stdout.write('\r\nSign in on another device: https://accounts.google.com/fake-bridge-login\r\nPaste code: ')
+    await status('authenticating')
+    return
+  }
+  if (text === '/auth-stuck') {
+    // Only the state, no sign-in link: a token refresh that never ends.
     await status('authenticating')
     return
   }
