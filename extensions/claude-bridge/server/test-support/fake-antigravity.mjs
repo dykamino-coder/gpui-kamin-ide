@@ -323,6 +323,7 @@ const connect = () =>
 // The /mcp panel takes the keys until Esc closes it.
 let panel = false
 let mcpReady = false
+const panelMode = process.env.FAKE_AGY_MCP_PANEL ?? ''
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
 const PROMPT = '? for shortcuts\r\nagy> '
 await status('idle')
@@ -472,7 +473,9 @@ process.stdin.on('data', (chunk) => {
       if (char !== '\x1b') continue
       // Live 01.12: an Esc while the panel still loads cancels that load step
       // and the panel stays; once the server row shows, Esc exits it.
-      if (!mcpReady) continue
+      // FAKE_AGY_MCP_PANEL: `silent` loads nothing (Esc exits), `norow` lists
+      // the tools but shows no loaded row (Esc exits), `stuck` never exits.
+      if (panelMode === 'stuck' || (!mcpReady && panelMode !== 'silent')) continue
       panel = false
       process.stdout.write(`\r\n${PROMPT}`)
       continue
@@ -485,12 +488,15 @@ process.stdin.on('data', (chunk) => {
       fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
       process.stdout.write('\r\nMCP Servers\r\n')
       process.stdout.write('  bridge initializing... esc to cancel\r\n')
+      if (panelMode === 'silent') continue
       connect()
         // agy renders the loaded server row a moment after its tools/list.
         .then(() => new Promise((resolve) => setTimeout(resolve, 150)))
         .then(() => {
           mcpReady = true
-          process.stdout.write('  ✓ bridge  Tools: Read\r\nKeyboard: esc Exit\r\n')
+          process.stdout.write(
+            panelMode === 'norow' ? '  bridge  error\r\n' : '  ✓ bridge  Tools: Read\r\nKeyboard: esc Exit\r\n',
+          )
         })
         .catch(() => process.stdout.write('  bridge failed\r\n'))
       continue

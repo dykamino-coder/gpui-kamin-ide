@@ -4,29 +4,36 @@
 import type { PtySession } from './types'
 
 const waiters = new WeakMap<PtySession, Set<() => void>>()
+const listedSessions = new WeakSet<PtySession>()
 
 export function noteMcpToolsListed(session: PtySession): void {
+  listedSessions.add(session)
   const pending = waiters.get(session)
   if (!pending) return
   waiters.delete(session)
   for (const listed of pending) listed()
 }
 
-/** True when the session's client lists the gateway's tools within `timeoutMs`
- *  of this call, false when it does not. */
-export function whenMcpToolsListed(session: PtySession, timeoutMs: number): Promise<boolean> {
+/** True once the session's client has listed the gateway's tools: at once when
+ *  it already did, else when it does within `timeoutMs`. False after the limit
+ *  or when `signal` aborts; nothing is kept waiting after either. */
+export function whenMcpToolsListed(session: PtySession, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
+  if (listedSessions.has(session)) return Promise.resolve(true)
+  if (signal?.aborted) return Promise.resolve(false)
   return new Promise((resolve) => {
     let pending = waiters.get(session)
     if (!pending) waiters.set(session, (pending = new Set()))
-    const listed = () => {
+    const settle = (listed: boolean) => {
       clearTimeout(timer)
-      resolve(true)
+      signal?.removeEventListener('abort', abort)
+      waiters.get(session)?.delete(done)
+      resolve(listed)
     }
-    const timer = setTimeout(() => {
-      waiters.get(session)?.delete(listed)
-      resolve(false)
-    }, timeoutMs)
+    const done = () => settle(true)
+    const abort = () => settle(false)
+    const timer = setTimeout(abort, timeoutMs)
     timer.unref?.()
-    pending.add(listed)
+    signal?.addEventListener('abort', abort, { once: true })
+    pending.add(done)
   })
 }

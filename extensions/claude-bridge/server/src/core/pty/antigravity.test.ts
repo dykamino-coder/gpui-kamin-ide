@@ -753,6 +753,133 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(cli.messages.concat(resumed.messages).filter((m) => m.type === 'session:error')).toEqual([])
   }, 60000)
 
+  describe('when loading Bridge tools at the first prompt fails', () => {
+    const writes = (session: PtySession) => {
+      const seen: string[] = []
+      const write = session.pty.write.bind(session.pty)
+      session.pty.write = (data: string) => {
+        seen.push(data)
+        write(data)
+      }
+      return seen
+    }
+    const withLimit = async (ms: number, body: () => Promise<void>) => {
+      const launch = await import('./antigravity-launch')
+      launch.setAntigravityMcpLoadLimitForTests(ms)
+      try {
+        await body()
+      } finally {
+        launch.setAntigravityMcpLoadLimitForTests(undefined)
+      }
+    }
+    const notice = "Antigravity did not load Bridge's tools before your first message"
+
+    for (const [mode, what] of [
+      ['silent', 'no tools/list'],
+      ['norow', 'no loaded server row'],
+    ] as const) {
+      it(`sends the first message with a notice when /mcp gives ${what} and the panel closes`, async () => {
+        vi.stubEnv('FAKE_AGY_MCP_PANEL', mode)
+        await withLimit(600, async () => {
+          const { submitTextToSession } = await import('./session-io')
+          const cli = await start({ prompt: false })
+          submitTextToSession(cli.session, 'first text')
+          await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end first text')
+          expect(cli.messages).toContainEqual(
+            expect.objectContaining({ type: 'session:output', data: expect.stringContaining(notice) }),
+          )
+          expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
+          expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+            expect.objectContaining({ reason: 'bridge tools not loaded before the first message', listed: 'false' }),
+          )
+        })
+      }, 40000)
+    }
+
+    it('does not type the first message into a /mcp panel that did not close, and says so', async () => {
+      vi.stubEnv('FAKE_AGY_MCP_PANEL', 'stuck')
+      await withLimit(600, async () => {
+        const { submitTextToSession } = await import('./session-io')
+        const launch = await import('./antigravity-launch')
+        const cli = await start({ prompt: false })
+        const seen = writes(cli.session)
+        const exit = exited(cli.session)
+        submitTextToSession(cli.session, 'first text')
+        await exit
+        expect(cli.messages).toContainEqual(
+          expect.objectContaining({ type: 'session:error', error: launch.ANTIGRAVITY_PANEL_STUCK }),
+        )
+        // Three Esc, then nothing: the message never reached the panel.
+        expect(seen.filter((data) => data === '\x1b')).toHaveLength(3)
+        expect(seen.join('')).not.toContain('first text')
+        expect(cli.output()).not.toContain('turn-end')
+        expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+          expect.objectContaining({ reason: 'agy panel did not close; first message not sent', listed: 'true' }),
+        )
+      })
+    }, 40000)
+
+    it('types nothing more into agy after a Ctrl+C during the preparation', async () => {
+      // The gateway never answers within the limit: the preparation is still waiting.
+      vi.stubEnv('FAKE_AGY_MCP_PANEL', 'silent')
+      await withLimit(10_000, async () => {
+        const { submitTextToSession, writeInputToSession } = await import('./session-io')
+        const { getSessionInputSnapshot } = await import('./session-input-coordinator')
+        const cli = await start({ prompt: false })
+        const seen = writes(cli.session)
+        await expect.poll(() => seen.includes('/mcp\r'), { timeout: 15000 }).toBe(true)
+        writeInputToSession(cli.session, '\x03')
+        // The preparation no longer holds the input, long before its limit.
+        await expect
+          .poll(() => getSessionInputSnapshot(cli.session).activeKind, { timeout: 2000 })
+          .not.toBe('preparation')
+        submitTextToSession(cli.session, 'after ctrl+c')
+        await expect.poll(() => seen.join(''), { timeout: 5000 }).toContain('after ctrl+c')
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        const after = seen.slice(seen.indexOf('\x03'))
+        expect(after).not.toContain('/mcp\r')
+        expect(after).not.toContain('\x1b')
+      })
+    }, 40000)
+
+    it('stops waiting and writing when the chat ends during the preparation', async () => {
+      vi.stubEnv('FAKE_AGY_MCP_PANEL', 'silent')
+      await withLimit(10_000, async () => {
+        const cli = await start({ prompt: false })
+        const seen = writes(cli.session)
+        await expect.poll(() => seen.includes('/mcp\r'), { timeout: 15000 }).toBe(true)
+        const exit = exited(cli.session)
+        cli.session.pty.kill()
+        await exit
+        const started = Date.now()
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        expect(seen.slice(seen.indexOf('/mcp\r') + 1)).toEqual([])
+        expect(Date.now() - started).toBeLessThan(10_000)
+        expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
+      })
+    }, 40000)
+  })
+
+  it('refuses as signed out an agy that reports "Sign in required" without a token in the shared home', async () => {
+    const home = await import('./antigravity-home')
+    const launch = await import('./antigravity-launch')
+    vi.stubEnv('FAKE_AGY_STUCK_AUTH', '1')
+    vi.stubEnv('FAKE_AGY_SIGNING_IN_BLOCKED', '1')
+    launch.setAntigravitySignInGraceForTests(60_000)
+    try {
+      const cli = await start({ prompt: false })
+      await exited(cli.session)
+      expect(cli.messages).toContainEqual(
+        expect.objectContaining({ type: 'session:error', error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }),
+      )
+      expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+        expect.objectContaining({ reason: 'sign-in refusal', trigger: 'token' }),
+      )
+    } finally {
+      launch.setAntigravitySignInGraceForTests(undefined)
+    }
+  }, 40000)
+
   it('does not take agy\'s "Sign in required" report while it loads a valid token for a question', async () => {
     signIn()
     vi.stubEnv('FAKE_AGY_SIGNING_IN_BLOCKED', '1')
