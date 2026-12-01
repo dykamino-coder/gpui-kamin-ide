@@ -14,10 +14,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const holder = vi.hoisted(() => ({
   dataDir: '',
   sync: vi.fn<(...args: unknown[]) => Promise<{ kind: 'delivered' } | { kind: 'fallback'; reason: string }>>(),
+  // The driver's own budget: 100k tokens, one per 4 characters of text.
+  budget: {
+    tokens: 100_000,
+    estimate: (content: unknown) =>
+      Math.round((typeof content === 'string' ? content : JSON.stringify(content ?? '')).length / 4),
+  },
 }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 vi.mock('./engine-drivers', () => ({
-  engineDriver: (engine: string) => (engine === 'claude' ? { continuation: { sync: holder.sync } } : {}),
+  engineDriver: (engine: string) =>
+    engine === 'claude' ? { continuation: { sync: holder.sync, budget: holder.budget } } : {},
 }))
 
 import { commitSwitch, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'

@@ -66,9 +66,9 @@ const workspace = process.cwd()
 const hooks = JSON.parse(fs.readFileSync(path.join(globalConfig, 'hooks.json'), 'utf8')).bridge
 const settings = JSON.parse(fs.readFileSync(path.join(app, 'settings.json'), 'utf8'))
 const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_config.json'), 'utf8')).mcpServers.bridge
-// Поддельная учётная запись: файловое хранение в общем доме, как ожидается от
-// AGY_CLI_FORCE_FILE_TOKEN_STORAGE (путь настоящего CLI не установлен).
-const credentials = path.join(app, 'fake-oauth-token.json')
+// Поддельная учётная запись: файловое хранение в общем доме под
+// AGY_CLI_FORCE_FILE_TOKEN_STORAGE, тот же путь, что у agy 1.5.20 после входа.
+const credentials = path.join(app, 'antigravity-oauth-token')
 const state = (name) => path.join(workspace, name)
 // Тесты сверяют флаги запуска (--model, --effort, --conversation).
 fs.writeFileSync(state('fake-args.json'), JSON.stringify(args))
@@ -130,7 +130,13 @@ async function rpc(method, params) {
   const data = text.split('\n').filter((line) => line.startsWith('data:'))
   return JSON.parse(data.at(-1).slice(5))
 }
+// agy 1.5.20 reports its starting state as `authenticating` (the zero value of
+// its UI state) while it loads a valid token, then `initializing`, then idle.
+// Test option: a start that never gets past it (no link, no other state).
+if (fs.existsSync(credentials) || process.env.FAKE_AGY_STUCK_AUTH === '1') await status('authenticating')
+if (process.env.FAKE_AGY_STUCK_AUTH === '1') await new Promise(() => setInterval(() => {}, 1000))
 await hook('SessionStart')
+await status('initializing')
 await rpc('initialize', {
   protocolVersion: '2025-03-26',
   capabilities: {},
@@ -152,6 +158,11 @@ async function turn(text) {
   if (text === '/auth') {
     // Сначала ссылка в консоли (худший порядок для Bridge), затем состояние.
     process.stdout.write('\r\nSign in on another device: https://accounts.google.com/fake-bridge-login\r\nPaste code: ')
+    await status('authenticating')
+    return
+  }
+  if (text === '/auth-stuck') {
+    // Only the state, no sign-in link: a token refresh that never ends.
     await status('authenticating')
     return
   }

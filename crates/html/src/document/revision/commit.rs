@@ -20,6 +20,7 @@
 
 use crate::document::{Document, bound_contract};
 use crate::{dom::Node, paint::box_tree::styled, style::computed::Damage};
+use kamin_style::journal::Work::{Build, Layout};
 use std::rc::Rc;
 
 mod adopt;
@@ -90,6 +91,11 @@ impl Document {
                 );
             }
             Plan::Patched(nodes) => {
+                // DevTools `why`: the patched boxes are laid out again.
+                let n = nodes.len() as u64;
+                kamin_style::journal::rebuild(Layout, 0, n, "text_patch", || {
+                    format!("{n} boxes with edited text")
+                });
                 let next = self.adopted(
                     nodes,
                     None,
@@ -100,7 +106,19 @@ impl Document {
                 );
                 self.replace_with(next);
             }
-            Plan::Restyled(edited, restyled, ..) => {
+            Plan::Restyled(edited, restyled, _, damage) => {
+                // DevTools `why`: the next frame is built; its boxes are
+                // counted where the restyle reboxed or relaid them, so this
+                // record names the cause and counts no node again.
+                let why = if damage == Damage::Paint {
+                    "no_layer"
+                } else {
+                    "new_frame"
+                };
+                let n = restyled.len();
+                kamin_style::journal::rebuild(Build, 0, 0, why, || {
+                    format!("{damage:?} restyle of {n} boxes")
+                });
                 let next = self.adopted(
                     edited.nodes,
                     Some(&restyled),

@@ -46,7 +46,7 @@ import {
   type ConversationSegment,
 } from './manifest'
 import { SegmentPump } from './segment-pump'
-import { UnifiedLog, lineCountBefore, readLogEntries, seedUnifiedLog } from './unified-log'
+import { UnifiedLog, lineCountBefore, readLogEntries, seedUnifiedLog, wholeLinesEnd } from './unified-log'
 
 export interface ConversationRef {
   id: string
@@ -104,6 +104,8 @@ export interface SwitchPlan {
 
 /** What the switch asks of the joining engine's driver. */
 export interface SwitchDriver {
+  /** Whether the engine can continue a native session (absent: it can). */
+  resume?: 'native' | 'unsupported'
   continuation?: ConversationContinuation
   /** Ready a native session before it is resumed; false: it is gone. */
   prepareSegmentResume?(segment: ConversationSegment, config: SessionConfig): Promise<boolean>
@@ -130,10 +132,15 @@ async function freshSegment(
   manifest: ConversationManifest | null,
   target: { engine: AgentEngineId; model: string | null },
 ): Promise<ConversationSegment> {
-  const handoff = await handoffFromLog(
-    manifest ? unifiedLogPath(plan.ref) : path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`),
-    handoffSource(plan.ref.id, manifest, plan.from, target.engine),
-  )
+  // The first switch reads the chat's transcript, which the log starts as a
+  // byte copy of (commitSwitch): its positions are the log's.
+  const file = manifest
+    ? unifiedLogPath(plan.ref)
+    : path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
+  // Taken before the read: what the leaving engine writes from here on is
+  // after it, and reaches the new session later (`syncedTo`).
+  const syncedTo = wholeLinesEnd(file)
+  const handoff = await handoffFromLog(file, handoffSource(plan.ref.id, manifest, plan.from, target.engine))
   return {
     engine: target.engine,
     nativeId: null,
@@ -143,6 +150,7 @@ async function freshSegment(
     pump: { file: null, pos: 0 },
     pendingContext: handoff?.text ?? null,
     contextBytes: handoff ? Buffer.byteLength(handoff.text) : 0,
+    syncedTo,
   }
 }
 
@@ -168,7 +176,9 @@ export async function planSwitch(opts: {
   const label = engineLabel(target.engine, target.model)
   const prior = manifest ? lastNativeSegment(manifest, target.engine) : null
   let reason: ContinuationFallback | undefined
-  if (manifest && prior !== null) {
+  // An engine that cannot continue a native session starts a new one.
+  if (manifest && prior !== null && opts.driver?.resume === 'unsupported') reason = 'no_native_resume'
+  else if (manifest && prior !== null) {
     await opts.storeFree?.(manifest.segments[prior]!.settingsDir)
     const resumed = await resumeSegment(manifest, prior, from, target, opts.driver)
     if ('segment' in resumed) return { ...base, label, ...resumed }
@@ -208,7 +218,12 @@ async function seedSegment(
     segment.nativeDelivery = { file: source, from: 0, to: all[all.length - 1]!.end }
     return { segment, continuation: { session: 'fresh', delivery: 'native' } }
   }
-  const delivery = prepareDelivery(null, all, handoffSource(plan.ref.id, manifest, plan.from, target.engine))
+  const delivery = prepareDelivery(
+    null,
+    all,
+    handoffSource(plan.ref.id, manifest, plan.from, target.engine),
+    driver?.continuation?.budget,
+  )
   const settingsDir = path.join(plan.sessionsDir, randomUUID())
   const outcome = await seedNative(
     driver?.continuation,
@@ -237,6 +252,10 @@ async function seedSegment(
       pump: { file, pos: file ? fileSize(file) : 0 },
       pendingContext: null,
       contextBytes: 0,
+      // What the leaving engine writes after this read reaches it later. The
+      // first switch read the chat's transcript, which the log starts as a
+      // byte copy of: the positions are the log's.
+      syncedTo: all.at(-1)!.end,
     },
     continuation: { session: 'fresh', delivery: 'native' },
   }
@@ -278,7 +297,6 @@ async function resumeSegment(
     settingsDir: prior.settingsDir,
     model: prior.model,
   }
-  const log = unifiedLogPath(manifest)
   // The conversation's queue (the background sync of its sessions), then the
   // session's own: readying its file for resume rewrites its tail, so no write
   // into it may run meanwhile.
@@ -304,8 +322,13 @@ async function resumeHeld(
   const size = UnifiedLog.of(log).size()
   const start = syncedEnd(manifest, index, size)
   const all = readLogEntries(log, start)
+  // The session holds the conversation up to what this plan read. The leaving
+  // engine writes on until its process exits — before the commit, and after
+  // the switch marker inside the new segment — and that tail reaches the
+  // session from here, never lost behind the segment boundary.
+  const readTo = all.at(-1)?.end ?? start
   const source = handoffSource(manifest.id, manifest, from, target.engine)
-  const delivery = prepareDelivery(native, all, source)
+  const delivery = prepareDelivery(native, all, source, driver?.continuation?.budget)
   // Everything the native transcript holds is in the log already: the
   // session's own pump copied it before it stopped, and what Bridge writes
   // into it carries log uuids. Its copy goes on from the file's end as it is
@@ -321,6 +344,7 @@ async function resumeHeld(
     pump: { file, pos: file ? fileSize(file) : 0 },
     pendingContext: null,
     contextBytes: 0,
+    syncedTo: readTo,
   }
   if (!hasTurns(delivery.items) && !delivery.earlier)
     return { segment, continuation: { session: 'resume', delivery: 'none' } }
@@ -347,7 +371,7 @@ async function resumeHeld(
   })
   if (outcome.kind === 'delivered') {
     // A fact about the native session, kept even if the start then fails.
-    prior.syncedTo = all[all.length - 1]!.end
+    prior.syncedTo = readTo
     prior.syncFallback = null
     saveManifest(manifest)
     // What the driver wrote is in the log already.
@@ -441,6 +465,8 @@ export async function restartSegmentFresh(manifest: ConversationManifest): Promi
     nativeId: segment.nativeId,
   })
   const previous = manifest.segments[manifest.active - 1] ?? segment
+  // The new session gets the log up to here; anything later reaches it after.
+  segment.syncedTo = wholeLinesEnd(unifiedLogPath(manifest))
   const handoff = await handoffFromLog(unifiedLogPath(manifest), {
     conversationId: manifest.id,
     engine: previous.engine,
@@ -526,7 +552,12 @@ export async function deliverOpened(
   }
   const outcome = await nativeSerialized(target, () => {
     const items = readLogEntries(log, range.from).filter((i) => i.end <= range.to)
-    const delivery = prepareDelivery(target, items, handoffSource(plan.ref.id, manifest, plan.from, target.engine))
+    const delivery = prepareDelivery(
+      target,
+      items,
+      handoffSource(plan.ref.id, manifest, plan.from, target.engine),
+      continuation?.budget,
+    )
     const context = {
       conversationId: plan.ref.id,
       log,

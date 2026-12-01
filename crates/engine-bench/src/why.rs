@@ -20,6 +20,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 thread_local! {
     static REPORT: RefCell<Option<kamin_html::why::Report>> = const { RefCell::new(None) };
+    /// `--why-geometry`: held for the whole run, beside the report.
+    static GEOMETRY: RefCell<Option<kamin_html::why::GeometryRequest>> = const { RefCell::new(None) };
 }
 
 /// One sample in the shared engine journal.
@@ -33,6 +35,12 @@ impl Watch {
     ) -> Result<Option<Self>> {
         if args.why.is_none() {
             return Ok(None);
+        }
+        if args.why_geometry {
+            GEOMETRY.with(|g| {
+                g.borrow_mut()
+                    .get_or_insert_with(kamin_html::why::request_geometry);
+            });
         }
         window
             .read_with(cx, |view, _| {

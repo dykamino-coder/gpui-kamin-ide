@@ -250,12 +250,19 @@ describe('Claude transcript of the other engines turns', () => {
     expect(toolUseId('call_1')).toBe('call_1')
     expect(toolUseId('step:4')).toMatch(/^toolu_bridge_[0-9a-f]{24}$/)
     const records = claudeRecords(conversation(), { sessionId: 's', cwd: '/c', model: 'claude-x', parent: null })
-    for (const r of records.filter((r) => r.type === 'assistant'))
+    const assistants = records.filter((r) => r.type === 'assistant')
+    for (const r of assistants)
       expect(r.message).toMatchObject({
         id: expect.stringMatching(/^msg_/),
-        stop_reason: 'end_turn',
+        // As the API ends a turn: on a tool call `tool_use`, else `end_turn`.
+        stop_reason: (r.message!.content as Array<{ type: string }>).some((b) => b.type === 'tool_use')
+          ? 'tool_use'
+          : 'end_turn',
         model: 'claude-x',
       })
+    expect(new Set(assistants.map((r) => (r.message as { stop_reason?: string }).stop_reason))).toEqual(
+      new Set(['tool_use', 'end_turn']),
+    )
   })
 
   it('a write repeated after a crash adds nothing twice and keeps one chain without cycles', async () => {

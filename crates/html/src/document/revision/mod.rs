@@ -31,6 +31,7 @@ pub use mutation::{Mutation, SourceNode};
 pub(super) use repaint::Kept;
 
 use super::{BuildReport, Document, DocumentFailure, RevisionStatus, base_url};
+use kamin_style::journal::Work::{Build, Style};
 
 impl Document {
     /// Ledger сохраняется при update и разделяется всеми views документа.
@@ -55,6 +56,7 @@ impl Document {
     /// рубеж: пока пришедший кусок не изменил разметку, дерево остаётся тем
     /// же, и кадр стоит ровно столько же, сколько нативный.
     pub fn update(&mut self, html: &str, theme_css: &str) -> Result<BuildReport, DocumentFailure> {
+        let _source = crate::why::enabled().then(|| kamin_style::journal::source("markup"));
         let revision = self.budget().revision();
         revision.source(html, theme_css).map_err(|error| {
             let mut failure = DocumentFailure::new(super::FailureReason::Budget(error));
@@ -124,7 +126,8 @@ impl Document {
             #[cfg(feature = "engine-bench")]
             let parse = source.parse;
             drop(source);
-            let report = self.rebuild(&mut batch, invalidation, theme_css, key, revision)?;
+            let why = (invalidation, "plan_refused");
+            let report = self.rebuild(&mut batch, why, theme_css, key, revision)?;
             #[cfg(feature = "engine-bench")]
             {
                 self.timings.parse = parse;
@@ -155,6 +158,12 @@ impl Document {
             .replace(&candidate.nodes, &candidate.state.values);
         candidate.root_phases = self.root_phases.clone();
         *self = candidate;
+        // DevTools `why`: markup of another shape is parsed, styled and built anew.
+        if crate::why::enabled() {
+            let n = self.state.values.traversal.elements().len() as u64;
+            kamin_style::journal::rebuild(Style, 0, n, "shape", || format!("{n} elements"));
+            kamin_style::journal::rebuild(Build, 0, n, "shape", || format!("{n} elements"));
+        }
         Ok(self.report())
     }
 

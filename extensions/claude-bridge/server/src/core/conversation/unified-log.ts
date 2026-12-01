@@ -300,20 +300,37 @@ export function seedUnifiedLog(file: string, source: string): void {
   }
   fs.chmodSync(file, 0o600)
   // A torn last line (process killed mid-write) is dropped, not copied.
-  let keep = 0
   const fd = fs.openSync(file, 'r+')
   try {
-    const size = fs.fstatSync(fd).size
-    const buf = Buffer.allocUnsafe(SCAN_CHUNK)
-    for (let pos = size; pos > 0 && keep === 0;) {
-      const len = Math.min(SCAN_CHUNK, pos)
-      pos -= len
-      fs.readSync(fd, buf, 0, len, pos)
-      const nl = buf.subarray(0, len).lastIndexOf(10)
-      if (nl !== -1) keep = pos + nl + 1
-    }
-    if (keep < size) fs.ftruncateSync(fd, keep)
+    const keep = wholeLinesEndOf(fd)
+    if (keep < fs.fstatSync(fd).size) fs.ftruncateSync(fd, keep)
   } finally {
     fs.closeSync(fd)
   }
+}
+
+/** Byte where the whole lines of `file` end (a torn last line excluded); 0
+ *  when there is no file. A position a reader of the file has reached. */
+export function wholeLinesEnd(file: string): number {
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(file, 'r')
+    return wholeLinesEndOf(fd)
+  } catch {
+    return 0
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+function wholeLinesEndOf(fd: number): number {
+  const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+  for (let pos = fs.fstatSync(fd).size; pos > 0;) {
+    const len = Math.min(SCAN_CHUNK, pos)
+    pos -= len
+    fs.readSync(fd, buf, 0, len, pos)
+    const nl = buf.subarray(0, len).lastIndexOf(10)
+    if (nl !== -1) return pos + nl + 1
+  }
+  return 0
 }
