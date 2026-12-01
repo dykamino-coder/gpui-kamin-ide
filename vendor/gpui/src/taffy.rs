@@ -303,6 +303,12 @@ impl TaffyLayoutEngine {
         }
     }
 
+    /// KaminIDE patch: the calculations the tree's registry holds (`retire` bounds them).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn calc_entries(&self) -> usize {
+        self.taffy.calc_entries()
+    }
+
     pub fn clear(&mut self) {
         if let Some((sink, noted)) = &mut self.noted {
             sink.add(noted.pass(&self.taffy));

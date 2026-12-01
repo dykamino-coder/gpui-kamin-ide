@@ -16,7 +16,10 @@ impl CalcExpr for Max {
         self.hash
     }
     fn same(&self, other: &dyn CalcExpr) -> bool {
-        other.as_any().downcast_ref::<Max>().is_some_and(|o| o.k.to_bits() == self.k.to_bits())
+        other
+            .as_any()
+            .downcast_ref::<Max>()
+            .is_some_and(|o| o.k.to_bits() == self.k.to_bits())
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -57,14 +60,67 @@ fn restyling_at_new_widths_keeps_the_table_flat() {
     let hash = 0x77_0000;
     let mut held = Vec::new();
     for width in 0..(4 * IDLE_KEEP as u32) {
-        let (_, leases) = MathLength::collect_leases(|| MathLength::intern(max(width as f32, hash + u64::from(width))));
+        let (_, leases) = MathLength::collect_leases(|| {
+            MathLength::intern(max(width as f32, hash + u64::from(width)))
+        });
         drop(leases);
         held.push(MathLength::held());
     }
     let last = *held.last().unwrap();
     // A few entries of tests running beside this one may come and go.
     assert!(last <= held[IDLE_KEEP + 1] + 8, "the table grew: {held:?}");
-    assert!(last <= IDLE_KEEP + 16, "the table holds more than the idle queue: {last}");
+    assert!(
+        last <= IDLE_KEEP + 16,
+        "the table holds more than the idle queue: {last}"
+    );
+}
+
+#[test]
+fn a_length_outliving_its_entry_reads_no_other_expression() {
+    let (stale, leases) = MathLength::collect_leases(|| MathLength::intern(max(7.0, 0xdead_0001)));
+    drop(leases);
+    // Release enough other entries that the idle queue frees the slot, and
+    // make new ones that may take it.
+    let mut taken = Vec::new();
+    for i in 0..(2 * IDLE_KEEP as u32) {
+        let (length, leases) = MathLength::collect_leases(|| {
+            MathLength::intern(max(100.0 + i as f32, 0xdead_1000 + u64::from(i)))
+        });
+        if length.slot() == stale.slot() {
+            taken.push((length, leases));
+        }
+    }
+    assert!(!stale.is_live(), "a freed slot still names the old length");
+    for (length, _leases) in &taken {
+        assert_ne!(
+            *length, stale,
+            "a reused slot gives the new length the old bits"
+        );
+        assert!(length.is_live());
+    }
+}
+
+#[test]
+fn a_panic_while_collecting_leaves_no_scope_open() {
+    let depth = || SCOPES.with(|scopes| scopes.borrow().len());
+    let before = depth();
+    let unwound =
+        std::panic::catch_unwind(|| MathLength::collect_leases(|| panic!("in a style build")));
+    assert!(unwound.is_err());
+    assert_eq!(
+        depth(),
+        before,
+        "the panicking scope stays open and collects later leases"
+    );
+}
+
+#[test]
+fn a_subtraction_after_the_floor_goes_under_it() {
+    let (a, _leases) = MathLength::collect_leases(|| MathLength::intern(max(0.5, 0x5eed_0002)));
+    // max(max(x, 0) - d, 0) = max(x - d, 0): a gutter out of a floored content box.
+    let floored = a.plus(-400.0).floored().plus(-15.0);
+    assert_eq!(floored.eval(2000.0), 0.0f32.max(370.0 - 415.0));
+    assert_eq!(a.plus(-100.0).floored().plus(-15.0).eval(2000.0), 255.0);
 }
 
 #[test]

@@ -170,6 +170,11 @@ impl CalcRegistry {
         self.entries.get((address >> 3) - 1)
     }
 
+    /// KaminIDE patch: How many calculations are registered.
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     /// KaminIDE patch: Remove all registered calculations and handles.
     pub(crate) fn clear(&mut self) {
         self.entries.clear();

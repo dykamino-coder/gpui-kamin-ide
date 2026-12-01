@@ -3,7 +3,6 @@
 use super::{ChildBuild, GridPlacement};
 use crate::dom::Element;
 use crate::style::computed::{Align, BoxStyle};
-use crate::style::values::value::Len;
 use crate::values::ValueCx;
 use gpui::AnyElement;
 
@@ -49,11 +48,6 @@ impl ChildBuild {
     ) -> AnyElement {
         self.boxes
             .content_for_element(child, e, parent, placement, vcx)
-    }
-
-    /// Вычисленная CSS-длина в представлении native layout adapter.
-    pub(crate) fn length(&self, length: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
-        self.boxes.length(length, vcx)
     }
 
     /// Вычисленное self-alignment в представлении native layout adapter.

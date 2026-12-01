@@ -58,6 +58,26 @@ fn max_of_a_length_and_a_percentage_follows_the_containing_block(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_flex_container_with_a_math_padding_and_an_absolute_child_lays_out(cx: &mut TestAppContext) {
+    // A flex container probes its content box during prepaint for the safe
+    // alignment of absolute children: that probe resolves the padding to
+    // pixels at once, without making a layout length (a debug build checks
+    // that no math length is made outside a style's leases).
+    let page = |padding: &str| {
+        format!(
+            "{HEAD}<div style='display:flex;position:relative;padding-left:{padding}'>\
+             <div style='position:absolute;align-self:safe center;width:5px;height:5px;background:blue'></div>\
+             <div style='height:10px;width:10px;background:red'></div></div>"
+        )
+    };
+    same(
+        cx,
+        &page("max(1rem, 50% - 40vw)"),
+        &[(800., &page("80px")), (100., &page("16px"))],
+    );
+}
+
+#[gpui::test]
 fn min_and_clamp_with_percentages_size_and_place_boxes(cx: &mut TestAppContext) {
     let page = |width: &str, margin: &str| {
         format!(
@@ -155,11 +175,20 @@ fn resizing_through_many_widths_keeps_the_math_length_table_flat(cx: &mut TestAp
     );
     let (view, vcx) = open(cx, &page);
     let mut held = Vec::new();
+    let mut registered = Vec::new();
     for w in 0..600 {
         vcx.update(|_, cx| view.update(cx, |v: &mut View, _| v.viewport.0 = 400.0 + w as f32));
         frame(vcx);
         held.push(gpui::MathLength::held());
+        registered.push(vcx.update(|window, _| window.layout_calc_entries()));
     }
+    // The window's layout tree is kept across frames; the uses it registered
+    // for the old widths go with it when it is rebuilt (`Retained::calc_bound`).
+    let most = registered.iter().max().copied().unwrap_or(0);
+    assert!(
+        most <= 512,
+        "the layout calc registry grew with the widths: {registered:?}"
+    );
     // Tests running beside this one hold a few entries of their own.
     assert!(
         held[599] <= held[299] + 32,

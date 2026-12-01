@@ -7,7 +7,6 @@ use crate::dom::Element;
 use crate::layout::block::sizing::BoxDimensions;
 use crate::layout::cx::LayoutCx;
 use crate::style::computed::{Align, BoxStyle, Sides};
-use crate::style::values::value::Len;
 use crate::values::ValueCx;
 use gpui::AnyElement;
 
@@ -38,7 +37,6 @@ pub struct BoxBuild {
     content_sized: ContentSized,
     content_for_element:
         fn(AnyElement, &Element, &BoxStyle, GridPlacement, ValueCx<'_>) -> AnyElement,
-    length: fn(Len, ValueCx<'_>) -> gpui::DefiniteLength,
     alignment: fn(Align, bool) -> gpui::AlignItems,
 }
 
@@ -54,7 +52,6 @@ impl BoxBuild {
             GridPlacement,
             ValueCx<'_>,
         ) -> AnyElement,
-        length: fn(Len, ValueCx<'_>) -> gpui::DefiniteLength,
         alignment: fn(Align, bool) -> gpui::AlignItems,
     ) -> Self {
         Self {
@@ -62,7 +59,6 @@ impl BoxBuild {
             styled_div,
             content_sized,
             content_for_element,
-            length,
             alignment,
         }
     }
@@ -76,10 +72,6 @@ impl BoxBuild {
         vcx: ValueCx<'_>,
     ) -> AnyElement {
         (self.content_for_element)(el, e, parent, placement, vcx)
-    }
-
-    pub(super) fn length(&self, length: Len, vcx: ValueCx<'_>) -> gpui::DefiniteLength {
-        (self.length)(length, vcx)
     }
 
     pub(super) fn alignment(&self, align: Align, last: bool) -> gpui::AlignItems {

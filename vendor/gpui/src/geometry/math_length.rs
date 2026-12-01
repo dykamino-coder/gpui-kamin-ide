@@ -27,7 +27,12 @@ pub use taffy::tree::CalcExpr;
 const IDLE_KEEP: usize = 256;
 const NEGATE: u32 = 1 << 31;
 const FLOOR: u32 = 1 << 30;
-const SLOT: u32 = FLOOR - 1;
+/// The slot's generation, bumped each time a freed slot takes another
+/// expression: a length outliving its lease names a generation the slot no
+/// longer has, and reads nothing instead of another expression.
+const GEN_SHIFT: u32 = 22;
+const GEN: u32 = (FLOOR - 1) & !SLOT;
+const SLOT: u32 = (1 << GEN_SHIFT) - 1;
 
 /// A math function length: a table slot and the corrections of this use,
 /// `max?(±expr(basis) + add, 0)` in logical pixels.
@@ -54,6 +59,8 @@ struct Slot {
 #[derive(Default)]
 struct Table {
     slots: Vec<Option<Slot>>,
+    /// The generation of each slot (`GEN`), in the bits it takes in a length.
+    gens: Vec<u32>,
     free: Vec<u32>,
     index: HashMap<u64, Vec<u32>>,
     /// Released slots, oldest first (a slot may appear again after a reuse;
@@ -63,7 +70,10 @@ struct Table {
 
 fn lock() -> std::sync::MutexGuard<'static, Table> {
     static TABLE: OnceLock<Mutex<Table>> = OnceLock::new();
-    TABLE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    TABLE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 std::thread_local! {
@@ -71,37 +81,60 @@ std::thread_local! {
 }
 
 impl Table {
+    /// The bits of a length of `expr` (slot and generation) and its lease.
     fn lease(&mut self, expr: Arc<dyn CalcExpr>) -> (u32, MathLease) {
         let hash = expr.hash64();
         let found = self.index.get(&hash).and_then(|slots| {
             slots.iter().copied().find(|&s| {
-                self.slots[s as usize].as_ref().is_some_and(|slot| slot.expr.same(&*expr))
+                self.slots[s as usize]
+                    .as_ref()
+                    .is_some_and(|slot| slot.expr.same(&*expr))
             })
         });
         if let Some(at) = found {
+            let bits = at | self.gens[at as usize];
             let slot = self.slots[at as usize].as_mut().expect("indexed slot");
             if let Some(live) = slot.lease.upgrade() {
-                return (at, MathLease(live));
+                return (bits, MathLease(live));
             }
             let live = Arc::new(LeaseInner { slot: at });
             slot.lease = Arc::downgrade(&live);
-            return (at, MathLease(live));
+            return (bits, MathLease(live));
         }
-        let at = self.free.pop().unwrap_or_else(|| {
-            self.slots.push(None);
-            u32::try_from(self.slots.len() - 1).ok().filter(|s| *s <= SLOT).expect("math length table overflow")
-        });
+        let at = match self.free.pop() {
+            Some(at) => {
+                let generation = &mut self.gens[at as usize];
+                *generation = (*generation + (1 << GEN_SHIFT)) & GEN;
+                at
+            }
+            None => {
+                self.slots.push(None);
+                self.gens.push(0);
+                u32::try_from(self.slots.len() - 1)
+                    .ok()
+                    .filter(|s| *s <= SLOT)
+                    .expect("math length table overflow")
+            }
+        };
         let live = Arc::new(LeaseInner { slot: at });
-        self.slots[at as usize] = Some(Slot { expr, hash, lease: Arc::downgrade(&live) });
+        self.slots[at as usize] = Some(Slot {
+            expr,
+            hash,
+            lease: Arc::downgrade(&live),
+        });
         self.index.entry(hash).or_default().push(at);
-        (at, MathLease(live))
+        (at | self.gens[at as usize], MathLease(live))
     }
 
     fn release(&mut self, at: u32) {
         self.idle.push_back(at);
         while self.idle.len() > IDLE_KEEP {
-            let Some(old) = self.idle.pop_front() else { break };
-            let released = self.slots[old as usize].as_ref().is_some_and(|s| s.lease.strong_count() == 0);
+            let Some(old) = self.idle.pop_front() else {
+                break;
+            };
+            let released = self.slots[old as usize]
+                .as_ref()
+                .is_some_and(|s| s.lease.strong_count() == 0);
             if !released || self.idle.contains(&old) {
                 continue;
             }
@@ -116,9 +149,17 @@ impl Table {
         }
     }
 
-    fn expr(&self, at: u32) -> Option<Arc<dyn CalcExpr>> {
-        let expr = self.slots.get(at as usize).and_then(|s| s.as_ref()).map(|s| s.expr.clone());
-        debug_assert!(expr.is_some(), "math length of a freed slot {at}");
+    /// The expression of a length's `bits`; none when its slot was freed or
+    /// holds another generation (a length that outlived its lease).
+    fn expr(&self, bits: u32) -> Option<Arc<dyn CalcExpr>> {
+        let at = (bits & SLOT) as usize;
+        let expr = self
+            .slots
+            .get(at)
+            .and_then(|s| s.as_ref())
+            .filter(|_| self.gens[at] == bits & GEN)
+            .map(|s| s.expr.clone());
+        debug_assert!(expr.is_some(), "math length of a freed or reused slot {at}");
         expr
     }
 
@@ -140,45 +181,85 @@ impl MathLength {
     /// interned outside one has no owner (a debug build stops; in a release
     /// build its entry is only idle).
     pub fn intern(expr: Arc<dyn CalcExpr>) -> Self {
-        let (at, lease) = lock().lease(expr);
-        let kept = SCOPES.with(|scopes| scopes.borrow_mut().last_mut().map(|scope| scope.push(lease)));
-        debug_assert!(kept.is_some(), "MathLength::intern outside MathLength::collect_leases");
-        Self { bits: at, add: 0.0 }
+        let (bits, lease) = lock().lease(expr);
+        let kept = SCOPES.with(|scopes| {
+            scopes
+                .borrow_mut()
+                .last_mut()
+                .map(|scope| scope.push(lease))
+        });
+        debug_assert!(
+            kept.is_some(),
+            "MathLength::intern outside MathLength::collect_leases"
+        );
+        Self { bits, add: 0.0 }
     }
 
     /// Run `f` and return the leases of the lengths it interned: their
-    /// owner keeps them while it uses the lengths.
+    /// owner keeps them while it uses the lengths. The scope closes when `f`
+    /// unwinds too, so a panic leaves no scope collecting later leases.
     pub fn collect_leases<R>(f: impl FnOnce() -> R) -> (R, MathLeases) {
-        SCOPES.with(|scopes| scopes.borrow_mut().push(Vec::new()));
+        struct Scope(usize);
+        impl Drop for Scope {
+            fn drop(&mut self) {
+                let _ = SCOPES.try_with(|scopes| scopes.borrow_mut().truncate(self.0));
+            }
+        }
+        let scope = Scope(SCOPES.with(|scopes| {
+            let mut scopes = scopes.borrow_mut();
+            scopes.push(Vec::new());
+            scopes.len() - 1
+        }));
         let result = f();
-        let leases = SCOPES.with(|scopes| scopes.borrow_mut().pop()).unwrap_or_default();
+        let leases = SCOPES
+            .with(|scopes| scopes.borrow_mut().pop())
+            .unwrap_or_default();
+        drop(scope);
         (result, MathLeases::new(leases))
     }
 
     /// This length plus `delta` logical pixels (a scrollbar gutter, a holder
-    /// offset): the same entry with another correction.
+    /// offset): the same entry with another correction. After the floor only
+    /// a subtraction is taken (a gutter out of a content box), and it goes
+    /// under the floor: a box size is never negative, so `max(x, 0) - d`
+    /// with a used size floored at zero is `max(x - d, 0)`.
     pub fn plus(self, delta: f32) -> Self {
-        debug_assert!(self.bits & FLOOR == 0, "a correction after the floor");
-        Self { add: self.add + delta, ..self }
+        debug_assert!(
+            self.bits & FLOOR == 0 || delta <= 0.0,
+            "an addition after the floor"
+        );
+        Self {
+            add: self.add + delta,
+            ..self
+        }
     }
 
     /// This length, at least 0 (a box size).
     pub fn floored(self) -> Self {
-        Self { bits: self.bits | FLOOR, ..self }
+        Self {
+            bits: self.bits | FLOOR,
+            ..self
+        }
     }
 
     /// The length for a basis in logical pixels.
     pub fn eval(self, basis: f32) -> f32 {
-        let v = lock().expr(self.bits & SLOT).map_or(0.0, |e| e.eval(basis));
+        // The table's lock is released before the expression runs.
+        let expr = lock().expr(self.bits);
+        let v = expr.map_or(0.0, |e| e.eval(basis));
         let v = if self.bits & NEGATE != 0 { -v } else { v } + self.add;
-        if self.bits & FLOOR != 0 { v.max(0.0) } else { v }
+        if self.bits & FLOOR != 0 {
+            v.max(0.0)
+        } else {
+            v
+        }
     }
 
     /// The tree's use of this length with `scale` device pixels per logical
     /// pixel (`taffy::tree::calc_term_handle`); `None` for a freed slot.
     pub fn term(self, scale: f32) -> Option<taffy::tree::CalcTerm> {
         Some(taffy::tree::CalcTerm {
-            expr: lock().expr(self.bits & SLOT)?,
+            expr: lock().expr(self.bits)?,
             scale,
             negate: self.bits & NEGATE != 0,
             add: self.add,
@@ -202,7 +283,21 @@ impl std::ops::Neg for MathLength {
 
     fn neg(self) -> Self {
         debug_assert!(self.bits & FLOOR == 0, "a negation after the floor");
-        Self { bits: self.bits ^ NEGATE, add: -self.add }
+        Self {
+            bits: self.bits ^ NEGATE,
+            add: -self.add,
+        }
+    }
+}
+
+#[cfg(test)]
+impl MathLength {
+    /// Whether this length still names a live entry (its slot holds the
+    /// generation it was made with).
+    fn is_live(self) -> bool {
+        let table = lock();
+        let at = (self.bits & SLOT) as usize;
+        table.slots.get(at).is_some_and(|s| s.is_some()) && table.gens[at] == self.bits & GEN
     }
 }
 
