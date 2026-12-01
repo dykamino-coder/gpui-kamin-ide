@@ -166,6 +166,42 @@ describe('Antigravity transcript projection', () => {
     expect(out.every((r) => lineEngine(r) === 'antigravity' && r.timestamp === '2026-12-01T00:00:00Z')).toBe(true)
   })
 
+  it('reads a turn shaped like a live agy 1.5.20 one: wrapped request, encoded args, GENERIC result', () => {
+    const { rows: out } = project(
+      stepLine('USER_INPUT', {
+        source: 'USER_EXPLICIT',
+        content:
+          '<USER_REQUEST>\nList the files\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: x.\n</ADDITIONAL_METADATA>',
+      }) +
+        stepLine('PLANNER_RESPONSE', {
+          input_tokens: 9000,
+          cache_read_tokens: 0,
+          output_tokens: 80,
+          tool_calls: [
+            {
+              name: 'run_command',
+              args: { CommandLine: '"ls -a"', WaitMsBeforeAsync: '5000', BypassSandbox: 'true', Raw: 'not json' },
+            },
+          ],
+        }) +
+        stepLine('GENERIC', {
+          content:
+            'Created At: 2026-12-01T00:00:01Z\nCompleted At: 2026-12-01T00:00:02Z\nCommand exited with code 0.\n\nCommand output:\na.txt\n',
+        }),
+    )
+    expect(out[0].message.content).toEqual([{ type: 'text', text: 'List the files' }])
+    expect(out[1].message.content[0].input).toEqual({
+      CommandLine: 'ls -a',
+      WaitMsBeforeAsync: 5000,
+      BypassSandbox: true,
+      Raw: 'not json',
+    })
+    expect(out[3].message.content[0]).toMatchObject({
+      tool_use_id: out[1].message.content[0].id,
+      content: 'Command exited with code 0.\n\nCommand output:\na.txt\n',
+    })
+  })
+
   it('places every step type of agy 1.5.20 and shows an unknown one as an unsupported step', () => {
     for (const type of ANTIGRAVITY_STEP_TYPES) {
       fs.rmSync(path.join(root, 'projected.jsonl'), { force: true })

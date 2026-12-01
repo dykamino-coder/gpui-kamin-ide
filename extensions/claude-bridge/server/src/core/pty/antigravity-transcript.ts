@@ -21,6 +21,34 @@ export type AntigravityEntry = JsonlEntry & {
 type Cursor = { input: number; output: number; parent: string | null; calls?: string[]; turnError?: boolean }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
+/** The user's own text: agy wraps it in <USER_REQUEST> next to the local time
+ *  and setting changes it adds for the model (live agy 1.5.20). */
+function userRequest(content: string): string {
+  const match = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(content)
+  return match?.[1] ?? content
+}
+
+/** Tool call arguments: agy writes each value JSON-encoded ("\"ls\"", "5000",
+ *  "true"); a value that is not valid JSON stays as written. */
+function toolArgs(args: unknown): Record<string, unknown> {
+  if (!object(args)) return {}
+  return Object.fromEntries(
+    Object.entries(args).map(([key, value]) => {
+      if (typeof value !== 'string') return [key, value]
+      try {
+        return [key, JSON.parse(value) as unknown]
+      } catch {
+        return [key, value]
+      }
+    }),
+  )
+}
+
+/** A tool result's leading "Created At:" / "Completed At:" lines (GENERIC steps). */
+function withoutStepTimes(content: string): string {
+  return content.replace(/^(?:(?:Created|Completed) At: [^\n]*\n)+/, '')
+}
+
 export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
@@ -211,7 +239,10 @@ export class AntigravityTranscript {
       case 'user':
         closeCalls()
         this.cursor.turnError = false
-        write({ ...base(id(''), 'user'), message: { role: 'user', content: [{ type: 'text', text }] } })
+        write({
+          ...base(id(''), 'user'),
+          message: { role: 'user', content: [{ type: 'text', text: userRequest(text) }] },
+        })
         return
       case 'planner': {
         closeCalls()
@@ -223,7 +254,7 @@ export class AntigravityTranscript {
           if (!object(call) || typeof call.name !== 'string') return
           const callId = `${this.nativeId}:${offset}:${k}`
           calls.push(callId)
-          blocks.push({ type: 'tool_use', id: callId, name: call.name, input: object(call.args) ? call.args : {} })
+          blocks.push({ type: 'tool_use', id: callId, name: call.name, input: toolArgs(call.args) })
         })
         const model = typeof row.model === 'string' ? row.model : undefined
         if (blocks.length)
@@ -264,7 +295,8 @@ export class AntigravityTranscript {
         return
       case 'tool': {
         const exit = Number.isSafeInteger(row.exit_code) ? `\nExit code: ${String(row.exit_code)}` : ''
-        const result = [text, failure].filter(Boolean).join('\n') + exit || (failed ? status.toLowerCase() : '')
+        const result =
+          [withoutStepTimes(text), failure].filter(Boolean).join('\n') + exit || (failed ? status.toLowerCase() : '')
         let callId = calls.shift()
         // A step without a call (injected by a hook or the CLI) shows as its own tool card.
         if (!callId) {
