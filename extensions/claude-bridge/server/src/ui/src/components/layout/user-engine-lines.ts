@@ -5,6 +5,7 @@
 
 import type { UserSummary } from '../../services/api-client'
 import { formatCost, formatTokens } from '../../utils/formatters'
+import { engineLabel } from '../../signals/engines'
 
 export function codexCostLine(u: UserSummary): { text: string; tooltip: string } | null {
   const c = u.codex
@@ -26,14 +27,9 @@ export function codexCostLine(u: UserSummary): { text: string; tooltip: string }
 
 export function engineTokensTooltip(u: UserSummary, total: number): string {
   const lines = [`Total tokens: ${total.toLocaleString()}`]
-  for (const [engine, label] of [
-    ['claude', 'Claude'],
-    ['codex', 'ChatGPT'],
-  ] as const) {
-    const e = u.engines?.[engine]
-    if (!e) continue
+  for (const [engine, e] of Object.entries(u.engines ?? {})) {
     const t = e.tokens.input + e.tokens.output + e.tokens.cacheRead + e.tokens.cacheCreation
-    lines.push(`${label}: ${t.toLocaleString()} tokens, ${e.responses} responses, ${e.sessions} sessions`)
+    lines.push(`${engineLabel(engine)}: ${t.toLocaleString()} tokens, ${e.responses} responses, ${e.sessions} sessions`)
   }
   return lines.join('\n')
 }

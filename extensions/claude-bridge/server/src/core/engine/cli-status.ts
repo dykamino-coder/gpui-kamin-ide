@@ -1,0 +1,29 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import type { DashboardEngineId, EngineCliStatus } from '../../shared/dashboard-engines'
+import { engineDescriptor } from './engines'
+
+const cache = new Map<DashboardEngineId, { at: number; value: Promise<EngineCliStatus> }>()
+
+/** Version probes only: no install, update or authentication side effects. */
+export async function engineCliStatus(id: DashboardEngineId, fresh = false): Promise<EngineCliStatus> {
+  const probe = engineDescriptor(id).cli
+  if (probe.status) return probe.status(fresh)
+  const previous = cache.get(id)
+  if (!fresh && previous && Date.now() - previous.at < 60_000) return previous.value
+  const cli = probe.invocation ? await probe.invocation() : { command: probe.command, args: [...probe.args] }
+  const value = promisify(execFile)(cli.command, cli.args, {
+    timeout: 5000,
+    maxBuffer: 64 * 1024,
+    ...(probe.env ? { env: { ...process.env, ...probe.env } } : {}),
+    ...('shell' in cli && cli.shell ? { shell: true } : {}),
+  })
+    .then(({ stdout }) => ({ available: true, version: stdout.trim().split('\n')[0]?.trim() || null, reason: null }))
+    .catch((error: NodeJS.ErrnoException) => ({
+      available: false,
+      version: null,
+      reason: error.code === 'ENOENT' ? 'CLI is not installed' : 'CLI version check failed',
+    }))
+  cache.set(id, { at: Date.now(), value })
+  return value
+}

@@ -1,0 +1,103 @@
+import { Hono } from 'hono'
+import { describe, expect, it, vi } from 'vitest'
+import { registerEngineRoutes, engineAdminDeps } from './engines'
+import { ADMIN_ENGINES, isAgentEngineId } from '../../engine/engines'
+import { LastEnabledEngineError } from '../../engine/engine-enablement'
+import { dashboardEngine } from '../../api/schemas'
+
+function fixture(kind?: 'api') {
+  const enabled: Record<string, boolean> = { claude: true, codex: true, antigravity: false }
+  const deps: typeof engineAdminDeps = {
+    cli: vi.fn(async () => ({ available: true, version: 'fixture-1', reason: null })),
+    enabled: (id) => enabled[id] ?? false,
+    setEnabled: vi.fn(async (id, value) => {
+      enabled[id] = value
+    }),
+    account: vi.fn(async (id) =>
+      id === 'antigravity' ? engineAdminDeps.account(id, false) : { loggedIn: id === 'claude', error: null },
+    ),
+  }
+  const app = new Hono()
+  if (kind)
+    app.use('*', async (c, next) => {
+      c.set('authKind' as never, kind as never)
+      await next()
+    })
+  registerEngineRoutes(app, deps)
+  const put = (id: string, body: unknown) =>
+    app.request(`/api/dashboard/engines/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  return { app, deps, put }
+}
+
+describe('registry-driven administrative inventory', () => {
+  it('returns every descriptor, account state and capabilities; Antigravity runs only once enabled', async () => {
+    const { app } = fixture()
+    const res = await app.request('/api/dashboard/engines')
+    expect(res.status).toBe(200)
+    const { engines } = (await res.json()) as any
+    expect(engines.map((e: any) => e.id)).toEqual(ADMIN_ENGINES.map((e) => e.id))
+    expect(engines[0].account.loggedIn).toBe(true)
+    for (const descriptor of ADMIN_ENGINES) {
+      const entry = dashboardEngine.parse(engines.find((engine: any) => engine.id === descriptor.id))
+      expect(entry.icon).toEqual(descriptor.icon)
+      expect(entry.console).toEqual(descriptor.console)
+      expect(entry.icon.paths.length).toBeGreaterThan(0)
+      expect(entry.console.commands.every((command) => command.icon && command.label)).toBe(true)
+    }
+    expect(engines.map((engine: any) => dashboardEngine.parse(engine).accountSource)).toEqual([
+      'dashboard-account',
+      null,
+      null,
+    ])
+    expect(engines[2]).toMatchObject({
+      id: 'antigravity',
+      enabled: false,
+      runnable: true,
+      capabilities: { login: 'terminal', models: 'pending', quotas: 'pending' },
+      cli: { available: true, version: 'fixture-1' },
+      account: { loggedIn: null },
+    })
+    expect(isAgentEngineId('antigravity')).toBe(true)
+  })
+  it('retains missing CLI and account errors as distinct states; refresh reaches the probes', async () => {
+    const { app, deps } = fixture()
+    vi.mocked(deps.cli).mockResolvedValueOnce({ available: false, version: null, reason: 'CLI is not installed' })
+    vi.mocked(deps.account).mockRejectedValueOnce(new Error('private internal detail'))
+    const { engines } = (await (await app.request('/api/dashboard/engines?force=true')).json()) as any
+    expect(engines[0]).toMatchObject({ cli: { available: false }, account: { loggedIn: null } })
+    expect(engines[1].account).toEqual({ loggedIn: null, error: 'Account check failed; try refreshing' })
+    expect(deps.cli).toHaveBeenCalledWith('antigravity', true)
+  })
+  it('awaits state writes and validates input', async () => {
+    const { app, put } = fixture()
+    expect((await put('antigravity', { enabled: true })).status).toBe(200)
+    expect(((await (await app.request('/api/dashboard/engines')).json()) as any).engines[2]).toMatchObject({
+      enabled: true,
+      runnable: true,
+    })
+    expect((await put('constructor', { enabled: true })).status).toBe(404)
+    expect((await put('codex', { enabled: 'false' })).status).toBe(400)
+  })
+  it('denies per-user API tokens both inventory and global mutation', async () => {
+    const { app, put, deps } = fixture('api')
+    expect((await app.request('/api/dashboard/engines')).status).toBe(403)
+    expect((await put('claude', { enabled: false })).status).toBe(403)
+    expect(deps.cli).not.toHaveBeenCalled()
+    expect(deps.setEnabled).not.toHaveBeenCalled()
+  })
+  it('returns a readable conflict and preserves the inventory when the last engine cannot be disabled', async () => {
+    const { app, put, deps } = fixture()
+    vi.mocked(deps.setEnabled).mockRejectedValueOnce(new LastEnabledEngineError('codex'))
+    const response = await put('codex', { enabled: false })
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({
+      error: 'Cannot disable ChatGPT: at least one runnable engine must remain enabled.',
+    })
+    const { engines } = (await (await app.request('/api/dashboard/engines')).json()) as any
+    expect(engines[1].enabled).toBe(true)
+  })
+})

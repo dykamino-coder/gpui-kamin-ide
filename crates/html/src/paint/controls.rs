@@ -102,7 +102,7 @@ fn text_field(e: &Element, style: &BoxStyle, vcx: ValueCx<'_>) -> AnyElement {
             .map(|c| c.to_hsla())
             .unwrap_or_else(|| native_color(style, SystemColor::FieldText)))
     });
-    field_box(style, vcx)
+    field_box(e, style, vcx)
         .child(
             div()
                 .when_muted(muted, style)
@@ -138,14 +138,21 @@ fn button_like(e: &Element, style: &BoxStyle, vcx: ValueCx<'_>) -> AnyElement {
 ///
 /// Умолчания ставятся ТОЛЬКО там, где документ ничего не сказал: раньше они
 /// шли безусловно и затирали фон, рамку, скругление и отступы из CSS.
-fn field_box(style: &BoxStyle, vcx: ValueCx<'_>) -> gpui::Div {
-    if style.reset_context.appearance == Some(crate::style::computed::Appearance::Base) {
-        return apply(div(), style, vcx);
+fn field_box(e: &Element, style: &BoxStyle, vcx: ValueCx<'_>) -> gpui::Div {
+    let mut base = apply(div(), style, vcx);
+    if e.source_key() != 0
+        && style.inh.ui.pointer_events_none != Some(true)
+        && style.inh.ui.hidden != Some(true)
+    {
+        base = base.hit_key(
+            e.source_key(),
+            crate::interactive::hitbox::box_cursor(style),
+        );
     }
-    let mut d = apply(div(), style, vcx)
-        .flex()
-        .items_center()
-        .min_h(px(24.));
+    if style.reset_context.appearance == Some(crate::style::computed::Appearance::Base) {
+        return base;
+    }
+    let mut d = base.flex().items_center().min_h(px(24.));
     // Служебная заливка поля — только когда автор о фоне НЕ говорил:
     // `background: linear-gradient(...)` сбрасывает цвет в прозрачный, и
     // заливка поверх него закрашивала бы страницу под полем.

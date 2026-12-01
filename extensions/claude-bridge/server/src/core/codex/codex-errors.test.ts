@@ -83,10 +83,10 @@ describe('transcriptEngine', () => {
       fs.writeFileSync(claude, '')
       expect(transcriptEngine(claude)).toBeNull()
       // Another server's engine is reported as such, never as Claude.
-      fs.writeFileSync(codex, '{"type":"user","engine":"antigravity"}\n')
-      expect(transcriptEngine(codex)).toEqual({ unknown: 'antigravity' })
-      fs.writeFileSync(codex, `{"engine":"antigravity","text":"${'x'.repeat(70 * 1024)}"}\n`)
-      expect(transcriptEngine(codex)).toEqual({ unknown: 'antigravity' })
+      fs.writeFileSync(codex, '{"type":"user","engine":"future-engine"}\n')
+      expect(transcriptEngine(codex)).toEqual({ unknown: 'future-engine' })
+      fs.writeFileSync(codex, `{"engine":"future-engine","text":"${'x'.repeat(70 * 1024)}"}\n`)
+      expect(transcriptEngine(codex)).toEqual({ unknown: 'future-engine' })
       // A cut first line: only a top-level marker counts. A Claude line whose
       // tool input has its own `engine` key stays Claude.
       const big = 'x'.repeat(70 * 1024)

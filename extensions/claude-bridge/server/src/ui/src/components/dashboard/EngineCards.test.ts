@@ -1,0 +1,131 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { DashboardEngine } from '../../../../shared/dashboard-engines'
+import { ADMIN_ENGINES } from '../../../../core/engine/engines'
+
+vi.mock('preact/jsx-runtime', () => ({
+  Fragment: 'fragment',
+  jsx: (type: unknown, props: unknown) => ({ type, props }),
+  jsxs: (type: unknown, props: unknown) => ({ type, props }),
+}))
+vi.mock('preact/jsx-dev-runtime', () => ({
+  Fragment: 'fragment',
+  jsxDEV: (type: unknown, props: unknown) => ({ type, props }),
+}))
+vi.mock('preact/compat', () => ({
+  useState: (value: unknown) => [value, vi.fn()],
+  useEffect: vi.fn(),
+  useRef: () => ({ current: 0 }),
+}))
+vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
+import { EngineCardsView, engineCardState, engineInventoryItems } from './EngineCards'
+import { EngineFilterTabs } from './engine'
+import { dashboardEngines } from '../../signals/engines'
+import { engineTokensTooltip } from '../layout/user-engine-lines'
+import type { UserSummary } from '../../services/api-client'
+
+type Node = { type: string | ((props: any) => unknown); props: any }
+function nodes(node: any): Node[] {
+  if (!node || typeof node !== 'object') return []
+  if (Array.isArray(node)) return node.flatMap(nodes)
+  if (typeof node.type === 'function') return nodes(node.type(node.props))
+  return [node, ...nodes(node.props?.children)]
+}
+function text(node: any): string {
+  if (node == null || typeof node === 'boolean') return ''
+  if (Array.isArray(node)) return node.map(text).join('')
+  if (typeof node !== 'object') return String(node)
+  return text(typeof node.type === 'function' ? node.type(node.props) : node.props?.children)
+}
+let engines: DashboardEngine[]
+const refresh = vi.fn(async () => {})
+const view = (overrides = {}) => EngineCardsView({ engines, loading: false, error: null, refresh, ...overrides })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  engines = ADMIN_ENGINES.map((engine) => ({
+    ...engine,
+    id: engine.id,
+    displayName: engine.displayName,
+    color: engine.color,
+    loginCommand: engine.loginCommand,
+    accountSource: engine.accountSource,
+    runnable: engine.runnable,
+    capabilities: engine.admin,
+    enabled: engine.runnable && engine.defaultEnabled !== false,
+    cli: { available: true, version: 'fixture', reason: null },
+    account: { loggedIn: engine.account ? false : null, error: null },
+  }))
+  dashboardEngines.value = engines
+})
+
+it('renders every registry engine with the same rows, icon button and accessible switch', () => {
+  // Antigravity reports its last observed sign-in; none observed yet is unknown.
+  engines[2].account = { loggedIn: null, error: null }
+  const tree = view()
+  expect(text(tree)).toContain('Claude')
+  expect(text(tree)).toContain('ChatGPT')
+  expect(text(tree)).toContain('Antigravity')
+  const cards = nodes(tree).filter((n) => n.props['data-engine-card'])
+  expect(cards).toHaveLength(engines.length)
+  for (const [index, card] of cards.entries()) {
+    const rows = engineInventoryItems(engines[index])
+    expect(rows.map((row) => row.label)).toEqual(['Status', 'CLI', 'Version', 'Active sessions'])
+    for (const row of rows) expect(text(card)).toContain(row.label)
+    expect(
+      nodes(card)
+        .filter((node) => node.type === 'dt')
+        .map(text),
+    ).toEqual(['Models', 'Default model', 'Quotas', 'Usage', 'Proxy / TLS'])
+    const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
+    expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
+    expect(button.props['data-primary']).toBe(true)
+    expect(nodes(button).some((node) => node.type === 'i')).toBe(true)
+    expect(nodes(card).find((node) => node.type === 'svg')?.props.children).toHaveLength(
+      engines[index].icon.paths.length,
+    )
+    const toggle = nodes(card).find((node) => node.props.role === 'switch')!
+    expect(toggle.type).toBe('button')
+    expect(toggle.props['aria-checked']).toBe(engines[index].enabled)
+    expect(toggle.props['aria-label']).toBe(`Enable ${engines[index].displayName}`)
+  }
+  const pendingInputs = nodes(tree).filter((n) => n.type === 'input' && n.props.type !== 'checkbox')
+  expect(pendingInputs).toHaveLength(0)
+  const login = nodes(tree).find((n) => n.type === 'button' && text(n).includes('Sign in with Antigravity'))!
+  expect(login.props.disabled).toBe(true)
+  expect(engineInventoryItems(engines[2])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })
+  expect(text(tree)).toContain('Sign in with Claude')
+  // The driver is connected: no "not connected" hint; the engine stays off until enabled.
+  expect(text(tree)).not.toContain('terminal driver is not connected yet')
+  expect(engines[2].enabled).toBe(false)
+  expect(text(tree)).not.toMatch(/ACP|AG-\d+/)
+  expect(nodes(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')).toHaveLength(0)
+})
+
+it('shows loading, missing CLI, signed-out, signed-in and check errors without hiding the engine', () => {
+  expect(text(view({ engines: [], loading: true }))).toContain('Loading engines')
+  expect(text(view({ engines: [], error: 'Offline' }))).toContain('Offline')
+  engines[0].cli = { available: false, version: null, reason: 'CLI is not installed' }
+  expect(text(view())).toContain('CLI is not installed')
+  expect(engineCardState(engines[0])).toBe('error')
+  expect(engineCardState(engines[1])).toBe('warning')
+  engines[1].account.loggedIn = true
+  expect(engineCardState(engines[1])).toBe('ok')
+  const signedInButton = nodes(view()).filter((node) => node.props['data-engine-sign-in'])[1]
+  expect(signedInButton.props['data-primary']).toBe(false)
+  engines[1].account = { loggedIn: null, error: 'Check failed' }
+  expect(engineCardState(engines[1])).toBe('error')
+  expect(engineInventoryItems(engines[1])[0]).toMatchObject({ label: 'Status', value: 'Unknown' })
+})
+
+it('derives filters and token labels from the server registry and keeps foreign engine totals separate', () => {
+  const tabs = nodes(EngineFilterTabs()).filter((n) => n.type === 'button')
+  expect(tabs.map(text)).toEqual(['All', 'Claude', 'ChatGPT', 'Antigravity'])
+  const summary = { sessions: 1, responses: 2, tokens: { input: 100, output: 5, cacheRead: 0, cacheCreation: 0 } }
+  const tooltip = engineTokensTooltip(
+    { engines: { antigravity: summary, 'future-engine': summary } } as unknown as UserSummary,
+    210,
+  )
+  expect(tooltip).toContain('Antigravity: 105 tokens')
+  expect(tooltip).toContain('future-engine: 105 tokens')
+  expect(tooltip).not.toContain('Claude:')
+})

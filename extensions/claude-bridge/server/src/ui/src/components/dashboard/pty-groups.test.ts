@@ -1,6 +1,21 @@
 import { expect, it } from 'vitest'
 import { engineBreakdown, groupPtySessions } from './pty-groups'
 import type { PtySessionInfo } from '../../signals/server'
+import { dashboardEngines } from '../../signals/engines'
+import { ADMIN_ENGINES } from '../../../../core/engine/engines'
+
+dashboardEngines.value = ADMIN_ENGINES.map((e) => ({
+  id: e.id,
+  displayName: e.displayName,
+  color: e.color,
+  loginCommand: e.loginCommand,
+  accountSource: e.accountSource,
+  runnable: e.runnable,
+  enabled: e.runnable,
+  capabilities: e.admin,
+  cli: { available: true, version: null, reason: null },
+  account: { loggedIn: false, error: null },
+}))
 
 const sessions: PtySessionInfo[] = Array.from({ length: 48 }, (_, i) => ({
   id: `s${i}`,
@@ -38,9 +53,10 @@ it('groups 48 sessions into 17 users, sums counters/resources and uses the fresh
   expect(sessions[0].id).toBe('s0')
 })
 it('counts mixed-engine users once in the total and once in each engine they use', () => {
-  expect(engineBreakdown(sessions)).toBe('48 (Claude 44 · Codex 4)')
-  expect(engineBreakdown(sessions, true)).toBe('17 (Claude 17 · Codex 4)')
-  expect(engineBreakdown([{ ...sessions[0], engine: undefined }])).toBe('1 (Claude 1 · Codex 0)')
+  expect(engineBreakdown(sessions)).toBe('48 (Claude 44 · ChatGPT 4 · Antigravity 0)')
+  expect(engineBreakdown(sessions, true)).toBe('17 (Claude 17 · ChatGPT 4 · Antigravity 0)')
+  expect(engineBreakdown([{ ...sessions[0], engine: undefined }])).toBe('1 (Claude 1 · ChatGPT 0 · Antigravity 0)')
+  expect(engineBreakdown([{ ...sessions[0], engine: 'antigravity' }])).toBe('1 (Claude 0 · ChatGPT 0 · Antigravity 1)')
 })
 it('keeps unavailable resources distinct from measured zero', () => {
   const [unknown] = groupPtySessions([{ ...sessions[0], cpuPercent: null, memBytes: undefined }], 'activity')
@@ -58,5 +74,5 @@ it('groups by token UUID across renames and separates equal display names', () =
   const groups = groupPtySessions(renamed, 'activity')
   expect(groups).toHaveLength(2)
   expect(groups.find((g) => g.sessions.length === 2)?.name).toBe('Renamed')
-  expect(engineBreakdown(renamed, true)).toBe('2 (Claude 1 · Codex 2)')
+  expect(engineBreakdown(renamed, true)).toBe('2 (Claude 1 · ChatGPT 2 · Antigravity 0)')
 })

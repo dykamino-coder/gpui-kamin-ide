@@ -44,6 +44,9 @@ vi.mock('../pty/dev-cli', () => ({
     throw new Error('Synthetic CLI unavailable')
   },
 }))
+vi.mock('../engine/cli-status', () => ({
+  engineCliStatus: async () => ({ available: false, version: null, reason: 'Synthetic CLI unavailable' }),
+}))
 vi.mock('../dashboard/system-stats', () => ({
   startSystemStatsSampler: vi.fn(),
   getSystemStats: () => ({ cpuPercent: 1 }),
@@ -163,6 +166,7 @@ describe('admin API discovery', () => {
       '/api/bridge-version',
       '/api/download/check',
       '/api/dashboard/status',
+      '/api/dashboard/engines',
       '/api/dashboard/config',
       '/api/dashboard/proxy-settings',
       '/api/dashboard/account',
@@ -170,6 +174,8 @@ describe('admin API discovery', () => {
       '/api/dashboard/codex/account',
       '/api/dashboard/codex/limits',
       '/api/dashboard/codex/models',
+      '/api/engines/codex/account/status',
+      '/api/engines/codex/account/limits',
       '/api/dashboard/terminal',
       '/api/dashboard/sessions',
       '/api/dashboard/sessions/stats',
@@ -280,12 +286,16 @@ describe('admin API discovery', () => {
       const denied = await app.request('/api/docs')
       expect(denied.status).toBe(401)
       expect(denied.headers.get('www-authenticate')).toContain('Basic')
+      expect((await app.request('/api/engines/codex/account/login', { method: 'POST' })).status).toBe(401)
       for (const authorization of [
         'Basic ' + Buffer.from('synthetic:test-only').toString('base64'),
         'Bearer synthetic-admin',
       ]) {
         expect((await app.request('/api/openapi.json', { headers: { authorization } })).status).toBe(200)
         expect((await app.request('/api/dashboard/config', { headers: { authorization } })).status).toBe(200)
+        expect((await app.request('/api/engines/codex/account/status', { headers: { authorization } })).status).toBe(
+          200,
+        )
       }
       await db.run(
         "INSERT INTO api_tokens (id,name,plugin_id,token,created_at,cache) VALUES ('scoped','Scoped','user','synthetic-scoped','2026-01-01',1)",
@@ -293,6 +303,14 @@ describe('admin API discovery', () => {
       await resolveToken('synthetic-scoped')
       expect(
         (await app.request('/api/openapi.json', { headers: { authorization: 'Bearer synthetic-scoped' } })).status,
+      ).toBe(403)
+      expect(
+        (
+          await app.request('/api/engines/codex/account/login', {
+            method: 'POST',
+            headers: { authorization: 'Bearer synthetic-scoped' },
+          })
+        ).status,
       ).toBe(403)
     } finally {
       fixture.authEnabled = false

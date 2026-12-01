@@ -46,6 +46,9 @@ pub struct TraversalState {
         RefCell<Option<std::rc::Rc<crate::style::cascade::inherit::ParentFacts<'static>>>>,
     /// A walk of one subtree of the built document (`rebuild`).
     rebuild: RefCell<Option<rebuild::Rebuild>>,
+    /// Count cascade computations per document without global test state.
+    #[cfg(any(test, feature = "engine-test-support"))]
+    pub cascade_builds: Cell<usize>,
 }
 
 mod keys;

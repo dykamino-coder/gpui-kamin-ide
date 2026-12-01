@@ -239,4 +239,40 @@ describe('codex in Bridge accounting', () => {
     const codex = await getUserTimeSeries('day', 0, 'codex')
     expect(codex.every((p: any) => p.engine === 'codex')).toBe(true)
   })
+
+  it('keeps Antigravity and unknown engine usage separate in DuckDB, rollups, charts and costs', async () => {
+    const db = await lc.getDb()
+    for (const engine of ['antigravity', 'future-engine']) {
+      await db.run('INSERT INTO api_errors (timestamp, engine, error_type) VALUES (?, ?, ?)', [ts, engine, 'Synthetic'])
+      await db.run(
+        `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
+        VALUES (?, 'third-token', 'third-user', ?, 0)`,
+        [engine, ts],
+      )
+      await sweep.sweepOneByPath(
+        write(engine, [
+          { ...claudeUser(`${engine}-u`, engine), engine },
+          { ...codexUsage(`${engine}-usage`, engine, 'unpriced-third-model', 120, 0, 30), engine },
+        ]),
+      )
+      const stored = await rows(engine)
+      expect(stored.every((row) => row.engine === engine)).toBe(true)
+      expect(stored.find((row) => row.type === 'assistant')?.input_tokens).toBe(120)
+    }
+    const overview = await json('/api/dashboard/stats/overview?agg=hm&engine=antigravity')
+    expect(overview.assistantMessages).toBe(1)
+    expect(overview.models.every((model: any) => model.engine === 'antigravity')).toBe(true)
+    const users = await json('/api/dashboard/users?engine=antigravity')
+    const third = users.find((entry: any) => entry.userName === 'third-user')
+    expect(third.cost).toBe(0)
+    expect(third.engines.antigravity.responses).toBe(1)
+    expect(third.engines.claude).toBeUndefined()
+    const errors = await json('/api/dashboard/errors/count')
+    expect(errors.byEngine).toMatchObject({ claude: 0, codex: 0, antigravity: 1, 'future-engine': 1 })
+    const { getUserTimeSeries } = await import('./database/aggregates')
+    const points = await getUserTimeSeries('day', 0, null)
+    expect(new Set(points.filter((point) => point.userName === 'third-user').map((point) => point.engine))).toEqual(
+      new Set(['antigravity', 'future-engine']),
+    )
+  })
 })

@@ -63,6 +63,8 @@ export interface LockOptions {
   isAlive?: (pid: number) => boolean
   heartbeatMs?: number
   staleMs?: number
+  /** Lock file name inside the home; other engines' server homes (antigravity-home.ts) name their own. */
+  file?: string
 }
 
 function pidAlive(pid: number): boolean {
@@ -115,7 +117,7 @@ export function ownerMayRun(owner: CodexHomeLockOwner, heartbeatAt: number, me: 
   return true
 }
 export function acquireCodexHomeLock(home: string, options: LockOptions = {}): CodexHomeLock {
-  const file = path.join(home, CODEX_HOME_LOCK_FILE)
+  const file = path.join(home, options.file ?? CODEX_HOME_LOCK_FILE)
   const pid = options.pid ?? process.pid
   const host = options.host ?? os.hostname()
   const now = options.now ?? Date.now

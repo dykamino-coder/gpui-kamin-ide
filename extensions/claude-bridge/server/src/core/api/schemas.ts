@@ -1,9 +1,44 @@
 import { z } from 'zod'
+import { ADMIN_ENGINES } from '../engine/engines'
+import type { DashboardEngine } from '../../shared/dashboard-engines'
 
 export const str = z.string()
 export const num = z.number()
 export const bool = z.boolean()
 export const nullableString = str.nullable()
+export const dashboardEngineId = z.enum(ADMIN_ENGINES.map((engine) => engine.id))
+export const dashboardEngine = z.object({
+  id: dashboardEngineId,
+  displayName: str,
+  color: str,
+  icon: z.object({ paths: z.array(str) }),
+  console: z.object({
+    title: str,
+    commands: z.array(
+      z.intersection(
+        z.object({ label: str, icon: str, notice: str.optional() }),
+        z.union([z.object({ launch: str }), z.object({ account: z.enum(['login', 'logout']) })]),
+      ),
+    ),
+  }),
+  loginCommand: nullableString,
+  accountSource: z.literal('dashboard-account').nullable(),
+  runnable: bool,
+  enabled: bool,
+  capabilities: z.object({
+    login: z.enum(['terminal', 'device-code', 'pending']),
+    models: z.enum(['history', 'catalog', 'pending']),
+    quotas: z.enum(['available', 'pending']),
+    usage: z.enum(['available', 'pending']),
+    settings: z.enum(['shared', 'pending']),
+    cliUpdate: z.literal(false),
+    hooks: z.literal(false),
+    plugins: z.literal(false),
+    permissions: z.literal(false),
+  }),
+  cli: z.object({ available: bool, version: nullableString, reason: nullableString }),
+  account: z.object({ loggedIn: bool.nullable(), error: nullableString }),
+}) satisfies z.ZodType<DashboardEngine>
 // Values arrive through JSON.parse (or Response.json), so {} is precisely the
 // JSON-valued extension contract, without recursive local $refs in OpenAPI.
 export const json = z.unknown()
@@ -255,7 +290,7 @@ export const user = z.object({
 })
 
 export const forceQuery = z.object({ force: z.enum(['true', 'false', '1', '0']).optional() })
-export const engineQuery = z.object({ engine: z.enum(['all', 'claude', 'codex']).optional() })
+export const engineQuery = z.object({ engine: z.enum(['all', ...ADMIN_ENGINES.map((engine) => engine.id)]).optional() })
 export const integerQuery = str.regex(/^-?\d+$/).describe('Integer encoded as a query string')
 export const pageQuery = z.object({ limit: integerQuery.optional(), offset: integerQuery.optional() })
 export const statsQuery = engineQuery.extend({

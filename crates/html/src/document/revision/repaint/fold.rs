@@ -5,7 +5,9 @@
 //! правка на месте давала то же дерево, что свежая сборка.
 
 use crate::dom::Node;
-use crate::style::cascade::inherit::inherit_unwrapped;
+use crate::style::cascade::inherit::{
+    inherit_selection, inherit_unwrapped, seed_unwrapped_selection,
+};
 use crate::style::computed::{BoxStyle, Computed};
 use crate::values::ValueCx;
 use markup5ever_rcdom::{Handle, NodeData};
@@ -94,6 +96,26 @@ impl Unwrapped {
 }
 
 impl Parent {
+    /// Carry folded parent context without storing it in Computed.
+    pub fn seed_cursor(
+        &self,
+        target: &Handle,
+        style: &mut crate::dom::SharedStyle,
+        vcx: ValueCx<'_>,
+    ) {
+        if under(target, &self.handle) {
+            let node_id = style.decor_box();
+            style.edit_tree(|tree| {
+                seed_unwrapped_selection(
+                    &mut tree.selection,
+                    self.wrapper.tree.selection,
+                    node_id,
+                    vcx,
+                );
+            });
+        }
+    }
+
     /// Каскад коробки цели `target` с каскадом элемента `own`.
     pub fn fold(&self, target: &Handle, own: Box<Computed>, vcx: ValueCx<'_>) -> Box<Computed> {
         if under(target, &self.handle) {
@@ -152,9 +174,14 @@ fn under(handle: &Handle, wrapper: &Handle) -> bool {
 /// Последняя снятая обёртка и значения, которые получают каскады её детей:
 /// `unwrap_document` снимает `html`, затем `body` (тот — со значениями `html`).
 fn parent(folded: Folded, html: &Computed, body: &Computed, vcx: ValueCx<'_>) -> BoxStyle {
-    let html = BoxStyle::from(html.clone());
+    // Removed wrappers supply cursor context only; their other box facts stay unchanged.
+    let mut html = BoxStyle::from(html.clone());
+    html.tree.selection = inherit_selection(Default::default(), html.decor_box, vcx);
     if folded.body {
-        BoxStyle::from(inherit_unwrapped(&html, body, vcx))
+        let selection = inherit_selection(html.tree.selection, body.decor_box, vcx);
+        let mut wrapper = BoxStyle::from(inherit_unwrapped(&html, body, vcx));
+        wrapper.tree.selection = selection;
+        wrapper
     } else {
         html
     }
@@ -164,3 +191,6 @@ fn parent(folded: Folded, html: &Computed, body: &Computed, vcx: ValueCx<'_>) ->
 fn child_box(wrapper: &BoxStyle, own: &Computed, vcx: ValueCx<'_>) -> Box<Computed> {
     Box::new(inherit_unwrapped(wrapper, own, vcx))
 }
+
+#[cfg(test)]
+mod tests;
