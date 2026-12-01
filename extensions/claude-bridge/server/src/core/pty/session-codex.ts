@@ -24,7 +24,14 @@ import { config as bridgeConfig } from '../config'
 import { CodexAgentSession, type TurnContext } from '../codex/codex-session'
 import { collaborationModes, isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
-import { classifyCodexError, describeCodexError, isThreadWriterBusy, loginRequired } from '../codex/codex-errors'
+import {
+  ACCOUNT_CHANGED,
+  classifyCodexError,
+  describeCodexError,
+  isThreadNotFound,
+  loginRequired,
+  type CodexErrorInfo,
+} from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
 import { limitWindowLabel, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig } from '../codex/config-toml'
@@ -481,14 +488,11 @@ export async function createCodexSession(
     try {
       agent = await CodexAgentSession.start({ ...startOptions, resumeThreadId: placement.resumeThreadId })
     } catch (error) {
-      // The transcript survived but codex no longer has the thread's rollout.
-      // A thread another Codex process writes (the terminal) is not lost: it
-      // is refused with a plain reason, never replaced by a fresh thread.
-      if (
-        !placement.resumeThreadId ||
-        !(error instanceof JsonRpcError) ||
-        isThreadWriterBusy((error as Error).message)
-      ) {
+      // The transcript survived but codex no longer has the thread's rollout:
+      // only codex's own "no rollout found" says so. Any other failure (a
+      // thread another Codex process writes, sign-in, a transient app-server
+      // error) is reported, never replaced by a fresh thread.
+      if (!placement.resumeThreadId || !(error instanceof JsonRpcError) || !isThreadNotFound(error.message)) {
         throw new Error(describeCodexError(classifyCodexError((error as Error).message)), { cause: error })
       }
       // A chat that never ran a turn has no rollout (codex writes it with the
@@ -966,15 +970,20 @@ export class CodexSessionBinding {
   /** Transport failures in plain language (TLS, 407, unauthorized). */
   private explain(event: AgentEvent): AgentEvent {
     if (event.kind === 'turn.completed' && event.status === 'failed' && event.error) {
-      return {
-        ...event,
-        error: { ...event.error, message: describeCodexError(classifyCodexError(event.error.message)) },
-      }
+      return { ...event, error: { ...event.error, message: this.describe(event.error.message) } }
     }
     if (event.kind === 'notice' && event.level === 'error') {
-      return { ...event, message: describeCodexError(classifyCodexError(event.message)) }
+      return { ...event, message: this.describe(event.message) }
     }
     return event
+  }
+
+  /** A sign-in failure on an app-server the Codex terminal replaced is that
+   *  replacement, not an expired sign-in: the chat continues on reopening. */
+  private describe(text: string): string {
+    const info: CodexErrorInfo = classifyCodexError(text)
+    const stale = this.agent.hostRetired && (info.kind === 'unauthorized' || info.kind === 'login-required')
+    return stale ? `${ACCOUNT_CHANGED} (${info.detail})` : describeCodexError(info)
   }
 
   private append(entries: CodexTranscriptEntry[]): void {

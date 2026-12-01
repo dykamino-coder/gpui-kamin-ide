@@ -1048,6 +1048,36 @@ describe('codex chat over the Bridge session WebSocket', () => {
       runtimeMod.setCodexRuntimeForTests(newRuntime())
     }
   }, 30_000)
+
+  it('reports a resume failure that is not "no rollout found" instead of starting a new thread', async () => {
+    const client = await Client.open(port)
+    await createChat(client, { engine: 'codex' })
+    await say(client, 'before the failure', 'r1')
+    const threadId = (await client.next((f) => f.type === 'session:conversation-id')).conversationId
+    client.send({ type: 'session:end' })
+    client.close()
+    await runtimeMod.codexRuntime().close()
+    runtimeMod.setCodexRuntimeForTests(newRuntime({ FAKE_CODEX_RESUME_FAIL: 'fake app-server is busy' }))
+    try {
+      const again = await Client.open(port)
+      again.send({
+        type: 'session:resume',
+        token: 'tok-a',
+        conversationId: threadId,
+        protocolVersion: 1,
+        cwd: '/work/project',
+      })
+      const answer = await again.next(
+        (f) => f.type === 'session:created' || f.type === 'session:resume-not-found' || f.type === 'session:error',
+      )
+      expect(answer.type).toBe('session:error')
+      expect(answer.error).toContain('fake app-server is busy')
+      again.close()
+    } finally {
+      await runtimeMod.codexRuntime().close()
+      runtimeMod.setCodexRuntimeForTests(newRuntime())
+    }
+  }, 30_000)
   it('keeps the per-user main agent and serves the GPT model list', async () => {
     const client = await Client.open(port)
     client.send({ type: 'codex:models', token: 'tok-a' })

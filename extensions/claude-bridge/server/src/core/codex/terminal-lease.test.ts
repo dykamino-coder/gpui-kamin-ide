@@ -23,6 +23,8 @@ function fakeRuntime(home: string, account: () => { type: string; email: string 
       processes.push(proc)
       return new CodexHost(proc)
     },
+    authWatchMs: 20,
+    retireGraceMs: 0,
   })
   return { runtime, processes }
 }
@@ -57,7 +59,7 @@ it('keeps the shared app-server and its chats running while a Codex terminal is 
   }
 })
 
-it('replaces the app-server after a terminal sign-in change once no chat is on it', async () => {
+it('moves new chats and the account to a new app-server as soon as the terminal changes the sign-in', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-terminal-'))
   signIn(home, 'account-a')
   let email = 'a@example.test'
@@ -68,20 +70,24 @@ it('replaces the app-server after a terminal sign-in change once no chat is on i
     const host = await runtime.host()
     const detach = host.attach('chat-thread', { onNotification: () => {}, onExit: () => {} })
     const release = await runtime.acquireTerminal()
+    // The sign-in happens in the console some time after it opened.
+    await new Promise((resolve) => setTimeout(resolve, 100))
     signIn(home, 'account-b')
     email = 'b@example.test'
-    await release()
-    // A chat is still on the old app-server: it is not interrupted.
-    expect(processes).toHaveLength(1)
-    expect(host.alive).toBe(true)
-    detach()
-    // The next use with no chat starts a new app-server on the new account.
+    // Seen while the terminal is still open, not only on its exit.
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({ email: 'b@example.test' })), {
+      timeout: 5000,
+    })
     const next = await runtime.host()
     expect(next).not.toBe(host)
-    expect(host.alive).toBe(false)
     expect(processes).toHaveLength(2)
-    expect(await runtime.accountStatus({ fresh: true })).toMatchObject({ email: 'b@example.test' })
+    // The running chat stays on its app-server and still owns its thread.
+    expect(host.alive).toBe(true)
+    expect(next.isAttached('chat-thread')).toBe(true)
+    await release()
     expect(await runtime.host()).toBe(next)
+    detach()
+    await vi.waitFor(() => expect(host.alive).toBe(false))
   } finally {
     await runtime.close()
     fs.rmSync(home, { recursive: true, force: true })
@@ -102,7 +108,7 @@ it('replaces an idle app-server right after the terminal signs out', async () =>
     account = null
     await release()
     expect(processes).toHaveLength(2)
-    expect(processes[0]!.exited).toBeDefined()
+    await vi.waitFor(() => expect(processes[0]!.exited).toBeDefined())
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ loggedIn: false }))
   } finally {
     await runtime.close()
@@ -124,6 +130,14 @@ it('identifies the sign-in by mode and account id only', () => {
     expect(codexAuthIdentity(home)).toBe(a)
     signIn(home, 'account-b')
     expect(codexAuthIdentity(home)).not.toBe(a)
+    // An API key: a new key is a new sign-in, and the key itself is not kept.
+    const apiKey = (key: string) =>
+      fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ auth_mode: 'apikey', OPENAI_API_KEY: key }))
+    apiKey('sk-fixture-one')
+    const one = codexAuthIdentity(home)
+    expect(one).not.toContain('sk-fixture-one')
+    apiKey('sk-fixture-two')
+    expect(codexAuthIdentity(home)).not.toBe(one)
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

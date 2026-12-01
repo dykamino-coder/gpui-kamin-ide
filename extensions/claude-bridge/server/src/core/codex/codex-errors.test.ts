@@ -3,7 +3,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { transcriptEngine } from '../pty/transcript-engine'
-import { classifyCodexError, describeCodexError, loginRequired, THREAD_WRITER_BUSY } from './codex-errors'
+import {
+  classifyCodexError,
+  describeCodexError,
+  isThreadNotFound,
+  loginRequired,
+  THREAD_WRITER_BUSY,
+} from './codex-errors'
 import { VirtualPty } from './virtual-pty'
 
 describe('classifyCodexError', () => {
@@ -39,6 +45,17 @@ describe('classifyCodexError', () => {
     expect(info.message).toBe(THREAD_WRITER_BUSY)
     expect(info.detail).toContain('active writer')
     expect(describeCodexError(info)).toBe(THREAD_WRITER_BUSY)
+  })
+
+  it('takes only codex\'s own "no rollout found" as a lost thread', () => {
+    expect(isThreadNotFound('no rollout found for thread id 0000-fixture')).toBe(true)
+    expect(isThreadNotFound('no rollout found for conversation id 0000-fixture')).toBe(true)
+    for (const other of [
+      'thread 0000-fixture already has an active writer',
+      '401 Unauthorized',
+      'failed to read thread: io',
+    ])
+      expect(isThreadNotFound(other), other).toBe(false)
   })
 })
 

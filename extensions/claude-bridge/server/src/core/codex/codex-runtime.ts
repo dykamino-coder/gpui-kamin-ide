@@ -10,6 +10,7 @@
 // ============================================================================
 
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,7 +18,7 @@ import { injectProxyEnv } from '../config/settings'
 import { debugLog, infoLog, warnLog } from '../logging'
 import { resolveCodexCommand, type CodexCommand } from './binary'
 import { CodexHost, CodexHostRegistry, type RestartPolicy } from './codex-host'
-import { acquireCodexHomeLock } from './codex-home-lock'
+import { acquireCodexHomeLock, type CodexHomeLock } from './codex-home-lock'
 import {
   assertBridgeOwnedHome,
   buildCodexEnv,
@@ -112,10 +113,16 @@ export interface CodexRuntimeOptions {
   accountTtlMs?: number
   /** Replaces the network probe behind a failed account read or login (tests). */
   probeNetwork?: (env: NodeJS.ProcessEnv) => Promise<CodexNetworkReport>
+  /** How often auth.json is checked while a Codex terminal is open. */
+  authWatchMs?: number
+  /** A replaced app-server without threads closes after this (tests shorten it). */
+  retireGraceMs?: number
 }
 
-/** Which sign-in auth.json holds — the auth mode and the ChatGPT account id,
- *  never a token — to tell whether a terminal session changed the account. */
+/** Which sign-in auth.json holds — the auth mode, the ChatGPT account id and a
+ *  short digest of an API key, never a token or the key — to tell whether a
+ *  terminal session changed the account. codex does not reread an API key
+ *  from disk (login/src/auth/manager.rs), so a new key needs a new app-server. */
 export function codexAuthIdentity(home: string): string {
   try {
     const auth = JSON.parse(fs.readFileSync(path.join(home, 'auth.json'), 'utf8')) as {
@@ -123,7 +130,11 @@ export function codexAuthIdentity(home: string): string {
       OPENAI_API_KEY?: unknown
       tokens?: { account_id?: unknown } | null
     }
-    return JSON.stringify([auth.auth_mode ?? null, Boolean(auth.OPENAI_API_KEY), auth.tokens?.account_id ?? null])
+    const key =
+      typeof auth.OPENAI_API_KEY === 'string' && auth.OPENAI_API_KEY
+        ? createHash('sha256').update(auth.OPENAI_API_KEY).digest('hex').slice(0, 16)
+        : null
+    return JSON.stringify([auth.auth_mode ?? null, key, auth.tokens?.account_id ?? null])
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'signed-out' : 'unreadable'
   }
@@ -163,6 +174,11 @@ export class CodexRuntime {
   private network: { value: Promise<CodexNetworkReport>; at: number } | undefined
   /** Interactive Codex CLIs open on this home. */
   private consoles = 0
+  /** The sign-in the app-server for new threads was started on (while a console is open). */
+  private identity: string | undefined
+  /** One lock per Bridge process on the home, shared by its app-servers
+   *  (a replaced one serves its threads next to its successor). */
+  private homeLock: { lock: CodexHomeLock; holders: number } | undefined
 
   constructor(private readonly options: CodexRuntimeOptions = {}) {
     this.env = options.env ?? process.env
@@ -194,8 +210,9 @@ export class CodexRuntime {
       throw error
     })
     const prepared = prepareCodexHome(home, await this.catalog)
-    // Never two app-servers on one thread store, even from two Bridge processes.
-    const lock = acquireCodexHomeLock(home)
+    // Never two Bridge processes on one thread store; within this process a
+    // replaced app-server shares the lock with its successor.
+    const lock = this.holdHomeLock(home)
     infoLog('codex app-server starting', { home })
     try {
       const host = await CodexHost.start(
@@ -216,6 +233,22 @@ export class CodexRuntime {
     } catch (error) {
       lock.release()
       throw error
+    }
+  }
+
+  private holdHomeLock(home: string): CodexHomeLock {
+    this.homeLock ??= { lock: acquireCodexHomeLock(home), holders: 0 }
+    const held = this.homeLock
+    held.holders++
+    let released = false
+    return {
+      release: () => {
+        if (released) return
+        released = true
+        if (--held.holders > 0) return
+        held.lock.release()
+        if (this.homeLock === held) this.homeLock = undefined
+      },
     }
   }
 
@@ -424,24 +457,28 @@ export class CodexRuntime {
    *  codex 0.170.0 itself keeps the two apart where they would collide: one
    *  writer per thread (rollout/src/writer_lock.rs, "already has an active
    *  writer") and an auth reload only for the same account id
-   *  (login/src/auth/manager.rs). A sign-in changed in the console is picked
-   *  up on exit: the app-server is replaced as soon as no chat is on it. */
+   *  (login/src/auth/manager.rs). A sign-in changed in the console is seen
+   *  while it is open (auth.json is watched): new chats and the account card
+   *  move to a new app-server at once, chats already running stay on the old
+   *  one until they end (CodexHostRegistry.replace). */
   async acquireTerminal(): Promise<() => Promise<void>> {
     if (this.pending) throw new Error('Finish or cancel Codex login before opening the terminal')
     // Use the normal home migration/preparation path even before the dashboard
     // has opened the account card.
     await this.host()
     assertBridgeOwnedHome(this.home, os.homedir(), this.env)
-    const before = codexAuthIdentity(this.home)
-    this.consoles++
+    if (this.consoles++ === 0) {
+      this.identity = codexAuthIdentity(this.home)
+      fs.watchFile(this.authFile(), { interval: this.options.authWatchMs ?? 1_000 }, this.onAuthFile)
+    }
     let released = false
     return async () => {
       if (released) return
       released = true
-      this.consoles--
-      if (codexAuthIdentity(this.home) !== before) {
-        infoLog('codex sign-in changed in the terminal; the app-server is replaced once idle', { home: this.home })
-        this.registry.replaceWhenIdle(this.home)
+      this.signInChanged()
+      if (--this.consoles === 0) {
+        fs.unwatchFile(this.authFile(), this.onAuthFile)
+        this.identity = undefined
       }
       this.account = undefined
       this.limits = undefined
@@ -449,6 +486,34 @@ export class CodexRuntime {
       const status = await this.accountStatus({ fresh: true })
       for (const listener of this.accountListeners) listener(status)
     }
+  }
+
+  private authFile(): string {
+    return path.join(this.home, 'auth.json')
+  }
+
+  private readonly onAuthFile = (): void => {
+    if (!this.signInChanged()) return
+    void this.accountStatus({ fresh: true })
+      .then((status) => {
+        for (const listener of this.accountListeners) listener(status)
+      })
+      .catch(() => undefined)
+  }
+
+  /** auth.json names another sign-in than the app-server for new threads was
+   *  started on: replace that app-server. */
+  private signInChanged(): boolean {
+    if (this.identity === undefined) return false
+    const now = codexAuthIdentity(this.home)
+    if (now === this.identity) return false
+    this.identity = now
+    infoLog('codex sign-in changed in the terminal; new chats get a new app-server', { home: this.home })
+    this.registry.replace(this.home, this.options.retireGraceMs)
+    this.account = undefined
+    this.limits = undefined
+    this.readingLimits = undefined
+    return true
   }
 
   private refuseWhileConsoleOpen(action: string): void {
@@ -523,6 +588,7 @@ export class CodexRuntime {
   }
 
   async close(): Promise<void> {
+    fs.unwatchFile(this.authFile(), this.onAuthFile)
     await this.registry.closeAll()
   }
 }

@@ -17,24 +17,41 @@ function sink() {
 afterEach(() => vi.useRealTimers())
 
 describe('app-server replaced after an outside sign-in change', () => {
-  it('keeps the outdated app-server while a thread is on it and replaces it once idle', async () => {
+  it('gives new threads a new app-server at once and closes the old one after its last thread', async () => {
     const registry = new CodexHostRegistry(async () => new CodexHost(new FakeCodexProcess()))
     const old = await registry.acquire('/bridge-home')
     const detach = old.attach('active', sink().s)
-    registry.replaceWhenIdle('/bridge-home')
-    expect(await registry.acquire('/bridge-home')).toBe(old)
-    expect(old.alive).toBe(true)
-    detach()
+    registry.replace('/bridge-home', 10)
     const next = await registry.acquire('/bridge-home')
     expect(next).not.toBe(old)
-    expect(old.alive).toBe(false)
+    // The running chat is not interrupted.
+    expect(old.alive).toBe(true)
+    expect(old.replaced).toBe(true)
+    // Its thread is still owned: a resume on the new app-server is refused as busy.
+    expect(next.isAttached('active')).toBe(true)
+    detach()
+    expect(next.isAttached('active')).toBe(false)
+    await vi.waitFor(() => expect(old.alive).toBe(false))
     expect(await registry.acquire('/bridge-home')).toBe(next)
+    await registry.closeAll()
+  })
+  it('keeps a replaced app-server a caller got just before the replacement until it is done', async () => {
+    const registry = new CodexHostRegistry(async () => new CodexHost(new FakeCodexProcess()))
+    const old = await registry.acquire('/bridge-home')
+    // No thread yet: the caller is between acquire and thread/start.
+    registry.replace('/bridge-home', 50)
+    await flush()
+    const detach = old.attach('late', sink().s)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(old.alive).toBe(true)
+    detach()
+    await vi.waitFor(() => expect(old.alive).toBe(false))
     await registry.closeAll()
   })
   it('ignores a home with no app-server yet', async () => {
     const start = vi.fn(async () => new CodexHost(new FakeCodexProcess()))
     const registry = new CodexHostRegistry(start)
-    registry.replaceWhenIdle('/bridge-home')
+    registry.replace('/bridge-home')
     const host = await registry.acquire('/bridge-home')
     expect(await registry.acquire('/bridge-home')).toBe(host)
     expect(start).toHaveBeenCalledOnce()

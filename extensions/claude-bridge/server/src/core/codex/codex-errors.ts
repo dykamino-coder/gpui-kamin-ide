@@ -54,6 +54,17 @@ export function isThreadWriterBusy(text: string): boolean {
   return /already has an active writer/i.test(text)
 }
 
+/** codex 0.170.0 answers thread/resume of a thread it has no rollout for with
+ *  "no rollout found for thread id <id>" (app-server thread_processor.rs,
+ *  thread_store_resume_read_error); only that means the thread is gone. */
+export function isThreadNotFound(text: string): boolean {
+  return /no rollout found for (?:thread|conversation) id/i.test(text)
+}
+
+/** A chat still on the app-server of a sign-in the Codex terminal replaced. */
+export const ACCOUNT_CHANGED =
+  "The server's ChatGPT sign-in was changed in the Codex terminal. Open this chat again to continue on the new account."
+
 export const THREAD_WRITER_BUSY =
   'This ChatGPT conversation is open in another Codex process, such as the Codex terminal. Exit it there, then open the chat again.'
 

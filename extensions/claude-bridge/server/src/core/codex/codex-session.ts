@@ -132,6 +132,11 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     return this.threadId
   }
 
+  /** The app-server this thread runs on was replaced (a sign-in change). */
+  get hostRetired(): boolean {
+    return this.options.host.replaced
+  }
+
   get running(): boolean {
     return this.activeTurnId !== null
   }

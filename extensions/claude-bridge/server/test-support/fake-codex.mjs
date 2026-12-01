@@ -27,6 +27,7 @@
 // FAKE_CODEX_THREAD_START_FAIL=<error> (thread/start answers with that error),
 // FAKE_CODEX_THREAD_WRITER_BUSY=1 (thread/resume of a stored thread answers
 // codex's "already has an active writer", as while the Codex terminal has it),
+// FAKE_CODEX_RESUME_FAIL=<error> (thread/resume of a stored thread fails with it),
 // FAKE_CODEX_CONFIG_EFFORT=<level> (the effort its config sets, like
 // model_reasoning_effort; unset: the model's default `medium`). The model and
 // FAKE_CODEX_UNREPORTED_EFFORT=<level> (like a real app-server: thread/start and\n// thread/resume answer reasoningEffort: null, and a turn without effort runs on\n// this hidden level). The model and\n// effort fields of every thread/turn request go to $CODEX_HOME/fake-state/rpc.jsonl,
@@ -232,7 +233,10 @@ const handlers = {
   'thread/resume': async (p) => {
     const loaded = threads.get(p?.threadId)
     const t = loaded ?? loadThread(p?.threadId)
-    if (!t) throw new RpcError(-32600, `thread not found: ${p?.threadId}`)
+    // codex 0.170.0 app-server thread_store_resume_read_error.
+    if (!t) throw new RpcError(-32600, `no rollout found for thread id ${p?.threadId}`)
+    // Test option: any other resume failure (sign-in, a transient app-server error).
+    if (process.env.FAKE_CODEX_RESUME_FAIL) throw new RpcError(-32603, process.env.FAKE_CODEX_RESUME_FAIL)
     // codex 0.170.0 writer lock: another process (the Codex terminal) writes it.
     if (process.env.FAKE_CODEX_THREAD_WRITER_BUSY)
       throw new RpcError(-32600, `thread ${t.id} already has an active writer`)
