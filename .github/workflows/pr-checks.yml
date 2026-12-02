@@ -466,6 +466,13 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -j 4 -- -D warnings
       - run: cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 -- -D warnings
+      # The session recording of the test browser builds and runs its tests
+      # in `cargo test --workspace`; only its wiring into the profiler panel
+      # and the window tests of a recorded session need `why-profiler`,
+      # which no other command enables. This step compiles them; enabling
+      # the feature in the test job would rebuild gpui and the engine twice.
+      - name: Lint the test browser with the engine journal
+        run: cargo clippy -p kamin-html --example kamin-browser --features why-profiler --profile test -j 4 -- -D warnings
       - name: Check the opt-in engine benchmark host
         run: cargo check -p engine-bench --all-targets --features engine-bench -j 4
       # Tests behind `work-counters` are not part of `cargo test --workspace`;
@@ -491,6 +498,7 @@ jobs:
           $live = Join-Path $env:RUNNER_TEMP 'live-lint.jsonl'
           cargo clippy --workspace --all-targets -j 4 --message-format=json -- -D warnings > $live
           cargo clippy -p kamin-html --all-targets --features wpt-harness -j 4 --message-format=json -- -D warnings >> $live
+          cargo clippy -p kamin-html --example kamin-browser --features why-profiler --profile test -j 4 --message-format=json -- -D warnings >> $live
           cargo check -p engine-bench --all-targets --features engine-bench -j 4 --message-format=json >> $live
           cargo check -p kamin-style -p kamin-layout -p kamin-html --tests --features kamin-html/work-counters -j 4 --message-format=json >> $live
           cargo clippy -p kamin-layout -p kamin-html --lib -j 4 --message-format=json -- -D warnings >> $live

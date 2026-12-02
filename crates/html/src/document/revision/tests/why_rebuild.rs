@@ -1,5 +1,6 @@
 //! The rebuild ledger of a `:hover` change: every record names the hover as
-//! its source, a style group as its reason and the element it reached.
+//! its source, a style group as its reason and the element it reached; and
+//! how a session recording names the element under the pointer.
 
 use super::states::source;
 use crate::document::Document;
@@ -38,9 +39,27 @@ fn a_hover_records_what_it_rebuilt_and_why() {
         let rebox = rebox.unwrap_or_else(|| panic!("a rebuilt unit: {what}"));
         assert_eq!(rebox.reason, layout.reason, "{what}");
         assert!(rebox.detail.contains(layout.reason), "{what}");
+        // The cause is a group of work, not the style probe.
+        let ((work, _, reason), _) = r.counts.cause().expect("a cause");
+        assert!(work != Work::Style || reason != "restyle", "{what}");
     }
     // A state no rule reads changes no value: its probe is the only work.
     doc.set_active(Some(&link)).unwrap();
     let r = take_rebuilds();
     assert_eq!(r.counts.records, [r.counts.records[0], 0, 0, 0], "{r:#?}");
+}
+
+#[test]
+fn a_pointed_element_is_named_for_a_session_recording() {
+    let doc = Document::builder(LINK, "").build().unwrap();
+    // Key 0: over the document but no box, which is its document element.
+    let root = doc.pointed(0).expect("the document element");
+    assert_eq!(root.tag, "html");
+    assert_eq!(root.text, "before link after other");
+    let key = source(&doc.source_dom(), "l").unwrap().key().packed();
+    let link = doc.pointed(key).expect("the link");
+    assert_eq!(
+        (link.tag.as_str(), link.id.as_str(), link.text.as_str()),
+        ("a", "l", "link")
+    );
 }

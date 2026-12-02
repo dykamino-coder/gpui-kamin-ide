@@ -89,7 +89,7 @@ mod tests {
             point(px(0.), px(0.))
         );
         // A draw keeps one row per node: the replay is the next draw's.
-        kamin_style::journal::window_frame(true);
+        kamin_style::journal::window_frame(true, None);
         let long = StickyFrame {
             container: Some(Bounds::new(bounds.origin, size(px(100.), px(1000.)))),
             ..short

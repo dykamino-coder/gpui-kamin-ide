@@ -32,6 +32,9 @@ mod input_control;
 mod page;
 #[path = "kamin-browser/paths.rs"]
 mod paths;
+#[cfg(all(test, feature = "why-profiler"))]
+#[path = "kamin-browser/record_tests.rs"]
+mod record_tests;
 #[path = "kamin-browser/selector.rs"]
 mod selector;
 #[cfg(feature = "why-profiler")]

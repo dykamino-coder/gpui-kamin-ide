@@ -8,6 +8,48 @@ use super::{ApplyError, Document, RevisionStatus};
 use markup5ever_rcdom::Handle;
 use std::rc::Rc;
 
+/// Characters of text `Document::pointed` keeps.
+const TEXT: usize = 40;
+
+/// An element under the pointer, as a session recording names it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PointedElement {
+    /// Its node key in the document's pointer space.
+    pub key: u64,
+    pub tag: String,
+    pub id: String,
+    pub classes: String,
+    pub role: String,
+    /// The first `TEXT` characters of its text, white space collapsed.
+    pub text: String,
+}
+
+/// Append the text under `node` to `out` until it holds `TEXT` characters.
+fn first_text(node: &Handle, out: &mut String) {
+    for child in node.children.borrow().iter() {
+        if out.chars().count() >= TEXT {
+            return;
+        }
+        match &child.data {
+            markup5ever_rcdom::NodeData::Text { contents } => {
+                for word in contents.borrow().split_whitespace() {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.extend(word.chars().take(TEXT.saturating_sub(out.chars().count())));
+                }
+            }
+            // Text no one reads on the page is not the element's text.
+            markup5ever_rcdom::NodeData::Element { name, .. }
+                if !matches!(&*name.local, "head" | "script" | "style" | "template") =>
+            {
+                first_text(child, out)
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Document {
     /// The key space of this document's hit entries (`gpui::Window::with_hit_space`).
     pub fn pointer_space(&self) -> u64 {
@@ -70,6 +112,31 @@ impl Document {
             }
             key => Some(key),
         }
+    }
+
+    /// The element `key` (as `sync_pointer` takes it) names, as a session
+    /// recording describes it: tag, id, classes, role and its first text.
+    pub fn pointed(&self, key: u64) -> Option<PointedElement> {
+        let key = self.pointer_key(Some(key))?;
+        let node = self.state.values.traversal.element(key)?;
+        let markup5ever_rcdom::NodeData::Element { name, attrs, .. } = &node.data else {
+            return None;
+        };
+        let attr = |n: &str| {
+            (attrs.borrow().iter())
+                .find(|a| &*a.name.local == n)
+                .map_or(String::new(), |a| a.value.to_string())
+        };
+        let mut text = String::new();
+        first_text(&node, &mut text);
+        Some(PointedElement {
+            key,
+            tag: name.local.to_string(),
+            id: attr("id"),
+            classes: attr("class"),
+            role: attr("role"),
+            text,
+        })
     }
 
     fn hovered_now(&self) -> Option<Handle> {
