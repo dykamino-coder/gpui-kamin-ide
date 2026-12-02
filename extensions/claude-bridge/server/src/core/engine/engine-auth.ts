@@ -191,7 +191,16 @@ let shared: ClaudeAuthMonitor | null = null
 export function claudeAuth(): ClaudeAuthMonitor {
   if (!shared) {
     shared = new ClaudeAuthMonitor({
-      onChange: (loggedIn) => eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn }),
+      onChange: (loggedIn) => {
+        eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn })
+        if (loggedIn)
+          void import('../server/utils/usage-capture')
+            .then(async ({ captureUsage }) => {
+              await captureUsage(true)
+              eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn })
+            })
+            .catch(() => undefined)
+      },
     })
     const monitor = shared
     // Startup and dashboard health checks already run `claude auth status`.

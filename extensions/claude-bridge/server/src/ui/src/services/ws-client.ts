@@ -1,4 +1,5 @@
 import { commandSnapshots, commandOutput } from '../signals/commands'
+import { engineAccountsEventAt } from '../signals/engines'
 import { getSessionToken } from '../signals/auth'
 import {
   serverHealth,
@@ -140,6 +141,11 @@ class DashboardWSClient {
         break
       case 'codex:account-updated':
         codexAccountEventAt.value = Date.now()
+        engineAccountsEventAt.value++
+        break
+      case 'claude:account-updated':
+      case 'antigravity:account-updated':
+        engineAccountsEventAt.value++
         break
       case 'account:updated':
         // The ChatGPT (codex) account shares the event name; it must not

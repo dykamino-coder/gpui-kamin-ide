@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/compat'
-import { api, EngineAccountApiError, type EngineRateLimits } from '../../services/api-client'
-import { CodexLimitBars } from './CodexLimitBars'
+import { api, EngineAccountApiError } from '../../services/api-client'
 import { codexAccountEventAt } from '../../signals/server'
 import {
   CODEX_POLL_INTERVAL_MS,
@@ -37,8 +36,6 @@ export function useDeviceAccount(active: boolean, engine: { id: string; displayN
   const [actionErr, setActionErr] = useState<CodexErrorInfo | null>(null)
   const [copied, setCopied] = useState(false)
   const [showDetail, setShowDetail] = useState(false)
-  // Account plan windows; read only while signed in (server returns null otherwise).
-  const [limits, setLimits] = useState<EngineRateLimits | null>(null)
   // Drops responses that arrive after a newer request started.
   const seq = useRef(0)
 
@@ -52,12 +49,6 @@ export function useDeviceAccount(active: boolean, engine: { id: string; displayN
         if (id !== seq.current) return
         setStatus(next)
         setFetchError(null)
-        if (!next.loggedIn) return setLimits(null)
-        // A failed limits read keeps the card usable; the bars just stay away.
-        return api
-          .getEngineLimits(engine.id, force)
-          .then((r) => id === seq.current && setLimits(r.limits))
-          .catch(() => id === seq.current && setLimits(null))
       })
       .catch((error: Error) => {
         if (id === seq.current) setFetchError(error.message)
@@ -148,12 +139,11 @@ export function useDeviceAccount(active: boolean, engine: { id: string; displayN
     showDetail,
     setShowDetail,
     view,
-    limits,
   }
 }
 
 export function DeviceAccountDetails({ account }: { account: ReturnType<typeof useDeviceAccount> }) {
-  const { view, showDetail, setShowDetail, copied, copyCode, cancel, limits } = account
+  const { view, showDetail, setShowDetail, copied, copyCode, cancel } = account
 
   return (
     <>
@@ -198,8 +188,6 @@ export function DeviceAccountDetails({ account }: { account: ReturnType<typeof u
           </div>
         </div>
       )}
-
-      {view.mode === 'signed-in' && limits && <CodexLimitBars limits={limits} />}
     </>
   )
 }

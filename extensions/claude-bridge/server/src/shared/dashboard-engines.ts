@@ -1,3 +1,5 @@
+import type { EngineAccountSnapshot } from './engine-account-snapshot'
+
 /** Administrative inventory includes engines whose execution driver is still pending. */
 export type DashboardEngineId = 'claude' | 'codex' | 'antigravity'
 
@@ -32,6 +34,7 @@ export interface EnginePresentation {
 }
 
 export interface EngineCardDetails {
+  accountSnapshot?: EngineAccountSnapshot
   models?: number
   defaultModel?: string
   /** `description`: what the bucket counts, when the label is the CLI's own key. */

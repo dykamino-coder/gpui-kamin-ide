@@ -8,6 +8,7 @@ import { eventBus } from '../../events/bus'
 import { claudeAuth } from '../../engine/engine-auth'
 import { readClaudeLocalInfo } from '../helpers/system-info'
 import { TtlCache } from '../../utils/ttl-cache'
+import { accountRequestError } from '../../engine/account-error'
 
 const accountCache = new TtlCache<Record<string, unknown>>(5 * 60 * 1000)
 
@@ -33,46 +34,45 @@ export function accountFromAuthStatus(parsed: Record<string, any>, localInfo: Lo
 }
 const authCache = new TtlCache<{ loggedIn: boolean; authMethod?: string; apiProvider?: string }>(2 * 60 * 1000)
 
-export function registerAccountRoutes(api: Hono): void {
-  // GET /api/dashboard/account -- lightweight account info
-  // Cached for 5 minutes unless force=true query param is set
-  api.get('/api/dashboard/account', async (c) => {
-    const force = c.req.query('force') === 'true'
-    const cached = accountCache.get(force)
-    if (cached) return c.json(cached)
+export async function loadDashboardAccount(force = false): Promise<Record<string, unknown>> {
+  const cached = accountCache.get(force)
+  if (cached) return cached
 
-    // Use local Claude files + CLI auth status
-    const localInfo = readClaudeLocalInfo()
+  // Use local Claude files + CLI auth status
+  const localInfo = readClaudeLocalInfo()
 
-    try {
-      const { execFile } = await import('child_process')
-      const { promisify } = await import('util')
-      const execFileAsync = promisify(execFile)
-      const cli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'])
-      const { stdout } = await execFileAsync(cli.command, cli.args, {
-        timeout: 10000,
-        env: { ...process.env, HOME: process.env.HOME || '/home/bridge' },
-      })
-      const parsed = JSON.parse(stdout.trim())
+  try {
+    const { execFile } = await import('child_process')
+    const { promisify } = await import('util')
+    const execFileAsync = promisify(execFile)
+    const cli = claudeInvocation(['--dangerously-skip-permissions', 'auth', 'status'])
+    const { stdout } = await execFileAsync(cli.command, cli.args, {
+      timeout: 10000,
+      env: { ...process.env, HOME: process.env.HOME || '/home/bridge' },
+    })
+    const parsed = JSON.parse(stdout.trim())
 
-      const account = accountFromAuthStatus(parsed, localInfo)
-      accountCache.set(account)
-      eventBus.emit('account:updated', account)
-      return c.json(account)
-    } catch (err) {
-      const fallback = {
-        email: localInfo.email || null,
-        plan: localInfo.plan || null,
-        organization: null,
-        expiresAt: localInfo.expiresAt || null,
-        loginExpiresAt: null,
-        displayName: localInfo.displayName || null,
-        error: err instanceof Error ? err.message : 'CLI unavailable, using cached credentials',
-      }
-      if (!accountCache.get()) accountCache.set(fallback)
-      return c.json(fallback)
+    const account = accountFromAuthStatus(parsed, localInfo)
+    accountCache.set(account)
+    eventBus.emit('account:updated', account)
+    return account
+  } catch (err) {
+    const fallback = {
+      email: localInfo.email || null,
+      plan: localInfo.plan || null,
+      organization: null,
+      expiresAt: localInfo.expiresAt || null,
+      loginExpiresAt: null,
+      displayName: localInfo.displayName || null,
+      error: accountRequestError(err, 'Account check'),
     }
-  })
+    if (!accountCache.get()) accountCache.set(fallback)
+    return fallback
+  }
+}
+
+export function registerAccountRoutes(api: Hono): void {
+  api.get('/api/dashboard/account', async (c) => c.json(await loadDashboardAccount(c.req.query('force') === 'true')))
 
   // GET /api/dashboard/auth-status -- check if Claude CLI is authenticated
   // Cached for 2 minutes

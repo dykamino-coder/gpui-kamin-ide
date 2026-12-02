@@ -42,6 +42,27 @@ export const dashboardEngine = z.object({
     .object({
       models: num.optional(),
       defaultModel: str.optional(),
+      accountSnapshot: z
+        .object({
+          email: nullableString,
+          plan: nullableString,
+          tokenExpiresAt: nullableString.optional(),
+          signInExpiresAt: nullableString.optional(),
+          windows: z.array(
+            z.object({
+              id: str,
+              label: str,
+              scope: str,
+              usedPercent: num,
+              resetsAt: nullableString,
+              resetText: nullableString.optional(),
+              stale: bool.optional(),
+            }),
+          ),
+          observedAt: nullableString,
+          errors: z.array(str),
+        })
+        .optional(),
       quotas: z
         .array(z.object({ label: str, description: str.optional(), remaining: num, limit: num, unit: str }))
         .optional(),
@@ -151,14 +172,14 @@ export const usage = z.object({
       resetsAt: nullableString,
       resetText: nullableString,
       observedAt: str,
-      source: z.enum(['statusline', 'tui-compatibility']),
+      source: z.enum(['control', 'statusline', 'tui-compatibility']),
       freshness: z.enum(['fresh', 'stale']),
       reason: nullableString,
     }),
   ),
   observedAt: str,
   attemptedAt: str,
-  source: z.enum(['statusline', 'tui-compatibility', 'unavailable']),
+  source: z.enum(['control', 'statusline', 'tui-compatibility', 'unavailable']),
   claudeCodeVersion: nullableString,
   state: z.enum(['complete', 'partial', 'unavailable']),
   reason: nullableString,

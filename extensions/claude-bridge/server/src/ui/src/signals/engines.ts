@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
 
 export const dashboardEngines = signal<DashboardEngine[]>([])
+export const engineAccountsEventAt = signal(0)
 export const engineInventoryState = signal<'loading' | 'ready' | 'error'>('loading')
 
 export function emptyEngineInventoryMessage(): string {

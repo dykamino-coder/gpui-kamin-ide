@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/compat'
-import type { ComponentChildren } from 'preact'
 import type { DashboardEngine } from '../../../../shared/dashboard-engines'
 import { api } from '../../services/api-client'
-import { dashboardEngines, engineInventoryState, requestedTerminalCommand } from '../../signals/engines'
+import {
+  dashboardEngines,
+  engineAccountsEventAt,
+  engineInventoryState,
+  requestedTerminalCommand,
+} from '../../signals/engines'
 import { ptySessions } from '../../signals/server'
 import { StatusCard } from './StatusCard'
 import { confirmSignOut, DeviceAccountDetails, useDeviceAccount } from './CodexAccountCard'
@@ -29,13 +33,6 @@ export function engineInventoryItems(engine: DashboardEngine, activeSessions = 0
   ]
 }
 
-export interface EngineAccountDetails {
-  items?: { label: string; value: string; color?: string }[]
-  content?: ComponentChildren
-  quotaSummary?: string
-}
-type AccountDetails = (engine: DashboardEngine) => EngineAccountDetails | undefined
-
 export function EngineIcon({ engine, size = 24 }: { engine: DashboardEngine; size?: number }) {
   return (
     <svg
@@ -59,16 +56,6 @@ export function engineDetailItems(engine: DashboardEngine) {
     { label: 'Models', value: data.models === undefined ? undefined : String(data.models) },
     { label: 'Default model', value: data.defaultModel },
     {
-      // One line on every card, so the rows below stay level across cards: the
-      // bucket with the least left, by name, and how many more there are; every
-      // bucket with what it counts is in the tooltip and in Account details.
-      label: 'Quotas',
-      value: quotaSummary(data.quotas),
-      title: data.quotas?.length
-        ? [...engineQuotaItems(engine).map((q) => `${q.label}: ${q.value}`)].join('\n')
-        : undefined,
-    },
-    {
       label: 'Usage',
       value: data.usage
         ? `${(data.usage.inputTokens + data.usage.outputTokens).toLocaleString('en-US')} tokens today`
@@ -88,50 +75,91 @@ export function engineDetailItems(engine: DashboardEngine) {
   ]
   // Every engine shows the same rows, so the cards line up; a value the engine
   // does not report (yet) is a dash.
-  return rows.map((row) => ({ label: row.label, value: row.value || '—', ...(row.title ? { title: row.title } : {}) }))
+  return rows.map((row) => ({ label: row.label, value: row.value || '—' }))
 }
 
-type Quota = NonNullable<NonNullable<DashboardEngine['details']>['quotas']>[number]
-const quotaShare = (q: Quota) => (q.unit === '%' ? `${q.remaining}%` : `${q.remaining} / ${q.limit}${q.unit}`)
-
-/** `Gemini 5h 42% · 3 more`: the bucket with the smallest share left. */
-export function quotaSummary(quotas: readonly Quota[] | undefined): string | undefined {
-  if (!quotas?.length) return undefined
-  const lowest = quotas.reduce((a, b) => (b.remaining / b.limit < a.remaining / a.limit ? b : a))
-  return `${lowest.label} ${quotaShare(lowest)}${quotas.length > 1 ? ` · ${quotas.length - 1} more` : ''}`
+function timestamp(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
-/** Each quota bucket with its name (and what it counts), as Account details lists them. */
-export function engineQuotaItems(engine: DashboardEngine) {
-  const quotas = engine.details?.quotas ?? []
-  const at = engine.details?.quotasAt
-  return [
-    ...quotas.map((q) => ({
-      label: q.description ? `${q.label} (${q.description})` : q.label,
-      value: `${q.remaining} / ${q.limit}${q.unit} remaining`,
-    })),
-    // The age of the numbers, visible without hovering (touch, keyboard).
-    ...(quotas.length && at ? [{ label: 'Quotas as of', value: new Date(at).toLocaleString() }] : []),
+/** Registry drivers supply the data; every engine uses this same account view. */
+export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
+  const snapshot = engine.details?.accountSnapshot
+  const items = [
+    { label: 'Email', value: snapshot?.email ?? '—' },
+    { label: 'Plan', value: snapshot?.plan ?? '—' },
+    ...(snapshot?.tokenExpiresAt ? [{ label: 'Token expires', value: timestamp(snapshot.tokenExpiresAt) }] : []),
+    ...(snapshot?.signInExpiresAt ? [{ label: 'Sign-in ends', value: timestamp(snapshot.signInExpiresAt) }] : []),
+    ...engineDetailItems(engine),
   ]
+  return (
+    <>
+      <div class={styles.limits} aria-label={`${engine.displayName} limits`}>
+        {snapshot?.windows.map((window) => (
+          <div key={window.id} class={styles.limit}>
+            <div class={styles.limitHeading}>
+              <strong>{window.label}</strong>
+              <span>{window.usedPercent}% used</span>
+            </div>
+            <div class={styles.scope}>
+              {window.scope}
+              {window.stale ? ' · Previous observation' : ''}
+            </div>
+            <div
+              class={styles.track}
+              role="progressbar"
+              aria-label={`${window.label}: ${window.scope}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={window.usedPercent}
+            >
+              <span style={{ width: `${Math.max(0, Math.min(100, window.usedPercent))}%` }} />
+            </div>
+            <div class={styles.reset}>
+              Resets {window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
+            </div>
+          </div>
+        ))}
+        {!snapshot?.windows.length && (
+          <p class={styles.scope}>{engine.account.loggedIn ? 'Limits could not be read' : 'Sign in to view limits'}</p>
+        )}
+        {snapshot?.errors.map((error) => (
+          <p key={error} class={styles.error} role="alert">
+            {error}
+          </p>
+        ))}
+        <div class={styles.observed}>Observed {snapshot?.observedAt ? timestamp(snapshot.observedAt) : '—'}</div>
+      </div>
+      <details class={styles.accountDetails}>
+        <summary>
+          <i class="fa-solid fa-circle-info" aria-hidden="true" /> Account & engine details
+        </summary>
+        <dl class={styles.details}>
+          {items.map((item) => (
+            <div key={item.label}>
+              <dt>{item.label}</dt>
+              <dd>{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+    </>
+  )
 }
 
-export function EngineCard({
-  engine,
-  refresh,
-  accountDetails,
-}: {
-  engine: DashboardEngine
-  refresh: () => Promise<void>
-  accountDetails?: EngineAccountDetails
-}) {
+export function EngineCard({ engine, refresh }: { engine: DashboardEngine; refresh: () => Promise<void> }) {
   const deviceLogin = engine.capabilities.login === 'device-code'
   const device = useDeviceAccount(deviceLogin && engine.cli.available && engine.runnable, engine)
+  useEffect(() => {
+    if (deviceLogin && device.status?.loggedIn && !engine.account.loggedIn) void refresh()
+  }, [device.status?.loggedIn, engine.account.loggedIn])
   const [saving, setSaving] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const account =
     deviceLogin && (device.status || device.view.error)
-      ? { loggedIn: device.status?.loggedIn ?? null, error: device.view.error?.message ?? null }
+      ? { loggedIn: device.status?.loggedIn ?? null, error: engine.account.error || device.view.error?.message || null }
       : engine.account
   const inventory = { ...engine, account }
   const canLogin =
@@ -193,9 +221,6 @@ export function EngineCard({
     navigateToConsole()
   }
   const signedIn = !!account.loggedIn
-  const details = engineDetailItems(engine)
-  const hasDetails = device.status?.loggedIn || accountDetails?.items?.length || accountDetails?.content
-  const quotaItems = engineQuotaItems(engine)
   return (
     <section class={styles.card} data-engine-card={engine.id} aria-label={engine.displayName}>
       <StatusCard
@@ -259,54 +284,20 @@ export function EngineCard({
             </button>
           </div>
         </div>
-        {details.length > 0 && (
-          <dl class={`${styles.details} ${styles.summary}`}>
-            {details.map((item) => (
-              <div key={item.label}>
-                <dt>{item.label}</dt>
-                {/* One line per row on every card: a long value is cut with an
-                    ellipsis and stays whole in the tooltip. */}
-                <dd title={'title' in item ? item.title : item.value}>{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {(error || (!deviceLogin && account.error)) && (
+        {(error || account.error) && (
           <p class={styles.error} role="alert">
             {error || account.error}
           </p>
         )}
-        {deviceLogin && !device.status?.loggedIn && <DeviceAccountDetails account={device} />}
-        <details class={styles.accountDetails}>
-          <summary>
-            <i class="fa-solid fa-circle-info" aria-hidden="true" /> Account details
-          </summary>
-          {!hasDetails && !quotaItems.length && <p>No data yet</p>}
-          <dl class={styles.details}>
-            {(deviceLogin ? device.view.items.filter((item) => item.label !== 'Status') : (accountDetails?.items ?? []))
-              // An engine without an account view of its own lists its quota buckets by name.
-              .concat(hasDetails ? [] : quotaItems)
-              .map((item) => (
-                <div key={item.label}>
-                  <dt>{item.label}</dt>
-                  <dd>{item.value}</dd>
-                </div>
-              ))}
-          </dl>
-          {deviceLogin ? device.status?.loggedIn && <DeviceAccountDetails account={device} /> : accountDetails?.content}
-        </details>
+        {deviceLogin && <DeviceAccountDetails account={device} />}
+        <EngineAccountBlock engine={engine} />
       </StatusCard>
     </section>
   )
 }
 
-export function EngineCards({
-  accountDetails,
-  refreshAccount,
-}: {
-  accountDetails?: AccountDetails
-  refreshAccount?: (engine: DashboardEngine) => void
-}) {
+export function EngineCards() {
+  const accountEvent = engineAccountsEventAt.value
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
@@ -335,16 +326,10 @@ export function EngineCards({
       ++seq.current
     }
   }, [])
-  return (
-    <EngineCardsView
-      engines={dashboardEngines.value}
-      loading={loading}
-      error={error}
-      refresh={refresh}
-      accountDetails={accountDetails}
-      refreshAccount={refreshAccount}
-    />
-  )
+  useEffect(() => {
+    if (accountEvent) void refresh(true)
+  }, [accountEvent])
+  return <EngineCardsView engines={dashboardEngines.value} loading={loading} error={error} refresh={refresh} />
 }
 
 export function EngineCardsView({
@@ -352,15 +337,11 @@ export function EngineCardsView({
   loading,
   error,
   refresh,
-  accountDetails,
-  refreshAccount,
 }: {
   engines: DashboardEngine[]
   loading: boolean
   error: string | null
   refresh: (force?: boolean) => Promise<void>
-  accountDetails?: AccountDetails
-  refreshAccount?: (engine: DashboardEngine) => void
 }) {
   if (!engines.length)
     return (
@@ -388,12 +369,12 @@ export function EngineCardsView({
         {engines.map((engine) => (
           <EngineCard
             key={engine.id}
-            engine={engine}
+            engine={
+              error ? { ...engine, account: { ...engine.account, error: `Engine refresh failed: ${error}` } } : engine
+            }
             refresh={async () => {
-              refreshAccount?.(engine)
               await refresh(true)
             }}
-            accountDetails={accountDetails?.(engine)}
           />
         ))}
       </div>

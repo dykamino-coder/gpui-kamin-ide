@@ -7,6 +7,8 @@ import { denyApiToken } from '../authz'
 import { getUserTimeSeries } from '../../stats/database/aggregates'
 import { getDb } from '../../stats/database/lifecycle'
 import { engineRollupStats } from '../../stats/database/stats-queries'
+import { emptyAccountSnapshot } from '../../engine/account-snapshot'
+import { accountRequestError } from '../../engine/account-error'
 
 export const engineAdminDeps = {
   cli: engineCliStatus,
@@ -62,17 +64,33 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
         if (cli.available || !descriptor.runnable) {
           try {
             account = await deps.account(descriptor.id, fresh)
-          } catch {
-            account = { loggedIn: null, error: 'Account check failed; try refreshing' }
+          } catch (error) {
+            account = { loggedIn: null, error: accountRequestError(error, 'Account check') }
           }
         }
+        const errors: string[] = []
         const [details, usage, models] = await Promise.all([
-          cli.available ? deps.details(descriptor.id, fresh).catch(() => ({})) : Promise.resolve({}),
-          deps.usage(descriptor.id, start, end).catch(() => undefined),
+          cli.available
+            ? deps
+                .details(descriptor.id, fresh)
+                .catch((error) => ({
+                  accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
+                }))
+            : Promise.resolve({}),
+          deps.usage(descriptor.id, start, end).catch((error) => {
+            errors.push(accountRequestError(error, 'Usage history request'))
+            return undefined
+          }),
           descriptor.admin.models === 'history'
             ? deps.historyModels(descriptor.id).catch(() => undefined)
             : Promise.resolve(undefined),
         ])
+        const resultDetails = details as DashboardEngine['details']
+        if (errors.length) {
+          const snapshot = resultDetails?.accountSnapshot ?? emptyAccountSnapshot()
+          snapshot.errors.push(...errors)
+          if (resultDetails) resultDetails.accountSnapshot = snapshot
+        }
         return {
           id: descriptor.id,
           displayName: descriptor.displayName,

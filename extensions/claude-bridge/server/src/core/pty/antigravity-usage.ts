@@ -7,6 +7,7 @@
 // any chat ran.
 import type { EngineCardDetails } from '../../shared/dashboard-engines'
 import { runAntigravityCommand } from './antigravity-catalog'
+import { accountRequestError } from '../engine/account-error'
 
 type Quotas = NonNullable<EngineCardDetails['quotas']>
 
@@ -14,6 +15,7 @@ const USAGE_TTL_MS = 5 * 60_000
 const FAILURE_TTL_MS = 30_000
 let usage: { at: number; buckets: AgyBucket[] } | undefined
 let failedAt = 0
+let failure = 'Antigravity usage is unavailable'
 let loading: Promise<{ at: number; buckets: AgyBucket[] }> | undefined
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -40,6 +42,10 @@ export interface AgyBucket {
 /** agy's reset time (UTC, "MM/DD/YYYY HH:MM:SS") as ISO; the epoch and an
  *  unknown shape give none. */
 export function agyResetTime(value: unknown): string | null {
+  if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value)) {
+    const at = Date.parse(value)
+    return at > 0 && Number.isFinite(at) ? new Date(at).toISOString() : null
+  }
   const match = typeof value === 'string' && /^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d):(\d\d)$/.exec(value)
   if (!match) return null
   const [, month, day, year, hour, minute, second] = match.map(Number)
@@ -143,18 +149,21 @@ export function cachedAntigravityUsage(): boolean {
  *  once unless `fresh` asks again. */
 export function loadAntigravityUsage(fresh = false): Promise<{ at: string; buckets: Quotas }> {
   if (!fresh && cachedAntigravityUsage()) return Promise.resolve(lastAntigravityUsage()!)
-  if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS)
-    return Promise.reject(new Error('Antigravity usage is unavailable'))
+  if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS) return Promise.reject(new Error(failure))
   loading ??= runAntigravityCommand(['--output-format', 'json', '-p', '/usage'])
-    .then(parseAgyBuckets, () => [] as AgyBucket[])
+    .then(parseAgyBuckets)
     .then((buckets) => {
       if (!buckets.length) {
-        failedAt = Date.now()
-        throw new Error('Antigravity usage is unavailable')
+        throw new Error('CLI returned invalid JSON usage response')
       }
       failedAt = 0
       usage = { at: Date.now(), buckets }
       return usage
+    })
+    .catch((error) => {
+      failedAt = Date.now()
+      failure = accountRequestError(error, 'Antigravity usage request')
+      throw new Error(failure)
     })
     .finally(() => (loading = undefined))
   return loading.then(() => lastAntigravityUsage()!)

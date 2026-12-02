@@ -46,9 +46,19 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
   const mappedAccount = bucket(byId?.codex)
   if (first && (first.id !== null || !mappedAccount)) buckets.push(first)
   for (const [id, value] of Object.entries(byId ?? {})) {
-    if (first?.id === id) continue
     const b = bucket(value)
-    if (b) buckets.push({ ...b, id: b.id ?? id })
+    if (!b) continue
+    const existing = buckets.findIndex((entry) => entry.id === id)
+    if (existing >= 0) {
+      const previous = buckets[existing]!
+      buckets[existing] = {
+        ...previous,
+        ...b,
+        id: b.id ?? id,
+        primary: b.primary ?? previous.primary,
+        secondary: b.secondary ?? previous.secondary,
+      }
+    } else buckets.push({ ...b, id: b.id ?? id })
   }
   const credits = obj(main?.credits)
   return {

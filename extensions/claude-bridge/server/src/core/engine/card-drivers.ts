@@ -2,6 +2,8 @@ import type { EngineAdminDriver } from './admin-driver'
 import type { EngineCardDetails } from '../../shared/dashboard-engines'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { tlsVerificationEnabled } from '../proxy/outbound-tls'
+import { antigravitySnapshot, claudeSnapshot, codexSnapshot } from './account-snapshot'
+import { accountRequestError } from './account-error'
 
 async function network(tlsVerify?: boolean): Promise<NonNullable<EngineCardDetails['network']>> {
   const { injectProxyEnv } = await import('../config/settings')
@@ -23,14 +25,19 @@ export const claudeCardDriver: EngineAdminDriver = {
       error: status.loggedIn === null ? 'Claude auth status check failed; try refreshing' : null,
     }
   },
-  async details() {
-    const { currentAccountLimits } = await import('../pty/account-limits')
-    const windows = currentAccountLimits()?.windows
+  async details(fresh) {
+    const [{ loadDashboardAccount }, { captureUsage }] = await Promise.all([
+      import('../dashboard/controllers/account'),
+      import('../server/utils/usage-capture'),
+    ])
+    const status = await (await import('./engine-auth')).claudeAuth().status({ fresh })
+    const [account, usage] = await Promise.all([
+      loadDashboardAccount(fresh),
+      status.loggedIn ? captureUsage(fresh) : null,
+    ])
     return {
       defaultModel: DEFAULT_SESSION_MODEL,
-      ...(windows?.length
-        ? { quotas: windows.map((w) => ({ label: w.label, remaining: 100 - w.percent, limit: 100, unit: '%' })) }
-        : {}),
+      accountSnapshot: claudeSnapshot(account, usage),
       network: await network(tlsVerificationEnabled()),
     }
   },
@@ -46,9 +53,14 @@ export const codexCardDriver: EngineAdminDriver = {
   },
   async details(fresh) {
     const runtime = (await import('../codex/codex-runtime')).codexRuntime()
-    const [models, limits] = await Promise.all([
+    let usageError: string | undefined
+    const [models, account, limits] = await Promise.all([
       runtime.recentModels().catch(() => null),
-      (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh).catch(() => null),
+      runtime.accountStatus({ fresh }),
+      (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh).catch((error) => {
+        usageError = accountRequestError(error, 'Usage request')
+        return null
+      }),
     ])
     const { limitWindowLabel } = await import('../../shared/engine-rate-limits')
     const quotas = limits?.buckets.flatMap((b) =>
@@ -69,6 +81,7 @@ export const codexCardDriver: EngineAdminDriver = {
     )
     const defaultModel = models?.find((m) => m.isDefault)?.model
     return {
+      accountSnapshot: codexSnapshot(account, limits, usageError),
       ...(models ? { models: models.length } : {}),
       ...(defaultModel ? { defaultModel } : {}),
       ...(quotas?.length ? { quotas } : {}),
@@ -83,9 +96,8 @@ export const antigravityCardDriver: EngineAdminDriver = {
   },
   // The model list of the shared account (`agy models`), the model agy runs
   // when a chat names none (agy's `/model`, the source chats use too) and the
-  // account's quota (agy's `/usage`). A poll never waits for agy: it shows the
-  // last read and refreshes a stale one in the background (failures are
-  // cached); only an explicit refresh waits for fresh reads.
+  // account's quota (agy's `/usage`). Usage reads are cached and awaited so
+  // the card can report failures alongside the last successful observation.
   async details(fresh) {
     const [catalog, defaults, home, usage] = await Promise.all([
       import('../pty/antigravity-catalog'),
@@ -97,16 +109,20 @@ export const antigravityCardDriver: EngineAdminDriver = {
     // Quotas belong to the signed-in account: none once it is signed out.
     if (signedOut) usage.forgetAntigravityUsage()
     let models = catalog.lastAntigravityModels()
+    let usageError: string | undefined
+    if (!signedOut) {
+      await usage.loadAntigravityUsage(fresh).catch((error) => {
+        usageError = error instanceof Error ? error.message : 'Usage request failed'
+      })
+    }
     if (fresh) {
       const [list] = await Promise.all([
         catalog.loadAntigravityModels(true).catch(() => null),
-        signedOut ? null : usage.loadAntigravityUsage(true).catch(() => null),
         signedOut ? null : defaults.loadAntigravityDefaultModel(true).catch(() => null),
       ])
       models = list ?? models
     } else {
       if (!catalog.cachedAntigravityModels()) void catalog.loadAntigravityModels().catch(() => {})
-      if (!signedOut && !usage.cachedAntigravityUsage()) void usage.loadAntigravityUsage().catch(() => {})
       // Answers from its cache while fresh; a failure is not retried for 30 s.
       if (!signedOut) void defaults.loadAntigravityDefaultModel().catch(() => {})
     }
@@ -118,6 +134,7 @@ export const antigravityCardDriver: EngineAdminDriver = {
       ? (await import('../pty/antigravity-models')).agyModelEntries(models, undefined).length
       : undefined
     return {
+      accountSnapshot: antigravitySnapshot(usage.lastAntigravityBuckets(), usageError),
       ...(families !== undefined ? { models: families } : {}),
       ...(defaultModel ? { defaultModel } : {}),
       ...(quota ? { quotas: quota.buckets, quotasAt: quota.at } : {}),

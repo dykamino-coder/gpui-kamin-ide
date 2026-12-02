@@ -17,14 +17,7 @@ vi.mock('preact/compat', () => ({
   useRef: () => ({ current: 0 }),
 }))
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
-import {
-  EngineCardsView,
-  engineCardState,
-  engineInventoryItems,
-  engineDetailItems,
-  engineQuotaItems,
-  quotaSummary,
-} from './EngineCards'
+import { EngineCardsView, engineCardState, engineInventoryItems, engineDetailItems } from './EngineCards'
 import { confirmSignOut } from './CodexAccountCard'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
@@ -89,7 +82,7 @@ it('renders every registry engine with the same rows, icon button and accessible
       nodes(card)
         .filter((node) => node.type === 'dt')
         .map(text),
-    ).toEqual(['Models', 'Default model', 'Quotas', 'Usage', 'Network'])
+    ).toEqual(['Email', 'Plan', 'Models', 'Default model', 'Usage', 'Network'])
     const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
     expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
     expect(button.props['data-primary']).toBe(true)
@@ -118,7 +111,7 @@ it('renders every registry engine with the same rows, icon button and accessible
 it('omits unknown values and uses the same data rows for every engine, including zero usage', () => {
   for (const engine of engines) {
     expect(engineDetailItems({ ...engine, details: {} })).toEqual(
-      ['Models', 'Default model', 'Quotas', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
+      ['Models', 'Default model', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
     )
     const rows = engineDetailItems({
       ...engine,
@@ -131,29 +124,39 @@ it('omits unknown values and uses the same data rows for every engine, including
     expect(rows).toEqual([
       { label: 'Models', value: '0' },
       { label: 'Default model', value: '—' },
-      { label: 'Quotas', value: 'Weekly 75%', title: 'Weekly: 75 / 100% remaining' },
       { label: 'Usage', value: '0 tokens today' },
       { label: 'Network', value: '—' },
     ])
   }
 })
 
-it('names the bucket with the least left in one line and every bucket, with what it counts and when, in the tooltip', () => {
-  const quotas = [
-    { label: '3p 5h', description: 'Third-party models, 5-hour window', remaining: 100, limit: 100, unit: '%' },
-    { label: 'Gemini 5h', description: 'Gemini models, 5-hour window', remaining: 42, limit: 100, unit: '%' },
-    { label: 'Gemini weekly', description: 'Gemini models, weekly window', remaining: 80, limit: 100, unit: '%' },
-  ]
-  expect(quotaSummary(quotas)).toBe('Gemini 5h 42% · 2 more')
-  const at = '2026-12-01T12:00:00.000Z'
-  const row = engineDetailItems({ ...engines[0], details: { quotas, quotasAt: at } }).find((r) => r.label === 'Quotas')!
-  expect(row.title).toContain('Gemini 5h (Gemini models, 5-hour window): 42 / 100% remaining')
-  expect(row.title).toContain(`Quotas as of: ${new Date(at).toLocaleString()}`)
-  // The age is also a row of Account details, visible without hovering.
-  expect(engineQuotaItems({ ...engines[0], details: { quotas, quotasAt: at } }).at(-1)).toEqual({
-    label: 'Quotas as of',
-    value: new Date(at).toLocaleString(),
-  })
+it('keeps every limit and observation visible above one collapsed metadata block for every engine', () => {
+  for (const engine of engines)
+    engine.details!.accountSnapshot = {
+      email: 'admin@example.test',
+      plan: 'Pro',
+      observedAt: '2026-12-01T12:00:00Z',
+      windows: ['5-hour limit', 'Weekly limit'].map((label, i) => ({
+        id: String(i),
+        label,
+        scope: 'All models',
+        usedPercent: 23 + i,
+        resetsAt: '2026-12-02T12:00:00Z',
+      })),
+      errors: ['Usage: refresh failed; previous observation retained'],
+    }
+  for (const card of nodes(view()).filter((n) => n.props['data-engine-card'])) {
+    const details = nodes(card).filter((n) => n.type === 'details')
+    expect(details).toHaveLength(1)
+    expect(details[0].props.open).toBeFalsy()
+    expect(text(details[0])).toContain('admin@example.test')
+    expect(text(details[0])).not.toContain('5-hour limit')
+    expect(nodes(card).filter((n) => n.props.role === 'progressbar')).toHaveLength(2)
+    expect(text(card)).toContain('23% used')
+    expect(text(card).match(/Observed /g)).toHaveLength(1)
+    expect(text(card)).toContain('Usage: refresh failed')
+    expect(nodes(card).some((n) => n.type === 'dt' && text(n) === 'Quotas')).toBe(false)
+  }
 })
 
 it('asks the same sign-out question for every engine', () => {

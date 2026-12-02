@@ -54,7 +54,28 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       details: async (id) => ({
         models: 4,
         defaultModel: 'fixture-default-model',
-        ...(id === 'claude' ? { quotas: [{ label: '5-hour', remaining: 75, limit: 100, unit: '%' }] } : {}),
+        accountSnapshot: {
+          email: `${id}@example.com`,
+          plan: 'Fixture plan',
+          observedAt: '2026-12-03T00:00:00Z',
+          errors: [],
+          windows: [
+            {
+              id: 'five_hour',
+              label: '5-hour limit',
+              scope: 'All models',
+              usedPercent: 25,
+              resetsAt: '2026-12-03T05:00:00Z',
+            },
+            {
+              id: 'seven_day',
+              label: 'Weekly limit',
+              scope: 'All models',
+              usedPercent: 45,
+              resetsAt: '2026-12-08T00:00:00Z',
+            },
+          ],
+        },
         network: { proxy: false, tlsVerify: true },
       }),
       usage: async () => ({ inputTokens: 1200, outputTokens: 300 }),
@@ -148,9 +169,17 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           expect(await page.$eval('[data-engine-card="antigravity"]', (card) => card.textContent)).toContain(
             'Not signed in',
           )
-          // One row set on every card: an engine without quota data shows a dash.
-          expect(await page.$eval('[data-engine-card="codex"] dl', (list) => list.textContent)).toContain('Quotas—')
-          expect(await page.$eval('[data-engine-card="claude"] dl', (list) => list.textContent)).toContain('Quotas75%')
+          for (const engine of engines) {
+            const selector = `[data-engine-card="${engine.id}"]`
+            expect(
+              await page.$$eval(`${selector} [role=progressbar]`, (bars) =>
+                bars.map((bar) => bar.getAttribute('aria-valuenow')),
+              ),
+            ).toEqual(['25', '45'])
+            expect(await page.$eval(`${selector} details`, (details) => details.hasAttribute('open'))).toBe(false)
+            expect(await page.$eval(selector, (card) => card.textContent)).not.toContain('Quotas')
+            expect(await page.$$eval(`${selector} details [role=progressbar]`, (bars) => bars.length)).toBe(0)
+          }
           const layout = await page.$$eval('[data-engine-card]', (cards) =>
             cards.map((card) => ({
               labels: [...card.querySelector('dl')!.querySelectorAll('dt')].map((dt) => dt.textContent).join('|'),
