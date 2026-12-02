@@ -50,6 +50,7 @@ vi.mock('./antigravity-usage', () => ({
   forgetAntigravityUsage: () => {},
   cachedAntigravityUsage: () => null,
   lastAntigravityUsage: () => null,
+  lastAntigravityBuckets: () => undefined,
   loadAntigravityUsage: () => Promise.reject(new Error('not run here')),
 }))
 vi.mock('./antigravity-default-model', () => ({

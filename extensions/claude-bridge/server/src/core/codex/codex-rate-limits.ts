@@ -55,8 +55,8 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
         ...previous,
         ...b,
         id: b.id ?? id,
-        primary: b.primary ?? previous.primary,
-        secondary: b.secondary ?? previous.secondary,
+        primary: previous.primary ?? b.primary,
+        secondary: previous.secondary ?? b.secondary,
       }
     } else buckets.push({ ...b, id: b.id ?? id })
   }
