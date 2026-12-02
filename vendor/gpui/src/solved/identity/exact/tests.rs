@@ -1,0 +1,103 @@
+//! Exact identities survive culling, probes and rebuilding one accepted fragment.
+
+use super::*;
+
+fn build(owner: u64, fragment_number: u32) -> u64 {
+    let _scope = fragment(owner, fragment_number);
+    let origin = element();
+    let name = named(origin);
+    let _phase = phase(name, Phase::Request);
+    request()
+}
+
+#[test]
+fn request_identity_belongs_to_the_constructing_fragment() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let _frame = begin(names.clone());
+    let origin = { let _owner = fragment(30, 4); element() };
+    let requested = {
+        let _transport = fragment(100, 0);
+        let name = named(origin);
+        let _phase = phase(name, Phase::Request);
+        request()
+    };
+    let replayed = {
+        let _transport = fragment(200, 9);
+        let name = named(origin);
+        let _phase = phase(name, Phase::Request);
+        request()
+    };
+    assert_eq!(requested, replayed);
+    let identity = names.borrow().identity(requested).unwrap();
+    assert_eq!((identity.owner, identity.fragment), (30, 4));
+}
+
+#[test]
+fn exact_box_fragment_local_names_reuse_after_rebuild_and_culling() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let first;
+    {
+        let _frame = begin(names.clone());
+        build(10, 0);
+        first = build(20, 2);
+        assert_eq!(first, build(20, 2), "band rebuild uses the accepted occurrence");
+        assert_ne!(first, build(20, 3), "column copies have explicit distinct occurrences");
+        assert_ne!(first, build(20 + (1 << 32), 2), "slot generation participates");
+    }
+    let count = names.borrow().identities.len();
+    {
+        let _frame = begin(names.clone());
+        assert_eq!(first, build(20, 2), "culling a sibling does not renumber a box");
+    }
+    assert_eq!(count, names.borrow().identities.len(), "replay does not grow names");
+    let key = names.borrow().identity(first).unwrap();
+    assert_eq!((key.owner, key.fragment), (20, 2));
+    assert!(key.local > 0);
+}
+
+#[test]
+fn probe_names_do_not_shift_accepted_names_or_escape_their_frame() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let expected;
+    {
+        let _frame = begin(names.clone());
+        expected = build(20, 0);
+    }
+    {
+        let _frame = begin(names.clone());
+        {
+            let _measure = measure();
+            assert!(measuring());
+            assert_ne!(expected, build(20, 0));
+        }
+        assert_eq!(expected, build(20, 0));
+    }
+    assert!(!on());
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _frame = begin(names);
+        let _scope = fragment(20, 0);
+        panic!("abandoned pass");
+    }));
+    assert!(result.is_err());
+    assert!(!on());
+}
+
+#[test]
+fn frame_transport_wrappers_do_not_alias_or_rename_document_elements() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let expected;
+    {
+        let _frame = begin(names.clone());
+        expected = build(0, 0);
+    }
+    names.borrow_mut().freeze();
+    let count = names.borrow().identities.len();
+    {
+        let _frame = begin(names.clone());
+        let transport = element();
+        let named = named(transport);
+        let _request = phase(named, Phase::Request);
+        assert_eq!(build(0, 0), expected);
+    }
+    assert_eq!(count, names.borrow().identities.len());
+}

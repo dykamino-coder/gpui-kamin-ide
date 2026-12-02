@@ -51,10 +51,29 @@ pub(crate) struct AnswerKey {
 
 #[derive(Default)]
 pub(crate) struct Record {
+    pub(crate) sealed: bool,
+    pub(crate) names: Option<Rc<RefCell<super::identity::Names>>>,
+    pub(crate) flow_output_mismatches: u64,
     pub(crate) nodes: FxHashMap<(u64, u16), SolvedNode>,
     pub(crate) answers: FxHashMap<AnswerKey, Box<dyn Any>>,
     /// What a measured leaf's measures made for its paint, by leaf identity.
-    pub(crate) outputs: FxHashMap<u64, Rc<dyn Any>>,
+    pub(crate) outputs: FxHashMap<u64, Output>,
+}
+
+pub(crate) struct Output {
+    pub(crate) value: Rc<dyn Any>,
+    pub(crate) report: OutputHeapReporter,
+}
+
+/// Walk an immutable leaf snapshot's owned allocations, without retaining its live leaf.
+pub type OutputHeapReporter = fn(&Rc<dyn Any>, &mut crate::heap_report::HeapSink);
+
+fn output_block(value: &Rc<dyn Any>, sink: &mut crate::heap_report::HeapSink) {
+    let value = &**value;
+    let header = (2 * size_of::<usize>()).next_multiple_of(std::mem::align_of_val(value));
+    let align = std::mem::align_of_val(value).max(align_of::<usize>());
+    sink("layout/solved/leaf-values", (value as *const dyn Any).cast::<u8>().wrapping_sub(header),
+        (header + std::mem::size_of_val(value)).next_multiple_of(align));
 }
 
 /// The solved layouts of the frames a window drew while recording
@@ -76,6 +95,17 @@ impl std::fmt::Debug for SolvedLayout {
 }
 
 impl SolvedLayout {
+    /// A document-owned pass uses exact box/fragment/local identities.
+    pub fn document() -> Self {
+        let layout = Self::default();
+        layout.0.borrow_mut().names = Some(Rc::default());
+        layout
+    }
+
+    /// A publication is usable only when every flow snapshot equals its live output.
+    pub fn flow_output_mismatches(&self) -> u64 {
+        self.0.borrow().flow_output_mismatches
+    }
     /// Nodes with a solved geometry.
     pub fn nodes(&self) -> usize {
         self.0.borrow().nodes.len()
@@ -95,12 +125,38 @@ impl SolvedLayout {
     /// boxed answers or the outputs they point to).
     pub fn table_bytes(&self) -> usize {
         let record = self.0.borrow();
-        let entry = |key: usize, value: usize| key + value + 1;
-        record.nodes.capacity()
-            * entry(size_of::<(u64, u16)>(), size_of::<SolvedNode>())
-            + record.answers.capacity()
-                * entry(size_of::<AnswerKey>(), size_of::<Box<dyn Any>>())
-            + record.outputs.capacity() * entry(size_of::<u64>(), size_of::<Rc<dyn Any>>())
+        let mut bytes = 0;
+        let mut sink = |_: &'static str, _: *const u8, n: usize| bytes += n;
+        crate::heap_report::table::<((u64, u16), SolvedNode)>(
+            &mut sink, "", record.nodes.capacity());
+        crate::heap_report::table::<(AnswerKey, Box<dyn Any>)>(
+            &mut sink, "", record.answers.capacity());
+        crate::heap_report::table::<(u64, Output)>(
+            &mut sink, "", record.outputs.capacity());
+        bytes
+    }
+
+    /// Owned record allocations. Leaf reporters include their detached buffers;
+    /// unknown host memo contents remain in the profiler's unclassified remainder.
+    pub fn heap_report(&self, sink: &mut crate::heap_report::HeapSink) {
+        use crate::heap_report::{boxed, counted, table};
+        counted(sink, "layout/solved/record", Rc::as_ptr(&self.0));
+        let record = self.0.borrow();
+        table::<((u64, u16), SolvedNode)>(sink, "layout/solved/nodes", record.nodes.capacity());
+        if let Some(names) = &record.names {
+            counted(sink, "layout/solved/identities", Rc::as_ptr(names));
+            names.borrow().heap_report(sink);
+        }
+        table::<(AnswerKey, Box<dyn Any>)>(sink, "layout/solved/answers", record.answers.capacity());
+        table::<(u64, Output)>(sink, "layout/solved/outputs", record.outputs.capacity());
+        for (key, value) in &record.answers {
+            boxed(sink, "layout/solved/answer-values", &**value);
+            super::heap::answer(key.read, &**value, sink);
+        }
+        for output in record.outputs.values() {
+            output_block(&output.value, sink);
+            (output.report)(&output.value, sink);
+        }
     }
 
     /// Size of one solved node's entry: key and geometry (`SolvedNode`).
@@ -129,6 +185,14 @@ impl SolvedMode {
 /// text), kept by a recording window when the frame ends and handed to the
 /// request of the same leaf in a serving window, whose measure never runs.
 pub trait LeafOutputs: 'static {
+    /// Canonical equality between the live output and its detached snapshot.
+    fn matches(&self, _outputs: &Rc<dyn Any>) -> bool {
+        true
+    }
+    /// Buffers owned by the detached snapshot, beyond its Rc allocation.
+    fn heap_reporter(&self) -> OutputHeapReporter {
+        |_, _| {}
+    }
     /// The outputs of the leaf's last measures, if it made any.
     fn outputs(&self) -> Option<Rc<dyn Any>>;
     /// Take the outputs a recorded measure made.

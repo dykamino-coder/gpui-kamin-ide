@@ -106,3 +106,65 @@ fn a_frame_served_from_a_record_lays_out_nothing_and_paints_as_a_fresh_one(cx: &
     assert!(work.solved_hits > 0, "{work:?}");
     assert_eq!(served, fresh, "a served frame paints as a fresh layout");
 }
+
+struct PassPage;
+
+fn pass_root() -> crate::AnyElement {
+    div().flex().flex_col().w(px(240.)).children((0..30).map(|i| {
+        div().h(px(24.)).bg(red()).child(format!("isolated layout row {i}"))
+    })).into_any_element()
+}
+
+impl Render for PassPage {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        pass_root()
+    }
+}
+
+#[crate::test]
+fn an_uncropped_prepaint_record_serves_a_frame_without_painting_the_pass(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, _| PassPage);
+    frame(cx);
+    let fresh = paint(cx);
+    let record = SolvedLayout::default();
+    cx.update(|window, cx| {
+        let footprint = window.layout_footprint(cx);
+        window.with_layout_prepaint(&crate::ElementPlace::default(), Some(record.clone()), cx, |w, cx| {
+            let mut root = view.clone().into_any_element();
+            root.prepaint_as_root(point(px(0.), px(0.)), crate::size(
+                crate::AvailableSpace::Definite(px(240.)),
+                crate::AvailableSpace::Definite(px(300.)),
+            ), w, cx);
+        });
+        assert_eq!(window.painted_sequence(), fresh, "a pass must not paint");
+        assert_eq!(window.layout_footprint(cx), footprint, "temporary layout was retained");
+        assert!(!window.solved_layout_recording());
+        assert!(!crate::solved::frame::on());
+        window.set_solved_layout(Some(SolvedMode::Serve(record.clone())));
+    });
+    let before = layout_work();
+    frame(cx);
+    let work = layout_work().since(&before);
+    assert_eq!((work.nodes_created, work.measures_performed + work.measures_probed,
+        work.layouts, work.solved_misses), (0, 0, 0, 0), "{work:?}");
+    assert_eq!(paint(cx), fresh);
+}
+
+#[crate::test]
+fn an_unwound_layout_prepaint_restores_the_window(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, _| PassPage);
+    frame(cx);
+    cx.update(|window, cx| {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            window.with_layout_prepaint(&crate::ElementPlace::default(),
+                Some(SolvedLayout::default()), cx, |_, _| panic!("abort layout pass"));
+        }));
+        assert!(result.is_err());
+        assert!(!window.solved_layout_recording());
+        assert!(!window.read_states.active);
+        assert!(!window.layout_prepaint_active);
+        assert!(!crate::solved::frame::on());
+    });
+    frame(cx);
+    assert!(!paint(cx).is_empty());
+}

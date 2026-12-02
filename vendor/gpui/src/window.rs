@@ -136,6 +136,7 @@ mod retained_layout_inputs;
 pub use retained_layout_inputs::RetainedLayoutInputs;
 mod retained_layout;
 mod solved_layout;
+mod layout_prepaint;
 mod update_rendering;
 pub use update_rendering::ElementPlace;
 pub use retained_layout::{ElementIdContext, ElementLayoutContext, RetainedLayout};
@@ -1552,6 +1553,8 @@ pub struct Window {
     pub(crate) scroll_interest_margin: Pixels,
     /// KaminIDE patch: the solved-layout mode and its frame state (`set_solved_layout`).
     pub(crate) solved: std::cell::RefCell<Option<crate::solved::Session>>,
+    // KaminIDE patch: uncropped document prepaint between frames.
+    pub(crate) layout_prepaint_active: bool,
     /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
     pub(crate) hit_space: u64,
     /// KaminIDE patch: the effect of the live group paint_group opens now
@@ -2538,6 +2541,7 @@ impl Window {
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
             solved: Default::default(),
+            layout_prepaint_active: false,
             hit_space: 0,
             live_reach: None,
             hit_clip: None,
@@ -5451,21 +5455,6 @@ impl Window {
     pub fn element_opacity(&self) -> f32 {
         self.invalidator.debug_assert_paint_or_prepaint();
         self.element_opacity
-    }
-
-    /// Obtain the current content mask. This method should only be called during element drawing.
-    pub fn content_mask(&self) -> ContentMask<Pixels> {
-        self.invalidator.debug_assert_paint_or_prepaint();
-        if let Some(mask) = self.segment_capture_mask() { return mask; }
-        self.content_mask_stack
-            .last()
-            .cloned()
-            .unwrap_or_else(|| ContentMask {
-                bounds: Bounds {
-                    origin: Point::default(),
-                    size: self.viewport_size,
-                },
-            })
     }
 
     /// Provide elements in the called function with a new namespace in which their identifiers must be unique.

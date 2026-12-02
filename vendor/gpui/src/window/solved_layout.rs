@@ -4,10 +4,8 @@
 //! names the nodes of its engines and keeps what they solved and answered.
 //! The mode is the window's, so it holds for every engine the window swaps in
 //! (the frame tree, `RetainedLayout`, `with_nested_layout`).
-
 use super::*;
 use crate::solved::{LeafOutputs, Read, Session, SolvedMode, frame};
-
 impl Window {
     /// Record or serve solved layouts from the next frame on (`None`: lay out
     /// as always); returns the previous mode. A host owns the record.
@@ -15,7 +13,6 @@ impl Window {
         let old = self.solved.replace(mode.map(Session::new));
         old.map(|session| session.mode)
     }
-
     /// Whether this window records the layouts it solves.
     pub fn solved_layout_recording(&self) -> bool {
         self.solved.borrow().as_ref().is_some_and(|s| !s.serving())
@@ -45,7 +42,10 @@ impl Window {
     /// lasts as long as the returned guard, which `solved_end_draw` takes
     /// (and a panic drops), whatever mode the window has by then.
     pub(super) fn solved_begin_draw(&self) -> Option<frame::FrameNames> {
-        self.solved.borrow().is_some().then(frame::begin_frame)
+        self.solved.borrow().as_ref().map(|session| {
+            let names = session.mode.layout().0.borrow().names.clone();
+            names.map_or_else(frame::begin_frame, crate::solved::identity::begin_document)
+        })
     }
 
     pub(super) fn solved_end_draw(&self, names: Option<frame::FrameNames>) {

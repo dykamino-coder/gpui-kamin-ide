@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 #[path = "describe.rs"]
 mod describe;
+mod publication;
 
 const NONE: u32 = u32::MAX;
 
@@ -42,6 +43,8 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn new(mode: SolvedMode) -> Self {
+        assert!(!matches!(&mode, SolvedMode::Record(layout) if layout.0.borrow().sealed),
+            "an accepted layout is immutable");
         Self {
             mode,
             next_outputs: None,
@@ -54,23 +57,6 @@ impl Session {
 
     pub(crate) fn serving(&self) -> bool {
         matches!(self.mode, SolvedMode::Serve(_))
-    }
-
-    /// The frame is drawn: a recording keeps its leaves' outputs.
-    pub(crate) fn end_frame(&mut self) {
-        if !self.serving() {
-            let mut record = self.mode.layout().0.borrow_mut();
-            for (identity, leaf) in self.leaves.drain(..) {
-                if let Some(outputs) = leaf.outputs() {
-                    record.outputs.insert(identity, outputs);
-                }
-            }
-        }
-        self.ids.clear();
-        self.leaves.clear();
-        self.stubs.clear();
-        self.next_outputs = None;
-        self.tree = crate::LayoutTreeId::fresh();
     }
 
     // Recording.
@@ -128,7 +114,10 @@ impl Session {
         if let Some(outputs) = self.next_outputs.take().filter(|_| leaf) {
             let record = self.mode.layout().0.borrow();
             if let Some(kept) = record.outputs.get(&identity) {
-                outputs.inherit(kept);
+                outputs.inherit(&kept.value);
+                if !outputs.matches(&kept.value) {
+                    count(|work| work.flow_output_mismatches += 1);
+                }
             }
         }
         LayoutId::stub(index)
