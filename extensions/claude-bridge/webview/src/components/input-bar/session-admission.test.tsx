@@ -12,6 +12,31 @@ vi.mock('../../hooks/useTerminal', () => ({
 }))
 vi.mock('../../hooks/useTerminalResize', () => ({ useTerminalResize: () => {} }))
 
+it('keeps a rejected configuration reason visible in chat and console until recovery', async () => {
+  const root = document.createElement('div')
+  document.body.append(root)
+  const reason = 'Antigravity cannot safely run http hooks. Use a client command hook.'
+  const tab = { id: 'config-rejected', engine: 'antigravity', status: 'error', error: reason } as TabInfo
+  window.kaminBridge = new Proxy({ getConfig: async () => ({}) }, {
+    get: (obj, key) => key in obj ? Reflect.get(obj, key) : () => () => {},
+  }) as unknown as KaminBridgeApi
+  activeTabId.value = tab.id
+  tabs.value = [tab]
+  try {
+    await act(() => render(<><InputBar /><TerminalContainer tabId={tab.id} active /></>, root))
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain(reason)
+    expect(root.querySelector('[role="status"]')?.textContent).toContain(reason)
+    expect(root.textContent).not.toContain('Connecting to session')
+    await act(() => { tabs.value = [{ ...tab, status: 'connected', error: undefined }] })
+    expect(root.querySelector('[role="alert"]')).toBeNull()
+  } finally {
+    act(() => render(null, root))
+    root.remove()
+    tabs.value = []
+    activeTabId.value = null
+  }
+})
+
 it('explains a refused slot in chat and console, keeps the draft, and unlocks the admitted tab without a turn', async () => {
   const root = document.createElement('div')
   document.body.append(root)

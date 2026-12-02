@@ -260,6 +260,7 @@ export class ConnectionManager {
   // `identityNoticeShown` keeps one notice per episode.
   private pendingNewConversation = false
   private identityHold: { pendingId: string | null } | null = null
+  private conversationIdentityRevision: { sessionId: string; revision: number } | null = null
   private resumeParked = false
   private identityNoticeShown = false
   private reconnectAttempt = 0
@@ -1768,13 +1769,30 @@ export class ConnectionManager {
       batcher: this.batcher,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      rejectConfiguration: (error) => {
+        this.clearEstablishTimer()
+        this.cancelReconnect()
+        this.setState({ ...this.state, status: 'error', error, nextRetryAt: undefined, retryAttempt: undefined })
+      },
       setLastModel: (m) => {
         this.lastModel = m
       },
       setSettingsDir: (d) => {
         this.settingsDir = d
       },
-      setConversationId: (id) => this.adoptConversationId(id),
+      setConversationId: (id, revision, sessionId) => {
+        if (revision !== undefined) {
+          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1) return false
+          const current = this.conversationIdentityRevision
+          if (current && current.sessionId === sessionId && revision < current.revision) return false
+          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId) return false
+          if (!this.adoptConversationId(id)) return false
+          this.conversationIdentityRevision = { sessionId, revision }
+          this.send({ type: 'session:conversation-id-ack', sessionId, conversationId: id, revision })
+          return true
+        }
+        return this.adoptConversationId(id)
+      },
       scheduleReconnect: () => this.scheduleReconnect(),
       resetReconnectAttempt: () => {
         this.armStabilityReset()

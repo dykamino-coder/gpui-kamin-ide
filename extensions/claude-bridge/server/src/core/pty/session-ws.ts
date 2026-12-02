@@ -1,4 +1,5 @@
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
+import { acknowledgeConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
 // ============================================================================
@@ -91,7 +92,8 @@ export const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
-import { sendSessionError as sendError } from './session-error'
+import { sendSessionError as sendError, sendConfigurationError } from './session-error'
+import { EngineConfigurationError } from './engine-driver'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
@@ -790,6 +792,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               })
             } catch (err) {
               if (!ownsStartup(operation)) return
+              if (err instanceof EngineConfigurationError) {
+                sendConfigurationError(ws, err.message)
+                return
+              }
               const errMsg = err instanceof Error ? err.message : String(err)
               errorLog('Failed to create session', { error: errMsg })
               sendError(
@@ -869,6 +875,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         case 'session:warm':
           // The chat is awake already: nothing to warm.
           break
+        case 'session:conversation-id-ack': {
+          if (!authenticatedSessionId || msg.sessionId !== authenticatedSessionId) return
+          const session = getSession(authenticatedSessionId)
+          if (session) acknowledgeConversationIdentity(session, msg.conversationId, msg.revision)
+          break
+        }
 
         case 'session:submission-action': {
           if (!authenticatedSessionId) return
@@ -1002,6 +1014,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (!ownsStartup(operation)) return
             const live = findSessionByConversation(resolved.tokenId, msg.conversationId)
             if (live) {
+              try {
+                await engineDriver(live.engine ?? 'claude').userConfiguration?.verifyAttach?.(live, {
+                  hookSyncFailed: msg.hookSyncFailed === true,
+                  codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
+                })
+              } catch (error) {
+                if (ownsStartup(operation)) sendConfigurationError(ws, String(error))
+                return
+              }
+              if (!ownsStartup(operation)) return
               if (live.engine === 'codex') {
                 try {
                   if (msg.hookSyncFailed) throw new Error(HOOK_SYNC_ERROR)
@@ -1080,13 +1102,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   previousConversationId: msg.conversationId,
                   idSource: 'reattach',
                 })
-                ws.send(
-                  JSON.stringify({
-                    type: 'session:conversation-id',
-                    sessionId: live.id,
-                    conversationId: live.cliConversationId,
-                  }),
-                )
+                declareConversationIdentity(live, live.cliConversationId)
               }
               // Re-emit the full transcript so the fresh client rebuilds its
               // chat state (same contract as a real resume).
@@ -1197,6 +1213,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               })
             } catch (err) {
               if (!ownsStartup(operation)) return
+              if (err instanceof EngineConfigurationError) {
+                sendConfigurationError(ws, err.message)
+                return
+              }
               const errMsg = err instanceof Error ? err.message : String(err)
               if (err instanceof ResumeNotFoundError) {
                 ws.send(JSON.stringify({ type: 'session:resume-not-found' }))

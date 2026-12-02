@@ -100,7 +100,7 @@ function substituteContent(
   return annotateWithHostPath(out, sourcePath)
 }
 
-type ComponentKind = 'skills' | 'agents' | 'commands' | 'workflows' | 'outputStyles' | 'themes'
+type ComponentKind = 'skills' | 'agents' | 'commands' | 'workflows' | 'outputStyles' | 'themes' | 'rules'
 
 async function collectComponentFiles(
   pluginRoot: string,
@@ -306,8 +306,8 @@ function proxyManifest(manifest: Record<string, unknown>, fallbackName: string):
   return out
 }
 
-export async function buildPluginSnapshots(): Promise<Record<string, SyncPluginData>> {
-  const plugins = await listEnabledInstalledPlugins()
+export async function buildPluginSnapshots(cwd?: string): Promise<Record<string, SyncPluginData>> {
+  const plugins = await listEnabledInstalledPlugins({ cwd })
   const result: Record<string, SyncPluginData> = {}
 
   await Promise.all(plugins.map(async (plugin) => {
@@ -329,7 +329,7 @@ export async function buildPluginSnapshots(): Promise<Record<string, SyncPluginD
 
     const workflowRefs = manifest.workflows !== undefined ? manifestPathRefs(manifest.workflows) : ['workflows']
 
-    const [skills, agents, commands, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree] = await Promise.all([
+    const [skills, agents, commands, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
       collectComponentFiles(plugin.installPath, skillsRefs, 'skills', options),
       collectComponentFiles(plugin.installPath, agentsRefs, 'agents', options),
       collectComponentFiles(plugin.installPath, commandsRefs, 'commands', options),
@@ -342,6 +342,7 @@ export async function buildPluginSnapshots(): Promise<Record<string, SyncPluginD
       collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
         console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`)
       }),
+      collectComponentFiles(plugin.installPath, ['rules'], 'rules', options),
     ])
 
     const pluginName = plugin.name
@@ -356,6 +357,7 @@ export async function buildPluginSnapshots(): Promise<Record<string, SyncPluginD
       sourceRoot: plugin.installPath,
       manifest: proxyManifest(manifest, plugin.name),
       skills,
+      rules,
       agents,
       commands,
       workflows,

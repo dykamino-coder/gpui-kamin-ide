@@ -13902,8 +13902,8 @@ function proxyManifest(manifest, fallbackName) {
   }
   return out;
 }
-async function buildPluginSnapshots() {
-  const plugins = await listEnabledInstalledPlugins();
+async function buildPluginSnapshots(cwd) {
+  const plugins = await listEnabledInstalledPlugins({ cwd });
   const result = {};
   await Promise.all(plugins.map(async (plugin) => {
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
@@ -13916,7 +13916,7 @@ async function buildPluginSnapshots() {
     const themeSpec = experimental.themes ?? manifest.themes;
     const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
     const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
-    const [skills, agents, commands7, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree] = await Promise.all([
+    const [skills, agents, commands7, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
       collectComponentFiles(plugin.installPath, skillsRefs, "skills", options),
       collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
       collectComponentFiles(plugin.installPath, commandsRefs, "commands", options),
@@ -13928,7 +13928,8 @@ async function buildPluginSnapshots() {
       readText(import_path5.default.join(plugin.installPath, "settings.json")),
       collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
         console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
-      })
+      }),
+      collectComponentFiles(plugin.installPath, ["rules"], "rules", options)
     ]);
     const pluginName = plugin.name;
     const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks));
@@ -13942,6 +13943,7 @@ async function buildPluginSnapshots() {
       sourceRoot: plugin.installPath,
       manifest: proxyManifest(manifest, plugin.name),
       skills,
+      rules,
       agents,
       commands: commands7,
       workflows,
@@ -45920,7 +45922,13 @@ function handleServerMessage(msg, ctx) {
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
     case "session:error":
-      ctx.terminateSessionWithError(msg.error);
+      if (msg.configurationRejected) {
+        ctx.rejectConfiguration(msg.error);
+        break;
+      }
+      if (msg.fatal === false)
+        ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
+      else ctx.terminateSessionWithError(msg.error);
       break;
     case "mcp:call":
       ctx.handleMcpCall(msg);
@@ -46090,7 +46098,7 @@ function handleServerMessage(msg, ctx) {
     }
     case "session:conversation-id": {
       const conversationId = msg.conversationId;
-      if (conversationId && ctx.setConversationId(conversationId)) {
+      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
         ctx.notifyConversationId(conversationId);
       }
       break;
@@ -46386,6 +46394,7 @@ var ConnectionManager = class _ConnectionManager {
   // `identityNoticeShown` keeps one notice per episode.
   pendingNewConversation = false;
   identityHold = null;
+  conversationIdentityRevision = null;
   resumeParked = false;
   identityNoticeShown = false;
   reconnectAttempt = 0;
@@ -47578,13 +47587,30 @@ var ConnectionManager = class _ConnectionManager {
       batcher: this.batcher,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      rejectConfiguration: (error) => {
+        this.clearEstablishTimer();
+        this.cancelReconnect();
+        this.setState({ ...this.state, status: "error", error, nextRetryAt: void 0, retryAttempt: void 0 });
+      },
       setLastModel: (m) => {
         this.lastModel = m;
       },
       setSettingsDir: (d) => {
         this.settingsDir = d;
       },
-      setConversationId: (id) => this.adoptConversationId(id),
+      setConversationId: (id, revision, sessionId) => {
+        if (revision !== void 0) {
+          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1) return false;
+          const current = this.conversationIdentityRevision;
+          if (current && current.sessionId === sessionId && revision < current.revision) return false;
+          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId) return false;
+          if (!this.adoptConversationId(id)) return false;
+          this.conversationIdentityRevision = { sessionId, revision };
+          this.send({ type: "session:conversation-id-ack", sessionId, conversationId: id, revision });
+          return true;
+        }
+        return this.adoptConversationId(id);
+      },
       scheduleReconnect: () => this.scheduleReconnect(),
       resetReconnectAttempt: () => {
         this.armStabilityReset();
@@ -47933,6 +47959,11 @@ async function readEntrypointMd(baseDir, kind) {
   await Promise.all(entries2.map(async (entry) => {
     const full = import_path9.default.join(baseDir, entry.name);
     if (entry.isDirectory()) {
+      if (kind === "commands") {
+        const nested = await readEntrypointMd(full, kind);
+        for (const [name, content] of Object.entries(nested)) result[`${entry.name}/${name}`] = content;
+        return;
+      }
       const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : kind === "agents" ? ["AGENT.md", "agent.md", `${entry.name}.md`] : ["COMMAND.md", "command.md", `${entry.name}.md`];
       for (const cand of candidates) {
         const mdPath = import_path9.default.join(full, cand);
@@ -47977,7 +48008,7 @@ async function syncUserDataOnce(serverUrl, token) {
   }
   const hash = tokenHash(token);
   const claudeDir = import_path9.default.join(import_os5.default.homedir(), ".claude");
-  const [skills, agents, commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins] = await Promise.all([
+  const [skills, agents, commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     readEntrypointMd(import_path9.default.join(claudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(claudeDir, "agents"), "agents"),
     readEntrypointMd(import_path9.default.join(claudeDir, "commands"), "commands"),
@@ -47985,9 +48016,10 @@ async function syncUserDataOnce(serverUrl, token) {
     safeReadFile(import_path9.default.join(claudeDir, "settings.json")),
     safeReadFile(import_path9.default.join(claudeDir, "CLAUDE.md")),
     safeReadFile(import_path9.default.join(claudeDir, "AGENTS.md")),
-    scopedToolHookPlugins()
+    scopedToolHookPlugins(),
+    readEntrypointMd(import_path9.default.join(claudeDir, "rules"), "commands")
   ]);
-  const data = { skills, agents, commands: commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
+  const data = { skills, rules, agents, commands: commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/user`;
   try {
     const resp = await fetch(url, {
@@ -48030,7 +48062,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
   }
   const hash = tokenHash(token);
   const dotClaudeDir = import_path9.default.join(projectPath, ".claude");
-  const [skills, rules, agents, commands7, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins] = await Promise.all([
+  const [skills, rules, agents, commands7, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "rules"), "commands"),
     // rules: flat .md, treat like commands
@@ -48042,7 +48074,8 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
     safeReadFile(import_path9.default.join(projectPath, ".claude.json")),
     safeReadFile(import_path9.default.join(projectPath, "AGENTS.md")),
     safeReadFile(import_path9.default.join(dotClaudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(projectPath)
+    scopedToolHookPlugins(projectPath),
+    buildPluginSnapshots(projectPath)
   ]);
   const data = {
     skills,
@@ -48056,7 +48089,8 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
     agentsMd,
     dotAgentsMd,
     projectPath,
-    toolHookPlugins
+    toolHookPlugins,
+    plugins
   };
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/project`;
   try {

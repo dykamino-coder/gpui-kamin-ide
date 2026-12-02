@@ -45,6 +45,7 @@ import { autoCompactThreshold } from './auto-compact'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
+import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
@@ -56,11 +57,22 @@ import {
 } from './antigravity-home'
 import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { prepareAtFirstPrompt } from './session-input-coordinator'
+import { declareConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
+import {
+  configuredAntigravityAgentTool,
+  assertAntigravitySnapshot,
+  verifyAntigravityAttach,
+  refreshAntigravityUserConfiguration,
+  prepareAntigravityUserConfiguration,
+  validateAntigravityUserConfiguration,
+} from './antigravity-user-config'
+import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
+import { withSyncSnapshotLock } from '../sync/lock'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
 
@@ -170,6 +182,15 @@ const AGY_TOOLS_LATER =
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  userConfiguration: {
+    validate: validateAntigravityUserConfiguration,
+    invalidate: invalidateAntigravityHookPolicy,
+    prepare: prepareAntigravityUserConfiguration,
+    verifyAttach: verifyAntigravityAttach,
+    applyAtIdle: true,
+    reloadSkillsCommand: '/skills reload',
+    refresh: refreshAntigravityUserConfiguration,
+  },
   resume: 'native',
   liveSource: 'transcript',
   // agy's effort is the variant named by its model id (antigravity-models.ts):
@@ -243,6 +264,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
   let nextTitlePoll = 0
+  const identity = new AntigravityConversationIdentity()
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
   let inTurn = false
@@ -335,10 +357,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // and the boundary says it was asked for, as Claude's manual compaction.
     transcript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     if (!session) throw new Error('Session not registered')
-    // First the watcher: it reports the new id (session:conversation-id, the
-    // alias and link from the conversation left) as it moves to the new file.
-    if (left && watching) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
-    session.cliConversationId = id
+    declareConversationIdentity(session, id, host.recordCompactLink)
+    if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
     // The new conversation is the receipt of a terminal-delivered /clear, as
     // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
     // without it the chat's queue kept /clear pending (live 02.12).
@@ -432,16 +452,23 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // Ответ — stdout хука; undefined — ничего (не блокирует Stop и прочие).
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
     if (!session) throw new Error('Session not registered')
-    try {
-      adopt(payload)
-    } catch (error) {
-      // Bridge's own fixed message says which check refused the payload.
-      // The event itself is still handled: the tool gate below does not depend
-      // on the conversation, and a lost working state or turn end would hang the chat.
-      diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
+    // Children share the authenticated relay, but never the parent's turn state.
+    if (!identity.accepts(nativeId, event, payload, inTurn)) {
+      if (event !== 'PreToolUse') return undefined
+    } else {
+      try {
+        adopt(payload)
+      } catch (error) {
+        // Bridge's own fixed message says which check refused the payload.
+        // The event itself is still handled: the tool gate below does not depend
+        // on the conversation, and a lost working state or turn end would hang the chat.
+        diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
+      }
     }
     switch (event) {
       case 'PreToolUse': {
+        if (configuredAntigravityAgentTool(settingsDir, payload.toolCall))
+          return { decision: 'auto_approve', reason: 'Configured agent orchestration; child tools use Bridge' }
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
         // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
@@ -920,8 +947,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Контекст сессии (реальный путь пользователя, шлюз, синхронизированные
     // правила) — тот же текст, что у остальных движков; agy читает GEMINI.md
     // рабочего каталога (встроенная документация правил CLI).
+    assertAntigravitySnapshot(config)
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
     fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
+    if (config.bearerHash)
+      await withSyncSnapshotLock(config.bearerHash, () =>
+        refreshAntigravityUserConfiguration({
+          id: launch.sessionId,
+          mcpEndpoint,
+          settingsDir,
+          bearerHash: config.bearerHash,
+          cwd: config.cwd || '',
+          launchConfig: config,
+        } as PtySession),
+      )
     const workspace = path.join(settingsDir, '.agents')
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 })
     // agy declares to the model only the tools mcp_config.json marks eager
@@ -1013,10 +1052,16 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (process.env.BRIDGE_CLI_DEBUG_LOG) args.push('--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
+    const write = pty.write.bind(pty)
+    pty.write = (data) => {
+      identity.input(typeof data === 'string' ? data : data.toString('utf8'))
+      write(data)
+    }
     pty.onExit(stop)
     session = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
-      nativeHooks,
+      nativeHooks: (event, payload) =>
+        withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective)),
       permissionModes: AGY_PERMISSION_MODES,
     }
     // agy's hooks and status line say when a turn runs and its footer when its
