@@ -6,7 +6,7 @@ use super::*;
 use crate::scene::{PaintOperation, Primitive};
 use crate::{AbsoluteLength, CornerClip, Corners, Edges, Overflow, Quad, ScrollHandle, Style, TestAppContext, div, px, size};
 
-struct Empty;
+pub(super) struct Empty;
 
 impl Render for Empty {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -14,12 +14,12 @@ impl Render for Empty {
     }
 }
 
-fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
     Bounds::new(point(px(x), px(y)), size(px(w), px(h)))
 }
 
 /// A box clipping both axes with 10 px corners and 4 px left, 2 px top borders.
-fn rounded(overflow_x: Overflow) -> Style {
+pub(super) fn rounded(overflow_x: Overflow) -> Style {
     let mut style = Style::default();
     style.overflow = point(overflow_x, Overflow::Hidden);
     let r = AbsoluteLength::from(px(10.));
@@ -28,7 +28,7 @@ fn rounded(overflow_x: Overflow) -> Style {
     style
 }
 
-fn quad(window: &mut Window, y: f32) {
+pub(super) fn quad(window: &mut Window, y: f32) {
     let scale = window.scale_factor();
     let bounds = rect(0., y, 10., 10.).scale(scale);
     let content_mask = window.content_mask().scale(scale);
@@ -36,7 +36,7 @@ fn quad(window: &mut Window, y: f32) {
 }
 
 /// The curves of the drawn quads, in paint order.
-fn curves(window: &Window) -> Vec<CornerClip> {
+pub(super) fn curves(window: &Window) -> Vec<CornerClip> {
     let quads = window.next_frame.scene.paint_operations.iter().filter_map(|operation| match operation {
         PaintOperation::Primitive(Primitive::Quad(quad)) => Some(quad.corner_clip.clip()),
         _ => None,

@@ -503,6 +503,11 @@ impl Window {
             node.clip = planned.clip;
             node.chain = planned.chain;
             node.interest = planned.interest;
+            // KaminIDE patch: its chain curve where the plan puts it; the
+            // paint landing then takes it to the place (`ScrollNodeRecord::land`).
+            if node.curve.id() != planned.curve {
+                node.curve = crate::scene::Curve::of(planned.curve);
+            }
         }
         let from = frame.scroll_hitboxes.partition_point(|mark| (mark.index as usize) < start.hitboxes_index);
         for mark in &mut frame.scroll_hitboxes[from..] {
@@ -526,11 +531,17 @@ impl Window {
         let node = |id: ScrollNodeId| plan.scaled(id, scale);
         // Groups come from the rendered frame (`plan_scrolled_replay` refuses a layer's).
         let labels = self.rendered_frame.scene.group_labels(scenes.clone(), record.groups());
-        let groups = self.replay_groups(record.groups(), Some((&labels, &node)));
-        self.replay_scenes_scrolled(scenes, range.start.hit_edge()..range.end.hit_edge(), plan);
+        // KaminIDE patch: stepped, then landed in the place it is in now
+        // (another one if a box around it changed in this frame), as an
+        // in-place replay lands (`with_curve_landing`).
+        let (groups, place) = self.with_curve_landing(record, Point::default(), |window| {
+            let groups = window.replay_groups(record.groups(), Some((&labels, &node)));
+            window.replay_scenes_scrolled(scenes, range.start.hit_edge()..range.end.hit_edge(), plan);
+            groups
+        });
         self.next_frame.scene.relabel = 0;
         self.allow_replayed(record);
-        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups).placed_as(record)
+        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups).landed_in(place)
     }
 
     /// The scene commands `scenes` of the record's scene replayed with the
@@ -569,8 +580,10 @@ impl Window {
         self.land_local_deferred(&scenes, space, here, land);
         let landed: Vec<_> = dependents.iter().map(|&(id, at)| (id, land(at), here)).collect();
         self.next_frame.scroll_dependents.extend(landed);
+        // Their curves, stepped by the plan (`place_scrolled_prepaint`), land with them.
+        let place = self.next_frame.scene.scroll.place;
         for (index, paint, _, main) in mine {
-            self.next_frame.scroll_nodes[index as usize].land(land(paint.start)..land(paint.end), here, main);
+            self.next_frame.scroll_nodes[index as usize].land(land(paint.start)..land(paint.end), here, main, place);
         }
         self.land_in_drawn_layers(from);
     }
@@ -588,7 +601,7 @@ impl Window {
         let (held, rest): (Vec<_>, Vec<_>) = landing.into_iter().partition(|entry| drawn.contains(&entry.2));
         frame.scroll_paint.landing = rest;
         for (index, paint, space, main) in held {
-            frame.scroll_nodes[index as usize].land(paint, space, main);
+            frame.scroll_nodes[index as usize].land(paint, space, main, None);
         }
         let kept: Vec<_> = self.rendered_frame.scroll_dependents.iter().filter(|entry| drawn.contains(&entry.2)).copied().collect();
         self.next_frame.scroll_dependents.extend(kept);
@@ -597,6 +610,8 @@ impl Window {
 
 #[cfg(test)]
 mod corner_clip_tests;
+#[cfg(test)]
+mod corner_clip_step_tests;
 #[cfg(test)]
 mod kinds_tests;
 #[cfg(test)]

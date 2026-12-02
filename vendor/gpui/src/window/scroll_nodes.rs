@@ -99,17 +99,22 @@ pub(crate) struct ScrollNodeRecord {
     /// KaminIDE patch: the curve node of the rounded boxes around the node
     /// when its paint began (`Window::corner_clip`): what it paints is drawn
     /// under it; its curves set inside the parent node move with the
-    /// parent's paint, and a scrolled replay steps them (`plan_scrolled_replay`).
+    /// parent's paint, and a scrolled replay steps them (`plan_scrolled_replay`
+    /// plans it, `place_scrolled_prepaint` takes it). Paint state, like
+    /// `paint`: a copy's lands with its main range (`land`).
     pub(crate) curve: crate::scene::Curve,
     /// Paired with a paint that has not ended yet.
     pub(crate) pending: bool,
 }
 
 impl ScrollNodeRecord {
-    /// Take a landed paint range: the node's `paint` or one of `more`.
-    pub(crate) fn land(&mut self, range: Range<usize>, space: SceneSpace, main: bool) {
+    /// Take a landed paint range: the node's `paint` or one of `more`. With
+    /// the main range its curve lands where its primitives do (`place`, the
+    /// scene's `ScrollBook::place` while they landed; `corner_clip::carried`).
+    pub(crate) fn land(&mut self, range: Range<usize>, space: SceneSpace, main: bool, place: Option<crate::scene::CurveLanding>) {
         if main {
             (self.paint, self.painted_in) = (Some(range), Some(space));
+            self.curve = crate::scene::corner_clip::carried_curve(&self.curve, Point::default(), place);
         } else {
             self.more.push(range);
         }
@@ -542,17 +547,19 @@ impl Window {
         let inside = |paint: &Range<usize>| paint.start >= scenes.start && paint.end <= scenes.end;
         let map = |at: usize| landed + at - scenes.start;
         let nodes = &mut frame.scroll_nodes;
+        let place = frame.scene.scroll.place;
         frame.scroll_paint.landing.retain(|(index, paint, space, main)| {
             let node = &mut nodes[*index as usize];
+            // A layer the copy draws keeps its commands, curves and all.
             if layers.contains(space) {
-                node.land(paint.clone(), *space, *main);
+                node.land(paint.clone(), *space, *main, None);
                 return false;
             }
             if foreign(*space) || !inside(paint) {
                 return true;
             }
             if exact {
-                node.land(map(paint.start)..map(paint.end), here, *main);
+                node.land(map(paint.start)..map(paint.end), here, *main, place);
             }
             false
         });

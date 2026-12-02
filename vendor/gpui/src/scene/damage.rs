@@ -403,6 +403,9 @@ struct Compare<'a> {
 fn same_path(a: &Path<ScaledPixels>, b: &Path<ScaledPixels>) -> bool {
     a.bounds == b.bounds
         && a.content_mask == b.content_mask
+        // KaminIDE patch: the rounded clip it draws through (the moved
+        // comparison makes them alike once it compared them, `Curves`).
+        && a.corner_clip == b.corner_clip
         && a.color == b.color
         && a.color_mapping == b.color_mapping
         && a.vertices.len() == b.vertices.len()

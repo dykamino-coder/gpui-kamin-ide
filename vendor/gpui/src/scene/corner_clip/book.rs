@@ -31,6 +31,22 @@ impl CurveLanding {
     }
 }
 
+/// KaminIDE patch: the curve `id` of paint copied `offset` away and landing
+/// in `place`, as its primitives take it: moved with them
+/// (`record::geometry`), then landed (`Scene::landing`). Every kept handle
+/// of a curve (a scroll node's chain curve, a box run's) goes through here
+/// at the point its paint is copied, so it names what its primitives do.
+fn carried(id: CurveId, offset: crate::Point<crate::ScaledPixels>, place: Option<CurveLanding>) -> CurveId {
+    let id = super::moved(id, offset);
+    place.map_or(id, |place| place.land(id))
+}
+
+/// `carried` of a held curve, holding the result (the same hold if unchanged).
+pub(crate) fn carried_curve(curve: &Curve, offset: crate::Point<crate::ScaledPixels>, place: Option<CurveLanding>) -> Curve {
+    let id = carried(curve.id(), offset, place);
+    if id == curve.id() { curve.clone() } else { Curve::of(id) }
+}
+
 impl Scene {
     /// Hold the node of `id` while this scene lives.
     pub(crate) fn keep_curve(&mut self, id: CurveId) {
@@ -75,8 +91,14 @@ impl Scene {
     /// (`landing`): their commands and finished instances, and the nodes
     /// they hold.
     pub(crate) fn land_group_curves(&self, copy: &mut Scene) {
+        self.land_groups(&mut copy.groups);
+    }
+
+    /// KaminIDE patch: `groups` copied into this scene, landed in its place
+    /// as the commands that composite them land (`landing`).
+    pub(crate) fn land_groups(&self, groups: &mut [crate::scene::PaintGroup]) {
         let Some(place) = self.scroll.place else { return };
-        for group in &mut copy.groups {
+        for group in groups {
             group.scene_mut().land_finished(&place);
         }
     }

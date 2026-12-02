@@ -758,7 +758,7 @@ impl Scene {
     /// by `offset` and clipped by `clip` (`Window::replay_retained_paint_moved`):
     /// commands are placed as `replay_placed` places a record's, and indexed
     /// by a tree packed from their new places, each primitive drawn through
-    /// the rounded clip of where it lands (`place`, `Scene::landing`).
+    /// the rounded clip of where it lands (`ScrollBook::place`, `Scene::landing`).
     /// The range owns the hit entries between its edges `hits`.
     pub(crate) fn replay_moved(
         &mut self,
@@ -767,9 +767,7 @@ impl Scene {
         prev_scene: &Scene,
         offset: Point<ScaledPixels>,
         clip: Bounds<ScaledPixels>,
-        place: Option<CurveLanding>,
     ) {
-        let outer = std::mem::replace(&mut self.scroll.place, place);
         let place = hits::Place { offset, clip: Some(clip), ..self.hit_place() };
         self.hits.append_boxes(&prev_scene.hits, hits, self.paint_operations.len(), place);
         // KaminIDE patch: what a scroll node kept, with its own masks.
@@ -795,7 +793,6 @@ impl Scene {
                 self.replay_image_operation(operation, &prev_scene.book.images);
             }
         }
-        self.scroll.place = outer;
     }
     /// KaminIDE patch: `replay_record` of `scene.copy_record(offset, clip)`
     /// without the intermediate copy: every command is placed (moved by

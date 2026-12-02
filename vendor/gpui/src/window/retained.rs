@@ -278,21 +278,41 @@ impl Window {
     /// The caller guarantees the record comes from the rendered frame.
     pub fn replay_retained_paint(&mut self, record: &RetainedPaint) -> RetainedPaint {
         debug_assert!(record.replayable, "non-replayable paint record");
-        let (start, groups) = (self.paint_index(), self.replay_groups(record.groups(), None));
-        // KaminIDE patch: in place, under another curve node of the boxes
-        // around it (one changed: its radius, its size), its own curves land
-        // under that node; under the same node nothing is looked at.
-        let place = self.corner_clip.clone().unwrap_or_default();
-        let landing = crate::scene::CurveLanding { from: record.place.id(), to: place.id(), level: None };
-        let outer = self.next_frame.scene.scroll.place;
-        if landing.from != landing.to {
-            self.next_frame.scene.scroll.place = Some(landing);
-        }
-        self.reuse_paint(record.range());
-        self.next_frame.scene.scroll.place = outer;
+        let start = self.paint_index();
+        let (groups, place) = self.with_curve_landing(record, Point::default(), |window| {
+            let groups = window.replay_groups(record.groups(), None);
+            window.reuse_paint(record.range());
+            groups
+        });
         self.next_frame.scene.relabel = 0;
         self.allow_replayed(record);
         RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups).landed_in(place)
+    }
+
+    /// KaminIDE patch: run `f`, which copies `record`'s paint `offset` (scene
+    /// pixels) from where it painted, with every curve it copies landing
+    /// under the curve node of where it is now (`Scene::landing`): from the
+    /// node of the place it painted in, moved with it, to the node open now
+    /// (another one when a box around changed its radius or size, or it
+    /// moved). Under the same node nothing is looked at. Every replay of a
+    /// retained part (in place, scrolled, moved) lands through here, its
+    /// commands, its groups and its scroll nodes' curves alike. Returns the
+    /// node it lands under, which the copy keeps (`RetainedPaint::place`).
+    pub(super) fn with_curve_landing<R>(
+        &mut self,
+        record: &RetainedPaint,
+        offset: Point<ScaledPixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> (R, crate::scene::Curve) {
+        let place = self.corner_clip.clone().unwrap_or_default();
+        let from = crate::scene::corner_clip::moved(record.place.id(), offset);
+        let outer = self.next_frame.scene.scroll.place;
+        if from != place.id() {
+            self.next_frame.scene.scroll.place = Some(crate::scene::CurveLanding { from, to: place.id(), level: None });
+        }
+        let result = f(self);
+        self.next_frame.scene.scroll.place = outer;
+        (result, place)
     }
 
     /// The effects of `record` its frame allowed are allowed in this one
@@ -372,18 +392,17 @@ impl Window {
             .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
         // KaminIDE patch: its primitives drawn under the curve node of the
         // place it painted in, moved with it (`record::geometry`), land under
-        // the node of where it is now.
-        let to = self.corner_clip.clone().unwrap_or_default();
-        let from = crate::scene::corner_clip::moved(record.place.id(), offset);
-        let place = (from != to.id()).then_some(crate::scene::CurveLanding { from, to: to.id(), level: None });
-        // KaminIDE patch: a copy under a scroll node is marked under it.
-        match self.replay_source() {
-            Some(source) => self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, source.scene(), offset, clip, place)),
-            None => {
-                let prev = &self.rendered_frame.scene;
-                self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, prev, offset, clip, place))
+        // the node of where it is now (`with_curve_landing`).
+        let ((), to) = self.with_curve_landing(record, offset, |window| {
+            // KaminIDE patch: a copy under a scroll node is marked under it.
+            match window.replay_source() {
+                Some(source) => window.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, source.scene(), offset, clip)),
+                None => {
+                    let prev = &window.rendered_frame.scene;
+                    window.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, prev, offset, clip))
+                }
             }
-        }
+        });
         // A movable record has no listener or state read to allow.
         RetainedPaint::of(start..self.paint_index(), true, (0, 0)).landed_in(to)
     }

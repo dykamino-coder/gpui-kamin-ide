@@ -144,10 +144,14 @@ impl Window {
             }
             copies.push(copy);
         }
+        // KaminIDE patch: in another place (`Window::with_curve_landing`)
+        // the copies' curves and their nodes' land as the commands do.
+        let place = self.next_frame.scene.scroll.place;
+        self.next_frame.scene.land_groups(&mut copies);
         for (index, range, here, main) in landed {
             let node = &mut self.next_frame.scroll_nodes[index as usize];
             match range {
-                Some(range) => node.land(range, here, main),
+                Some(range) => node.land(range, here, main, place),
                 None => node.tear(),
             }
         }

@@ -18,7 +18,7 @@
 use crate::{Bounds, Point, ScaledPixels};
 
 mod book;
-pub(crate) use book::{CurveLanding, land};
+pub(crate) use book::{CurveLanding, carried_curve, land};
 mod table;
 pub use table::{Curve, CurveId, with_corner_clips};
 pub(crate) use table::{mapped, moved, rerooted, stepped, unpin};

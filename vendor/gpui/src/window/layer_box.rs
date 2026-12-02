@@ -168,7 +168,7 @@ impl Window {
             let (scene, bindings) = self.paint_box_run(owner, area, env.clone(), placed.is_none(), cx, &mut paint)?;
             // A run placed from a paint record: the new commands are placed the same way.
             let (scene, bindings) = match placed {
-                Some(placed) => crate::scene::place_run(scene, bindings, placed, env.node)?,
+                Some(placed) => crate::scene::place_run(scene, bindings, placed, &env)?,
                 None => (scene, bindings),
             };
             let mut current = layer.0.content.borrow_mut();
