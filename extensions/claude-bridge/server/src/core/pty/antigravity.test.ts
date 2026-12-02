@@ -1058,6 +1058,34 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     )
   }, 60000)
 
+  it("writes agy's own count of its context after the turn's usage, for the chat's meter", async () => {
+    // Live agy 1.5.20: its status line counted 30681 (its /context) where the
+    // model's usage said 22477, and the meter showed 22.5K.
+    vi.stubEnv('FAKE_AGY_CONTEXT', '1')
+    const cli = await start()
+    for (const text of ['first text', 'second text']) {
+      cli.session.pty.write(`${text}\r`)
+      await expect
+        .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+          timeout: 15000,
+        })
+        .toBe(`Fake response: ${text}`)
+    }
+    const counted = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_context')
+    await expect.poll(() => counted().map((row) => row.contextTokens), { timeout: 15000 }).toEqual([30100, 30200])
+    expect(counted().every((row) => row.engine === 'antigravity')).toBe(true)
+    const all = rows(cli.projection())
+    // Each count follows its turn's usage line, and nothing hangs on it.
+    const usage = all.map((row, i) => (row.subtype === 'api_usage' ? i : -1)).filter((i) => i >= 0)
+    const context = all.map((row, i) => (row.subtype === 'engine_context' ? i : -1)).filter((i) => i >= 0)
+    expect(context[0]).toBeGreaterThan(usage[0]!)
+    expect(context[1]).toBeGreaterThan(usage[1]!)
+    const parents = new Set(all.map((row) => row.parentUuid))
+    expect(counted().some((row) => parents.has(row.uuid))).toBe(false)
+    const { engineContextOf } = await import('../../shared/engine-accounting')
+    expect(counted().map((row) => engineContextOf(row))).toEqual([30100, 30200])
+  }, 60000)
+
   it("follows the new conversation agy's /clear starts instead of refusing its hooks", async () => {
     const cli = await start()
     const followed: string[] = []

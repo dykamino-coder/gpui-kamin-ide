@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
+import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import {
   projectStep,
@@ -27,6 +27,8 @@ type Cursor = {
   gaps?: number[]
   /** The conversation's total cost agy reported last (Status `cost.total_usd`). */
   costUsd?: number
+  /** The context tokens agy counted last (Status `context_window.total_input_tokens`). */
+  contextTokens?: number
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
   branch?: number
@@ -220,6 +222,32 @@ export class AntigravityTranscript {
       fs.appendFileSync(this.output, encoded)
       this.cursor.output += Buffer.byteLength(encoded)
     }
+    this.saveCursor()
+  }
+
+  /** agy's own count of its context window (what its /context shows and its
+   *  auto-compaction compares, 30.7k where the model's usage says 22.5k: the
+   *  categories are agy's estimate). Each new count becomes one bookkeeping
+   *  line after the turn's usage, so the chat's meter reads agy's figure. */
+  context(tokens: number): void {
+    if (!Number.isSafeInteger(tokens) || tokens <= 0) return
+    this.drain()
+    if (this.cursor.contextTokens === tokens) return
+    this.cursor.contextTokens = tokens
+    const uuid = createHash('sha256').update(`${this.nativeId}:context:${this.cursor.output}:${tokens}`).digest('hex')
+    const entry = {
+      type: 'system',
+      subtype: ENGINE_CONTEXT_SUBTYPE,
+      uuid,
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      timestamp: new Date().toISOString(),
+      contextTokens: tokens,
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
     this.saveCursor()
   }
 

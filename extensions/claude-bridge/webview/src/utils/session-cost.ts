@@ -6,7 +6,7 @@
 // that reports its own cost (`system/engine_cost` lines) is shown at that figure.
 //
 // Per-million-token rates in USD.
-import { engineCostOf, isEngineUsageLine, lineEngine } from '../../../server/src/shared/engine-accounting'
+import { engineContextOf, engineCostOf, isEngineUsageLine, lineEngine } from '../../../server/src/shared/engine-accounting'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '../../shared/types'
@@ -233,6 +233,9 @@ export function computeContextStats(
   const messageCosts = new Map<string, number>()
   let lastCompact: { postTokens?: number } | null = null
   let switchedSinceUsage = false
+  // An engine's own count of its window (`system/engine_context`), newer than
+  // the latest usage line: what the engine's /context shows and compacts by.
+  let latestEngineContext: number | null = null
 
   for (const e of entries) {
     if ((e.isSidechain || e.subagentId) && e.type !== 'assistant') continue
@@ -242,6 +245,7 @@ export function computeContextStats(
       lastCompact = e.compactMetadata ?? {}
       latestUsage = null
       latestUsedTokens = -1
+      latestEngineContext = null
       continue
     }
     if (isLiveSegment && e.type === 'system' && e.subtype === 'engine_switch') {
@@ -250,7 +254,14 @@ export function computeContextStats(
       switchedSinceUsage = true
       latestUsage = null
       latestUsedTokens = -1
+      latestEngineContext = null
       lastCompact = null
+      continue
+    }
+    const counted = engineContextOf(e)
+    if (counted !== null) {
+      latestEngineContext = counted
+      if (counted > peakUsedTokens && peakUsage) peakUsedTokens = counted
       continue
     }
     const reported = engineCostOf(e)
@@ -304,6 +315,7 @@ export function computeContextStats(
     }
     // Chronological input → last assignment is the newest real turn.
     switchedSinceUsage = false
+    latestEngineContext = null
     latestUsedTokens = used
     latestUsage = usage
     latestWindow = window
@@ -348,6 +360,12 @@ export function computeContextStats(
   if (isLiveSegment && switchedSinceUsage) {
     used = null
     freshness = 'switch'
+  }
+  // After its usage line, after a compaction or a switch: the engine's own
+  // count is the newest word on the window (agy: 30.7k where usage says 22.5k).
+  if (isLiveSegment && latestEngineContext !== null) {
+    used = latestEngineContext
+    freshness = 'usage'
   }
   const pct = used === null ? null : Math.min(100, Math.round((used / limit) * 100))
   return {

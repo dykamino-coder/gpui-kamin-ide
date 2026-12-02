@@ -287,12 +287,33 @@ const cost = () =>
   process.env.FAKE_AGY_COST === '1' && turns > 0
     ? { cost: { total_usd: 0.0125 * turns, subagent_usd: 0, estimated: true } }
     : {}
+// FAKE_AGY_CONTEXT=1: agy 1.5.20's StatusLineData.context_window. Its own
+// count (used_percentage of the window: invented 30000 + 100 per turn) is
+// larger than the model usage of the turn (current_usage, 22000 per turn),
+// as live; current_usage is null before the first turn.
+const SIZE = 1048576
+const contextWindow = () =>
+  process.env.FAKE_AGY_CONTEXT === '1'
+    ? {
+        context_window: {
+          total_input_tokens: turns ? 30000 + 100 * turns : 0,
+          total_output_tokens: turns ? 23 : 0,
+          context_window_size: SIZE,
+          used_percentage: turns ? ((30000 + 100 * turns) / SIZE) * 100 : 0,
+          remaining_percentage: turns ? 100 - ((30000 + 100 * turns) / SIZE) * 100 : 100,
+          current_usage: turns
+            ? { input_tokens: 22000, output_tokens: 23, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+            : null,
+        },
+      }
+    : {}
 const status = (agent_state) =>
   command(settings.statusLine.command, {
     conversation_id: id,
     transcript_path: reported,
     agent_state,
     ...cost(),
+    ...contextWindow(),
     model: ranTurn ? { id: model, display_name: model, effort: null } : null,
     // Invented buckets in agy's StatusLineData.quota shape; one disabled.
     quota: {

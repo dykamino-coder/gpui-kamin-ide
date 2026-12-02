@@ -371,4 +371,26 @@ describe('engine price tables from the registry in the cost chip', () => {
     // A Claude line is never another engine's cost.
     expect(computeContextStats([{ ...own('c:1', 1), engine: undefined }] as any, true, null)).toBeNull()
   })
+
+  it("fills the meter with the engine's own count of its context when it gives one", () => {
+    // Live agy 1.5.20: usage 22477 for the turn, agy itself counts 30681 (its
+    // /context, and what its auto-compaction compares): the meter said 22.5K.
+    const counted = (uuid: string, contextTokens: unknown) =>
+      ({ type: 'system', subtype: 'engine_context', engine: 'antigravity', uuid, contextTokens })
+    const session = { autoCompactAt: 469_200 }
+    const turn = agyUsage('a:1', 'gemini-4-neon-high', 22_477, 0, 23)
+    expect(computeContextStats([turn] as any, true, null, session)!.used).toBe(22_477)
+    const live = computeContextStats([turn, counted('x:1', 30_681)] as any, true, null, session)!
+    expect(live.used).toBe(30_681)
+    expect(live.pct).toBe(Math.round((30_681 / 469_200) * 100))
+    // The newest line speaks: a later turn's usage without a count replaces it.
+    expect(computeContextStats([turn, counted('x:1', 30_681), agyUsage('a:2', 'gemini-4-neon-high', 23_000, 0, 5)] as any, true, null, session)!.used).toBe(23_000)
+    // After a compaction agy's count of the compacted window is the meter.
+    const compacted = [turn, counted('x:1', 30_681), { type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'manual' } }, counted('x:2', 31_300)]
+    expect(computeContextStats(compacted as any, true, null, session)).toMatchObject({ used: 31_300, freshness: 'usage' })
+    // Malformed counts and Claude lines are ignored; the cost stays the usage's.
+    const bad = computeContextStats([turn, counted('x:3', -5), counted('x:4', 'many'), { ...counted('x:5', 99_999), engine: undefined }] as any, true, null, session)!
+    expect(bad.used).toBe(22_477)
+    expect(live.engineCosts).toEqual(computeContextStats([turn] as any, true, null, session)!.engineCosts)
+  })
 })

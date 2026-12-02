@@ -628,9 +628,23 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       )
       .slice(0, 30)
       .join(' ')
+    learnContext(status.context_window)
     if (statusShapes.has(shape) || statusShapes.size >= 4) return
     statusShapes.add(shape)
     diagnostic('status line shape', { shape })
+  }
+  // agy's own count of its context (StatusLineData.context_window). Live agy
+  // 1.5.20 after one turn: used_percentage 2.9259…% of context_window_size
+  // 1048576 = 30681 = its /context total, while current_usage.input_tokens
+  // 22477 is the model's usage the chat's meter read before. agy compacts by
+  // its own count, so the meter shows it. The occupancy is taken from the
+  // percentage, not total_input_tokens: in Claude's status line that field
+  // is a running sum over the session.
+  const learnContext = (window: unknown) => {
+    if (!record(window) || !record(window.current_usage)) return
+    const { used_percentage: percent, context_window_size: size } = window
+    if (typeof percent !== 'number' || typeof size !== 'number' || !(percent > 0) || !(size > 0)) return
+    transcript?.context(Math.round((percent / 100) * size))
   }
   // agy's own cost of the conversation (StatusLineData.cost {total_usd,
   // subagent_usd, estimated}): the chat's cost line prefers it to Bridge's
