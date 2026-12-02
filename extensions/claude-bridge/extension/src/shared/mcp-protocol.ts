@@ -150,7 +150,7 @@ export type ServerMessage =
   | ({ type: 'codex:auth'; sessionId?: string } & import('./types').CodexAccountInfo)
   | { type: 'session:output'; data: string }
   | { type: 'session:exit'; code: number; sessionId: string }
-  | { type: 'session:error'; error: string; fatal?: boolean }
+  | { type: 'session:error'; error: string; fatal?: boolean; configurationRejected?: boolean }
   | {
       type: 'mcp:call'
       taskDeadlineMs?: number

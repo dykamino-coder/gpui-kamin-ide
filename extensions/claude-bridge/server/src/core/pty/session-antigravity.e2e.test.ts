@@ -345,6 +345,18 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
       const { getUserSyncDir } = await import('../sync/storage')
       expect(fs.readFileSync(path.join(getUserSyncDir(hash), 'skills/http-safe/SKILL.md'), 'utf8')).toBe('SHARED_SKILL')
+      const rejected = await Client.open(port)
+      try {
+        rejected.send({ type: 'session:create', token: 'tok-a', engine: 'antigravity', cwd: '/work/rev58-http' })
+        expect(await rejected.next((f) => f.type === 'session:error')).toMatchObject({
+          fatal: false,
+          configurationRejected: true,
+          error: expect.stringContaining('http'),
+        })
+        expect(rejected.ws.readyState).toBe(WebSocket.OPEN)
+      } finally {
+        rejected.close()
+      }
     } finally {
       own.close()
     }
@@ -364,7 +376,13 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         cwd: '/work/rev58-stale',
       })
       const frame = await client.next((f) => ['session:error', 'session:created'].includes(f.type))
-      expect(frame).toMatchObject({ type: 'session:error', error: expect.stringMatching(/sync|snapshot/i) })
+      expect(frame).toMatchObject({
+        type: 'session:error',
+        fatal: false,
+        configurationRejected: true,
+        error: expect.stringMatching(/sync|snapshot/i),
+      })
+      expect(client.ws.readyState).toBe(WebSocket.OPEN)
     } finally {
       client.send({ type: 'session:end' })
       client.close()

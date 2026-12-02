@@ -18,6 +18,9 @@ import type { ConversationManifest, ConversationSegment } from '../conversation/
 import type { PtySession, SessionConfig } from './types'
 import type { UserConfigRoots } from './user-config-snapshot'
 
+/** Configuration refusal is recoverable without discarding the transport. */
+export class EngineConfigurationError extends Error {}
+
 /** Services of the core a driver's session needs. */
 export interface EngineSessionHost {
   /** Put the session in the sessions map and release its admission slot. */

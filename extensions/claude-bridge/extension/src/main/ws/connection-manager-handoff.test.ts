@@ -79,3 +79,15 @@ it('bounds a missing handoff reply, keeps its outcome visible, and queues an imm
   f.internal.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: ['lost'] })
   expect(connect).toHaveBeenCalledOnce()
 })
+
+it('keeps configuration refusal visible on the open transport without an establish or reconnect loop', async () => {
+  const f = fixture()
+  const connect = vi.spyOn(f.manager, 'connect').mockImplementation(() => {})
+  f.internal.armEstablishTimer()
+  f.internal.dispatchMessage({ type: 'session:error', fatal: false, configurationRejected: true, error: 'Unsupported HTTP hook' })
+  expect(f.manager.getState()).toMatchObject({ status: 'error', error: 'Unsupported HTTP hook' })
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(f.socket.close).not.toHaveBeenCalled()
+  expect(connect).not.toHaveBeenCalled()
+  expect(f.manager.getState()).toMatchObject({ status: 'error', error: 'Unsupported HTTP hook' })
+})

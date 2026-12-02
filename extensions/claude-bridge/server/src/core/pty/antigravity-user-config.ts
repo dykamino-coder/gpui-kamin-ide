@@ -15,17 +15,19 @@ import type { UserConfigRoots } from './user-config-snapshot'
 import type { PtySession } from './types'
 import type { SessionConfig } from '../types/pty'
 import { getProjectSyncDir } from '../sync/storage'
+import { EngineConfigurationError } from './engine-driver'
 
 /** A failed upload is not permission to launch against an older user's data. */
 export function assertAntigravitySnapshot(config: SessionConfig): void {
-  if (config.hookSyncFailed) throw new Error('Configuration snapshot synchronization failed; retry synchronization')
+  if (config.hookSyncFailed)
+    throw new EngineConfigurationError('Configuration snapshot synchronization failed; retry synchronization')
   if (
     config.bearerHash &&
     config.cwd &&
     config.codexHookProtocol === 1 &&
     !fs.existsSync(path.join(getProjectSyncDir(config.bearerHash, config.cwd), 'plugins.json'))
   )
-    throw new Error(
+    throw new EngineConfigurationError(
       'Current project configuration snapshot is missing; synchronize this project before starting Antigravity',
     )
 }
@@ -226,6 +228,14 @@ function convert(
 }
 
 function prepareGeneration(session: PtySession, roots?: UserConfigRoots) {
+  try {
+    return prepareGenerationFiles(session, roots)
+  } catch (error) {
+    throw new EngineConfigurationError(error instanceof Error ? error.message : String(error))
+  }
+}
+
+function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
   const { settingsDir, bearerHash, cwd } = session
   if (!bearerHash) throw new Error('Configuration snapshot requires an owner')
   const snapshot = userConfigSnapshot(bearerHash, cwd, roots)

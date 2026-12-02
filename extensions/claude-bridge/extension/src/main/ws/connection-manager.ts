@@ -1765,6 +1765,11 @@ export class ConnectionManager {
       batcher: this.batcher,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      rejectConfiguration: (error) => {
+        this.clearEstablishTimer()
+        this.cancelReconnect()
+        this.setState({ ...this.state, status: 'error', error, nextRetryAt: undefined, retryAttempt: undefined })
+      },
       setLastModel: (m) => {
         this.lastModel = m
       },

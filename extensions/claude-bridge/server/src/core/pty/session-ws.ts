@@ -91,7 +91,8 @@ export const SWITCH_RETURNED_WARNING =
   'The chat moved to the other engine before this queued message was confirmed, so it was not sent on. ' +
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
-import { sendSessionError as sendError } from './session-error'
+import { sendSessionError as sendError, sendConfigurationError } from './session-error'
+import { EngineConfigurationError } from './engine-driver'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
@@ -789,6 +790,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               })
             } catch (err) {
               if (!ownsStartup(operation)) return
+              if (err instanceof EngineConfigurationError) {
+                sendConfigurationError(ws, err.message)
+                return
+              }
               const errMsg = err instanceof Error ? err.message : String(err)
               errorLog('Failed to create session', { error: errMsg })
               sendError(
@@ -1007,7 +1012,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
                 })
               } catch (error) {
-                if (ownsStartup(operation)) sendError(ws, String(error))
+                if (ownsStartup(operation)) sendConfigurationError(ws, String(error))
                 return
               }
               if (!ownsStartup(operation)) return
@@ -1205,6 +1210,10 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               })
             } catch (err) {
               if (!ownsStartup(operation)) return
+              if (err instanceof EngineConfigurationError) {
+                sendConfigurationError(ws, err.message)
+                return
+              }
               const errMsg = err instanceof Error ? err.message : String(err)
               if (err instanceof ResumeNotFoundError) {
                 ws.send(JSON.stringify({ type: 'session:resume-not-found' }))

@@ -57,6 +57,7 @@ export interface HandlerCtx {
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
   terminateSessionWithError: (error: string) => void
+  rejectConfiguration: (error: string) => void
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
   notifyAuthenticated: () => void
@@ -200,6 +201,10 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
 
     case 'session:error':
+      if (msg.configurationRejected) {
+        ctx.rejectConfiguration(msg.error)
+        break
+      }
       if (msg.fatal === false)
         ctx.window.webContents.send('session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
       else ctx.terminateSessionWithError(msg.error)
