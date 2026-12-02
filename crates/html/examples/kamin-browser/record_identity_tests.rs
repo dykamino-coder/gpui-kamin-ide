@@ -26,6 +26,27 @@ fn focus(view: &Entity<crate::app::Browser>, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn timing_wheel_dispatch_reaches_recording_listeners_without_reborrowing(cx: &mut TestAppContext) {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (view, cx, _) = open(cx);
+    super::record_tests::draw(cx);
+    cx.update(|window, cx| {
+        let journal = kamin_html::why::WindowJournal::new(window, cx);
+        crate::timing::wheel(&view, false, &journal, window, cx);
+    });
+    let path = cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            let path = v.hud.recorder.as_ref().unwrap().path.clone();
+            v.toggle_record(window, cx);
+            path
+        })
+    });
+    let (_, rows) = read(&path);
+    let wheel = rows.iter().find(|r| r["action"] == "wheel").unwrap();
+    assert!(wheel["dispatch_id"].is_string(), "{rows:?}");
+}
+
+#[gpui::test]
 fn stopping_f9_preserves_active_dispatch_identity(cx: &mut TestAppContext) {
     let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let (view, cx, _) = open(cx);
