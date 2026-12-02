@@ -43,7 +43,7 @@ impl BandFlow {
                         self.probe_scopes(),
                         self.build,
                     );
-                    p.engine = Some(retained);
+                    p.keep_prepared(retained);
                     plan(&kids, cb, contain_floats, &mut p)
                 });
                 self.plan.insert_made(plan, begun)

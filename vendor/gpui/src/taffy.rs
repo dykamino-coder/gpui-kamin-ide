@@ -523,6 +523,10 @@ impl TaffyLayoutEngine {
         size: Size<Pixels>,
         scale_factor: f32,
     ) {
+        // KaminIDE patch: a served root (`crate::solved`) has its geometry.
+        if id.stub_index().is_some() {
+            return;
+        }
         let style = self.taffy.style(id.0).expect(EXPECT_MESSAGE);
         let stretch_width = style.size.width.is_auto();
         let stretch_height = style.size.height.is_auto();
@@ -621,6 +625,7 @@ impl TaffyLayoutEngine {
         cx: &mut App,
     ) {
         crate::frame_perf::LAYOUT_RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::solved::count(|work| work.layouts += 1);
         if self.frame_tree && !self.computed_layouts.contains(&id) {
             let sink = &cx.instrumentation().layout_inputs;
             if sink.enabled() {
@@ -933,16 +938,24 @@ impl TaffyLayoutEngine {
             .unwrap_or((parent_x + layout.location.x, parent_y + layout.location.y));
         self.absolute_unrounded.insert(id, (ax, ay));
 
-        let (rx, ry) = (ax.round(), ay.round());
-        let bounds = Bounds {
-            origin: point(Pixels(rx / scale_factor), Pixels(ry / scale_factor)),
-            size: size(
-                Pixels(((ax + layout.size.width).round() - rx) / scale_factor),
-                Pixels(((ay + layout.size.height).round() - ry) / scale_factor),
-            ),
-        };
+        let bounds = rounded_bounds(ax, ay, layout.size.width, layout.size.height, scale_factor);
         self.absolute_layout_bounds.insert(id, bounds);
         bounds
+    }
+
+    /// KaminIDE patch: every node of the subtree `root` with its solved
+    /// geometry, for a recording window (`crate::solved`).
+    pub(crate) fn solved_subtree(&self, root: LayoutId, f: &mut dyn FnMut(LayoutId, crate::solved::SolvedNode)) {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
+            f(id, crate::solved::SolvedNode {
+                location: [layout.location.x, layout.location.y],
+                size: [layout.size.width, layout.size.height],
+                shift: self.taffy.content_shift(id.into()),
+            });
+            stack.extend(self.taffy.children_slice(id.into()).iter().map(|&c| LayoutId::from(c)));
+        }
     }
 }
 
@@ -955,6 +968,37 @@ impl LayoutId {
     fn to_taffy_slice(node_ids: &[Self]) -> &[taffy::NodeId] {
         // SAFETY: LayoutId is repr(transparent) to taffy::tree::NodeId.
         unsafe { std::mem::transmute::<&[LayoutId], &[taffy::NodeId]>(node_ids) }
+    }
+
+    /// KaminIDE patch: the high word of a serving window's stub (`crate::solved`).
+    /// As a Taffy key its version never matches a node, so a stub that reached a
+    /// Taffy tree would panic there instead of naming another node.
+    const STUB: u64 = 0xffff_fff0 << 32;
+
+    /// KaminIDE patch: the stub `index` of a serving window.
+    pub(crate) fn stub(index: u32) -> Self {
+        LayoutId(NodeId::from(Self::STUB | u64::from(index)))
+    }
+
+    /// KaminIDE patch: the stub index, if this is a serving window's stub.
+    pub(crate) fn stub_index(self) -> Option<u32> {
+        let raw = u64::from(self.0);
+        (raw & !0xffff_ffff == Self::STUB).then_some(raw as u32)
+    }
+}
+
+/// KaminIDE patch: the window bounds of a box at unrounded absolute place
+/// (`ax`, `ay`) of size (`w`, `h`), physical pixels: edges rounded on the
+/// absolute coordinate, the size the difference of the rounded edges (see
+/// `TaffyLayoutEngine::layout_bounds`; a serving window rounds the same way).
+pub(crate) fn rounded_bounds(ax: f32, ay: f32, w: f32, h: f32, scale_factor: f32) -> Bounds<Pixels> {
+    let (rx, ry) = (ax.round(), ay.round());
+    Bounds {
+        origin: point(Pixels(rx / scale_factor), Pixels(ry / scale_factor)),
+        size: size(
+            Pixels(((ax + w).round() - rx) / scale_factor),
+            Pixels(((ay + h).round() - ry) / scale_factor),
+        ),
     }
 }
 

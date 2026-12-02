@@ -135,6 +135,7 @@ use isolated::{IsolatedDraw, RootRanges};
 mod retained_layout_inputs;
 pub use retained_layout_inputs::RetainedLayoutInputs;
 mod retained_layout;
+mod solved_layout;
 mod update_rendering;
 pub use update_rendering::ElementPlace;
 pub use retained_layout::{ElementIdContext, ElementLayoutContext, RetainedLayout};
@@ -1549,6 +1550,8 @@ pub struct Window {
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     /// KaminIDE patch: `set_scroll_interest_margin`.
     pub(crate) scroll_interest_margin: Pixels,
+    /// KaminIDE patch: the solved-layout mode and its frame state (`set_solved_layout`).
+    pub(crate) solved: std::cell::RefCell<Option<crate::solved::Session>>,
     /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
     pub(crate) hit_space: u64,
     /// KaminIDE patch: the effect of the live group paint_group opens now
@@ -2534,6 +2537,7 @@ impl Window {
             plane_contexts: Vec::new(),
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
+            solved: Default::default(),
             hit_space: 0,
             live_reach: None,
             hit_clip: None,
@@ -4021,9 +4025,12 @@ impl Window {
         // and which caller drew (the platform frame request or a forced draw).
         crate::dirty_sources::trace::mark("draw");
         crate::scene::no_run::drawn();
+        // KaminIDE patch: a solved-layout mode names what this draw requests.
+        let names = self.solved_begin_draw();
         // KaminIDE patch: the hosts lay out before the paint pass (`update_rendering`).
         self.update_rendering(cx);
         let drawn = self.with_paint_pass(|window| window.draw_frame(cx));
+        self.solved_end_draw(names);
         self.trace_unpainted_anchors();
         // A frame takes what reads set aside; the rest is stale, like the
         // states a frame does not access.
@@ -6894,17 +6901,21 @@ impl Window {
 
         cx.layout_id_buffer.clear();
         cx.layout_id_buffer.extend(children);
+        if let Some(id) = self.solved_stub(&cx.layout_id_buffer, false) {
+            return id;
+        }
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         self.reserve_layout_nodes();
 
-        self.layout_engine.as_mut().unwrap().request_layout_refined(
+        let id = self.layout_engine.as_mut().unwrap().request_layout_refined(
             style,
             refinement,
             rem_size,
             scale_factor,
             &cx.layout_id_buffer,
-        )
+        );
+        self.solved_note(id, false)
     }
 
     /// KaminIDE patch: borrow the style so recursive elements need not move it on the stack.
@@ -6919,16 +6930,20 @@ impl Window {
 
         cx.layout_id_buffer.clear();
         cx.layout_id_buffer.extend(children);
+        if let Some(id) = self.solved_stub(&cx.layout_id_buffer, false) {
+            return id;
+        }
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         self.reserve_layout_nodes();
 
-        self.layout_engine.as_mut().unwrap().request_layout(
+        let id = self.layout_engine.as_mut().unwrap().request_layout(
             style,
             rem_size,
             scale_factor,
             &cx.layout_id_buffer,
-        )
+        );
+        self.solved_note(id, false)
     }
 
     /// KaminIDE patch: key the next measured leaf request of the frame tree.
@@ -6938,6 +6953,10 @@ impl Window {
     /// key must cover every input of the measure function. The window's rem
     /// size and scale factor are part of the key.
     pub fn set_next_layout_key(&mut self, key: u64) {
+        // A serving window claims nothing: the key would wait for a later request.
+        if self.solved_layout_serving() {
+            return;
+        }
         use std::hash::{Hash, Hasher};
         let mut hasher = collections::FxHasher::default();
         key.hash(&mut hasher);
@@ -6961,14 +6980,22 @@ impl Window {
     /// node's whole subtree has the same inputs (styles, children, keyed
     /// measurements) as then.
     pub fn layout_stamp(&mut self, id: LayoutId) -> Option<u64> {
+        // A stub has no inputs of an earlier pass (`crate::solved`).
+        if id.stub_index().is_some() {
+            return None;
+        }
         self.layout_engine
             .as_mut()
             .and_then(|engine| engine.layout_stamp(id))
     }
 
     /// KaminIDE patch: a host value attached to a layout node by
-    /// `set_layout_memo`, while the node keeps its stamp.
+    /// `set_layout_memo`, while the node keeps its stamp; a stub's is the
+    /// value the recorded node was given.
     pub fn layout_memo(&self, id: LayoutId) -> Option<std::rc::Rc<dyn std::any::Any>> {
+        if let Some(index) = id.stub_index() {
+            return self.solved_answer(index, crate::solved::Read::Memo, 0).flatten();
+        }
         self.layout_engine
             .as_ref()
             .and_then(|engine| engine.layout_memo(id))
@@ -6977,6 +7004,10 @@ impl Window {
     /// KaminIDE patch: attach a value that the host derived only from the
     /// node's subtree inputs. It is dropped when a pass does not claim the node.
     pub fn set_layout_memo(&mut self, id: LayoutId, memo: std::rc::Rc<dyn std::any::Any>) {
+        if id.stub_index().is_some() {
+            return;
+        }
+        self.solved_keep(id, crate::solved::Read::Memo, 0, &Some(memo.clone()));
         if let Some(engine) = self.layout_engine.as_mut() {
             engine.set_layout_memo(id, memo);
         }
@@ -7011,17 +7042,21 @@ impl Window {
             + 'static,
     {
         self.invalidator.debug_assert_prepaint();
+        if let Some(id) = self.solved_stub(&[], true) {
+            return id;
+        }
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
         self.reserve_layout_nodes();
-        self.layout_engine
+        let id = self.layout_engine
             .as_mut()
             .unwrap()
             .request_measured_layout(style, rem_size, scale_factor, move |known, available, window, cx| {
                 scope.enter(window, |window| measure(known, available, window, cx))
-            })
+            });
+        self.solved_note(id, true)
     }
 
     /// То же, что `request_measured_layout`, но замер отдаёт ещё и первую
@@ -7044,18 +7079,22 @@ impl Window {
         measure: F,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        if let Some(id) = self.solved_stub(&[], true) {
+            return id;
+        }
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
         self.reserve_layout_nodes();
         let mut measure = measure;
-        self.layout_engine
+        let id = self.layout_engine
             .as_mut()
             .unwrap()
             .request_measured_layout_with_baseline(style, rem_size, scale_factor, move |known, available, window, cx| {
                 scope.enter(window, |window| measure(known, available, window, cx))
-            })
+            });
+        self.solved_note(id, true)
     }
 
     /// KaminIDE patch: то же, но замер отдаёт ПЕРВУЮ и ПОСЛЕДНЮЮ базовые
@@ -7075,23 +7114,30 @@ impl Window {
         measure: F,
     ) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
+        if let Some(id) = self.solved_stub(&[], true) {
+            return id;
+        }
 
         let rem_size = self.rem_size();
         let scale_factor = self.scale_factor();
         let scope = self.measure_scope();
         self.reserve_layout_nodes();
         let mut measure = measure;
-        self.layout_engine
+        let id = self.layout_engine
             .as_mut()
             .unwrap()
             .request_measured_layout_with_baselines(style, rem_size, scale_factor, move |known, available, window, cx| {
                 scope.enter(window, |window| measure(known, available, window, cx))
-            })
+            });
+        self.solved_note(id, true)
     }
 
     /// KaminIDE patch: размер узла без округления к физической точке (см.
     /// `TaffyLayoutEngine::layout_size_unrounded`).
     pub fn layout_size_unrounded(&mut self, layout_id: LayoutId) -> Size<Pixels> {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_exact(index).1;
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_ref()
@@ -7102,23 +7148,28 @@ impl Window {
     /// KaminIDE patch: the bars the last layout decided for a node whose bars layout
     /// decides (see `TaffyLayoutEngine::layout_scrollbars`).
     pub fn layout_scrollbars(&self, layout_id: LayoutId) -> Option<[bool; 2]> {
-        self.layout_engine.as_ref()?.layout_scrollbars(layout_id)
+        self.solved_read(layout_id, crate::solved::Read::Scrollbars, 0, || {
+            self.layout_engine.as_ref()?.layout_scrollbars(layout_id)
+        })
     }
 
     /// KaminIDE patch: the descendants reaching farthest along an axis in the last
-    /// layout of a node (see `TaffyLayoutEngine::overflow_reach`); diagnostics only.
+    /// layout of a node (see `TaffyLayoutEngine::overflow_reach`); diagnostics only
+    /// (none for a stub).
     pub fn layout_overflow_reach(&self, layout_id: LayoutId, vertical: bool) -> Vec<String> {
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_ref()
+            .filter(|_| layout_id.stub_index().is_none())
             .map_or_else(Vec::new, |engine| engine.overflow_reach(layout_id, vertical, scale_factor))
     }
 
     /// KaminIDE patch: a node and its ancestors' sizing styles (see
-    /// `TaffyLayoutEngine::layout_ancestry`); diagnostics only.
+    /// `TaffyLayoutEngine::layout_ancestry`); diagnostics only (none for a stub).
     pub fn layout_ancestry(&self, layout_id: LayoutId, depth: usize) -> Vec<String> {
         self.layout_engine
             .as_ref()
+            .filter(|_| layout_id.stub_index().is_none())
             .map_or_else(Vec::new, |engine| engine.layout_ancestry(layout_id, depth))
     }
 
@@ -7126,16 +7177,21 @@ impl Window {
     /// `TaffyLayoutEngine::layout_content_size_unrounded`).
     pub fn layout_content_size_unrounded(&mut self, layout_id: LayoutId) -> Size<Pixels> {
         let scale_factor = self.scale_factor();
-        self.layout_engine
-            .as_ref()
-            .unwrap()
-            .layout_content_size_unrounded(layout_id, scale_factor)
+        self.solved_read(layout_id, crate::solved::Read::ContentSize, 0, || {
+            self.layout_engine
+                .as_ref()
+                .unwrap()
+                .layout_content_size_unrounded(layout_id, scale_factor)
+        })
     }
 
     /// KaminIDE patch: начало узла в окне без округления к физической точке
     /// (см. `TaffyLayoutEngine::layout_origin_unrounded`); как `layout_bounds`,
     /// со смещением текущего элемента.
     pub fn layout_origin_unrounded(&mut self, layout_id: LayoutId) -> Point<Pixels> {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_origin(index) + self.element_offset();
+        }
         let scale_factor = self.scale_factor();
         let origin = self
             .layout_engine
@@ -7148,44 +7204,72 @@ impl Window {
     /// KaminIDE patch: охват линий элемента по физической оси из завершённого размещения Taffy.
     /// Возвращает индексы линий с 1, включая ведущие неявные дорожки.
     pub fn grid_item_lines(&self, child: LayoutId, axis: crate::Axis) -> Option<(u16, u16)> {
-        self.layout_engine.as_ref()?.grid_item_lines(child, axis)
+        self.solved_read(child, crate::solved::Read::GridItemLines, axis as u64, || {
+            self.layout_engine.as_ref()?.grid_item_lines(child, axis)
+        })
     }
 
     /// KaminIDE patch: layout parent identity, independent of physical coordinates.
     pub fn parent_layout_id(&self, child: LayoutId) -> Option<LayoutId> {
+        if let Some(index) = child.stub_index() {
+            return self.solved_parent(index);
+        }
         self.layout_engine.as_ref()?.parent_layout_id(child)
     }
 
     /// KaminIDE patch: registration identity survives neither a frame clear nor a nested engine.
     pub fn layout_tree_id(&self) -> crate::LayoutTreeId {
+        if let Some(tree) = self.solved_tree() {
+            return tree;
+        }
         self.layout_engine.as_ref().expect("layout engine during registration").layout_tree_id()
     }
 
     /// KaminIDE patch: final normal geometry excludes element/paint/transform offsets.
     pub fn final_layout(&self, id: LayoutId, tree: crate::LayoutTreeId) -> Option<crate::FinalLayout> {
-        self.layout_engine.as_ref()?.final_layout(id, tree, self.scale_factor())
+        let mut layout = self.solved_final(id, tree, crate::solved::Read::FinalLayout, 0, || {
+            self.layout_engine.as_ref()?.final_layout(id, tree, self.scale_factor())
+        })?;
+        // A stub's layout space names this frame's tree and its root stub.
+        if id.stub_index().is_some() {
+            layout.space.epoch.tree = tree;
+            layout.space.root = std::iter::successors(Some(id), |&n| self.parent_layout_id(n))
+                .last()
+                .unwrap_or(id);
+        }
+        Some(layout)
     }
 
     /// KaminIDE patch: static-position geometry from the matching performed measurement.
     pub fn final_static_position(&self, id: LayoutId, tree: crate::LayoutTreeId, key: usize) -> Option<crate::MeasuredStaticPosition> {
-        self.layout_engine.as_ref()?.final_static_position(id, tree, key, self.scale_factor())
+        self.solved_final(id, tree, crate::solved::Read::FinalStaticPosition, key as u64, || {
+            self.layout_engine.as_ref()?.final_static_position(id, tree, key, self.scale_factor())
+        })
     }
 
     /// KaminIDE patch: completed flex-line geometry, before visual translation.
     pub fn final_flex_line(&self, id: LayoutId, tree: crate::LayoutTreeId) -> Option<Bounds<Pixels>> {
-        self.layout_engine.as_ref()?.final_flex_line(id, tree, self.scale_factor())
+        self.solved_final(id, tree, crate::solved::Read::FinalFlexLine, 0, || {
+            self.layout_engine.as_ref()?.final_flex_line(id, tree, self.scale_factor())
+        })
     }
 
     /// KaminIDE patch: реальные линии родителя-flex и начало его border box.
     pub fn parent_flex_layout(&mut self, child: LayoutId) -> Option<(Point<Pixels>, crate::FlexLayout)> {
+        if let Some(index) = child.stub_index() {
+            return self.solved_parent_flex(index);
+        }
         let scale = self.scale_factor();
-        let (origin, layout) = self.layout_engine.as_mut()?.parent_flex_layout(child, scale)?;
+        let found = self.layout_engine.as_mut()?.parent_flex_layout(child, scale);
+        self.solved_keep_flex(child, found.as_ref().map(|(_, layout)| layout));
+        let (origin, layout) = found?;
         Some((origin + self.element_offset(), layout))
     }
 
     /// KaminIDE patch: select the writing-mode block axis before applying flex constraints.
     pub fn set_flex_fragmentation_axis(&mut self, id: LayoutId, axis: crate::Axis, reversed: bool) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        // A stub's layout is recorded: inputs of layout change nothing.
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_fragmentation_axis(id, axis, reversed);
         }
     }
@@ -7193,7 +7277,7 @@ impl Window {
     /// KaminIDE patch: consumed cross extent of a row flex continuation.
     pub fn set_flex_item_fragmentation_consumed(&mut self, id: LayoutId, consumed: f32) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_item_fragmentation_consumed(id, consumed, scale);
         }
     }
@@ -7201,28 +7285,28 @@ impl Window {
     /// KaminIDE patch: consumed block space before a column flex item.
     pub fn set_flex_item_fragmentation_offset(&mut self, id: LayoutId, offset: f32) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_item_fragmentation_offset(id, offset, scale);
         }
     }
 
     /// KaminIDE patch: монолит не растёт из-за внутренних разрывов.
     pub fn set_fragmentation_monolithic(&mut self, id: LayoutId, on: bool) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_fragmentation_monolithic(id, on);
         }
     }
 
     /// KaminIDE patch: flex-контейнер раскладывается в контексте фрагментации.
     pub fn set_flex_fragmentation(&mut self, id: LayoutId, on: bool) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_fragmentation(id, on);
         }
     }
 
     /// KaminIDE patch: flex-линия элемента, закреплённая до фрагментации.
     pub fn set_flex_item_fragmentation_line(&mut self, id: LayoutId, line: Option<usize>) {
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_item_fragmentation_line(id, line);
         }
     }
@@ -7230,7 +7314,7 @@ impl Window {
     /// KaminIDE patch: пространство, занятое фрагментацией после flex-линий.
     pub fn set_flex_line_fragmentation_growth(&mut self, id: LayoutId, growth: &[f32]) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_flex_line_fragmentation_growth(id, growth, scale);
         }
     }
@@ -7238,7 +7322,7 @@ impl Window {
     /// KaminIDE patch: пространство, вставленное фрагментацией после дорожек сетки по оси `axis`.
     pub fn set_grid_fragmentation_growth(&mut self, id: LayoutId, axis: crate::Axis, growth: &[f32]) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_mut() {
+        if let Some(engine) = self.layout_engine.as_mut().filter(|_| id.stub_index().is_none()) {
             engine.set_grid_fragmentation_growth(id, axis, growth, scale);
         }
     }
@@ -7251,11 +7335,15 @@ impl Window {
         &mut self,
         child: LayoutId,
     ) -> Option<(Point<Pixels>, Vec<(f32, f32)>, Vec<(f32, f32)>)> {
+        if let Some(index) = child.stub_index() {
+            let parent = self.solved_parent(index)?;
+            return self.solved_tracks(index, parent, crate::solved::Read::ParentGridTracks);
+        }
         let scale_factor = self.scale_factor();
-        let ((x, y), cols, rows) = self
-            .layout_engine
-            .as_mut()?
-            .parent_grid_tracks(child, scale_factor)?;
+        let found = self.layout_engine.as_mut()?.parent_grid_tracks(child, scale_factor);
+        let tracks = found.as_ref().map(|(_, cols, rows)| (cols.clone(), rows.clone()));
+        self.solved_keep(child, crate::solved::Read::ParentGridTracks, 0, &tracks);
+        let ((x, y), cols, rows) = found?;
         Some((point(Pixels(x), Pixels(y)) + self.element_offset(), cols, rows))
     }
 
@@ -7265,11 +7353,14 @@ impl Window {
         &mut self,
         grid: LayoutId,
     ) -> Option<(Point<Pixels>, Vec<(f32, f32)>, Vec<(f32, f32)>)> {
+        if let Some(index) = grid.stub_index() {
+            return self.solved_tracks(index, grid, crate::solved::Read::GridTracks);
+        }
         let scale_factor = self.scale_factor();
-        let ((x, y), cols, rows) = self
-            .layout_engine
-            .as_mut()?
-            .grid_tracks(grid, scale_factor)?;
+        let found = self.layout_engine.as_mut()?.grid_tracks(grid, scale_factor);
+        let tracks = found.as_ref().map(|(_, cols, rows)| (cols.clone(), rows.clone()));
+        self.solved_keep(grid, crate::solved::Read::GridTracks, 0, &tracks);
+        let ((x, y), cols, rows) = found?;
         Some((point(Pixels(x), Pixels(y)) + self.element_offset(), cols, rows))
     }
 
@@ -7285,16 +7376,24 @@ impl Window {
         cx: &mut App,
     ) {
         self.invalidator.debug_assert_prepaint();
+        // A stub tree is laid out already: its geometry is recorded.
+        if self.solved_compute(layout_id) {
+            return;
+        }
 
         let mut layout_engine = self.layout_engine.take().unwrap();
         layout_engine.compute_layout(layout_id, available_space, self, cx);
         self.layout_engine = Some(layout_engine);
+        self.solved_computed(layout_id);
     }
 
     /// KaminIDE patch: дробное абсолютное место корня отдельного дерева
     /// (см. `TaffyLayoutEngine::set_root_origin`); готовить такой элемент
     /// надо с нулевым смещением — его границы уже абсолютные.
     pub fn set_layout_root_origin(&mut self, layout_id: LayoutId, origin: Point<Pixels>) {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_place(index, origin, true);
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_mut()
@@ -7306,6 +7405,9 @@ impl Window {
     /// Its containing-block geometry and intrinsic size remain unchanged.
     /// Prepaint it with zero element offset after this call.
     pub fn set_layout_placed_origin(&mut self, layout_id: LayoutId, origin: Point<Pixels>) {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_place(index, origin, false);
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_mut()
@@ -7323,15 +7425,25 @@ impl Window {
         width: Pixels,
     ) -> bool {
         let scale_factor = self.scale_factor();
-        self.layout_engine
+        let args = ((index as u64) << 32) | u64::from(width.0.to_bits());
+        if let Some(stub) = parent.stub_index() {
+            return self.solved_answer(stub, crate::solved::Read::CapChild, args).unwrap_or(false);
+        }
+        let capped = self
+            .layout_engine
             .as_mut()
             .unwrap()
-            .cap_child_outer_width(parent, index, width, scale_factor)
+            .cap_child_outer_width(parent, index, width, scale_factor);
+        self.solved_keep(parent, crate::solved::Read::CapChild, args, &capped);
+        capped
     }
 
     /// KaminIDE patch: смещение узла от родителя и его размер без округления
     /// к точке устройства (см. `TaffyLayoutEngine::layout_exact`).
     pub fn layout_exact(&mut self, layout_id: LayoutId) -> (Point<Pixels>, Size<Pixels>) {
+        if let Some(index) = layout_id.stub_index() {
+            return self.solved_exact(index);
+        }
         let scale_factor = self.scale_factor();
         self.layout_engine
             .as_ref()
@@ -7347,12 +7459,15 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let scale_factor = self.scale_factor();
-        let mut bounds = self
-            .layout_engine
-            .as_mut()
-            .unwrap()
-            .layout_bounds(layout_id, scale_factor)
-            .map(Into::into);
+        let mut bounds = match layout_id.stub_index() {
+            Some(index) => self.solved_bounds(index),
+            None => self
+                .layout_engine
+                .as_mut()
+                .unwrap()
+                .layout_bounds(layout_id, scale_factor),
+        }
+        .map(Into::into);
         let offset = if self.exact_element_offset_depth > 0 {
             self.element_offset()
         } else {

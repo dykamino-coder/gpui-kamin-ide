@@ -69,8 +69,12 @@ impl Recipe {
         let children = std::mem::take(&mut stack.children);
         let geometry = std::mem::take(&mut stack.oof.geometry);
         // Repeated table bands were requested, not laid out, by the baseline
-        // measure: prepaint builds those columns again.
-        let kept = (!children.iter().any(|c| c.repeat.is_some())).then(|| Measured {
+        // measure: prepaint builds those columns again. A frame recording
+        // solved layouts keeps none: a served frame runs no measure, so its
+        // prepaint builds the columns, and the recording's must build them
+        // alike (`gpui::solved_layout_measure`).
+        let keep = !gpui::solved_layout_measure() && !children.iter().any(|c| c.repeat.is_some());
+        let kept = keep.then(|| Measured {
             width: width.to_bits(),
             col_w: col_w.to_bits(),
             children,
