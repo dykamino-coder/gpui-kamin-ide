@@ -58,7 +58,7 @@ describe('Antigravity user configuration capability', () => {
     expect(configuredAntigravityAgentTool(dir, { name: 'run_command', args: { CommandLine: 'ls' } })).toBe(false)
     const rule = fs.readFileSync(path.join(dir, '.agents/rules/style.md'), 'utf8')
     expect(rule).toContain('trigger: glob')
-    expect(rule).toContain('**/src/**')
+    expect(rule).toContain('/workspace/src/**')
     expect(capability?.reloadSkillsCommand).toBe('/skills reload')
     fs.rmSync(path.join(state.root, 'alice/project/skills'), { recursive: true })
     fs.rmSync(path.join(state.root, 'alice/user/commands'), { recursive: true })

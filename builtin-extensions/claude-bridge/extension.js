@@ -13902,8 +13902,8 @@ function proxyManifest(manifest, fallbackName) {
   }
   return out;
 }
-async function buildPluginSnapshots() {
-  const plugins = await listEnabledInstalledPlugins();
+async function buildPluginSnapshots(cwd) {
+  const plugins = await listEnabledInstalledPlugins({ cwd });
   const result = {};
   await Promise.all(plugins.map(async (plugin) => {
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace);
@@ -13916,7 +13916,7 @@ async function buildPluginSnapshots() {
     const themeSpec = experimental.themes ?? manifest.themes;
     const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
     const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
-    const [skills, agents, commands7, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree] = await Promise.all([
+    const [skills, agents, commands7, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
       collectComponentFiles(plugin.installPath, skillsRefs, "skills", options),
       collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
       collectComponentFiles(plugin.installPath, commandsRefs, "commands", options),
@@ -13928,7 +13928,8 @@ async function buildPluginSnapshots() {
       readText(import_path5.default.join(plugin.installPath, "settings.json")),
       collectPluginModuleTree(plugin.installPath, manifest, (reason) => {
         console.warn(`[sync] Hooks modules of plugin ${plugin.key} are not synced: ${reason}`);
-      })
+      }),
+      collectComponentFiles(plugin.installPath, ["rules"], "rules", options)
     ]);
     const pluginName = plugin.name;
     const approvedHooks = rewritePluginMcpMatchers(pluginName, filterApprovedHooks(plugin.key, hooks));
@@ -13942,6 +13943,7 @@ async function buildPluginSnapshots() {
       sourceRoot: plugin.installPath,
       manifest: proxyManifest(manifest, plugin.name),
       skills,
+      rules,
       agents,
       commands: commands7,
       workflows,
@@ -48030,7 +48032,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
   }
   const hash = tokenHash(token);
   const dotClaudeDir = import_path9.default.join(projectPath, ".claude");
-  const [skills, rules, agents, commands7, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins] = await Promise.all([
+  const [skills, rules, agents, commands7, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "rules"), "commands"),
     // rules: flat .md, treat like commands
@@ -48042,7 +48044,8 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
     safeReadFile(import_path9.default.join(projectPath, ".claude.json")),
     safeReadFile(import_path9.default.join(projectPath, "AGENTS.md")),
     safeReadFile(import_path9.default.join(dotClaudeDir, "AGENTS.md")),
-    scopedToolHookPlugins(projectPath)
+    scopedToolHookPlugins(projectPath),
+    buildPluginSnapshots(projectPath)
   ]);
   const data = {
     skills,
@@ -48056,7 +48059,8 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
     agentsMd,
     dotAgentsMd,
     projectPath,
-    toolHookPlugins
+    toolHookPlugins,
+    plugins
   };
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/project`;
   try {

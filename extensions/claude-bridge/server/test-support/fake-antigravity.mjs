@@ -192,11 +192,11 @@ let configuration
 let reloads = 0
 function loadConfiguration() {
   const assets = { rules: {}, skills: {}, agents: {} }
-  const read = (dir, kind, prefix = '') => {
+  const read = (dir, kind, prefix = '', namespace = '') => {
     if (!fs.existsSync(dir)) return
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name)
-      if (entry.isDirectory()) read(file, kind, `${prefix}${entry.name}/`)
+      if (entry.isDirectory()) read(file, kind, `${prefix}${entry.name}/`, namespace)
       else if (entry.name.endsWith('.md')) {
         const text = fs.readFileSync(file, 'utf8')
         const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)
@@ -205,13 +205,16 @@ function loadConfiguration() {
         if (kind === 'agents' && meta.subagent !== true) continue
         if (kind === 'agents' && meta.tools?.some((tool) => tool.startsWith('mcp_')))
           throw new Error('MCP tools are not native agent components')
-        assets[kind][meta.name ?? `${prefix}${entry.name}`] = { meta, body: front ? text.slice(front[0].length) : text }
+        assets[kind][namespace + (meta.name ?? `${prefix}${entry.name}`)] = {
+          meta,
+          body: front ? text.slice(front[0].length) : text,
+        }
       }
     }
   }
   for (const kind of Object.keys(assets)) read(path.join(workspace, '.agents', kind), kind)
   for (const entry of readJson(path.join(workspace, '.agents', 'plugins.json')).entries ?? [])
-    for (const kind of Object.keys(assets)) read(path.join(entry.path, kind), kind)
+    for (const kind of Object.keys(assets)) read(path.join(entry.path, kind), kind, '', `${path.basename(entry.path)}:`)
   configuration = { ...assets, instructions: fs.readFileSync(path.join(workspace, 'GEMINI.md'), 'utf8'), reloads }
   fs.writeFileSync(state('fake-configuration.json'), JSON.stringify(configuration))
 }
@@ -512,8 +515,9 @@ async function turn(text) {
     // format string mcp_%s_%s); run_command is a native tool.
     const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]
     // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
+    const callId = `call-${stepIndex}`
     const permission = await hook('PreToolUse', {
-      toolCall: { name, args, id: `call-${stepIndex}` },
+      toolCall: { name, args, id: callId },
       stepIdx: stepIndex,
     })
     const actual = { ...args, ...permission.overwrite }
@@ -522,8 +526,14 @@ async function turn(text) {
       respond({ tool_calls: [{ name, args: encoded }] })
       if (!listed.has(tool)) throw new Error(`Gateway did not list ${tool}`)
       const result = await rpc('tools/call', { name: tool, arguments: actual })
-      await hook('PostToolUse', { toolCall: { name, args: actual, id: `call-${stepIndex}` }, stepIdx: stepIndex })
-      step('MCP_TOOL', 'MODEL', { content: JSON.stringify(result.result ?? result.error) })
+      const post = await hook('PostToolUse', {
+        toolCall: { name, args: actual, id: callId },
+        result: result.result,
+        stepIdx: stepIndex,
+      })
+      step('MCP_TOOL', 'MODEL', { content: post.overwriteResult ?? JSON.stringify(result.result ?? result.error) })
+      const next = await hook('PreInvocation', { invocationNum: 2, lastUserInput: text })
+      if (next.injectSteps?.length) respond({ content: JSON.stringify(next.injectSteps) })
     } else {
       respond({ tool_calls: [{ name, args: encoded }] })
       step('RUN_COMMAND', 'MODEL', { status: 'CANCELED', error: 'Native tool denied by Bridge hook' })
@@ -532,8 +542,18 @@ async function turn(text) {
   const skill = text.startsWith('/') ? configuration.skills[text.slice(1).split(' ')[0]] : undefined
   const agent = text.startsWith('agent ') ? configuration.agents[text.slice(6)] : undefined
   const delegation = agent
-    ? await hook('PreToolUse', { toolCall: { name: 'invoke_subagent', args: { TypeName: text.slice(6) } } })
+    ? await hook('PreToolUse', {
+        toolCall: { id: `call-${stepIndex}`, name: 'invoke_subagent', args: { TypeName: text.slice(6) } },
+      })
     : undefined
+  if (text === 'child turn') {
+    const childId = randomUUID()
+    await hook('PreInvocation', { conversationId: childId, lastUserInput: 'child task' })
+    await hook('Stop', { conversationId: childId, fullyIdle: true, terminationReason: 'completed' })
+    await hook('Status', { conversationId: childId, agent_state: 'idle' })
+    fs.writeFileSync(state('fake-child.pending'), '')
+    while (!fs.existsSync(state('fake-child.release'))) await new Promise((resolve) => setTimeout(resolve, 20))
+  }
   respond({
     content: agent
       ? delegation?.decision === 'auto_approve'

@@ -16,6 +16,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
+import type { UserConfigRoots } from './user-config-snapshot'
 
 /** Services of the core a driver's session needs. */
 export interface EngineSessionHost {
@@ -65,6 +66,9 @@ export interface EngineDriver {
   readonly id: AgentEngineId
   /** Files and reload syntax belong to the engine, never to the sync route. */
   readonly userConfiguration?: {
+    validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void
+    invalidate?(session: PtySession): void
+    readonly applyAtIdle?: boolean
     readonly reloadSkillsCommand?: string
     /** A failed overlay can still be reloaded from its last intact snapshot. */
     readonly retainOnRefreshFailure?: boolean

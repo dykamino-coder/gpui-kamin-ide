@@ -12,14 +12,24 @@ vi.mock('../sync/storage', () => ({
   getUserSyncDir: (owner: string) => path.join(state.root, owner, 'user'),
   getProjectSyncDir: (owner: string) => path.join(state.root, owner, 'project'),
 }))
-const session = () => ({ id: 'alice', bearerHash: 'alice', tokenId: 'owner-a', cwd: '/project' }) as PtySession
+const session = () =>
+  ({
+    id: 'alice',
+    bearerHash: 'alice',
+    tokenId: 'owner-a',
+    cwd: '/project',
+    launchConfig: { codexHookProtocol: 1 },
+  }) as PtySession
 const write = (file: string, data: unknown) => {
   const target = path.join(state.root, 'alice', file)
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, JSON.stringify(data))
 }
 const command = (command: string, extra = {}) => ({ type: 'command', command, ...extra })
-const tool = { conversationId: 'native-a', toolCall: { name: 'mcp_bridge_Read', args: { file_path: '/project/a' } } }
+const tool = {
+  conversationId: 'native-a',
+  toolCall: { id: 'read-a', name: 'mcp_bridge_Read', args: { file_path: '/project/a' } },
+}
 
 beforeEach(() => {
   state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hooks-'))
@@ -47,13 +57,15 @@ it('keeps an unchanged consumed once hook across a changed upload and preserves 
   const own = session()
   registerAntigravityHooks(own)
   await antigravityUserHooks(own, 'PreToolUse', tool)
-  write('project/settings.json', { hooks: { PreToolUse: [{ matcher: 'Read', hooks: [command('project')] }] } })
+  write('user/settings.json', {
+    hooks: { PreToolUse: [{ matcher: 'Read', hooks: [command('user', { once: true }), command('second')] }] },
+  })
   registerAntigravityHooks(own)
   await antigravityUserHooks(own, 'PreToolUse', tool)
   const calls = state.dispatch.mock.calls.map((call) => listSession('alice').find((hook) => hook.id === call[1]))
   // The first registry ids were replaced, but exactly two new declarations run.
   expect(state.dispatch).toHaveBeenCalledTimes(4)
-  expect(calls.slice(-2).map((hook) => hook?.handler)).toEqual([command('project'), command('plugin')])
+  expect(calls.slice(-2).map((hook) => hook?.handler)).toEqual([command('second'), command('plugin')])
   const plugin = listSession('alice').find((hook) => hook.source.kind === 'plugin')!
   expect(plugin.source).toMatchObject({ kind: 'plugin', pluginId: 'checks@local' })
   expect(plugin.effectiveHost).toBe('local')
@@ -92,13 +104,13 @@ it('deduplicates prompt notifications and defers post-tool context without repla
   })
   state.dispatch.mockResolvedValueOnce({ exitCode: 2, outcome: 'success', stdout: '', stderr: 'Keep going' })
   expect(await antigravityUserHooks(own, 'Stop', { fullyIdle: false })).toEqual({})
-  expect(await antigravityUserHooks(own, 'Stop', { fullyIdle: true })).toEqual({
+  expect(await antigravityUserHooks(own, 'Stop', { conversationId: 'native-a', fullyIdle: true })).toEqual({
     decision: 'continue',
     reason: 'Keep going',
   })
   await antigravityUserHooks(own, 'PreInvocation', { ...prompt, initialNumSteps: 7 })
   expect(state.dispatch).toHaveBeenCalledTimes(3)
-  await antigravityUserHooks(own, 'Stop', { fullyIdle: true })
+  await antigravityUserHooks(own, 'Stop', { conversationId: 'native-a', fullyIdle: true })
   await antigravityUserHooks(own, 'PreInvocation', prompt)
   expect(state.dispatch).toHaveBeenCalledTimes(5)
 })

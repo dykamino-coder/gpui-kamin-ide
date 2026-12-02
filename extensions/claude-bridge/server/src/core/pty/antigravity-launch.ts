@@ -55,8 +55,12 @@ import type { PreparationControl, PreparationOutcome } from './session-input-coo
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
-import { configuredAntigravityAgentTool, refreshAntigravityUserConfiguration } from './antigravity-user-config'
-import { withAntigravityUserHooks } from '../hooks/antigravity-hooks'
+import {
+  configuredAntigravityAgentTool,
+  refreshAntigravityUserConfiguration,
+  validateAntigravityUserConfiguration,
+} from './antigravity-user-config'
+import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
@@ -155,6 +159,9 @@ const AGY_TOOLS_LATER =
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
   userConfiguration: {
+    validate: validateAntigravityUserConfiguration,
+    invalidate: invalidateAntigravityHookPolicy,
+    applyAtIdle: true,
     reloadSkillsCommand: '/skills reload',
     refresh: refreshAntigravityUserConfiguration,
   },
@@ -389,13 +396,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // Ответ — stdout хука; undefined — ничего (не блокирует Stop и прочие).
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
     if (!session) throw new Error('Session not registered')
-    try {
-      adopt(payload)
-    } catch (error) {
-      // Bridge's own fixed message says which check refused the payload.
-      // The event itself is still handled: the tool gate below does not depend
-      // on the conversation, and a lost working state or turn end would hang the chat.
-      diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
+    const incomingId = payload.conversationId ?? payload.conversation_id
+    // Children share the authenticated relay, but never the parent's turn state.
+    if (nativeId && typeof incomingId === 'string' && incomingId !== nativeId) {
+      if (event !== 'PreToolUse') return undefined
+    } else {
+      try {
+        adopt(payload)
+      } catch (error) {
+        // Bridge's own fixed message says which check refused the payload.
+        // The event itself is still handled: the tool gate below does not depend
+        // on the conversation, and a lost working state or turn end would hang the chat.
+        diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
+      }
     }
     switch (event) {
       case 'PreToolUse': {
@@ -875,7 +888,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     session = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
       nativeHooks: (event, payload) =>
-        withAntigravityUserHooks(session!, event, payload, () => nativeHooks(event, payload)),
+        withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective)),
       permissionModes: AGY_PERMISSION_MODES,
     }
     control = new SessionCliControl(session)

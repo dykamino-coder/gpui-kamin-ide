@@ -29,6 +29,7 @@ interface ActiveSubmission extends QueuedSubmission {
 }
 
 interface PendingMaintenance {
+  beforeSubmit?: () => boolean | void
   text: string
   revision: number
   telemetry?: SkillsReloadContext
@@ -146,6 +147,11 @@ function schedulePendingMaintenance(
     const first = state.pendingMaintenance.entries().next().value as [string, PendingMaintenance] | undefined
     if (!first) return
     const [maintenanceKey, pending] = first
+    if (pending.beforeSubmit?.() === false) {
+      state.pendingMaintenance.delete(maintenanceKey)
+      schedulePendingMaintenance(session, state, reason)
+      return
+    }
     startSubmission(session, state, {
       kind: 'maintenance',
       text: pending.text,
@@ -510,6 +516,7 @@ export function requestMaintenanceSubmission(
   text: string,
   telemetry?: SkillsReloadContext,
   overlayRefreshed?: boolean,
+  beforeSubmit?: () => boolean | void,
 ): void {
   const state = inputState(session)
   state.maintenanceRevision++
@@ -517,7 +524,13 @@ export function requestMaintenanceSubmission(
   const coalesced = state.pendingMaintenance.has(key)
   // Only the fixed skills maintenance key participates in this diagnostic lane.
   const context = key === 'reload-skills' ? telemetry : undefined
-  state.pendingMaintenance.set(key, { text, revision: state.maintenanceRevision, telemetry: context, queuedAt })
+  state.pendingMaintenance.set(key, {
+    text,
+    revision: state.maintenanceRevision,
+    telemetry: context,
+    queuedAt,
+    beforeSubmit,
+  })
   const blockedBy: SkillsReloadEvent['blockedBy'] =
     session.state !== 'running'
       ? 'not-running'

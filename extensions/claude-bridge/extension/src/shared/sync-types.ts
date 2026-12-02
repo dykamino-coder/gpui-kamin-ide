@@ -13,6 +13,7 @@ export interface SyncPluginFile {
 }
 
 export interface SyncPluginData {
+  rules?: Record<string, string>
   id: string
   name: string
   marketplace: string
@@ -45,6 +46,7 @@ export interface SyncUserData {
 }
 
 export interface SyncProjectData {
+  plugins?: Record<string, SyncPluginData>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string>
   rules: Record<string, string>

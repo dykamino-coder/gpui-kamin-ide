@@ -3,7 +3,8 @@ import { mergeClientHooks } from './source-merger'
 import { listSession, registerSessionHooks, removeSessionHooks } from './registry'
 import { matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
 import { conditionHolds, parseRule } from './hook-condition'
-import { userConfigSnapshot } from '../pty/user-config-snapshot'
+import { antigravityToolRules } from './antigravity-rules'
+import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
 import type { PtySession } from '../pty/types'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
 import { BRIDGE_HOOK_EVENTS } from './types'
@@ -11,7 +12,7 @@ import { BRIDGE_HOOK_EVENTS } from './types'
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
 // agy 1.5.21 docs/hooks has six events, synchronous command handlers only.
-// HTTP is executed by Bridge, using the same dispatcher as Claude's relays.
+// Synced commands run only through the authenticated client relay.
 const events = new Set<HookEvent>([
   'SessionStart',
   'UserPromptSubmit',
@@ -23,30 +24,49 @@ const events = new Set<HookEvent>([
 ])
 const configurationErrors = new WeakMap<PtySession, string>()
 const executedOnce = new WeakSet<object>()
+const policyVersions = new WeakMap<PtySession, number>()
+const pendingPolicies = new WeakSet<PtySession>()
+const runningOnce = new WeakMap<object, Promise<HookExecutionResult>>()
 
-export function registerAntigravityHooks(session: PtySession): void {
+export function invalidateAntigravityHookPolicy(session: PtySession): void {
+  policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
+  pendingPolicies.add(session)
+}
+
+export function prepareAntigravityHooks(tokenHash: string, cwd: string, roots?: UserConfigRoots) {
+  const snapshot = userConfigSnapshot(tokenHash, cwd, roots)
+  const merged = mergeClientHooks(cwd, snapshot.settings, snapshot.plugins)
+  for (const [event, groups] of Object.entries(merged.hooks)) {
+    if (!groups?.length) continue
+    if (!events.has(event as HookEvent)) throw new Error(`Antigravity has no native ${event} hook event`)
+    for (const group of groups) {
+      if (group.matcher && group.matcher !== '*') new RegExp(group.matcher)
+      const source = merged.sourceByMatcher.get(group)
+      for (const handler of group.hooks) {
+        if (handler.type !== 'command')
+          throw new Error(`Antigravity cannot safely run ${handler.type} hooks. Use a client command hook.`)
+        if (handler.async || handler.asyncRewake) throw new Error('Antigravity hooks are synchronous')
+        if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
+          throw new Error('Synced Antigravity hooks must run on the client, never the shared server')
+        if (source?.kind === 'project') throw new Error('Project commands require a reviewed plugin or user hook')
+        if (
+          handler.if !== undefined &&
+          (!parseRule(handler.if) || !['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(event))
+        )
+          throw new Error(`Unsupported Antigravity hook condition: ${handler.if}`)
+      }
+    }
+  }
+  return merged
+}
+
+export function registerAntigravityHooks(
+  session: PtySession,
+  prepared?: ReturnType<typeof prepareAntigravityHooks>,
+): void {
   if (!session.bearerHash) return
   try {
-    const snapshot = userConfigSnapshot(session.bearerHash, session.cwd)
-    const merged = mergeClientHooks(session.cwd, snapshot.settings, snapshot.plugins)
-    for (const [event, groups] of Object.entries(merged.hooks)) {
-      if (!groups?.length) continue
-      if (!events.has(event as HookEvent))
-        throw new Error(
-          `Antigravity has no native ${event} hook event. Use a command hook on SessionStart, UserPromptSubmit, PreToolUse, PostToolUse or Stop instead.`,
-        )
-      for (const group of groups)
-        for (const handler of group.hooks) {
-          if (handler.type !== 'command' && handler.type !== 'http')
-            throw new Error(
-              `Antigravity cannot run ${handler.type} hooks. Replace it with an equivalent command or HTTP hook.`,
-            )
-          if (handler.type === 'command' && (handler.async || handler.asyncRewake))
-            throw new Error(
-              'Antigravity hooks are synchronous. Remove async/asyncRewake or move background work into the command.',
-            )
-        }
-    }
+    const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
     const declarations = Object.entries(merged.hooks).flatMap(([event, groups]) =>
       (groups ?? []).flatMap((group) =>
         group.hooks.map((handler) => [event, group.matcher, handler, merged.sourceByMatcher.get(group)]),
@@ -57,7 +77,9 @@ export function registerAntigravityHooks(session: PtySession): void {
       JSON.stringify([hook.event, hook.matcher, hook.handler, hook.source])
     const current = existing.map((hook) => [hook.event, hook.matcher, hook.handler, hook.source])
     configurationErrors.delete(session)
+    pendingPolicies.delete(session)
     if (JSON.stringify(declarations) === JSON.stringify(current)) return
+    policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
     const consumed = new Set(existing.filter((hook) => executedOnce.has(hook)).map(identity))
     removeSessionHooks(session.id, (hook) => hook.antigravityHook === true)
     const registered = registerSessionHooks(
@@ -67,6 +89,8 @@ export function registerAntigravityHooks(session: PtySession): void {
     )
     for (const hook of registered.values()) {
       hook.antigravityHook = true
+      // Reuse the existing client declaration verifier and wire capability.
+      hook.codexToolHook = true
       if (consumed.has(identity(hook))) executedOnce.add(hook)
     }
   } catch (error) {
@@ -75,10 +99,16 @@ export function registerAntigravityHooks(session: PtySession): void {
   }
 }
 
-const promptKeys = new WeakMap<PtySession, string>()
+const promptKeys = new WeakMap<PtySession, Map<string, string>>()
 // PostToolUse has no injectSteps field in agy. Keep the original tool result
 // intact and deliver additional context at the next native invocation.
-const pendingContexts = new WeakMap<PtySession, string[]>()
+const pendingContexts = new WeakMap<PtySession, Map<string, string[]>>()
+
+function conversationState<T>(map: WeakMap<PtySession, Map<string, T>>, session: PtySession): Map<string, T> {
+  let value = map.get(session)
+  if (!value) map.set(session, (value = new Map()))
+  return value
+}
 
 function output(result: HookExecutionResult): Record<string, unknown> {
   if (result.jsonOutput) return result.jsonOutput
@@ -98,16 +128,22 @@ export async function antigravityUserHooks(
   native: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const configError = configurationErrors.get(session)
+  if (pendingPolicies.has(session) && nativeEvent === 'PreToolUse')
+    return { decision: 'deny', reason: 'A new hook policy is pending; retry after configuration reload' }
   if (configError && nativeEvent === 'PreToolUse') return { decision: 'deny', reason: configError }
   if (configError && nativeEvent === 'PreInvocation') return { terminationBehavior: 'terminate' }
-  const queued = nativeEvent === 'PreInvocation' ? (pendingContexts.get(session) ?? []) : []
-  if (queued.length) pendingContexts.delete(session)
+  const version = policyVersions.get(session) ?? 0
+  const conversation = String(native.conversationId ?? native.conversation_id ?? session.id)
+  const prompts = conversationState(promptKeys, session)
+  const pending = conversationState(pendingContexts, session)
+  const queued = nativeEvent === 'PreInvocation' ? (pending.get(conversation) ?? []) : []
+  if (queued.length) pending.delete(conversation)
   let event: HookEvent
   if (nativeEvent === 'PreInvocation') {
     const key = JSON.stringify([native.conversationId, native.lastUserInput])
-    if (promptKeys.get(session) === key)
+    if (prompts.get(conversation) === key)
       return queued.length ? { injectSteps: [{ systemMessage: { systemMessage: queued.join('\n\n') } }] } : {}
-    promptKeys.set(session, key)
+    prompts.set(conversation, key)
     event = 'UserPromptSubmit'
   } else if (nativeEvent === 'PostToolUse') event = native.error ? 'PostToolUseFailure' : 'PostToolUse'
   else if (nativeEvent === 'Stop') {
@@ -121,6 +157,11 @@ export async function antigravityUserHooks(
   } else if (events.has(nativeEvent as HookEvent)) event = nativeEvent as HookEvent
   else return {}
   const call = record(native.toolCall) ? native.toolCall : {}
+  if (['PreToolUse', 'PostToolUse'].includes(nativeEvent) && (typeof call.id !== 'string' || !call.id)) {
+    const reason = 'Native hook is missing a tool-call identity'
+    return nativeEvent === 'PreToolUse' ? { decision: 'deny', reason } : { overwriteResult: reason }
+  }
+  const callIdentity = JSON.stringify([conversation, call.id, call.name, call.args])
   const rawName = typeof call.name === 'string' ? call.name : ''
   const bareName = rawName.startsWith('mcp_bridge_') ? rawName.slice('mcp_bridge_'.length) : rawName
   const toolName = rawName.startsWith('mcp_bridge_') ? BRIDGE_TOOL_PREFIX + bareName : rawName
@@ -141,6 +182,8 @@ export async function antigravityUserHooks(
   }
   const answer: Record<string, unknown> = {}
   const contexts: string[] = [...queued]
+  if (nativeEvent === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
+    contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args))
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
@@ -162,10 +205,39 @@ export async function antigravityUserHooks(
         continue
     }
     if (hook.handler.once && executedOnce.has(hook)) continue
-    if (hook.handler.once) executedOnce.add(hook)
-    const result = await dispatchHook(session.id, hook.id, payload, () => session.ws, session.tokenId, {
+    if (session.launchConfig?.codexHookProtocol !== 1) {
+      const reason = 'Hooks require a trusted protocol-v1 client'
+      if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
+      if (event === 'PreToolUse') return { decision: 'deny', reason }
+      return { terminationBehavior: 'terminate' }
+    }
+    const previous = runningOnce.get(hook)
+    if (hook.handler.once && previous) {
+      await previous
+      if (version !== (policyVersions.get(session) ?? 0))
+        return { decision: 'deny', reason: 'Hook policy changed; retry the call' }
+      if (executedOnce.has(hook)) continue
+    }
+    const execution = dispatchHook(session.id, hook.id, payload, () => session.ws, session.tokenId, {
       cwd: session.cwd,
     })
+      .then((result) => {
+        if (hook.handler.once && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
+          executedOnce.add(hook)
+        return result
+      })
+      .finally(() => runningOnce.delete(hook))
+    if (hook.handler.once) runningOnce.set(hook, execution)
+    const result = await execution
+    if (
+      version !== (policyVersions.get(session) ?? 0) ||
+      callIdentity !== JSON.stringify([conversation, call.id, call.name, call.args])
+    ) {
+      const reason = 'Hook policy or tool call changed while awaiting the client; retry the tool call'
+      if (event === 'PreToolUse') return { decision: 'deny', reason }
+      if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
+      return { terminationBehavior: 'terminate' }
+    }
     const data = output(result)
     const specific = record(data.hookSpecificOutput) ? data.hookSpecificOutput : {}
     const blocked =
@@ -182,12 +254,18 @@ export async function antigravityUserHooks(
         answer.reason = blocked ? reason : `Hook failed: ${result.stderr || result.outcome}`
       } else if (answer.decision !== 'deny') {
         if (specific.permissionDecision === 'ask') {
-          answer.decision = 'ask'
+          answer.decision = 'force_ask'
           answer.reason = reason
         }
         if (record(specific.updatedInput))
           answer.overwrite = { ...(record(answer.overwrite) ? answer.overwrite : {}), ...specific.updatedInput }
       }
+    } else if (
+      (event === 'PostToolUse' || event === 'PostToolUseFailure') &&
+      (blocked || result.outcome !== 'success')
+    ) {
+      answer.overwriteResult = `Tool already executed; result withheld by hook: ${reason}`
+      answer.resultWithheld = true
     } else if (event === 'Stop' && blocked) {
       answer.decision = 'continue'
       answer.reason = reason
@@ -201,18 +279,19 @@ export async function antigravityUserHooks(
       Object.keys(data).length === 0
     )
       contexts.push(result.stdout)
-    if (specific.updatedMCPToolOutput !== undefined)
+    if (specific.updatedMCPToolOutput !== undefined && !answer.resultWithheld)
       answer.overwriteResult =
         typeof specific.updatedMCPToolOutput === 'string'
           ? specific.updatedMCPToolOutput
           : JSON.stringify(specific.updatedMCPToolOutput)
   }
-  if (event === 'Stop' && answer.decision !== 'continue') promptKeys.delete(session)
+  delete answer.resultWithheld
+  if (event === 'Stop' && answer.decision !== 'continue') prompts.delete(conversation)
   if (contexts.length) {
     const text = contexts.join('\n\n')
     if (event === 'SessionStart' || event === 'UserPromptSubmit')
       answer.injectSteps = [{ systemMessage: { systemMessage: text } }]
-    else pendingContexts.set(session, [...(pendingContexts.get(session) ?? []), text])
+    else pending.set(conversation, [...(pending.get(conversation) ?? []), text])
   }
   return answer
 }
@@ -223,19 +302,29 @@ export async function withAntigravityUserHooks(
   session: PtySession,
   event: string,
   payload: Record<string, unknown>,
-  native: () => object | undefined | Promise<object | undefined>,
+  native: (payload: Record<string, unknown>) => object | undefined | Promise<object | undefined>,
 ): Promise<object | undefined> {
   if (event === 'PreToolUse') {
-    const gate = await native()
+    const gate = await native(payload)
     if (record(gate) && gate.decision === 'deny') return gate
     const user = await antigravityUserHooks(session, event, payload)
+    if (record(user.overwrite) && record(payload.toolCall)) {
+      const finalGate = await native({
+        ...payload,
+        toolCall: {
+          ...payload.toolCall,
+          args: { ...(record(payload.toolCall.args) ? payload.toolCall.args : {}), ...user.overwrite },
+        },
+      })
+      if (record(finalGate) && finalGate.decision === 'deny') return finalGate
+    }
     return { ...gate, ...user }
   }
   if (event === 'Stop') {
     const user = await antigravityUserHooks(session, event, payload)
     if (user.decision === 'continue') return user
-    return { ...(await native()), ...user }
+    return { ...(await native(payload)), ...user }
   }
-  const base = await native()
+  const base = await native(payload)
   return { ...base, ...(await antigravityUserHooks(session, event, payload)) }
 }
