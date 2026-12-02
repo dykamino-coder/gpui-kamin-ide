@@ -200,6 +200,8 @@ mod bar_wheel_tests;
 #[cfg(test)]
 mod embedding_tests;
 #[cfg(test)]
+mod fixed_geometry_tests;
+#[cfg(test)]
 mod fixed_hoisted_tests;
 #[cfg(test)]
 mod fixed_tests;

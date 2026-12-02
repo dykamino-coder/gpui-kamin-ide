@@ -13,6 +13,7 @@ impl super::Sample {
         {
             let mut profile = profile(&self.counters);
             profile["style_copy_sites"] = sites(&self.clone_sites);
+            profile["layout_engine"] = engine(&self.engine);
             profile
         }
         #[cfg(not(feature = "work-counters"))]
@@ -74,6 +75,21 @@ fn profile(counters: &kamin_html::work::Snapshot) -> Value {
             Counter::LayoutUnitsRepeatedInFrame,
             Counter::LayoutUnitsSameAsLastFrame,
         ]),
+    })
+}
+
+/// The layout engines' work in a sample (`gpui::layout_work`): a frame served
+/// from solved layouts makes no node, runs no measure and misses nothing.
+#[cfg(feature = "work-counters")]
+fn engine(work: &gpui::LayoutWork) -> Value {
+    json!({
+        "nodes_created": work.nodes_created,
+        "measures_performed": work.measures_performed,
+        "measures_probed": work.measures_probed,
+        "layouts": work.layouts,
+        "solved_nodes": work.solved_nodes,
+        "solved_hits": work.solved_hits,
+        "solved_misses": work.solved_misses,
     })
 }
 

@@ -17,6 +17,9 @@ pub(super) struct Capture {
     /// Where this frame's layout units go for the next sample.
     #[cfg(feature = "work-counters")]
     carry: Carry,
+    /// The gpui layout work before the sample (`gpui::layout_work`).
+    #[cfg(feature = "work-counters")]
+    engine: gpui::LayoutWork,
 }
 
 /// Счётчики работы и ресурсы одного образца.
@@ -31,6 +34,10 @@ pub(super) struct Sample {
     /// Detached style groups by write location (work::clone_site).
     #[cfg(feature = "work-counters")]
     clone_sites: Vec<(String, u64, u64)>,
+    /// The layout engines' work in the sample: nodes, measures, layout
+    /// passes, solved-layout hits and misses.
+    #[cfg(feature = "work-counters")]
+    engine: gpui::LayoutWork,
 }
 
 /// Адаптер GPU процесса для счётчиков: открывается один раз до первого замера, чтобы
@@ -79,6 +86,8 @@ impl Capture {
             usage,
             #[cfg(feature = "work-counters")]
             carry: adapter.carry.clone(),
+            #[cfg(feature = "work-counters")]
+            engine: gpui::layout_work(),
         })
     }
 
@@ -93,6 +102,7 @@ impl Capture {
             Sample {
                 cold,
                 clone_sites,
+                engine: gpui::layout_work().since(&self.engine),
                 counters: self.session.finish(),
                 usage,
                 style_storage: [

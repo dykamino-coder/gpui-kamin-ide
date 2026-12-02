@@ -626,6 +626,7 @@ enum TextPaintPass {
     Foreground,
 }
 
+#[derive(Clone)]
 struct TextLayoutInner {
     break_ligatures: bool,
     len: usize,
@@ -635,6 +636,21 @@ struct TextLayoutInner {
     truncate_width: Option<Pixels>,
     size: Option<Size<Pixels>>,
     bounds: Option<Bounds<Pixels>>,
+}
+
+/// KaminIDE patch: the lines a text leaf measured travel with its solved
+/// geometry: a served frame paints them without measuring.
+impl crate::LeafOutputs for TextLayout {
+    fn outputs(&self) -> Option<Rc<dyn std::any::Any>> {
+        let inner = self.0.borrow().clone()?;
+        Some(Rc::new(inner))
+    }
+
+    fn inherit(&self, outputs: &Rc<dyn std::any::Any>) {
+        if let Some(inner) = outputs.downcast_ref::<TextLayoutInner>() {
+            *self.0.borrow_mut() = Some(inner.clone());
+        }
+    }
 }
 
 impl TextLayout {
@@ -667,6 +683,11 @@ impl TextLayout {
         // базовой: css-inline-3 §3 «Line Box Sizing» требует, чтобы короб
         // строки вмещал ОБЕ половины (A′ над базовой и D′ под ней,
         // §Calculating the Logical Height Contributions).
+        // KaminIDE patch: in a solved-layout mode the lines come with the
+        // geometry (`crate::solved::LeafOutputs`).
+        if window.wants_leaf_outputs() {
+            window.set_next_leaf_outputs(Rc::new(self.clone()));
+        }
         window.request_measured_layout_with_baseline(Default::default(), {
             let element_state = self.clone();
 

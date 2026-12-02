@@ -181,6 +181,7 @@ impl Hooks for BandFlow {
                 let mut engine = gpui::RetainedLayout::default();
                 let retained = engine.clone();
                 let p = window.with_retained_layout(&mut engine, |window| {
+                    let recording = window.solved_layout_recording();
                     let mut p = Probe::new(
                         window,
                         cx,
@@ -190,7 +191,11 @@ impl Hooks for BandFlow {
                         scopes.clone(),
                         build,
                     );
-                    p.engine = Some(retained);
+                    // A recording keeps no prepared kids: the kids its
+                    // prepaint builds are named as a served frame names them.
+                    if !recording {
+                        p.engine = Some(retained);
+                    }
                     plan(&kids, cb, contain_floats, &mut p)
                 });
                 if let Some(f) = &fragment {
@@ -202,6 +207,10 @@ impl Hooks for BandFlow {
                 measured
             })
         };
+        // A solved-layout mode keeps the plans with the geometry (`PlanOutputs`).
+        if window.wants_leaf_outputs() {
+            window.set_next_leaf_outputs(Rc::new(super::cache::PlanOutputs(self.plan.clone())));
+        }
         let id = window.request_measured_layout_with_box(style, measure);
         if let Some((_, clamp)) = &self.clamp {
             clamp.lift(id, measured);

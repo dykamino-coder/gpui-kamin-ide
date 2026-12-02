@@ -787,6 +787,10 @@ impl Window {
     /// overflow stays inside its border box. `None` when the node does not
     /// qualify. The snapshot is a few numbers (`Copy`).
     pub fn layout_snapshot(&self, id: LayoutId) -> Option<LayoutSnapshot> {
+        // A solved-layout mode names every node by its request: no copies.
+        if self.solved.borrow().is_some() {
+            return None;
+        }
         let leaf = self.layout_engine.as_ref()?.exact_leaf(id)?;
         Some(LayoutSnapshot { leaf, scale: self.scale_factor() })
     }
@@ -799,6 +803,9 @@ impl Window {
     /// ([`LayoutSnapshot::width`]), which the parent places and unions into
     /// its scrollable overflow exactly like the node with its content.
     pub fn layout_snapshot_unpainted(&self, id: LayoutId) -> Option<LayoutSnapshot> {
+        if self.solved.borrow().is_some() {
+            return None;
+        }
         let leaf = self.layout_engine.as_ref()?.unpainted_leaf(id)?;
         Some(LayoutSnapshot { leaf, scale: self.scale_factor() })
     }
@@ -814,6 +821,10 @@ impl Window {
     /// The nodes of the subtree `root` requested since `start`, when the frame
     /// tree keeps them (`None` otherwise).
     pub fn capture_layout(&mut self, start: usize, root: LayoutId) -> Option<RetainedSubtree> {
+        // A solved-layout mode keeps geometry in its record, not in subtrees.
+        if self.solved.borrow().is_some() {
+            return None;
+        }
         self.layout_engine.as_mut()?.capture_subtree(start, root)
     }
 
@@ -826,6 +837,9 @@ impl Window {
     /// tree drops itself at the end of such a pass).
     pub fn request_retained_layout(&mut self, layout: &mut RetainedSubtree) -> Option<LayoutId> {
         self.invalidator.debug_assert_prepaint();
+        if self.solved.borrow().is_some() {
+            return None;
+        }
         self.layout_engine.as_mut()?.claim_subtree(layout)
     }
 
@@ -889,9 +903,13 @@ impl Window {
     /// guarantees the device scale and the parent are those of the snapshot.
     pub fn request_snapshot_layout(&mut self, snapshot: &LayoutSnapshot) -> LayoutId {
         self.invalidator.debug_assert_prepaint();
-        self.layout_engine
+        if let Some(id) = self.solved_stub(&[], false) {
+            return id;
+        }
+        let id = self.layout_engine
             .as_mut()
             .expect("layout engine during request_layout")
-            .request_exact_leaf(&snapshot.leaf)
+            .request_exact_leaf(&snapshot.leaf);
+        self.solved_note(id, false)
     }
 }

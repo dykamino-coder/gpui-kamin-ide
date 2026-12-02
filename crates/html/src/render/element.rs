@@ -31,6 +31,10 @@ pub(crate) async fn element_stack(
 ) -> AnyElement {
     crate::work::add!(RebuiltNodes, 1);
     crate::work::time_self!(_own, BuildSelfElementNs);
+    // What this box makes and requests is named by its DOM node while a
+    // window records or serves solved layouts (`gpui::enter_layout_identity`;
+    // the build is depth first, so the guard outlives its awaits in order).
+    let _identity = gpui::enter_layout_identity(e.node_id as u64);
     let entered = opts.inner(|cx| cx.contracts.reflow_depth += 1);
     let opts = &*entered;
     let own = crate::layout::positioned::containing_block::metrics::fragmentation::options(e, opts);

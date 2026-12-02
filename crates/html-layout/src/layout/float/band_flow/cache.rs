@@ -73,12 +73,47 @@ impl Plans {
         plan
     }
 
+    /// Every plan held, without this frame's elements (`Plan::detached`).
+    fn detached(&self) -> Vec<Rc<Plan>> {
+        let mut out = Vec::new();
+        for slot in &self.slots {
+            let plan = slot.take();
+            if let Some(plan) = &plan {
+                out.push(Rc::new(plan.detached()));
+            }
+            slot.set(plan);
+        }
+        out
+    }
+
     fn put(&self, plan: Rc<Plan>) {
         // FIFO ограничивает удержание больших подготовленных деревьев независимо
         // от числа запросов ширины. Вытесненный план живёт у текущего потребителя.
         let next = self.next.get();
         self.slots[next].set(Some(plan));
         self.next.set((next + 1) % CAPACITY);
+    }
+}
+
+/// The plans a band host's measures made, as the outputs of its measured
+/// leaf in a solved-layout mode (`gpui::LeafOutputs`): a served frame runs
+/// no measure, and its prepaint builds the kids from the recorded plan.
+pub(super) struct PlanOutputs(pub(super) Rc<Plans>);
+
+impl gpui::LeafOutputs for PlanOutputs {
+    fn outputs(&self) -> Option<Rc<dyn std::any::Any>> {
+        let plans = self.0.detached();
+        (!plans.is_empty()).then(|| Rc::new(plans) as Rc<dyn std::any::Any>)
+    }
+
+    fn inherit(&self, outputs: &Rc<dyn std::any::Any>) {
+        if let Some(plans) = outputs.downcast_ref::<Vec<Rc<Plan>>>() {
+            for plan in plans {
+                if self.0.get(plan.width).is_none() {
+                    self.0.put(plan.clone());
+                }
+            }
+        }
     }
 }
 
