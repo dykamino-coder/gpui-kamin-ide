@@ -18,7 +18,18 @@ impl RecordRuns {
     /// These runs where a copy of `source` (`copy`, moved by `offset`)
     /// appended at group `base` placed them: runs in a group follow it,
     /// the others and every binding are unheld.
-    pub(crate) fn carry_grouped(&self, source: &Scene, copy: &Scene, base: u32, offset: Point<ScaledPixels>) -> RecordRuns {
+    ///
+    /// KaminIDE patch: a run's curve node is carried as its group's commands
+    /// are (`Scene::land_group_curves`): moved by `offset` and landed in
+    /// `place`, the place of the scene the copy joins (`placed::landed`).
+    pub(crate) fn carry_grouped(
+        &self,
+        source: &Scene,
+        copy: &Scene,
+        base: u32,
+        offset: Point<ScaledPixels>,
+        place: Option<crate::scene::CurveLanding>,
+    ) -> RecordRuns {
         let mut out = RecordRuns { unheld: self.unheld.clone(), ..RecordRuns::default() };
         out.unheld.extend(self.bindings.iter().map(|b| Unheld::Owner(b.owner)));
         let placed = Placed { offset, clip: None };
@@ -38,6 +49,10 @@ impl RecordRuns {
                     // Marks of a node opened inside the record are not repeated
                     // by a later recording (`placed::landed`).
                     replaceable: run.replaceable && run.env.node.is_none(),
+                    env: crate::scene::BoxEnv {
+                        curve: crate::scene::corner_clip::carried_curve(&run.env.curve, offset, place),
+                        ..run.env.clone()
+                    },
                     ..run.clone()
                 }),
                 _ => {
@@ -72,7 +87,7 @@ impl Window {
             let carried = if scene.groups.is_empty() || !indexed {
                 runs.dropped()
             } else {
-                runs.carry_grouped(scene, &copy, base, offset)
+                runs.carry_grouped(scene, &copy, base, offset, here.scroll.place)
             };
             self.deliver_record_runs(carried);
         }
