@@ -131,6 +131,7 @@ impl Scene {
                 }
             }
         }
+        self.segment_run_places(&mut output, id, ordinal, scale, extent, excluded);
         self.relay_segment(&mut output, map);
         self.segment_backdrops(&mut output, id, ordinal, scale, extent, excluded);
         output.finish();

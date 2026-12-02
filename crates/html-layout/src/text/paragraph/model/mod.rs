@@ -229,8 +229,8 @@ pub struct Paragraph {
     /// Куски с украшениями (`text-decoration`, css-text-decor-3 §2): линии
     /// рисует сам абзац (см. `paint_decor`), а не набор GPUI.
     pub(super) decor_spans: Vec<DecorSpan>,
-    /// Patterned decoration lines waiting to be merged (`decor::flush_decor`).
-    pub(super) decor_pending: std::cell::RefCell<Vec<decor::DecorLine>>,
+    /// What `decor_spans` were made of, their paint places and pending lines.
+    pub(super) decor_host: decor::DecorHost,
     /// Строчные коробки кусков ПОСТРОЧНО (CSS 2.1 §10.8.1): отрезок байт →
     /// `line-height` куска в точках. Непусто — у абзаца куски разного кегля,
     /// гарнитуры или высоты строки, и `line_height` абзаца — это СТРУТ блока,

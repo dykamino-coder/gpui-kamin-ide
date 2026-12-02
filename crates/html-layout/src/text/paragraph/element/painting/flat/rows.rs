@@ -38,7 +38,9 @@ impl Paragraph {
                 r.strikethrough = None;
             }
         }
-        PaintRuns::new(runs)
+        let mut runs = PaintRuns::new(runs);
+        runs.selected = selection.0 < selection.1;
+        runs
     }
 }
 

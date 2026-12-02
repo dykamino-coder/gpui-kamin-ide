@@ -201,6 +201,11 @@ impl Document {
             super::offscreen::waits(kind, &self.reuse, &boxes, &layer, (&self.nodes, path), a, b)
         };
         let mut frames = Vec::new();
+        // A new text decoration goes into the kept paragraph of the text.
+        let decorations = |node, inner: &[u64], text: &crate::style::computed::ResetTextBox| {
+            self.reuse
+                .restyle_decorations(node, inner, text, self.state.values())
+        };
         let Some(taken) = super::layer_write::write_paint_values(
             &self.nodes,
             nodes,
@@ -211,12 +216,14 @@ impl Document {
             unseen,
             off,
             waits,
+            decorations,
             &mut frames,
         ) else {
             return false;
         };
         drop(boxes);
         self.reuse.queue_repaints(taken.records);
+        self.reuse.queue_decor_repaints(taken.decor);
         self.reuse.defer_repaints(taken.deferred);
         self.reuse.defer_frames(frames);
         true

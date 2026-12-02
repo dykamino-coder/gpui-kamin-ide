@@ -102,6 +102,7 @@ impl Report {
         });
         let mut entry = super::to_json(&super::take());
         entry["document_roots"] = doc.take_root_phases();
+        entry["scene_layer_runs"] = doc.layer_run_usage();
         // What the input before the frame and the frame itself did again.
         entry["rebuilds"] = super::rebuilds::to_json(&kamin_style::journal::take_rebuilds());
         if kamin_style::journal::geometry_requested() {

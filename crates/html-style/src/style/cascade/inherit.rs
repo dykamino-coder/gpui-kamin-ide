@@ -42,6 +42,7 @@ use containing::inherit_containing;
 pub(crate) use containing::reidentify;
 pub use context::{inherit_selection, seed_unwrapped_selection};
 use decorate::decorate;
+pub(crate) use decorate::redecorated;
 pub use flow_align::note as note_flow_align;
 pub use fragment::group as fragment_group_style;
 pub use marker::content as marker_content;

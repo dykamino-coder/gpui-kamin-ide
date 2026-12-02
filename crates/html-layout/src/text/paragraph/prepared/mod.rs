@@ -8,6 +8,7 @@ mod justification;
 mod kept;
 pub(super) mod paint_runs;
 mod positions;
+mod resolved;
 mod runs;
 #[cfg(test)]
 mod tests;
@@ -17,7 +18,6 @@ use super::Paragraph;
 use bidi::ResolvedBidi;
 use intervals::Intervals;
 use std::{cell::OnceCell, ops::Range};
-use unicode_bidi::Level;
 
 pub(super) struct Prepared {
     pub(super) run_ends: Vec<usize>,
@@ -179,6 +179,14 @@ impl Paragraph {
         self.prepared.prepared.take();
     }
 
+    /// Decorations preserve metrics, bidi resolution and break opportunities.
+    pub(super) fn refresh_prepared_decorations(&mut self) {
+        if let Some(mut prepared) = self.prepared.prepared.take() {
+            prepared.decorations = Intervals::new(self.decor_spans.iter().map(|s| s.range.clone()));
+            let _ = self.prepared.prepared.set(prepared);
+        }
+    }
+
     pub(super) fn text_hash(&self) -> u64 {
         *self.prepared.text_hash.get_or_init(|| {
             use std::hash::{Hash, Hasher};
@@ -202,47 +210,5 @@ impl Paragraph {
             .saturating_add(1)
             .min(ends.len());
         start..end.max(start)
-    }
-
-    pub(super) fn resolved_rtl_visual(&self, range: &Range<usize>) -> Option<bidi::VisualRuns> {
-        self.prepared()
-            .rtl_bidi
-            .get_or_init(|| Box::new(ResolvedBidi::new(&self.text, Some(Level::rtl()))))
-            .visual(&self.text, range)
-    }
-
-    pub(super) fn resolved_visual(
-        &self,
-        range: &Range<usize>,
-        neutral: bool,
-    ) -> Option<bidi::VisualRuns> {
-        let forced = if self.plaintext.is_some() && (!neutral || !self.wrap.rtl) {
-            None
-        } else {
-            Some(if self.wrap.rtl {
-                Level::rtl()
-            } else {
-                Level::ltr()
-            })
-        };
-        let prepared = self.prepared();
-        if neutral {
-            let (text, bidi) = &**prepared.neutral_bidi.get_or_init(|| {
-                let mut text = self.text.to_string();
-                for &at in &self.spacers {
-                    if text.get(at..at + 3) == Some("\u{feff}") {
-                        text.replace_range(at..at + 3, "\u{fffc}");
-                    }
-                }
-                let bidi = ResolvedBidi::new(&text, forced);
-                Box::new((text, bidi))
-            });
-            bidi.visual(text, range)
-        } else {
-            prepared
-                .bidi
-                .get_or_init(|| Box::new(ResolvedBidi::new(&self.text, forced)))
-                .visual(&self.text, range)
-        }
     }
 }

@@ -76,3 +76,28 @@ fn a_box_painted_in_one_placement_keeps_only_its_painted_run() {
     assert_eq!(runs.len(), 1, "box 1 shows in the second column only");
     assert!(!content.boxes[runs[0]].ops.is_empty(), "its run holds its fill");
 }
+
+#[test]
+fn empty_host_places_survive_a_visible_placement_beside_painted_places() {
+    let mut record = Scene::default();
+    record.book.record_runs = Some(Box::default());
+    let area = rect(0., 0., 30., 12.);
+    for line in 0..3 {
+        let mut state = env();
+        state.painter = crate::scene::RunPainter::Host([line, 0, 1, 0, 0, 0]);
+        assert!(record.open_box(7, area, state));
+        if line == 1 {
+            record.insert_primitive(quad(area, blue()));
+        }
+        let run = record.close_box().unwrap();
+        record.book.record_runs.as_mut().unwrap().boxes.push(run);
+    }
+    let at = columns()[0];
+    let mut page = Scene::default();
+    page.book.placed_map = Some(PlacedMap::new(Some(at), 0));
+    assert!(page.replay_placed(&record, at.offset, at.clip));
+    let map = page.book.placed_map.take().unwrap();
+    let carried = record.book.record_runs.as_ref().unwrap().carry(&map, &page);
+    let layer = LayerHandle::new(SceneLayer::finish(page, carried.bindings, carried.boxes));
+    assert_eq!(layer.host_keys(7), (0..3).map(|line| [line, 0, 1, 0, 0, 0]).collect::<Vec<_>>());
+}

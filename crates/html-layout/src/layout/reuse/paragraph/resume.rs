@@ -92,6 +92,10 @@ fn take(
     let record: Rc<ParaRecord> = (flow.store.paragraphs)
         .with(|map| map.get(&id).cloned())
         .ok_or(Miss::NoRecord)?;
+    // A fragmented record keeps paint inputs, never a continuation for layout.
+    if !record.reusable {
+        return Err(Miss::Blocked);
+    }
     {
         let boxes = opts.cx.doc().boxes.borrow();
         let epoch = boxes.build_epoch(record.owner).ok_or(Miss::Epoch)?;

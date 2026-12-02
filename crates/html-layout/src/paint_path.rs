@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 pub static VALUES: AtomicU64 = AtomicU64::new(0);
 /// Boxes queued to record their own paint again.
 pub static RECORDS: AtomicU64 = AtomicU64::new(0);
+/// Elements whose new text decoration their kept paragraph took: its
+/// decoration runs are queued to record again (`layer_write::decor`).
+pub static DECORATIONS: AtomicU64 = AtomicU64::new(0);
 /// Boxes under a block the frame skipped off the screen: neither written nor
 /// recorded, their block's record takes the change.
 pub static UNSEEN: AtomicU64 = AtomicU64::new(0);

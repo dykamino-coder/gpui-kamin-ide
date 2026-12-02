@@ -220,6 +220,41 @@ fn an_unstacked_band_does_not_accept_a_box_painter() {
     assert!(!layer.holds_box(42));
 }
 
+#[test]
+fn host_runs_are_held_apart_from_box_and_band_runs_even_empty() {
+    let mut scene = Scene::default();
+    let mut state = env();
+    state.painter = crate::scene::RunPainter::Host([1, 2, 3, 4, 5, 6]);
+    let area = rect(0., 0., 30., 12.);
+    // An empty host run (a line painted without decorations) is kept: a
+    // decoration that appears is recorded into it.
+    assert!(scene.open_box(7, area, state.clone()));
+    let empty = scene.close_box().unwrap();
+    assert!(scene.open_box(7, area, state));
+    scene.insert_primitive(quad(area, red(), 1.));
+    let painted = scene.close_box().unwrap();
+    let layer = LayerHandle::new(SceneLayer::finish(scene, Vec::new(), vec![empty, painted]));
+    assert!(layer.holds_host(7));
+    // The host's runs are no own paint of the box: its own painter is unknown.
+    assert!(!layer.holds_box(7) && !layer.holds_band(7));
+    assert_eq!(layer.painter(7), None);
+}
+
+#[test]
+fn host_runs_leave_the_owners_own_box_runs_recordable() {
+    let mut scene = Scene::default();
+    let mut bindings = Vec::new();
+    let area = rect(0., 0., 30., 12.);
+    let own = paint_box(&mut scene, &mut bindings, 7, area, &[(area, red())]);
+    let mut state = env();
+    state.painter = crate::scene::RunPainter::Host([0; 6]);
+    assert!(scene.open_box(7, area, state));
+    let host = scene.close_box().unwrap();
+    let layer = LayerHandle::new(SceneLayer::finish(scene, bindings, vec![own, host]));
+    assert!(layer.holds_box(7) && layer.holds_host(7));
+    assert_eq!(layer.painter(7), Some(crate::LayerPainter::Box));
+}
+
 /// Paint box `owner` of `area` as the quads `fills` (the first bound as its
 /// background, the others as borders would be) into `scene`.
 fn paint_box(

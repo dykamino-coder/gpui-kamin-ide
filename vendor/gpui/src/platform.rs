@@ -1656,6 +1656,12 @@ impl PlatformTextSystem for NoopTextSystem {
             / metrics.units_per_em as f32;
         let mut glyphs = Vec::new();
         for (ix, c) in text.char_indices() {
+            // KaminIDE patch: like every platform shaper, a default-ignorable
+            // code point (the LRO/RLO/PDF wrapping a visual run) takes neither
+            // a glyph nor an advance.
+            if crate::is_default_ignorable(c) {
+                continue;
+            }
             if let Some(glyph) = self.glyph_for_char(FontId(0), c) {
                 glyphs.push(ShapedGlyph {
                     id: glyph,
@@ -3677,6 +3683,34 @@ mod frame_signal_tests {
         let signal = PlatformFrameSignal::new();
         signal.record(Instant::now(), FrameRequestSource::LocalSchedule);
         assert_eq!(signal.take(), None);
+    }
+}
+
+#[cfg(test)]
+mod noop_text_system_tests {
+    use super::*;
+
+    /// The test text system drops the direction controls wrapping a visual
+    /// run as the platform shapers do: the run is exactly as wide as its body.
+    #[test]
+    fn direction_controls_take_no_glyph_and_no_advance() {
+        let system = NoopTextSystem;
+        let body = system.layout_line("ab", px(16.), &[]);
+        let wrapped = system.layout_line("\u{202d}ab\u{202c}", px(16.), &[]);
+        assert_eq!(wrapped.width, body.width);
+        assert_eq!(wrapped.runs[0].glyphs.len(), 2);
+        assert_eq!(wrapped.runs[0].glyphs[0].index, '\u{202d}'.len_utf8());
+    }
+
+    /// Unicode 17 `Default_Ignorable_Code_Point` holds the shorthand format
+    /// controls U+1BCA0..U+1BCA3, and nothing next to them.
+    #[test]
+    fn shorthand_format_controls_are_default_ignorable() {
+        for c in 0x1BCA0..=0x1BCA3 {
+            assert!(crate::is_default_ignorable(char::from_u32(c).unwrap()), "{c:X}");
+        }
+        assert!(!crate::is_default_ignorable('\u{1BC9F}'));
+        assert!(!crate::is_default_ignorable('\u{1BCA4}'));
     }
 }
 

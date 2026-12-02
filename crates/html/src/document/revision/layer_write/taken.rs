@@ -3,12 +3,14 @@
 use super::super::patch::{Path, element_at};
 use crate::dom::{Element, Node};
 
-/// What the layer took of a restyle: the boxes the next frame records again
-/// and the boxes off the screen whose records wait.
+/// What the layer took of a restyle: the boxes the next frame records again,
+/// the boxes off the screen whose records wait, and the decoration runs of
+/// kept paragraphs the next frame records again (`super::decor`).
 #[derive(Default)]
 pub(in crate::document::revision) struct Taken {
     pub(in crate::document::revision) records: Vec<(Path, u64)>,
     pub(in crate::document::revision) deferred: Vec<(Path, u64)>,
+    pub(in crate::document::revision) decor: Vec<crate::layout::reuse::paragraph::DecorRepaint>,
 }
 
 /// The box numbered `id` at `path` in `nodes`; `None` when the path leads

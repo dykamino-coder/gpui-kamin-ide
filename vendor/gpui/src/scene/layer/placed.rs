@@ -22,6 +22,24 @@ use super::{Binding, BoxRange, ink_of};
 use crate::{Bounds, Point, Window};
 use std::sync::atomic::Ordering::Relaxed;
 
+mod empty;
+
+/// Refusing a host preserves its owner's own runs and background bindings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Unheld {
+    Owner(u32),
+    Host(u32),
+}
+
+impl Unheld {
+    pub(crate) fn run(owner: u32, painter: super::RunPainter) -> Self {
+        match painter {
+            super::RunPainter::Host(_) => Self::Host(owner),
+            _ => Self::Owner(owner),
+        }
+    }
+}
+
 /// No command landed for this source command.
 const NONE: u32 = u32::MAX;
 /// More than one placement of the source command landed in one scene.
@@ -71,6 +89,8 @@ pub(crate) struct PlacedMap {
     /// commands each take their route's placement.
     at: Option<Placed>,
     ops: Vec<PlacedOp>,
+    /// Per-run routes exist only while freezing a segmented draft.
+    runs: Vec<Option<Option<Placed>>>,
 }
 
 impl PlacedMap {
@@ -78,7 +98,15 @@ impl PlacedMap {
     pub(crate) fn new(at: Option<Placed>, len: usize) -> Self {
         let none = PlacedOp { op: NONE, quad: NONE, placed: Placed::default() };
         let ops = if at.is_some() { Vec::new() } else { vec![none; len] };
-        Self { at, ops }
+        Self { at, ops, runs: Vec::new() }
+    }
+
+    /// The route of a host with no admitted commands; `None` is ambiguous.
+    pub(crate) fn run(map: &mut Option<Self>, index: usize, placed: Option<Placed>) {
+        if let Some(map) = map {
+            map.runs.resize(map.runs.len().max(index + 1), None);
+            map.runs[index] = Some(placed);
+        }
     }
 
     /// The next source command of a replay landed nowhere.
@@ -121,19 +149,20 @@ pub(crate) struct RecordRuns {
     /// copy): the layer holds none of their runs and bindings
     /// (`SceneLayer::finish`), so an edit of such a box paints the layer
     /// anew instead of writing some of its copies and leaving the others.
-    pub(crate) unheld: Vec<u32>,
+    pub(crate) unheld: Vec<Unheld>,
 }
 
 impl RecordRuns {
     /// These runs where `map` placed their commands in `dest`. A run whose
-    /// commands landed nowhere (clipped away in this fragment) is not there;
+    /// commands landed nowhere keeps an empty host place or a clipped box;
     /// the owner of one placed twice or by different placements is unheld.
     pub(crate) fn carry(&self, map: &PlacedMap, dest: &Scene) -> RecordRuns {
         let mut out = RecordRuns { unheld: self.unheld.clone(), ..RecordRuns::default() };
-        for run in &self.boxes {
+        for (index, run) in self.boxes.iter().enumerate() {
             let mut span: Option<(u32, u32)> = None;
             let mut placed: Option<Placed> = None;
-            let mut whole = true;
+            let route = map.runs.get(index).copied().flatten();
+            let mut whole = route != Some(None);
             for source in run.ops.clone() {
                 let Some(m) = map.ops.get(source as usize) else {
                     whole = false;
@@ -149,10 +178,15 @@ impl RecordRuns {
             let (Some((first, last)), Some(placed), true) = (span, placed, whole) else {
                 if !whole {
                     super::layer_counters::RUNS_UNPLACED.fetch_add(1, Relaxed);
-                    out.unheld.push(run.owner);
-                } else if let Some(empty) = clipped_away(run, map.at, dest) {
+                    out.unheld.push(Unheld::run(run.owner, run.env.painter));
+                } else if let Some(empty) = empty::run(run, map, dest, route.flatten()) {
                     out.boxes.push(empty);
                 }
+                // Otherwise the run is not in this scene: a replay places
+                // every empty host (`map.at`), and a frozen segment routes
+                // each host it captured (`PlacedMap::run`, an ambiguous route
+                // unholds above). A host with neither belongs to another
+                // segment of the draft, where it is carried.
                 continue;
             };
             let ops = first..last + 1;
@@ -183,7 +217,7 @@ impl RecordRuns {
                 Some(m) if m.op < MANY && m.quad < MANY => {
                     out.bindings.push(Binding { op: m.op, quad: m.quad, ..*binding });
                 }
-                _ => out.unheld.push(binding.owner),
+                _ => out.unheld.push(Unheld::Owner(binding.owner)),
             }
         }
         out
@@ -193,8 +227,9 @@ impl RecordRuns {
     /// they hold is unheld.
     pub(crate) fn dropped(&self) -> RecordRuns {
         super::layer_counters::RUNS_UNPLACED.fetch_add(self.boxes.len() as u64, Relaxed);
-        let owners = self.boxes.iter().map(|b| b.owner).chain(self.bindings.iter().map(|b| b.owner));
-        let mut unheld: Vec<u32> = self.unheld.iter().copied().chain(owners).collect();
+        let owners = self.boxes.iter().map(|b| Unheld::run(b.owner, b.env.painter))
+            .chain(self.bindings.iter().map(|b| Unheld::Owner(b.owner)));
+        let mut unheld: Vec<Unheld> = self.unheld.iter().copied().chain(owners).collect();
         unheld.sort_unstable();
         unheld.dedup();
         RecordRuns { unheld, ..RecordRuns::default() }
@@ -206,38 +241,6 @@ impl RecordRuns {
         self.bindings.extend(other.bindings);
         self.unheld.extend(other.unheld);
     }
-}
-
-/// The run of a box none of whose commands landed in this placement, when
-/// the placement's clip (with the clips that placed the run before) misses
-/// the run's whole area: whatever the box paints there is cut away, as a box
-/// painted directly whose commands the content mask culled
-/// (`Scene::insert_primitive`) keeps its run without commands. Its empty run
-/// stays in the dest at the end of the placed commands, so the layer holds
-/// the box: a paint-only edit of it records it again (nothing lands) or
-/// waits while it is off the screen, instead of painting the layer anew.
-/// `None` when its commands landed nowhere for another reason or the
-/// placement is not one shift and clip (a draft's routes).
-fn clipped_away(run: &BoxRange, at: Option<Placed>, dest: &Scene) -> Option<BoxRange> {
-    let at = at?;
-    let placed = run.placed.map_or(at, |p| p.then(at));
-    let area = record::geometry::bounds(run.area, at.offset);
-    let clip = placed.clip?;
-    if !area.intersect(&clip).is_empty() {
-        return None;
-    }
-    let end = dest.paint_operations.len() as u32;
-    let (env, replaceable) = landed(run, dest);
-    Some(BoxRange {
-        owner: run.owner,
-        area,
-        ink: None,
-        ops: end..end,
-        env,
-        replaceable,
-        placed: Some(placed),
-        group: run.group,
-    })
 }
 
 /// The paint state of `run` carried into `dest`, and whether it stays
@@ -260,9 +263,10 @@ fn landed(run: &BoxRange, dest: &Scene) -> (crate::scene::BoxEnv, bool) {
 }
 
 /// Whether `run` is the empty run of a box its placement clipped away
-/// (`clipped_away`): a box painted directly keeps no placement.
+/// (`empty_run`): a box painted directly keeps no placement.
 fn is_clipped_away(run: &BoxRange) -> bool {
     run.ops.is_empty() && run.placed.is_some()
+        && !matches!(run.env.painter, super::RunPainter::Host(_))
 }
 
 /// The runs of a finished layer: the empty runs of a box clipped away in
@@ -314,14 +318,16 @@ impl Scene {
 /// whose paint reached the layer outside their runs: the layer holds no copy
 /// of such a box (`LayerHandle::holds_box` is false, a value write refuses),
 /// so its edit paints the layer anew instead of writing some copies.
-pub(crate) fn release_unheld(bindings: &mut Vec<Binding>, boxes: &mut Vec<BoxRange>, mut unheld: Vec<u32>) {
+pub(crate) fn release_unheld(bindings: &mut Vec<Binding>, boxes: &mut Vec<BoxRange>, mut unheld: Vec<Unheld>) {
     if unheld.is_empty() {
         return;
     }
     unheld.sort_unstable();
-    let held = |owner: u32| unheld.binary_search(&owner).is_err();
+    let held = |owner: u32| unheld.binary_search(&Unheld::Owner(owner)).is_err();
     bindings.retain(|b| held(b.owner));
-    boxes.retain(|b| held(b.owner));
+    boxes.retain(|b| held(b.owner) &&
+        (!matches!(b.env.painter, super::RunPainter::Host(_))
+            || unheld.binary_search(&Unheld::Host(b.owner)).is_err()));
 }
 
 /// The commands `scene` (a recording of one run's box, with its `bindings`)
