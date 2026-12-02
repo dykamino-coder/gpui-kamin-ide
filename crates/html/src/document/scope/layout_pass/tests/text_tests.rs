@@ -54,7 +54,7 @@ fn query_inline(
         None,
         std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
     );
-    let mut app = glyphs.clone();
+    let mut app = glyphs;
     let html = format!(
         "<body style='margin:0;width:120px;{selection}'><p style='font-size:16px;line-height:20px'>before <span id='subject' style='color:red;{span}'>inline words across several lines</span> after</p></body>"
     );

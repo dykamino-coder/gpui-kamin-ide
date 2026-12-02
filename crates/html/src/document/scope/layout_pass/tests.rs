@@ -25,7 +25,7 @@ fn check_document_pass(cx: &mut TestAppContext, style: &str, doctype: &str) {
         None,
         std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
     );
-    let mut app = glyphs.clone();
+    let mut app = glyphs;
     let words = "document fragment words ".repeat(45);
     let part = format!(
         "<div style='float:right;width:70px;height:90px;background:green'>float</div>\
@@ -161,7 +161,7 @@ fn geometry_queries_keep_whole_publications_across_column_rebalancing(cx: &mut T
         None,
         std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
     );
-    let mut app = glyphs.clone();
+    let mut app = glyphs;
     let html = format!(
         "<body style='margin:0'><div style='columns:2'><p id='subject'>{}</p></div></body>",
         "column fragment words ".repeat(90)
