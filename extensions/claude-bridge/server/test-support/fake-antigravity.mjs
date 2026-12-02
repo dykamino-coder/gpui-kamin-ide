@@ -157,7 +157,8 @@ if (args.includes('--effort')) {
   if (!own) fail(`--effort is not supported for model "${flagModel}"`)
   if (!variant(flagModel, effort)) fail(`--effort=${effort} is not supported for model "${flagModel}"`)
 }
-const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
+// `let`: /clear starts another conversation in the same process.
+let id = args.includes('--conversation') ? value('--conversation') : randomUUID()
 if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid fake native id')
 let model = args.includes('--model')
   ? value('--model')
@@ -231,20 +232,26 @@ fs.writeFileSync(
 if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-settings.json'))
 // The compaction point agy 1.5.20 reads from its environment.
 fs.writeFileSync(state('fake-auto-compact.txt'), process.env.AGY_CLI_AUTO_COMPACT_OVERRIDE ?? '')
-const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
+const transcriptOf = (conversation) =>
+  path.join(app, 'brain', conversation, '.system_generated', 'logs', 'transcript.jsonl')
+let transcript = transcriptOf(id)
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
-fs.mkdirSync(path.dirname(transcript), { recursive: true })
-// agy keeps each conversation's database beside brain/ (clean deletes it).
-fs.mkdirSync(path.join(app, 'conversations'), { recursive: true })
-fs.writeFileSync(path.join(app, 'conversations', `${id}.db`), '', { flag: 'a' })
+const createConversation = () => {
+  fs.mkdirSync(path.dirname(transcript), { recursive: true })
+  // agy keeps each conversation's database beside brain/ (clean deletes it).
+  fs.mkdirSync(path.join(app, 'conversations'), { recursive: true })
+  fs.writeFileSync(path.join(app, 'conversations', `${id}.db`), '', { flag: 'a' })
+}
+createConversation()
 // The transcript path the hooks and the status line report (test option). agy
 // 1.5.21 also keeps chunk files beside transcript.jsonl
 // (logs/chunks/transcript/00000000.jsonl); which path its payloads carry was not
 // recorded on the acceptance server, where Bridge refused every such payload.
-const reported =
+const reportedOf = (file) =>
   process.env.FAKE_AGY_REPORTED_TRANSCRIPT === 'chunk'
-    ? path.join(path.dirname(transcript), 'chunks', 'transcript', '00000000.jsonl')
-    : transcript
+    ? path.join(path.dirname(file), 'chunks', 'transcript', '00000000.jsonl')
+    : file
+let reported = reportedOf(transcript)
 // Field names as the agy 1.5.21 binary tags them (json:"transcript_path", "workspace_paths").
 const common = () => ({
   conversationId: id,
@@ -378,6 +385,19 @@ async function turn(text) {
   if (text === '/exit') {
     child?.kill()
     process.exit(0)
+  }
+  if (text === '/clear') {
+    // As agy 1.5.20 live: /clear starts a new conversation in the same process,
+    // and its next status line names it.
+    id = randomUUID()
+    transcript = transcriptOf(id)
+    reported = reportedOf(transcript)
+    stepIndex = 0
+    turns = 0
+    createConversation()
+    await status('idle')
+    process.stdout.write(`\r\nStarted a new conversation (${id})\r\n${PROMPT}`)
+    return
   }
   if (text === '/auth') {
     // Сначала ссылка в консоли (худший порядок для Bridge), затем состояние.

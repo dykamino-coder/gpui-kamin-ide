@@ -41,6 +41,7 @@ import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { autoCompactThreshold } from './auto-compact'
+import { settleTerminalCommand } from './terminal-command-receipts'
 import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
@@ -281,9 +282,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (nativeId) {
-      if (nativeId !== id) throw new Error('Unexpected native conversation change')
-      return
+    if (nativeId === id) return
+    // agy's /clear runs a new conversation in the same process (live 1.5.20);
+    // its next hook or status line names it. The chat follows it, as a Claude
+    // chat follows the CLI's new transcript after /clear: the conversation
+    // left keeps its projection, the new one gets its own.
+    const left = nativeId
+    if (left) {
+      drain()
+      diagnostic('native conversation changed')
     }
     const input = checkedTranscript(
       appDir,
@@ -300,7 +307,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       AGY_MODE_COMMANDS,
     )
     if (!session) throw new Error('Session not registered')
+    // First the watcher: it reports the new id (session:conversation-id, the
+    // alias and link from the conversation left) as it moves to the new file.
+    if (left && watching) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
     session.cliConversationId = id
+    // The new conversation is the receipt of a terminal-delivered /clear, as
+    // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
+    // without it the chat's queue kept /clear pending (live 02.12).
+    if (left) settleTerminalCommand(session, 'clear', id)
     // A mode picked before agy named the conversation (a new chat, an engine
     // switch, an empty chat started afresh) is kept for its cold resume too.
     const mode = session.launchConfig?.permissionMode

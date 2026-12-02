@@ -1022,6 +1022,44 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     )
   }, 60000)
 
+  it("follows the new conversation agy's /clear starts instead of refusing its hooks", async () => {
+    const cli = await start()
+    const followed: string[] = []
+    cli.session.jsonlWatcher = {
+      stop() {},
+      getFilePath: () => null,
+      followFixedTranscript(file: string) {
+        followed.push(file)
+        h.watches.push(file)
+        return true
+      },
+    }
+    const answer = () => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text
+    cli.session.pty.write('first text\r')
+    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: first text')
+    const first = cli.session.cliConversationId
+    // The chat queued /clear and delivered it to the terminal (session-io.ts).
+    const { trackTerminalCommand } = await import('./terminal-command-receipts')
+    trackTerminalCommand(cli.session, 'queued-clear', '/clear', Date.now())
+    cli.session.pty.write('/clear\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).not.toBe(first)
+    // Its receipt: the queue item is done once agy runs the new conversation.
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:submission', id: 'queued-clear', committed: true }),
+    )
+    expect(followed).toHaveLength(1)
+    expect(path.basename(followed[0]!, '.jsonl')).toBe(cli.session.cliConversationId)
+    // The new conversation runs in the chat: its turn lands in its own projection.
+    cli.session.pty.write('second text\r')
+    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: second text')
+    expect(JSON.stringify(rows(cli.projection()))).not.toContain('first text')
+    expect(cli.session.state).toBe('running')
+    expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
+    const diagnostic = rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))
+    expect(diagnostic.filter((row) => row.reason === 'invalid hook or status payload')).toEqual([])
+    expect(diagnostic).toContainEqual(expect.objectContaining({ reason: 'native conversation changed' }))
+  }, 60000)
+
   it('follows the conversation agy names whatever transcript path its hooks report', async () => {
     // On the acceptance server (agy 1.5.21) Bridge refused every hook and status
     // payload: no working state, no transcript, Bridge tools denied.

@@ -815,6 +815,19 @@ export class JsonlWatcher {
     return true
   }
 
+  /**
+   * The engine projects another conversation into another file (agy's /clear
+   * runs a new conversation in the same process): tail that file instead, the
+   * way discovery follows the Claude CLI's new transcript after its /clear.
+   */
+  followFixedTranscript(file: string): boolean {
+    if (this.stopped || !this.fixedTranscript || file === this.fixedTranscript) return false
+    this.fixedTranscript = file
+    // Not tailing yet: discovery picks the new file up.
+    if (this.filePath) this.switchToFile(file)
+    return true
+  }
+
   private onDiscoveredNewer(candidate: string): void {
     if (this.stopped) return
     // A file created before the CLI reported a resume (the /clear just before
