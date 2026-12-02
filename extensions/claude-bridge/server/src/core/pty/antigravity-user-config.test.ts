@@ -59,6 +59,25 @@ describe('Antigravity user configuration capability', () => {
     },
   )
 
+  it('retains reload debt across replacement snapshots until Enter acknowledges publication', () => {
+    const { write, session } = fixture()
+    session.state = 'running'
+    write('alice/user/skills/retry/SKILL.md', 'ACCEPTED_RELOAD')
+    const first = prepareAntigravityUserConfiguration(session)
+    first.activate()
+    expect(first.apply()).toBe(true)
+    first.dispose()
+    const retry = prepareAntigravityUserConfiguration(session)
+    retry.activate()
+    expect(retry.apply()).toBe(true)
+    retry.submitted?.()
+    retry.dispose()
+    const acknowledged = prepareAntigravityUserConfiguration(session)
+    acknowledged.activate()
+    expect(acknowledged.apply()).toBe(false)
+    acknowledged.dispose()
+  })
+
   it('keeps actual tools closed after a publication error until the accepted configuration recovers', async () => {
     const { write, session } = fixture()
     antigravityDriver.userConfiguration?.refresh(session)
