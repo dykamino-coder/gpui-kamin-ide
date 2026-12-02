@@ -159,6 +159,30 @@ it('keeps every limit and observation visible above one collapsed metadata block
   }
 })
 
+it('places missing provider windows after weekly bars in muted text, while request failures stay alerts', () => {
+  for (const engine of engines)
+    engine.details!.accountSnapshot = {
+      email: null,
+      plan: null,
+      observedAt: null,
+      windows: [{ id: 'weekly', label: 'Weekly limit', scope: 'Fable', usedPercent: 34, resetsAt: null }],
+      notReported: [
+        { id: 'five_hour', label: '5-hour limit', cli: 'Fixture CLI', detail: 'rate_limits.five_hour is null' },
+      ],
+      errors: ['Usage request failed'],
+    }
+  for (const card of nodes(view()).filter((n) => n.props['data-engine-card'])) {
+    const missing = nodes(card).find((n) => n.props.title === 'rate_limits.five_hour is null')!
+    expect(text(missing)).toBe('5-hour limit — not reported by Fixture CLI')
+    expect(missing.props.role).toBeUndefined()
+    const alerts = nodes(card).filter((n) => n.props.role === 'alert')
+    expect(alerts.map(text)).toContain('Usage request failed')
+    expect(alerts.map(text).join(' ')).not.toContain('not reported')
+    expect(text(card).indexOf('Weekly limit')).toBeLessThan(text(card).indexOf('5-hour limit'))
+    expect(text(card)).not.toContain('rate_limits.five_hour')
+  }
+})
+
 it('asks the same sign-out question for every engine', () => {
   const confirmed = vi.fn(() => false)
   vi.stubGlobal('confirm', confirmed)

@@ -86,6 +86,10 @@ function timestamp(value: string): string {
 /** Registry drivers supply the data; every engine uses this same account view. */
 export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   const snapshot = engine.details?.accountSnapshot
+  const limits = [
+    ...(snapshot?.windows.map((window) => ({ ...window, missing: false as const })) ?? []),
+    ...(snapshot?.notReported?.map((window) => ({ ...window, missing: true as const })) ?? []),
+  ].sort((a, b) => Number(a.label === '5-hour limit') - Number(b.label === '5-hour limit'))
   const items = [
     { label: 'Email', value: snapshot?.email ?? '—' },
     { label: 'Plan', value: snapshot?.plan ?? '—' },
@@ -96,32 +100,38 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   return (
     <>
       <div class={styles.limits} aria-label={`${engine.displayName} limits`}>
-        {snapshot?.windows.map((window) => (
-          <div key={window.id} class={styles.limit}>
-            <div class={styles.limitHeading}>
-              <strong>{window.label}</strong>
-              <span>{window.usedPercent}% used</span>
+        {limits.map((window) =>
+          window.missing ? (
+            <div key={window.id} class={styles.reset} title={window.detail}>
+              {window.label} — not reported by {window.cli}
             </div>
-            <div class={styles.scope}>
-              {window.scope}
-              {window.stale ? ' · Previous observation' : ''}
+          ) : (
+            <div key={window.id} class={styles.limit}>
+              <div class={styles.limitHeading}>
+                <strong>{window.label}</strong>
+                <span>{window.usedPercent}% used</span>
+              </div>
+              <div class={styles.scope}>
+                {window.scope}
+                {window.stale ? ' · Previous observation' : ''}
+              </div>
+              <div
+                class={styles.track}
+                role="progressbar"
+                aria-label={`${window.label}: ${window.scope}`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={window.usedPercent}
+              >
+                <span style={{ width: `${Math.max(0, Math.min(100, window.usedPercent))}%` }} />
+              </div>
+              <div class={styles.reset}>
+                Resets {window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
+              </div>
             </div>
-            <div
-              class={styles.track}
-              role="progressbar"
-              aria-label={`${window.label}: ${window.scope}`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={window.usedPercent}
-            >
-              <span style={{ width: `${Math.max(0, Math.min(100, window.usedPercent))}%` }} />
-            </div>
-            <div class={styles.reset}>
-              Resets {window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
-            </div>
-          </div>
-        ))}
-        {!snapshot?.windows.length && (
+          ),
+        )}
+        {!limits.length && (
           <p class={styles.scope}>{engine.account.loggedIn ? 'Limits could not be read' : 'Sign in to view limits'}</p>
         )}
         {snapshot?.errors.map((error) => (

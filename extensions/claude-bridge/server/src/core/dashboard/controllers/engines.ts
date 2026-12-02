@@ -71,11 +71,9 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
         const errors: string[] = []
         const [details, usage, models] = await Promise.all([
           cli.available
-            ? deps
-                .details(descriptor.id, fresh)
-                .catch((error) => ({
-                  accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
-                }))
+            ? deps.details(descriptor.id, fresh).catch((error) => ({
+                accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
+              }))
             : Promise.resolve({}),
           deps.usage(descriptor.id, start, end).catch((error) => {
             errors.push(accountRequestError(error, 'Usage history request'))

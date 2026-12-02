@@ -19,17 +19,25 @@ export function claudeSnapshot(account: Record<string, unknown>, usage: PlanUsag
   snapshot.observedAt = usage.observedAt
   snapshot.windows = usage.windows.map((w) => ({
     id: w.id,
-    label: w.id === 'five_hour' ? '5-hour limit' : w.label,
+    label: w.id === 'five_hour' ? '5-hour limit' : 'Weekly limit',
     scope: w.model || 'All models',
     usedPercent: w.percent,
     resetsAt: w.resetsAt,
     resetText: w.resetText,
     stale: w.freshness === 'stale',
   }))
-  if (usage.reason) snapshot.errors.push(`Usage: ${usage.reason}`)
+  const metadataReasons = ['missing-common-window', 'reset-timestamp-unavailable', 'not-reported']
+  const missingFiveHour = usage.reason?.startsWith('5-hour limit is not reported by Claude Code')
+  if (usage.reason && !metadataReasons.includes(usage.reason) && !missingFiveHour)
+    snapshot.errors.push(`Usage: ${usage.reason}`)
   for (const id of ['five_hour', 'seven_day']) {
-    if (!usage.windows.some((w) => w.id === id) && !(id === 'five_hour' && usage.reason?.includes('5-hour')))
-      snapshot.errors.push(`CLI did not report the ${id === 'five_hour' ? '5-hour' : 'weekly all-models'} window`)
+    if (!usage.windows.some((w) => w.id === id))
+      (snapshot.notReported ??= []).push({
+        id,
+        label: id === 'five_hour' ? '5-hour limit' : 'Weekly limit',
+        cli: 'Claude Code',
+        detail: id === 'five_hour' && missingFiveHour ? usage.reason! : `CLI did not report ${id}`,
+      })
   }
   return snapshot
 }
@@ -63,7 +71,14 @@ export function codexSnapshot(
     limits?.buckets.length &&
     !limits.buckets.some((bucket) => [bucket.primary, bucket.secondary].some((window) => window?.windowMinutes === 300))
   ) {
-    snapshot.errors.push('App-server did not report a 5-hour window')
+    snapshot.notReported = [
+      {
+        id: 'five_hour',
+        label: '5-hour limit',
+        cli: 'ChatGPT CLI',
+        detail: 'App-server did not report a 5-hour window',
+      },
+    ]
   }
   return snapshot
 }
@@ -78,7 +93,7 @@ export function antigravitySnapshot(
     usage?.buckets.map((b) => ({
       id: b.id,
       label: b.window === '5h' ? '5-hour limit' : b.window === 'weekly' ? 'Weekly limit' : b.label,
-      scope: b.group || 'All models',
+      scope: b.group.replace(/\bmodels\b/i, 'models') || 'All models',
       usedPercent: Math.round((1 - b.remaining) * 1000) / 10,
       resetsAt: b.resetsAt,
       stale: !!error,

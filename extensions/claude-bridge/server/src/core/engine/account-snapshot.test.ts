@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { antigravitySnapshot, claudeSnapshot, codexSnapshot } from './account-snapshot'
 import { parseUsageScreen } from '../server/utils/plan-usage'
 import { agyResetTime } from '../pty/antigravity-usage'
+import { parseControlUsage } from '../server/utils/usage-control'
 
 const at = '2026-12-02T21:11:34.000Z'
 
@@ -32,7 +33,8 @@ describe('dashboard account snapshots', () => {
       },
     )
     expect(snapshot.windows).toHaveLength(1)
-    expect(snapshot.errors).toContain('App-server did not report a 5-hour window')
+    expect(snapshot.errors).toEqual([])
+    expect(snapshot.notReported).toEqual([expect.objectContaining({ label: '5-hour limit', cli: 'ChatGPT CLI' })])
   })
   it('retains every native Claude window and model scope without needing a chat', () => {
     const usage = parseUsageScreen(
@@ -42,6 +44,7 @@ describe('dashboard account snapshots', () => {
     const snapshot = claudeSnapshot({ email: 'test@example.com', plan: 'Max' }, usage)
     expect(snapshot.windows.map((w) => w.usedPercent)).toEqual([23, 52, 34])
     expect(snapshot.windows.map((w) => w.scope)).toEqual(['All models', 'All models', 'Fable'])
+    expect(snapshot.windows.map((w) => w.label)).toEqual(['5-hour limit', 'Weekly limit', 'Weekly limit'])
     expect(snapshot.observedAt).toBe(at)
     expect(snapshot.windows[0]?.resetText).toContain('6pm')
   })
@@ -90,11 +93,32 @@ describe('dashboard account snapshots', () => {
     })
     expect(snapshot.windows[0]).toMatchObject({
       label: '5-hour limit',
-      scope: 'Gemini Models',
+      scope: 'Gemini models',
       usedPercent: 9,
       resetsAt: at,
     })
     expect(snapshot.observedAt).toBe(at)
+  })
+
+  it('treats a native null window as missing metadata, retaining its technical reason in the title data', () => {
+    const snapshot = claudeSnapshot(
+      {},
+      parseControlUsage(
+        {
+          rate_limits_available: true,
+          rate_limits: { five_hour: null, seven_day: { utilization: 53, resets_at: at } },
+        },
+        '2.1.328',
+      ),
+    )
+    expect(snapshot.errors).toEqual([])
+    expect(snapshot.notReported).toEqual([
+      expect.objectContaining({
+        label: '5-hour limit',
+        cli: 'Claude Code',
+        detail: expect.stringContaining('rate_limits.five_hour is null'),
+      }),
+    ])
   })
 
   it('shows capture failure while retaining the actual observation time and stale windows', () => {

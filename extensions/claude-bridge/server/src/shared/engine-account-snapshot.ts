@@ -13,6 +13,7 @@ export interface EngineAccountSnapshot {
     resetText?: string | null
     stale?: boolean
   }[]
+  notReported?: { id: string; label: string; cli: string; detail: string }[]
   observedAt: string | null
   errors: string[]
 }
