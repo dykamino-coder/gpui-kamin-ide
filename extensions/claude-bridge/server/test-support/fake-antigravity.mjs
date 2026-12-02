@@ -229,6 +229,8 @@ fs.writeFileSync(
   JSON.stringify(settingsAt < 0 ? args : [...args.slice(0, settingsAt), ...args.slice(settingsAt + 2)]),
 )
 if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-settings.json'))
+// The compaction point agy 1.5.20 reads from its environment.
+fs.writeFileSync(state('fake-auto-compact.txt'), process.env.AGY_CLI_AUTO_COMPACT_OVERRIDE ?? '')
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })

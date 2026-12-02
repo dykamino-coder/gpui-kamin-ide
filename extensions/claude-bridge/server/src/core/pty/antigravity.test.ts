@@ -1843,6 +1843,16 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(before)
   }, 40000)
 
+  it("compacts at Claude chats' point and makes it the context meter's 100%", async () => {
+    const { autoCompactThreshold } = await import('./auto-compact')
+    const cli = await start()
+    const point = autoCompactThreshold(null)
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-auto-compact.txt'), 'utf8')).toBe(String(point))
+    await expect
+      .poll(() => cli.messages.find((m) => m.type === 'session:usage')?.usage?.autoCompactAt, { timeout: 15000 })
+      .toBe(point)
+  }, 40000)
+
   it('resumes in default a conversation whose stored mode agy does not offer', async () => {
     const cli = await start()
     cli.session.pty.write('hello\r')

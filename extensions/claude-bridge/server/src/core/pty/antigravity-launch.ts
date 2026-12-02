@@ -40,6 +40,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { autoCompactThreshold } from './auto-compact'
 import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
@@ -65,6 +66,11 @@ const validId = (v: unknown): v is string =>
 const AGY_MCP_SERVER = 'bridge'
 /** The gateway's row in agy 1.5.20's /mcp panel once it is loaded (live 01.12). */
 const AGY_MCP_LOADED = `✓ ${AGY_MCP_SERVER}`
+/** agy 1.5.20's compaction override: a token count, `800K` or a percentage. */
+const AGY_AUTO_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
+/** Claude chats' compaction point. agy's model windows are not reported, so
+ *  Bridge's own window bounds it, as for a Claude model whose window is unknown. */
+const AGY_AUTO_COMPACT_AT = autoCompactThreshold(null)
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
@@ -355,7 +361,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
             windows,
             contextPercent: null,
             contextWindowSize: null,
-            autoCompactAt: null,
+            // The meter's 100% is where agy compacts, as in Claude chats.
+            autoCompactAt: AGY_AUTO_COMPACT_AT,
             model: session.model ?? null,
             effort: session.effort ?? null,
             observedAt: new Date().toISOString(),
@@ -825,6 +832,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const env = cli.env
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
     env[AGY_HOOK_BASE_ENV] = `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
+    // Bridge's compaction policy (auto-compact.ts): agy compacts at the same
+    // token count as Claude chats. agy 1.5.20 takes a token count here and
+    // shows it in /context and /model ("Auto-compact at N tokens (overridden
+    // by AGY_CLI_AUTO_COMPACT_OVERRIDE=N)"); unset, its server default applies.
+    env[AGY_AUTO_COMPACT_ENV] = String(AGY_AUTO_COMPACT_AT)
     // A resumed chat runs the model last picked in it (a wake, a server
     // restart); its id names the effort variant, so the level comes back too.
     if (!config.model && config.resumeConversationId)
