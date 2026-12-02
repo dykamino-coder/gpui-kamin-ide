@@ -41,6 +41,7 @@ fn shifted(group: u32, delta: i32) -> u32 {
 
 impl Scene {
     /// `operation` with its labels renumbered by `self.relabel`.
+    #[cfg(test)]
     pub(super) fn relabeled(&self, operation: &PaintOperation) -> PaintOperation {
         self.relabel_owned(operation.clone())
     }
@@ -175,7 +176,7 @@ impl Scene {
         group: &PaintGroup,
         delta: i32,
         label: Option<ScrollNodeId>,
-        node: &impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: &impl Fn(ScrollNodeId) -> super::scroll_marks::NodePlace,
     ) -> PaintGroup {
         Self::replayed_group_landing(group, delta, label, node, &mut [])
     }
@@ -190,7 +191,7 @@ impl Scene {
         group: &PaintGroup,
         delta: i32,
         label: Option<ScrollNodeId>,
-        node: &impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: &impl Fn(ScrollNodeId) -> super::scroll_marks::NodePlace,
         edges: &mut [(usize, usize)],
     ) -> PaintGroup {
         let same = |edges: &mut [(usize, usize)], exact: bool| {

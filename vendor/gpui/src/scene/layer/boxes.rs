@@ -63,7 +63,7 @@ impl RunPainter {
 
 /// The paint state a box's own paint ran in: what its later recording
 /// restores.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct BoxEnv {
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) mask: ContentMask<Pixels>,
@@ -90,6 +90,9 @@ pub(crate) struct BoxEnv {
     /// A later recording lands the new commands the same way: own mask,
     /// drawn with own ∩ chain, marked under the node.
     pub(crate) node: Option<(crate::ScrollNodeId, Bounds<ScaledPixels>)>,
+    /// The curve node of the rounded boxes the run was painted under
+    /// (`Window::corner_clip`): a later recording paints under it again.
+    pub(crate) curve: crate::scene::Curve,
 }
 
 /// A box's own paint in a layer: its owner, its placed area and ink, its run

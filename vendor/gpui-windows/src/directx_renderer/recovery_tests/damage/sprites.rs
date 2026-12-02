@@ -56,6 +56,7 @@ fn frame(r: &mut DirectXRenderer, tile: AtlasTile) -> Vec<u8> {
     ] {
         scene.insert_primitive(PolychromeSprite {
             pattern: gpui::Size::default(),
+            corner_clip: Default::default(),
             order: 0,
             pad: 0,
             grayscale: false.into(),
@@ -77,6 +78,7 @@ fn grid(r: &mut DirectXRenderer, tile: AtlasTile, cell: (f32, f32), pad: u32, on
     let (cells, at) = ((3u8, 2u8), (3.0, 2.0));
     let sprite = |bounds, pattern| PolychromeSprite {
         pattern,
+        corner_clip: Default::default(),
         order: 0,
         pad,
         grayscale: false.into(),

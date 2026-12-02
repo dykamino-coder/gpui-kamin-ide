@@ -37,7 +37,7 @@ pub(super) fn run(
         .skip(run.ops.start as usize)
         .find(|m| m.op < MANY)
         .map_or(dest.paint_operations.len() as u32, |m| m.op);
-    let (env, replaceable) = landed(run, dest);
+    let (env, replaceable) = landed(run, dest, at.offset);
     Some(BoxRange {
         owner: run.owner,
         area,

@@ -14,6 +14,9 @@ mod record; mod group_replay; pub(crate) use group_replay::GroupLabel;
 #[doc(hidden)]
 pub use damage::{DAMAGE_TILE, FrameShift, SHIFT_KIND_NAMES, SHIFT_KINDS, SHIFT_RECTS, SceneDamage, ShiftStats, set_shift_budget_us};
 mod vector_transform;
+pub(crate) mod corner_clip;
+pub use corner_clip::{CornerClip, Curve, CurveId, with_corner_clips};
+pub(crate) use corner_clip::CurveLanding;
 mod projected;
 pub use projected::homography_image;
 pub(crate) mod affine_transform;
@@ -248,6 +251,11 @@ pub struct Scene {
 #[derive(Default)]
 pub(crate) struct SceneBook {
     pub(crate) images: image_resources::ImageResources,
+    /// KaminIDE patch: the curve nodes its primitives, dormant or drawn, are
+    /// clipped by (`CurveId`): held while the scene lives, as `images` hold
+    /// the atlas tiles; the last id kept, which most inserts repeat.
+    pub(crate) curves: collections::FxHashMap<u32, Curve>,
+    pub(crate) last_curve: u32,
     pub(crate) gradients: collections::HashMap<std::sync::Arc<AnalyticGradient>, u32>,
     pub(crate) gradient_values: Vec<std::sync::Arc<AnalyticGradient>>,
     /// Клетки кадра и повреждение против прошлого кадра (`damage`).
@@ -466,6 +474,8 @@ impl Scene {
 
     pub fn clear(&mut self) {
         self.book.images.clear();
+        self.book.curves.clear();
+        self.book.last_curve = 0;
         self.segment_capture = None;
         self.paint_operations.clear();
         self.scroll.clear();
@@ -541,6 +551,9 @@ impl Scene {
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         self.book.fresh += 1;
         let mut primitive = primitive.into();
+        if let Some(&curve) = primitive.corner_clip() {
+            self.keep_curve(curve);
+        }
         let placed_bounds = placed_bounds(&primitive);
         // KaminIDE patch: ink of open retained subtrees, culled or not.
         crate::window::ink_add(&self.ink, self.ink_scope, placed_bounds);
@@ -744,7 +757,8 @@ impl Scene {
     /// KaminIDE patch: `replay` of `range` of the rendered `prev_scene` moved
     /// by `offset` and clipped by `clip` (`Window::replay_retained_paint_moved`):
     /// commands are placed as `replay_placed` places a record's, and indexed
-    /// by a tree packed from their new places.
+    /// by a tree packed from their new places, each primitive drawn through
+    /// the rounded clip of where it lands (`ScrollBook::place`, `Scene::landing`).
     /// The range owns the hit entries between its edges `hits`.
     pub(crate) fn replay_moved(
         &mut self,
@@ -937,10 +951,13 @@ impl Scene {
         // capacity for the next frame, so a reservation for every recorded
         // command would stay as dead capacity in both frames.
         for (index, operation) in operations.iter().enumerate() {
-            let mut operation = self.relabeled(operation);
+            let mut operation = operation.clone();
             // KaminIDE patch: the mark of a node the record opened inside itself.
             let carried = self.carried(index);
             let shown = place(&mut operation);
+            // KaminIDE patch: placed, it lands here (`Scene::landing`): drawn
+            // through the rounded clip of the place it lands in.
+            let mut operation = self.landing(operation);
             let carried = match carried {
                 Some(mark) => match self.carried_landing(&mut operation, mark, shown, index) {
                     Some(mark) => Some(mark),
@@ -969,6 +986,7 @@ impl Scene {
             if carried.is_none() && self.scroll.open.is_some() && self.mark_copied(&mut operation, shift, index) {
                 let at = self.paint_operations.len();
                 layer::PlacedMap::land(&mut self.book.placed_map, at, None);
+                self.keep_curves_of(&operation);
                 self.paint_operations.push(operation);
                 self.land_carried(Some(at), None, shift);
                 continue;
@@ -1010,6 +1028,7 @@ impl Scene {
             }
             let at = self.paint_operations.len();
             layer::PlacedMap::land(&mut self.book.placed_map, at, quad);
+            self.keep_curves_of(&operation);
             self.paint_operations.push(operation);
             self.land_carried(Some(at), carried, shift);
         }
@@ -1067,6 +1086,9 @@ impl Scene {
 
     /// KaminIDE patch: add an ordered primitive to its kind's list.
     fn push_ordered(&mut self, primitive: &mut Primitive) {
+        if let Some(&curve) = primitive.corner_clip() {
+            self.keep_curve(curve);
+        }
         match primitive {
             Primitive::Shadow(shadow) => self.shadows.push(*shadow),
             Primitive::Quad(quad) => self.quads.push(*quad),
@@ -1153,6 +1175,7 @@ impl Scene {
             } else if let Some(pivot) = pivot {
                 scene.scroll.pivots.push((scene.paint_operations.len() as u32, pivot));
             }
+            scene.keep_curves_of(&operation);
             scene.paint_operations.push(operation);
         }
         if let Some(graft) =
@@ -1195,8 +1218,10 @@ impl Scene {
             PaintOperation::StartDepthPlane(z) => { self.push_depth_plane(z); }
             PaintOperation::EndDepthPlane => self.pop_depth_plane(),
             // KaminIDE patch: kept as it is, not drawn.
-            PaintOperation::Dormant(primitive) => self.paint_operations.push(PaintOperation::Dormant(primitive)),
-            PaintOperation::Reservoir(reservoir) => self.paint_operations.push(PaintOperation::Reservoir(reservoir)),
+            operation @ (PaintOperation::Dormant(_) | PaintOperation::Reservoir(_)) => {
+                self.keep_curves_of(&operation);
+                self.paint_operations.push(operation);
+            }
         }
     }
 
@@ -1216,6 +1241,8 @@ impl Scene {
         self.surfaces.sort_by_key(|surface| surface.order);
         self.finish_layers();
         self.hits.seal();
+        #[cfg(debug_assertions)]
+        debug_assert!(self.holds_its_curves(), "a command names a curve node its scene does not hold");
     }
 
     /// KaminIDE patch: the class flags of a hit entry painted now
@@ -1504,6 +1531,36 @@ impl Primitive {
             Primitive::SubpixelSprite(p) => &mut p.content_mask,
             Primitive::PolychromeSprite(p) => &mut p.content_mask,
             Primitive::Surface(p) => &mut p.content_mask,
+        }
+    }
+
+    /// KaminIDE patch: the rounded clip it is drawn through (`CurveId`);
+    /// a surface (a backdrop or a group's result) has none.
+    pub(crate) fn corner_clip(&self) -> Option<&CurveId> {
+        match self {
+            Primitive::Shadow(p) => Some(&p.corner_clip),
+            Primitive::Quad(p) => Some(&p.corner_clip),
+            Primitive::Gradient(p) => Some(&p.quad.corner_clip),
+            Primitive::Path(p) => Some(&p.corner_clip),
+            Primitive::Underline(p) => Some(&p.corner_clip),
+            Primitive::MonochromeSprite(p) => Some(&p.corner_clip),
+            Primitive::SubpixelSprite(p) => Some(&p.corner_clip),
+            Primitive::PolychromeSprite(p) => Some(&p.corner_clip),
+            Primitive::Surface(_) => None,
+        }
+    }
+
+    pub(crate) fn corner_clip_mut(&mut self) -> Option<&mut CurveId> {
+        match self {
+            Primitive::Shadow(p) => Some(&mut p.corner_clip),
+            Primitive::Quad(p) => Some(&mut p.corner_clip),
+            Primitive::Gradient(p) => Some(&mut p.quad.corner_clip),
+            Primitive::Path(p) => Some(&mut p.corner_clip),
+            Primitive::Underline(p) => Some(&mut p.corner_clip),
+            Primitive::MonochromeSprite(p) => Some(&mut p.corner_clip),
+            Primitive::SubpixelSprite(p) => Some(&mut p.corner_clip),
+            Primitive::PolychromeSprite(p) => Some(&mut p.corner_clip),
+            Primitive::Surface(_) => None,
         }
     }
 
@@ -1856,6 +1913,8 @@ pub struct Quad {
     pub border_widths: Edges<ScaledPixels>,
     /// KaminIDE patch: elliptical corners (`CornerEllipse`); off: circular.
     pub ellipse: CornerEllipse,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
+    pub corner_clip: CurveId,
     /// KaminIDE patch: преобразование квада (`transform` в CSS).
     ///
     /// У спрайтов оно было с самого начала, у квадов — нет, поэтому повернуть
@@ -1914,6 +1973,8 @@ pub struct Underline {
     pub color: Hsla,
     pub thickness: ScaledPixels,
     pub wavy: PaddedBool32,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
+    pub corner_clip: CurveId,
 }
 
 impl From<Underline> for Primitive {
@@ -1942,6 +2003,8 @@ pub struct Shadow {
     /// 0 = drop shadow (rendered outside the element), 1 = inset shadow (rendered inside).
     pub inset: u32,
     pub pad: u32, // align to 8 bytes
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
+    pub corner_clip: CurveId,
 }
 
 impl From<Shadow> for Primitive {
@@ -2091,6 +2154,8 @@ pub struct MonochromeSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub tile: AtlasTile,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
+    pub corner_clip: CurveId,
     pub transformation: TransformationMatrix,
 }
 
@@ -2110,6 +2175,8 @@ pub struct SubpixelSprite {
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Hsla,
     pub tile: AtlasTile,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
+    pub corner_clip: CurveId,
     pub transformation: TransformationMatrix,
 }
 
@@ -2136,6 +2203,8 @@ pub struct PolychromeSprite {
     /// `bounds`, each cell exactly as a sprite of that cell would draw it.
     /// Zero: one image stretched over `bounds`.
     pub pattern: Size<ScaledPixels>,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through (`CurveId`).
+    pub corner_clip: CurveId,
     /// KaminIDE patch: преобразование картинки — см. `Quad::transformation`.
     /// Поле последнее и обязано совпадать с концом структуры в шейдере.
     pub transformation: TransformationMatrix,
@@ -2249,6 +2318,9 @@ pub struct Path<P: Clone + Debug + Default + PartialEq> {
     pub order: DrawOrder,
     pub bounds: Bounds<P>,
     pub content_mask: ContentMask<P>,
+    /// KaminIDE patch: the rounded overflow clip it is drawn through, in
+    /// device pixels (`CurveId`; set when the scaled path is painted).
+    pub corner_clip: CurveId,
     pub vertices: Vec<PathVertex<P>>,
     pub color: Background,
     /// Original color coordinates and destination-to-source matrix for vector presentation.
@@ -2272,6 +2344,7 @@ impl Path<Pixels> {
                 size: Default::default(),
             },
             content_mask: Default::default(),
+            corner_clip: CurveId::NONE,
             color: Default::default(),
             color_mapping: None,
             contour_count: 0,
@@ -2285,6 +2358,7 @@ impl Path<Pixels> {
             order: self.order,
             bounds: self.bounds.scale(factor),
             content_mask: self.content_mask.scale(factor),
+            corner_clip: self.corner_clip,
             vertices: self
                 .vertices
                 .iter()

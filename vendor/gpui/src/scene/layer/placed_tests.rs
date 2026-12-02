@@ -83,10 +83,10 @@ fn rerecord(layer: &LayerHandle, owner: u32, fill: Hsla) -> usize {
     for &at in &runs {
         let b = layer.0.content.borrow().boxes[at].clone();
         let mut again = Scene::default();
-        assert!(again.open_box(owner, b.area, b.env));
+        assert!(again.open_box(owner, b.area, b.env.clone()));
         again.insert_primitive(quad(rect(0., 40., 40., 20.), fill));
         again.close_box();
-        let (again, bindings) = place_run(again, Vec::new(), b.placed.expect("a carried run is placed"), b.env.node).unwrap();
+        let (again, bindings) = place_run(again, Vec::new(), b.placed.expect("a carried run is placed"), &b.env).unwrap();
         let plan = layer.0.content.borrow().check_box(at, &again).expect("the run is replaced");
         let mut current = layer.0.content.borrow_mut();
         std::rc::Rc::make_mut(&mut current).replace_box(at, again, bindings, plan);

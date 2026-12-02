@@ -41,13 +41,18 @@ impl Window {
         };
         let transforms = mem::replace(&mut self.transformation_stack, restored);
         self.box_fill = env.fill;
+        // KaminIDE patch: under the curve node it was recorded under.
+        let curve = mem::replace(
+            &mut self.corner_clip,
+            Some(env.curve.clone()).filter(|curve| !curve.id().is_none()),
+        );
         // The unrounded box its border snapping read when it was recorded.
         let exact = mem::replace(
             &mut self.raster_frame.exact_bounds,
             env.exact.map(|exact| (env.bounds, exact)),
         );
         self.next_frame.scene.scroll.run_node = env.node.filter(|_| landed);
-        self.next_frame.scene.open_box(owner, area, env);
+        self.next_frame.scene.open_box(owner, area, env.clone());
         self.with_rem_size(Some(env.rem_size), |window| {
             window.with_paint_owner(owner, |window| paint(window, cx, &env))
         });
@@ -55,6 +60,7 @@ impl Window {
         self.next_frame.scene.scroll.run_node = None;
         self.raster_frame.exact_bounds = exact;
         self.box_fill = None;
+        self.corner_clip = curve;
         self.transformation_stack = transforms;
         self.element_opacity = opacity;
         self.content_mask_stack.pop();

@@ -324,6 +324,8 @@ mod rerecord_tests;
 #[cfg(test)]
 mod placed_tests;
 #[cfg(test)]
+mod placed_curve_tests;
+#[cfg(test)]
 mod clipped_tests;
 #[cfg(test)]
 mod group_runs_tests;
