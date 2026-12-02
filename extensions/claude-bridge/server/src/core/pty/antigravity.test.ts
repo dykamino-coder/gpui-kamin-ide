@@ -104,7 +104,8 @@ const rows = (file: string) =>
     .filter(Boolean)
     .map((line) => JSON.parse(line))
 /** The chat's entries, without the usage bookkeeping lines. */
-const chat = (file: string) => rows(file).filter((row) => row.subtype !== 'api_usage' && row.subtype !== 'engine_cost')
+const chat = (file: string) =>
+  rows(file).filter((row) => !['api_usage', 'engine_cost', 'engine_context'].includes(String(row.subtype)))
 
 /** A transcript.jsonl line as agy 1.5.20 writes it (invented content); each
  *  line is the next step unless `step_index` is given. */
