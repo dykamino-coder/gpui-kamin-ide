@@ -19,6 +19,38 @@ function noticeStack(): HTMLElement {
   return stack
 }
 
+/** The look of the workspace's dialogs and notices: the chat's own theme
+ *  tokens, as its toasts (ToastContainer) use, instead of the browser's bare
+ *  dialog over the page. Added once per document. */
+const EFFECT_STYLE = `
+dialog.browser-effect{background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--bg-surface);
+border-left:3px solid var(--accent-primary);border-radius:var(--radius-sm);box-shadow:var(--shadow-toast,var(--shadow-dropdown));
+padding:10px 12px;font:inherit;font-size:var(--fs-sm,12px);max-width:min(420px,calc(100vw - 32px));box-sizing:border-box}
+dialog.browser-effect[open]{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+dialog.browser-effect.level-error{border-left-color:var(--accent-red)}
+dialog.browser-effect.level-warning{border-left-color:var(--accent-yellow)}
+dialog.browser-effect::backdrop{background:rgba(0,0,0,.45)}
+dialog.browser-effect p{flex:1 1 100%;margin:0;line-height:1.45;overflow-wrap:anywhere}
+dialog.browser-effect.browser-notice p{flex:1 1 0;min-width:0}
+dialog.browser-effect input{flex:1 1 100%;min-width:0;font:inherit;color:var(--text-primary);background:var(--bg-mantle);
+border:1px solid var(--bg-surface);border-radius:var(--radius-xs,4px);padding:4px 8px}
+dialog.browser-effect a{color:var(--accent-blue);overflow-wrap:anywhere}
+dialog.browser-effect button{font:inherit;color:var(--text-primary);background:var(--bg-surface);border:1px solid transparent;
+border-radius:var(--radius-xs,4px);padding:3px 10px;cursor:pointer}
+dialog.browser-effect button:hover{background:var(--bg-surface-hover)}
+dialog.browser-effect button:focus-visible{outline:2px solid var(--accent-primary);outline-offset:1px}
+dialog.browser-effect button:disabled{opacity:.6;cursor:default}
+dialog.browser-effect.browser-notice button.effect-dismiss{background:none;color:var(--text-muted);padding:2px 6px}
+dialog.browser-effect.browser-notice button.effect-dismiss:hover{color:var(--text-primary);background:var(--bg-overlay-hover,var(--bg-surface))}
+`
+function effectStyles(): void {
+  if (document.getElementById('browser-effect-style')) return
+  const style = document.createElement('style')
+  style.id = 'browser-effect-style'
+  style.textContent = EFFECT_STYLE
+  document.head.append(style)
+}
+
 /** Browser primitives only. Host paths, exports and attachment policy stay in Node. */
 export function installBrowserEffects(api: WebviewApi): void {
   const dialogs = new Set<HTMLDialogElement>()
@@ -37,8 +69,11 @@ export function installBrowserEffects(api: WebviewApi): void {
   }
   async function render({ operation, payload }: Effect): Promise<unknown> {
     return new Promise((resolve, reject) => {
+      effectStyles()
       const dialog = document.createElement('dialog')
       dialog.setAttribute('aria-label', 'Bridge workspace action')
+      dialog.classList.add('browser-effect')
+      if (payload.level === 'error' || payload.level === 'warning') dialog.classList.add(`level-${payload.level}`)
       const title = document.createElement('p')
       title.textContent = operation === 'message' ? String(payload.text ?? '') : ({
         upload: 'Upload attachments to the workspace', download: `Download ${String(payload.name)}`,
@@ -59,6 +94,7 @@ export function installBrowserEffects(api: WebviewApi): void {
         const control = document.createElement('button')
         control.type = 'button'
         control.textContent = label
+        if (label === 'Dismiss') control.classList.add('effect-dismiss')
         control.addEventListener('click', () => {
           control.disabled = true
           try { Promise.resolve(action()).then(value => finish(value), error => finish(undefined, error)) }

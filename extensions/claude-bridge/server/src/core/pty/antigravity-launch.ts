@@ -472,6 +472,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return undefined
       }
       case 'Status': {
+        learnShape(payload)
         learnModel(payload)
         learnCost(payload)
         const state = payload.agent_state
@@ -610,6 +611,26 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       diagnostic('status line model', { model: shape, ...(id ? { catalogId: id } : {}) })
     }
     if (id) defaultModel(id, !pendingEffort)
+  }
+  // The status line's fields, as key and value type (nested one level), once
+  // per new shape: which of agy's own numbers Bridge could show.
+  const statusShapes = new Set<string>()
+  const learnShape = (status: Record<string, unknown>) => {
+    const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
+    const shape = Object.entries(status)
+      .map(([k, v]) =>
+        record(v)
+          ? `${k.slice(0, 40)}{${Object.keys(v)
+              .map((n) => n.slice(0, 40))
+              .slice(0, 12)
+              .join(',')}}`
+          : `${k.slice(0, 40)}:${typeOf(v)}`,
+      )
+      .slice(0, 30)
+      .join(' ')
+    if (statusShapes.has(shape) || statusShapes.size >= 4) return
+    statusShapes.add(shape)
+    diagnostic('status line shape', { shape })
   }
   // agy's own cost of the conversation (StatusLineData.cost {total_usd,
   // subagent_usd, estimated}): the chat's cost line prefers it to Bridge's
