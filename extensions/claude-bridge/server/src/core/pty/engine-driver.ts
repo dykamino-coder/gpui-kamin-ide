@@ -108,6 +108,21 @@ export interface EngineDriver {
   conversationAssigned?(session: PtySession, conversationId: string): void
   /** The conversation was deleted: drop what the engine kept for it. */
   forgetConversation?(tokenId: string, conversationId: string): void
+  /** The engine's models for the chat's model selector (ws `engine:models`). */
+  listModels?(): Promise<EngineModel[]>
+}
+
+/** One model of an engine's selector list (the shape of the codex list). */
+export interface EngineModel {
+  /** Stable id of the entry (a model family for an engine with effort variants). */
+  id: string
+  /** The model id a pick sends with session:change-model. */
+  model: string
+  displayName: string
+  description: string
+  isDefault: boolean
+  defaultReasoningEffort: string | null
+  reasoningEfforts: string[]
 }
 
 /** Continuing a conversation its engine cannot resume: refused honestly

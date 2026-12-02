@@ -5,7 +5,8 @@
 // `--model <variant>`, and the chat's effort is the level of its model id.
 import { sessionCliControl } from './session-cli-control'
 import { loadAntigravityModels, type AgyModel } from './antigravity-catalog'
-import type { SettingsChange, SettingsOutcome } from './engine-driver'
+import { loadAntigravityDefaultModel } from './antigravity-default-model'
+import type { EngineModel, SettingsChange, SettingsOutcome } from './engine-driver'
 import type { PtySession } from './types'
 
 export const AGY_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -25,6 +26,45 @@ export function agyVariant(models: readonly AgyModel[], model: string, level: st
 }
 
 const refused = (reason: string): SettingsOutcome => ({ kind: 'refused', reason })
+
+/** The selector list: one entry per model family, its effort variants as
+ *  levels (`agy models` names a variant `<Family> (<Level>)`). The entry's
+ *  model is the default model when it is of the family, else its medium (or
+ *  first) variant. */
+export function agyModelEntries(models: readonly AgyModel[], defaultModel: string | undefined): EngineModel[] {
+  const families = new Map<string, { name: string; variants: Map<string, string> }>()
+  for (const m of models) {
+    const effort = agyEffortOf(m.id)
+    const family = effort?.family ?? m.id
+    const entry = families.get(family) ?? { name: m.name.replace(/\s*\([^()]*\)\s*$/, ''), variants: new Map() }
+    if (!effort) entry.name = m.name
+    entry.variants.set(effort?.level ?? '', m.id)
+    families.set(family, entry)
+  }
+  return [...families].map(([family, { name, variants }]) => {
+    const levels = AGY_EFFORTS.filter((level) => variants.has(level))
+    const own = defaultModel && [...variants.values()].includes(defaultModel) ? defaultModel : undefined
+    const model = own ?? variants.get('') ?? variants.get('medium') ?? variants.get(levels[0] ?? '') ?? family
+    return {
+      id: family,
+      model,
+      displayName: name,
+      description: '',
+      isDefault: !!own,
+      defaultReasoningEffort: agyEffortOf(model)?.level ?? null,
+      reasoningEfforts: [...levels],
+    }
+  })
+}
+
+/** EngineDriver.listModels of the Antigravity driver. */
+export async function listAntigravityModels(): Promise<EngineModel[]> {
+  const [models, defaultModel] = await Promise.all([
+    loadAntigravityModels(),
+    loadAntigravityDefaultModel().catch(() => undefined),
+  ])
+  return agyModelEntries(models, defaultModel)
+}
 
 /** The Antigravity driver's model and effort change (antigravity-launch.ts). */
 export async function changeAntigravitySettings(

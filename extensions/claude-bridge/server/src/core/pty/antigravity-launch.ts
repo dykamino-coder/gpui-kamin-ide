@@ -13,7 +13,13 @@ import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog } from './mcp-session-catalog'
 import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
-import { AGY_EFFORTS, agyEffortOf, agyVariant, changeAntigravitySettings } from './antigravity-models'
+import {
+  AGY_EFFORTS,
+  agyEffortOf,
+  agyVariant,
+  changeAntigravitySettings,
+  listAntigravityModels,
+} from './antigravity-models'
 import {
   loadAntigravityDefaultModel,
   observeAntigravityDefaultModel,
@@ -117,6 +123,7 @@ export const antigravityDriver: EngineDriver = {
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
+  listModels: listAntigravityModels,
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {

@@ -279,3 +279,15 @@ it('binds native Claude mode choices to the active engine session and independen
   expect(manager.claudePermissions?.selected).toBe('default')
   expect(manager.getWorkspacePermission()).toBe('ask')
 })
+
+it('takes the permission modes an Antigravity session publishes', () => {
+  const { manager, frames, internal } = fixture('old')
+  internal.dispatchMessage({ type: 'session:restarted', sessionId: 'agy', engine: 'antigravity' })
+  internal.dispatchMessage({
+    type: 'session:claude-permissions', sessionId: 'agy', available: ['default', 'acceptEdits', 'plan'], selected: 'default',
+  })
+  expect(manager.claudePermissions?.available).toEqual(['default', 'acceptEdits', 'plan'])
+  manager.changeClaudePermissionMode('bypassPermissions', 'agy')
+  manager.changeClaudePermissionMode('plan', 'agy')
+  expect(frames).toEqual([{ type: 'session:change-claude-permission-mode', sessionId: 'agy', mode: 'plan' }])
+})

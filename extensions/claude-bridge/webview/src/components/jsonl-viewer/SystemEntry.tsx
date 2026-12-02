@@ -4,9 +4,9 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { hasCliXmlTags } from './utils'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
-import { codexCatalog } from '../../signals/agent'
-import { MODEL_OPTIONS, gptModelOptions } from '../../lib/model-options'
-import { engineIcon } from '../../lib/engine-icon'
+import { codexCatalog, engineCatalogs } from '../../signals/agent'
+import { MODEL_OPTIONS, gptModelOptions, agyOptionOf } from '../../lib/model-options'
+import { engineIcon, engineName } from '../../lib/engine-icon'
 
 function formatNumber(n: number | undefined): string {
   if (n === undefined || n === null) return '—'
@@ -61,10 +61,12 @@ function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const model = (entry as { model?: unknown }).model
   const engine = (entry as { engine?: unknown }).engine
   const known = typeof model === 'string'
-    ? [...MODEL_OPTIONS, ...gptModelOptions(codexCatalog.value?.models ?? [])].find(o => o.value === model)
+    ? engine === 'antigravity'
+      ? agyOptionOf(model, engineCatalogs.value.antigravity?.models ?? [])
+      : [...MODEL_OPTIONS, ...gptModelOptions(codexCatalog.value?.models ?? [])].find(o => o.value === model)
     : undefined
   const fallback = typeof entry.content === 'string' ? entry.content.replace(/^→\s*/, '') : ''
-  const label = known?.name ?? (fallback || (engine === 'codex' ? 'ChatGPT' : 'Claude'))
+  const label = known?.name ?? (fallback || engineName(engine))
   return (
     <div
       class="jsonl-entry"

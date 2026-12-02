@@ -232,6 +232,7 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
       return 'ignore'
     case 'agent:set-default-engine':
     case 'codex:models':
+    case 'engine:models':
     case 'session:delete-data':
       return 'pass'
     default:
@@ -765,7 +766,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         }
 
         case 'agent:set-default-engine':
-        case 'codex:models': {
+        case 'codex:models':
+        case 'engine:models': {
           await handleAgentWsMessage(ws, msg, authenticatedTokenId)
           break
         }

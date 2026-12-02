@@ -7,6 +7,7 @@ const f = vi.hoisted(() => ({
   bridge: {
     changeModel: vi.fn(),
     requestCodexModels: vi.fn(),
+    requestEngineModels: vi.fn(),
     setDefaultEngine: vi.fn(),
     newAgentSession: vi.fn(),
     getConfig: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 import { ModelDropdown } from './ModelDropdown'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { codexCatalog, codexCatalogLoading, defaultEngine, engineAuth, receiveAgentPreferences } from '../../signals/agent'
+import { codexCatalog, codexCatalogLoading, defaultEngine, engineAuth, engineCatalogs, receiveAgentPreferences, receiveEngineModels } from '../../signals/agent'
 import type { TabInfo } from '../../../shared/types'
 
 function render(): VNode<any> {
@@ -62,7 +63,7 @@ function text(node: VNode<any>): string {
 
 const gpt = { id: 'gpt-5.5', model: 'gpt-5.5', displayName: 'GPT-5.5', description: 'Frontier', isDefault: true, defaultReasoningEffort: null, reasoningEfforts: [] }
 
-function tab(engine: 'claude' | 'codex', model: string): void {
+function tab(engine: 'claude' | 'codex' | 'antigravity', model: string): void {
   tabs.value = [{ id: 't1', engine, model } as unknown as TabInfo]
   activeTabId.value = 't1'
 }
@@ -109,10 +110,10 @@ describe('model selector with Claude and GPT groups', () => {
     const gptOption = opts.find(o => o.name === 'GPT-5.5')!
     expect(gptOption.description).toBe('Continues this chat on ChatGPT')
     gptOption.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5')
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex')
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
     options(render()).find(o => o.name === 'Sonnet 5.5')!.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-sonnet-5-5')
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-sonnet-5-5', 'claude')
   })
 
   it('in a GPT chat the trigger shows the GPT model and a Claude pick continues the chat on Claude', () => {
@@ -124,7 +125,7 @@ describe('model selector with Claude and GPT groups', () => {
     expect(opts.find(o => o.name === 'Opus 5.5')?.selected).toBe(false)
     expect(opts.find(o => o.name === 'Opus 5.5')?.description).toBe('Continues this chat on Claude')
     opts.find(o => o.name === 'Opus 5.5')!.onClick()
-    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5')
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5', 'claude')
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
   })
 
@@ -235,6 +236,71 @@ describe('model selector follows which engines the server is signed in to', () =
     expect(gptModel(render()).disabled).toBe(true)
     signedIn(true, true)
     expect(gptModel(render()).disabled).toBe(false)
+  })
+})
+
+describe('model selector with an Antigravity group', () => {
+  const neon = { id: 'gemini-4-neon', model: 'gemini-4-neon-high', displayName: 'Gemini 4 Neon', description: '', isDefault: true, defaultReasoningEffort: 'high', reasoningEfforts: ['low', 'high'] }
+  const opus = { id: 'claude-opus-5-5', model: 'claude-opus-5-5-medium', displayName: 'Claude Opus 5.5', description: '', isDefault: false, defaultReasoningEffort: 'medium', reasoningEfforts: ['low', 'medium'] }
+  const loggedIn = { loggedIn: true, reason: null }
+
+  beforeEach(() => {
+    f.state = []
+    for (const fn of Object.values(f.bridge)) fn.mockReset()
+    codexCatalog.value = { models: [gpt], account: { loggedIn: true } }
+    codexCatalogLoading.value = false
+    defaultEngine.value = 'claude'
+    engineCatalogs.value = {}
+    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: loggedIn } })
+    receiveEngineModels({ engine: 'antigravity', models: [neon, opus] })
+  })
+
+  it('is absent while the server does not report Antigravity', () => {
+    engineAuth.value = null
+    engineCatalogs.value = {}
+    tab('claude', 'claude-opus-5-5')
+    const node = render()
+    expect(text(node)).not.toContain('Antigravity')
+    expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
+  })
+
+  it('asks for the list on open and continues a Claude chat on Antigravity with the engine named', () => {
+    tab('claude', 'claude-opus-5-5')
+    const node = render()
+    node.props.onToggle()
+    expect(f.bridge.requestEngineModels).toHaveBeenCalledWith('t1', 'antigravity')
+    const agyOpus = options(node).find(o => o.name === 'Claude Opus 5.5')!
+    expect(agyOpus.description).toBe('Continues this chat on Antigravity')
+    // The Claude group's Opus stays the selected one; the Antigravity entry of
+    // the same family is a different engine.
+    expect(options(node).find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
+    expect(agyOpus.selected).toBe(false)
+    agyOpus.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity')
+  })
+
+  it('in an Antigravity chat the family of any variant is selected and picking it again changes nothing', () => {
+    tab('antigravity', 'gemini-4-neon-low')
+    const node = render()
+    expect(node.props.trigger.props.label).toBe('Gemini 4 Neon')
+    const family = options(node).find(o => o.name === 'Gemini 4 Neon')!
+    expect(family.selected).toBe(true)
+    expect(options(node).find(o => o.name === 'Opus 5.5')?.description).toBe('Continues this chat on Claude')
+    family.onClick()
+    expect(f.bridge.changeModel).not.toHaveBeenCalled()
+    options(render()).find(o => o.name === 'Claude Opus 5.5')!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity')
+  })
+
+  it('offers Antigravity as the main agent and greys it out when signed out', () => {
+    tab('claude', 'claude-opus-5-5')
+    options(render()).filter(o => o.name === 'Antigravity').at(-1)!.onClick()
+    expect(f.bridge.setDefaultEngine).toHaveBeenCalledWith('t1', 'antigravity')
+    defaultEngine.value = 'claude'
+    receiveAgentPreferences({ auth: { claude: loggedIn, codex: loggedIn, antigravity: { loggedIn: false, reason: 'Antigravity is not signed in.' } } })
+    const node = render()
+    expect(options(node).find(o => o.name === 'Gemini 4 Neon')?.disabled).toBe(true)
+    expect(options(node).filter(o => o.name === 'Antigravity').at(-1)).toMatchObject({ disabled: true, description: 'Antigravity is not signed in.' })
   })
 })
 

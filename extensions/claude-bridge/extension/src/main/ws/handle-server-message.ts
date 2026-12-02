@@ -167,6 +167,16 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
     }
 
+    case 'engine:models': {
+      const { type: _type, ...data } = msg
+      ctx.window.webContents.send('engine-models', ctx.tabId, {
+        ...data,
+        engine: isAgentEngine(data.engine) ? data.engine : null,
+        models: Array.isArray(data.models) ? data.models : [],
+      })
+      break
+    }
+
     case 'codex:auth': {
       const { type: _type, sessionId: _sessionId, ...data } = msg
       ctx.window.webContents.send('codex-auth', ctx.tabId, data)

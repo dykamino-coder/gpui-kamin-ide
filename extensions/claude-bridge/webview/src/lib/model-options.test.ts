@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   MODEL_OPTIONS,
+  agyEntryOf,
+  agyModelOptions,
   engineOfModel,
+  selectedAgyOption,
   gptModelOptions,
   planModelSelection,
   selectedGptOption,
@@ -75,5 +78,33 @@ describe('GPT models in the picker', () => {
     expect(selectedGptOption('gpt-5.5', gpt).name).toBe('GPT-5.5')
     expect(selectedGptOption('gpt-4.1', gpt)).toMatchObject({ value: 'gpt-4.1', name: 'gpt-4.1' })
     expect(selectedGptOption(undefined, gpt).name).toBe('ChatGPT')
+  })
+})
+
+describe('Antigravity models in the picker', () => {
+  const entry = (id: string, model: string, levels: string[]) =>
+    ({ id, model, displayName: id, description: '', isDefault: false, defaultReasoningEffort: null, reasoningEfforts: levels })
+  const models = [entry('gemini-4-neon', 'gemini-4-neon-high', ['low', 'high']), entry('gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-neon', [])]
+
+  it('finds the family of any effort variant and only of a listed level', () => {
+    expect(agyEntryOf('gemini-4-neon-low', models)?.id).toBe('gemini-4-neon')
+    expect(agyEntryOf('gemini-4-neon-high', models)?.id).toBe('gemini-4-neon')
+    expect(agyEntryOf('gemini-pro-orchestrator-neon', models)?.id).toBe('gemini-pro-orchestrator-neon')
+    expect(agyEntryOf('gemini-4-carbon-low', models)).toBeUndefined()
+  })
+
+  it('shows the family of the running variant, or the id as-is', () => {
+    expect(agyModelOptions(models).map(o => o.value)).toEqual(['gemini-4-neon-high', 'gemini-pro-orchestrator-neon'])
+    expect(selectedAgyOption('gemini-4-neon-low', models)).toMatchObject({ value: 'gemini-4-neon-high', name: 'gemini-4-neon' })
+    expect(selectedAgyOption('unknown-x', models)).toMatchObject({ value: 'unknown-x', name: 'unknown-x' })
+    expect(selectedAgyOption(undefined, models).name).toBe('Antigravity')
+  })
+
+  it('routes by the group engine, so a Claude id offered by Antigravity switches to Antigravity', () => {
+    expect(planModelSelection('claude', 'claude-opus-5-5-high', 'antigravity'))
+      .toEqual({ kind: 'switch', engine: 'antigravity', model: 'claude-opus-5-5-high' })
+    expect(planModelSelection('antigravity', 'gemini-4-neon-high', 'antigravity')).toEqual({ kind: 'change', model: 'gemini-4-neon-high' })
+    expect(planModelSelection(null, 'gemini-4-neon-high', 'antigravity'))
+      .toEqual({ kind: 'new-chat', engine: 'antigravity', model: 'gemini-4-neon-high' })
   })
 })

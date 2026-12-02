@@ -29,11 +29,13 @@ export interface SessionUsage {
   engine?: AgentEngine
 }
 
-/** The agent behind a chat: Claude Code or ChatGPT through Codex CLI. */
-export type AgentEngine = 'claude' | 'codex'
+/** The agent behind a chat: Claude Code, ChatGPT through Codex CLI, or
+ *  Antigravity CLI — the server's registered engines (engine/engines.ts). */
+export const AGENT_ENGINES = ['claude', 'codex', 'antigravity'] as const
+export type AgentEngine = (typeof AGENT_ENGINES)[number]
 
 export function isAgentEngine(value: unknown): value is AgentEngine {
-  return value === 'claude' || value === 'codex'
+  return (AGENT_ENGINES as readonly unknown[]).includes(value)
 }
 
 /** A GPT model from the server's codex `model/list`. */
@@ -63,6 +65,14 @@ export interface CodexModelsPayload {
   error?: { kind: string; message: string; detail?: string }
 }
 
+/** engine:models — an engine's selector list from its server driver; the
+ *  entries have the codex list's shape. `engine` null: the request was refused. */
+export interface EngineModelsPayload {
+  engine: AgentEngine | null
+  models: CodexModelInfo[]
+  error?: string
+}
+
 /** Whether this Bridge server can run chats on an engine: signed in, signed
  *  out (with the reason) or not known yet (null — nothing is disabled). */
 export interface EngineAuth {
@@ -70,7 +80,8 @@ export interface EngineAuth {
   reason: string | null
 }
 
-export type EngineAuthState = Record<AgentEngine, EngineAuth>
+/** Claude and codex always; another engine once the server reports it. */
+export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngine, EngineAuth>>
 
 /** agent:preferences: the user's main agent and the engines' sign-in state. */
 export interface AgentPreferencesPayload {
@@ -808,10 +819,12 @@ export interface KaminBridgeApi {
   onConsoleReset(callback: (tabId: string) => void): () => void
 
   // ─── Model ────────────────────────────────────────
-  changeModel(tabId: string, model: string): void
+  changeModel(tabId: string, model: string, engine?: AgentEngine): void
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────
   requestCodexModels(tabId: string): void
+  requestEngineModels(tabId: string, engine: AgentEngine): void
+  onEngineModels(callback: (tabId: string, data: EngineModelsPayload) => void): () => void
   setDefaultEngine(tabId: string, engine: AgentEngine): void
   newAgentSession(engine: AgentEngine, model?: string): void
   onAgentPreferences(callback: (tabId: string, data: AgentPreferencesPayload) => void): () => void

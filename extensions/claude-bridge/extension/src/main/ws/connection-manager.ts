@@ -408,7 +408,8 @@ export class ConnectionManager {
   codexCollaboration: TabInfo['codexCollaboration']
 
   changeClaudePermissionMode(mode: string, sessionId: string): void {
-    if (this.state.status !== 'authenticated' || this.getEngine() !== 'claude' || !sessionId || sessionId !== this.getSessionId()) return
+    // Any engine whose server session publishes permission modes (Claude, Antigravity).
+    if (this.state.status !== 'authenticated' || this.getEngine() === 'codex' || !sessionId || sessionId !== this.getSessionId()) return
     if (this.claudePermissions?.available.includes(mode)) this.send({ type: 'session:change-claude-permission-mode', sessionId, mode })
   }
 
@@ -1430,8 +1431,11 @@ export class ConnectionManager {
    *  other engine continues this chat on that engine (same tab, same
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
-  changeModel(model: string): void {
-    const engine = engineOfModelId(model)
+  changeModel(model: string, picked?: AgentEngine): void {
+    // The selector names the engine of the model it lists: one id can be
+    // offered by two engines (Antigravity lists Claude models too). Without
+    // it, a model of the chat's own engine stays on it.
+    const engine = picked ?? (this.getEngine() === 'antigravity' ? 'antigravity' : engineOfModelId(model))
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model)
       return
@@ -1470,6 +1474,11 @@ export class ConnectionManager {
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
   requestCodexModels(): void {
     this.send({ type: 'codex:models' })
+  }
+
+  /** An engine's model list from its server driver (reply: engine:models). */
+  requestEngineModels(engine: AgentEngine): void {
+    this.send({ type: 'engine:models', engine })
   }
 
   /** The user's main agent for new chats; the server stores it per token. */
@@ -1896,7 +1905,8 @@ export class ConnectionManager {
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        if (id === undefined || (id === this.getSessionId() && this.getEngine() === 'claude')) this.claudePermissions = value
+        // Codex has its collaboration modes instead (noteCollaboration).
+        if (id === undefined || (id === this.getSessionId() && this.getEngine() !== 'codex')) this.claudePermissions = value
       },
       noteCollaboration: (value, id) => { if (!id || id === this.getSessionId()) this.codexCollaboration = value },
       noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),

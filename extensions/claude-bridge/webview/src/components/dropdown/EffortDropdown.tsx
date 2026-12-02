@@ -4,7 +4,8 @@ import { Dropdown } from './Dropdown'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { currentEffort } from '../../signals/ui'
-import { codexCatalog } from '../../signals/agent'
+import { codexCatalog, engineCatalogs } from '../../signals/agent'
+import { agyEntryOf } from '../../lib/model-options'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 
@@ -47,9 +48,10 @@ export function effortShown(
   tab: { engine?: string | null; effort?: string | null } | undefined,
   lastPicked: string | null | undefined,
 ): EffortOption {
-  const codex = tab?.engine === 'codex'
-  const effort = codex ? tab?.effort : (tab?.effort ?? lastPicked)
-  if (codex) return effort ? codexOption(effort) : ENGINE_DEFAULT
+  // An engine with its own levels (ChatGPT, Antigravity) shows what it runs.
+  const own = tab?.engine === 'codex' || tab?.engine === 'antigravity'
+  const effort = own ? tab?.effort : (tab?.effort ?? lastPicked)
+  if (own) return effort ? codexOption(effort) : ENGINE_DEFAULT
   return EFFORT_OPTIONS.find(o => o.value === effort) ?? EFFORT_OPTIONS[2]
 }
 
@@ -60,14 +62,22 @@ export function EffortDropdown(): JSX.Element {
   const activeTab = tabId ? tabs.value.find(t => t.id === tabId) : undefined
   const current = effortShown(activeTab, currentEffort.value)
   const effort = current.value
+  const engine = activeTab?.engine ?? 'claude'
   const models = codexCatalog.value?.models
   const model = activeTab?.model
     ? models?.find(entry => entry.model === activeTab.model || entry.id === activeTab.model)
     : models?.find(entry => entry.isDefault)
-  const options = activeTab?.engine === 'codex' ? codexEffortOptions(model?.reasoningEfforts) : EFFORT_OPTIONS
+  // Antigravity: the levels are the variants of the chat's model family; a
+  // model without variants (or not known yet) offers none to switch to.
+  const agyModels = engineCatalogs.value.antigravity?.models ?? []
+  const agyEntry = activeTab?.model ? agyEntryOf(activeTab.model, agyModels) : agyModels.find(entry => entry.isDefault)
+  const options =
+    engine === 'codex' ? codexEffortOptions(model?.reasoningEfforts)
+      : engine === 'antigravity' ? (agyEntry?.reasoningEfforts ?? []).map(codexOption)
+        : EFFORT_OPTIONS
 
   function handleSelect(value: string): void {
-    if (activeTab?.engine !== 'codex') currentEffort.value = value
+    if (engine === 'claude') currentEffort.value = value
     setOpen(false)
     if (!tabId) return
     if (value === 'default') return

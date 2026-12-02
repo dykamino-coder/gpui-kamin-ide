@@ -1,7 +1,16 @@
 // Agent engine state for the model selector: the user's main agent, the GPT
 // list the server's codex reports and the shared ChatGPT account state.
 import { signal } from '@preact/signals'
-import type { AgentEngine, AgentPreferencesPayload, CodexAccountInfo, CodexModelsPayload, EngineAuthState } from '../../shared/types'
+import {
+  isAgentEngine,
+  type AgentEngine,
+  type AgentPreferencesPayload,
+  type CodexAccountInfo,
+  type CodexModelsPayload,
+  type EngineAuthState,
+  type EngineModelsPayload,
+} from '../../shared/types'
+import { ENGINE_NAME } from '../lib/engine-icon'
 
 /** Main agent for new chats; the server stores it per token (agent:preferences). */
 export const defaultEngine = signal<AgentEngine>('claude')
@@ -17,6 +26,20 @@ export function receiveCodexModels(payload: CodexModelsPayload): void {
   codexCatalogLoading.value = false
 }
 
+/** Engines whose selector list comes from their server driver (engine:models). */
+export const LISTED_ENGINES = ['antigravity'] as const satisfies readonly AgentEngine[]
+export type ListedEngine = (typeof LISTED_ENGINES)[number]
+
+/** Last engine:models reply per listed engine; absent until the selector first asks. */
+export const engineCatalogs = signal<Partial<Record<ListedEngine, EngineModelsPayload>>>({})
+
+export function receiveEngineModels(payload: EngineModelsPayload): void {
+  const engine = payload.engine
+  if (!engine || !(LISTED_ENGINES as readonly string[]).includes(engine)) return
+  const models = Array.isArray(payload.models) ? payload.models : []
+  engineCatalogs.value = { ...engineCatalogs.value, [engine]: { ...payload, models } }
+}
+
 /** A codex chat was refused for a missing ChatGPT sign-in: show it in the selector. */
 export function receiveCodexAuth(account: CodexAccountInfo): void {
   codexCatalog.value = { ...(codexCatalog.value ?? { models: [] }), account }
@@ -26,11 +49,10 @@ export function receiveCodexAuth(account: CodexAccountInfo): void {
 export const engineAuth = signal<EngineAuthState | null>(null)
 
 export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
-  if (data.defaultEngine === 'claude' || data.defaultEngine === 'codex') defaultEngine.value = data.defaultEngine
+  if (isAgentEngine(data.defaultEngine)) defaultEngine.value = data.defaultEngine
   if (data.auth?.claude && data.auth?.codex) engineAuth.value = data.auth
 }
 
-const ENGINE_NAME: Record<AgentEngine, string> = { claude: 'Claude', codex: 'ChatGPT' }
 
 /** Why chats on `engine` cannot run on this server, or null when they can
  *  (or the state is not known yet — nothing is disabled on a guess). */

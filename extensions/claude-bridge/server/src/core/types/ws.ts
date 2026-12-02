@@ -268,6 +268,7 @@ export type ClientToServerMsg =
   | WsMsgHookResponse
   | WsMsgAgentSetDefaultEngine
   | WsMsgCodexModelsRequest
+  | WsMsgEngineModelsRequest
 
 /** Per-user "main agent": the engine new chats open with. Needs an authenticated socket.
  *  The server answers, and also pushes after every session:created, with
@@ -284,6 +285,14 @@ export interface WsMsgAgentSetDefaultEngine {
 /** GPT models for the selector, from the shared codex app-server (model/list). */
 export interface WsMsgCodexModelsRequest {
   type: 'codex:models'
+  /** Bridge token; lets the selector ask before any session exists. */
+  token?: string
+}
+
+/** An engine's models for the selector, from its driver (EngineDriver.listModels). */
+export interface WsMsgEngineModelsRequest {
+  type: 'engine:models'
+  engine: string
   /** Bridge token; lets the selector ask before any session exists. */
   token?: string
 }

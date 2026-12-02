@@ -16,7 +16,27 @@ import { isAgentEngineId } from '../engine/engines'
 import { sendToClient } from './session-io'
 
 export type AgentWsMessage =
-  { type: 'agent:set-default-engine'; engine: unknown } | { type: 'codex:models'; token?: string }
+  | { type: 'agent:set-default-engine'; engine: unknown }
+  | { type: 'codex:models'; token?: string }
+  | { type: 'engine:models'; engine: unknown; token?: string }
+
+/** The model list of an engine whose driver lists its models (EngineDriver.listModels). */
+async function sendEngineModels(ws: WS, engine: unknown): Promise<void> {
+  if (!isAgentEngineId(engine)) {
+    sendToClient(ws, { type: 'engine:models', engine: null, models: [], error: 'Unknown engine' })
+    return
+  }
+  const listModels = (await import('./engine-drivers')).engineDriver(engine).listModels
+  if (!listModels) {
+    sendToClient(ws, { type: 'engine:models', engine, models: [], error: 'This engine has no model list' })
+    return
+  }
+  try {
+    sendToClient(ws, { type: 'engine:models', engine, models: await listModels() })
+  } catch (error) {
+    sendToClient(ws, { type: 'engine:models', engine, models: [], error: (error as Error).message.slice(0, 200) })
+  }
+}
 
 export interface AgentWsDeps {
   runtime?: () => CodexRuntime
@@ -61,7 +81,14 @@ export async function handleAgentWsMessage(
     tokenId = (await (deps.resolveToken ?? resolveToken)(msg.token))?.tokenId ?? null
   }
   if (!tokenId) {
-    sendToClient(ws, { type: 'codex:models', models: [], error: { kind: 'other', message: 'Invalid token' } })
+    if (msg.type === 'engine:models')
+      sendToClient(ws, { type: 'engine:models', engine: null, models: [], error: 'Invalid token' })
+    else sendToClient(ws, { type: 'codex:models', models: [], error: { kind: 'other', message: 'Invalid token' } })
+    return
+  }
+  if (msg.type === 'engine:models') {
+    await sendEngineModels(ws, msg.engine)
+    await sendAgentPreferences(ws, tokenId, deps)
     return
   }
   const runtime = (deps.runtime ?? codexRuntime)()

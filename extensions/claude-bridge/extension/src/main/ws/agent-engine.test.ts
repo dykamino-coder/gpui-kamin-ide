@@ -185,8 +185,27 @@ describe('agent engine on the client connection', () => {
   it('asks for the GPT list and stores the main agent through the socket', () => {
     const { m, frames } = manager({})
     m.requestCodexModels()
+    m.requestEngineModels('antigravity')
     m.setDefaultEngine('codex')
-    expect(frames).toEqual([{ type: 'codex:models' }, { type: 'agent:set-default-engine', engine: 'codex' }])
+    expect(frames).toEqual([
+      { type: 'codex:models' },
+      { type: 'engine:models', engine: 'antigravity' },
+      { type: 'agent:set-default-engine', engine: 'codex' },
+    ])
+  })
+
+  it('routes a pick by the engine of its selector group, not by the model id', () => {
+    const { m, internal, frames } = manager({ engine: 'claude' }, '00000000-0000-4000-8000-000000000001')
+    internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
+    // Antigravity also lists Claude model ids.
+    m.changeModel('claude-opus-5-5-high', 'antigravity')
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'antigravity', model: 'claude-opus-5-5-high' })
+    internal.dispatchMessage({ type: 'session:restarted', sessionId: 's2', model: 'claude-opus-5-5-high', engine: 'antigravity' })
+    // In an Antigravity chat an unqualified id stays on Antigravity.
+    m.changeModel('gemini-4-neon-high')
+    expect(frames.at(-1)).toEqual({ type: 'session:change-model', model: 'gemini-4-neon-high' })
+    m.changeModel('claude-sonnet-5-5', 'claude')
+    expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-sonnet-5-5' })
   })
 
   it('reports the main agent to the host callback', () => {
@@ -219,6 +238,17 @@ describe('engine replies relayed to the webview', () => {
     expect(sent.map((e) => [e.channel, e.args[0], e.args[1]])).toEqual([
       ['codex-models', 'tab-1', { models: [model], account: { loggedIn: false } }],
       ['codex-models', 'tab-1', { models: [], error: { kind: 'tls', message: 'TLS failed' } }],
+    ])
+  })
+
+  it('forwards an engine model list and drops an unknown engine name', () => {
+    const { ctx: c, sent } = ctx()
+    const model = { id: 'fake-pro', model: 'fake-pro-medium', displayName: 'Fake Pro', description: '', isDefault: false, defaultReasoningEffort: 'medium', reasoningEfforts: ['low', 'medium'] }
+    handleServerMessage({ type: 'engine:models', engine: 'antigravity', models: [model] }, c)
+    handleServerMessage({ type: 'engine:models', engine: 'nope', error: 'Unknown engine' } as never, c)
+    expect(sent.map((e) => [e.channel, e.args[0], e.args[1]])).toEqual([
+      ['engine-models', 'tab-1', { engine: 'antigravity', models: [model] }],
+      ['engine-models', 'tab-1', { engine: null, models: [], error: 'Unknown engine' }],
     ])
   })
 

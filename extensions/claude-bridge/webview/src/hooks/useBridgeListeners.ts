@@ -2,7 +2,7 @@ import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapa
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
 import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
-import { receiveAgentPreferences, receiveCodexAuth, receiveCodexModels } from '../signals/agent'
+import { receiveAgentPreferences, receiveCodexAuth, receiveCodexModels, receiveEngineModels } from '../signals/agent'
 import { useEffect, useRef } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
@@ -348,6 +348,7 @@ export function useBridgeListeners(
     // Agent engine: main agent, GPT list + ChatGPT state, sign-in gate.
     const unsubAgentPreferences = bridge.onAgentPreferences?.((_tabId: string, data) => receiveAgentPreferences(data)) ?? (() => {})
     const unsubCodexModels = bridge.onCodexModels?.((_tabId: string, data) => receiveCodexModels(data)) ?? (() => {})
+    const unsubEngineModels = bridge.onEngineModels?.((_tabId: string, data) => receiveEngineModels(data)) ?? (() => {})
     const unsubCodexAuth = bridge.onCodexAuth?.((_tabId: string, data) => receiveCodexAuth(data)) ?? (() => {})
 
     // Manual Reconnect — the server ended the old session and `--resume`s a
@@ -846,6 +847,7 @@ export function useBridgeListeners(
       unsubSessionRestarted()
       unsubAgentPreferences()
       unsubCodexModels()
+      unsubEngineModels()
       unsubCodexAuth()
       unsubConsoleReset()
       unsubJsonlEntries()

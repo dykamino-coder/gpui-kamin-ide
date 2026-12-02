@@ -7,18 +7,35 @@ import styles from './ModelDropdown.module.css'
 import { currentModel, DEFAULT_MODEL_ID } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { codexCatalog, codexCatalogLoading, dashboardUrl, defaultEngine, engineAuth, engineBlock, NO_ENGINE_NOTICE } from '../../signals/agent'
+import {
+  codexCatalog,
+  codexCatalogLoading,
+  dashboardUrl,
+  defaultEngine,
+  engineAuth,
+  engineBlock,
+  engineCatalogs,
+  NO_ENGINE_NOTICE,
+} from '../../signals/agent'
+import { ENGINE_ICON, ENGINE_NAME } from '../../lib/engine-icon'
 import {
   MODEL_OPTIONS,
+  agyEntryOf,
+  agyModelOptions,
   engineOfModel,
   gptModelOptions,
   planModelSelection,
+  selectedAgyOption,
   selectedGptOption,
   selectedModelOption,
   type ModelEngine,
 } from '../../lib/model-options'
 
-const ENGINE_LABEL: Record<ModelEngine, string> = { claude: 'Claude', codex: 'ChatGPT' }
+const MAIN_AGENT_DESCRIPTION: Record<ModelEngine, string> = {
+  claude: 'New chats run Claude Code',
+  codex: 'New chats run ChatGPT through Codex',
+  antigravity: 'New chats run the Antigravity CLI',
+}
 
 export function ModelDropdown(): JSX.Element {
   const [open, setOpen] = useState(false)
@@ -27,49 +44,65 @@ export function ModelDropdown(): JSX.Element {
   const activeTab = tabId ? tabs.value.find(t => t.id === tabId) : undefined
   const tabEngine: ModelEngine | null = activeTab ? (activeTab.engine ?? 'claude') : null
   const gpt = gptModelOptions(codexCatalog.value?.models ?? [])
+  // Antigravity is offered once the server reports it (its sign-in state).
+  const agyOffered = engineAuth.value?.antigravity !== undefined || tabEngine === 'antigravity'
+  const agyCatalog = engineCatalogs.value.antigravity
+  const agyModels = agyCatalog?.models ?? []
+  const agy = agyModelOptions(agyModels)
   // An engine the server cannot run (signed out, or no codex) stays visible but
   // inert, with the reason; null = it runs (or the server has not said yet).
   const blocked: Record<ModelEngine, string | null> = {
     claude: engineBlock('claude', engineAuth.value, codexCatalog.value),
     codex: engineBlock('codex', engineAuth.value, codexCatalog.value),
+    antigravity: engineBlock('antigravity', engineAuth.value, codexCatalog.value),
   }
-  const noEngine = blocked.claude !== null && blocked.codex !== null
+  const engines: ModelEngine[] = agyOffered ? ['claude', 'codex', 'antigravity'] : ['claude', 'codex']
+  const noEngine = engines.every(engine => blocked[engine] !== null)
   const notice = blocked.codex ?? codexCatalog.value?.error?.message ?? null
+  const agyNotice = blocked.antigravity ?? agyCatalog?.error ?? null
 
   // Per-tab model wins — the session's own history (JSONL → lastModel →
   // tab.model) is authoritative. For fresh sessions with no prior model, the
   // default is DEFAULT_MODEL_ID regardless of what the user last picked in a
   // different tab. `currentModel.value` is only consulted when there is no
-  // active tab at all (e.g. landing screen). A GPT chat shows its GPT model.
-  const model = activeTab ? (activeTab.model || (tabEngine === 'codex' ? '' : DEFAULT_MODEL_ID)) : currentModel.value
-  const current = tabEngine === 'codex' ? selectedGptOption(model, gpt) : selectedModelOption(model)
-  const listed = tabEngine === 'codex' ? gpt : MODEL_OPTIONS
+  // active tab at all (e.g. landing screen). A GPT or Antigravity chat shows
+  // its own engine's model.
+  const model = activeTab ? (activeTab.model || (tabEngine === 'claude' ? DEFAULT_MODEL_ID : '')) : currentModel.value
+  const current =
+    tabEngine === 'codex' ? selectedGptOption(model, gpt)
+      : tabEngine === 'antigravity' ? selectedAgyOption(model, agyModels)
+        : selectedModelOption(model)
+  const listed = tabEngine === 'codex' ? gpt : tabEngine === 'antigravity' ? agy : MODEL_OPTIONS
   const isOutsidePicker = !listed.some(option => option.value === current.value)
 
-  // Load the GPT list before the user can pick from it: ask once the active
-  // chat is connected (the request rides its socket), then keep the reply —
-  // opening the menu refreshes it but already shows the cached list.
+  // Load the engines' lists before the user can pick from them: ask once the
+  // active chat is connected (the request rides its socket), then keep the
+  // reply — opening the menu refreshes it but already shows the cached list.
   const tabConnected = activeTab?.status === 'connected'
   useEffect(() => {
-    if (!tabId || !tabConnected || codexCatalog.peek()) return
-    codexCatalogLoading.value = true
-    bridge.requestCodexModels(tabId)
-  }, [tabId, tabConnected])
+    if (!tabId || !tabConnected) return
+    if (!codexCatalog.peek()) {
+      codexCatalogLoading.value = true
+      bridge.requestCodexModels(tabId)
+    }
+    if (agyOffered && !engineCatalogs.peek().antigravity) bridge.requestEngineModels?.(tabId, 'antigravity')
+  }, [tabId, tabConnected, agyOffered])
 
   function toggle(): void {
     const next = !open
     setOpen(next)
-    // Fresh GPT list + account state every time the menu opens.
+    // Fresh lists + account state every time the menu opens.
     if (next && tabId) {
       codexCatalogLoading.value = true
       bridge.requestCodexModels(tabId)
+      if (agyOffered) bridge.requestEngineModels?.(tabId, 'antigravity')
     }
   }
 
-  function handleSelect(value: string): void {
+  function handleSelect(value: string, engine: ModelEngine = engineOfModel(value)): void {
     setOpen(false)
-    if (blocked[engineOfModel(value)]) return
-    const plan = planModelSelection(tabEngine, value)
+    if (blocked[engine]) return
+    const plan = planModelSelection(tabEngine, value, engine)
     if (plan.kind === 'remember') {
       currentModel.value = value
       return
@@ -78,10 +111,12 @@ export function ModelDropdown(): JSX.Element {
       bridge.newAgentSession(plan.engine, plan.model)
       return
     }
+    // An Antigravity family already running: its variant is the Effort menu's.
+    if (plan.kind === 'change' && engine === 'antigravity' && agyEntryOf(model, agyModels)?.model === value) return
     // 'switch': the same chat continues on the other agent (the connection
-    // routes a model of the other engine to an engine switch).
+    // routes a model of another engine to an engine switch).
     if (plan.kind === 'change') currentModel.value = value
-    if (tabId) bridge.changeModel(tabId, value)
+    if (tabId) bridge.changeModel(tabId, value, engine)
   }
 
   function openDashboard(): void {
@@ -93,10 +128,10 @@ export function ModelDropdown(): JSX.Element {
 
   function mainAgentDescription(engine: ModelEngine): string {
     const reason = blocked[engine]
-    if (!reason) return engine === 'claude' ? 'New chats run Claude Code' : 'New chats run ChatGPT through Codex'
-    const other: ModelEngine = engine === 'claude' ? 'codex' : 'claude'
-    // Already the main agent: new chats open on the signed-in engine instead.
-    if (defaultEngine.value === engine && !blocked[other]) return `${reason} New chats open on ${ENGINE_LABEL[other]}.`
+    if (!reason) return MAIN_AGENT_DESCRIPTION[engine]
+    const other = engines.find(e => e !== engine && !blocked[e])
+    // Already the main agent: new chats open on a signed-in engine instead.
+    if (defaultEngine.value === engine && other) return `${reason} New chats open on ${ENGINE_NAME[other]}.`
     return reason
   }
 
@@ -107,6 +142,10 @@ export function ModelDropdown(): JSX.Element {
   }
 
   const isSelected = (value: string): boolean => (model || current.value) === value
+  const continues = (engine: ModelEngine, description: string): string =>
+    tabEngine === null ? (engine === 'claude' ? description : `Opens a new ${ENGINE_NAME[engine]} chat`)
+      : tabEngine !== engine ? `Continues this chat on ${ENGINE_NAME[engine]}`
+        : description
 
   return (
     <Dropdown
@@ -143,10 +182,10 @@ export function ModelDropdown(): JSX.Element {
           key={opt.value}
           icon={opt.icon}
           name={opt.name}
-          description={tabEngine === 'codex' ? 'Continues this chat on Claude' : opt.description}
-          selected={tabEngine !== 'codex' && isSelected(opt.value)}
+          description={continues('claude', opt.description)}
+          selected={tabEngine !== 'codex' && tabEngine !== 'antigravity' && isSelected(opt.value)}
           disabled={blocked.claude !== null}
-          onClick={() => handleSelect(opt.value)}
+          onClick={() => handleSelect(opt.value, 'claude')}
         />
       ))}
       <div class={styles.groupLabel}>ChatGPT</div>
@@ -159,18 +198,34 @@ export function ModelDropdown(): JSX.Element {
           key={opt.value}
           icon={opt.icon}
           name={opt.name}
-          description={tabEngine === 'claude' ? 'Continues this chat on ChatGPT' : tabEngine === null ? 'Opens a new ChatGPT chat' : opt.description}
+          description={continues('codex', opt.description)}
           selected={tabEngine === 'codex' && isSelected(opt.value)}
           disabled={blocked.codex !== null}
-          onClick={() => handleSelect(opt.value)}
+          onClick={() => handleSelect(opt.value, 'codex')}
+        />
+      ))}
+      {agyOffered && <div class={styles.groupLabel}>Antigravity</div>}
+      {agyOffered && agyNotice && !noEngine && <div class={styles.notice} role="status">{agyNotice}</div>}
+      {agyOffered && agy.length === 0 && !agyNotice && (
+        <div class={styles.notice}>{agyCatalog ? 'No Antigravity models reported by the server.' : 'Loading Antigravity models…'}</div>
+      )}
+      {agyOffered && agy.map(opt => (
+        <DropdownOption
+          key={`agy:${opt.value}`}
+          icon={opt.icon}
+          name={opt.name}
+          description={continues('antigravity', opt.description)}
+          selected={tabEngine === 'antigravity' && current.value === opt.value}
+          disabled={blocked.antigravity !== null}
+          onClick={() => handleSelect(opt.value, 'antigravity')}
         />
       ))}
       <div class={styles.groupLabel}>Main agent for new chats</div>
-      {(['claude', 'codex'] as const).map(engine => (
+      {engines.map(engine => (
         <DropdownOption
           key={engine}
-          icon={engine === 'claude' ? 'fa-gem' : 'fa-robot'}
-          name={ENGINE_LABEL[engine]}
+          icon={ENGINE_ICON[engine].replace(/^fas\s+/, '')}
+          name={ENGINE_NAME[engine]}
           description={mainAgentDescription(engine)}
           selected={defaultEngine.value === engine}
           disabled={blocked[engine] !== null && defaultEngine.value !== engine}

@@ -1534,6 +1534,67 @@ describe('Antigravity model and effort through its driver', () => {
     expect(parseAgyModelCommand('not json')).toBeUndefined()
   })
 
+  it('groups the selector list by model family with its effort levels (agy 1.5.20 names)', async () => {
+    const { agyModelEntries } = await import('./antigravity-models')
+    const live = [
+      { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+      { id: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)' },
+      { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+      { id: 'gemini-4-carbon-medium', name: 'Gemini 4 Carbon (Medium)' },
+      { id: 'gemini-4-carbon-low', name: 'Gemini 4 Carbon (Low)' },
+      { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+      { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' },
+    ]
+    expect(agyModelEntries(live, 'gemini-4-neon-high')).toEqual([
+      {
+        id: 'gemini-4-neon',
+        model: 'gemini-4-neon-high',
+        displayName: 'Gemini 4 Neon',
+        description: '',
+        isDefault: true,
+        defaultReasoningEffort: 'high',
+        reasoningEfforts: ['low', 'high', 'xhigh'],
+      },
+      expect.objectContaining({
+        id: 'gemini-4-carbon',
+        model: 'gemini-4-carbon-medium',
+        isDefault: false,
+        reasoningEfforts: ['low', 'medium'],
+      }),
+      expect.objectContaining({
+        id: 'gemini-pro-orchestrator-neon',
+        model: 'gemini-pro-orchestrator-neon',
+        displayName: 'Orchestrator (Neon)',
+        defaultReasoningEffort: null,
+        reasoningEfforts: [],
+      }),
+      expect.objectContaining({ id: 'claude-opus-5-5', model: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5' }),
+    ])
+  })
+
+  it('answers engine:models from the driver and refuses an engine without a list', async () => {
+    const { handleAgentWsMessage } = await import('./session-ws-agent')
+    const frames: Array<Record<string, unknown>> = []
+    const ws = { readyState: 1, bufferedAmount: 0, send: (f: string) => frames.push(JSON.parse(f)) }
+    const deps = { getDefaultEngine: async () => 'claude' as const }
+    await handleAgentWsMessage(ws as never, { type: 'engine:models', engine: 'antigravity' }, 'tok', deps)
+    const reply = frames.find((f) => f.type === 'engine:models')!
+    expect(reply.engine).toBe('antigravity')
+    expect(reply.error).toBeUndefined()
+    expect(reply.models).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'fake-pro', reasoningEfforts: ['low', 'medium', 'high'] }),
+        expect.objectContaining({ id: 'fake-flash', model: 'fake-flash' }),
+      ]),
+    )
+    frames.length = 0
+    await handleAgentWsMessage(ws as never, { type: 'engine:models', engine: 'nope' }, 'tok', deps)
+    expect(frames.find((f) => f.type === 'engine:models')).toMatchObject({ engine: null, error: 'Unknown engine' })
+    frames.length = 0
+    await handleAgentWsMessage(ws as never, { type: 'engine:models', engine: 'antigravity' }, null, deps)
+    expect(frames.find((f) => f.type === 'engine:models')).toMatchObject({ error: 'Invalid token' })
+  })
+
   it('reads the model list and the fake CLI refuses the flags agy 1.5.20 refuses', async () => {
     const catalog = await import('./antigravity-catalog')
     const { agyVariant } = await import('./antigravity-models')

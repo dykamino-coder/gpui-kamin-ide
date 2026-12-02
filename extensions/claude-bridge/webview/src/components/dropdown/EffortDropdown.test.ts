@@ -10,6 +10,11 @@ it('shows the level a ChatGPT chat reports, and Default while it reports none', 
   expect(effortShown({ engine: 'codex' }, 'high').name).toBe('Default')
 })
 
+it('shows the level of an Antigravity chat (its model variant), and Default before agy names one', () => {
+  expect(effortShown({ engine: 'antigravity', effort: 'xhigh' }, 'low').name).toBe('Extra high')
+  expect(effortShown({ engine: 'antigravity', effort: null }, 'low').value).toBe('default')
+})
+
 it('keeps High for a Claude chat without a level: its CLI starts with --effort high', () => {
   expect(effortShown({ engine: 'claude' }, undefined).value).toBe('high')
   expect(effortShown(undefined, 'low').value).toBe('low')
