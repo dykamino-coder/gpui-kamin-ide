@@ -3,7 +3,7 @@
 use super::*;
 
 /// Counters before the reasons of `REFUSED_NOT_OWN` (`not_own`) in `NAMES`.
-pub(super) const PATH: usize = 54;
+pub(super) const PATH: usize = 55;
 
 /// The counters in the order of the names `NAMES`.
 pub fn read() -> [u64; NAMES.len()] {
@@ -69,6 +69,7 @@ pub(super) fn counters() -> [&'static AtomicU64; PATH] {
         &REBASE_RESET_PARAGRAPHS_NS,
         &REBASE_RESET_PLANS_NS,
         &REBASE_RESET_BANDS_NS,
+        &DECORATIONS,
     ]
 }
 
@@ -129,6 +130,7 @@ pub const NAMES: [&str; PATH + not_own::REASONS.len()] = [
     "rebase_reset_paragraphs_ns",
     "rebase_reset_plans_ns",
     "rebase_reset_bands_ns",
+    "decorations",
     "not_own_root_canvas",
     "not_own_inline",
     "not_own_hidden",

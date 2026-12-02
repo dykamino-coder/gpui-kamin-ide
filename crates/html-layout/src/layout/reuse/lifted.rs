@@ -52,6 +52,16 @@ impl Wrap for Lifted {
 }
 
 impl Store {
+    /// Current root and lifted layers, without retaining their old content.
+    pub fn visit_scene_layers(&self, mut visit: impl FnMut(&LayerHandle)) {
+        if let Some(root) = self.scene_layer() {
+            visit(&root);
+        }
+        for layer in self.layer.lifted.borrow().iter() {
+            visit(layer);
+        }
+    }
+
     /// The layer owning this box, including draws painted after the root.
     /// Missing owners still use the root's existing offscreen/band checks.
     pub fn owner_layer(&self, owner: u64) -> Option<LayerHandle> {
@@ -67,5 +77,21 @@ impl Store {
             return None;
         }
         Some(layer.unwrap_or(root))
+    }
+
+    /// The layer holding the host runs of `owner` (`gpui::Window::with_host_run`):
+    /// `Ok(None)` when no layer holds any, the element painted nothing there;
+    /// `Err` without a layer, or when several hold them.
+    pub fn host_layer(&self, owner: u32) -> Result<Option<LayerHandle>, &'static str> {
+        let root = self.scene_layer().ok_or("no scene layer")?;
+        let layers = self.layer.lifted.borrow();
+        let mut found = std::iter::once(&root)
+            .chain(layers.iter())
+            .filter(|l| !l.host_keys(owner).is_empty());
+        let layer = found.next().cloned();
+        if found.next().is_some() {
+            return Err("several layers hold its runs");
+        }
+        Ok(layer)
     }
 }

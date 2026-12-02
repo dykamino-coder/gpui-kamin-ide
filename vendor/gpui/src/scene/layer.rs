@@ -19,6 +19,10 @@
 //! replays the layer's command later reads the host's current content.
 
 mod boxes;
+#[cfg(test)]
+mod nested_run_tests;
+#[cfg(test)]
+mod empty_host_tests;
 mod frame;
 mod group_content;
 mod group_runs;
@@ -29,13 +33,16 @@ mod placed;
 mod placed_groups;
 mod reorder;
 mod splice;
+mod usage;
+mod run_commands;
+pub use usage::LayerRunUsage;
 mod write;
 
 use super::{Bounds, ScaledPixels, Scene};
-pub use boxes::LayerPainter;
+pub use boxes::{HostRun, LayerPainter};
 pub(crate) use boxes::{BoxContents, BoxEnv, RunPainter, BoxRange, OpenBox, ink_of};
 pub(crate) use frame::{LayerOp, LayerSlot};
-pub(crate) use placed::{Placed, PlacedMap, RecordRuns, place_run, release_unheld};
+pub(crate) use placed::{Placed, PlacedMap, RecordRuns, Unheld, place_run, release_unheld};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -228,8 +235,23 @@ impl SceneLayer {
         })
     }
 
-    /// The indices of `owner`'s runs in `boxes`, in paint order.
+    /// The indices of `owner`'s own runs (its box, its band, not the host's
+    /// runs, `host_runs_of`) in `boxes`, in paint order.
     pub(crate) fn runs_of(&self, owner: u32) -> impl Iterator<Item = usize> + '_ {
+        self.all_runs_of(owner).filter(|&at| !matches!(self.boxes[at].env.painter, RunPainter::Host(_)))
+    }
+
+    /// The runs of `owner` a painter of kind `painter` records again: the host
+    /// runs for `LayerPainter::Host` (`Window::with_host_run`; a host marks
+    /// them under the owner of another paint, the block whose lines a
+    /// paragraph paints, apart from that box's own runs), the owner's own
+    /// runs otherwise.
+    pub(crate) fn runs_for(&self, owner: u32, painter: LayerPainter) -> impl Iterator<Item = usize> + '_ {
+        let host = painter == LayerPainter::Host;
+        self.all_runs_of(owner).filter(move |&at| matches!(self.boxes[at].env.painter, RunPainter::Host(_)) == host)
+    }
+
+    fn all_runs_of(&self, owner: u32) -> impl Iterator<Item = usize> + '_ {
         let by_owner = self.by_owner();
         let from = by_owner.partition_point(|&(o, _)| o < owner);
         by_owner[from..]

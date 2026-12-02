@@ -47,15 +47,6 @@ impl Paragraph {
 }
 
 impl Paragraph {
-    /// Куски с украшениями (см. поле `decor_spans`).
-    pub fn decor_spans(mut self, spans: Vec<DecorSpan>) -> Self {
-        self.invalidate_prepared();
-        self.decor_spans = spans;
-        self
-    }
-}
-
-impl Paragraph {
     /// Куски со знаком акцента (см. поле `emph_spans`).
     pub fn emph_spans(mut self, spans: Vec<EmphSpan>) -> Self {
         self.invalidate_prepared();

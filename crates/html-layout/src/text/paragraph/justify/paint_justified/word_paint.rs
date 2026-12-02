@@ -149,23 +149,30 @@ impl Paragraph {
             // относительного потомка (`position-relative-033`).
             let box_at = point(at.x - px(rx - bx), at.y - px(ry - by));
             self.paint_run_background(&shaped, box_at, window, cx);
-            let origin = self.text_raster_origin(&shaped, at, window);
-            if decor {
-                // Украшения промежутка до слова: от правого края прошлого
-                // слова до левого края этого (растянутый пробел тоже
-                // украшается, css-text-decor-3 §2.1).
-                if let Some((end, right, base, pdy)) = decor_prev
-                    && end < word.range.start
-                    && !self.wrap.rtl
-                {
-                    let left = at.x;
-                    let gap = end..word.range.start;
-                    let x_of = |_: usize, _: usize| (right, left);
-                    self.paint_decor(gap.clone(), &x_of, base, pdy, range, false, window);
-                    self.paint_decor(gap.clone(), &x_of, base, pdy, range, true, window);
+            // The decorations of the gap before the word, from the right
+            // edge of the last word to the left edge of this one (a
+            // stretched space is decorated too, css-text-decor-3 §2.1).
+            if let Some((end, right, base, pdy)) = decor_prev
+                && end < word.range.start
+                && !self.wrap.rtl
+            {
+                let left = at.x;
+                let gap = end..word.range.start;
+                for through in [false, true] {
+                    self.decor_place(window, |p, window| {
+                        let x_of = |_: usize, _: usize| (right, left);
+                        p.paint_decor(gap.clone(), &x_of, base, pdy, range, through, window);
+                    });
                 }
-                self.paint_decor_shaped(&word.range, &shaped, at, dy, false, range, false, window);
             }
+            let word_lines = |through: bool| {
+                let (word_range, shaped) = (&word.range, &shaped);
+                move |p: &Self, window: &mut Window| {
+                    p.paint_decor_shaped(word_range, shaped, at, dy, false, range, through, window)
+                }
+            };
+            self.decor_place(window, word_lines(false));
+            let origin = self.text_raster_origin(&shaped, at, window);
             let _ = shaped.paint(
                 origin,
                 self.line_height,
@@ -174,13 +181,10 @@ impl Paragraph {
                 window,
                 cx,
             );
-            if decor {
-                self.paint_decor_shaped(&word.range, &shaped, at, dy, false, range, true, window);
-                let base = at.y
-                    + (self.line_height - shaped.ascent - shaped.descent) / 2.0
-                    + shaped.ascent;
-                decor_prev = Some((word.range.end, at.x + shaped.width, base, dy));
-            }
+            self.decor_place(window, word_lines(true));
+            let base =
+                at.y + (self.line_height - shaped.ascent - shaped.descent) / 2.0 + shaped.ascent;
+            decor_prev = Some((word.range.end, at.x + shaped.width, base, dy));
             if !self.emph_spans.is_empty() {
                 self.paint_emphasis(
                     &word.range,

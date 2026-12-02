@@ -9,6 +9,8 @@ use std::{borrow::Cow, ops::Range};
 pub(crate) struct PaintRuns<'a> {
     runs: Cow<'a, [TextRun]>,
     ends: Cow<'a, [usize]>,
+    /// The runs carry a selection: they are cut at its ends.
+    pub(in crate::text::paragraph) selected: bool,
 }
 
 impl<'a> PaintRuns<'a> {
@@ -24,6 +26,7 @@ impl<'a> PaintRuns<'a> {
         Self {
             runs: Cow::Owned(runs),
             ends: Cow::Owned(ends),
+            selected: false,
         }
     }
 
@@ -33,6 +36,7 @@ impl<'a> PaintRuns<'a> {
         Self {
             runs: Cow::Borrowed(runs),
             ends: Cow::Borrowed(ends),
+            selected: false,
         }
     }
 

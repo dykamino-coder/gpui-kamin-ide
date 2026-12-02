@@ -81,7 +81,9 @@ pub(crate) fn native_paragraph(
     )
     .measure_context(&opts.cx)
     .ruby_context(&opts.cx);
-    let para = paragraph_spans(para, inherited, opts, &pieces, &edges, biggest, line)
+    // Only a paragraph a record will keep keeps its decoration source.
+    let decor = keep.as_ref().and_then(|k| k.decor_base(&opts.text));
+    let para = paragraph_spans(para, inherited, opts, &pieces, &edges, biggest, line, decor)
         .edge_spans(edges)
         .line_boxes(
             boxes.as_ref().map(|b| b.0.clone()).unwrap_or_default(),

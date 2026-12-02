@@ -28,6 +28,21 @@ impl Paragraph {
         window: &mut Window,
         cx: &mut App,
     ) -> (Option<Pixels>, bool) {
+        self.decor_flat_line(range, at, suffix);
+        self.decor_line_run(window, |window| {
+            self.paint_line_contents(range, runs, at, suffix, window, cx)
+        })
+    }
+
+    fn paint_line_contents(
+        &self,
+        range: &std::ops::Range<usize>,
+        runs: &PaintRuns<'_>,
+        at: Point<Pixels>,
+        suffix: &str,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Option<Pixels>, bool) {
         // Пустой отрезок разбору двунаправленности отдавать нельзя: он берёт
         // уровень по первому знаку и падает на конце текста. Пустая строка
         // бывает у абзаца из одних пробелов и после жёсткого разрыва в конце.
@@ -133,22 +148,17 @@ impl Paragraph {
             // строчного элемента не появлялся вовсе — проверено пробой, где
             // `background: green; color: transparent` давал пустую страницу.
             self.paint_run_background(&shaped, point(x, at.y), window, cx);
-            let origin = self.text_raster_origin(&shaped, point(x, at.y), window);
             // css-text-decor-3 §2.1 «underlines and overlines … are drawn
             // below the text, line-throughs above it» (painting order).
-            let decor = self.decor_on();
-            if decor {
-                self.paint_decor_shaped(
-                    &run,
-                    &shaped,
-                    point(x, at.y),
-                    px(0.),
-                    rtl,
-                    range,
-                    false,
-                    window,
-                );
-            }
+            let (piece_at, run_ref, shaped_ref) = (point(x, at.y), &run, &shaped);
+            let lines = |through: bool| {
+                move |p: &Self, window: &mut Window| {
+                    let (run, shaped) = (run_ref, shaped_ref);
+                    p.paint_decor_shaped(run, shaped, piece_at, px(0.), rtl, range, through, window)
+                }
+            };
+            self.decor_place(window, lines(false));
+            let origin = self.text_raster_origin(&shaped, point(x, at.y), window);
             let _ = shaped.paint(
                 origin,
                 self.line_height,
@@ -157,18 +167,7 @@ impl Paragraph {
                 window,
                 cx,
             );
-            if decor {
-                self.paint_decor_shaped(
-                    &run,
-                    &shaped,
-                    point(x, at.y),
-                    px(0.),
-                    rtl,
-                    range,
-                    true,
-                    window,
-                );
-            }
+            self.decor_place(window, lines(true));
             if !self.emph_spans.is_empty() {
                 self.paint_emphasis(&run, &shaped, point(x, at.y), rtl, window, cx);
             }

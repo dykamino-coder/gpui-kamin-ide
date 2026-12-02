@@ -42,6 +42,7 @@ pub(crate) const REFUSALS: usize = Refusal::Empty as usize + 1;
 impl Refusal {
     /// The `why` journal's work counter of this refusal.
     pub(super) fn note(self) {
+        crate::why::note("paragraph.refused", || format!("{self:?}"));
         match self {
             Refusal::Context => {
                 crate::work::add!(ParagraphsRefusedContext, 1);

@@ -48,6 +48,7 @@ impl Paragraph {
         let mut rev_off = self.reversed_offset(count, &step);
         let mut y = bounds.origin.y + px(rev_off);
         let runs = self.selection_runs(id, window);
+        self.decor_paint_begin(runs.selected, bounds);
         let cull = cull::Cull::new(self, &segs, &pads, bounds, window);
         // Строка неделима: в записи главной копии кусков она допускается целиком.
         let mut bands = Vec::with_capacity(count);

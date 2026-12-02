@@ -63,6 +63,9 @@ pub(crate) fn plain_kind(p: &Primitive) -> Option<u8> {
         Primitive::Shadow(_) => Some(0),
         Primitive::Quad(_) | Primitive::Gradient(_) => Some(1),
         Primitive::Underline(_) => Some(2),
+        Primitive::MonochromeSprite(_) => Some(3),
+        Primitive::SubpixelSprite(_) => Some(4),
+        Primitive::PolychromeSprite(_) => Some(5),
         _ => None,
     }
 }
@@ -119,21 +122,11 @@ impl SceneLayer {
     pub(crate) fn plan_box(&self, b: &BoxRange, new: &[PaintOperation]) -> Option<Plan> {
         let ops = &self.scene.paint_operations;
         let run = b.ops.start as usize..b.ops.end as usize;
-        let mut rects = Vec::with_capacity(new.len());
-        for op in new {
-            let PaintOperation::Primitive(p) = op else { return None };
-            let ink = ink_of(p);
-            if ink.is_empty() {
-                return None;
-            }
-            rects.push(ink);
-        }
+        let (rects, order_slots) = super::run_commands::run_rects(new)?;
         let mut old = Vec::with_capacity(run.len());
-        for op in &ops[run.clone()] {
-            if let PaintOperation::Primitive(p) = op {
-                old.push((ink_of(p), p.order() / ORDER_STEP));
-            }
-        }
+        tree_rects(ops, |at, rect, bucket| {
+            if run.contains(&at) { old.push((rect, bucket)); }
+        });
         // The highest bucket below each new command, then its own.
         let mut below = vec![0; rects.len()];
         let exact = tree_rects(ops, |at, r, t| {
@@ -183,12 +176,14 @@ impl SceneLayer {
         if layers_moved {
             return None;
         }
-        let orders: Vec<DrawOrder> = buckets.iter().map(|t| t * ORDER_STEP).collect();
+        let orders: Vec<DrawOrder> = order_slots.iter().map(|&i| {
+            buckets.get(i).copied().unwrap_or(0) * ORDER_STEP
+        }).collect();
         let before = before_run(ops, &run, new, &orders);
         let changed = !later.is_empty()
             || old.len() != rects.len()
             || old.iter().zip(rects.iter().zip(&buckets)).any(|((o, t), (n, u))| o != n || t != u);
-        let ink = rects.iter().copied().reduce(|a, b| a.union(&b));
+        let ink = super::run_commands::run_ink(new);
         Some(Plan { ink, orders, before, changed, later })
     }
 
