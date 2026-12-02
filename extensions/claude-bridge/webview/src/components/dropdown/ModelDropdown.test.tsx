@@ -66,6 +66,16 @@ function rows(node: VNode<any>): Row[] {
 const row = (node: VNode<any>, name: string): Row => rows(node).find(r => r.name === name)!
 const submenu = (node: VNode<any>, name: string): Option[] => options(row(node, name).children)
 
+/** The one line at the top of a submenu saying what a pick there does. */
+function pickNote(node: VNode<any>, name: string): string | undefined {
+  const found: string[] = []
+  walk(row(node, name).children, v => {
+    for (const child of [v.props?.children].flat()) if (typeof child === 'string' && child.startsWith('A pick')) found.push(child)
+  })
+  expect(found.length).toBeLessThanOrEqual(1)
+  return found[0]
+}
+
 function text(node: VNode<any>): string {
   const out: string[] = []
   walk(node.props.children, v => {
@@ -162,7 +172,10 @@ describe('two-level model selector built from the engine registry', () => {
     const node = render()
     expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
     const gptOption = submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!
-    expect(gptOption.description).toBe('Continues this chat on ChatGPT')
+    // The model describes itself; what a pick does is said once per submenu.
+    expect(gptOption.description).toBe('Frontier')
+    expect(pickNote(node, 'ChatGPT')).toBe('A pick continues this chat on ChatGPT.')
+    expect(pickNote(node, 'Claude')).toBeUndefined()
     gptOption.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'gpt-5.5', 'codex')
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
@@ -176,7 +189,8 @@ describe('two-level model selector built from the engine registry', () => {
     expect(node.props.trigger.props.label).toBe('GPT-5.5')
     expect(submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')?.selected).toBe(true)
     const opus = submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')!
-    expect(opus).toMatchObject({ selected: false, description: 'Continues this chat on Claude' })
+    expect(opus).toMatchObject({ selected: false, description: 'Default for new sessions, 1M-token context' })
+    expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
     opus.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5', 'claude')
     expect(f.bridge.newAgentSession).not.toHaveBeenCalled()
@@ -201,7 +215,8 @@ describe('two-level model selector built from the engine registry', () => {
     tabs.value = []
     activeTabId.value = null
     const node = render()
-    expect(submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!.description).toBe('Opens a new ChatGPT chat')
+    expect(pickNote(node, 'ChatGPT')).toBe('A pick opens a new ChatGPT chat.')
+    expect(pickNote(node, 'Claude')).toBeUndefined()
     submenu(node, 'ChatGPT').find(o => o.name === 'GPT-5.5')!.onClick()
     expect(f.bridge.newAgentSession).toHaveBeenCalledWith('codex', 'gpt-5.5')
   })
@@ -330,7 +345,10 @@ describe('model selector with a family-variant engine', () => {
     tab('claude', 'claude-opus-5-5')
     const node = render()
     const agyOpus = submenu(node, 'Antigravity').find(o => o.name === 'Claude Opus 5.5')!
-    expect(agyOpus).toMatchObject({ selected: false, description: 'Continues this chat on Antigravity' })
+    // No text from the engine: the model's levels describe it.
+    expect(agyOpus).toMatchObject({ selected: false, description: 'Low, Medium effort' })
+    expect(submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')?.description).toBe('Default Antigravity model · Low, High effort')
+    expect(pickNote(node, 'Antigravity')).toBe('A pick continues this chat on Antigravity.')
     expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.selected).toBe(true)
     agyOpus.onClick()
     expect(f.bridge.changeModel).toHaveBeenCalledWith('t1', 'claude-opus-5-5-medium', 'antigravity')
@@ -343,7 +361,8 @@ describe('model selector with a family-variant engine', () => {
     expect(row(node, 'Antigravity').current).toBe('Gemini 4 Neon')
     const family = submenu(node, 'Antigravity').find(o => o.name === 'Gemini 4 Neon')!
     expect(family.selected).toBe(true)
-    expect(submenu(node, 'Claude').find(o => o.name === 'Opus 5.5')?.description).toBe('Continues this chat on Claude')
+    expect(pickNote(node, 'Claude')).toBe('A pick continues this chat on Claude.')
+    expect(pickNote(node, 'Antigravity')).toBeUndefined()
     family.onClick()
     expect(f.bridge.changeModel).not.toHaveBeenCalled()
     submenu(render(), 'Antigravity').find(o => o.name === 'Claude Opus 5.5')!.onClick()

@@ -25,7 +25,12 @@ export const CLAUDE_MODELS: readonly EngineModel[] = Object.freeze([
   model('claude-opus-5-5', 'Opus 5.5', 'fa-gem', 'Default for new sessions, 1M-token context', true),
   model('claude-sonnet-5-5', 'Sonnet 5.5', 'fa-feather', 'Latest Sonnet, 1M-token context'),
   model('claude-haiku-5-5', 'Haiku 5.5', 'fa-bolt', 'Fastest, 1M-token context'),
-  model('claude-fable-5-2', 'Fable 5.2', 'fa-book-open', 'Complex, long-running work, 1M-token context; access depends on account'),
+  model(
+    'claude-fable-5-2',
+    'Fable 5.2',
+    'fa-book-open',
+    'Complex, long-running work, 1M-token context; access depends on account',
+  ),
 ])
 
 export async function listClaudeModels(): Promise<EngineModel[]> {

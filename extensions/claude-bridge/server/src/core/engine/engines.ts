@@ -173,7 +173,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       cliName: 'Claude Code',
       modes: 'session',
       reportsEffort: false,
-      consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
+      consoleModeHint:
+        'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
       consoleWaitsForOutput: false,
       saysNoPlanLimits: false,
     },

@@ -40,8 +40,19 @@
   background: var(--bg-surface);
 }
 
-.separated {
+/* The heading above the main-agent row: a clear break from the engines. */
+.settingsLabel {
+  margin-top: 4px;
+  padding-top: 8px;
   border-top: 1px solid var(--bg-overlay);
+}
+
+/* Once per submenu: what a pick there does to the chat. */
+.submenuNote {
+  padding: 6px 12px;
+  font-size: var(--fs-10);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--bg-mantle);
 }
 
 /* The chat's model, on the row of the chat's engine. */

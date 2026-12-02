@@ -1724,7 +1724,12 @@ describe('Antigravity model and effort through its driver', () => {
           knownAccount: () => account,
         }) as never,
     }
-    await handleAgentWsMessage(ws as never, { type: 'engine:models', engine: 'antigravity', preferences: true }, 'tok', signedIn)
+    await handleAgentWsMessage(
+      ws as never,
+      { type: 'engine:models', engine: 'antigravity', preferences: true },
+      'tok',
+      signedIn,
+    )
     const prefs = frames.find((f) => f.type === 'agent:preferences') as { engines?: Array<{ id: string }> } | undefined
     expect(prefs?.engines?.map((e) => e.id)).toEqual(['claude', 'codex', 'antigravity'])
     frames.length = 0

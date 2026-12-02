@@ -144,10 +144,12 @@ export function ModelDropdown(): JSX.Element {
     bridge.setDefaultEngine(tabId ?? '', engine)
   }
 
-  const continues = (info: AgentEngineInfo, description: string): string =>
-    tabEngine === null ? (info.id === LEGACY_ENGINE ? description : `Opens a new ${info.name} chat`)
-      : tabEngine !== info.id ? `Continues this chat on ${info.name}`
-        : description
+  // What a pick in an engine's submenu does when it is not the chat's own
+  // engine: said once, at the top of the submenu, not under every model.
+  const pickNote = (info: AgentEngineInfo): string | null =>
+    tabEngine === null ? (info.id === LEGACY_ENGINE ? null : `A pick opens a new ${info.name} chat.`)
+      : tabEngine !== info.id ? `A pick continues this chat on ${info.name}.`
+        : null
 
   const inline = submenuInline()
   const toggleRow = (key: string) => setExpanded(expanded === key ? null : key)
@@ -188,6 +190,7 @@ export function ModelDropdown(): JSX.Element {
               onExpand={() => setExpanded(info.id)}
               onToggle={() => toggleRow(info.id)}
             >
+              {options.length > 0 && !reason && pickNote(info) && <div class={styles.submenuNote}>{pickNote(info)}</div>}
               {outside && (
                 <DropdownOption icon={current.icon} name={current.name} description={current.description} selected onClick={close} />
               )}
@@ -197,7 +200,7 @@ export function ModelDropdown(): JSX.Element {
                   key={`${info.id}:${option.value}`}
                   icon={option.icon}
                   name={option.name}
-                  description={continues(info, option.description)}
+                  description={option.description}
                   selected={isTabEngine && option.value === current.value}
                   disabled={blocked(info.id) !== null}
                   onClick={() => handleSelect(option.value, info.id)}
@@ -206,6 +209,8 @@ export function ModelDropdown(): JSX.Element {
             </EngineRow>
           )
         })}
+        {/* A setting, not an engine: set apart under its own heading. */}
+        <div class={`${styles.groupLabel} ${styles.settingsLabel}`}>Settings</div>
         <EngineRow
           id={MAIN_AGENT}
           icon="fa-house"
@@ -214,7 +219,6 @@ export function ModelDropdown(): JSX.Element {
           current={engineInfo(defaultEngine.value, engines).name}
           expanded={expanded === MAIN_AGENT}
           inline={inline}
-          separated
           onExpand={() => setExpanded(MAIN_AGENT)}
           onToggle={() => toggleRow(MAIN_AGENT)}
         >
@@ -245,7 +249,6 @@ interface EngineRowProps {
   current: string | null
   expanded: boolean
   inline: boolean
-  separated?: boolean
   onExpand: () => void
   onToggle: () => void
   children: ComponentChildren
@@ -253,11 +256,11 @@ interface EngineRowProps {
 
 /** A first-level row and its submenu. Hover opens the submenu beside the menu,
  *  a click or Enter / → opens it (in place on a narrow screen). */
-function EngineRow({ id, icon, name, detail, current, expanded, inline, separated, onExpand, onToggle, children }: EngineRowProps): JSX.Element {
+function EngineRow({ id, icon, name, detail, current, expanded, inline, onExpand, onToggle, children }: EngineRowProps): JSX.Element {
   return (
     <>
       <div
-        class={`perm-option ${styles.engineRow}${expanded ? ` ${styles.engineRowOpen}` : ''}${separated ? ` ${styles.separated}` : ''}`}
+        class={`perm-option ${styles.engineRow}${expanded ? ` ${styles.engineRowOpen}` : ''}`}
         role="menuitem"
         aria-haspopup="menu"
         aria-expanded={expanded ? 'true' : 'false'}

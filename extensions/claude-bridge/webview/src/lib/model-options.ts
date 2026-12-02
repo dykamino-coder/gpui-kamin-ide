@@ -48,12 +48,27 @@ export function entryOf(modelId: string, models: readonly CodexModelInfo[]): Cod
     models.find(m => !!m.efforts && Object.values(m.efforts).includes(modelId))
 }
 
+/** Level names as the Effort menu shows them. */
+const LEVEL_NAMES: Record<string, string> = { xhigh: 'Extra high' }
+
+/** What a model entry says about the model: its own description, else what is
+ *  known of it (the engine's default, its reasoning levels). */
+function modelDescription(entry: CodexModelInfo, engine: AgentEngineInfo): string {
+  if (entry.description) return entry.description
+  const levels = (entry.reasoningEfforts ?? []).map(level => LEVEL_NAMES[level] ?? level[0]!.toUpperCase() + level.slice(1))
+  const parts = [
+    ...(entry.isDefault ? [`Default ${engine.name} model`] : []),
+    ...(levels.length ? [`${levels.join(', ')} effort`] : []),
+  ]
+  return parts.join(' · ') || `${engine.name} model`
+}
+
 export function modelOption(entry: CodexModelInfo, engine: AgentEngineInfo): ModelOption {
   return {
     value: entry.model,
     icon: entry.icon ?? engine.icon,
     name: entry.displayName || entry.model,
-    description: entry.description || (entry.isDefault ? `Default ${engine.name} model` : `${engine.name} model`),
+    description: modelDescription(entry, engine),
   }
 }
 

@@ -166,7 +166,8 @@ export async function broadcastAgentPreferences(
   await Promise.all(
     [...sockets].map(async ([tokenId, set]) => {
       const defaultEngine = await (deps.getDefaultEngine ?? getDefaultEngine)(tokenId).catch(() => 'claude' as const)
-      for (const ws of set) sendToClient(ws, { type: 'agent:preferences', defaultEngine, auth, engines: agentEngineInfos() })
+      for (const ws of set)
+        sendToClient(ws, { type: 'agent:preferences', defaultEngine, auth, engines: agentEngineInfos() })
     }),
   )
 }
