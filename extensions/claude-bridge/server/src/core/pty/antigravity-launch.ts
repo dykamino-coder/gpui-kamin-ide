@@ -785,6 +785,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // other state, a later `authenticating` is a refresh — or a stale status
   // run arriving late — and a failed refresh shows the sign-in link (`output`).
   let past = false
+  let initialPromptObserved = false
   let authTimer: NodeJS.Timeout | undefined
   const authenticating = () => {
     if (refused || past || authTimer) return
@@ -793,6 +794,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     authTimer.unref()
   }
   const started = () => {
+    initialPromptObserved = true
     past = true
     clearTimeout(authTimer)
     authTimer = undefined
@@ -1147,7 +1149,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Some real starts reach the editable footer without an idle Status hook.
     // Bootstrap preparation from that settled prompt once; later turns still
     // use their native state signals, never a stale footer from an earlier turn.
-    let initialPromptObserved = false
     timer = setInterval(() => {
       drain()
       if (!initialPromptObserved && promptFooter.ready(0)) {
