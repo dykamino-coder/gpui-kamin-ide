@@ -84,7 +84,7 @@ export function untrackTerminalCommand(session: PtySession, id: string): void {
 
 /** Only one command may own the driver's completion/refusal observer. */
 export function hasPendingTerminalCommand(session: PtySession): boolean {
-  return !!pending.get(session)?.length
+  return driverCommands.has(session) && !!pending.get(session)?.length
 }
 
 /** SessionStart from this session's CLI: settle the oldest command it completes.

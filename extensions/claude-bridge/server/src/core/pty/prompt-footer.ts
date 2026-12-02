@@ -55,7 +55,6 @@ export class PromptFooter {
     const text = stripVTControlCharacters(this.carry + data)
     // Positioning and erasure start a fresh screen line without CRLF.
     const framed = stripVTControlCharacters((this.carry + data).replace(/\x1b\[[\d;]*[HfGK]/g, '\n'))
-    this.shown = false
     this.carry = (this.carry + data).slice(-CARRY)
     const candidate = framed.lastIndexOf(this.options.prompt)
     const prefix = framed.slice(framed.lastIndexOf('\n', candidate) + 1, candidate)

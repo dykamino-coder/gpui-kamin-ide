@@ -8,6 +8,7 @@ vi.mock('./session-io', () => ({
 import type { PtySession } from './types'
 import {
   driverSettles,
+  hasPendingTerminalCommand,
   replayTerminalCommandReceipts,
   untrackTerminalCommand,
   sessionStartCommand,
@@ -81,6 +82,18 @@ describe('terminal command receipts', () => {
     expect(settledIds()).toEqual(['c', 'c'])
     replayTerminalCommandReceipts(session())
     expect(sent).toHaveLength(2)
+  })
+
+  it('serializes only drivers that own a completion observer', () => {
+    const native = session()
+    trackTerminalCommand(native, 'empty', '/compact', 1)
+    expect(hasPendingTerminalCommand(native)).toBe(false)
+    const observed = session()
+    driverSettles(observed, { rewind: 'rewind' })
+    trackTerminalCommand(observed, 'compact', '/compact', 1)
+    expect(hasPendingTerminalCommand(observed)).toBe(true)
+    settleTerminalCommand(observed, 'compact', A)
+    expect(hasPendingTerminalCommand(observed)).toBe(false)
   })
 
   it('tracks /rewind only in a chat whose driver settles it', () => {

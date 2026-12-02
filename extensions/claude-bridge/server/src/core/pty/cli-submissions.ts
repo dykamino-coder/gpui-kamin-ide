@@ -371,10 +371,6 @@ export class CliSubmissions {
       item.warning = warning
       this.emit(item)
     }
-    if (hasPendingTerminalCommand(this.session)) {
-      wait('Waiting for the CLI to finish the previous command.')
-      return
-    }
     if (this.mod.holdsWhileBusy) {
       // Queued until the turn ends, or its interruption does, and the CLI's
       // prompt takes a line again (no picker or panel): then at once.
@@ -398,6 +394,10 @@ export class CliSubmissions {
         return
       }
       this.promptWaitSince = undefined
+    }
+    if (hasPendingTerminalCommand(this.session)) {
+      wait('Waiting for the CLI to finish the previous command.')
+      return
     }
     if (this.dispatching) {
       wait('Waiting for the CLI to confirm an earlier message. Check its delivery status in the chat.')

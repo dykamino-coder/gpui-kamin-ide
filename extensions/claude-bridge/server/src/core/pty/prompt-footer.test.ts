@@ -6,6 +6,18 @@ const footer = (extra: Partial<PromptFooterOptions> = {}) =>
   new PromptFooter({ prompt: AGY_PROMPT_READY, elsewhere: AGY_KEYS_ELSEWHERE, navigation: AGY_KEYS_NAVIGATE, ...extra })
 
 describe("agy's prompt footer", () => {
+  it('retains a confirmed prompt through cursor and unrelated output chunks', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const f = footer()
+    f.output('↑/↓ Navigate · esc to cancel')
+    vi.advanceTimersByTime(10)
+    f.output('\r\n? for shortcuts')
+    for (const chunk of ['\x1b[?25h', '\x1b[3A\x1b[2C', '\r\n{}']) f.output(chunk)
+    vi.advanceTimersByTime(400)
+    expect(f.ready(1000)).toBe(true)
+    expect(f.arrowsNavigate()).toBe(false)
+  })
+
   it('retains menu ownership through a silent redraw and a partial new hint', () => {
     vi.useFakeTimers({ now: 1000 })
     const f = footer()
