@@ -108,6 +108,12 @@ export interface EngineDriver {
   conversationAssigned?(session: PtySession, conversationId: string): void
   /** The conversation was deleted: drop what the engine kept for it. */
   forgetConversation?(tokenId: string, conversationId: string): void
+  /** A deleted conversation ran native conversation `nativeId` from session
+   *  directory `settingsDir` (each segment, and the chat's own directory with
+   *  its id): drop the engine's own copy kept outside that directory. Called
+   *  for every driver before the directories go; a driver acts only on a
+   *  conversation its own record in `settingsDir` names. */
+  forgetNative?(settingsDir: string, nativeId: string): Promise<void>
 }
 
 /** Continuing a conversation its engine cannot resume: refused honestly

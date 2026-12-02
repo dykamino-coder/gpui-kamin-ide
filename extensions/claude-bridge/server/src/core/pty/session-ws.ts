@@ -12,6 +12,7 @@ import {
   publishClaudePermissions,
   retainClaudeMode,
 } from './claude-permissions'
+import { engineModeChangeBlocker, retainEngineMode, selectedEngineMode } from './permission-modes'
 import {
   acceptCommandReport,
   runningShellCount,
@@ -561,6 +562,34 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             available: [],
             reason: 'The selected chat is not available for a mode change.',
           })
+          return
+        }
+        // An engine whose driver declares its modes: a launch setting, applied
+        // by restarting it on its conversation (permission-modes.ts).
+        if (session.permissionModes) {
+          const mode = typeof msg.mode === 'string' ? msg.mode : ''
+          const reason = engineModeChangeBlocker(session, mode)
+          if (reason) {
+            publishClaudePermissions(session, reason)
+            return
+          }
+          if (selectedEngineMode(session) === mode) {
+            publishClaudePermissions(session)
+            return
+          }
+          try {
+            retainEngineMode(session, mode)
+          } catch {
+            publishClaudePermissions(session, 'The mode could not be saved.')
+            return
+          }
+          session.launchConfig = { ...session.launchConfig, permissionMode: mode }
+          publishClaudePermissions(session)
+          if (!hibernate()) {
+            publishClaudePermissions(session, 'The chat changed before it could restart.')
+            return
+          }
+          await wake(true)
           return
         }
         if (!isClaudeMode(msg.mode)) {

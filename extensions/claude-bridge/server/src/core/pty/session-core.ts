@@ -19,7 +19,13 @@ import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
 import { EngineResumeUnsupportedError } from './engine-driver'
-import { activeSegment, loadManifest, saveManifest, type ConversationManifest } from '../conversation/manifest'
+import {
+  activeSegment,
+  loadManifest,
+  manifestLayout,
+  saveManifest,
+  type ConversationManifest,
+} from '../conversation/manifest'
 import { nativeSerialized } from '../conversation/continuation'
 import {
   archiveConversation,
@@ -1380,6 +1386,15 @@ export async function deleteSessionByConversationId(
   // A multi-engine conversation: every segment's directory, native transcript
   // and archive go too (only directories under this token's session root).
   const tokenRoots = tokenPaths.map((p) => path.resolve(p) + path.sep)
+  // What an engine keeps of these native conversations outside the session
+  // directories, while each directory still holds the driver's own record.
+  const natives = [
+    { dir: target.settingsDir, id: conversationId },
+    ...(manifestLayout(target.settingsDir)?.segments ?? []).flatMap((segment) =>
+      segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
+    ),
+  ].filter(({ dir }) => tokenRoots.some((root) => path.resolve(dir).startsWith(root)))
+  for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
   deleteConversationFiles(target.settingsDir, (dir) => {
     const resolved = path.resolve(dir)
     return tokenRoots.some((root) => resolved.startsWith(root)) && isPlainDirectory(resolved)

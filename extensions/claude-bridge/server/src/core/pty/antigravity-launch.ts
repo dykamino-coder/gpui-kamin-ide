@@ -19,7 +19,13 @@ import {
   observeAntigravityDefaultModel,
   statusLineModel,
 } from './antigravity-default-model'
-import { antigravityProcess, cachedAntigravityModels, loadAntigravityModels } from './antigravity-catalog'
+import {
+  antigravityProcess,
+  cachedAntigravityModels,
+  loadAntigravityModels,
+  runAntigravityCommand,
+} from './antigravity-catalog'
+import { cliDebugLogPath } from './session-plugin-args'
 import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
@@ -53,6 +59,18 @@ const AGY_MCP_LOADED = `✓ ${AGY_MCP_SERVER}`
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
+/** The chat's permission modes and agy's launch flags for them (`agy --help`,
+ *  1.5.20: `--mode accept-edits|auto|plan`). `default` keeps agy's own
+ *  review of tool requests (toolPermission request-review in --settings). */
+const AGY_MODE_FLAGS: Readonly<Record<string, readonly string[]>> = {
+  default: [],
+  acceptEdits: ['--mode', 'accept-edits'],
+  plan: ['--mode', 'plan'],
+}
+export const AGY_PERMISSION_MODES: readonly string[] = Object.keys(AGY_MODE_FLAGS)
+/** agy's own line once Ctrl+C stopped a turn (agy 1.5.20, live 02.12); agy then
+ *  sends no Stop hook, so the turn ends on this line. */
+const AGY_INTERRUPTED = 'Interrupted · What should'
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
 // Читается только журнал внутри этого каталога, с документированным суффиксом.
@@ -136,6 +154,19 @@ export const antigravityDriver: EngineDriver = {
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     if (!input || !fs.existsSync(input)) throw new Error('Antigravity native transcript is unavailable')
+  },
+  // agy keeps a conversation in its shared home (brain/<id>, conversations/<id>.db,
+  // its summary row): its own `conversations clean <id> --yes` deletes them.
+  // Only a conversation this Bridge session directory ran (its pointer) is touched.
+  async forgetNative(dir, id) {
+    if (!validId(id) || !fs.existsSync(pointer(dir, id))) return
+    try {
+      await runAntigravityCommand(['conversations', 'clean', '--yes', id])
+    } catch (error) {
+      warnLog('Antigravity conversation not deleted from its home', {
+        error: (error as Error).message.slice(0, 200),
+      })
+    }
   },
   launch: launchAntigravity,
 }
@@ -244,6 +275,16 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       raw: `Stop ERROR: ${message}`,
     })
   }
+  // The user's Ctrl+C ended the turn: from agy's Stop USER_CANCELED (docs/hooks)
+  // or, as agy 1.5.20 does, only its own line on the screen. Once per turn.
+  const interrupted = () => {
+    if (!inTurn) return
+    drain()
+    noteTurn('canceled', 'info', 'Interrupted by user', true)
+    inTurn = false
+    control?.nativeStatus('done')
+    applyPendingEffort()
+  }
   // Адаптер событий agy для общего маршрута хуков Bridge (hooks/routes.ts).
   // Ответ — stdout хука; undefined — ничего (не блокирует Stop и прочие).
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
@@ -282,14 +323,23 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         // docs/hooks: terminationReason ERROR (с полем error) и USER_CANCELED
         // завершают ход независимо от fullyIdle; остальные — по fullyIdle.
         const reason = payload.terminationReason
+        // Which ends agy reports, as categories only (live: none after a Ctrl+C).
+        diagnostic('stop hook', {
+          reason: typeof reason === 'string' ? reason.slice(0, 40) : typeof reason,
+          fullyIdle: String(payload.fullyIdle === true),
+          inTurn: String(inTurn),
+        })
+        if (reason === 'USER_CANCELED') {
+          interrupted()
+          return undefined
+        }
         if (reason === 'ERROR') turnFailed(payload.error)
-        else if (reason === 'USER_CANCELED') noteTurn('canceled', 'info', 'Interrupted by user', true)
-        if (payload.fullyIdle === true || reason === 'ERROR' || reason === 'USER_CANCELED') {
+        if (payload.fullyIdle === true || reason === 'ERROR') {
           inTurn = false
           control?.nativeStatus(reason === 'ERROR' ? 'error' : 'done')
           applyPendingEffort()
           // Завершённый ход — доказательство входа общего аккаунта.
-          if (reason !== 'ERROR' && reason !== 'USER_CANCELED') observeAntigravitySignIn(true)
+          if (reason !== 'ERROR') observeAntigravitySignIn(true)
         }
         return undefined
       }
@@ -664,12 +714,38 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (config.model) config.effort = agyEffortOf(config.model)?.level || undefined
     else if (!(AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)) config.effort = undefined
     pendingEffort = config.model ? undefined : config.effort
-    const args: string[] = ['--settings', sessionSettings]
+    // A resumed conversation runs the permission mode last picked in it.
+    // Loaded on use: the store's module reaches the session core, which loads
+    // every driver (a static import would leave this one undefined there).
+    if (!config.permissionMode && config.resumeConversationId)
+      config.permissionMode = (await import('./claude-permissions')).restoredClaudeMode(
+        launch.tokenId,
+        config.resumeConversationId,
+        settingsDir,
+        host.followCompactLinks,
+      )
+    if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))
+      throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)
+    const modeFlags = AGY_MODE_FLAGS[config.permissionMode ?? 'default'] ?? []
+    // The session's own flags (SessionConfig.extraArgs) go last, as Claude's; a
+    // mode of their own would contradict the chat's pick.
+    const extra = config.extraArgs ?? []
+    if (config.permissionMode && extra.some((arg) => /^--(mode|dangerously-skip-permissions)(=|$)/.test(arg)))
+      throw new Error('Conflicting launch flags for the selected Antigravity permission mode.')
+    const args: string[] = ['--settings', sessionSettings, ...modeFlags]
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
+    // Opt-in per-chat CLI log, as Claude's --debug-file (BRIDGE_CLI_DEBUG_LOG):
+    // agy otherwise logs every chat of the shared home into its own log directory.
+    if (process.env.BRIDGE_CLI_DEBUG_LOG) args.push('--log-file', cliDebugLogPath(settingsDir))
+    args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     pty.onExit(stop)
-    session = { ...interactiveSession(launch, pty, mcpToken, mcpEndpoint), nativeHooks }
+    session = {
+      ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
+      nativeHooks,
+      permissionModes: AGY_PERMISSION_MODES,
+    }
     control = new SessionCliControl(session)
     control.parser.report = questionBeforePrompt
     host.register(session)
@@ -683,9 +759,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // в выводе. Слушатель стоит ДО пересылки вывода клиенту: на признаке
     // пересылка закрывается раньше, чем этот фрагмент консоли уйдёт в чат.
     let authTail = ''
+    let screenTail = ''
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)
     pty.onData((data) => {
       outputArrived(data)
+      screenTail = inTurn ? (screenTail + data).slice(-2048) : ''
+      if (inTurn && stripVTControlCharacters(screenTail).includes(AGY_INTERRUPTED)) {
+        screenTail = ''
+        interrupted()
+      }
       authTail = (authTail + data).slice(-8192)
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''

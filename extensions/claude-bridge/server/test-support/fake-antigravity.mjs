@@ -121,6 +121,21 @@ if (args[0] === 'models') {
   process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
   process.exit(0)
 }
+// `agy conversations clean --yes <id>...` (agy 1.5.20 help: "Delete old or
+// specific saved conversations"): the conversation's brain and database go.
+if (args[0] === 'conversations' && args[1] === 'clean') {
+  const appDir = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
+  if (!args.includes('--yes')) fail('confirmation required')
+  for (const id of args.slice(2).filter((a) => !a.startsWith('-'))) {
+    fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
+    fs.rmSync(path.join(appDir, 'conversations', `${id}.db`), { force: true })
+    fs.appendFileSync(path.join(appDir, 'fake-cleaned.txt'), `${id}\n`)
+  }
+  process.exit(0)
+}
+// agy 1.5.20: `--mode` takes accept-edits, auto or plan.
+if (args.includes('--mode') && !['accept-edits', 'auto', 'plan'].includes(value('--mode')))
+  fail(`invalid --mode ${value('--mode')}`)
 // Отказы настоящего agy 1.5.20 на флагах запуска (строки его ошибок).
 if (args.includes('--effort')) {
   const effort = value('--effort')
@@ -410,6 +425,12 @@ async function turn(text) {
     busy = false
     canceled = false
     await status('idle')
+    // FAKE_AGY_CANCEL=screen: as agy 1.5.20 live (02.12), only its own line and
+    // the prompt, no Stop hook.
+    if (process.env.FAKE_AGY_CANCEL === 'screen') {
+      process.stdout.write('\r\n  ⎿ Interrupted · What should Antigravity CLI do instead?\r\n' + PROMPT)
+      return
+    }
     await hook('Stop', { executionNum: 1, terminationReason: 'USER_CANCELED', fullyIdle: true })
     process.stdout.write('\r\nInterrupted\r\nagy> ')
     return

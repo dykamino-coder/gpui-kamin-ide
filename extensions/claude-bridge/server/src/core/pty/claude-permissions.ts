@@ -12,6 +12,7 @@ import { sendToClient } from './session-io'
 import { activeSegment, loadManifest } from '../conversation/manifest'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/conversation'
 import type { HookInputPayload } from '../hooks/types'
+import { publishEngineModes } from './permission-modes'
 
 export const selectableClaudeModes = ['default', 'acceptEdits', 'plan'] as const
 export type ClaudeMode = (typeof selectableClaudeModes)[number]
@@ -28,6 +29,8 @@ export function observedClaudeMode(session: PtySession): string | undefined {
 }
 export function publishClaudePermissions(session: PtySession, reason?: string) {
   if (session.engine === 'codex') return
+  // An engine whose driver declares its modes reports them itself.
+  if (session.permissionModes) return publishEngineModes(session, session.permissionModes, reason)
   const selected = observedClaudeMode(session)
   const supported =
     selected !== undefined || pristineIds.has(session) || sessionCliControl(session)?.pinnedModReady() === true
