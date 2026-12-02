@@ -104,7 +104,8 @@ const rows = (file: string) =>
     .filter(Boolean)
     .map((line) => JSON.parse(line))
 /** The chat's entries, without the usage bookkeeping lines. */
-const chat = (file: string) => rows(file).filter((row) => row.subtype !== 'api_usage')
+const chat = (file: string) =>
+  rows(file).filter((row) => !['api_usage', 'engine_cost', 'engine_context'].includes(String(row.subtype)))
 
 /** A transcript.jsonl line as agy 1.5.20 writes it (invented content); each
  *  line is the next step unless `step_index` is given. */
@@ -491,6 +492,42 @@ describe('Antigravity transcript projection', () => {
       'dropped answer, a long one',
       'again',
     ])
+  })
+
+  it("follows agy's /rewind: a message appended at an earlier step_index forks from that message's parent", () => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(
+      input,
+      stepLine('USER_INPUT', { step_index: 0, content: 'first' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 1, content: 'first answer' }) +
+        stepLine('USER_INPUT', { step_index: 2, content: 'second' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'second answer' }),
+    )
+    const diagnostic = vi.fn()
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    // A restart in between: the parents are read back from the step record.
+    // As agy 1.5.20 live: the file is kept; the new message takes index 2.
+    fs.appendFileSync(
+      input,
+      stepLine('USER_INPUT', { step_index: 2, content: 'again', created_at: '2026-12-02T00:00:00Z' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'again answer' }),
+    )
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    expect(diagnostic).toHaveBeenCalledWith('native conversation rewound')
+    const out = chat(output)
+    const byText = (text: string) => out.find((r) => r.message.content[0].text === text)
+    expect(out.map((r) => r.message.content[0].text)).toEqual([
+      'first',
+      'first answer',
+      'second',
+      'second answer',
+      'again',
+      'again answer',
+    ])
+    expect(byText('again').parentUuid).toBe(byText('second').parentUuid)
+    expect(byText('again answer').parentUuid).toBe(byText('again').uuid)
+    expect(new Set(out.map((r) => r.uuid)).size).toBe(out.length)
   })
 
   it('waits for unfinished steps, hides rewound ones and closes calls that never got a result', () => {
@@ -996,6 +1033,98 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
   }, 60000)
 
+  it('writes the cost agy reports for the conversation as bookkeeping lines of each increase', async () => {
+    vi.stubEnv('FAKE_AGY_COST', '1')
+    const cli = await start()
+    for (const text of ['first text', 'second text']) {
+      cli.session.pty.write(`${text}\r`)
+      await expect
+        .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+          timeout: 15000,
+        })
+        .toBe(`Fake response: ${text}`)
+    }
+    const costs = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_cost')
+    // Each turn's status lines repeat the running total: one line per increase.
+    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.0125])
+    expect(costs().every((row) => row.engine === 'antigravity' && row.estimated === true)).toBe(true)
+    // Bookkeeping: no conversation line hangs on it.
+    const parents = new Set(rows(cli.projection()).map((row) => row.parentUuid))
+    expect(costs().some((row) => parents.has(row.uuid))).toBe(false)
+    expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+      expect.objectContaining({
+        reason: 'status line cost',
+        cost: 'total_usd:positive,subagent_usd:zero,estimated:boolean',
+      }),
+    )
+  }, 60000)
+
+  it("writes agy's own count of its context after the turn's usage, for the chat's meter", async () => {
+    // Live agy 1.5.20: its status line counted 30681 (its /context) where the
+    // model's usage said 22477, and the meter showed 22.5K.
+    vi.stubEnv('FAKE_AGY_CONTEXT', '1')
+    const cli = await start()
+    for (const text of ['first text', 'second text']) {
+      cli.session.pty.write(`${text}\r`)
+      await expect
+        .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+          timeout: 15000,
+        })
+        .toBe(`Fake response: ${text}`)
+    }
+    const counted = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_context')
+    await expect.poll(() => counted().map((row) => row.contextTokens), { timeout: 15000 }).toEqual([30100, 30200])
+    expect(counted().every((row) => row.engine === 'antigravity')).toBe(true)
+    const all = rows(cli.projection())
+    // Each count follows its turn's usage line, and nothing hangs on it.
+    const usage = all.map((row, i) => (row.subtype === 'api_usage' ? i : -1)).filter((i) => i >= 0)
+    const context = all.map((row, i) => (row.subtype === 'engine_context' ? i : -1)).filter((i) => i >= 0)
+    expect(context[0]).toBeGreaterThan(usage[0]!)
+    expect(context[1]).toBeGreaterThan(usage[1]!)
+    const parents = new Set(all.map((row) => row.parentUuid))
+    expect(counted().some((row) => parents.has(row.uuid))).toBe(false)
+    const { engineContextOf } = await import('../../shared/engine-accounting')
+    expect(counted().map((row) => engineContextOf(row))).toEqual([30100, 30200])
+  }, 60000)
+
+  it("follows the new conversation agy's /clear starts instead of refusing its hooks", async () => {
+    const cli = await start()
+    const followed: string[] = []
+    cli.session.jsonlWatcher = {
+      stop() {},
+      getFilePath: () => null,
+      followFixedTranscript(file: string) {
+        followed.push(file)
+        h.watches.push(file)
+        return true
+      },
+    }
+    const answer = () => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text
+    cli.session.pty.write('first text\r')
+    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: first text')
+    const first = cli.session.cliConversationId
+    // The chat queued /clear and delivered it to the terminal (session-io.ts).
+    const { trackTerminalCommand } = await import('./terminal-command-receipts')
+    trackTerminalCommand(cli.session, 'queued-clear', '/clear', Date.now())
+    cli.session.pty.write('/clear\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).not.toBe(first)
+    // Its receipt: the queue item is done once agy runs the new conversation.
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:submission', id: 'queued-clear', committed: true }),
+    )
+    expect(followed).toHaveLength(1)
+    expect(path.basename(followed[0]!, '.jsonl')).toBe(cli.session.cliConversationId)
+    // The new conversation runs in the chat: its turn lands in its own projection.
+    cli.session.pty.write('second text\r')
+    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: second text')
+    expect(JSON.stringify(rows(cli.projection()))).not.toContain('first text')
+    expect(cli.session.state).toBe('running')
+    expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
+    const diagnostic = rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))
+    expect(diagnostic.filter((row) => row.reason === 'invalid hook or status payload')).toEqual([])
+    expect(diagnostic).toContainEqual(expect.objectContaining({ reason: 'native conversation changed' }))
+  }, 60000)
+
   it('follows the conversation agy names whatever transcript path its hooks report', async () => {
     // On the acceptance server (agy 1.5.21) Bridge refused every hook and status
     // payload: no working state, no transcript, Bridge tools denied.
@@ -1135,10 +1264,12 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       await new Promise((resolve) => setTimeout(resolve, 3000))
       expect(cli.session.state).toBe('running')
       expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
-      // Only the status line's model shape is recorded, no refusal.
+      // Only the status line's shapes are recorded, no refusal.
       const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
       expect(
-        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter((row) => row.reason !== 'status line model'),
+        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter(
+          (row) => !['status line model', 'status line cost', 'status line shape'].includes(String(row.reason)),
+        ),
       ).toEqual([])
     } finally {
       launch.setAntigravitySignInGraceForTests(undefined)
@@ -1244,6 +1375,16 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       expect(fs.statSync(path.join(root, 'session-a', '.agents', 'mcp_config.json')).mode & 0o777).toBe(0o600)
     }
   }, 60000)
+
+  it("lets a gateway tool call run as long as a Claude chat's, not agy's own 180 s", async () => {
+    const cli = await start()
+    const config = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, '.agents', 'mcp_config.json'), 'utf8'))
+      .mcpServers.bridge
+    const { MCP_TOOL_TIMEOUT_MS } = await import('./mcp-call-timeout')
+    // agy reads mcp_config.json `timeoutSeconds` (0 or absent: its 180 s default).
+    expect(config.timeoutSeconds).toBe(MCP_TOOL_TIMEOUT_MS / 1000)
+    expect(config.timeoutSeconds).toBeGreaterThan(180)
+  })
 
   it('gives agy the shared session context with the real client path in the file it reads', async () => {
     const cli = await start({ cwd: 'C:\\Users\\client\\project' })
@@ -1814,6 +1955,40 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     cli.session.pty.write('hello\r')
     await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(before)
   }, 40000)
+
+  it("compacts at Claude chats' point and makes it the context meter's 100%", async () => {
+    const { autoCompactThreshold } = await import('./auto-compact')
+    const cli = await start()
+    const point = autoCompactThreshold(null)
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-auto-compact.txt'), 'utf8')).toBe(String(point))
+    await expect
+      .poll(() => cli.messages.find((m) => m.type === 'session:usage')?.usage?.autoCompactAt, { timeout: 15000 })
+      .toBe(point)
+  }, 40000)
+
+  it("compacts a model with a window smaller than Bridge's within that window from its next launch", async () => {
+    const { autoCompactThreshold } = await import('./auto-compact')
+    vi.stubEnv('FAKE_AGY_CONTEXT', '1')
+    vi.stubEnv('FAKE_AGY_CONTEXT_SIZE', '200000')
+    const cli = await start({ config: { model: 'fake-flash' } })
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    await expect
+      .poll(() => cli.messages.filter((m) => m.type === 'session:usage').at(-1)?.usage?.contextWindowSize, {
+        timeout: 15000,
+      })
+      .toBe(200000)
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
+    const next = await start({ config: { model: 'fake-flash' } })
+    const point = autoCompactThreshold(200000)
+    expect(point).toBeLessThan(autoCompactThreshold(null))
+    expect(fs.readFileSync(path.join(next.session.settingsDir, 'fake-auto-compact.txt'), 'utf8')).toBe(String(point))
+    await expect
+      .poll(() => next.messages.find((m) => m.type === 'session:usage')?.usage?.autoCompactAt, { timeout: 15000 })
+      .toBe(point)
+  }, 60000)
 
   it('resumes in default a conversation whose stored mode agy does not offer', async () => {
     const cli = await start()

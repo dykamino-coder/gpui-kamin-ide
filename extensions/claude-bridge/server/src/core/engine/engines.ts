@@ -21,6 +21,7 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
+import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
   DashboardEngine,
@@ -42,7 +43,8 @@ export interface EngineDescriptor {
   readonly accountDriver?: EngineAccountDriver
   readonly loginCommand: string | null
   readonly accountSource: DashboardEngine['accountSource']
-  readonly pricing: 'anthropic' | 'openai' | 'unpriced'
+  /** Price table of the engine's usage (shared/engine-pricing.ts). */
+  readonly pricing: PricingTable
   readonly cli: {
     readonly command: string
     readonly args: readonly string[]
@@ -114,6 +116,11 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
   .join(' ')} "\${${AGY_CLI_ENV}:-agy}"`
 // Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
 export const AGY_PROMPT_READY = 'for shortcuts'
+// The hints that replace it on that line while something else takes the keys
+// (live 02.12): a turn and the command menu ("esc to cancel"), a panel or a
+// picker ("↑/↓ Navigate … esc Exit", "↑/↓ Scroll … esc Close"); /rewind's
+// picker is named by its title.
+export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓|Rewind Conversation/
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
@@ -292,7 +299,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       ),
     },
     accountSource: null,
-    pricing: 'unpriced',
+    // Gemini models at Gemini API list prices, Claude models at Anthropic's
+    // (shared/gemini-pricing.ts); the Google account's plan bills them.
+    pricing: 'google',
     cli: {
       command: 'agy',
       args: ['--version'],

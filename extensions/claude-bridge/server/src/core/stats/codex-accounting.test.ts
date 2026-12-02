@@ -179,17 +179,18 @@ describe('codex in Bridge accounting', () => {
     const rate = (await import('../../shared/openai-pricing')).openAiRateFor('gpt-5.5')!
     // gpt-5.5: 200K fresh input, plus the earlier response's 1000 in / 3000 cached / 200 out.
     const expected = 0.2 * rate.input + (1000 * rate.input + 3000 * rate.cachedInput! + 200 * rate.output) / 1_000_000
-    expect(alice.codex.apiEquivalentUsd).toBeCloseTo(expected, 9)
-    expect(alice.codex.unpricedTokens).toBe(1000)
-    expect(alice.codex.unpricedModels).toEqual(['codex-unreleased'])
-    expect(alice.codex.pricesAsOf).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(alice.apiEquivalent.codex.apiEquivalentUsd).toBeCloseTo(expected, 9)
+    expect(alice.apiEquivalent.codex.unpricedTokens).toBe(1000)
+    expect(alice.apiEquivalent.codex.unpricedModels).toEqual(['codex-unreleased'])
+    expect(alice.apiEquivalent.codex.pricesAsOf).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(alice.apiEquivalent.codex.note).toContain('OpenAI API list prices')
     expect(alice.engines.codex.responses).toBe(3)
     expect(alice.engines.claude.responses).toBe(1)
     // Claude cost never includes codex tokens.
     const claudeOnly = ((await json('/api/dashboard/users?engine=claude')) as Array<any>).find(
       (u) => u.userName === user,
     )
-    expect(claudeOnly.codex.apiEquivalentUsd).toBe(0)
+    expect(claudeOnly.apiEquivalent.codex).toBeUndefined()
     expect(claudeOnly.tokens.input).toBe(10)
   })
 
@@ -274,5 +275,50 @@ describe('codex in Bridge accounting', () => {
     expect(new Set(points.filter((point) => point.userName === 'third-user').map((point) => point.engine))).toEqual(
       new Set(['antigravity', 'future-engine']),
     )
+    // Antigravity is priced by its registry table; the unknown engine is not.
+    expect(third.apiEquivalent.antigravity).toMatchObject({
+      apiEquivalentUsd: 0,
+      unpricedTokens: 150,
+      unpricedModels: ['unpriced-third-model'],
+    })
+    const all = await json('/api/dashboard/users')
+    expect(all.find((entry: any) => entry.userName === 'third-user').apiEquivalent['future-engine']).toMatchObject({
+      apiEquivalentUsd: 0,
+      unpricedTokens: 150,
+      pricesAsOf: null,
+    })
+  })
+
+  // Last: its rows belong to a user no earlier test counts.
+  it('prices Antigravity by its registry table: Gemini list prices, Claude at Anthropic rates, no price stays tokens', async () => {
+    const session = 'agy-priced'
+    const db = await lc.getDb()
+    await db.run(
+      `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
+      VALUES (?, 'fourth-token', 'fourth-user', ?, 0)`,
+      [session, ts],
+    )
+    const agy = (uuid: string, model: string, input: number, cached: number, output: number) => ({
+      ...codexUsage(uuid, session, model, input, cached, output),
+      engine: 'antigravity',
+    })
+    await sweep.sweepOneByPath(
+      write(session, [
+        { ...claudeUser('g-u1', session), engine: 'antigravity' },
+        agy('g:1', 'gemini-4-carbon-medium', 1_000_000, 1_000_000, 100_000),
+        agy('g:2', 'claude-opus-5-5-high', 1_000_000, 0, 0),
+        agy('g:3', 'gemini-pro-orchestrator', 400, 0, 100),
+      ]),
+    )
+    const users = (await json('/api/dashboard/users?engine=antigravity')) as Array<any>
+    const fourth = users.find((u) => u.userName === 'fourth-user')
+    // Carbon: $4 input + $0.20 cached + $20 x 0.1 output; Opus 5.5 through agy: $4 input.
+    expect(fourth.apiEquivalent.antigravity.apiEquivalentUsd).toBeCloseTo(4 + 0.2 + 2 + 4, 9)
+    expect(fourth.apiEquivalent.antigravity.unpricedTokens).toBe(500)
+    expect(fourth.apiEquivalent.antigravity.unpricedModels).toEqual(['gemini-pro-orchestrator'])
+    expect(fourth.apiEquivalent.antigravity.pricesAsOf).toBe('2026-12-02')
+    expect(fourth.apiEquivalent.antigravity.note).toContain('Gemini API list prices')
+    // The Anthropic cost of Claude chats never includes the agy tokens.
+    expect(fourth.cost).toBe(0)
   })
 })

@@ -295,7 +295,8 @@ export const user = z.object({
   tokens: z.object({ input: num, output: num, cacheRead: num, cacheCreation: num }),
   contextTokens: num,
   cost: num,
-  codex: object,
+  /** Plan-billed engines' API-equivalent cost, by engine id. */
+  apiEquivalent: object,
   engines: object,
   firstSeen: nullableString,
   lastSeen: nullableString,

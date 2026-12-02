@@ -12,7 +12,13 @@ import { classifyCodexError } from '../codex/codex-errors'
 import { codexRuntime, type CodexRuntime } from '../codex/codex-runtime'
 import { getDefaultEngine, setDefaultEngine } from '../engine/agent-preferences'
 import { engineAuthState, mainAgentRefusal, type ClaudeAuthMonitor, type EngineAuthState } from '../engine/engine-auth'
-import { AGENT_ENGINES, engineDescriptor, isAgentEngineId, type EngineChatTraits } from '../engine/engines'
+import {
+  AGENT_ENGINES,
+  engineDescriptor,
+  isAgentEngineId,
+  type EngineChatTraits,
+  type EngineDescriptor,
+} from '../engine/engines'
 import { sendToClient } from './session-io'
 
 export type AgentWsMessage =
@@ -130,12 +136,15 @@ export async function agentPreferencesPayload(
 export interface AgentEngineInfo extends EngineChatTraits {
   id: AgentEngineId
   name: string
+  /** Price table of the engine's usage lines (shared/engine-pricing.ts): the
+   *  chat's cost chip prices each engine by it. */
+  pricing: EngineDescriptor['pricing']
 }
 
 export function agentEngineInfos(): AgentEngineInfo[] {
   return AGENT_ENGINES.map((id) => {
     const descriptor = engineDescriptor(id)
-    return { id, name: descriptor.displayName, ...descriptor.chat }
+    return { id, name: descriptor.displayName, pricing: descriptor.pricing, ...descriptor.chat }
   })
 }
 
