@@ -1,0 +1,1 @@
+A host that keeps a document's layout as data gives a node the layout and content shift an earlier pass solved without solving again (`TaffyTree::set_solved_layout`): the fixed-geometry prototype of the HTML engine replays recorded layouts through it (gpui `FixedTape`, test support).

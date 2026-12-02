@@ -1683,6 +1683,15 @@ impl<NodeContext> TaffyTree<NodeContext> {
         self.nodes[node.into()].content_shift
     }
 
+    /// KaminIDE patch: give a node the layout and content shift an earlier
+    /// pass solved, without solving (a host's fixed geometry).
+    #[inline]
+    pub fn set_solved_layout(&mut self, node: NodeId, layout: Layout, content_shift: f32) {
+        let data = &mut self.nodes[node.into()];
+        data.unrounded_layout = layout;
+        data.content_shift = content_shift;
+    }
+
     /// Returns this node layout with unrounded values relative to its parent.
     #[inline]
     pub fn unrounded_layout(&self, node: NodeId) -> &Layout {

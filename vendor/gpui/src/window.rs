@@ -1548,6 +1548,9 @@ pub struct Window {
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     /// KaminIDE patch: `set_scroll_interest_margin`.
     pub(crate) scroll_interest_margin: Pixels,
+    /// KaminIDE patch, test support: the fixed-geometry prototype (`set_fixed_tape`).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fixed_tape: Option<crate::FixedTape>,
     /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
     pub(crate) hit_space: u64,
     /// KaminIDE patch: the effect of the live group paint_group opens now
@@ -2524,6 +2527,8 @@ impl Window {
             plane_contexts: Vec::new(),
             content_mask_stack: Vec::new(),
             scroll_interest_margin: Pixels::ZERO,
+            #[cfg(any(test, feature = "test-support"))]
+            fixed_tape: None,
             hit_space: 0,
             live_reach: None,
             hit_clip: None,
@@ -7201,10 +7206,32 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let mut layout_engine = self.layout_engine.take().unwrap();
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(mut tape) = self.fixed_tape.take() {
+            let scale = self.scale_factor();
+            let replayed = tape.replay(&mut layout_engine, layout_id, available_space, scale);
+            if !replayed {
+                crate::taffy::layout_pass_work(|| {
+                    layout_engine.compute_layout(layout_id, available_space, self, cx)
+                });
+                tape.record_solved(&layout_engine, layout_id, available_space);
+            }
+            self.fixed_tape = Some(tape);
+            self.layout_engine = Some(layout_engine);
+            return;
+        }
         crate::taffy::layout_pass_work(|| {
             layout_engine.compute_layout(layout_id, available_space, self, cx)
         });
         self.layout_engine = Some(layout_engine);
+    }
+
+    /// KaminIDE patch, test support: record this window's compute requests
+    /// on `tape`, or replay them from it (`FixedTape`); returns the tape set
+    /// before.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_fixed_tape(&mut self, tape: Option<crate::FixedTape>) -> Option<crate::FixedTape> {
+        std::mem::replace(&mut self.fixed_tape, tape)
     }
 
     /// KaminIDE patch: дробное абсолютное место корня отдельного дерева

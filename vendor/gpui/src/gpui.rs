@@ -315,6 +315,8 @@ pub use svg_renderer::*;
 pub use text_system::FontStretch;
 pub(crate) use tab_stop::*;
 use taffy::TaffyLayoutEngine;
+#[cfg(any(test, feature = "test-support"))]
+pub use taffy::{FixedTape, TapeMode};
 pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline, LineFit, LayoutWork, layout_work, time_layout_work, unkeyed_measure_sites};
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;

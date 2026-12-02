@@ -26,6 +26,10 @@ mod style_share;
 // KaminIDE patch: boxes laid out with the inputs of the last pass (layout journal).
 mod layout_inputs;
 mod final_geometry;
+#[cfg(any(test, feature = "test-support"))]
+mod fixed_tape;
+#[cfg(any(test, feature = "test-support"))]
+pub use fixed_tape::{FixedTape, TapeMode};
 // KaminIDE patch: the descendants carrying a box's scrollable overflow (DevTools `why`).
 mod overflow_reach;
 mod overflow_contribution;
