@@ -291,7 +291,8 @@ const cost = () =>
 // count (used_percentage of the window: invented 30000 + 100 per turn) is
 // larger than the model usage of the turn (current_usage, 22000 per turn),
 // as live; current_usage is null before the first turn.
-const SIZE = 1048576
+// FAKE_AGY_CONTEXT_SIZE: a model with a smaller window (test option).
+const SIZE = Number(process.env.FAKE_AGY_CONTEXT_SIZE) || 1048576
 const contextWindow = () =>
   process.env.FAKE_AGY_CONTEXT === '1'
     ? {
@@ -445,7 +446,7 @@ async function turn(text) {
   }
   if (text.startsWith('/login ')) {
     fs.writeFileSync(credentials, JSON.stringify({ refresh_token: text.slice(7) }), { mode: 0o600 })
-    process.stdout.write('\r\nsigned-in\r\nagy> ')
+    process.stdout.write('\r\nsigned-in\r\n' + PROMPT)
     return
   }
   if (text.startsWith('/effort ')) {
@@ -455,17 +456,17 @@ async function turn(text) {
       model = next
       fs.writeFileSync(state('fake-model.txt'), model)
     }
-    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\nagy> `)
+    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\n${PROMPT}`)
     return
   }
   if (text === '/whoami') {
-    process.stdout.write(`\r\n${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
+    process.stdout.write(`\r\n${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
     return
   }
   if (text === '/relay-down') {
     // Хуки дальше идут в закрытый порт: Bridge недоступен.
     process.env.BRIDGE_AGY_HOOK_BASE = 'http://127.0.0.1:1/api/hooks/down'
-    process.stdout.write('\r\nagy> ')
+    process.stdout.write('\r\n' + PROMPT)
     return
   }
   if (text === '/child') {
@@ -478,6 +479,8 @@ async function turn(text) {
   const tools = new Set(declared)
   connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
+  // agy's footer during a turn (live 02.12); its prompt's comes back at the end.
+  process.stdout.write('\r\nesc to cancel\r\n')
   ranTurn = true
   turns++
   // As agy 1.5.21 live: under --mode plan each request is its /plan slash command.
@@ -508,7 +511,7 @@ async function turn(text) {
       error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded',
       fullyIdle: true,
     })
-    process.stdout.write('\r\nError: fake quota exceeded\r\nagy> ')
+    process.stdout.write(`\r\nError: fake quota exceeded\r\n${PROMPT}`)
     return
   }
   if (text === 'slow') {
@@ -526,7 +529,7 @@ async function turn(text) {
       return
     }
     await hook('Stop', { executionNum: 1, terminationReason: 'USER_CANCELED', fullyIdle: true })
-    process.stdout.write('\r\nInterrupted\r\nagy> ')
+    process.stdout.write('\r\nInterrupted\r\n' + PROMPT)
     return
   }
   // The model's own text may quote agy's interrupt line: the turn goes on.
@@ -578,7 +581,7 @@ async function turn(text) {
     if (!['continue', 'deny', 'block'].includes(answer?.decision) || ++loops >= 3) break
   }
   fs.writeFileSync(state('fake-stop-loops'), String(loops))
-  process.stdout.write(`\r\nturn-end ${text}\r\nagy> `)
+  process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
 }
 let line = ''
 let queue = Promise.resolve()
@@ -666,7 +669,7 @@ process.stdin.on('data', (chunk) => {
         process.exit(130)
       }
       exitArmedAt = Date.now()
-      process.stdout.write('\r\nPress Ctrl+C again to exit\r\nagy> ')
+      process.stdout.write('\r\nPress Ctrl+C again to exit\r\n' + PROMPT)
       continue
     }
     if (char === '\r' || char === '\n') {

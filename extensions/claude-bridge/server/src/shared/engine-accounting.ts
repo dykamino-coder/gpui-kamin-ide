@@ -61,8 +61,9 @@ export function engineCostOf(line: (Line & { costUsd?: unknown }) | null | undef
 }
 
 /** System subtype of a line with the tokens an engine itself counts in its
- *  context window (agy: the status line's context_window.total_input_tokens,
- *  the figure its /context shows and its auto-compaction compares). Not
+ *  context window (agy: the status line's context_window.used_percentage of
+ *  its context_window_size, the figure its /context shows and its
+ *  auto-compaction compares). Not
  *  billing: the API usage of the same turn stays on its `api_usage` line. */
 export const ENGINE_CONTEXT_SUBTYPE = 'engine_context'
 

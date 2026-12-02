@@ -5,14 +5,21 @@
 // interrupted, where it stays unsent (live 02.12). So Bridge keeps the message
 // itself: the client gets a `queued` receipt with its id at once, the text is
 // typed when the CLI is idle again (at once after an interruption), and the
-// CLI's stored prompt row is the read receipt (cli-submissions.ts).
+// CLI's stored prompt row is the read receipt (cli-submissions.ts). Every
+// message goes this way, commands, mentions and attachments included, so they
+// reach the CLI in the order the user sent them, and each only once the
+// driver sees the CLI's prompt take a line (`promptWait`): not into a picker.
 import type { PtySession } from './types'
 import type { SubmissionTransport } from './cli-submissions'
 import { submitCoordinatedText } from './session-input-coordinator'
 
-export function terminalDelivery(session: PtySession): SubmissionTransport {
+export function terminalDelivery(
+  session: PtySession,
+  promptWait?: (since: number) => string | undefined,
+): SubmissionTransport {
   return {
     holdsWhileBusy: true,
+    promptWait,
     healthy: () => session.state === 'running',
     submit(text, _fallback, _id, accepted, dropped) {
       submitCoordinatedText(session, text, (sent) => (sent ? accepted?.() : dropped?.()))

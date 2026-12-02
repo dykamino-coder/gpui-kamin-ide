@@ -1966,6 +1966,30 @@ describe('Antigravity permission modes, launch flags and native data', () => {
       .toBe(point)
   }, 40000)
 
+  it("compacts a model with a window smaller than Bridge's within that window from its next launch", async () => {
+    const { autoCompactThreshold } = await import('./auto-compact')
+    vi.stubEnv('FAKE_AGY_CONTEXT', '1')
+    vi.stubEnv('FAKE_AGY_CONTEXT_SIZE', '200000')
+    const cli = await start({ config: { model: 'fake-flash' } })
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    await expect
+      .poll(() => cli.messages.filter((m) => m.type === 'session:usage').at(-1)?.usage?.contextWindowSize, {
+        timeout: 15000,
+      })
+      .toBe(200000)
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
+    const next = await start({ config: { model: 'fake-flash' } })
+    const point = autoCompactThreshold(200000)
+    expect(point).toBeLessThan(autoCompactThreshold(null))
+    expect(fs.readFileSync(path.join(next.session.settingsDir, 'fake-auto-compact.txt'), 'utf8')).toBe(String(point))
+    await expect
+      .poll(() => next.messages.find((m) => m.type === 'session:usage')?.usage?.autoCompactAt, { timeout: 15000 })
+      .toBe(point)
+  }, 60000)
+
   it('resumes in default a conversation whose stored mode agy does not offer', async () => {
     const cli = await start()
     cli.session.pty.write('hello\r')

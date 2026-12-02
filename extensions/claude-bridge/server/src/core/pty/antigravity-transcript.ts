@@ -27,7 +27,7 @@ type Cursor = {
   gaps?: number[]
   /** The conversation's total cost agy reported last (Status `cost.total_usd`). */
   costUsd?: number
-  /** The context tokens agy counted last (Status `context_window.total_input_tokens`). */
+  /** The context tokens agy counted last (Status `context_window`: used_percentage × context_window_size). */
   contextTokens?: number
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
