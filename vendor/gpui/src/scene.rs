@@ -2468,7 +2468,7 @@ pub(crate) fn draw_sequence(scene: &Scene, out: &mut Vec<(String, Bounds<ScaledP
             }
             PrimitiveBatch::Surfaces(r) => scene.surfaces[r].iter().for_each(|p| push(out, "surface", p.clone().into())),
             PrimitiveBatch::Layer(at) => {
-                if let Some(layer) = scene.layer(at) {
+                if let Some(layer) = scene.layer_content(at) {
                     out.push(("layer".into(), Bounds::default()));
                     draw_sequence(layer.scene(), out);
                     out.push(("end layer".into(), Bounds::default()));

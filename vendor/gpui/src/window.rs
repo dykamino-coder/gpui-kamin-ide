@@ -4012,11 +4012,11 @@ impl Window {
         crate::dirty_sources::trace::mark("draw");
         crate::scene::no_run::drawn();
         // KaminIDE patch: a solved-layout mode names what this draw requests.
-        self.solved_begin_draw();
+        let names = self.solved_begin_draw();
         // KaminIDE patch: the hosts lay out before the paint pass (`update_rendering`).
         self.update_rendering(cx);
         let drawn = self.with_paint_pass(|window| window.draw_frame(cx));
-        self.solved_end_draw();
+        self.solved_end_draw(names);
         self.trace_unpainted_anchors();
         // A frame takes what reads set aside; the rest is stale, like the
         // states a frame does not access.

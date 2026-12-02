@@ -4,32 +4,6 @@
 
 use gpui::VisualTestContext;
 
-/// The painted quads by everything but their place, and their place with
-/// the translation folded in, sorted by both: two frames that place the same
-/// quads at the same pixels give equal lists whatever their paint order.
-pub(super) fn placed_quads(cx: &mut VisualTestContext) -> Vec<(String, f32, f32)> {
-    let mut list: Vec<(String, f32, f32)> = cx.update(|window, _| {
-        window
-            .painted_quads()
-            .into_iter()
-            .map(|mut q| {
-                let t = q.transformation.translation;
-                let at = (q.bounds.origin.x.0 + t[0], q.bounds.origin.y.0 + t[1]);
-                q.order = 0;
-                q.transformation.translation = [0., 0.];
-                q.bounds.origin = gpui::point(gpui::ScaledPixels(0.), gpui::ScaledPixels(0.));
-                (format!("{q:?}"), at.0, at.1)
-            })
-            .collect()
-    });
-    list.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then(a.2.total_cmp(&b.2))
-            .then(a.1.total_cmp(&b.1))
-    });
-    list
-}
-
 /// The painted quads in paint order, without their draw orders; a pure
 /// translation is folded into the bounds (a scrolled replay moves a quad by
 /// its transformation, a fresh paint by its bounds: the same pixels).

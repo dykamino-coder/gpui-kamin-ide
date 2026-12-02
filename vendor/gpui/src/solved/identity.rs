@@ -9,8 +9,11 @@
 //! own, so probes inside measures never name what a frame lays out outside
 //! them. An element's identity is its scope and creation ordinal; a request's
 //! is the requesting scope and request ordinal. A key entered again in the
-//! same scope instance (a box in two fragments) gets the next free name, so
-//! siblings missing from a frame shift nothing.
+//! same scope instance (a box in two fragments) gets the next free name.
+//! Sibling host scopes do not shift each other; elements a parent makes in
+//! its own scope are numbered by creation, so a missing or added one renames
+//! the later ones and their descendants (spd1 DESIGN-STRUCT 1b replaces the
+//! path with box, fragment and local ordinal).
 
 use collections::FxHashSet;
 use std::cell::{Cell, RefCell};
@@ -56,8 +59,23 @@ pub(crate) fn mix(a: u64, b: u64) -> u64 {
     h.max(1)
 }
 
-/// Name requests from here on (a window draws in a solved-layout mode).
-pub(crate) fn begin_frame() {
+/// The naming of one frame. Naming ends when it drops, however the frame
+/// ends (drawn, a host left the mode during it, a panic unwound it): naming
+/// that outlived its frame would name every later frame of the thread, grow
+/// `ENTERED` without bound and make measures of plain frames look like
+/// recording measures (`solved_layout_measure`).
+#[must_use = "naming ends when this is dropped"]
+pub(crate) struct FrameNames(());
+
+impl Drop for FrameNames {
+    fn drop(&mut self) {
+        end_frame();
+    }
+}
+
+/// Name requests until the returned guard drops (a window draws in a
+/// solved-layout mode).
+pub(crate) fn begin_frame() -> FrameNames {
     ON.with(|on| on.set(true));
     STACK.with(|s| {
         let mut s = s.borrow_mut();
@@ -66,13 +84,23 @@ pub(crate) fn begin_frame() {
     });
     ENTERED.with(|e| e.borrow_mut().clear());
     MEASURES.with(|m| m.set(0));
+    FrameNames(())
 }
 
-/// Stop naming: the frame is drawn.
-pub(crate) fn end_frame() {
+/// Stop naming. It may run while a panic unwinds out of a borrow of the
+/// state, so it never borrows what is borrowed: the next frame clears that.
+fn end_frame() {
     ON.with(|on| on.set(false));
-    STACK.with(|s| s.borrow_mut().clear());
-    ENTERED.with(|e| *e.borrow_mut() = FxHashSet::default());
+    STACK.with(|s| {
+        if let Ok(mut s) = s.try_borrow_mut() {
+            s.clear();
+        }
+    });
+    ENTERED.with(|e| {
+        if let Ok(mut e) = e.try_borrow_mut() {
+            *e = FxHashSet::default();
+        }
+    });
 }
 
 /// Whether requests are named now.
@@ -205,6 +233,12 @@ pub(crate) fn enter_measure() -> Option<Entered> {
         });
         enter_in(mix(MEASURE, n), None, true)
     })
+}
+
+/// How many scope and element names this thread holds for the frame.
+#[cfg(test)]
+pub(crate) fn entered_len() -> usize {
+    ENTERED.with(|e| e.borrow().len())
 }
 
 #[cfg(test)]

@@ -41,17 +41,20 @@ impl Window {
         }
     }
 
-    pub(super) fn solved_begin_draw(&self) {
-        if self.solved.borrow().is_some() {
-            frame::begin_frame();
-        }
+    /// Name what this draw requests while the window is in a mode: naming
+    /// lasts as long as the returned guard, which `solved_end_draw` takes
+    /// (and a panic drops), whatever mode the window has by then.
+    pub(super) fn solved_begin_draw(&self) -> Option<frame::FrameNames> {
+        self.solved.borrow().is_some().then(frame::begin_frame)
     }
 
-    pub(super) fn solved_end_draw(&self) {
-        if let Some(session) = self.solved.borrow_mut().as_mut() {
+    pub(super) fn solved_end_draw(&self, names: Option<frame::FrameNames>) {
+        if names.is_some()
+            && let Some(session) = self.solved.borrow_mut().as_mut()
+        {
             session.end_frame();
-            frame::end_frame();
         }
+        drop(names);
     }
 
     fn current_tree(&self) -> u64 {

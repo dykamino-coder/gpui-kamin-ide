@@ -113,6 +113,15 @@ impl Scene {
         self.book.layers.iter().filter_map(|slot| slot.held.clone().or_else(|| current(slot))).collect()
     }
 
+    /// The content layer `index` draws (`PrimitiveBatch::Layer`): what the
+    /// scene holds, or after its present the host's current content, as
+    /// `layer_contents` reads it (tests read a frame after its present).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn layer_content(&self, index: usize) -> Option<Rc<SceneLayer>> {
+        let slot = self.book.layers.get(index)?;
+        slot.held.clone().or_else(|| slot.cell.upgrade().map(|cell| cell.content.borrow().clone()))
+    }
+
     /// Number of layers this scene draws.
     pub fn layer_count(&self) -> usize {
         self.book.layers.len()

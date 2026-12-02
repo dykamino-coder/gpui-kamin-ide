@@ -45,6 +45,35 @@ fn paint(cx: &mut VisualTestContext) -> Vec<(String, crate::Bounds<crate::Scaled
     cx.update(|window, _| window.painted_sequence())
 }
 
+/// A view whose render leaves the window's solved-layout mode once.
+struct Leaves {
+    leave: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl Render for Leaves {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        if self.leave.take() {
+            window.set_solved_layout(None);
+        }
+        div().w(px(80.)).child(div().flex().child("a few words of text"))
+    }
+}
+
+#[crate::test]
+fn a_mode_left_in_the_middle_of_a_frame_stops_naming(cx: &mut TestAppContext) {
+    let leave = std::rc::Rc::new(std::cell::Cell::new(false));
+    let view = leave.clone();
+    let (_, cx) = cx.add_window_view(|_, _| Leaves { leave: view });
+    frame(cx);
+    cx.update(|window, _| window.set_solved_layout(Some(SolvedMode::Record(SolvedLayout::default()))));
+    leave.set(true);
+    frame(cx);
+    let left = || (crate::solved::frame::on(), crate::solved::frame::entered_len(), crate::solved::solved_layout_measure());
+    assert_eq!(left(), (false, 0, false), "naming outlived the frame that left the mode");
+    frame(cx);
+    assert_eq!(left(), (false, 0, false), "a plain frame names what it requests");
+}
+
 #[crate::test]
 fn a_frame_served_from_a_record_lays_out_nothing_and_paints_as_a_fresh_one(cx: &mut TestAppContext) {
     let scroll = ScrollHandle::new();

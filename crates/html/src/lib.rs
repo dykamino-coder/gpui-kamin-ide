@@ -34,6 +34,8 @@ mod depth_tests;
 // Tests of `kamin-layout` modules that need the full document or render.
 #[cfg(test)]
 mod lower_tests;
+#[cfg(test)]
+mod test_glyphs;
 
 pub use kamin_style::budget;
 #[cfg(test)]

@@ -34,5 +34,7 @@ pub use work::{LayoutWork, layout_work, take_solved_misses};
 
 pub(crate) mod frame {
     //! The frame bounds of naming, for `Window::draw`.
-    pub(crate) use super::identity::{begin_frame, element, end_frame, named, request};
+    pub(crate) use super::identity::{FrameNames, begin_frame, element, named, request};
+    #[cfg(test)]
+    pub(crate) use super::identity::{entered_len, on};
 }

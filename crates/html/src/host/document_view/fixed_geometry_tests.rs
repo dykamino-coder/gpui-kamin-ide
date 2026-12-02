@@ -1,14 +1,25 @@
 //! Fixed geometry (spd1 DESIGN-STRUCT, step 1a): a page with a float in a
 //! band host, multicol, an absolutely positioned box and a paragraph with
-//! atoms is recorded at one scroll position (`gpui::SolvedMode::Record`). A
-//! fresh window of the same page at another scroll position is served from
-//! that record: it makes no layout node, runs no measure, misses no read,
-//! and places the quads a fresh layout at that position places.
+//! atoms is recorded at one scroll position (`gpui::SolvedMode::Record`).
+//! Served from that record at another position, a frame makes no layout
+//! node, runs no measure, misses no read, and draws the primitive sequence
+//! (text, paths and paint order included) of a fresh layout at that place:
+//! in a fresh window (cold document caches) and in the recording window
+//! itself after the recorded frame (warm caches: kept paragraphs, scroll
+//! replay, the paragraph line cache).
+//!
+//! Every window sets `build_all` on its band hosts, so the record holds the
+//! whole page. A product frame builds only the kids near the viewport; for
+//! step 1a, where the test owns the record, the whole page is the record.
 
-use super::paint_compare::placed_quads;
+use super::fixed_tests::root;
 use super::tests::frame;
 use super::*;
-use gpui::{SolvedLayout, SolvedMode, TestAppContext, size};
+use crate::test_glyphs::GlyphTextSystem;
+use gpui::{SolvedLayout, SolvedMode, TestAppContext, VisualTestContext, point, size};
+use std::sync::Arc;
+
+type Sequence = Vec<(String, gpui::Bounds<gpui::ScaledPixels>)>;
 
 /// A float in a band host beside paragraphs, two columns, an absolutely
 /// positioned box and a paragraph with inline-block atoms, then enough of
@@ -31,19 +42,21 @@ fn page() -> String {
 }
 
 struct Painted {
-    quads: Vec<(String, f32, f32)>,
+    sequence: Sequence,
     work: gpui::LayoutWork,
 }
 
-/// The first frames of a fresh window of `html` opened at `y` in `mode`.
-fn paint_at(cx: &TestAppContext, html: &str, y: f32, mode: Option<SolvedMode>) -> Painted {
-    let mut app = cx.clone();
-    let before = gpui::layout_work();
-    // The window draws when it opens: the mode and the scroll are set first.
-    let (_view, cx) = app.add_window_view(|window, cx| {
+/// A fresh window of `html` opened at `y` in `mode`: the window draws when it
+/// opens, so the mode and the scroll are set first.
+fn open<'a>(
+    app: &'a mut TestAppContext,
+    html: &str,
+    y: f32,
+    mode: Option<SolvedMode>,
+) -> (Entity<DocumentView>, &'a mut VisualTestContext) {
+    let (view, cx) = app.add_window_view(|window, cx| {
         window.set_solved_layout(mode);
         let document = Document::builder(html, "").build_for_view(true).unwrap();
-        // The record holds the whole page: band hosts build every kid.
         document.band_work().build_all.set(true);
         document.set_root_scroll_offset((0., y));
         let view = DocumentView::new(document, size(px(400.), px(300.)), window, cx);
@@ -51,55 +64,145 @@ fn paint_at(cx: &TestAppContext, html: &str, y: f32, mode: Option<SolvedMode>) -
         view
     });
     cx.update(|_, cx| cx.set_global(gpui::AnimationElapsedTime(std::time::Duration::ZERO)));
+    (view, cx)
+}
+
+/// Two frames of the window, the layout work since `before` and the frame's
+/// primitives in draw order.
+fn paint(cx: &mut VisualTestContext, before: gpui::LayoutWork) -> Painted {
     frame(cx);
     frame(cx);
     let work = gpui::layout_work().since(&before);
-    let quads = placed_quads(cx);
-    cx.update(|window, _| window.set_solved_layout(None));
-    Painted { quads, work }
+    let sequence = cx.update(|window, _| window.painted_sequence());
+    Painted { sequence, work }
+}
+
+/// A fresh window opened at `y` in `mode`, painted, then out of the mode.
+fn paint_at(cx: &TestAppContext, html: &str, y: f32, mode: Option<SolvedMode>) -> Painted {
+    let mut app = cx.clone();
+    let before = gpui::layout_work();
+    let (_view, vcx) = open(&mut app, html, y, mode);
+    let painted = paint(vcx, before);
+    vcx.update(|window, _| window.set_solved_layout(None));
+    painted
+}
+
+/// Scroll the window of `view` to `y` and paint it.
+fn scroll_to(view: &Entity<DocumentView>, cx: &mut VisualTestContext, y: f32) -> Painted {
+    root(view, cx).set_offset(point(px(0.), px(-y)));
+    paint(cx, gpui::layout_work())
+}
+
+/// Fails at the first primitive the two sequences draw differently.
+fn same(a: &Sequence, b: &Sequence, what: &str) {
+    let kinds = |s: &Sequence, kind: &str| s.iter().filter(|p| p.0.starts_with(kind)).count();
+    assert!(
+        kinds(a, "glyph ") + kinds(a, "subpixel ") > 0 && kinds(a, "quad ") > 0,
+        "{what}: the frame draws text and boxes ({} primitives: {:?})",
+        a.len(),
+        a.iter()
+            .map(|p| p.0.chars().take(160).collect::<String>())
+            .collect::<Vec<_>>()
+    );
+    let first = (0..a.len().max(b.len())).find(|&i| a.get(i) != b.get(i));
+    assert!(
+        first.is_none(),
+        "{what}: the sequences differ at {first:?} of {}/{}: {:?} vs {:?}",
+        a.len(),
+        b.len(),
+        first.and_then(|i| a.get(i)),
+        first.and_then(|i| b.get(i))
+    );
+}
+
+fn laid_out_nothing(w: &gpui::LayoutWork, what: &str) {
+    assert_eq!(
+        w.solved_misses, 0,
+        "{what}: every read found its record: {w:?}"
+    );
+    assert_eq!(
+        w.measures_performed + w.measures_probed,
+        0,
+        "{what}: nothing measured: {w:?}"
+    );
+    assert_eq!(w.nodes_created, 0, "{what}: no layout node made: {w:?}");
+    assert_eq!(w.layouts, 0, "{what}: nothing laid out: {w:?}");
+    assert!(
+        w.solved_hits > 0,
+        "{what}: the frame was built from the record: {w:?}"
+    );
 }
 
 #[gpui::test]
-fn a_frame_from_recorded_geometry_places_the_quads_of_a_fresh_layout(cx: &mut TestAppContext) {
+fn a_frame_from_recorded_geometry_draws_the_sequence_of_a_fresh_layout(cx: &mut TestAppContext) {
+    // The default test text system rasterizes no glyph: text would not be
+    // compared at all.
+    let glyphs = TestAppContext::build_with_text_system(
+        cx.dispatcher.clone(),
+        None,
+        Arc::new(GlyphTextSystem),
+    );
+    let cx = &glyphs;
     let html = page();
     let record = SolvedLayout::default();
-    let recorded = paint_at(cx, &html, 0., Some(SolvedMode::Record(record.clone())));
+
+    // The recording window, then the same window served after a scroll.
+    let mut recording_app = cx.clone();
+    let before = gpui::layout_work();
+    let (recording, rcx) = open(
+        &mut recording_app,
+        &html,
+        0.,
+        Some(SolvedMode::Record(record.clone())),
+    );
+    let recorded = paint(rcx, before);
+    rcx.update(|window, _| window.set_solved_layout(Some(SolvedMode::Serve(record.clone()))));
+    gpui::take_solved_misses();
+    let warm = scroll_to(&recording, rcx, 700.);
+    let warm_misses = gpui::take_solved_misses();
+    rcx.update(|window, _| window.set_solved_layout(None));
+
+    // A window that never had a mode, painted the same way.
+    let mut plain_app = cx.clone();
+    let (plain, pcx) = open(&mut plain_app, &html, 0., None);
+    let plain_top = paint(pcx, gpui::layout_work());
+    let plain_scrolled = scroll_to(&plain, pcx, 700.);
+
     let fresh = paint_at(cx, &html, 700., None);
     let again = paint_at(cx, &html, 700., None);
-    gpui::take_solved_misses();
-    let served = paint_at(cx, &html, 700., Some(SolvedMode::Serve(record.clone())));
-    eprintln!("first misses: {:#?}", gpui::take_solved_misses());
+    let cold = paint_at(cx, &html, 700., Some(SolvedMode::Serve(record.clone())));
+    let cold_misses = gpui::take_solved_misses();
     eprintln!(
-        "record {record:?}: {} B tables, {} B per node entry; recorded {:?}; fresh {:?}; served {:?}",
+        "record {record:?}: {} B tables, {} B per node entry; recorded {:?}; fresh {:?}; \
+         warm served {:?}; cold served {:?}; primitives {}; misses warm {warm_misses:#?} cold {cold_misses:#?}",
         record.table_bytes(),
         SolvedLayout::NODE_ENTRY_BYTES,
         recorded.work,
         fresh.work,
-        served.work,
+        warm.work,
+        cold.work,
+        fresh.sequence.len(),
     );
     assert!(
         recorded.work.measures_performed > 0,
         "the recording laid the page out"
     );
-    assert_eq!(fresh.quads, again.quads, "two fresh layouts place alike");
-    assert_ne!(recorded.quads, fresh.quads, "the scroll moved the page");
-    let w = served.work;
-    assert_eq!(w.solved_misses, 0, "every read found its record: {w:?}");
-    assert_eq!(
-        w.measures_performed + w.measures_probed,
-        0,
-        "nothing measured: {w:?}"
+    same(&fresh.sequence, &again.sequence, "two fresh layouts");
+    assert_ne!(
+        recorded.sequence, fresh.sequence,
+        "the scroll moved the page"
     );
-    assert_eq!(w.nodes_created, 0, "no layout node made: {w:?}");
-    assert_eq!(w.layouts, 0, "nothing laid out: {w:?}");
-    let first = (0..fresh.quads.len().max(served.quads.len()))
-        .find(|&i| fresh.quads.get(i) != served.quads.get(i));
-    assert!(
-        first.is_none(),
-        "the quads differ at {first:?} of {}/{}: fresh {:?} served {:?}",
-        fresh.quads.len(),
-        served.quads.len(),
-        first.and_then(|i| fresh.quads.get(i)),
-        first.and_then(|i| served.quads.get(i))
+    same(
+        &plain_top.sequence,
+        &recorded.sequence,
+        "a recorded frame draws as a plain one",
+    );
+    laid_out_nothing(&cold.work, "served in a fresh window");
+    same(&fresh.sequence, &cold.sequence, "served in a fresh window");
+    laid_out_nothing(&warm.work, "served in the recording window");
+    same(
+        &plain_scrolled.sequence,
+        &warm.sequence,
+        "served in the recording window",
     );
 }
