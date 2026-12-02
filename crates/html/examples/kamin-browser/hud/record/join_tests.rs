@@ -13,6 +13,7 @@ fn never() -> Option<Instant> {
 
 #[test]
 fn dense_candidates_count_only_linked_actions_and_unique_exact_dispatches() {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut r = Recorder::create(temp("dense-identity"), 1, json!({}), LIMIT, never).unwrap();
     let start = Instant::now();
     let mut inputs = Vec::new();
