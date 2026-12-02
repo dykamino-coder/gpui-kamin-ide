@@ -1529,6 +1529,7 @@ export class ConnectionManager {
     const basePrompt = ConnectionManager.getBasePrompt?.(this.config.cwd) ?? ''
     this.send({
       type: 'session:resume',
+      ...(this.config.engine ? { engine: this.config.engine } : {}),
       ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
       noSpawnOnNotFound: true,
       token: this.config.token,

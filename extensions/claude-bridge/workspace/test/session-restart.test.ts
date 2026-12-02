@@ -37,7 +37,7 @@ test('real host restores open conversations, titles and active selection from di
     upstreamFrames.push(frame); upstreamEvents.emit('frame')
     if (frame.type !== 'session:resume') return
     sockets.set(frame.conversationId, socket)
-    socket.send(JSON.stringify({ type: 'session:created', sessionId: frame.conversationId }))
+    socket.send(JSON.stringify({ type: 'session:created', sessionId: frame.conversationId, engine: frame.engine, model: frame.model }))
     socket.send(JSON.stringify({ type: 'session:conversation-id', conversationId: frame.conversationId }))
   }))
   cleanup.push(async () => {
@@ -74,7 +74,7 @@ test('real host restores open conversations, titles and active selection from di
   let view = await boot()
   const first = '00000000-0000-4000-8000-000000000001'
   const second = '00000000-0000-4000-8000-000000000002'
-  const firstTab = await view.invoke('session:resume', { cwd: root, conversationId: first })
+  const firstTab = await view.invoke('session:resume', { cwd: root, conversationId: first, engine: 'antigravity', model: 'fake-google-model' })
   await waitFrame(view.frames, view.events, f => f.channel === 'connection-state-changed' && f.args[0] === firstTab && f.args[1].status === 'connected' && f.args[1].sessionId === first)
   sockets.get(first)!.send(JSON.stringify({ type: 'session:title', title: 'Named persistent conversation' }))
   await waitFrame(view.frames, view.events, f => f.channel === 'tab:list-changed' && f.args[0].some((t: any) => t.sessionTitle === 'Named persistent conversation'))
@@ -106,6 +106,9 @@ test('real host restores open conversations, titles and active selection from di
   assert.deepEqual(restored.map((tab: any) => tab.id), before.map((tab: any) => tab.id), 'Pins/order must still match empty tabs')
   assert.deepEqual(restored.map((t: any) => [t.conversationId, t.sessionTitle, t.label, t.createdAt]),
     before.map((t: any) => [t.conversationId, t.sessionTitle, t.label, t.createdAt]))
+  assert.equal(restored.find((tab: any) => tab.id === firstTab).engine, 'antigravity')
+  assert.equal(upstreamFrames.filter(f => f.type === 'session:resume' && f.conversationId === first).at(-1).engine, 'antigravity')
+  assert.equal(restored.find((tab: any) => tab.id === firstTab).model, 'fake-google-model')
   const active = restored.find((tab: any) => tab.conversationId === first)
   view.send('workspace:sync')
   await waitFrame(view.frames, view.events, f => f.channel === 'workspace:snapshot-end')

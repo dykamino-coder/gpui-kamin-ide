@@ -32,7 +32,7 @@ export interface Tab {
 interface TabCreationOptions {
   background?: boolean
   workspacePermission?: unknown
-  restored?: Pick<Tab, 'id' | 'label' | 'createdAt'>
+  restored?: Pick<Tab, 'id' | 'label' | 'createdAt' | 'effort'>
 }
 
 export class TabManager {
@@ -119,6 +119,8 @@ export class TabManager {
       label,
       folderName,
       createdAt: opts.restored?.createdAt ?? new Date().toISOString(),
+      model: config.model,
+      effort: opts.restored?.effort,
     }
 
     this.tabs.set(tabId, tab)
@@ -406,6 +408,8 @@ export class TabManager {
       createdAt: opts.restored?.createdAt ?? new Date().toISOString(),
       conversationId: config.conversationId,
       sessionTitle: config.sessionLabel,
+      model: config.model,
+      effort: opts.restored?.effort,
     }
 
     this.tabs.set(tabId, tab)

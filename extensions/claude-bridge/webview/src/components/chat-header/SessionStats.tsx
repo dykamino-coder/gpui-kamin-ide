@@ -159,7 +159,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
           title={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
-          style={CHIP_STYLE}
+          style={`${CHIP_STYLE}max-width:100%;height:auto;min-height:18px;padding-top:3px;padding-bottom:3px`}
         >
           {costSettling
             ? <span style="color:var(--text-disabled);font-weight:600">{costText}</span>
@@ -218,7 +218,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
  *  shifting while a sum grows. */
 export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
   return (
-    <span style="display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums">
+    <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}

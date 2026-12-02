@@ -11,6 +11,7 @@ import { WorkspaceSessionState } from './session-state.js'
 import { WorkspaceDrafts } from './draft-state.js'
 import { WorkspaceSubmissionState } from './submission-state.js'
 import { withoutBridgeContext } from '../../webview/src/utils/bridge-context.js'
+import { isAgentEngine } from '../../extension/src/shared/types.js'
 
 export interface SharedBackendOptions {
   root: string
@@ -93,7 +94,11 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const saved = sessionState.load()
   for (const tab of saved.tabs) {
     try {
-      const connection = { ...config.get(), cwd: projectDirectory(root, tab.cwd) }
+      const engine = tab.engine
+      if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
+      const connection = { ...config.get(), cwd: projectDirectory(root, tab.cwd),
+        ...(engine ? { engine } : {}),
+        ...(tab.model ? { model: tab.model } : {}) }
       const creation = { background: true, restored: tab, workspacePermission: tab.workspacePermission }
       if (tab.conversationId) manager.resumeSession({ ...connection, conversationId: tab.conversationId,
         sessionLabel: tab.sessionTitle }, creation)

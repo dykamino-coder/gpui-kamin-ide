@@ -39,7 +39,7 @@ if (args.join(' ') === '--output-format json -p /usage') {
     window,
     remaining_fraction,
     // agy's format (live 1.5.21, 02.12): UTC "MM/DD/YYYY HH:MM:SS".
-    reset_time: '01/01/2099 05:00:00',
+    reset_time: process.env.FAKE_AGY_QUOTA_COUNTDOWN === '1' ? '01/01/1970 00:00:00' : '01/01/2099 05:00:00',
   })
   process.stdout.write(
     `${JSON.stringify({
@@ -318,8 +318,8 @@ const status = (agent_state) =>
     model: ranTurn ? { id: model, display_name: model, effort: null } : null,
     // Invented buckets in agy's StatusLineData.quota shape; one disabled.
     quota: {
-      fake_pool_weekly: { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
-      fake_pool_hourly: { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
+      'gemini-weekly': { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
+      'gemini-5h': { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
       fake_pool_off: { remaining_fraction: 1, disabled: true },
     },
   })
@@ -506,7 +506,13 @@ async function turn(text) {
   if (text === '/compact') {
     // As agy 1.5.20 live (02.12): the same conversation, its request row, then a
     // compaction step with the summary it continues from.
-    step('CHECKPOINT', 'SYSTEM', { content: '# Resuming from a compaction\n\nFake summary of the conversation.' })
+    step('CHECKPOINT', 'SYSTEM', {
+      content: '# Resuming from a compaction\n\nFake summary of the conversation.',
+      // CHECKPOINT has usage but no model in agy 1.5.20's native journal.
+      input_tokens: 3616,
+      cache_read_tokens: 21378,
+      output_tokens: 635,
+    })
     await status('idle')
     await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: true })
     process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
@@ -576,6 +582,18 @@ async function turn(text) {
     }
   }
   respond({ content: `Fake response: ${text}` })
+  if (process.env.FAKE_AGY_TITLE === '1') {
+    const { default: Database } = await import('better-sqlite3')
+    const db = new Database(path.join(app, 'conversation_summaries.db'))
+    try {
+      db.exec(
+        'CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL)',
+      )
+      db.prepare('INSERT OR REPLACE INTO conversation_summaries VALUES (?, ?)').run(id, `Conversation ${text}`)
+    } finally {
+      db.close()
+    }
+  }
   // Idle не завершает ход, пока Stop.fullyIdle не подтвердит конец.
   await status('idle')
   await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: false })

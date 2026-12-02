@@ -29,6 +29,7 @@ type Cursor = {
   costUsd?: number
   /** The context tokens agy counted last (Status `context_window`: used_percentage × context_window_size). */
   contextTokens?: number
+  title?: string
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
   branch?: number
@@ -191,6 +192,26 @@ export class AntigravityTranscript {
     fs.appendFileSync(this.output, encoded)
     this.cursor.output += Buffer.byteLength(encoded)
     this.cursor.parent = uuid
+    this.saveCursor()
+  }
+
+  /** The CLI's generated title is bookkeeping and does not advance the chain. */
+  title(title: string): void {
+    if (!title || this.cursor.title === title) return
+    this.drain()
+    this.cursor.title = title
+    const entry = {
+      type: 'ai-title',
+      uuid: createHash('sha256').update(`${this.nativeId}:title:${this.cursor.output}:${title}`).digest('hex'),
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
+      aiTitle: title,
+      timestamp: new Date().toISOString(),
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
     this.saveCursor()
   }
 

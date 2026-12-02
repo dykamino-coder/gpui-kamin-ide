@@ -99,6 +99,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                 <th>MCP</th>
                 <th title="Sum of current context windows">Context</th>
                 <th title="Cumulative token throughput">Total</th>
+                <th title="Cost reported by each CLI; ≈ means the CLI marks it as estimated">CLI cost</th>
                 <th>CPU</th>
                 <th>Mem</th>
                 <th>Duration</th>
@@ -126,6 +127,7 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                     <td>{g.mcpCallCount}</td>
                     <td>{compact(g.contextTokens)}</td>
                     <td>{compact(g.totalTokens)}</td>
+                    <td>—</td>
                     <td>{cpu(g.cpuPercent)}</td>
                     <td>{memory(g.memBytes)}</td>
                     <td>—</td>
@@ -158,6 +160,16 @@ export function ActivePtySessions({ sessions }: { sessions: PtySessionInfo[] }) 
                         <td>{s.mcpCallCount}</td>
                         <td>{compact(s.contextTokens ?? 0)}</td>
                         <td>{compact(s.totalTokens ?? 0)}</td>
+                        <td>
+                          {s.engineCosts && Object.keys(s.engineCosts).length
+                            ? Object.entries(s.engineCosts).map(([engine, cost]) => (
+                                <div key={engine} title="Reported by CLI">
+                                  <EngineBadge engine={asEngine(engine)} /> {cost.estimated ? '≈' : ''}$
+                                  {cost.usd.toFixed(4)}
+                                </div>
+                              ))
+                            : '—'}
+                        </td>
                         <td>{cpu(s.cpuPercent)}</td>
                         <td>{memory(s.memBytes)}</td>
                         <td>{elapsed(s.createdAt)}</td>

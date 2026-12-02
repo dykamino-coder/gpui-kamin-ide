@@ -167,6 +167,7 @@ export function SingleDashboard() {
             assistantMessages?: number
             contextTokens?: number
             totalTokens?: number
+            engineCosts?: import('./signals/server').PtySessionInfo['engineCosts']
           }
           const byId = new Map((data.sessions as LiveStat[]).map((s) => [s.id, s]))
           ptySessions.value = ptySessions.value.map((p) => {
@@ -190,6 +191,7 @@ export function SingleDashboard() {
                   assistantMessages: st.assistantMessages ?? p.assistantMessages,
                   contextTokens: st.contextTokens ?? p.contextTokens,
                   totalTokens: st.totalTokens ?? p.totalTokens,
+                  engineCosts: st.engineCosts ?? p.engineCosts,
                 }
               : p
           })

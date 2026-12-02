@@ -7,7 +7,13 @@
 
 import type { PtySession } from './types'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import { isEngineUsageLine, isUsagelessItemLine } from '../../shared/engine-accounting'
+import {
+  engineContextOf,
+  engineCostOf,
+  lineEngine,
+  isEngineUsageLine,
+  isUsagelessItemLine,
+} from '../../shared/engine-accounting'
 
 interface Usage {
   input_tokens?: number
@@ -29,12 +35,34 @@ export function resetJsonlStats(session: PtySession): void {
   session.assistantMessages = 0
   session.contextTokens = 0
   session.totalTokens = 0
+  session.engineCosts = {}
   lastAsstMsgId.delete(session)
 }
 
 /** Fold one parsed JSONL entry into the session's live counters. Fired for
  *  every entry the watcher parses (both the initial replay and live tail). */
 export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): void {
+  const context = engineContextOf(entry)
+  if (context !== null) {
+    session.contextTokens = context
+    return
+  }
+  const cost = engineCostOf(entry)
+  if (cost !== null) {
+    const engine = lineEngine(entry)
+    const costs = (session.engineCosts ??= {})
+    const previous = Object.hasOwn(costs, engine) ? costs[engine] : undefined
+    Object.defineProperty(costs, engine, {
+      enumerable: true,
+      configurable: true,
+      writable: true,
+      value: {
+        usd: (previous?.usd ?? 0) + cost,
+        estimated: Boolean(previous?.estimated || (entry as { estimated?: boolean }).estimated),
+      },
+    })
+    return
+  }
   // codex: one `api_usage` line per model response; its item lines carry none.
   if (isUsagelessItemLine(entry)) return
   if (isEngineUsageLine(entry)) {
@@ -46,6 +74,7 @@ export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): vo
     return
   }
   if (entry.type === 'user') {
+    if (entry.isMeta || entry.isCompactSummary) return
     // Tool-result rows are also `type:"user"` but aren't real user messages —
     // match session-stats-recorder's filter so the count means "prompts sent".
     const content = entry.message?.content

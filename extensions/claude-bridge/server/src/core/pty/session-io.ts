@@ -21,6 +21,42 @@ import { withContextBlock } from '../engine/handoff'
 import { takeEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
 
+/** Publish a title supplied by the CLI to every session view. */
+export function publishSessionTitle(session: PtySession, title: string): void {
+  if (!title || title === session.sessionTitle) return
+  session.sessionTitle = title
+  debugLog('Session title detected', { sessionId: session.id, title })
+  // Persist to session_tokens so the dashboard's Active PTY
+  // Sessions table can show a human-readable label even before
+  // CLI writes ai-title/custom-title to the JSONL. DuckDB is async —
+  // fire-and-forget IIFE so the OSC parse path stays sync.
+  if (session.cliConversationId) {
+    const convId = session.cliConversationId
+    const titleSnapshot = title
+    void (async () => {
+      try {
+        const { getDb } = await import('../stats/database/lifecycle')
+        const { withStatsWrite } = await import('../stats/database/write-lock')
+        const db = await getDb()
+        // Same row the sweeper rewrites — one writer at a time (write-lock.ts).
+        await withStatsWrite(() =>
+          db.run(`UPDATE session_tokens SET title = ? WHERE session_id = ?`, [titleSnapshot, convId]),
+        )
+      } catch {
+        /* best-effort */
+      }
+    })()
+  }
+  // Notify the client of the title change.
+  sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title })
+  // Emit event for dashboard / tree update
+  eventBus.emit('session:updated', {
+    sessionId: session.id,
+    sessionTitle: title,
+    lastActivityAt: session.lastActivityAt.toISOString(),
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -575,37 +611,7 @@ export function attachOutputDebounce(session: PtySession): void {
       // Strip leading icon/spinner prefix (✳, ⠂, ⠐, etc.) from CLI title
       title = title.replace(/^[^\w\d]+\s*/, '').trim()
       if (title && !isDefaultTitle && title !== session.sessionTitle) {
-        session.sessionTitle = title
-        debugLog('Session title detected', { sessionId: session.id, title })
-        // Persist to session_tokens so the dashboard's Active PTY
-        // Sessions table can show a human-readable label even before
-        // CLI writes ai-title/custom-title to the JSONL. DuckDB is async —
-        // fire-and-forget IIFE so the OSC parse path stays sync.
-        if (session.cliConversationId) {
-          const convId = session.cliConversationId
-          const titleSnapshot = title
-          void (async () => {
-            try {
-              const { getDb } = await import('../stats/database/lifecycle')
-              const { withStatsWrite } = await import('../stats/database/write-lock')
-              const db = await getDb()
-              // Same row the sweeper rewrites — one writer at a time (write-lock.ts).
-              await withStatsWrite(() =>
-                db.run(`UPDATE session_tokens SET title = ? WHERE session_id = ?`, [titleSnapshot, convId]),
-              )
-            } catch {
-              /* best-effort */
-            }
-          })()
-        }
-        // Notify the client of the title change.
-        sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title })
-        // Emit event for dashboard / tree update
-        eventBus.emit('session:updated', {
-          sessionId: session.id,
-          sessionTitle: title,
-          lastActivityAt: session.lastActivityAt.toISOString(),
-        })
+        publishSessionTitle(session, title)
       }
     }
 

@@ -13,7 +13,7 @@ import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
 import { forgetClaudeMode, isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
-import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
+import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
 import {
   AGY_EFFORTS,
@@ -40,6 +40,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { antigravityTitle } from './antigravity-title'
 import { autoCompactThreshold } from './auto-compact'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 import { PromptFooter } from './prompt-footer'
@@ -240,6 +241,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let control: SessionCliControl | undefined
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
+  let nextTitlePoll = 0
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
   let inTurn = false
@@ -263,6 +265,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (failed) return
     try {
       transcript?.drain()
+      if (transcript && nativeId && session && Date.now() >= nextTitlePoll) {
+        nextTitlePoll = Date.now() + 2000
+        const title = antigravityTitle(appDir, nativeId)
+        if (title) {
+          transcript.title(title)
+          publishSessionTitle(session, title)
+        }
+      }
     } catch {
       failed = true
       diagnostic('transcript projection stopped; native file retained')
@@ -310,6 +320,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       path.join(appDir, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'),
     )
     nativeId = id
+    nextTitlePoll = 0
     fs.writeFileSync(pointer(settingsDir, id), JSON.stringify({ path: input }), { mode: 0o600 })
     transcript = new AntigravityTranscript(
       input,
@@ -372,6 +383,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   }
   // The chat's limits row: the quota windows of the shared account for the
   // chat's model, as agy's own /usage reports them (antigravity-usage.ts).
+  const quotaResets = new Map<string, string>()
   const publishUsage = (afterTurn = false) => {
     const fresh = afterTurn && Date.now() - lastUsageReadAt >= USAGE_REFRESH_MS
     Promise.all([loadAntigravityUsage(fresh), loadAntigravityModels().catch(() => [] as AgyModel[])]).then(
@@ -382,7 +394,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (!session || session.state !== 'running' || !read) return
         // agy's name of the chat's model family (`Gemini 4 Neon (High)` → `Gemini 4 Neon`).
         const name = models.find((m) => m.id === session!.model)?.name.replace(/\s*\([^()]*\)\s*$/, '')
-        const windows = agyUsageWindows(read.buckets, name)
+        const windows = agyUsageWindows(read.buckets, name, quotaResets)
         if (!windows.length) return
         sendToClient(session.ws, {
           type: 'session:usage',
@@ -479,6 +491,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return undefined
       }
       case 'Status': {
+        learnQuota(payload.quota)
         learnShape(payload)
         learnModel(payload)
         learnCost(payload)
@@ -622,6 +635,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // The status line's fields, as key and value type (nested one level), once
   // per new shape: which of agy's own numbers Bridge could show.
   const statusShapes = new Set<string>()
+  // StatusLineData.quota uses /usage bucket ids and a relative countdown.
+  // Observe the deadline once per payload, never when the cached quota is read.
+  const learnQuota = (quota: unknown) => {
+    if (!record(quota)) return
+    for (const [id, value] of Object.entries(quota).slice(0, 50)) {
+      if (!record(value)) continue
+      const seconds = value.reset_in_seconds
+      if (value.disabled === true) quotaResets.delete(id)
+      else if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 && seconds < 366 * 86400)
+        quotaResets.set(id, new Date(Date.now() + seconds * 1000).toISOString())
+    }
+  }
   const learnShape = (status: Record<string, unknown>) => {
     const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
     const shape = Object.entries(status)

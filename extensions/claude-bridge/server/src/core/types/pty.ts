@@ -96,6 +96,8 @@ export interface PtySession {
   contextTokens: number
   /** Cumulative API throughput: input + cache_read + cache_write + output. */
   totalTokens: number
+  /** Costs reported by each CLI, distinct from Bridge's token-price estimate. */
+  engineCosts?: Record<string, { usd: number; estimated: boolean }>
   /** MCP HTTP request log for debugging (last N entries) */
   mcpLog: McpLogEntry[]
   /** Whether MCP initialize succeeded */
