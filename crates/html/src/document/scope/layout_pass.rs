@@ -43,6 +43,14 @@ impl Document {
         if resources && let Some(pass) = self.state.boxes.borrow().layout_pass(&inputs) {
             return Ok(pass);
         }
+        if refuses_sideways_lr(&self.nodes) {
+            crate::work::add!(DocumentLayoutRefusedSideways, 1);
+            crate::why::note("document_layout.refused_sideways_lr", || {
+                "counterclockwise paragraph output is not replayable; use the ordinary frame path"
+                    .into()
+            });
+            return Err("sideways-lr requires the ordinary frame path");
+        }
         // Some adapters refine intrinsic facts during prepaint. Settle them here,
         // without exposing an intermediate publication or requiring a painted frame.
         for _ in 0..8 {
@@ -129,6 +137,20 @@ impl Document {
             images: self.state.values.images.borrow().snapshot().revision(),
         }
     }
+}
+
+fn refuses_sideways_lr(nodes: &[crate::dom::Node]) -> bool {
+    use crate::style::computed::writing_mode::Turn;
+    let mut pending: Vec<_> = nodes.iter().collect();
+    while let Some(node) = pending.pop() {
+        if let crate::dom::Node::Element(element) = node {
+            if element.style.cascaded().wm().line_turn() == Turn::CounterClockwise {
+                return true;
+            }
+            pending.extend(element.children.iter());
+        }
+    }
+    false
 }
 
 #[cfg(test)]

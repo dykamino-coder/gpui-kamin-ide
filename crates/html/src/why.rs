@@ -52,6 +52,7 @@ pub const CODES: &[&str] = &[
     "render",
     "layout_retry",
     "layout.dependency_retry",
+    "document_layout.refused_sideways_lr",
     // Scroll node pairing (gpui `window/scroll_nodes.rs`).
     "scroll_node.open_anchor",
     "scroll_node.paint_paired",

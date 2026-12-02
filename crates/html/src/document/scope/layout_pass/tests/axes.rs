@@ -63,12 +63,59 @@ fn vertical_document_pass_serves_the_complete_paint_sequence(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn sideways_document_pass_serves_the_complete_paint_sequence(cx: &mut TestAppContext) {
-    check_document_pass(
-        cx,
-        "writing-mode:sideways-lr;height:260px",
-        "<!doctype html>",
+fn sideways_document_pass_refuses_without_publishing(cx: &mut TestAppContext) {
+    let (_guard, _reader) = crate::why::test_reader();
+    let mut app = cx.clone();
+    let (page, vcx) = app.add_window_view(|_, _| Page {
+        doc: Document::builder(
+            "<body><div style='writing-mode:sideways-lr'>nested paragraph</div></body>",
+            "",
+        )
+        .build_for_view(true)
+        .unwrap(),
+        opts: RenderOpts {
+            viewport: (400., 300.),
+            text: Default::default(),
+            normal_line_height: 1.2,
+            cx: Default::default(),
+            frag: Default::default(),
+        },
+    });
+    vcx.update(|window, cx| {
+        page.update(cx, |page, cx| {
+            let before = gpui::layout_work();
+            assert!(
+                page.doc
+                    .ensure_layout_pass(
+                        &page.opts,
+                        &ElementPlace::of_view(cx.entity_id()),
+                        window,
+                        cx,
+                    )
+                    .is_none()
+            );
+            let work = gpui::layout_work().since(&before);
+            assert_eq!(
+                work.nodes_created + work.layouts + work.measures_performed,
+                0
+            );
+            assert!(
+                page.doc
+                    .node_geometry(subject(&page.doc.nodes).unwrap_or(0))
+                    .is_empty()
+            );
+        })
+    });
+    let journal = crate::why::take();
+    assert!(
+        journal
+            .journal
+            .causes
+            .iter()
+            .any(|cause| cause.code == "document_layout.refused_sideways_lr")
     );
+    frame(vcx);
+    assert!(!vcx.update(|window, _| window.painted_sequence()).is_empty());
 }
 
 #[gpui::test]

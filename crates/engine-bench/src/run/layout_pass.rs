@@ -18,7 +18,8 @@ pub(super) fn run(
     let mut records = Vec::with_capacity(args.runs);
     let place = ElementPlace::of_view(window.entity(cx)?.entity_id());
     for _ in 0..args.runs {
-        let (sample, work, storage) = window.update(cx, |view, window, cx| -> Result<_> {
+        let watch = crate::why::Watch::begin(args, cx, window)?;
+        let result = window.update(cx, |view, window, cx| -> Result<_> {
             view.layout_record = None;
             let mut builder = Document::builder(&html, BROWSER_CSS);
             builder.path(&args.path).fonts(fonts)
@@ -81,7 +82,21 @@ pub(super) fn run(
                 ("total", Some(report::ms(total))),
             ]);
             Ok((sample, work, storage))
-        })??;
+        })?;
+        if let Some(watch) = watch {
+            let error = result.as_ref().err().map(|error| error.to_string());
+            watch.end_input(
+                cx,
+                window,
+                json!({
+                    "mode": format!("{:?}", args.mode).to_lowercase(),
+                    "step": "layout-pass", "error": error,
+                    "phases_ms": result.as_ref().ok().map(|result| &result.0),
+                    "layout_work": result.as_ref().ok().map(|result| result.1.layout_profile()),
+                }),
+            )?;
+        }
+        let (sample, work, storage) = result?;
         samples.push(sample);
         counts.push(work);
         records.push(storage);

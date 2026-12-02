@@ -46,6 +46,7 @@ fn profile(counters: &kamin_html::work::Snapshot) -> Value {
             Counter::LayoutSameAsLastFrameNs,
         ]),
         "counts": map(&[
+            Counter::DocumentLayoutRefusedSideways,
             Counter::BandProbeCalls,
             Counter::BandIntrinsicCalls,
             Counter::FloatChildBuilds,
