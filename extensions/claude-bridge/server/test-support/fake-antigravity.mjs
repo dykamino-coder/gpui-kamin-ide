@@ -40,7 +40,7 @@ if (args.join(' ') === '--output-format json -p /usage') {
     window,
     remaining_fraction,
     // agy's format (live 1.5.21, 02.12): UTC "MM/DD/YYYY HH:MM:SS".
-    reset_time: '01/01/2099 05:00:00',
+    reset_time: process.env.FAKE_AGY_QUOTA_COUNTDOWN === '1' ? '01/01/1970 00:00:00' : '01/01/2099 05:00:00',
   })
   process.stdout.write(
     `${JSON.stringify({
@@ -352,8 +352,8 @@ const status = (agent_state) =>
     model: ranTurn ? { id: model, display_name: model, effort: null } : null,
     // Invented buckets in agy's StatusLineData.quota shape; one disabled.
     quota: {
-      fake_pool_weekly: { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
-      fake_pool_hourly: { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
+      'gemini-weekly': { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
+      'gemini-5h': { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
       fake_pool_off: { remaining_fraction: 1, disabled: true },
     },
   })
@@ -476,6 +476,19 @@ async function turn(text) {
     )
     return
   }
+  if (text === '/help') {
+    // A command whose output leaves agy's footer line as it was: the renderer
+    // repaints nothing there (FAKE: its text even names key hints).
+    process.stdout.write('\r\nShortcuts: ↑/↓ Navigate history · esc to cancel a turn\r\n')
+    return
+  }
+  if (text === '/compact' && !userSteps.length) {
+    // As agy 1.5.20 live (02.12): no turn, no step, only its line.
+    process.stdout.write(
+      `\r\nNothing to compact yet.\r\n${process.env.FAKE_AGY_LONG_REFUSAL ? 'footer '.repeat(500) : ''}${PROMPT}`,
+    )
+    return
+  }
   if (text === '/auth') {
     // Сначала ссылка в консоли (худший порядок для Bridge), затем состояние.
     process.stdout.write('\r\nSign in on another device: https://accounts.google.com/fake-bridge-login\r\nPaste code: ')
@@ -536,9 +549,19 @@ async function turn(text) {
   userSteps.push({ index: stepIndex, text })
   step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
   if (text === '/compact') {
+    if (process.env.FAKE_AGY_REFUSAL_REPAINT) {
+      process.stdout.write(`\x1b[2J\x1b[HNothing to compact yet.\r\n${PROMPT}`)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
     // As agy 1.5.20 live (02.12): the same conversation, its request row, then a
     // compaction step with the summary it continues from.
-    step('CHECKPOINT', 'SYSTEM', { content: '# Resuming from a compaction\n\nFake summary of the conversation.' })
+    step('CHECKPOINT', 'SYSTEM', {
+      content: '# Resuming from a compaction\n\nFake summary of the conversation.',
+      // CHECKPOINT has usage but no model in agy 1.5.20's native journal.
+      input_tokens: 3616,
+      cache_read_tokens: 21378,
+      output_tokens: 635,
+    })
     await status('idle')
     await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: true })
     process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
@@ -640,6 +663,18 @@ async function turn(text) {
         ? `Invoked skill: ${skill.body}`
         : `Fake response: ${text}`,
   })
+  if (process.env.FAKE_AGY_TITLE === '1') {
+    const { default: Database } = await import('better-sqlite3')
+    const db = new Database(path.join(app, 'conversation_summaries.db'))
+    try {
+      db.exec(
+        'CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL)',
+      )
+      db.prepare('INSERT OR REPLACE INTO conversation_summaries VALUES (?, ?)').run(id, `Conversation ${text}`)
+    } finally {
+      db.close()
+    }
+  }
   // Idle не завершает ход, пока Stop.fullyIdle не подтвердит конец.
   await status('idle')
   await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: false })
@@ -805,6 +840,14 @@ process.stdin.on('data', (chunk) => {
       cursor++
     }
   }
+})
+// A resize repaints the whole screen, its footer line last (as agy's renderer).
+process.stdout.on('resize', () => {
+  fs.appendFileSync(state('fake-resized.txt'), 'resize\n')
+  if (picker) process.stdout.write('\r\nRewind Conversation\r\n> (current)\r\n')
+  else if (panel) process.stdout.write('\r\nKeyboard: ↑/↓ Navigate  enter Actions  esc Exit\r\n')
+  else if (busy) process.stdout.write('\r\nesc to cancel\r\n')
+  else process.stdout.write(`\r\n${PROMPT}${line}`)
 })
 process.on('SIGTERM', () => {
   if (holdSignals) return

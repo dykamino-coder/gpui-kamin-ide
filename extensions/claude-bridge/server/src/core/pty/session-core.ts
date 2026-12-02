@@ -48,7 +48,9 @@ import {
   submitTextToSession,
   resizeSessionTerminal,
   clearInputThrottle,
+  closeTerminalQueue,
 } from './session-io'
+import { closeTerminalCommands } from './terminal-command-receipts'
 import { clearSessionInputState, notifySessionAttachmentChanged } from './session-input-coordinator'
 import { clearSession as clearHookSession, cancelSessionLocalExecs } from '../hooks'
 import { resendSessionUsage } from './session-statusline'
@@ -1143,13 +1145,16 @@ export function shutdownAll(): void {
   for (const [id, session] of sessions) {
     lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
     session.outputDebounce?.dispose()
+    closeTerminalQueue(session)
+    sessionCliControl(session)?.close()
+    clearSessionInputState(session)
+    closeTerminalCommands(session)
     try {
       session.pty.kill()
     } catch {}
     try {
       session.ws.close()
     } catch {}
-    clearSessionInputState(session)
     closeToolNotificationStream(id)
     cleanupSessionDir(session.settingsDir)
   }
@@ -1238,7 +1243,10 @@ function cleanupSession(sessionId: string): void {
   }
   sessions.delete(sessionId)
   clearInputThrottle(sessionId)
+  closeTerminalQueue(session)
+  sessionCliControl(session)?.close()
   clearSessionInputState(session)
+  closeTerminalCommands(session)
   // Don't delete settingsDir — keep it so --continue can find conversation history.
   // The dir is in /tmp and gets cleaned on reboot anyway.
   broadcastSessionCount()

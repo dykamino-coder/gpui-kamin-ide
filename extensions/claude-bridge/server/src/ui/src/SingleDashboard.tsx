@@ -23,6 +23,7 @@ import { UsageBars } from './components/dashboard/UsageBars'
 import { EngineCards } from './components/dashboard/EngineCards'
 import { dashboardEngines } from './signals/engines'
 import { UsageChart } from './components/dashboard/UsageChart'
+import { SpendChart } from './components/dashboard/SpendChart'
 import { ApiErrorsCard } from './components/dashboard/ApiErrorsCard'
 import { McpUsageReport } from './components/dashboard/McpUsageReport'
 import { ActivePtySessions } from './components/dashboard/ActivePtySessions'
@@ -166,6 +167,7 @@ export function SingleDashboard() {
             assistantMessages?: number
             contextTokens?: number
             totalTokens?: number
+            engineCosts?: import('./signals/server').PtySessionInfo['engineCosts']
           }
           const byId = new Map((data.sessions as LiveStat[]).map((s) => [s.id, s]))
           ptySessions.value = ptySessions.value.map((p) => {
@@ -189,6 +191,7 @@ export function SingleDashboard() {
                   assistantMessages: st.assistantMessages ?? p.assistantMessages,
                   contextTokens: st.contextTokens ?? p.contextTokens,
                   totalTokens: st.totalTokens ?? p.totalTokens,
+                  engineCosts: st.engineCosts ?? p.engineCosts,
                 }
               : p
           })
@@ -406,6 +409,10 @@ export function SingleDashboard() {
       {/* Usage Chart — driven by jsonl_events × session_tokens (deleted=0),
           same model as Stats grid below. */}
       <UsageChart />
+
+      {/* Spend — every engine's cost per day, from its registry price table or
+          its own reported figure (agy). */}
+      <SpendChart />
 
       {/* Stats grid: "All tokens" first, then one card per user/token */}
       <TokensStatsGrid />

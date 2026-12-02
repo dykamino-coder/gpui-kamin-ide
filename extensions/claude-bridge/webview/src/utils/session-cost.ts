@@ -6,7 +6,9 @@
 // that reports its own cost (`system/engine_cost` lines) is shown at that figure.
 //
 // Per-million-token rates in USD.
-import { engineContextOf, engineCostOf, isEngineUsageLine, lineEngine } from '../../../server/src/shared/engine-accounting'
+import { engineContextOf, engineCostOf, isEngineUsageLine, isServiceUsage, lineEngine } from '../../../server/src/shared/engine-accounting'
+import { EngineCostProjection } from '../../../server/src/shared/engine-cost-projection'
+import { legacyServiceUsage, type LegacyUsageState } from '../../../server/src/shared/legacy-usage'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '../../shared/types'
@@ -139,11 +141,17 @@ interface StatEntry {
   /** `codex` on ChatGPT lines; absent on Claude CLI lines. */
   engine?: string
   uuid?: string
+  parentUuid?: string | null
   /** Model window codex reported with a usage line. */
   contextWindow?: number
   /** An engine's own cost increase (`system/engine_cost`). */
   costUsd?: number
   estimated?: boolean
+  costMode?: string
+  sessionId?: string
+  conversationId?: string
+  timestamp?: string
+  usageKind?: string
 }
 
 /** One engine's share of a segment's cost. */
@@ -158,6 +166,8 @@ export interface EngineCost {
   /** Whether `usd` is the engine's own figure, and whether it called it an estimate. */
   reported?: boolean
   estimated?: boolean
+  /** Uncovered requests priced by the registry, alongside an engine report. */
+  tablePriced?: boolean
 }
 
 /** The price table the server's registry names for `engine`; an engine the
@@ -177,7 +187,7 @@ export interface ContextStats {
   /** `compact` — where the CLI auto-compacts (server policy); `cli` — the
    *  CLI-reported model window (older servers); `model` — estimated from the id. */
   limitSource: 'compact' | 'cli' | 'engine' | 'model'
-  /** Cumulative $ cost of the segment's Claude responses (deduped by message.id). */
+  /** Cumulative session cost (deduped by message.id). */
   cost: number
   /** Other engines' responses (usage lines), one entry per engine in order of
    *  first use: the API-equivalent list price of priced models under the
@@ -212,6 +222,8 @@ export function computeContextStats(
   session?: { autoCompactAt?: number | null; contextWindowSize?: number | null } | null,
   /** Price table of an engine (default: the server's registry). */
   pricingOf: (engine: string) => PricingTable = enginePricing,
+  /** Cost belongs to the whole session; context belongs to the selected segment. */
+  costEntries: StatEntry[] = entries,
 ): ContextStats | null {
   let cumulativeCost = 0
   const engineCosts = new Map<string, EngineCost>()
@@ -222,6 +234,24 @@ export function computeContextStats(
   }
   // What engines reported themselves: it replaces the table's estimate.
   const reportedCosts = new Map<string, { usd: number; estimated: boolean }>()
+  const projection = new EngineCostProjection()
+  const groups = new Map<string, string>()
+  const covered = new Set<string>()
+  const legacy: LegacyUsageState = {}
+  const legacyServices = new Set<string>()
+  for (const entry of costEntries) {
+    const service = legacyServiceUsage(legacy, entry)
+    if (service) legacyServices.add(service)
+    const observation = projection.accept(entry)
+    if (projection.usage) groups.set(projection.usage.uuid, projection.usage.group)
+    if (!observation) continue
+    if (observation.group) covered.add(observation.group)
+    const previous = reportedCosts.get(observation.engine)
+    reportedCosts.set(observation.engine, {
+      usd: (previous?.usd ?? 0) + observation.usd,
+      estimated: Boolean(previous?.estimated || observation.estimated),
+    })
+  }
   let peakUsage: UsageBlock | null = null
   let peakUsedTokens = -1
   let peakModel: string | null = null
@@ -231,6 +261,39 @@ export function computeContextStats(
   let latestModel: string | null = null
   let latestWindow = 0
   const messageCosts = new Map<string, number>()
+  for (const e of costEntries) {
+    const engineLine = isEngineUsageLine(e)
+    if (!engineLine && e.type !== 'assistant') continue
+    const model = e.model ?? e.message?.model
+    if (model === '<synthetic>') continue
+    const usage = e.usage ?? e.message?.usage
+    if (!usage) continue
+    const modelId = typeof model === 'string' ? model : null
+    if (engineLine) {
+      const engine = lineEngine(e)
+      const tokens = {
+        input: usage.input_tokens ?? 0,
+        cacheRead: usage.cache_read_input_tokens ?? 0,
+        cacheWrite: usage.cache_creation_input_tokens ?? 0,
+        output: usage.output_tokens ?? 0,
+      }
+      const usd = modelId ? apiEquivalentCost(pricingOf(engine), modelId, tokens, isLongOpenAiRequest(tokens), tierForModel) : null
+      const acc = engineCost(engine)
+      if (!e.uuid || !covered.has(groups.get(e.uuid) ?? '')) {
+        acc.usd += usd ?? 0
+        if (usd !== null) acc.tablePriced = true
+        if (usd === null) acc.unpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
+      }
+    } else {
+      const messageId = e.message?.id
+      const cost = costForUsage(usage, tierForModel(modelId))
+      if (messageId) {
+        const previous = messageCosts.get(messageId) ?? 0
+        cumulativeCost += Math.max(previous, cost) - previous
+        messageCosts.set(messageId, Math.max(previous, cost))
+      } else cumulativeCost += cost
+    }
+  }
   let lastCompact: { postTokens?: number } | null = null
   let switchedSinceUsage = false
   // An engine's own count of its window (`system/engine_context`), newer than
@@ -266,10 +329,6 @@ export function computeContextStats(
     }
     const reported = engineCostOf(e)
     if (reported !== null) {
-      const engine = lineEngine(e)
-      engineCost(engine)
-      const acc = reportedCosts.get(engine) ?? { usd: 0, estimated: false }
-      reportedCosts.set(engine, { usd: acc.usd + reported, estimated: acc.estimated || e.estimated === true })
       continue
     }
     // Other engines: one `api_usage` line per model response; their item lines
@@ -282,29 +341,8 @@ export function computeContextStats(
     const usage = e.usage ?? e.message?.usage
     if (!usage) continue
     const modelId = typeof model === 'string' ? model : null
-    if (engineLine) {
-      const engine = lineEngine(e)
-      const tokens = {
-        input: usage.input_tokens ?? 0,
-        cacheRead: usage.cache_read_input_tokens ?? 0,
-        cacheWrite: usage.cache_creation_input_tokens ?? 0,
-        output: usage.output_tokens ?? 0,
-      }
-      const usd = apiEquivalentCost(pricingOf(engine), modelId, tokens, isLongOpenAiRequest(tokens), tierForModel)
-      const acc = engineCost(engine)
-      acc.usd += usd ?? 0
-      if (usd === null) acc.unpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
-    } else {
-      const messageId = e.message?.id
-      const cost = costForUsage(usage, tierForModel(modelId))
-      if (messageId) {
-        const previous = messageCosts.get(messageId) ?? 0
-        cumulativeCost += Math.max(previous, cost) - previous
-        messageCosts.set(messageId, Math.max(previous, cost))
-      } else cumulativeCost += cost
-    }
     // Стоимость включает субагентов, их отдельное окно не меняет главный бар.
-    if (e.isSidechain || e.subagentId) continue
+    if (e.isSidechain || e.subagentId || isServiceUsage(e) || (e.uuid && legacyServices.has(e.uuid))) continue
     const window = engineLine && typeof e.contextWindow === 'number' ? e.contextWindow : 0
     const used = effectiveInputTokens(usage)
     if (used > peakUsedTokens) {
@@ -322,10 +360,14 @@ export function computeContextStats(
     if (modelId) latestModel = modelId
   }
 
-  for (const [engine, own] of reportedCosts)
-    Object.assign(engineCost(engine), { usd: own.usd, unpricedTokens: 0, reported: true, estimated: own.estimated })
+  for (const [engine, own] of reportedCosts) {
+    const acc = engineCost(engine)
+    acc.usd += own.usd
+    acc.reported = true
+    acc.estimated = own.estimated
+  }
 
-  if (!peakUsage && !lastCompact) return null
+  if (!peakUsage && !lastCompact && !engineCosts.size && latestEngineContext === null) return null
   const useUsage = isLiveSegment ? (latestUsage ?? peakUsage) : peakUsage
   const useUsedTokens = isLiveSegment && latestUsedTokens >= 0 ? latestUsedTokens : peakUsedTokens
   const useModel = isLiveSegment ? (latestModel ?? peakModel) : peakModel
@@ -413,7 +455,7 @@ export function costDisplay(
     if (c.usd > 0 || c.unpricedTokens === 0) {
       parts.push({ engine: c.engine, text: formatCost(c.usd) })
       const note = c.reported
-        ? `cost reported by ${name(c.engine)}${c.estimated ? ' (its estimate)' : ''}`
+        ? `cost reported by ${name(c.engine)}${c.estimated ? ' (its estimate)' : ''}${c.tablePriced ? ` + ${pricingNote(enginePricing(c.engine, list))} for uncovered requests` : ''}`
         : pricingNote(enginePricing(c.engine, list))
       notes.push(`${name(c.engine)} ${formatCost(c.usd)}: ${note}`)
     }

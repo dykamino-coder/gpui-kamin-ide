@@ -1,29 +1,62 @@
-// Users list: the part of a user's totals that a plan bills (every engine whose
-// registry price table is not Anthropic's). Its price is shown only as the API
-// equivalent at the table's list prices, and tokens of a model with no
-// published price stay tokens — never a guessed or another provider's rate.
+// Users list: what each engine of a user cost, one line per engine with spend,
+// the same for every engine of the registry. The amount is the engine's own
+// figure where it reported one (agy), else its registry table's price; tokens
+// of a model with no published price stay tokens — never a guessed or another
+// provider's rate. What an amount means lives in the tooltip.
 
-import type { UserSummary } from '../../services/api-client'
+import type { EngineSpend, UserSummary } from '../../services/api-client'
 import { formatCost, formatTokens } from '../../utils/formatters'
 import { engineLabel } from '../../signals/engines'
 
-/** One line per plan-billed engine with usage, in the server's order. */
-export function apiEquivalentLines(u: UserSummary): Array<{ engine: string; text: string; tooltip: string }> {
-  const lines: Array<{ engine: string; text: string; tooltip: string }> = []
-  for (const [engine, c] of Object.entries(u.apiEquivalent ?? {})) {
-    if (c.apiEquivalentUsd <= 0 && c.unpricedTokens <= 0) continue
-    const name = engineLabel(engine)
+export interface CostLine {
+  engine: string
+  text: string
+  tooltip: string
+}
+
+/** What one engine's amount means, for tooltips. */
+export function spendNote(engine: string, c: EngineSpend): string {
+  const name = engineLabel(engine)
+  const notes: string[] = []
+  const table = c.usd - c.reportedUsd
+  if (c.reportedUsd > 0)
+    notes.push(
+      `${name} ${formatCost(c.reportedUsd)}: cost reported by ${name}${c.estimated ? ' (its own estimate)' : ''}.`,
+    )
+  if (table > 0 || (c.usd === 0 && c.unpricedTokens === 0)) notes.push(`${name} ${formatCost(table)}: ${c.note}.`)
+  if (c.unpricedTokens > 0)
+    notes.push(`${name}: no published API price for ${c.unpricedModels.join(', ')}: shown as tokens.`)
+  return notes.join(' ')
+}
+
+/** Older servers: Claude's `cost` and the plan-billed engines' `apiEquivalent`. */
+function legacyCosts(u: UserSummary): Record<string, EngineSpend> {
+  const out: Record<string, EngineSpend> = {}
+  if (u.cost > 0)
+    out.claude = {
+      usd: u.cost,
+      reportedUsd: 0,
+      estimated: false,
+      unpricedTokens: 0,
+      unpricedModels: [],
+      pricesAsOf: null,
+      note: 'session cost at Anthropic API prices',
+      basis: 'Anthropic API prices',
+    }
+  for (const [engine, c] of Object.entries(u.apiEquivalent ?? {}))
+    out[engine] = { ...c, usd: c.apiEquivalentUsd, reportedUsd: 0, estimated: false, basis: c.note }
+  return out
+}
+
+/** One line per engine with spend, in the server's order. */
+export function costLines(u: UserSummary): CostLine[] {
+  const lines: CostLine[] = []
+  for (const [engine, c] of Object.entries(u.costs ?? legacyCosts(u))) {
+    if (c.usd <= 0 && c.unpricedTokens <= 0) continue
     const parts: string[] = []
-    const notes: string[] = []
-    if (c.apiEquivalentUsd > 0) {
-      parts.push(`≈${formatCost(c.apiEquivalentUsd)} API`)
-      notes.push(`${name} ≈${formatCost(c.apiEquivalentUsd)}: ${c.note}.`)
-    }
-    if (c.unpricedTokens > 0) {
-      parts.push(`${formatTokens(c.unpricedTokens)} tok`)
-      notes.push(`${name}: no published API price for ${c.unpricedModels.join(', ')}: shown as tokens.`)
-    }
-    lines.push({ engine, text: parts.join(' + '), tooltip: notes.join(' ') })
+    if (c.usd > 0) parts.push(formatCost(c.usd))
+    if (c.unpricedTokens > 0) parts.push(`${formatTokens(c.unpricedTokens)} tok`)
+    lines.push({ engine, text: parts.join(' + '), tooltip: spendNote(engine, c) })
   }
   return lines
 }

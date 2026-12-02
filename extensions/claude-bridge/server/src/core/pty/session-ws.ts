@@ -741,6 +741,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 cwd: msg.cwd,
                 cols: msg.cols,
                 rows: msg.rows,
+                effort: typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
                 basePrompt: msg.basePrompt,
                 ...thinkingDisplayChoice(msg.thinkingDisplay),
                 transcriptMirrorDir: msg.transcriptMirrorDir,
@@ -1130,6 +1131,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 cols: msg.cols,
                 rows: msg.rows,
                 resumeConversationId: msg.conversationId,
+                effort: typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
                 noSpawnOnNotFound: msg.noSpawnOnNotFound === true,
                 ...(resumeEngine ? { engine: resumeEngine } : {}),
                 // A resumed session respawns the CLI, so it must carry the

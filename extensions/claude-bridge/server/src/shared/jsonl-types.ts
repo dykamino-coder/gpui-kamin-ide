@@ -76,6 +76,9 @@ export interface JsonlEntry {
   isSidechain?: boolean
   timestamp?: string
   sessionId?: string
+  engine?: string
+  conversationId?: string
+  usageKind?: 'response' | 'service'
   cwd?: string
   version?: string
   permissionMode?: string

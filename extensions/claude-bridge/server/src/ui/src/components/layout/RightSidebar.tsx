@@ -1,13 +1,17 @@
 import { memo } from 'preact/compat'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { selectTokenId } from '../../signals/ui'
-import { formatTokens, formatCost } from '../../utils/formatters'
+import { formatTokens } from '../../utils/formatters'
 import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
 import { refreshUsers, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
+import { dashboardEngines } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
-import { apiEquivalentLines, engineTokensTooltip } from './user-engine-lines'
+import { costLines, engineTokensTooltip } from './user-engine-lines'
+
+const engineColor = (id: string): string =>
+  dashboardEngines.value.find((engine) => engine.id === id)?.color ?? 'var(--accent-green)'
 
 // Explicit, labelled sort. The order is frozen between data refreshes so rows
 // never jump under the pointer; new users are appended, and a "Re-sort" button
@@ -133,22 +137,14 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
               {formatTokens(u.contextTokens)}
             </span>
           )}
-          {u.cost > 0 && (
-            <span
-              class={styles.userMetaItem}
-              title="Claude estimated USD cost"
-              style={{ color: 'var(--accent-green)' }}
-            >
-              {formatCost(u.cost)}
-            </span>
-          )}
-          {apiEquivalentLines(u).map((line) => (
+          {costLines(u).map((line) => (
             <span
               key={line.engine}
               class={styles.userMetaItem}
               title={line.tooltip}
               style={{ color: 'var(--accent-green)' }}
             >
+              <i class={styles.engineDot} style={{ background: engineColor(line.engine) }} />
               {line.text}
             </span>
           ))}

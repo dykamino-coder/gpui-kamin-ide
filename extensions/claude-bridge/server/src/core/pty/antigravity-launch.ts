@@ -13,7 +13,7 @@ import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
 import { forgetClaudeMode, isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
-import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
+import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
 import {
   AGY_EFFORTS,
@@ -40,8 +40,10 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { antigravityTitle } from './antigravity-title'
 import { autoCompactThreshold } from './auto-compact'
-import { driverSettles, settleTerminalCommand } from './terminal-command-receipts'
+import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
+import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { bridgeToolName } from './antigravity-steps'
@@ -53,7 +55,7 @@ import {
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
-import { AGY_KEYS_ELSEWHERE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { prepareAtFirstPrompt } from './session-input-coordinator'
 import { declareConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
@@ -90,9 +92,8 @@ const AGY_AUTO_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
 const agyModelWindows = new Map<string, number>()
 /** The title of agy 1.5.20's /rewind picker (live 02.12). */
 const AGY_REWIND_PICKER = 'Rewind Conversation'
-/** A queued message while agy's console shows anything but its prompt. */
-const AGY_PROMPT_AWAY =
-  "Waiting for Antigravity's prompt: its console shows a picker, panel or menu. Close it (Esc in the console) to send this message."
+/** agy 1.5.20's answer to /compact with nothing to compact (live 02.12). */
+const AGY_NOTHING_TO_COMPACT = 'Nothing to compact yet'
 /** How long one wait of the /rewind watch lasts before it is armed again. */
 const REWIND_WATCH_MS = 24 * 3600_000
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
@@ -181,6 +182,7 @@ const AGY_TOOLS_LATER =
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  terminalCommands: { clear: 'clear', reset: 'clear', new: 'clear', compact: 'compact', rewind: 'rewind' },
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
@@ -263,6 +265,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
   let identityPublicationPending = false
+  let nextTitlePoll = 0
   const identity = new AntigravityConversationIdentity()
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
@@ -286,6 +289,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const drain = (required = false) => {
     try {
       transcript?.drain()
+      if (transcript && nativeId && session && Date.now() >= nextTitlePoll) {
+        nextTitlePoll = Date.now() + 2000
+        const title = antigravityTitle(appDir, nativeId)
+        if (title) {
+          transcript.title(title)
+          publishSessionTitle(session, title)
+        }
+      }
       failed = false
     } catch (error) {
       failed = true
@@ -362,6 +373,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       throw error
     }
     nativeId = id
+    nextTitlePoll = 0
     identity.committed()
     identityPublicationPending = false
     // The new conversation is the receipt of a terminal-delivered /clear, as
@@ -407,6 +419,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   }
   // The chat's limits row: the quota windows of the shared account for the
   // chat's model, as agy's own /usage reports them (antigravity-usage.ts).
+  const quotaResets = new Map<string, string>()
   const publishUsage = (afterTurn = false) => {
     const fresh = afterTurn && Date.now() - lastUsageReadAt >= USAGE_REFRESH_MS
     Promise.all([loadAntigravityUsage(fresh), loadAntigravityModels().catch(() => [] as AgyModel[])]).then(
@@ -417,7 +430,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (!session || session.state !== 'running' || !read) return
         // agy's name of the chat's model family (`Gemini 4 Neon (High)` → `Gemini 4 Neon`).
         const name = models.find((m) => m.id === session!.model)?.name.replace(/\s*\([^()]*\)\s*$/, '')
-        const windows = agyUsageWindows(read.buckets, name)
+        const windows = agyUsageWindows(read.buckets, name, quotaResets)
         if (!windows.length) return
         sendToClient(session.ws, {
           type: 'session:usage',
@@ -528,6 +541,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return undefined
       }
       case 'Status': {
+        learnQuota(payload.quota)
         learnShape(payload)
         learnModel(payload)
         learnCost(payload)
@@ -671,6 +685,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // The status line's fields, as key and value type (nested one level), once
   // per new shape: which of agy's own numbers Bridge could show.
   const statusShapes = new Set<string>()
+  // StatusLineData.quota uses /usage bucket ids and a relative countdown.
+  // Observe the deadline once per payload, never when the cached quota is read.
+  const learnQuota = (quota: unknown) => {
+    if (!record(quota)) return
+    for (const [id, value] of Object.entries(quota).slice(0, 50)) {
+      if (!record(value)) continue
+      const seconds = value.reset_in_seconds
+      if (value.disabled === true) quotaResets.delete(id)
+      else if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 && seconds < 366 * 86400)
+        quotaResets.set(id, new Date(Date.now() + seconds * 1000).toISOString())
+      else quotaResets.delete(id)
+    }
+  }
   const learnShape = (status: Record<string, unknown>) => {
     const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
     const shape = Object.entries(status)
@@ -798,9 +825,35 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // The panel is closed only once it shows the loaded server: an Esc while it
   // still loads only cancels that step, the panel stays and takes the message
   // (live turn 12). The message goes on when agy's prompt footer is back.
+  const refusalScreen = new CommandRefusalScreen(
+    AGY_NOTHING_TO_COMPACT,
+    (id) => {
+      if (session)
+        refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`, id)
+    },
+    AGY_PROMPT_READY,
+  )
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
-  const promptFooter = new PromptFooter(AGY_PROMPT_READY, AGY_KEYS_ELSEWHERE)
+  // A repaint request is a resize by one column and back: agy redraws its
+  // whole screen, its footer last.
+  const promptFooter = new PromptFooter({
+    prompt: AGY_PROMPT_READY,
+    elsewhere: AGY_KEYS_ELSEWHERE,
+    navigation: AGY_KEYS_NAVIGATE,
+    redraw: () => {
+      const pty = session?.pty
+      if (!pty || session?.state !== 'running') return
+      const { cols, rows } = pty
+      const temporaryCols = Math.max(2, cols - 1)
+      pty.resize(temporaryCols, rows)
+      setTimeout(() => {
+        if (session?.state === 'running' && pty.cols === temporaryCols && pty.rows === rows) pty.resize(cols, rows)
+      }, 60).unref()
+    },
+    assumed: ({ redrawn }) =>
+      diagnostic('prompt footer not seen; quiet screen taken as the prompt', { redrawn: String(redrawn) }),
+  })
   // The next time agy's screen shows `text` (styles stripped: agy colors parts
   // of a line), or false after `ms` or once `signal` aborts.
   const nextOutput = (text: string, ms: number, signal?: AbortSignal) =>
@@ -824,8 +877,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     })
   const outputArrived = (data: string) => {
     for (const waiter of [...outputWaiters]) {
-      waiter.tail = (waiter.tail + data).slice(-2048)
-      if (stripVTControlCharacters(waiter.tail).includes(waiter.text)) waiter.seen(true)
+      const combined = waiter.tail + data
+      if (stripVTControlCharacters(combined).includes(waiter.text)) waiter.seen(true)
+      else waiter.tail = combined.slice(-2048)
     }
   }
   // The CLI ended or the chat closed: nothing waits for agy's screen or its
@@ -904,6 +958,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (timer) clearInterval(timer)
     clearTimeout(authTimer)
     endWaits()
+    refusalScreen.dispose()
     cliLife.abort()
     drain()
     if (session) session.nativeHooks = undefined
@@ -1036,9 +1091,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // each only at that prompt (terminal-delivery.ts).
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
-      promptWait: (since) => (promptFooter.ready(since) ? undefined : AGY_PROMPT_AWAY),
+      promptWait: (since) => {
+        const why = promptFooter.wait(since)
+        return why && `Waiting for Antigravity: ${why}.`
+      },
     })
-    driverSettles(session, { rewind: 'rewind' })
+    driverSettles(session, (command) => {
+      if (command.source === 'compact') refusalScreen.delivered(command.id)
+    })
+    session.arrowsNavigate = () => promptFooter.arrowsNavigate()
     control.parser.report = questionBeforePrompt
     host.register(session)
     // A chat that names its model at launch shows its limits at once.
@@ -1062,6 +1123,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pty.onData((data) => {
       promptFooter.output(data)
       outputArrived(data)
+      refusalScreen.resize(pty.cols, pty.rows)
+      refusalScreen.output(data)
       authTail = (authTail + data).slice(-8192)
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''

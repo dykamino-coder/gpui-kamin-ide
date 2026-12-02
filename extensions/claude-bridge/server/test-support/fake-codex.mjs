@@ -485,9 +485,9 @@ async function runTurn(t, turnId, text, context = []) {
         additionalDetails: null,
       }
       notify('error', { threadId: t.id, turnId, error, willRetry: false })
-    } else if (text.startsWith('/fake-recall ')) {
+    } else if (text.startsWith('/fake-recall ') || text.startsWith('recall ')) {
       const [command, ...rest] = text.split('\n')
-      const word = command.slice('/fake-recall '.length).trim()
+      const word = command.slice(command.startsWith('/') ? '/fake-recall '.length : 'recall '.length).trim()
       // Its session context, everything the thread was told, its own answers.
       const known = [t.instructions ?? '', ...(t.inputs ?? []).slice(0, -1), rest.join('\n'), ...(t.said ?? [])]
       const lines = known

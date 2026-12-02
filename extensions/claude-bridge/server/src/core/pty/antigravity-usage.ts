@@ -108,7 +108,11 @@ export function parseAgyUsage(stdout: string): Quotas {
  *  the family); a model no group names shows none rather than another group's.
  *  The 5-hour and weekly windows take the ids the Claude status line uses, so
  *  the row labels them 5h and 7d. */
-export function agyUsageWindows(buckets: readonly AgyBucket[], modelName: string | null | undefined) {
+export function agyUsageWindows(
+  buckets: readonly AgyBucket[],
+  modelName: string | null | undefined,
+  countdowns?: ReadonlyMap<string, string>,
+) {
   const name = modelName?.trim().toLowerCase()
   const ids: Record<string, string> = { '5h': 'five_hour', weekly: 'seven_day' }
   return buckets.flatMap((bucket) =>
@@ -118,7 +122,7 @@ export function agyUsageWindows(buckets: readonly AgyBucket[], modelName: string
             id: ids[bucket.window]!,
             label: `${bucket.group} ${bucket.window}`,
             percent: Math.round((1 - bucket.remaining) * 1000) / 10,
-            resetsAt: bucket.resetsAt,
+            resetsAt: bucket.resetsAt ?? countdowns?.get(bucket.id) ?? null,
           },
         ]
       : [],
