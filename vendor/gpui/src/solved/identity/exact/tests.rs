@@ -114,3 +114,38 @@ fn retrying_a_fragment_outside_its_construction_scope_reuses_its_name() {
     assert_eq!(first, named(make()));
     assert_eq!(count, names.borrow().identities.len());
 }
+
+#[test]
+fn acceptance_releases_probe_names_and_records_without_renumbering_fragments() {
+    use crate::solved::{SolvedLayout, SolvedNode};
+    use crate::solved::record::{AnswerKey, Output, Read};
+    let layout = SolvedLayout::document();
+    let names = layout.0.borrow().names.clone().unwrap();
+    let (accepted, probe, identity);
+    {
+        let _frame = begin(names.clone());
+        accepted = build(20, 2);
+        identity = names.borrow().identity(accepted);
+        let mut last = 0;
+        for _ in 0..1024 {
+            let _measure = measure();
+            last = build(20, 2);
+        }
+        probe = last;
+    }
+    {
+        let mut record = layout.0.borrow_mut();
+        record.nodes.insert((accepted, 1), SolvedNode::default());
+        record.nodes.insert((probe, 1), SolvedNode::default());
+        record.answers.insert(AnswerKey { node: probe, pass: 1, read: Read::Memo, args: 0 }, Box::new(7u32));
+        record.outputs.insert(probe, Output { value: Rc::new(7u32), report: |_, _| {} });
+    }
+    let sealed = layout.accept().unwrap();
+    assert_eq!((sealed.nodes(), sealed.answers(), sealed.outputs()), (1, 0, 0));
+    assert_eq!(names.borrow().identity(probe), None);
+    assert_eq!(names.borrow().identity(accepted), identity);
+    let count = names.borrow().identities.len();
+    let _frame = begin(names.clone());
+    assert_eq!(build(20, 2), accepted);
+    assert_eq!(names.borrow().identities.len(), count);
+}

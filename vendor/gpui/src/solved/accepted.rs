@@ -35,6 +35,13 @@ impl SolvedLayout {
         }
         if let Some(names) = &record.names {
             names.borrow_mut().freeze();
+            // Intrinsic probes cannot be requested when serving accepted geometry.
+            record.nodes.retain(|(id, _), _| !super::identity::Names::is_probe(*id));
+            record.answers.retain(|key, _| !super::identity::Names::is_probe(key.node));
+            record.outputs.retain(|id, _| !super::identity::Names::is_probe(*id));
+            record.nodes.shrink_to_fit();
+            record.answers.shrink_to_fit();
+            record.outputs.shrink_to_fit();
         }
         record.sealed = true;
         drop(record);
