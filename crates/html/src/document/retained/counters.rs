@@ -104,6 +104,11 @@ impl Document {
         .collect()
     }
 
+    /// The box tree's census for the journal (`why::shape`).
+    pub(crate) fn box_census(&self) -> [usize; 3] {
+        self.state.boxes.borrow().census()
+    }
+
     /// Far blocks laid out from their kept layout subtree (`layout::reuse::far`).
     #[cfg(test)]
     pub(crate) fn far_blocks(&self) -> u64 {

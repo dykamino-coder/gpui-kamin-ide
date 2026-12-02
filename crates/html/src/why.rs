@@ -26,7 +26,12 @@ pub use kamin_style::journal::{
 };
 mod report;
 pub(crate) mod root;
+mod shape;
+pub use shape::to_json as document_shape;
 mod text;
+/// `engine_bench --interest-px`: the interest past the root scrollport.
+#[cfg(feature = "engine-bench")]
+pub use kamin_layout::interactive::scroll_animation::set_bench_interest as set_scroll_interest;
 pub use report::{Report, Watch, raster};
 pub use text::changes as owner_changes;
 #[cfg(feature = "why-profiler")]

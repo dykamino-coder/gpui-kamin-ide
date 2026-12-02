@@ -94,6 +94,8 @@ impl Watch {
             "memory": {"process_private_bytes": private},
         });
         window.update(cx, |view, window, cx| {
+            let mut fields = fields;
+            fields["document"] = kamin_html::why::document_shape(&view.doc);
             REPORT.with(|report| {
                 let mut report = report.borrow_mut();
                 let report = report.as_mut().expect("sample began a report");

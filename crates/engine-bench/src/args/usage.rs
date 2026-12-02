@@ -9,6 +9,8 @@ pub(crate) const USAGE: &str = "engine_bench <file.html> [--viewport WxH] [--run
 Scroll dispatches one wheel step of 120 px down beside the root bar, in its visible content (viewport centre if unavailable).\n\
     Smooth-scroll runs whole live-vsync trajectories of --scroll-step px; --why reports animation frames/builds.\n\
     --why-geometry adds each frame's geometry by node: sticky boxes (container, scrollport, shift) and scrollers.\n\
+    --interest-px N records N px past each side of the root scrollport (default 4000); past the document's\n\
+    height no part of it is culled: the cost of a layout pass without culling.\n\
     Hover-scroll turns a mouse wheel (a three-line notch) every --wheel-interval-ms (default 50) at the still --pointer,\n\
     on the live clock: latency from each step's arrival to the first frame showing it, frames, CPU per frame.\n\
     Edit alternates the input and a local edit (--edit, default text) through Document::update,\n\

@@ -14,6 +14,21 @@ use std::{
 /// `kPixelDistanceToExpand` (4000) whatever the gesture, not by its extent.
 const INTEREST: f32 = 4000.;
 
+#[cfg(any(feature = "engine-bench", feature = "engine-test-support"))]
+thread_local! {
+    /// `engine_bench --interest-px` or a test: the interest of the documents
+    /// of this thread; zero keeps `INTEREST`. A whole-document interest bounds
+    /// what a layout pass without culling costs (every cull reads the content
+    /// mask, which under the root scroll node is this interest).
+    static BENCH_INTEREST: Cell<f32> = const { Cell::new(0.) };
+}
+
+/// Set the interest of the documents of this thread (`--interest-px`).
+#[cfg(any(feature = "engine-bench", feature = "engine-test-support"))]
+pub fn set_bench_interest(px: f32) {
+    BENCH_INTEREST.with(|i| i.set(px));
+}
+
 /// A document's animated scrollports and displayed animation frames.
 pub struct Tracker {
     frame: Cell<bool>,
@@ -64,6 +79,13 @@ impl Tracker {
             .unwrap_or_else(|| self.origin.elapsed())
     }
     pub fn margin(&self) -> Pixels {
+        #[cfg(any(feature = "engine-bench", feature = "engine-test-support"))]
+        {
+            let bench = BENCH_INTEREST.with(Cell::get);
+            if bench > 0. {
+                return px(bench);
+            }
+        }
         px(INTEREST)
     }
     pub(super) fn frame(&self) {

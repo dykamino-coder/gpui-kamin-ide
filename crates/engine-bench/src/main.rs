@@ -128,6 +128,9 @@ fn entry() -> Result<(), Box<dyn std::error::Error>> {
     if args.trace_frames {
         diagnostics::trace_frames();
     }
+    if let Some(px) = args.interest {
+        kamin_html::why::set_scroll_interest(px);
+    }
     if cfg!(debug_assertions) {
         return Err("measurement requires --profile release (debug assertions are enabled)".into());
     }

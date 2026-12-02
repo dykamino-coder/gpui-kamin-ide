@@ -4,6 +4,8 @@ mod coverage;
 mod driver;
 mod motion;
 pub(crate) use coverage::Tracker;
+#[cfg(any(feature = "engine-bench", feature = "engine-test-support"))]
+pub use coverage::set_bench_interest;
 use gpui::{App, Pixels, Point, ScrollHandle, Window, point, px};
 use motion::Motion;
 pub use motion::Source;

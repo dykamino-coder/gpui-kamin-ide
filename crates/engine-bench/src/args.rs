@@ -1,6 +1,7 @@
 //! Проверяемые параметры CLI; не читает конфигурацию WPT.
 
 pub(super) mod animation;
+mod interest;
 use std::path::PathBuf;
 
 /// Наименьшее окно устойчивой памяти (`--memory-settle-ms`) после последнего кадра.
@@ -77,6 +78,8 @@ pub(super) struct Args {
     /// A timed series also stops once its frame totals are stable: relative MAD
     /// (median absolute deviation over the median) at most this; 0 = off.
     pub(super) stable_mad: f64,
+    /// `--interest-px`: the root scrollport's recorded interest (`interest`).
+    pub(super) interest: Option<f32>,
 }
 
 impl Args {
@@ -117,6 +120,7 @@ impl Args {
             series_ms: 0,
             min_runs: 1,
             stable_mad: 0.0,
+            interest: None,
         };
         while let Some(flag) = args.next() {
             if flag == "--json" {
@@ -193,6 +197,7 @@ impl Args {
                 "--frame-diff-dir" => out.frame_diff_dir = Some(value.into()),
                 "--fresh-check-dir" => out.fresh_check_dir = Some(value.into()),
                 "--why" => out.why = Some(value.into()),
+                "--interest-px" => out.interest = Some(interest::parse(&value)?),
                 "--pointer" => {
                     let (x, y) = value.split_once(',').ok_or("pointer must be X,Y")?;
                     out.pointer = Some((x.parse()?, y.parse()?));

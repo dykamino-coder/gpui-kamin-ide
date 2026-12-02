@@ -96,6 +96,20 @@ impl BoxTree {
         self.arena.iter()
     }
 
+    /// DevTools `why`: the live boxes, the boxes holding a layout result and
+    /// those whose result has line fragments.
+    pub fn census(&self) -> [usize; 3] {
+        let mut out = [0; 3];
+        for (_, record) in self.arena.iter() {
+            out[0] += 1;
+            if let Some(slot) = &record.layout_slot {
+                out[1] += 1;
+                out[2] += usize::from(slot.inline.is_some());
+            }
+        }
+        out
+    }
+
     /// Publish an accepted input of the same shape.
     /// The source is given by the DOM NodeKey, the synthetic role apart from it.
     #[cfg(any(test, feature = "engine-test-support"))]

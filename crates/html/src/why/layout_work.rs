@@ -17,7 +17,20 @@ pub(super) fn render(out: &mut String, profile: &Value) {
             let _ = writeln!(out, "    {name}: {:.3} ms", ns as f64 / 1_000_000.0);
         }
     }
+    let parts = profile["build_self_ns"].as_object().into_iter().flatten();
+    let parts: Vec<String> = parts
+        .filter_map(|(name, ns)| Some((name, ns.as_u64().filter(|ns| *ns != 0)?)))
+        .map(|(name, ns)| format!("{name}={:.3}", ns as f64 / 1e6))
+        .collect();
+    if !parts.is_empty() {
+        let _ = writeln!(out, "    build self ms (sum = build): {}", parts.join(" "));
+    }
     let c = &profile["counts"];
+    let _ = writeln!(
+        out,
+        "    tree nodes visited={} rebuilt={}",
+        c["tree_nodes_visited"], c["rebuilt_nodes"]
+    );
     let _ = writeln!(
         out,
         "    layout units={} repeated in frame={} same as last frame={}; probes={} shaped={}/{} split={}/{}",
@@ -41,8 +54,9 @@ mod tests {
         assert!(out.is_empty());
         super::render(
             &mut out,
-            &serde_json::json!({"intervals_inclusive_ns": {"line_break_ns": 2500000}, "counts": {"layout_units": 4, "layout_units_same_as_last_frame": 1}}),
+            &serde_json::json!({"intervals_inclusive_ns": {"line_break_ns": 2500000}, "counts": {"layout_units": 4, "layout_units_same_as_last_frame": 1}, "build_self_ns": {"build_self_paragraph_ns": 1500000, "build_self_stage_ns": 0}}),
         );
+        assert!(out.contains("build self ms (sum = build): build_self_paragraph_ns=1.500\n"));
         assert!(out.contains("overlapping; do not sum"));
         assert!(out.contains("line_break_ns: 2.500 ms"));
         assert!(out.contains("layout units=4"));

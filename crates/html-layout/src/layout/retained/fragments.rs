@@ -50,6 +50,11 @@ pub struct InlineFragments {
     lines: Option<(f32, f32)>,
 }
 
+#[cfg(feature = "heap-report")]
+kamin_heap::no_heap!(Fragment);
+#[cfg(feature = "heap-report")]
+kamin_heap::heap_fields!(InlineFragments { items });
+
 impl InlineFragments {
     /// Start the fragments of a paragraph painted in frame `stamp`: a new
     /// frame replaces the last one's, another paragraph of the same frame

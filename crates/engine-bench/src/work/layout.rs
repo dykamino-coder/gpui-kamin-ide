@@ -43,8 +43,23 @@ fn profile(counters: &kamin_html::work::Snapshot) -> Value {
             Counter::LineBreakNs,
             Counter::LayoutRepeatedInFrameNs,
             Counter::LayoutSameAsLastFrameNs,
+            Counter::ScrollBuildNs,
+            Counter::BoxStageNs,
+            Counter::ParagraphBuildNs,
+        ]),
+        // The elements' build by part: self-times, they sum to the outermost
+        // build interval (`kamin_html::work::time_self`), as a profiler's do.
+        "build_self_ns": map(&[
+            Counter::BuildSelfScrollNs,
+            Counter::BuildSelfElementNs,
+            Counter::BuildSelfMergedNs,
+            Counter::BuildSelfChildrenNs,
+            Counter::BuildSelfParagraphNs,
+            Counter::BuildSelfStageNs,
         ]),
         "counts": map(&[
+            Counter::TreeNodesVisited,
+            Counter::RebuiltNodes,
             Counter::BandProbeCalls,
             Counter::BandIntrinsicCalls,
             Counter::FloatChildBuilds,

@@ -23,3 +23,6 @@ pub struct LayoutSlot {
     /// until such a paragraph is painted.
     pub ink: Option<(u64, Option<gpui::Bounds<gpui::ScaledPixels>>)>,
 }
+
+#[cfg(feature = "heap-report")]
+kamin_heap::heap_fields!(LayoutSlot { inline });
