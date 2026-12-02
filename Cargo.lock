@@ -4049,7 +4049,6 @@ dependencies = [
  "markup5ever_rcdom 0.39.0+unofficial",
  "resvg 0.48.1",
  "roxmltree 0.21.1",
- "simplecss",
  "svgtypes 0.16.1",
  "tracing",
  "unicode-bidi",

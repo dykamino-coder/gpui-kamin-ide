@@ -86,16 +86,29 @@ fn used_viewport_supplies_the_child_percentage_reference_without_a_viewbox() {
 
 #[test]
 fn serialized_presentation_shares_raster_work_across_local_resource_names() {
+    serialized_presentation(false);
+}
+
+#[test]
+fn serialized_gradients_share_work_and_keep_paint_edges() {
+    serialized_presentation(true);
+}
+
+fn serialized_presentation(gradient: bool) {
     use crate::resources::images::{store::ImageStore, svg_raster::RasterRequest};
     use std::sync::Arc;
 
     let doc = DocumentValues::detached(Default::default());
     let markup: Vec<_> = (0..8)
         .map(|i| {
+            let defs = if gradient {
+                format!("<linearGradient id='g{i}'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient><linearGradient id='h{i}'><stop stop-color='yellow'/></linearGradient>")
+            } else { String::new() };
+            let fill = if gradient { format!("url(#g{i})") } else { "#397".into() };
             let root = find(
                 &parse(
                     &format!(
-                        "<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' overflow='visible'><defs><filter id='f{i}'><feTurbulence baseFrequency='.05' numOctaves='3'/><feDisplacementMap in='SourceGraphic' scale='3'/></filter></defs><rect width='20' height='20' fill='#397' filter='url(#f{i})'/></svg>"
+                        "<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' overflow='visible'><defs>{defs}<filter id='f{i}'><feTurbulence baseFrequency='.05' numOctaves='3'/><feDisplacementMap in='SourceGraphic' scale='3'/></filter></defs><rect width='20' height='20' fill='{fill}' filter='url(#f{i})'/></svg>"
                     ),
                     "",
                 ),
@@ -142,14 +155,23 @@ fn serialized_presentation_shares_raster_work_across_local_resource_names() {
             .rasterize_svg(&markup[7], req)
             .expect("fresh raster");
         assert_eq!(group[0].bytes, fresh.bytes);
-        let changed = markup[7].replace("fill:#397", "fill:red");
-        assert_ne!(changed, markup[7]);
-        let cached = store.rasterize_svg(&changed, req).expect("changed raster");
-        let fresh = ImageStore::default()
-            .rasterize_svg(&changed, req)
-            .expect("fresh changed raster");
-        assert!(!Arc::ptr_eq(&group[0], &cached));
-        assert_ne!(group[0].bytes, cached.bytes);
-        assert_eq!(cached.bytes, fresh.bytes);
+        let changes = if gradient {
+            vec![
+                markup[7].replace("url(#g7)", "url(#h7)"),
+                markup[7].replace("stop-color=\"red\"", "stop-color=\"lime\""),
+            ]
+        } else {
+            vec![markup[7].replace("fill:#397", "fill:red")]
+        };
+        for changed in changes {
+            assert_ne!(changed, markup[7]);
+            let cached = store.rasterize_svg(&changed, req).expect("changed raster");
+            let fresh = ImageStore::default()
+                .rasterize_svg(&changed, req)
+                .expect("fresh changed raster");
+            assert!(!Arc::ptr_eq(&group[0], &cached));
+            assert_ne!(group[0].bytes, cached.bytes);
+            assert_eq!(cached.bytes, fresh.bytes);
+        }
     }
 }
