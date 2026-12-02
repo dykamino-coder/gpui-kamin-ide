@@ -15,6 +15,15 @@ impl Browser {
         };
         self.stamp = crate::paths::stamp(path);
         #[cfg(feature = "why-profiler")]
+        if let Some(r) = self.hud.recorder.as_mut() {
+            let page = path.display().to_string();
+            r.action(
+                "open",
+                std::time::Instant::now(),
+                serde_json::json!({"page": page}),
+            );
+        }
+        #[cfg(feature = "why-profiler")]
         if let Some(journal) = &self.journal {
             journal.open_document(path);
         }

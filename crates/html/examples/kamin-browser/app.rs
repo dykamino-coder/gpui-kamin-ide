@@ -44,6 +44,13 @@ impl Browser {
         cx: &mut Context<Self>,
     ) -> Self {
         let bounds = cx.observe_window_bounds(window, |this, window, cx| this.resize(window, cx));
+        // Quitting ends a session as a stop does (its last frames and end).
+        #[cfg(feature = "why-profiler")]
+        cx.on_app_quit(|this: &mut Self, _| {
+            this.hud.stop_record();
+            async {}
+        })
+        .detach();
         let hud = crate::hud::Hud::new(window, cx);
         let hud_task = crate::hud::start(window, cx);
         let mut this = Self {
@@ -187,6 +194,12 @@ impl Browser {
                     "scale": window.scale_factor(),
                 },
             }));
+        }
+        #[cfg(feature = "why-profiler")]
+        if let Some(r) = self.hud.recorder.as_mut() {
+            let fields = serde_json::json!({"viewport": [self.viewport.0, self.viewport.1],
+                "scale": window.scale_factor()});
+            r.action("resize", std::time::Instant::now(), fields);
         }
         if let Some(page) = &self.page {
             let result = page.update(cx, |page, cx| {

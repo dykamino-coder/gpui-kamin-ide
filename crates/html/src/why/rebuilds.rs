@@ -4,7 +4,7 @@
 //! frame was built or replayed, the document's `request_layout` calls with
 //! their initiators, and the rows a geometry request recorded.
 
-use kamin_style::journal::{Draw, Rebuilds, Row, WORKS};
+use kamin_style::journal::{Draw, ROOT_PHASES, Rebuilds, Row, WORKS};
 use serde_json::{Map, Value, json};
 use std::fmt::Write;
 
@@ -25,10 +25,20 @@ fn top(t: Option<((kamin_style::journal::Work, &str, &str), u64)>) -> Value {
     })
 }
 
+/// The root's wall time by phase of a draw, in milliseconds (`ROOT_PHASES`).
+pub fn phases_ms(phases: Option<[std::time::Duration; 6]>) -> Value {
+    phases.map_or(Value::Null, |p| {
+        let map: Map<String, Value> = (ROOT_PHASES.iter().zip(p))
+            .map(|(name, d)| ((*name).to_owned(), json!(d.as_secs_f64() * 1000.)))
+            .collect();
+        Value::Object(map)
+    })
+}
+
 fn draw_json(d: &Draw) -> Value {
     json!({"draw": d.draw, "built": d.built, "nodes": by_work(d.nodes),
-        "records": by_work(d.records), "top": top(d.top), "layout_calls": d.layout_calls,
-        "miss": d.miss})
+        "records": by_work(d.records), "top": top(d.top), "cause": top(d.cause),
+        "layout_calls": d.layout_calls, "miss": d.miss, "phases_ms": phases_ms(d.phases)})
 }
 
 /// `frame["rebuilds"]`: the draws since the last sample, their records and calls.
@@ -37,6 +47,7 @@ pub fn to_json(r: &Rebuilds) -> Value {
         "nodes": by_work(r.counts.nodes),
         "records": by_work(r.counts.records),
         "top": top(r.counts.top()),
+        "cause": top(r.counts.cause()),
         "draws": r.draws.iter().map(draw_json).collect::<Vec<_>>(),
         "draws_more": r.draws_more,
         "entries": r.entries.iter().map(|e| json!({
@@ -120,7 +131,23 @@ pub(super) fn render(s: &mut String, f: &Value) {
                 t["nodes"]
             );
         }
+        if let Some(c) = d["cause"].as_object().filter(|_| d["cause"] != d["top"]) {
+            let _ = write!(
+                s,
+                "; cause {} {} {} ({} nodes)",
+                c["work"].as_str().unwrap_or(""),
+                c["source"].as_str().unwrap_or(""),
+                c["reason"].as_str().unwrap_or(""),
+                c["nodes"]
+            );
+        }
         let _ = writeln!(s, "; request_layout x{}", d["layout_calls"]);
+        if let Some(p) = d["phases_ms"].as_object() {
+            let phases: Vec<String> = (ROOT_PHASES.iter())
+                .map(|k| format!("{k}={:.3}", p[*k].as_f64().unwrap_or(0.)))
+                .collect();
+            let _ = writeln!(s, "    phases ms {}", phases.join(" "));
+        }
         let draw = &d["draw"];
         for e in (r["entries"].as_array().into_iter().flatten()).filter(|e| &e["draw"] == draw) {
             let _ = writeln!(

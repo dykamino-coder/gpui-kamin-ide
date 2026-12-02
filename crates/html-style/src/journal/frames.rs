@@ -3,12 +3,13 @@
 use super::{enabled, kept_here, with};
 
 /// Count a document painted in a window, `built` or a retained replay: the
-/// rebuild ledger's draw closes (`rebuild::roll`).
+/// rebuild ledger's draw closes (`rebuild::roll`) with the root's wall time
+/// by phase (`ROOT_PHASES`), when the root was observed.
 #[track_caller]
-pub fn window_frame(built: bool) {
+pub fn window_frame(built: bool, phases: Option<super::RootPhases>) {
     if enabled() && kept_here() {
         with(|journal| journal.window_frames += 1);
-        super::rebuild::roll(built);
+        super::rebuild::roll(built, phases);
     }
 }
 

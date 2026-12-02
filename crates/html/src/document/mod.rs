@@ -43,7 +43,7 @@ pub use crate::dom::outcome::{
     TraversalLimit,
 };
 pub use builder::DocumentBuilder;
-pub use revision::{ApplyError, Mutation, SourceNode};
+pub use revision::{ApplyError, Mutation, PointedElement, SourceNode};
 mod canvas_background;
 mod embedded;
 mod logical_properties;
