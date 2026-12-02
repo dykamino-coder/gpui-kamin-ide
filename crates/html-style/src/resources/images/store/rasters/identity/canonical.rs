@@ -30,10 +30,8 @@ pub(super) fn document(
                 }
                 let value = match name {
                     "id" => format!("_svg_{}", ids.get(attr.value())?),
-                    "href" => format!("#_svg_{}", ids.get(attr.value().strip_prefix('#')?)?),
-                    "style" => super::links::rewrite(attr.value(), ids)?,
-                    _ if super::iri_attribute(name) => super::links::rewrite(attr.value(), ids)?,
-                    _ => attr.value().to_owned(),
+                    "style" => super::links::style(attr.value(), ids)?,
+                    _ => super::links::property(name, attr.value(), ids)?,
                 };
                 out.push(' ');
                 if namespace.is_some() {

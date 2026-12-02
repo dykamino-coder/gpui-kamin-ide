@@ -33,19 +33,6 @@ pub fn root_tag(markup: &str) -> Option<&str> {
     Some(&markup[at..end])
 }
 
-/// A genuine nonpositive viewBox axis disables drawing.
-pub fn degenerate_viewbox(markup: &str) -> bool {
-    let Some(xml) = document(markup) else {
-        return false;
-    };
-    matches!(
-        xml.root_element()
-            .attribute("viewBox")
-            .map(str::parse::<svgtypes::ViewBox>),
-        Some(Err(svgtypes::ViewBoxError::InvalidSize))
-    )
-}
-
 /// Intrinsic dimensions: root width/height, with viewBox as the ratio fallback.
 pub fn svg_size(markup: &str) -> Intrinsic {
     let Some(xml) = document(markup) else {

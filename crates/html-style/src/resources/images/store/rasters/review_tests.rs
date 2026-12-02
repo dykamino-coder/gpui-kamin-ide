@@ -74,13 +74,11 @@ fn canonical_document_matches_the_original_uncached_pixel_producer() {
 
 #[test]
 fn root_dimensions_ignore_metadata_and_accept_xml_attribute_syntax() {
-    use crate::resources::images::vector::{degenerate_viewbox, svg_size};
+    use crate::resources::images::vector::svg_size;
     let svg = r#"<!-- <svg viewBox='0 0 0 0'> --><svg xmlns="http://www.w3.org/2000/svg" data-note="width='90' height='10' viewBox='0 0 0 0' >" width = '30' height = '20' viewBox = '0 0 60 40'/>"#;
     let size = svg_size(svg);
     assert_eq!(
         (size.w, size.h, size.ratio),
         (Some(30.0), Some(20.0), Some(1.5))
     );
-    assert!(!degenerate_viewbox(svg));
-    assert!(degenerate_viewbox(&svg.replace("0 0 60 40", "0 0 0 40")));
 }

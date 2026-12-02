@@ -13,6 +13,8 @@ use std::sync::{Arc, Mutex};
 mod identity;
 use identity::Identity;
 #[cfg(test)]
+mod parser_tests;
+#[cfg(test)]
 mod review_tests;
 #[cfg(test)]
 mod static_tests;

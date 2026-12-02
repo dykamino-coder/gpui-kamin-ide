@@ -1,4 +1,4 @@
-//! Rename closed URL tokens, retaining every declaration and its cascade order.
+//! Rename only target slices proven by the rasterizer's property parsers.
 
 use std::collections::HashMap;
 
@@ -11,45 +11,60 @@ pub(super) fn independent(value: &str) -> bool {
             .any(|s| lower.contains(s))
 }
 
-pub(super) fn rewrite(value: &str, ids: &HashMap<&str, usize>) -> Option<String> {
-    if !independent(value) {
-        return None;
+fn targets<'a>(name: &str, value: &'a str) -> Option<Vec<&'a str>> {
+    let mut targets = Vec::new();
+    match name {
+        "href" => targets.push(svgtypes::IRI::from_str(value).ok()?.0),
+        "fill" | "stroke" => {
+            if let svgtypes::Paint::FuncIRI(target, _) = svgtypes::Paint::from_str(value).ok()? {
+                targets.push(target);
+            }
+        }
+        "filter" => {
+            // usvg's filter consumer does not use FuncIRI's grammar.
+            for function in svgtypes::FilterValueListParser::from(value) {
+                if let svgtypes::FilterValue::Url(target) = function.ok()? {
+                    targets.push(target);
+                }
+            }
+        }
+        _ if super::iri_attribute(name) => {
+            targets.push(svgtypes::FuncIRI::from_str(value).ok()?.0);
+        }
+        _ => {}
     }
+    Some(targets)
+}
+
+pub(super) fn property(name: &str, value: &str, ids: &HashMap<&str, usize>) -> Option<String> {
+    replace(value, targets(name, value)?, ids)
+}
+
+pub(super) fn style(value: &str, ids: &HashMap<&str, usize>) -> Option<String> {
+    let mut links = Vec::new();
+    // Match usvg's declaration splitting, including importance and malformed CSS.
+    // Keep all original bytes outside the target slices returned by svgtypes.
+    for declaration in simplecss::DeclarationTokenizer::from(value) {
+        links.extend(targets(declaration.name, declaration.value)?);
+    }
+    replace(value, links, ids)
+}
+
+fn replace(value: &str, targets: Vec<&str>, ids: &HashMap<&str, usize>) -> Option<String> {
     let mut out = String::new();
     let mut at = 0;
-    let bytes = value.as_bytes();
-    while at < bytes.len() {
-        let start = at;
-        if matches!(bytes[at], b'\'' | b'"') {
-            let quote = bytes[at];
-            at += 1;
-            while at < bytes.len() && bytes[at] != quote {
-                at += 1;
-            }
-            if at == bytes.len() {
-                return None;
-            }
-            at += 1;
-        } else if bytes[at].is_ascii_alphabetic() || matches!(bytes[at], b'_' | b'-') {
-            at += 1;
-            while at < bytes.len()
-                && (bytes[at].is_ascii_alphanumeric() || matches!(bytes[at], b'_' | b'-'))
-            {
-                at += 1;
-            }
-            if value[start..at].eq_ignore_ascii_case("url") {
-                // Use the rasterizer's URL grammar; ambiguous syntax stays exact.
-                // Proven IDs contain no closing delimiter, including in quotes.
-                let end = at + value[at..].find(')')? + 1;
-                let target = svgtypes::FuncIRI::from_str(&value[start..end]).ok()?.0;
-                out.push_str(&format!("url(#_svg_{})", ids.get(target)?));
-                at = end;
-                continue;
-            }
-        } else {
-            at += value[at..].chars().next()?.len_utf8();
+    for target in targets {
+        // These parsers return borrowed slices, not decoded or trimmed copies.
+        // Bounds checks also require each target to belong to this input.
+        let start = (target.as_ptr() as usize).checked_sub(value.as_ptr() as usize)?;
+        let end = start.checked_add(target.len())?;
+        out.push_str(value.get(at..start)?);
+        if value.get(start..end)? != target {
+            return None;
         }
-        out.push_str(&value[start..at]);
+        out.push_str(&format!("_svg_{}", ids.get(target)?));
+        at = end;
     }
+    out.push_str(value.get(at..)?);
     Some(out)
 }
