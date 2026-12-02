@@ -8,8 +8,8 @@
 
 use super::identity::Links;
 use super::sample::{Input, Row, Sample};
-use super::{Recorder, merge, ms};
-use kamin_html::why::{RebuildDraw as Draw, draw_phases_ms};
+use super::{Recorder, ms};
+use kamin_html::why::RebuildDraw as Draw;
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -59,7 +59,8 @@ impl Recorder {
             .collect();
         let mut inputs = std::mem::take(&mut self.inputs);
         inputs.extend(s.inputs.iter().copied());
-        let links = Links::collect(&mut self.pending, &inputs);
+        self.window_links.extend(s.frame_inputs);
+        let links = Links::collect(&mut self.pending, &inputs, &self.window_links);
         self.frames += frames.len() as u64;
         for (row, own) in &frames {
             self.line(self.frame_line(row, own, &inputs, panel, &links));
@@ -78,10 +79,23 @@ impl Recorder {
         self.answer(&frames, &links, false);
         self.inputs = s.inputs;
         if s.skipped > 0 || s.lost > 0 || more > 0 {
-            let t = self.ms(Instant::now());
-            self.line(json!({"t": t, "kind": "skipped", "frames": s.skipped,
+            let at = Instant::now();
+            self.line(json!({"t": self.ms(at), "until_ns": self.timestamp_id(at),
+                "kind": "skipped", "frames": s.skipped,
+                "from_t": self.ms(self.covered), "from_ns": self.timestamp_id(self.covered),
                 "lost_entries": s.lost, "draws_past_bound": more}));
         }
+        self.covered = self
+            .pending
+            .iter()
+            .map(|p| p.dispatch.unwrap_or(p.at))
+            .min()
+            .unwrap_or_else(Instant::now);
+        self.line(json!({"kind": "checkpoint", "t": self.ms(self.covered),
+            "from_ns": self.timestamp_id(self.covered)}));
+        let waiting: std::collections::HashSet<_> =
+            self.pending.iter().filter_map(|p| p.dispatch).collect();
+        self.window_links.retain(|input, _| waiting.contains(input));
     }
 
     /// Everything that invalidated the window for this frame, from its first
@@ -104,7 +118,11 @@ impl Recorder {
         let input = (inputs.iter())
             .filter(|i| i.invalidated && overlaps((i.start, i.end)))
             .count();
-        let counts: Vec<_> = own.iter().filter_map(|d| links.0.get(&d.draw)).collect();
+        let counts: Vec<_> = if let Some(c) = links.1.get(&row.draw_start) {
+            vec![c]
+        } else {
+            own.iter().filter_map(|d| links.0.get(&d.draw)).collect()
+        };
         let actions: usize = counts.iter().map(|c| c.linked).sum();
         let candidates: usize = counts.iter().map(|c| c.candidates).sum();
         let dispatches = counts
@@ -141,6 +159,8 @@ impl Recorder {
     /// Write the actions whose frame is known; all of them when `last`.
     pub(super) fn answer(&mut self, frames: &[Frame<'_>], links: &Links, last: bool) {
         let pending = std::mem::take(&mut self.pending);
+        let window_frames: std::collections::HashMap<_, _> =
+            frames.iter().map(|f| (f.0.draw_start, f)).collect();
         // Actions whose work joins one draw share its phases; each keeps
         // its own dispatch (`handling_ms`).
         let frames: std::collections::HashMap<_, _> = frames
@@ -148,7 +168,12 @@ impl Recorder {
             .flat_map(|frame| frame.1.iter().map(move |d| (d.draw, frame)))
             .collect();
         for mut p in pending {
-            let frame = frames.get(&p.draw).copied();
+            let window_frame = p
+                .dispatch
+                .and_then(|id| self.window_links.get(&id))
+                .and_then(|draw| window_frames.get(draw))
+                .copied();
+            let frame = window_frame.or_else(|| frames.get(&p.draw).copied());
             let missing = match (p.input, frame) {
                 (Some(i), _) if !i.invalidated => Some("the input asked for no frame"),
                 (None, _) if p.dispatch.is_some() && (last || p.waited >= WAIT) => {
@@ -168,9 +193,16 @@ impl Recorder {
                     continue;
                 }
             };
-            let counts = links.0.get(&p.draw);
+            let counts = window_frame
+                .and_then(|f| links.1.get(&f.0.draw_start))
+                .or_else(|| links.0.get(&p.draw));
             let mut line = self.action_line(p, frame.filter(|_| missing.is_none()), missing);
             if line["response"].is_object() {
+                line["response"]["link_source"] = json!(if window_frame.is_some() {
+                    "window_invalidation"
+                } else {
+                    "html_draw"
+                });
                 line["response"]["draw_shared_by"] = json!(counts.map_or(0, |c| c.linked));
                 line["response"]["draw_candidates"] = json!(counts.map_or(0, |c| c.candidates));
                 line["response"]["draw_dispatches"] =
@@ -178,44 +210,5 @@ impl Recorder {
             }
             self.line(line);
         }
-    }
-
-    fn action_line(&self, p: Pending, frame: Option<&Frame<'_>>, missing: Option<&str>) -> Value {
-        // The OS time counts only for an action inside an input dispatch,
-        // and is never after the dispatch began (its clock is coarser).
-        let os = (p.os.zip(p.input)).map(|(os, i)| os.min(i.start));
-        let began = os.or(p.input.map(|i| i.start)).unwrap_or(p.at);
-        let mut line = json!({"t": self.ms(began), "kind": "action"});
-        merge(&mut line, p.line);
-        line["draw"] = json!(p.draw);
-        // String encoding retains the full monotonic dispatch timestamp without
-        // millisecond rounding collisions; derived hover and move share it.
-        line["dispatch_id"] = p.input.map_or(Value::Null, |i| {
-            json!(match i.start.checked_duration_since(self.started) {
-                Some(d) => d.as_nanos().to_string(),
-                None => format!("-{}", (self.started - i.start).as_nanos()),
-            })
-        });
-        line["input"] = p.input.map_or(Value::Null, |i| {
-            json!({"os_t": os.map(|os| self.ms(os)), "start_t": self.ms(i.start),
-                "end_t": self.ms(i.end), "invalidated": i.invalidated})
-        });
-        line["response"] = frame.map_or(Value::Null, |(row, own)| {
-            let handled = p.input.map_or(p.at, |i| i.end);
-            let draw = own.iter().find(|d| d.draw == p.draw);
-            json!({"frame_t": self.ms(row.end),
-                "presentation_source": "gpui_platform_render_return",
-                "presentation_status": "unconfirmed", "renderer_success": null,
-                "input_delay_ms": (os.zip(p.input)).map(|(os, i)| ms(i.start - os)),
-                "handling_ms": p.input.map(|i| ms(i.end - i.start)),
-                "presentation_delay_ms": ms(row.end.saturating_duration_since(handled)),
-                "total_ms": ms(row.end.saturating_duration_since(began)),
-                "draw_ms": ms(row.draw_end - row.draw_start),
-                "present_ms": ms(row.end - row.present_start),
-                "phases_from_t": draw.and_then(|d| self.phases_from_t(&[d])),
-                "phases_ms": draw_phases_ms(draw.and_then(|d| d.phases))})
-        });
-        line["no_response"] = json!(missing);
-        line
     }
 }

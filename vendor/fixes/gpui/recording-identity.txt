@@ -3,3 +3,7 @@ InputTiming journal entry. Expose a read-only Window/WindowProfiler accessor
 instead of reconstructing identity from handler-time interval containment.
 See src/profiler/design.md for lifecycle and missing draw timing semantics.
 The host recording tests cover capture before paint and exact identity joins.
+Retain invalidating dispatch identities until their window draw consumes them
+and publish explicit InputFrame edges, so toolkit-only changes have responses
+without requiring an HTML draw or guessing from timestamp proximity.
+TestAppContext can request a platform-style window frame so UI-only responses are tested through draw and render-return, not draw alone.

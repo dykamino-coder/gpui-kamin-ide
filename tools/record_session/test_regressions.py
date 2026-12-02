@@ -73,8 +73,8 @@ class RegressionTests(unittest.TestCase):
 
     def test_cpu_samples_use_dispatch_boundaries_and_open_last_series(self):
         self.write([*({"kind": "load", "t": t} for t in (30, 900, 1200)),
-                    {"kind": "action", "t": 20, "action": "key", "input": {"start_t": 1000}},
-                    {"kind": "action", "t": 21, "action": "key", "input": {"start_t": 1100}}])
+                    {"kind": "action", "t": 20, "action": "key", "dispatch_id": "1000000000", "input": {"start_t": 1000}},
+                    {"kind": "action", "t": 21, "action": "key", "dispatch_id": "1100000000", "input": {"start_t": 1100}}])
         first, last = self.summary()["actions"]
         self.assertEqual(first["load_before"]["t"], 900)
         self.assertEqual(first["load_after"]["t"], 1200)
@@ -103,8 +103,8 @@ class RegressionTests(unittest.TestCase):
                      "present_ms": 150, "presentation_status": "unconfirmed"}])
         result = self.summary()
         self.assertEqual(result["frames"], 0)
-        self.assertEqual(result["slow_repeat_submissions"][0]["why"][0]["code"],
-                         "NO_NEW_DRAW_REASON_UNAVAILABLE")
+        self.assertEqual(result["slow_unpaired_submissions"][0]["why"][0]["code"],
+                         "DRAW_TIMING_UNAVAILABLE")
 
     def test_lossless_rotation_and_empty_rotated_tail(self):
         lines = self.write([{"kind": "action", "seq": 1, "t": 1, "action": "key"}])

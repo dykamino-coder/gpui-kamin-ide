@@ -111,6 +111,10 @@ fn a_stop_while_the_disk_is_behind_writes_its_last_frame() {
         &[],
     );
     let l = lines(&r.stop().unwrap());
-    assert_eq!(kinds(&l), ["header", "load", "frame", "end"], "{l:#?}");
-    assert_eq!(l[3]["queue_dropped"], 0);
+    assert_eq!(
+        kinds(&l),
+        ["header", "load", "frame", "checkpoint", "end"],
+        "{l:#?}"
+    );
+    assert_eq!(l[4]["queue_dropped"], 0);
 }

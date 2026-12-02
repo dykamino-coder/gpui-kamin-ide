@@ -17,9 +17,10 @@ impl Browser {
         #[cfg(feature = "why-profiler")]
         if let Some(r) = self.hud.recorder.as_mut() {
             let page = path.display().to_string();
-            r.action(
+            r.action_with_dispatch(
                 "open",
                 std::time::Instant::now(),
+                window.input_dispatch_start(),
                 serde_json::json!({"page": page}),
             );
         }

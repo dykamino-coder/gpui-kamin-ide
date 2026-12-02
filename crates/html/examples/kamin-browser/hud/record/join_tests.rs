@@ -29,7 +29,7 @@ fn dense_candidates_count_only_linked_actions_and_unique_exact_dispatches() {
         r.action_input("move", start, None, Some(id), json!({}));
     }
     // All handler times overlap all dispatches; only the captured identity can join them.
-    let links = identity::Links::collect(&mut r.pending, &inputs);
+    let links = identity::Links::collect(&mut r.pending, &inputs, &Default::default());
     assert_eq!(links.0.len(), 1);
     let count = links.0.values().next().unwrap();
     assert_eq!(

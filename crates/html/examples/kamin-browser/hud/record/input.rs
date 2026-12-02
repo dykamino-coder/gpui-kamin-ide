@@ -53,15 +53,17 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
             let v = view;
             window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
-                    let delta = match e.delta {
-                        ScrollDelta::Pixels(p) => json!({"px": [f32::from(p.x), f32::from(p.y)]}),
-                        ScrollDelta::Lines(l) => json!({"lines": [l.x, l.y]}),
-                    };
-                    let at = [f32::from(e.position.x), f32::from(e.position.y)];
                     let _ = v.update(cx, |b, cx| {
                         if !b.hud.recording() {
                             return;
                         }
+                        let delta = match e.delta {
+                            ScrollDelta::Pixels(p) => {
+                                json!({"px": [f32::from(p.x), f32::from(p.y)]})
+                            }
+                            ScrollDelta::Lines(l) => json!({"lines": [l.x, l.y]}),
+                        };
+                        let at = [f32::from(e.position.x), f32::from(e.position.y)];
                         let target = b.pointed(e.position, window, cx).as_ref().map(element);
                         b.record(window, |r, now, dispatch| {
                             r.action_input(

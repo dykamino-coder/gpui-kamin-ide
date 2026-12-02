@@ -42,6 +42,7 @@ impl Recorder {
             "draws": own.iter().map(|d| d.draw).collect::<Vec<_>>(),
             "cause": cause, "invalidated_by": by, "root_intervals": roots,
             "draw_start_t": self.ms(row.draw_start), "draw_end_t": self.ms(row.draw_end),
+            "draw_start_id": self.timestamp_id(row.draw_start),
             "present_start_t": self.ms(row.present_start),
             "presentation_source": "gpui_platform_render_return",
             "presentation_status": "unconfirmed", "renderer_success": null,

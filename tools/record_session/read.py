@@ -27,19 +27,19 @@ def parts(path):
 
 def read_session(path):
     files = parts(Path(path))
-    rows, warnings = [], []
+    rows, warnings, gaps = [], [], []
     header = None
     previous_seq = 0
     physical_lines = physical_bytes = 0
     ends = []
     interrupted = False
-    lost = False
+    lost = unbounded_loss = False
     if files[0][0] > 0:
-        lost = True
+        lost = unbounded_loss = True
         warnings.append("Earlier rotation parts are absent; this summary covers surviving evidence only.")
     for index, (part, file) in enumerate(files):
         if index and part != files[index - 1][0] + 1:
-            lost = True
+            lost = unbounded_loss = True
             warnings.append(f"Missing rotation parts before {file.name}")
         with file.open("rb") as source:
             first = True
@@ -61,7 +61,7 @@ def read_session(path):
                 if not isinstance(row, dict) or not isinstance(row.get("kind"), str):
                     raise ValueError(f"{file.name}:{line_number}: expected an object with kind")
                 if ends:
-                    lost = True
+                    lost = unbounded_loss = True
                     warnings.append(f"{file.name}:{line_number}: data after terminal end")
                 if first:
                     first = False
@@ -80,13 +80,20 @@ def read_session(path):
                     if not isinstance(seq, int) or isinstance(seq, bool) or seq <= previous_seq:
                         raise ValueError(f"{file.name}:{line_number}: non-increasing seq")
                     if seq != previous_seq + 1:
-                        lost = True
+                        lost = unbounded_loss = True
                         warnings.append(f"Missing sender seq {previous_seq + 1}..{seq - 1}")
                     previous_seq = seq
-                if (row["kind"] in ("queue_dropped", "skipped") or
+                if row["kind"] == "action" and row.get("input") and row.get("dispatch_id") is None:
+                    raise ValueError("recording lacks exact dispatch identity; legacy format 2 input cannot be summarized reliably")
+                if (row["kind"] == "queue_dropped" or
+                    row["kind"] == "skipped" and (row.get("lost_entries", 0) > 0 or row.get("draws_past_bound", 0) > 0) or
                     row["kind"] == "cut" and (row.get("dropped_lines", 0) > 0 or row.get("dropped_bytes", 0) > 0)):
                     lost = True
                     warnings.append(json.dumps(row, ensure_ascii=False, sort_keys=True))
+                    gaps.append({"from_t": row.get("from_t"), "until_t": row.get("t"),
+                                 "from_ns": row.get("from_ns"),
+                                 "until_ns": row.get("until_ns"),
+                                 "reason": row["kind"]})
                 rows.append(row)
                 if row["kind"] == "end":
                     ends.append(row)
@@ -101,7 +108,7 @@ def read_session(path):
                         expected["last_seq"] = previous_seq
                     for key, value in expected.items():
                         if row.get(key) != value:
-                            lost = True
+                            lost = unbounded_loss = True
                             warnings.append(f"end.{key}: recorded={row.get(key)!r}, observed={value}")
             if first:
                 interrupted = True
@@ -111,13 +118,23 @@ def read_session(path):
         warnings.append("NO end line: session may still be recording or was interrupted.")
     else:
         if len(ends) != 1:
-            lost = True
+            lost = unbounded_loss = True
             warnings.append(f"Expected one terminal end, found {len(ends)}")
         end = ends[-1]
         for key in ("dropped_lines", "queue_dropped", "failed_lines"):
             if end.get(key, 0):
-                lost = True
+                lost = unbounded_loss = True
                 warnings.append(f"end.{key}={end[key]}")
+    # Storage corruption without a trustworthy time bound must remain conservative.
+    # A torn tail only invalidates intervals still open at the surviving frontier.
+    if unbounded_loss:
+        gaps.append({"from_t": None, "until_t": None, "reason": "unbounded storage loss"})
+    if interrupted:
+        checkpoints = [r for r in rows if r["kind"] == "checkpoint"]
+        frontier = max(checkpoints, key=lambda r: int(r.get("from_ns", round(r["t"] * 1_000_000))), default={})
+        gaps.append({"from_t": frontier.get("t"), "from_ns": frontier.get("from_ns"),
+                     "until_t": None, "reason": "interrupted tail"})
     return {"header": header, "files": [file.name for _, file in files], "rows": rows,
+            "evidence_gaps": gaps,
             "warnings": warnings, "completeness": "lost" if lost else "interrupted" if interrupted else "complete",
             "evidence_status": "incomplete" if warnings else "complete"}

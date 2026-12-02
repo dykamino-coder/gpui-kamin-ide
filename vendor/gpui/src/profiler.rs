@@ -880,6 +880,8 @@ pub struct WindowProfiler {
     present_interval_histogram: Histogram<u64>,
     first_input_at: Option<Instant>,
     pending_input_count: u64,
+    // KaminIDE patch: retain exact causes until the next draw consumes them.
+    pending_frame_inputs: SmallVec<[Instant; 8]>,
     input_latency_histogram: Histogram<u64>,
     events_per_frame_histogram: Histogram<u64>,
     mid_draw_events_dropped: u64,
@@ -907,6 +909,7 @@ impl WindowProfiler {
             })?,
             first_input_at: None,
             pending_input_count: 0,
+            pending_frame_inputs: SmallVec::new(),
             input_latency_histogram: Histogram::new(3).map_err(|error| {
                 anyhow::anyhow!("Failed to create input latency histogram: {error}")
             })?,
@@ -935,10 +938,13 @@ impl WindowProfiler {
     // KaminIDE patch: expose the journal's exact active dispatch identity to recorders.
     /// Start of the innermost active input, before its journal entry closes.
     pub fn input_dispatch_start(&self) -> Option<Instant> {
-        self.active_activities.iter().rev().find_map(|activity| match activity {
-            WindowActivity::Input { started_at, .. } => Some(*started_at),
-            _ => None,
-        })
+        self.active_activities
+            .iter()
+            .rev()
+            .find_map(|activity| match activity {
+                WindowActivity::Input { started_at, .. } => Some(*started_at),
+                _ => None,
+            })
     }
 
     /// Records the end of an input dispatch.
@@ -979,6 +985,7 @@ impl WindowProfiler {
         } else {
             self.first_input_at.get_or_insert(started_at);
             self.pending_input_count += 1;
+            self.pending_frame_inputs.push(started_at);
         }
     }
 
@@ -1041,6 +1048,13 @@ impl WindowProfiler {
         let draw_duration = frame_timing.draw_duration();
         if !journal::power_interrupted_since(draw_start) {
             self.record_draw_timing(frame_timing);
+            for input_start in self.pending_frame_inputs.drain(..) {
+                if journal::frame_sample_is_valid(self.window_id, input_start) {
+                    journal::record_input_frame(self.window_id, input_start, draw_start);
+                }
+            }
+        } else {
+            self.pending_frame_inputs.clear();
         }
         journal::end_foreground_turn();
         draw_duration
@@ -1542,6 +1556,40 @@ mod tests {
         assert_eq!(snapshot.events_per_frame_histogram.len(), 1);
         assert_eq!(snapshot.events_per_frame_histogram.max(), 2);
         assert_eq!(snapshot.mid_draw_events_dropped, 0);
+    }
+
+    #[test]
+    fn invalidating_dispatches_have_exact_window_draw_edges_once() {
+        let (journal, _guard) = journal::install_test_foreground_journal(64, 4);
+        let mut collector = journal.collector();
+        let id = WindowId::from(77);
+        let mut profiler = WindowProfiler::new(id).unwrap();
+        let first = Instant::now();
+        for (offset, invalidated) in [(0, true), (1, true), (2, false)] {
+            begin_input_at(&mut profiler, first + Duration::from_nanos(offset));
+            profiler.end_input(invalidated);
+        }
+        profiler.begin_draw();
+        profiler.end_draw(Some(first), 2);
+        profiler.begin_draw();
+        profiler.end_draw(None, 0);
+        let edges: Vec<_> = collector
+            .collect_unseen()
+            .entries
+            .into_iter()
+            .filter_map(|e| match e {
+                journal::ForegroundJournalEntry::Event(journal::ForegroundEvent::InputFrame {
+                    window_id,
+                    input_start,
+                    draw_start,
+                }) => Some((window_id, input_start, draw_start)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(edges.len(), 2, "{edges:?}");
+        assert_eq!((edges[0].0, edges[0].1), (id, first));
+        assert_eq!(edges[1].1, first + Duration::from_nanos(1));
+        assert_eq!(edges[0].2, edges[1].2);
     }
 
     #[test]

@@ -82,6 +82,16 @@ pub enum ForegroundEvent {
     Action(ActionTiming),
     /// A dispatched platform input event.
     Input(InputTiming),
+    // KaminIDE patch: explicit causality for window-only input responses.
+    /// An invalidating dispatch consumed by this window draw (no work duration).
+    InputFrame {
+        /// Window that consumed the invalidation.
+        window_id: WindowId,
+        /// Exact dispatch identity.
+        input_start: Instant,
+        /// Exact draw identity.
+        draw_start: Instant,
+    },
     /// A completed window draw.
     Draw(FrameTiming),
     /// Work spent submitting a frame to the platform.
@@ -101,6 +111,7 @@ impl ForegroundEvent {
             Self::TaskPoll(timing) => timing.start,
             Self::Action(timing) => timing.start,
             Self::Input(timing) => timing.start,
+            Self::InputFrame { draw_start, .. } => *draw_start,
             Self::Draw(timing) => timing.draw_start,
             Self::Present(timing) => timing.present_start,
             Self::SmallPolls(flush) => flush.since,
@@ -113,6 +124,7 @@ impl ForegroundEvent {
             Self::TaskPoll(timing) => timing.end.0,
             Self::Action(timing) => timing.end,
             Self::Input(timing) => timing.end,
+            Self::InputFrame { draw_start, .. } => *draw_start,
             Self::Draw(timing) => timing.draw_end,
             Self::Present(timing) => timing.present_end,
             Self::SmallPolls(flush) => flush.until,
@@ -1038,6 +1050,16 @@ pub(crate) fn record_action(timing: ActionTiming) {
 
 pub(crate) fn record_input(timing: InputTiming) {
     with_journal(|journal| journal.record_event(ForegroundEvent::Input(timing)));
+}
+
+pub(crate) fn record_input_frame(window_id: WindowId, input_start: Instant, draw_start: Instant) {
+    with_journal(|journal| {
+        journal.record_event(ForegroundEvent::InputFrame {
+            window_id,
+            input_start,
+            draw_start,
+        })
+    });
 }
 
 pub(crate) fn record_draw(timing: FrameTiming) {
@@ -2700,6 +2722,7 @@ mod tests {
             ForegroundEvent::Draw(_) => 3,
             ForegroundEvent::Present(_) => 4,
             ForegroundEvent::SmallPolls(_) => 5,
+            ForegroundEvent::InputFrame { .. } => 6,
         };
         NormalizedEvent {
             kind,

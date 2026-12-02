@@ -20,6 +20,8 @@ pub struct Sample {
     pub rows: Vec<Row>,
     /// Each platform input dispatch, only while a session records.
     pub inputs: Vec<Input>,
+    /// Exact invalidating dispatch -> window draw edges.
+    pub frame_inputs: Vec<(Instant, Instant)>,
     /// Submission without available draw timing, including discarded draws.
     pub unpaired: Vec<(Instant, Instant)>,
 }
@@ -80,6 +82,7 @@ impl Sample {
         Self {
             rows: std::mem::take(&mut self.rows),
             inputs: std::mem::take(&mut self.inputs),
+            frame_inputs: std::mem::take(&mut self.frame_inputs),
             unpaired: std::mem::take(&mut self.unpaired),
             skipped: self.skipped,
             lost: self.lost,

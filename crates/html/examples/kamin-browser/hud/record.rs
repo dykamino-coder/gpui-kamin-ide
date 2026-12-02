@@ -53,6 +53,8 @@ mod parts;
 #[cfg(test)]
 #[path = "record/queue_tests.rs"]
 mod queue_tests;
+#[path = "record/response.rs"]
+mod response;
 #[path = "sample.rs"]
 pub mod sample;
 #[cfg(test)]
@@ -94,6 +96,8 @@ pub struct Recorder {
     /// The previous sample's input dispatches (a frame drawn after a tick
     /// was invalidated by an input of the sample before).
     inputs: Vec<sample::Input>,
+    window_links: std::collections::HashMap<Instant, Instant>,
+    covered: Instant,
     /// When the OS queued the event being handled now.
     os_time: fn() -> Option<Instant>,
     /// Set once the `end` line is written: the last part.
@@ -138,6 +142,8 @@ impl Recorder {
             under: None,
             pending: Vec::new(),
             inputs: Vec::new(),
+            window_links: Default::default(),
+            covered: started,
             os_time,
             closed: None,
         }
