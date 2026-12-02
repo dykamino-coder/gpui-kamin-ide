@@ -73,10 +73,12 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
         class={styles.xtermContainer}
         style={fill ? 'inset:8px 14px 10px 14px' : undefined}
       />
-      {(atSessionLimit || !hasOutput) && (
+      {(atSessionLimit || tab?.status === 'error' || !hasOutput) && (
         <div class={styles.connecting} role="status">
           {atSessionLimit ? (
             <><strong>Session limit reached</strong><span>{SESSION_LIMIT_NOTICE}</span></>
+          ) : tab?.status === 'error' ? (
+            <span>{tab.error || 'Session connection failed.'}</span>
           ) : waitingForOutput ? (
             <span>Codex is connected. Waiting for console output.</span>
           ) : <LoadingCue compact title="Connecting to session…" />}
