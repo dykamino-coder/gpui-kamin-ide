@@ -41,7 +41,7 @@ import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { antigravityTitle } from './antigravity-title'
-import { antigravityContinuation, antigravityDatabase, importedAntigravityStep } from './antigravity-journal'
+import { antigravityContinuation, hasAntigravitySteps, importedAntigravityStep } from './antigravity-journal'
 import { autoCompactThreshold } from './auto-compact'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
@@ -204,15 +204,13 @@ export const antigravityDriver: EngineDriver = {
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {
-    const database = antigravityDatabase(id)
-    if (database && fs.existsSync(database)) return true
+    if (hasAntigravitySteps(id)) return true
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     return !!input && fs.existsSync(input)
   },
   async prepareSegmentResume(segment) {
-    const database = segment.nativeId && antigravityDatabase(segment.nativeId)
-    if (database && fs.existsSync(database)) return true
+    if (segment.nativeId && hasAntigravitySteps(segment.nativeId)) return true
     const { appDir } = prepareAntigravityHome()
     const input =
       segment.nativeId && validId(segment.nativeId)
@@ -221,8 +219,7 @@ export const antigravityDriver: EngineDriver = {
     return !!input && fs.existsSync(input)
   },
   async prepareNativeResume(dir, id) {
-    const database = antigravityDatabase(id)
-    if (database && fs.existsSync(database)) return
+    if (hasAntigravitySteps(id)) return
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     if (!input || !fs.existsSync(input)) throw new Error('Antigravity native transcript is unavailable')

@@ -18,6 +18,20 @@ export function antigravityDatabase(id: string): string | null {
   return path.join(defaultAntigravityHome(), '.gemini', 'antigravity-cli', 'conversations', `${id}.db`)
 }
 
+export function hasAntigravitySteps(id: string): boolean {
+  const file = antigravityDatabase(id)
+  if (!file || !fs.existsSync(file)) return false
+  let db: Database.Database | undefined
+  try {
+    db = new Database(file, { readonly: true, fileMustExist: true })
+    return !!db.prepare('SELECT 1 FROM steps LIMIT 1').get()
+  } catch {
+    return false
+  } finally {
+    db?.close()
+  }
+}
+
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 function varint(n: number): Buffer {
   const bytes: number[] = []

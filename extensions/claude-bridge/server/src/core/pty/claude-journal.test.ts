@@ -460,13 +460,13 @@ describe('Claude transcript of the other engines turns', () => {
     const asyncOpen = fs.promises.open.bind(fs.promises)
     const spies = [
       vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, ...args: unknown[]) => {
-        const fd = (open as Function)(p, ...args) as number
+        const fd = Reflect.apply(open, fs, [p, ...args]) as number
         if (String(p) === file) nativeFds.add(fd)
         else nativeFds.delete(fd)
         return fd
       }) as typeof fs.openSync),
       vi.spyOn(fs, 'readSync').mockImplementation(((fd: number, ...args: unknown[]) => {
-        const n = (read as Function)(fd, ...args) as number
+        const n = Reflect.apply(read, fs, [fd, ...args]) as number
         if (nativeFds.has(fd)) bytes += n
         return n
       }) as typeof fs.readSync),
@@ -475,7 +475,7 @@ describe('Claude transcript of the other engines turns', () => {
         if (String(args[0]) === file) {
           const original = fh.read.bind(fh)
           fh.read = (async (...a: unknown[]) => {
-            const result = await (original as Function)(...a)
+            const result = (await Reflect.apply(original, fh, a)) as { bytesRead: number; buffer: Buffer }
             bytes += result.bytesRead
             return result
           }) as typeof fh.read
