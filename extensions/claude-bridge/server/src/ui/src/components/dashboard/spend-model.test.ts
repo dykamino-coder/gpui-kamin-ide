@@ -70,7 +70,12 @@ it('stacks each local day with its engines in registry order', () => {
       { hour: at(yesterday), engine: 'antigravity', usd: 0.25 },
     ],
   }
-  const days = spendDays(series, engines.map((e) => e.id), 3, now)
+  const days = spendDays(
+    series,
+    engines.map((e) => e.id),
+    3,
+    now,
+  )
   expect(days.map((d) => d.key)).toEqual(['2026-11-30', '2026-12-01', '2026-12-02'])
   expect(days[1]!.parts).toEqual([{ engine: 'antigravity', usd: 0.25 }])
   const order = engines.map((e) => e.id).filter((id) => id === 'claude' || id === 'antigravity')

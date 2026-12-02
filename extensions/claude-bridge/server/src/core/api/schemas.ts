@@ -298,7 +298,10 @@ export const user = z.object({
   /** Plan-billed engines' API-equivalent cost, by engine id. */
   apiEquivalent: object,
   /** Every engine's spend by engine id (dashboard/controllers/engine-spend.ts). */
-  costs: z.record(str, z.lazy(() => engineSpend)),
+  costs: z.record(
+    str,
+    z.lazy(() => engineSpend),
+  ),
   engines: object,
   firstSeen: nullableString,
   lastSeen: nullableString,

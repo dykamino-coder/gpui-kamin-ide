@@ -52,7 +52,9 @@ export function spendCards(
   filter: string,
 ): SpendCardData[] {
   const spent = series?.engines ?? {}
-  const shown = engines.filter((e) => (filter === 'all' || e.id === filter) && (e.enabled || (spent[e.id]?.usd ?? 0) > 0))
+  const shown = engines.filter(
+    (e) => (filter === 'all' || e.id === filter) && (e.enabled || (spent[e.id]?.usd ?? 0) > 0),
+  )
   const total = shown.reduce((sum, e) => sum + (spent[e.id]?.usd ?? 0), 0)
   return shown.map((e) => {
     const spend = spent[e.id] ?? { ...ZERO, note: '', basis: 'No spend in this period' }
@@ -62,7 +64,8 @@ export function spendCards(
       color: e.color,
       spend,
       share: total > 0 ? spend.usd / total : 0,
-      caption: spend.usd > 0 || spend.unpricedTokens > 0 ? spendCaption(e.displayName, spend) : 'No spend in this period',
+      caption:
+        spend.usd > 0 || spend.unpricedTokens > 0 ? spendCaption(e.displayName, spend) : 'No spend in this period',
     }
   })
 }

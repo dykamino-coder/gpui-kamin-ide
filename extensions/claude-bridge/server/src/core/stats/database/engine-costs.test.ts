@@ -58,12 +58,21 @@ beforeAll(async () => {
   for (const [session, lines] of [
     ['agy-own', own],
     ['agy-table', agyTurn('agy-table')],
-    ['agy-deleted', [...agyTurn('agy-deleted'), { uuid: 'c3', type: 'system', subtype: 'engine_cost', engine: 'antigravity', costUsd: 7 }]],
+    [
+      'agy-deleted',
+      [
+        ...agyTurn('agy-deleted'),
+        { uuid: 'c3', type: 'system', subtype: 'engine_cost', engine: 'antigravity', costUsd: 7 },
+      ],
+    ],
   ] as const) {
     const path = transcript(session, [...lines])
     await sweeper.sweepOneByPath(path)
     // A full rescan of the same lines never counts a cost twice.
-    writeFileSync(path, [...lines].map((l) => JSON.stringify({ sessionId: session, timestamp, ...l })).join('\n') + '\n\n')
+    writeFileSync(
+      path,
+      [...lines].map((l) => JSON.stringify({ sessionId: session, timestamp, ...l })).join('\n') + '\n\n',
+    )
     await db.run(`DELETE FROM jsonl_offsets WHERE file_path = ?`, [path])
     await sweeper.sweepOneByPath(path)
   }
