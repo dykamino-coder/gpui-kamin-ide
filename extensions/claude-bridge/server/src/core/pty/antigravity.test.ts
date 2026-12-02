@@ -1235,11 +1235,11 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       await new Promise((resolve) => setTimeout(resolve, 3000))
       expect(cli.session.state).toBe('running')
       expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
-      // Only the status line's model shape is recorded, no refusal.
+      // Only the status line's shapes are recorded, no refusal.
       const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
       expect(
         (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter(
-          (row) => row.reason !== 'status line model' && row.reason !== 'status line cost',
+          (row) => !['status line model', 'status line cost', 'status line shape'].includes(String(row.reason)),
         ),
       ).toEqual([])
     } finally {
