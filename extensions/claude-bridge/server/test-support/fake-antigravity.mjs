@@ -712,7 +712,7 @@ process.stdin.on('data', (chunk) => {
       inputEscape += char
       if (inputEscape === '\x1b[' || inputEscape === '\x1bO') continue
       if (/[A-Za-z~]/.test(char)) {
-        const movement = /^\x1b\[(\d*)([CD])$/.exec(inputEscape)
+        const movement = /^\[(\d*)([CD])$/.exec(inputEscape.slice(1))
         if (movement)
           cursor = Math.max(
             0,
