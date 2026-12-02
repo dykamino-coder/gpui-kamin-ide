@@ -250,6 +250,7 @@ function refreshUserConfigurations(tokenHash: string, projectPath?: string, tele
             }
           },
           prepared?.dispose,
+          prepared?.submitted,
         )
         if (prepared) prepared.activate()
         else capability.invalidate?.(session)

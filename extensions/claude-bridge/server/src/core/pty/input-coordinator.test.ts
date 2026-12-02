@@ -65,6 +65,44 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each([0, 25, 50, 100])('retains an accepted generation interrupted %i ms before Enter', (delay) => {
+    const f = fakePty()
+    const release = vi.fn()
+    const apply = vi.fn(() => {
+      if (release.mock.calls.length) throw new Error('generation disposed before Enter')
+      return true
+    })
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/skills reload', undefined, false, apply, release)
+    vi.advanceTimersByTime(1 + delay)
+    f.echo('reload')
+    expect(release).not.toHaveBeenCalled()
+    writeInputToSession(f.session, '\x03')
+    vi.advanceTimersByTime(MAINTENANCE_QUIET_MS)
+    finishSubmission(f, 'reload')
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(f.writes.filter((item) => item === '\r')).toHaveLength(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(getSessionInputSnapshot(f.session).pendingMaintenance).toEqual([])
+    clearSessionInputState(f.session)
+  })
+
+  it('consumes maintenance on Enter even when Ctrl+C arrives during its settle window', () => {
+    const f = fakePty()
+    const release = vi.fn()
+    const apply = vi.fn(() => true)
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/skills reload', undefined, false, apply, release)
+    vi.advanceTimersByTime(1 + CLEAR_SETTLE_MS)
+    f.echo('reload')
+    vi.advanceTimersByTime(ECHO_QUIET_MS)
+    writeInputToSession(f.session, '\x03')
+    setSessionPromptReady(f.session, true)
+    vi.advanceTimersByTime(3000)
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(getSessionInputSnapshot(f.session).pendingMaintenance).toEqual([])
+    clearSessionInputState(f.session)
+  })
+
   it('releases a rejected maintenance generation and can apply the next one', () => {
     const f = fakePty()
     const release = vi.fn()

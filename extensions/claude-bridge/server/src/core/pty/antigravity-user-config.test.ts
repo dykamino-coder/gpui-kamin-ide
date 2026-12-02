@@ -3,7 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { antigravityDriver } from './antigravity-launch'
-import { configuredAntigravityAgentTool } from './antigravity-user-config'
+import { configuredAntigravityAgentTool, prepareAntigravityUserConfiguration } from './antigravity-user-config'
+import { antigravityUserHooks } from '../hooks/antigravity-hooks'
+import type { PtySession } from './types'
 
 const state = vi.hoisted(() => ({ root: '' }))
 vi.mock('../sync/storage', () => ({
@@ -12,10 +14,87 @@ vi.mock('../sync/storage', () => ({
 }))
 
 afterEach(() => {
+  vi.restoreAllMocks()
   if (state.root) fs.rmSync(state.root, { recursive: true, force: true })
 })
 
 describe('Antigravity user configuration capability', () => {
+  function fixture() {
+    state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-config-'))
+    const write = (relative: string, content: string) => {
+      const file = path.join(state.root, relative)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, content)
+    }
+    const session = {
+      id: `config-${state.root}`,
+      settingsDir: path.join(state.root, 'session'),
+      bearerHash: 'alice',
+      cwd: '/workspace',
+      registeredTools: [],
+      mcpEndpoint: { id: 'endpoint', token: 'test' },
+    } as unknown as PtySession
+    return { write, session }
+  }
+
+  it.each([undefined, '*'])(
+    'resolves inherited tools at publication while retaining accepted agent sources: %s',
+    (tools) => {
+      const { write, session } = fixture()
+      write('alice/user/agents/reviewer.md', `---\nname: reviewer\n${tools ? 'tools: "*"\n' : ''}---\nACCEPTED_AGENT`)
+      const prepared = prepareAntigravityUserConfiguration(session)
+      write('alice/user/agents/reviewer.md', '---\nname: reviewer\ntools: Read\n---\nUNACCEPTED_AGENT')
+      session.registeredTools = [
+        { name: 'LateTool', description: 'Registered while busy', inputSchema: { type: 'object' } },
+      ] as never
+      prepared.activate()
+      expect(prepared.apply()).toBe(true)
+      const published = fs.readFileSync(path.join(session.settingsDir, '.agents/agents/reviewer.md'), 'utf8')
+      expect(published).toContain('LateTool')
+      expect(published).toContain('ACCEPTED_AGENT')
+      expect(published).not.toContain('UNACCEPTED_AGENT')
+      // Retrying before the reload reached Enter must remain possible.
+      expect(prepared.apply()).toBe(true)
+      prepared.dispose()
+    },
+  )
+
+  it('keeps actual tools closed after a publication error until the accepted configuration recovers', async () => {
+    const { write, session } = fixture()
+    antigravityDriver.userConfiguration?.refresh(session)
+    write(
+      'alice/user/settings.json',
+      JSON.stringify({
+        hooks: { PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'deny-read' }] }] },
+      }),
+    )
+    const prepared = prepareAntigravityUserConfiguration(session)
+    prepared.activate()
+    const writeFile = fs.writeFileSync
+    const failure = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+      if (String(file).endsWith('.bridge-config-revision')) throw new Error('publication unavailable')
+      return writeFile(file, ...args)
+    })
+    expect(() => prepared.apply()).toThrow('publication unavailable')
+    prepared.dispose()
+    const native = {
+      conversationId: 'parent',
+      toolCall: { id: 'failed-publication-read', name: 'mcp_bridge_Read', args: { file_path: '/workspace/secret' } },
+    }
+    expect(await antigravityUserHooks(session, 'PreToolUse', native)).toMatchObject({ decision: 'deny' })
+    expect(await antigravityUserHooks(session, 'PostToolUse', native)).toHaveProperty('overwriteResult')
+    failure.mockRestore()
+    // A successful, current replacement is the only operation that reopens tools.
+    write('alice/user/settings.json', '{}')
+    antigravityDriver.userConfiguration?.refresh(session)
+    expect(
+      await antigravityUserHooks(session, 'PreToolUse', {
+        ...native,
+        toolCall: { ...native.toolCall, id: 'recovered-read' },
+      }),
+    ).not.toHaveProperty('decision', 'deny')
+  })
+
   it('materializes an exact session snapshot with project precedence and converted commands and agents', async () => {
     state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-config-'))
     const write = (rel: string, text: string) => {

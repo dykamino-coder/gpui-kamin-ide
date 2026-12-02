@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { acknowledgeConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
 import type { PtySession } from './types'
 
@@ -7,6 +7,36 @@ vi.mock('./session-io', () => ({
 }))
 
 describe('versioned conversation declaration', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('retains the canonical shared history across native segment changes', () => {
+    const send = vi.fn()
+    const link = vi.fn()
+    const session = { id: 'live', ws: { send }, conversation: { id: 'shared' } } as unknown as PtySession
+    declareConversationIdentity(session, 'native-one', link)
+    declareConversationIdentity(session, 'native-two', link)
+    expect(session.cliConversationId).toBe('shared')
+    expect(link).not.toHaveBeenCalled()
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ conversationId: 'shared', revision: 1 }))
+  })
+
+  it('retries a lost declaration on the same socket until its exact revision is acknowledged', () => {
+    vi.useFakeTimers()
+    const send = vi.fn()
+    const session = { id: 'live', state: 'running', ws: { send, readyState: 1 } } as unknown as PtySession
+    declareConversationIdentity(session, 'before')
+    declareConversationIdentity(session, 'after')
+    expect(acknowledgeConversationIdentity(session, 'before', 1)).toBe(false)
+    send.mockClear()
+    vi.advanceTimersByTime(3000)
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'after', revision: 2 }))
+    expect(send.mock.calls.every(([value]) => value.conversationId === 'after')).toBe(true)
+    expect(acknowledgeConversationIdentity(session, 'after', 2)).toBe(true)
+    send.mockClear()
+    vi.advanceTimersByTime(3000)
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('publishes the current identity, preserves aliases and only accepts its exact acknowledgement', () => {
     const send = vi.fn()
     const link = vi.fn()

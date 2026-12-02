@@ -3,20 +3,34 @@ export class AntigravityConversationIdentity {
   private line = ''
   private cursor = 0
   private escape = ''
+  private controlString = false
+  private paste = false
   private uncertain = false
   private clearPending = false
   private readonly children = new Set<string>()
 
   input(data: string): void {
     for (const ch of data) {
+      if (this.controlString) {
+        if (ch === '\x07' || (this.escape === '\x1b' && ch === '\\')) {
+          this.controlString = false
+          this.escape = ''
+        } else this.escape = ch === '\x1b' ? ch : ''
+        continue
+      }
       // A standalone Esc closes a CLI panel; the following key starts fresh
       // input rather than continuing an ANSI escape sequence.
-      if (this.escape === '\x1b' && ch !== '[' && ch !== 'O') this.escape = ''
+      if (this.escape === '\x1b' && !['[', 'O', ']', 'P', '^', '_'].includes(ch)) this.escape = ''
       if (this.escape) {
         this.escape += ch
-        if (this.escape.length === 2 && ch === '[') continue
-        if (/[A-Za-z~]/.test(ch) || this.escape.length > 32) {
-          const movement = /^\x1b\[(\d*)([CD])$/.exec(this.escape)
+        if (/^\x1b[\]P^_]$/.test(this.escape)) {
+          this.controlString = true
+          this.escape = ''
+          continue
+        }
+        if (this.escape === '\x1b[' || this.escape === '\x1bO') continue
+        if ((ch >= '@' && ch <= '~') || this.escape.length > 64) {
+          const movement = /^\x1b(?:\[(\d*)|O)([CD])$/.exec(this.escape)
           if (movement) {
             const distance = Number(movement[1] || 1)
             this.cursor = Math.max(
@@ -27,12 +41,15 @@ export class AntigravityConversationIdentity {
           else if (['\x1b[F', '\x1bOF', '\x1b[4~'].includes(this.escape)) this.cursor = this.line.length
           else if (this.escape === '\x1b[3~')
             this.line = this.line.slice(0, this.cursor) + this.line.slice(this.cursor + 1)
-          else if (!['\x1b[200~', '\x1b[201~'].includes(this.escape)) this.uncertain = true
+          else if (this.escape === '\x1b[200~') this.paste = true
+          else if (this.escape === '\x1b[201~') this.paste = false
+          else if (!/^\x1b\[(?:[IO]|[?>]?[\d;]*c|[\d;]+R)$/.test(this.escape)) this.uncertain = true
           this.escape = ''
         }
         continue
       }
       if (ch === '\x1b') this.escape = ch
+      else if (this.paste && (ch < ' ' || ch === '\x7f')) this.uncertain = true
       else if (ch === '\x15' || ch === '\x03') {
         this.line = ''
         this.cursor = 0

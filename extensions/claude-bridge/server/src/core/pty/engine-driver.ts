@@ -75,6 +75,7 @@ export interface EngineDriver {
     prepare?(session: PtySession): {
       activate(): void
       apply(): boolean | void
+      submitted?(): void
       dispose(): void
     }
     /** Reject reattachment when the host failed to supply a current snapshot. */

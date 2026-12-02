@@ -38,6 +38,7 @@ interface ActiveSubmission extends QueuedSubmission {
 
 interface PendingMaintenance {
   dispose?: () => void
+  submitted?: () => void
   beforeSubmit?: () => boolean | void
   text: string
   revision: number
@@ -160,9 +161,8 @@ function schedulePendingMaintenance(
     try {
       ready = pending.beforeSubmit?.() !== false
     } finally {
-      pending.dispose?.()
-      pending.dispose = undefined
       if (!ready) {
+        pending.dispose?.()
         state.pendingMaintenance.delete(maintenanceKey)
         schedulePendingMaintenance(session, state, reason)
       }
@@ -276,15 +276,6 @@ function finishSubmission(
   state.active = null
   active.written?.(submitted)
 
-  if (submitted && active.kind === 'maintenance' && active.maintenanceKey) {
-    const pending = state.pendingMaintenance.get(active.maintenanceKey)
-    // Only acknowledge the revision that actually reached Enter. A newer sync
-    // may have arrived while the previous reload was being rendered.
-    if (pending?.revision === active.maintenanceRevision) {
-      state.pendingMaintenance.delete(active.maintenanceKey)
-    }
-  }
-
   const buffered = state.bufferedRawInput.splice(0)
   for (const data of buffered) writeRawNow(session, state, data)
 
@@ -333,14 +324,23 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     const body = queued.text.replace(/\r\n?/g, '\n')
     const fireEnter = () => {
       if (active.fired || state.active !== active) return
-      active.fired = true
       disposeActiveTimers(active)
       let submitted = false
       if (session.state === 'running') {
         try {
           session.pty.write('\r')
+          active.fired = true
           state.promptReady = false
           submitted = true
+          if (active.kind === 'maintenance' && active.maintenanceKey) {
+            const pending = state.pendingMaintenance.get(active.maintenanceKey)
+            // Enter, rather than a timer or cancellation, commits this revision.
+            if (pending && pending.revision === active.maintenanceRevision) {
+              state.pendingMaintenance.delete(active.maintenanceKey)
+              pending.submitted?.()
+              pending.dispose?.()
+            }
+          }
           if (active.kind === 'maintenance') {
             recordSkillsMaintenance(
               active.telemetry,
@@ -539,6 +539,7 @@ export function requestMaintenanceSubmission(
   overlayRefreshed?: boolean,
   beforeSubmit?: () => boolean | void,
   dispose?: () => void,
+  submitted?: () => void,
 ): void {
   const state = inputState(session)
   state.maintenanceRevision++
@@ -554,6 +555,7 @@ export function requestMaintenanceSubmission(
     queuedAt,
     beforeSubmit,
     dispose,
+    submitted,
   })
   const blockedBy: SkillsReloadEvent['blockedBy'] =
     session.state !== 'running'

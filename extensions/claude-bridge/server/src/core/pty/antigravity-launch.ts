@@ -347,7 +347,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     transcript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     if (!session) throw new Error('Session not registered')
     declareConversationIdentity(session, id, host.recordCompactLink)
-    if (left && watching) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
+    if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
     // The new conversation is the receipt of a terminal-delivered /clear, as
     // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
     // without it the chat's queue kept /clear pending (live 02.12).

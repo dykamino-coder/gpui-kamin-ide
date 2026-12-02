@@ -29,6 +29,12 @@ const pendingPolicies = new WeakMap<PtySession, string>()
 const runningOnce = new WeakMap<object, Promise<HookExecutionResult>>()
 const toolPolicies = new WeakMap<PtySession, Map<string, number>>()
 
+/** Publication failures remain closed after the staging generation is released. */
+export function failAntigravityHookPolicy(session: PtySession, error: unknown): void {
+  configurationErrors.set(session, error instanceof Error ? error.message : String(error))
+  policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
+}
+
 export function releaseAntigravityHookPolicy(session: PtySession): void {
   if (pendingPolicies.delete(session)) policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
 }
@@ -166,6 +172,7 @@ export async function antigravityUserHooks(
   if (pendingPolicies.has(session) && nativeEvent === 'PostToolUse')
     return { overwriteResult: 'Tool result withheld: a new hook policy is pending; retry after configuration reload' }
   if (configError && nativeEvent === 'PreToolUse') return { decision: 'deny', reason: configError }
+  if (configError && nativeEvent === 'PostToolUse') return { overwriteResult: `Tool result withheld: ${configError}` }
   if (configError && nativeEvent === 'PreInvocation') return { terminationBehavior: 'terminate' }
   const version = policyVersions.get(session) ?? 0
   const conversation = String(native.conversationId ?? native.conversation_id ?? session.id)

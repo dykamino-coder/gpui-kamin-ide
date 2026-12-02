@@ -15,6 +15,7 @@ import {
   registerAntigravityHooks,
   invalidateAntigravityHookPolicy,
   releaseAntigravityHookPolicy,
+  failAntigravityHookPolicy,
 } from '../hooks/antigravity-hooks'
 import type { UserConfigRoots } from './user-config-snapshot'
 import type { PtySession } from './types'
@@ -123,12 +124,67 @@ function expandBraces(pattern: string, budget = { remaining: 256 }): string[] {
   )
 }
 
+function convertAgent(
+  file: string,
+  relative: string,
+  source: string,
+  availableTools: string[],
+  endpoint: PtySession['mcpEndpoint'],
+): void {
+  if (!relative.endsWith('.md')) return
+  const { meta, body } = markdown(source)
+  const name = typeof meta.name === 'string' ? meta.name : nameOf(relative)
+  const tools =
+    typeof meta.tools === 'string'
+      ? meta.tools.split(/[,\s]+/)
+      : Array.isArray(meta.tools)
+        ? meta.tools
+        : availableTools
+  const excluded =
+    typeof meta.disallowedTools === 'string'
+      ? meta.disallowedTools.split(/[,\s]+/)
+      : Array.isArray(meta.disallowedTools)
+        ? meta.disallowedTools
+        : []
+  const bare = (tool: string) => tool.replace(/^mcp__user-tools__|^mcp_bridge_/, '')
+  const allowed = tools
+    .flatMap((tool) => (tool === '*' ? availableTools : [tool]))
+    .filter((tool): tool is string => typeof tool === 'string' && !!tool && !excluded.includes(tool))
+    .map(bare)
+    .filter((tool) => !excluded.some((item) => typeof item === 'string' && bare(item) === tool))
+  // AgentFrontmatter.McpServers is a sequence of inline McpServerYaml values.
+  // MCP names are not native component names in the tools field (agy 1.5.21).
+  const native: Metadata = {
+    name,
+    description: description(meta, body, name),
+    subagent: true,
+    mainAgent: false,
+    tools: [],
+    excludeDefaultComponents: true,
+    inheritMcp: false,
+    mcpServers:
+      endpoint && allowed.length
+        ? [
+            {
+              name: 'bridge',
+              serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${endpoint.id}`,
+              headers: { Authorization: `Bearer ${endpoint.token}` },
+              enabledTools: allowed,
+              tools: Object.fromEntries(allowed.map((tool) => [tool, { eager: true }])),
+            },
+          ]
+        : [],
+  }
+  write(file, native, body)
+}
+
 function convert(
   root: string,
   commands: string,
   availableTools: string[],
   endpoint: PtySession['mcpEndpoint'],
   cwd: string,
+  agents: { file: string; relative: string; source: string }[],
 ): void {
   // agy 1.5.21's embedded migration guide: commands become invocable skills;
   // skills require name + description, agents subagent/mainAgent, rules trigger.
@@ -164,51 +220,9 @@ function convert(
     )
   })
   walk(path.join(root, 'agents'), (file, relative) => {
-    if (!relative.endsWith('.md')) return
-    const { meta, body } = markdown(fs.readFileSync(file, 'utf8'))
-    const name = typeof meta.name === 'string' ? meta.name : nameOf(relative)
-    const tools =
-      typeof meta.tools === 'string'
-        ? meta.tools.split(/[,\s]+/)
-        : Array.isArray(meta.tools)
-          ? meta.tools
-          : availableTools
-    const excluded =
-      typeof meta.disallowedTools === 'string'
-        ? meta.disallowedTools.split(/[,\s]+/)
-        : Array.isArray(meta.disallowedTools)
-          ? meta.disallowedTools
-          : []
-    const bare = (tool: string) => tool.replace(/^mcp__user-tools__|^mcp_bridge_/, '')
-    const allowed = tools
-      .flatMap((tool) => (tool === '*' ? availableTools : [tool]))
-      .filter((tool): tool is string => typeof tool === 'string' && !!tool && !excluded.includes(tool))
-      .map(bare)
-      .filter((tool) => !excluded.some((item) => typeof item === 'string' && bare(item) === tool))
-    // AgentFrontmatter.McpServers is a sequence of inline McpServerYaml values.
-    // MCP names are not native component names in the tools field (agy 1.5.21).
-    const native: Metadata = {
-      name,
-      description: description(meta, body, name),
-      subagent: true,
-      mainAgent: false,
-      tools: [],
-      excludeDefaultComponents: true,
-      inheritMcp: false,
-      mcpServers:
-        endpoint && allowed.length
-          ? [
-              {
-                name: 'bridge',
-                serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${endpoint.id}`,
-                headers: { Authorization: `Bearer ${endpoint.token}` },
-                enabledTools: allowed,
-                tools: Object.fromEntries(allowed.map((tool) => [tool, { eager: true }])),
-              },
-            ]
-          : [],
-    }
-    write(file, native, body)
+    const source = fs.readFileSync(file, 'utf8')
+    convertAgent(file, relative, source, availableTools, endpoint)
+    agents.push({ file, relative, source })
   })
   const conditionalRules: { patterns: string[]; body: string }[] = []
   walk(path.join(root, 'rules'), (file) => {
@@ -240,16 +254,21 @@ function prepareGeneration(session: PtySession, roots?: UserConfigRoots) {
   }
 }
 
+function availableAgentTools(session: PtySession): string[] {
+  return sessionToolCatalog({
+    registeredTools: session.registeredTools ?? session.launchConfig?.carryRegistrations?.registeredTools ?? [],
+    host: session.host ?? session.launchConfig?.host,
+    engine: 'antigravity',
+  }).tools.map((tool) => tool.name)
+}
+
 function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
   const { settingsDir, bearerHash, cwd } = session
   if (!bearerHash) throw new Error('Configuration snapshot requires an owner')
   const snapshot = userConfigSnapshot(bearerHash, cwd, roots)
   const hooks = prepareAntigravityHooks(bearerHash, cwd, roots)
-  const availableTools = sessionToolCatalog({
-    registeredTools: session.registeredTools ?? session.launchConfig?.carryRegistrations?.registeredTools ?? [],
-    host: session.host ?? session.launchConfig?.host,
-    engine: 'antigravity',
-  }).tools.map((tool) => tool.name)
+  const availableTools = availableAgentTools(session)
+  const agents: { file: string; relative: string; source: string }[] = []
   fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
   const stage = fs.mkdtempSync(path.join(settingsDir, '.agy-config-'))
   try {
@@ -257,7 +276,7 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
     fs.mkdirSync(workspace)
     for (const component of ['skills', 'agents', 'commands', 'rules'])
       snapshot.overlay(path.join(workspace, component), component)
-    convert(workspace, path.join(workspace, 'commands'), availableTools, session.mcpEndpoint, cwd)
+    convert(workspace, path.join(workspace, 'commands'), availableTools, session.mcpEndpoint, cwd, agents)
     const plugins = snapshot.pluginRoot
     const pluginStage = path.join(workspace, 'plugins')
     if (fs.existsSync(plugins)) {
@@ -282,7 +301,7 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
         )
         for (const component of ['skills', 'agents', 'commands', 'rules'])
           replaceSkillsOverlay(path.join(target, component), path.join(source, component))
-        convert(target, path.join(target, 'commands'), availableTools, session.mcpEndpoint, cwd)
+        convert(target, path.join(target, 'commands'), availableTools, session.mcpEndpoint, cwd, agents)
       }
     }
     fs.writeFileSync(
@@ -297,10 +316,7 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
       fs.writeFileSync(path.join(workspace, 'GEMINI.md'), sessionInstructions(session.launchConfig, 'antigravity'), {
         mode: 0o600,
       })
-    const hash = crypto.createHash('sha256')
-    walk(workspace, (file, relative) => hash.update(JSON.stringify([relative, fs.readFileSync(file, 'utf8')])))
-    hash.update(JSON.stringify([...hooks.sourceByMatcher.entries()]))
-    return { stage, workspace, hooks, fingerprint: hash.digest('hex') }
+    return { stage, workspace, hooks, agents }
   } catch (error) {
     fs.rmSync(stage, { recursive: true, force: true })
     throw error
@@ -327,11 +343,15 @@ export function refreshAntigravityUserConfiguration(session: PtySession): boolea
   }
 }
 
+const nativeReloadPending = new WeakSet<PtySession>()
+
 /** Own the immutable generation until it is applied, replaced, or cancelled. */
 export function prepareAntigravityUserConfiguration(session: PtySession) {
   const prepared = prepareGeneration(session)
   let active = false
   let disposed = false
+  let applied = false
+  let changed = false
   return {
     activate() {
       if (disposed) throw new Error('Configuration generation was disposed')
@@ -340,7 +360,25 @@ export function prepareAntigravityUserConfiguration(session: PtySession) {
     },
     apply() {
       if (disposed) throw new Error('Configuration generation was disposed')
-      return applyGeneration(session, prepared)
+      if (!applied) {
+        try {
+          // Sources belong to the accepted snapshot; inherited capabilities belong
+          // to the publication boundary, after registrations received while busy.
+          const tools = availableAgentTools(session)
+          for (const agent of prepared.agents)
+            convertAgent(agent.file, agent.relative, agent.source, tools, session.mcpEndpoint)
+          changed = applyGeneration(session, prepared)
+          applied = true
+          if (changed && session.state === 'running') nativeReloadPending.add(session)
+        } catch (error) {
+          failAntigravityHookPolicy(session, error)
+          throw error
+        }
+      }
+      return changed || nativeReloadPending.has(session)
+    },
+    submitted() {
+      nativeReloadPending.delete(session)
     },
     dispose() {
       if (disposed) return
@@ -355,19 +393,23 @@ export function prepareAntigravityUserConfiguration(session: PtySession) {
 
 function applyGeneration(session: PtySession, prepared: ReturnType<typeof prepareGeneration>): boolean {
   const { settingsDir } = session
+  const hash = crypto.createHash('sha256')
+  walk(prepared.workspace, (file, relative) => hash.update(JSON.stringify([relative, fs.readFileSync(file, 'utf8')])))
+  hash.update(JSON.stringify([...prepared.hooks.sourceByMatcher.entries()]))
+  const fingerprint = hash.digest('hex')
   const pointer = path.join(settingsDir, '.agents')
   const revisionFile = path.join(pointer, '.bridge-config-revision')
   const previousGeneration = fs.existsSync(pointer) ? path.dirname(fs.realpathSync(pointer)) : undefined
   const aliases: { file: string; backup?: string }[] = []
   let published = false
   try {
-    if (fs.existsSync(revisionFile) && fs.readFileSync(revisionFile, 'utf8') === prepared.fingerprint) {
+    if (fs.existsSync(revisionFile) && fs.readFileSync(revisionFile, 'utf8') === fingerprint) {
       registerAntigravityHooks(session, prepared.hooks)
       return false
     }
     const mcp = path.join(pointer, 'mcp_config.json')
     if (fs.existsSync(mcp)) fs.copyFileSync(mcp, path.join(prepared.workspace, 'mcp_config.json'))
-    fs.writeFileSync(path.join(prepared.workspace, '.bridge-config-revision'), prepared.fingerprint)
+    fs.writeFileSync(path.join(prepared.workspace, '.bridge-config-revision'), fingerprint)
     // Stable aliases all resolve through one generation pointer. The account's
     // shared home contains only the fixed authenticated relay, never these assets.
     for (const [alias, target] of [

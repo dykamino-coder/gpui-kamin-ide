@@ -5,9 +5,26 @@ interface ConversationIdentity {
   conversationId: string
   revision: number
   acknowledged: boolean
+  retry?: ReturnType<typeof setTimeout>
 }
 
 const identities = new WeakMap<PtySession, ConversationIdentity>()
+
+function announce(session: PtySession, identity: ConversationIdentity): void {
+  sendToClient(session.ws, {
+    type: 'session:conversation-id',
+    sessionId: session.id,
+    conversationId: identity.conversationId,
+    revision: identity.revision,
+  })
+  if (identity.retry) clearTimeout(identity.retry)
+  if (!identity.acknowledged && session.state === 'running') {
+    identity.retry = setTimeout(() => {
+      if (identities.get(session) === identity && session.state === 'running') announce(session, identity)
+    }, 1000)
+    identity.retry.unref?.()
+  }
+}
 
 /** The native transcript, live session and client share one versioned identity. */
 export function declareConversationIdentity(
@@ -15,24 +32,22 @@ export function declareConversationIdentity(
   conversationId: string,
   recordSuccessor?: (previous: string, next: string) => void,
 ): void {
+  conversationId = session.conversation?.id ?? conversationId
   const previous = session.cliConversationId
   if (previous && previous !== conversationId) {
     ;(session.conversationAliases ??= []).push(previous)
     recordSuccessor?.(previous, conversationId)
   }
   const current = identities.get(session)
+  if (current?.retry) clearTimeout(current.retry)
   const identity =
     current?.conversationId === conversationId
       ? current
       : { conversationId, revision: (current?.revision ?? 0) + 1, acknowledged: false }
   identities.set(session, identity)
   session.cliConversationId = conversationId
-  sendToClient(session.ws, {
-    type: 'session:conversation-id',
-    sessionId: session.id,
-    conversationId,
-    revision: identity.revision,
-  })
+  identity.acknowledged = false
+  announce(session, identity)
 }
 
 export function acknowledgeConversationIdentity(
@@ -43,5 +58,6 @@ export function acknowledgeConversationIdentity(
   const identity = identities.get(session)
   if (!identity || identity.conversationId !== conversationId || identity.revision !== revision) return false
   identity.acknowledged = true
+  if (identity.retry) clearTimeout(identity.retry)
   return true
 }

@@ -493,9 +493,14 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it.each([false, true])(
-    'rev59: follows an edited terminal clear (deferred identity: %s)',
-    async (deferred) => {
+  it.each([
+    [false, '/cler\x1b[Da\x1b[I\r'],
+    [true, '/cler\x1b[Da\x1b[O\r'],
+    [false, '/cler\x1bODa\r'],
+    [true, '/cler\x1bODa\x1b[I\r'],
+  ] as const)(
+    'rev60: follows terminal editing and focus sequences (deferred identity: %s, input: %j)',
+    async (deferred, data) => {
       await upload('tok-a', 'user', {})
       const own = await chat('/work/rev58-clear')
       try {
@@ -503,7 +508,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         const previous = own.session.cliConversationId
         if (deferred) fs.writeFileSync(path.join(own.session.settingsDir, 'fake-defer-clear-id'), '')
         const from = own.client.frames.length
-        own.client.send({ type: 'session:input', data: '/cler\x1b[Da\r' })
+        own.client.send({ type: 'session:input', data })
         if (!deferred) await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
         await own.send('after clear')
         const declared = await own.client.next(
@@ -514,7 +519,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
         expect(declared.conversationId).toBe(own.session.cliConversationId)
         expect(declared.revision).toBeGreaterThan(1)
         own.client.send({
-          type: 'session:conversation-id:ack',
+          type: 'session:conversation-id-ack',
           sessionId: own.session.id,
           conversationId: declared.conversationId,
           revision: declared.revision,
@@ -526,6 +531,38 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     },
     90_000,
   )
+
+  it('rev60: retries an identity dropped by transport backpressure on the same connection', async () => {
+    await upload('tok-a', 'user', {})
+    const own = await chat('/work/rev60-backpressure')
+    let buffered = 32 * 1024 * 1024
+    const socket = own.session.ws!
+    Object.defineProperty(socket, 'bufferedAmount', { configurable: true, get: () => buffered })
+    try {
+      const previous = own.session.cliConversationId
+      const from = own.client.frames.length
+      own.client.send({ type: 'session:input', data: '/clear\r' })
+      await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
+      buffered = 0
+      const declared = await own.client.next(
+        (f) => f.type === 'session:conversation-id' && f.conversationId !== previous,
+        10_000,
+        from,
+      )
+      own.client.send({
+        type: 'session:conversation-id-ack',
+        sessionId: own.session.id,
+        conversationId: declared.conversationId,
+        revision: declared.revision,
+      })
+      await own.send('after backpressure')
+      expect(await storedRequests(own.session.id)).toEqual(['after backpressure'])
+      expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
+    } finally {
+      delete (socket as unknown as { bufferedAmount?: number }).bufferedAmount
+      own.close()
+    }
+  }, 90_000)
 
   it('rev58: refuses a rewrite that would bypass another conditional hook', async () => {
     await upload('tok-a', 'user', {
