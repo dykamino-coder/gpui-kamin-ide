@@ -24,7 +24,7 @@ impl Cursor {
         self.state().map_or(0, |state| state.text_pos)
     }
     pub(crate) fn reset(&self) {
-        *self.0.borrow_mut() = None;
+        self.restore(None);
     }
     pub(crate) fn consumed(&self) -> f32 {
         self.0.borrow().as_ref().map_or(0.0, |t| t.consumed)
@@ -36,6 +36,6 @@ impl Cursor {
     pub(crate) fn resume_at(&self, state: InlineState, consumed: f32) {
         let mut token = Token::new(FcState::Inline(state));
         token.consumed = consumed;
-        *self.0.borrow_mut() = Some(token);
+        self.restore(Some(token));
     }
 }

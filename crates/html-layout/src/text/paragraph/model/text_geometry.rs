@@ -6,7 +6,7 @@ use gpui::{Bounds, Pixels, Window, point, px, size};
 
 impl Paragraph {
     pub(crate) fn publish_layout_text(&mut self, physical: Bounds<Pixels>, window: &mut Window) {
-        let Some(text) = self.layout_flow.as_ref().and_then(|node| node.text.clone()) else {
+        let Some(output_cell) = self.layout_flow.as_ref().and_then(|node| node.text.clone()) else {
             return;
         };
         let segs = self.measure(window);
@@ -45,7 +45,9 @@ impl Paragraph {
             self.line_height + px(a + b)
         };
         let mut y = bounds.origin.y + px(self.reversed_offset(self.lines.len(), &line_step));
-        let mut output = text.borrow_mut();
+        let published_text: &std::cell::RefCell<crate::layout::fragment::flow::TextOutput> =
+            &output_cell;
+        let mut output = published_text.borrow_mut();
         let crate::layout::fragment::flow::TextOutput {
             spans,
             lines,

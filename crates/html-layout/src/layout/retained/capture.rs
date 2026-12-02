@@ -112,7 +112,8 @@ impl Hooks for Marker {
                 number: self.number,
                 geometry,
             };
-            let mut captured = capture.0.borrow_mut();
+            let layout_capture: &LayoutCapture = capture;
+            let mut captured = layout_capture.0.borrow_mut();
             let key = (owner, self.number, geometry.node_key());
             if let Some(&index) = captured.index.get(&key) {
                 captured.fragments[index] = fragment;
