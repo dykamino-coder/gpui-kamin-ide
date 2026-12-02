@@ -41,6 +41,16 @@ impl KeptSlot {
         self.0.set(Some(para));
     }
 
+    /// The decoration source of the kept paragraph in the memory report.
+    #[cfg(feature = "heap-report")]
+    pub(crate) fn decor_heap(&self, ops: &mut kamin_heap::Ops) {
+        let kept = self.0.take();
+        if let Some(para) = &kept {
+            para.decor_heap(ops);
+        }
+        self.0.set(kept);
+    }
+
     #[cfg(any(test, feature = "engine-test-support"))]
     #[test_pub]
     pub(crate) fn is_filled(&self) -> bool {

@@ -3,11 +3,10 @@
 //! as a fresh build makes them (`decor::host` paints them into their runs).
 
 use super::*;
-use crate::style::computed::{BoxStyle, ResetTextBox};
+use crate::style::computed::ResetTextBox;
 use crate::text::inline::spans::decor::plain_decor;
-use crate::text::inline::{DecorInk, decor_spans};
+use crate::text::inline::{ATOM, PieceStyle, decor_spans};
 use std::ops::Range;
-use std::rc::Rc;
 
 impl Paragraph {
     /// The decorated runs of the paragraph with the text-decoration values of
@@ -44,67 +43,65 @@ impl Paragraph {
         if own_lines || self.vertical || node == 0 {
             return Err("vertical text or text-system underlines");
         }
-        let mut style: Option<Rc<BoxStyle>> = None;
         let inside = |n: u64| n == node || inner.binary_search(&n).is_ok();
-        for p in source.pieces.iter().filter(|p| p.node == node) {
-            let s = p
-                .style
-                .as_ref()
-                .ok_or("a piece of the element keeps no style")?;
-            match &style {
-                Some(t) if Rc::ptr_eq(t, s) => {}
+        let mut own: Option<u32> = None;
+        for p in source.pieces.iter().filter(|p| p.style != ATOM) {
+            if source.styles[p.style as usize].node != node {
+                continue;
+            }
+            match own {
+                Some(s) if s == p.style => {}
                 Some(_) => return Err("the element's text has several styles"),
-                None => style = Some(s.clone()),
+                None => own = Some(p.style),
             }
         }
-        let style = style.ok_or("the element has no text of its own here")?;
-        let new = Rc::new(
-            style
-                .redecorated(text, vcx)
-                .ok_or("its decorations list is ambiguous or its font size relative")?,
-        );
+        let own = own.ok_or("the element has no text of its own here")? as usize;
+        let style = &source.styles[own];
+        if !style.inline(source.owner) {
+            return Err("a piece of the element keeps no style");
+        }
+        let new = style
+            .to_box()
+            .redecorated(text, vcx)
+            .ok_or("its decorations list is ambiguous or its font size relative")?;
         // The element's list leads the list of each inline descendant
         // (`cascade::inherit::decorate`): the descendants take the new one
         // before their own lines.
-        let (old, now) = (&style.decors, &new.decors);
-        let mut restyled: Vec<(Rc<BoxStyle>, Rc<BoxStyle>)> = vec![(style.clone(), new.clone())];
-        let mut pieces = source.pieces.clone();
-        let mut ranges: Vec<(Range<usize>, Rc<BoxStyle>)> = Vec::new();
-        let mut at = 0;
-        for p in pieces.iter_mut() {
-            let range = at..at + p.len;
-            at = range.end;
-            if !inside(p.node) {
+        let (old, now) = (style.decors.clone(), PieceStyle::of(&new));
+        let mut styles = source.styles.clone();
+        let mut changed = vec![false; styles.len()];
+        for (i, s) in source.styles.iter().enumerate() {
+            if !inside(s.node) {
                 continue;
             }
-            let s = p
-                .style
-                .clone()
-                .ok_or("a piece of the element keeps no style")?;
-            if p.ink != DecorInk::of(&s) {
-                return Err("a piece of the element is decorated otherwise than its style");
+            if !s.inline(source.owner) {
+                return Err("a piece of the element keeps no style");
             }
-            let to = match restyled.iter().find(|(from, _)| Rc::ptr_eq(from, &s)) {
-                Some((_, to)) => to.clone(),
-                None => {
-                    let tail = s
-                        .decors
-                        .strip_prefix(&old[..])
-                        .ok_or("a descendant's decorations do not lead with the element's")?;
-                    let mut d = (*s).clone();
-                    d.decors = now.iter().chain(tail).cloned().collect::<Vec<_>>().into();
-                    let d = Rc::new(d);
-                    restyled.push((s.clone(), d.clone()));
-                    d
-                }
+            styles[i] = if i == own {
+                now.clone()
+            } else {
+                let tail = s
+                    .decors
+                    .strip_prefix(&old[..])
+                    .ok_or("a descendant's decorations do not lead with the element's")?;
+                let decors: Vec<_> = now.decors.iter().chain(tail).cloned().collect();
+                s.with_decors(decors.into())
             };
-            p.ink = DecorInk::of(&to);
-            p.style = Some(to.clone());
-            ranges.push((range, to));
+            changed[i] = true;
+        }
+        let lines: Vec<(bool, bool)> = styles.iter().map(PieceStyle::lines).collect();
+        let mut ranges: Vec<(Range<usize>, (bool, bool))> = Vec::new();
+        let mut at = 0;
+        for p in &source.pieces {
+            let range = at..at + p.len as usize;
+            at = range.end;
+            if changed.get(p.style as usize) == Some(&true) {
+                ranges.push((range, lines[p.style as usize]));
+            }
         }
         // The runs of the element carry its lines as a fresh build gives
         // them (`inline::runs`); a run across its edge is another style.
-        let mut lines = Vec::new();
+        let mut run_lines = Vec::new();
         let mut start = 0;
         for (i, run) in self.runs.iter().enumerate() {
             let run_range = start..start + run.len;
@@ -116,14 +113,16 @@ impl Paragraph {
                 .iter()
                 .any(|(r, _)| r.start < run_range.end && run_range.start < r.end);
             match held {
-                Some((_, s)) if run.len != 0 => lines.push((i, s.underline(), s.line_through())),
+                Some((_, (under, through))) if run.len != 0 => {
+                    run_lines.push((i, *under, *through))
+                }
                 None if meets => return Err("a text run crosses the element's edge"),
                 _ => {}
             }
         }
         let ranges: Vec<Range<usize>> = ranges.into_iter().map(|(r, _)| r).collect();
         let spans = {
-            let spans = decor_spans(&pieces, &source.base, vcx);
+            let spans = decor_spans(&source.pieces, &styles, &source.base, vcx);
             let plain = |s: &[DecorSpan]| {
                 s.iter()
                     .flat_map(|s| &s.items)
@@ -132,7 +131,7 @@ impl Paragraph {
             if !plain(&spans) || !plain(&self.decor_spans) {
                 return Err("a decoration is patterned or inset");
             }
-            source.pieces = pieces;
+            source.styles = styles;
             spans
         };
         // The bytes of the element and of every decorated run that meets it,
@@ -153,7 +152,7 @@ impl Paragraph {
                 }
             }
         }
-        for (i, under, through) in lines {
+        for (i, under, through) in run_lines {
             let run = &mut self.runs[i];
             let color = run.color;
             run.underline = under.then(|| gpui::UnderlineStyle {
@@ -174,11 +173,12 @@ impl Paragraph {
     /// The inline elements whose text this paragraph keeps decorations of
     /// (`restyle_decorations`).
     pub(crate) fn decorated_nodes(&self) -> impl Iterator<Item = u64> + '_ {
-        let pieces = self
-            .decor_host
-            .source
-            .as_ref()
-            .map_or(&[][..], |s| &s.pieces[..]);
-        pieces.iter().filter(|p| p.style.is_some()).map(|p| p.node)
+        self.decor_host.source.iter().flat_map(|s| {
+            let owner = s.owner;
+            s.styles
+                .iter()
+                .filter(move |st| st.inline(owner))
+                .map(|st| st.node)
+        })
     }
 }

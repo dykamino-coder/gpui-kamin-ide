@@ -42,6 +42,17 @@ impl NodeIndex {
             }
         }
     }
+
+    /// The index tables and the member lists of shared nodes.
+    #[cfg(feature = "heap-report")]
+    pub(super) fn heap_size(&self, ops: &mut kamin_heap::Ops) -> usize {
+        let mut total = ops.table::<(u64, u64)>(self.one.capacity());
+        total += ops.table::<(u64, Vec<u64>)>(self.several.capacity());
+        for members in self.several.values() {
+            total += ops.buffer(members.as_ptr(), members.capacity());
+        }
+        total
+    }
 }
 
 #[cfg(test)]

@@ -15,6 +15,10 @@ mod scroll;
 #[path = "decor_background_tests.rs"]
 mod background;
 
+#[cfg(feature = "heap-report")]
+#[path = "decor_heap_tests.rs"]
+mod heap;
+
 const STYLE: &str = "html,body{margin:0;color:#000;background:#fff}p{margin:0 0 4px;width:300px}\
      a{color:#00c;text-decoration:none}a[data-edit]{text-decoration:underline}\
      a[data-edit=\"2\"]{text-decoration:underline overline #c00}\

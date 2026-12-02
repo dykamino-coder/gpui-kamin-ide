@@ -15,7 +15,7 @@ use crate::scene::{HostRun, LayerHandle, LayerPainter, RunPainter};
 impl Window {
     /// Paint `f` as a run of `owner` keyed `key` with `bounds`, when a scene
     /// layer is recorded and the scene keeps runs here; otherwise `f` paints
-    /// as before and the owner has no run here (`unhold_owner`), so it is not
+    /// as before and the owner has no host run here (`unhold_run`), so it is not
     /// recorded again. The hover of the next box run is left to that box.
     pub fn with_host_run<R>(
         &mut self,

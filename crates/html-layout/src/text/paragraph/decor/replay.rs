@@ -104,7 +104,8 @@ mod tests {
             }));
         p.decor_host.source = Some(Box::new(DecorSource {
             pieces: Vec::new(),
-            base: gpui::TextStyle::default(),
+            styles: Vec::new(),
+            base: Default::default(),
             owner: 1,
             paint,
         }));

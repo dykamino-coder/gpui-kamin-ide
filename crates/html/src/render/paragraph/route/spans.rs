@@ -16,6 +16,7 @@ pub(crate) fn paragraph_spans(
     edges: &[(std::ops::Range<usize>, bool, f32)],
     biggest: f32,
     line: gpui::Pixels,
+    kept_decor: Option<std::rc::Rc<gpui::TextStyle>>,
 ) -> crate::text::paragraph::Paragraph {
     para
         // Preserve wrapping, direction and the sideways alphabetic baseline.
@@ -134,7 +135,13 @@ pub(crate) fn paragraph_spans(
         ))
         // Линии украшений рисует сам абзац (css-text-decor-3 §2); у
         // повёрнутого — прежний путь набора.
-        .decorations(pieces, &opts.text, inherited.self_node, opts.cx.vcx())
+        .decorations(
+            pieces,
+            &opts.text,
+            inherited.self_node,
+            kept_decor,
+            opts.cx.vcx(),
+        )
 }
 
 /// Rotated vertical line set with a central dominant baseline (mixed/upright).

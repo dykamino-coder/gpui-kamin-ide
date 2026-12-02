@@ -5,3 +5,5 @@ An empty inline band nested in a line host keeps its own run. Replacing either p
 A host whose source commands are all culled still keeps its empty place inside the visible clip; later decoration can introduce ink there.
 
 Segment capture keeps transient per-host route tags. Freezing uses a host's own offset, clip chain and admission to retain its empty position; ambiguous repeated routes refuse the host. Tags do not survive in retained layers.
+
+A frozen segment carries only the hosts it routed: a host it did not capture lies in another segment of the draft (dropping it there unholds nothing), and an ambiguous route refuses the host.

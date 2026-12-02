@@ -108,9 +108,18 @@ pub struct Sealed {
 }
 
 impl Sealed {
-    /// Record `para`, built under `opts`, for the next frames.
+    /// The base text style `text` of the paragraph's kept decorations, shared
+    /// by the paragraphs of the document (`DecorHost::keep`).
+    pub fn decor_base(&self, text: &gpui::TextStyle) -> Option<Rc<gpui::TextStyle>> {
+        let plan = self.plan.as_ref()?;
+        Some(plan.flow.store.paragraphs.decor_base(text))
+    }
+
+    /// Record `para`, built under `opts`, for the next frames. A paragraph
+    /// refused here keeps no decoration source: no restyle finds it.
     pub fn attach(mut self, para: &mut Paragraph, opts: &RenderOpts) {
         let Some(plan) = self.plan.take() else {
+            para.drop_decor_source();
             return;
         };
         let (atoms, flow_text) = (std::mem::take(&mut self.atoms), self.flow_text);
@@ -123,6 +132,7 @@ impl Sealed {
         // An atom of automatic or percentage inline size (`fixed_inline`).
         if !para.atoms_fixed() {
             records.refuse(Refusal::AtomWidth);
+            para.drop_decor_source();
             return;
         }
         let kept = if plan.reusable {
@@ -131,6 +141,7 @@ impl Sealed {
             para.keep_paint_into(slot.clone())
         };
         if !kept {
+            para.drop_decor_source();
             records.refuse(if plan.reusable {
                 Refusal::Paragraph
             } else {

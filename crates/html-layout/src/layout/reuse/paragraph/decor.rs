@@ -68,6 +68,21 @@ impl DecorRepaint {
     }
 }
 
+impl super::Records {
+    /// `text` as the base style of a kept paragraph's decorations: the value
+    /// the last one took when equal, so the paragraphs of a document hold
+    /// one copy (`DecorSource::base`).
+    pub(super) fn decor_base(&self, text: &gpui::TextStyle) -> Rc<gpui::TextStyle> {
+        let last = self.decor_base.take();
+        let base = match last {
+            Some(last) if *last == *text => last,
+            _ => Rc::new(text.clone()),
+        };
+        self.decor_base.set(Some(base.clone()));
+        base
+    }
+}
+
 impl Store {
     /// The text-decoration values of element `node` became those of `text`,
     /// a paint-only change (`Computed::with_paint_of`): the kept paragraph

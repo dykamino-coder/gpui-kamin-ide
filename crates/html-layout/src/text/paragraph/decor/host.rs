@@ -3,17 +3,20 @@
 //! lines, like Blink's text fragment display item; run count is independent
 //! of words, bidi fragments and decoration paint positions.
 use super::*;
-use crate::text::inline::{DecorPiece, decor_pieces, decor_spans};
+use crate::text::inline::{DecorPiece, PieceStyle, decor_pieces, decor_spans};
 use gpui::{Bounds, HostRun, Pixels, Point, Window, point};
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// What the decorated runs of a paragraph were made of (`inline::decor_pieces`)
 /// and the places of its last paint.
 pub(crate) struct DecorSource {
     pub(super) pieces: Vec<DecorPiece>,
-    pub(super) base: gpui::TextStyle,
+    pub(super) styles: Vec<PieceStyle>,
+    /// One value for the kept paragraphs of a document (`Sealed::decor_base`).
+    pub(super) base: Rc<gpui::TextStyle>,
     /// The paragraph's element: the owner of its decoration runs.
     pub(super) owner: u32,
     pub(super) paint: PaintPlaces,
@@ -38,27 +41,32 @@ pub(crate) struct PaintPlaces {
 }
 
 impl DecorHost {
-    /// The decorated runs of `pieces`, the pieces of the paragraph of element
-    /// `owner`; the pieces are kept when an inline element's decoration may
-    /// change alone (`restyle_decorations`).
+    /// The decorated runs of `pieces` with base style `base`. `kept`: the
+    /// paragraph's element and the shared base of a paragraph its build
+    /// records; the pieces are kept then, when an inline element's
+    /// decoration may change alone (`restyle_decorations`). A paragraph no
+    /// record holds keeps nothing: no paint-only restyle can find it.
     pub(crate) fn keep(
         &mut self,
         pieces: &[crate::text::inline::Piece],
         base: &gpui::TextStyle,
-        owner: u64,
+        kept: Option<(u64, Rc<gpui::TextStyle>)>,
         vcx: crate::values::ValueCx<'_>,
     ) -> Vec<DecorSpan> {
-        let pieces = decor_pieces(pieces, owner);
-        let spans = decor_spans(&pieces, base, vcx);
-        let owner = u32::try_from(owner).unwrap_or(0);
-        let inline = pieces.iter().any(|p| p.style.is_some());
-        self.source = (owner != 0 && inline).then(|| {
-            let (base, paint) = (base.clone(), PaintPlaces::default());
-            Box::new(DecorSource {
-                pieces,
-                base,
-                owner,
-                paint,
+        let (mut pieces, mut styles) = decor_pieces(pieces);
+        let spans = decor_spans(&pieces, &styles, base, vcx);
+        self.source = kept.and_then(|(owner, base)| {
+            let owner = u32::try_from(owner).ok().filter(|&o| o != 0)?;
+            styles.iter().any(|s| s.inline(owner)).then(|| {
+                pieces.shrink_to_fit();
+                styles.shrink_to_fit();
+                Box::new(DecorSource {
+                    pieces,
+                    styles,
+                    base,
+                    owner,
+                    paint: PaintPlaces::default(),
+                })
             })
         });
         spans
@@ -206,5 +214,11 @@ impl Paragraph {
     /// The owner of the paragraph's decoration runs (`0`: none).
     pub(crate) fn decor_owner(&self) -> u32 {
         self.decor_host.source.as_ref().map_or(0, |s| s.owner)
+    }
+
+    /// No record keeps this paragraph: its decorations paint as ordinary
+    /// commands, and nothing of their source is kept.
+    pub(crate) fn drop_decor_source(&mut self) {
+        self.decor_host.source = None;
     }
 }

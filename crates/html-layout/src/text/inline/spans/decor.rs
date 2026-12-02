@@ -3,53 +3,127 @@
 //! the same place of the list (Blink `ContinuesDecoratedRun`); an atom breaks
 //! the run, a hidden piece is not decorated.
 //!
-//! A paragraph keeps what of each piece its decorations read (`DecorPiece`),
-//! so a paint-only change of an element's text decoration makes its runs
-//! again from the element's new values, without the pieces' text or a build
+//! A kept paragraph keeps its pieces as lengths with an index into a list of
+//! the styles of their text (`DecorPiece`, `PieceStyle`), so a paint-only
+//! change of an element's text decoration makes its runs again from the
+//! element's new values, without the pieces' text or a build
 //! (`Paragraph::restyle_decorations`), equal to the runs of a fresh build.
+//! A style keeps what the decorations read and shares it with the box tree
+//! (the computed style, paint and propagated lines), not a copy of the box
+//! style.
 
-use crate::style::computed::{BoxStyle, Computed, Decor, DecorLen, DecorStyle};
+use crate::style::computed::{
+    BoxStyle, Computed, DECOR_THROUGH, DECOR_UNDER, Decor, DecorLen, DecorStyle,
+};
+use crate::style::decoration_paint::DecorationPaint;
 use crate::style::values::value::Color;
 use crate::text::inline::Piece;
 use gpui::TextStyle;
+use std::collections::HashMap;
 use std::rc::Rc;
 
-/// What the decorated runs read of one piece of a paragraph.
-#[derive(Clone, Debug)]
+/// The style index of an atom (`DecorPiece::style`).
+pub(crate) const ATOM: u32 = u32::MAX;
+
+/// A piece of a paragraph as its decorated runs read it: its bytes (0 for an
+/// atom) and the index of its text's style in the paragraph's list (`ATOM`).
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct DecorPiece {
-    /// Bytes of text; 0 for an atom.
-    pub(crate) len: usize,
-    /// An atom breaks a decorated run.
-    pub(crate) atom: bool,
-    /// The innermost element of the text (`BoxStyle::self_node`; 0: none).
-    pub(crate) node: u64,
-    pub(crate) ink: DecorInk,
-    /// The box style of the text, one value for adjacent pieces of one
-    /// element style (`None` for an atom).
-    pub(crate) style: Option<Rc<BoxStyle>>,
+    pub(crate) len: u32,
+    pub(crate) style: u32,
 }
 
-/// The values of a piece's style its decorations read.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct DecorInk {
-    hidden: bool,
+/// What the decorations of a piece's text read of its box style, shared with
+/// the box: the computed style and paint (`BoxStyle::used_color`), the
+/// propagated lines, the decorating box and the text shadow's mask ink.
+#[derive(Clone, Debug)]
+pub(crate) struct PieceStyle {
+    /// The innermost element of the text (`BoxStyle::self_node`; 0: none).
+    pub(crate) node: u64,
+    computed: Rc<Computed>,
+    paint: Option<Rc<DecorationPaint>>,
     pub(crate) decors: Rc<[Decor]>,
-    skip_ink: bool,
-    skip_spaces: u8,
+    decor_box: u64,
     shadow_ink: Option<Color>,
 }
 
-impl DecorInk {
-    /// The decoration values of `style`.
-    pub fn of(style: &BoxStyle) -> Self {
+impl PieceStyle {
+    pub(crate) fn of(style: &BoxStyle) -> Self {
         Self {
-            hidden: style.inh.ui.hidden == Some(true),
+            node: style.self_node,
+            computed: style.style_rc().clone(),
+            paint: style.paint.clone(),
             decors: style.decors.clone(),
-            skip_ink: style.inh.text_ink.skip_ink != Some(0),
-            skip_spaces: style.inh.text_ink.skip_spaces.unwrap_or(3),
+            decor_box: style.decor_box,
             shadow_ink: style.tree.text_shadow_ink,
         }
     }
+
+    /// `style` gives the same values.
+    fn is(&self, style: &BoxStyle) -> bool {
+        let paint = match (&self.paint, &style.paint) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        paint
+            && self.node == style.self_node
+            && Rc::ptr_eq(&self.computed, style.style_rc())
+            && self.decor_box == style.decor_box
+            && self.shadow_ink == style.tree.text_shadow_ink
+            && (Rc::ptr_eq(&self.decors, &style.decors) || self.decors == style.decors)
+    }
+
+    /// The text of an inline element of the paragraph of element `owner`:
+    /// its decoration may change alone.
+    pub(crate) fn inline(&self, owner: u32) -> bool {
+        self.node != 0 && self.node != u64::from(owner)
+    }
+
+    /// A box style with these values, for `BoxStyle::redecorated`, which
+    /// reads nothing else of the box.
+    pub(crate) fn to_box(&self) -> BoxStyle {
+        let mut style = BoxStyle::shared(self.computed.clone());
+        style.self_node = self.node;
+        style.paint = self.paint.clone();
+        style.decors = self.decors.clone();
+        style.decor_box = self.decor_box;
+        style.tree.text_shadow_ink = self.shadow_ink;
+        style
+    }
+
+    /// These values with the propagated lines `decors`.
+    pub(crate) fn with_decors(&self, decors: Rc<[Decor]>) -> Self {
+        Self {
+            decors,
+            ..self.clone()
+        }
+    }
+
+    /// A propagated underline and line-through reach the text.
+    pub(crate) fn lines(&self) -> (bool, bool) {
+        let has = |line: u8| self.decors.iter().any(|d| d.lines & line != 0);
+        (has(DECOR_UNDER), has(DECOR_THROUGH))
+    }
+
+    fn ink(&self) -> DecorInk {
+        let c = &self.computed;
+        DecorInk {
+            hidden: c.inh.ui.hidden == Some(true),
+            decors: self.decors.clone(),
+            skip_ink: c.inh.text_ink.skip_ink != Some(0),
+            skip_spaces: c.inh.text_ink.skip_spaces.unwrap_or(3),
+            shadow_ink: self.shadow_ink,
+        }
+    }
+}
+
+/// The values of a piece's style its decorations read.
+struct DecorInk {
+    hidden: bool,
+    decors: Rc<[Decor]>,
+    skip_ink: bool,
+    skip_spaces: u8,
+    shadow_ink: Option<Color>,
 }
 
 /// A decoration a paragraph paints line by line at once, without the
@@ -62,67 +136,58 @@ pub(crate) fn plain_decor(d: &Decor) -> bool {
         && d.inset.is_some_and(|[a, b]| zero(a) && zero(b))
 }
 
-/// What the decorated runs read of `pieces`, the pieces of the paragraph of
-/// element `owner`; overlays take no text. The box style is kept for the
-/// text of an inline element only (whose decoration may change alone).
-pub(crate) fn decor_pieces(pieces: &[Piece], owner: u64) -> Vec<DecorPiece> {
+/// What the decorated runs read of `pieces`: the pieces and the styles of
+/// their text, one for the pieces of one box style (an element's text on both
+/// sides of a child element too); overlays take no text.
+pub(crate) fn decor_pieces(pieces: &[Piece]) -> (Vec<DecorPiece>, Vec<PieceStyle>) {
     let mut out: Vec<DecorPiece> = Vec::with_capacity(pieces.len());
-    // The last kept box style of each element.
-    let mut last: std::collections::HashMap<u64, Rc<BoxStyle>> = Default::default();
+    let mut styles: Vec<PieceStyle> = Vec::new();
+    // The last style of each element.
+    let mut last: HashMap<u64, u32> = HashMap::new();
     for p in pieces {
         match p {
             Piece::Text { text, style } => {
-                let node = style.self_node;
-                let kept = (node != 0 && node != owner).then(|| {
-                    // Pieces of one element style share its box style, its
-                    // text on both sides of a child element too.
-                    let shared = last.get(&node).filter(|s| {
-                        Rc::ptr_eq(s.style_rc(), style.style_rc()) && s.decors == style.decors
-                    });
-                    let kept = shared.cloned().unwrap_or_else(|| Rc::new(style.clone()));
-                    last.insert(node, kept.clone());
-                    kept
+                let shared = (last.get(&style.self_node).copied())
+                    .filter(|&at| styles[at as usize].is(style));
+                let at = shared.unwrap_or_else(|| {
+                    styles.push(PieceStyle::of(style));
+                    (styles.len() - 1) as u32
                 });
-                out.push(DecorPiece {
-                    len: text.len(),
-                    atom: false,
-                    node,
-                    ink: DecorInk::of(style),
-                    style: kept,
-                });
+                last.insert(style.self_node, at);
+                let len = u32::try_from(text.len()).unwrap_or(u32::MAX);
+                out.push(DecorPiece { len, style: at });
             }
             Piece::Atom(_) => out.push(DecorPiece {
                 len: 0,
-                atom: true,
-                node: 0,
-                ink: DecorInk::default(),
-                style: None,
+                style: ATOM,
             }),
             Piece::Overlay(..) => {}
         }
     }
-    out
+    (out, styles)
 }
 
-/// The decorated runs of `pieces` (`decor_pieces`).
+/// The decorated runs of `pieces` with the styles `styles` (`decor_pieces`).
 pub(crate) fn decor_spans(
     pieces: &[DecorPiece],
+    styles: &[PieceStyle],
     base: &TextStyle,
     vcx: crate::values::ValueCx<'_>,
 ) -> Vec<crate::text::paragraph::DecorSpan> {
     use crate::text::paragraph::{DecorItem, DecorSpan};
+    let inks: Vec<DecorInk> = styles.iter().map(PieceStyle::ink).collect();
     let mut out: Vec<DecorSpan> = Vec::new();
     let mut shadow_inks = Vec::new();
     let mut at = 0usize;
     let mut broken = true;
     for p in pieces {
-        if p.atom {
+        let Some(ink) = inks.get(p.style as usize) else {
             broken = true;
             continue;
-        }
-        let end = at + p.len;
-        let ink = &p.ink;
-        if !ink.decors.is_empty() && !ink.hidden && p.len != 0 {
+        };
+        let len = p.len as usize;
+        let end = at + len;
+        if !ink.decors.is_empty() && !ink.hidden && len != 0 {
             let mut items: Vec<DecorItem> = ink
                 .decors
                 .iter()
@@ -165,7 +230,7 @@ pub(crate) fn decor_spans(
                 skip_spaces: ink.skip_spaces,
             });
         }
-        if p.len != 0 {
+        if len != 0 {
             broken = false;
         }
         at = end;

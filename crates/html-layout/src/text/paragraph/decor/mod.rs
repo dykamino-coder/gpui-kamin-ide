@@ -7,6 +7,8 @@
 //! сетке устройства, а концы прогона ложатся на целые точки устройства.
 
 use crate::tolerance::COORD_EPS;
+#[cfg(feature = "heap-report")]
+mod heap;
 mod host;
 mod ink;
 mod replay;

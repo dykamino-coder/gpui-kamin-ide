@@ -258,4 +258,30 @@ fn a_run_placed_twice_in_one_scene_is_dropped_and_counted() {
     assert!(layer_counters::RUNS_UNPLACED.load(Relaxed) > dropped);
 }
 
+/// A frozen segment carries only the hosts it routed: a host it did not
+/// capture lies in another segment, and an ambiguous route refuses the host.
+#[test]
+fn a_frozen_segment_carries_only_the_hosts_it_routed() {
+    let record = record(blue(), true);
+    let mut runs = record.book.record_runs.as_deref().unwrap().clone();
+    for run in runs.boxes.iter_mut().filter(|b| b.owner == 2) {
+        run.env.painter = super::RunPainter::Host([0; 6]);
+    }
+    let index = runs.boxes.iter().position(|b| b.owner == 2).unwrap();
+    // A segment whose commands all landed nowhere.
+    let segment = |route: Option<Option<Placed>>| {
+        let mut map = Some(PlacedMap::new(None, record.paint_operations.len()));
+        if let Some(route) = route {
+            PlacedMap::run(&mut map, index, route);
+        }
+        runs.carry(map.as_ref().unwrap(), &Scene::default())
+    };
+    let other = segment(None);
+    assert!(other.boxes.iter().all(|b| b.owner != 2) && other.unheld.is_empty(), "{other:?}");
+    let own = segment(Some(Some(Placed::default())));
+    assert!(own.boxes.iter().any(|b| b.owner == 2 && b.ops.is_empty()), "its empty place stays");
+    let ambiguous = segment(Some(None));
+    assert!(ambiguous.unheld.contains(&Unheld::Host(2)), "{:?}", ambiguous.unheld);
+}
+
 fn quad_at() -> crate::Quad { quad(rect(0., 0., 1., 1.), grey()) }

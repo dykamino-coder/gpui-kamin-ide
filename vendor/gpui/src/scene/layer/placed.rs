@@ -182,6 +182,11 @@ impl RecordRuns {
                 } else if let Some(empty) = empty::run(run, map, dest, route.flatten()) {
                     out.boxes.push(empty);
                 }
+                // Otherwise the run is not in this scene: a replay places
+                // every empty host (`map.at`), and a frozen segment routes
+                // each host it captured (`PlacedMap::run`, an ambiguous route
+                // unholds above). A host with neither belongs to another
+                // segment of the draft, where it is carried.
                 continue;
             };
             let ops = first..last + 1;

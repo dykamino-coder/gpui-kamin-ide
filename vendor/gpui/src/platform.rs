@@ -3701,6 +3701,17 @@ mod noop_text_system_tests {
         assert_eq!(wrapped.runs[0].glyphs.len(), 2);
         assert_eq!(wrapped.runs[0].glyphs[0].index, '\u{202d}'.len_utf8());
     }
+
+    /// Unicode 17 `Default_Ignorable_Code_Point` holds the shorthand format
+    /// controls U+1BCA0..U+1BCA3, and nothing next to them.
+    #[test]
+    fn shorthand_format_controls_are_default_ignorable() {
+        for c in 0x1BCA0..=0x1BCA3 {
+            assert!(crate::is_default_ignorable(char::from_u32(c).unwrap()), "{c:X}");
+        }
+        assert!(!crate::is_default_ignorable('\u{1BC9F}'));
+        assert!(!crate::is_default_ignorable('\u{1BCA4}'));
+    }
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "freebsd")))]

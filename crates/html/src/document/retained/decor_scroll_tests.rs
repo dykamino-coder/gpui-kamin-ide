@@ -16,18 +16,20 @@ pub(super) fn sequence(cx: &mut VisualTestContext) -> Vec<String> {
     })
 }
 
-fn page(other: bool) -> String {
+/// The paragraph in a balanced column (`columns`) or in normal flow.
+fn page(other: bool, columns: bool) -> String {
     let other = if other {
         "<u>already underlined</u>"
     } else {
         "plain text"
     };
+    let columns = if columns { "columns" } else { "flow" };
     format!(
         "<!doctype html><style>html,body{{margin:0;color:#000;background:#fff}}\
          p{{margin:0;width:300px;font:16px/20px sans-serif}}\
          .columns{{width:620px;columns:2;column-gap:20px;column-fill:balance}}\
          a{{color:#00c;text-decoration:none}}a:hover{{text-decoration:underline}}\
-         </style><div style='height:180px'></div><div class=columns><div>\
+         </style><div style='height:180px'></div><div class={columns}><div>\
          <p><a href='#'>link text</a> {other}</p><div style='height:80px'>column tail</div></div></div>\
          <div style='height:800px'>tail</div>"
     )
@@ -60,8 +62,8 @@ fn open<'a>(cx: &'a mut TestAppContext, html: &str) -> (Entity<View>, &'a mut Vi
     )
 }
 
-fn check(cx: &mut TestAppContext, other: bool) {
-    let html = page(other);
+fn check(cx: &mut TestAppContext, other: bool, columns: bool) {
+    let html = page(other, columns);
     let steps = [point(px(10.), px(110.)), point(px(350.), px(280.))];
     let expected: Vec<_> = steps
         .iter()
@@ -115,10 +117,18 @@ fn check(cx: &mut TestAppContext, other: bool) {
 
 #[gpui::test]
 fn scroll_then_hover_keeps_empty_places_beside_existing_decoration(cx: &mut TestAppContext) {
-    check(cx, true);
+    check(cx, true, true);
 }
 
 #[gpui::test]
 fn scroll_then_hover_keeps_a_previously_undecorated_paragraph(cx: &mut TestAppContext) {
-    check(cx, false);
+    check(cx, false, true);
+}
+
+/// A paragraph of normal flow, kept for its layout, after its record was
+/// placed again by the scroll.
+#[gpui::test]
+fn scroll_then_hover_keeps_a_paragraph_of_normal_flow(cx: &mut TestAppContext) {
+    check(cx, false, false);
+    check(cx, true, false);
 }

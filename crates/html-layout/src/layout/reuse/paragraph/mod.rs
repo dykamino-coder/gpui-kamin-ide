@@ -15,6 +15,8 @@
 //! as a whole (`ParaKey`).
 
 mod decor;
+#[cfg(feature = "heap-report")]
+mod heap;
 mod key;
 mod node_index;
 mod plan;
@@ -62,6 +64,8 @@ pub(crate) struct Records {
     /// The record keeping the decorated text of each inline element
     /// (`decor`): a node of several records names none.
     by_node: Cell<node_index::NodeIndex>,
+    /// The base text style the kept decorations share (`decor_base`).
+    decor_base: Cell<Option<Rc<gpui::TextStyle>>>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
     stats: Cell<KeepStats>,
