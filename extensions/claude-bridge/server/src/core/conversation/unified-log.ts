@@ -22,7 +22,7 @@ export const ENGINE_SWITCH_SUBTYPE = 'engine_switch'
 
 /** Rows that hang on the chain but never parent the next entry: sub-agent side
  *  chains, usage records (`system/api_usage`) and engine-reported cost. */
-function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: unknown }): boolean {
+export function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: unknown }): boolean {
   return (
     Boolean(e.isSidechain) ||
     (e.type === 'system' &&
@@ -237,15 +237,34 @@ export interface LogItem {
   end: number
 }
 
+/** Skip exact native ranges before doing any I/O. Callers use complete-line
+ *  bounds and still apply whole-turn and native-identity filtering. */
+export function readLogOutside(
+  file: string,
+  from: number,
+  to: number,
+  ranges: readonly { from: number; to: number }[],
+): LogItem[] {
+  const out: LogItem[] = []
+  let at = from
+  for (const range of [...ranges].sort((a, b) => a.from - b.from)) {
+    if (range.to <= at || range.from >= to) continue
+    if (range.from > at) out.push(...readLogEntries(file, at, Math.min(range.from, to)))
+    at = Math.max(at, range.to)
+  }
+  if (at < to) out.push(...readLogEntries(file, at, to))
+  return out
+}
+
 /** Entries of a log from byte `from` on, each with its own byte range. Only
  *  that part of the file is read. */
-export function readLogEntries(file: string, from = 0): LogItem[] {
+export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[] {
   const start = Math.max(0, from)
   let buf: Buffer
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
-    const size = fs.fstatSync(fd).size
+    const size = Math.min(fs.fstatSync(fd).size, to)
     buf = Buffer.alloc(Math.max(0, size - start))
     if (buf.length) fs.readSync(fd, buf, 0, buf.length, start)
   } catch {

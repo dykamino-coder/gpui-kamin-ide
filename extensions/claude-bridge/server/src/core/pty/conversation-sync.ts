@@ -17,12 +17,13 @@ import {
   hasTurns,
   idleNativeSessions,
   nativeSerialized,
-  prepareDelivery,
+  nativeLogRanges,
+  prepareSegmentDelivery,
   serialized,
   syncNative,
   wholeTurns,
 } from '../conversation/continuation'
-import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
+import { UnifiedLog, readLogOutside } from '../conversation/unified-log'
 import { warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 
@@ -97,15 +98,26 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
       const continuation = engineDriver(segment.engine).continuation
       if (!continuation?.sync) continue
       await nativeStoreFree(segment.settingsDir)
-      const items = wholeTurns(readLogEntries(log, from))
-      if (items.length === 0) continue
       const target = {
         engine: segment.engine,
         nativeId: segment.nativeId!,
+        previousNativeIds: segment.previousNativeIds,
         settingsDir: segment.settingsDir,
         model: segment.model,
       }
-      const delivery = prepareDelivery(
+      const to = segment.syncDelivery?.to ?? UnifiedLog.of(log).size()
+      const all = readLogOutside(log, segment.syncDelivery?.from ?? from, to, nativeLogRanges(manifest, target))
+      const items = wholeTurns(all)
+      const through = items.length === all.length ? to : (items.at(-1)?.end ?? from)
+      if (items.length === 0) {
+        if (through > from) {
+          segment.syncedTo = through
+          saveManifest(manifest)
+        }
+        continue
+      }
+      const delivery = prepareSegmentDelivery(
+        segment,
         target,
         items,
         {
@@ -116,6 +128,7 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
           target: segment.engine,
         },
         continuation.budget,
+        () => saveManifest(manifest),
       )
       // Only the session's own late entries since: nothing to write.
       const outcome =
@@ -129,7 +142,8 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
             )
           : ({ kind: 'delivered' } as const)
       if (outcome.kind === 'delivered') {
-        segment.syncedTo = items[items.length - 1]!.end
+        segment.syncedTo = through
+        segment.syncDelivery = null
         segment.syncFallback = null
       } else {
         if (segment.syncFallback !== outcome.reason)

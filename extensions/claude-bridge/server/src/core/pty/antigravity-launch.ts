@@ -41,6 +41,7 @@ import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { antigravityTitle } from './antigravity-title'
+import { antigravityContinuation, antigravityDatabase, importedAntigravityStep } from './antigravity-journal'
 import { autoCompactThreshold } from './auto-compact'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
@@ -177,8 +178,8 @@ const abortedAs = <T>(signal: AbortSignal, value: T) =>
     if (signal.aborted) resolve(value)
     else signal.addEventListener('abort', () => resolve(value), { once: true })
   })
-const AGY_TOOLS_LATER =
-  "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n"
+export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
+  'Your message was not sent because Bridge tools were not loaded in Antigravity. Start the chat again to retry.'
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
@@ -194,6 +195,7 @@ export const antigravityDriver: EngineDriver = {
   },
   resume: 'native',
   liveSource: 'transcript',
+  continuation: antigravityContinuation,
   // agy's effort is the variant named by its model id (antigravity-models.ts):
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
@@ -202,11 +204,15 @@ export const antigravityDriver: EngineDriver = {
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {
+    const database = antigravityDatabase(id)
+    if (database && fs.existsSync(database)) return true
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     return !!input && fs.existsSync(input)
   },
   async prepareSegmentResume(segment) {
+    const database = segment.nativeId && antigravityDatabase(segment.nativeId)
+    if (database && fs.existsSync(database)) return true
     const { appDir } = prepareAntigravityHome()
     const input =
       segment.nativeId && validId(segment.nativeId)
@@ -215,6 +221,8 @@ export const antigravityDriver: EngineDriver = {
     return !!input && fs.existsSync(input)
   },
   async prepareNativeResume(dir, id) {
+    const database = antigravityDatabase(id)
+    if (database && fs.existsSync(database)) return
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     if (!input || !fs.existsSync(input)) throw new Error('Antigravity native transcript is unavailable')
@@ -352,6 +360,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       id,
       diagnostic,
       AGY_MODE_COMMANDS,
+      (index) => importedAntigravityStep(id, index),
     )
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
@@ -881,19 +890,26 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Ctrl+C stops the waits for the gateway, not the closing of the panel.
     const waiting = AbortSignal.any([ended, control.cancelled])
     const limit = mcpLoadMs ?? AGY_STARTUP_TIMEOUT_MS
-    const toolsLater = (detail: Record<string, string>) => {
+    const toolsUnavailable = (detail: Record<string, string>): PreparationOutcome => {
       diagnostic('bridge tools not loaded before the first message', detail)
-      sendToClient(session!.ws, { type: 'session:output', sessionId: session!.id, data: AGY_TOOLS_LATER })
+      refused = true
+      const held = control.held()
+      if (held.length)
+        sendToClient(session!.ws, {
+          type: 'session:output',
+          sessionId: session!.id,
+          data: `\r\n${AGY_NOT_SENT}\r\n${held.join('\r\n\r\n').replace(/\r?\n/g, '\r\n')}\r\n`,
+        })
+      sendToClient(session!.ws, { type: 'session:error', sessionId: session!.id, error: ANTIGRAVITY_TOOLS_UNAVAILABLE })
+      stopCli()
+      return 'drop'
     }
     const seen = await Promise.race([prompt, abortedAs(waiting, false)])
     if (over()) return 'drop'
     // Nothing typed yet, so the screen is agy's own.
     if (control.cancelled.aborted) return 'again'
     if (!seen) {
-      // The message goes on, and agy loads the tools with that first turn for
-      // the next one (live turns 8–11).
-      toolsLater({ prompt: 'not seen' })
-      return 'done'
+      return toolsUnavailable({ prompt: 'not seen' })
     }
     const listed = whenMcpToolsListed(session!, limit, waiting)
     const shown = nextOutput(AGY_MCP_LOADED, limit, waiting)
@@ -928,7 +944,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       return 'drop'
     }
     if (control.cancelled.aborted && !loaded) return 'again'
-    if (!loaded) toolsLater({ listed: 'false' })
+    if (!loaded) return toolsUnavailable({ listed: 'false' })
     return 'done'
   }
   let timer: NodeJS.Timeout | undefined
