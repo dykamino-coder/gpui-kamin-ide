@@ -898,23 +898,27 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         launch.setAntigravityMcpLoadLimitForTests(undefined)
       }
     }
-    const notice = "Antigravity did not load Bridge's tools before your first message"
-
     for (const [mode, what] of [
       ['silent', 'no tools/list'],
       ['norow', 'no loaded server row'],
     ] as const) {
-      it(`sends the first message with a notice when /mcp gives ${what} and the panel closes`, async () => {
+      it(`returns the first message unsent when /mcp gives ${what} and the panel closes`, async () => {
         vi.stubEnv('FAKE_AGY_MCP_PANEL', mode)
         await withLimit(600, async () => {
           const { submitTextToSession } = await import('./session-io')
           const cli = await start({ prompt: false })
+          const seen = writes(cli.session)
+          const exit = exited(cli.session)
           submitTextToSession(cli.session, 'first text')
-          await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end first text')
+          await exit
+          expect(seen.join('')).not.toContain('first text')
+          expect(cli.output()).not.toContain('turn-end')
           expect(cli.messages).toContainEqual(
-            expect.objectContaining({ type: 'session:output', data: expect.stringContaining(notice) }),
+            expect.objectContaining({ type: 'session:output', data: expect.stringContaining('first text') }),
           )
-          expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
+          expect(cli.messages).toContainEqual(
+            expect.objectContaining({ type: 'session:error', error: expect.stringContaining('tools were not loaded') }),
+          )
           expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
             expect.objectContaining({ reason: 'bridge tools not loaded before the first message', listed: 'false' }),
           )

@@ -93,6 +93,47 @@ const uuids = () =>
     .map((i) => i.entry.uuid)
 
 describe('background sync of the other engines', () => {
+  it('seeks past known own ranges before reading, retaining foreign late turns between them', async () => {
+    const { ref, manifest, log } = await codexRunning()
+    const own = manifest.segments[0]!
+    own.syncedTo = log.size()
+    const from = log.size()
+    log.append([line('own-late', 'assistant', 'x'.repeat(200_000)) as never])
+    const middle = log.size()
+    log.append([line('foreign-late', 'user', 'keep this') as never])
+    const end = log.size()
+    log.append([line('own-later', 'assistant', 'y'.repeat(200_000)) as never])
+    Object.assign(own, {
+      ownRanges: [
+        { from, to: middle },
+        { from: end, to: log.size() },
+      ],
+    })
+    const opened = new Set<number>()
+    const open = fs.openSync.bind(fs)
+    const read = fs.readSync.bind(fs)
+    let bytes = 0
+    const openSpy = vi.spyOn(fs, 'openSync').mockImplementation((...args: Parameters<typeof fs.openSync>) => {
+      const fd = open(...args)
+      if (String(args[0]) === log.file) opened.add(fd)
+      return fd
+    })
+    const readSpy = vi.spyOn(fs, 'readSync').mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
+      const n = read(...args)
+      if (opened.has(args[0])) bytes += n
+      return n
+    }) as typeof fs.readSync)
+    try {
+      await syncConversation(ref)
+      expect(bytes).toBe(end - middle)
+      expect(uuids()).toEqual(['foreign-late'])
+      expect(own.syncedTo).toBe(log.size())
+    } finally {
+      openSpy.mockRestore()
+      readSpy.mockRestore()
+    }
+  })
+
   it('writes whole turns into the idle session, never the running one, and remembers how far', async () => {
     const { ref, settingsDir, manifest, log } = await codexRunning()
     log.append([
@@ -188,6 +229,27 @@ describe('background sync of the other engines', () => {
     const context = holder.sync.mock.calls[0]![2] as { earlier?: string }
     expect(context.earlier).toContain('OLDEST-FACT')
     expect(context.earlier).toContain('too long to be given in full')
+  })
+
+  it('replays the committed digest boundary after a partial write, restart and log growth', async () => {
+    const { ref, log } = await codexRunning()
+    const big = 'x'.repeat(250_000)
+    log.append([
+      line('first', 'user', `OLDEST ${big}`) as never,
+      line('second', 'assistant', big) as never,
+      line('third', 'user', 'NEWEST') as never,
+    ])
+    holder.sync.mockImplementationOnce(async () => ({ kind: 'fallback', reason: 'native_sync_failed' }))
+    await syncConversation(ref)
+    const original = holder.sync.mock.calls[0]!
+    resetManifestCacheForTests()
+    log.append([line('grown', 'user', big) as never])
+    await syncConversation(ref)
+    const ids = (items: unknown) => (items as Array<{ entry: { uuid: string } }>).map((item) => item.entry.uuid)
+    expect(ids(holder.sync.mock.calls[1]![1])).toEqual(ids(original[1]))
+    expect(holder.sync.mock.calls[1]![2]).toEqual(original[2])
+    await syncConversation(ref)
+    expect(uuids()).toEqual(['grown'])
   })
 
   it('a switch readies a session for resume only after a write into it ended', async () => {

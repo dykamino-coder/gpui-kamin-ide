@@ -31,6 +31,7 @@ import {
 } from './conversation'
 import { activeSegment, loadManifest, resetManifestCacheForTests } from './manifest'
 import { UnifiedLog } from './unified-log'
+import { foreignTo } from './continuation'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
@@ -431,11 +432,13 @@ describe('engine switch: return to the engine its own session', () => {
     expect(back.segment.contextBytes).toBe(0)
     // The session will hold what the plan read, the same range it is given.
     expect(back.segment.syncedTo).toBe(back.segment.nativeDelivery!.to)
+    fs.appendFileSync(unifiedLogPath(back.ref), line('after-plan', null, 'user', 'FOREIGN-AFTER-PLAN') + '\n')
     await deliverOpened(back, { syncOpen }, null)
     expect(syncOpen).toHaveBeenCalledTimes(1)
     expect(back.continuation).toEqual({ session: 'resume', delivery: 'block', reason: 'native_sync_failed' })
     expect(back.segment.pendingContext).toContain('teal')
     expect(back.segment.pendingContext).not.toContain('CLAUDE-LATE-LINE')
+    expect(back.segment.pendingContext).not.toContain('FOREIGN-AFTER-PLAN')
     expect(back.segment.contextBytes).toBe(Buffer.byteLength(back.segment.pendingContext!))
   })
 
@@ -542,6 +545,42 @@ describe('engine switch: first-turn context', () => {
 })
 
 describe('engine switch: segment files', () => {
+  it('retains old native ownership when compaction or clear changes the native id', async () => {
+    const { plan } = await planFirst()
+    const manifest = commitSwitch(plan)
+    const segment = activeSegment(manifest)
+    const dir = slugDirOf(segment.settingsDir)
+    fs.mkdirSync(dir, { recursive: true })
+    const first = path.join(dir, 'native-before-clear.jsonl')
+    fs.writeFileSync(first, line('old-own', null, 'user', 'own before clear') + '\n')
+    const pump = startSegmentPump(plan.ref)!
+    try {
+      const second = path.join(dir, 'native-after-clear.jsonl')
+      fs.writeFileSync(second, line('new-own', null, 'user', 'own after clear') + '\n')
+      const later = new Date(fs.statSync(first).mtimeMs + 1000)
+      fs.utimesSync(second, later, later)
+      pump.flush()
+    } finally {
+      pump.stop()
+    }
+    resetManifestCacheForTests()
+    const saved = activeSegment(loadManifest(plan.ref.dir)!)
+    expect(saved.nativeId).toBe('native-after-clear')
+    expect(saved.previousNativeIds).toEqual(['native-before-clear'])
+    const items = ['native-before-clear', 'native-after-clear'].map((sessionId, i) => ({
+      offset: i,
+      end: i + 1,
+      entry: {
+        type: 'user' as const,
+        uuid: `own-${i}`,
+        sessionId,
+        engine: 'codex' as const,
+        message: { role: 'user' as const, content: 'own' },
+      },
+    }))
+    expect(foreignTo({ ...saved, nativeId: saved.nativeId! }, items)).toEqual([])
+  })
+
   it('archives every segment and restores a swept native transcript (S6, INC-2026-0054)', async () => {
     const { chat, plan } = await planFirst()
     commitSwitch(plan)

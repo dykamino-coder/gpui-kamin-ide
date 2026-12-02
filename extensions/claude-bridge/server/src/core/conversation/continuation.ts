@@ -22,6 +22,7 @@ import { ENGINE_SWITCH_SUBTYPE, type LogItem } from './unified-log'
 export interface NativeSession {
   engine: AgentEngineId
   nativeId: string
+  previousNativeIds?: string[]
   settingsDir: string
   model: string | null
 }
@@ -129,15 +130,32 @@ export function nativeSerialized<T>(
  *  its process exits, so its last entries land in the log after the switch
  *  marker — inside what the conversation's later segments hold — and would
  *  otherwise return to it a second time, without their native form. */
-export function foreignTo(target: Pick<NativeSession, 'engine' | 'nativeId'>, items: readonly LogItem[]): LogItem[] {
+export function foreignTo(
+  target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'>,
+  items: readonly LogItem[],
+): LogItem[] {
   const own = heldBy(target)
   return items.filter((item) => !own(item.entry))
 }
 
 /** Whether a log entry came from the native session `target` itself: its
  *  engine wrote it under that session's id. */
-export function heldBy(target: Pick<NativeSession, 'engine' | 'nativeId'>): (entry: JsonlEntry) => boolean {
-  return (entry) => entry.sessionId === target.nativeId && lineEngine(entry) === target.engine
+export function heldBy(
+  target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'>,
+): (entry: JsonlEntry) => boolean {
+  const ids = new Set([target.nativeId, ...(target.previousNativeIds ?? [])])
+  return (entry) => ids.has(entry.sessionId ?? '') && lineEngine(entry) === target.engine
+}
+
+/** Facts saved by the native pump, shared by every return to this store. Old
+ *  manifests without these facts keep the identity-based filtering. */
+export function nativeLogRanges(
+  manifest: ConversationManifest,
+  target: NativeSession,
+): Array<{ from: number; to: number }> {
+  return manifest.segments
+    .filter((s) => s.engine === target.engine && s.settingsDir === target.settingsDir)
+    .flatMap((s) => s.ownRanges ?? [])
 }
 
 /** How much of the conversation one delivery may give a native session, by
@@ -264,7 +282,7 @@ export function hasTurns(items: readonly LogItem[]): boolean {
  *  items it does not hold, the newest within the budget, and the digest of
  *  the older ones that did not fit. */
 export function prepareDelivery(
-  target: Pick<NativeSession, 'engine' | 'nativeId'> | null,
+  target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
   items: readonly LogItem[],
   source: HandoffSource,
   budget: DeliveryBudget | undefined,
@@ -276,6 +294,36 @@ export function prepareDelivery(
     { ...source, delta: false, earlier: true },
   )
   return { items: fit.items, ...(digest ? { earlier: digest.text } : {}) }
+}
+
+/** Freeze the cut before touching the native store, not after it succeeds. */
+export function prepareSegmentDelivery(
+  segment: ConversationSegment,
+  target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'>,
+  items: readonly LogItem[],
+  source: HandoffSource,
+  budget: DeliveryBudget | undefined,
+  persist: () => void,
+): { items: LogItem[]; earlier?: string } {
+  if (!segment.syncDelivery) {
+    const delivery = prepareDelivery(target, items, source, budget)
+    segment.syncDelivery = {
+      from: items[0]?.offset ?? 0,
+      to: items.at(-1)?.end ?? 0,
+      nativeFrom: delivery.items[0]?.offset ?? items.at(-1)?.end ?? 0,
+      ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
+    }
+    persist()
+    return delivery
+  }
+  const cut = segment.syncDelivery
+  return {
+    items: foreignTo(
+      target,
+      items.filter((item) => item.offset >= cut.nativeFrom && item.end <= cut.to),
+    ),
+    ...(cut.earlier ? { earlier: cut.earlier } : {}),
+  }
 }
 
 /** Whether the driver writes its native session only once the joining session
