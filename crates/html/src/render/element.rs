@@ -34,7 +34,8 @@ pub(crate) async fn element_stack(
     // What this box makes and requests is named by its DOM node while a
     // window records or serves solved layouts (`gpui::enter_layout_identity`;
     // the build is depth first, so the guard outlives its awaits in order).
-    let _identity = gpui::enter_layout_identity(e.node_id);
+    let (_identity, owner, fragment_number) =
+        crate::layout::retained::capture::identity(opts, e.node_id);
     let entered = opts.inner(|cx| cx.contracts.reflow_depth += 1);
     let opts = &*entered;
     let own = crate::layout::positioned::containing_block::metrics::fragmentation::options(e, opts);
@@ -56,7 +57,13 @@ pub(crate) async fn element_stack(
         element_inner(stk, e, inherited, nested.as_deref().unwrap_or(opts)).await,
         opts,
     );
-    crate::layout::depth::wrap(built, opts)
+    let built = crate::layout::depth::wrap(built, opts);
+    crate::layout::retained::capture::wrap(
+        built,
+        owner,
+        fragment_number,
+        opts.frag.layout_capture.clone(),
+    )
 }
 
 #[cfg(test)]

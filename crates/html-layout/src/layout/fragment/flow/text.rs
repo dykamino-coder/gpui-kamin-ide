@@ -1,0 +1,21 @@
+//! Immutable line, inline-box and conservative ink output of a paragraph's prepaint.
+
+use gpui::{Bounds, Pixels};
+use std::ops::Range;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct TextOutput {
+    pub(crate) spans: Vec<(Range<usize>, u64)>,
+    pub(crate) lines: Vec<(Range<usize>, Bounds<Pixels>)>,
+    pub(crate) inline: Vec<(u64, Bounds<Pixels>)>,
+    pub(crate) ink: Option<Bounds<Pixels>>,
+}
+
+impl TextOutput {
+    #[cfg(feature = "heap-report")]
+    pub(crate) fn heap(&self, ops: &mut kamin_heap::Ops<'_>) -> usize {
+        ops.buffer(self.spans.as_ptr(), self.spans.capacity())
+            + ops.buffer(self.lines.as_ptr(), self.lines.capacity())
+            + ops.buffer(self.inline.as_ptr(), self.inline.capacity())
+    }
+}

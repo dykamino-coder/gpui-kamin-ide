@@ -90,6 +90,8 @@ fn engine(work: &gpui::LayoutWork) -> Value {
         "solved_nodes": work.solved_nodes,
         "solved_hits": work.solved_hits,
         "solved_misses": work.solved_misses,
+        "flow_output_mismatches": work.flow_output_mismatches,
+        "flow_node_equals_output": work.flow_output_mismatches == 0,
     })
 }
 

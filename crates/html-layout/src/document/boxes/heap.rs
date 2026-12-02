@@ -22,6 +22,24 @@ impl HeapSize for BoxRecord {
             + ops.at("text/box-ifc", |ops| {
                 self.inline.heap_size(ops) + self.prepared.heap_size(ops)
             })
+            + ops.at("layout/box-slots", |ops| {
+                self.layout_slot.as_ref().map_or(0, |slot| {
+                    let mut bytes = ops.block(
+                        (&**slot as *const crate::layout::retained::LayoutSlot).cast(),
+                        size_of::<crate::layout::retained::LayoutSlot>(),
+                    );
+                    if let Some(inline) = &slot.inline {
+                        bytes += ops.block(
+                            (&**inline as *const crate::layout::retained::InlineFragments).cast(),
+                            size_of::<crate::layout::retained::InlineFragments>(),
+                        ) + inline.heap(ops);
+                    }
+                    if let Some(pass) = &slot.pass {
+                        bytes += pass.heap(ops);
+                    }
+                    bytes
+                })
+            })
     }
 }
 

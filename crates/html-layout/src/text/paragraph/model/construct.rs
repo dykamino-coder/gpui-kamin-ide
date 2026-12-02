@@ -19,6 +19,7 @@ impl Paragraph {
     ) -> Self {
         Paragraph {
             prepared: Default::default(),
+            layout_flow: None,
             anchor_values: None,
             paint_context: Default::default(),
             inline_measure: None,

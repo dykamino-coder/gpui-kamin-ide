@@ -11,17 +11,22 @@ mod contexts;
 mod continuation;
 pub(crate) mod coordinates;
 pub(crate) mod float_resume;
+#[cfg(feature = "heap-report")]
+mod heap;
 pub(crate) mod inline;
 mod line_growth;
 mod measurements;
+mod text;
+pub(crate) use text::TextOutput;
 mod normalize;
 mod row_lines;
 pub(crate) mod soft_keep;
 pub(crate) use continuation::ContentLine;
 pub(crate) use line_growth::LinePush;
+mod snapshot;
 mod stack;
-pub(crate) use measurements::FlowNode;
 pub use measurements::{FlowMeasure, Record};
+pub(crate) use measurements::{FlowNode, FlowOutputs, FrozenGeometry};
 pub(crate) use stack::fragment_leaf;
 
 /// Строки блочного контейнера дают разрывы класса B (css-break-3 §4.3).
@@ -67,7 +72,7 @@ pub(crate) struct FlowGeometry {
 }
 
 /// Float margins remain unbreakable and are preserved at fragmentainer starts.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FloatGeometry {
     pub(crate) id: u64,
     /// Начало margin-box в BFC; перенос геометрии родителю его не меняет.

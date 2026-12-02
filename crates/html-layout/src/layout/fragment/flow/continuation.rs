@@ -5,7 +5,7 @@ use crate::layout::fragment::types::StackAxis;
 use gpui::{Pixels, Point, Size, Window};
 use std::rc::Rc;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[test_pub(
     item,
     fields(paragraph, byte, state, top, bottom, prefix, consumed_before)

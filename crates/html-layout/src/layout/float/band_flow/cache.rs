@@ -1,6 +1,7 @@
 //! Ограниченный кэш планов по точной ширине для layout и prepaint.
 
-use super::Plan;
+use super::{Plan, publication::PublishedPlan};
+use crate::layout::fragment::flow::{FlowMeasure, FlowNode};
 use crate::layout::reuse::band_plan::KeptBand;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -36,7 +37,6 @@ impl Plans {
         self.keep.as_ref()
     }
 
-    /// Where a plan starts (`insert`): the image log of a kept host.
     pub(super) fn begin(&self) -> Option<usize> {
         self.keep.as_ref().map(KeptBand::mark)
     }
@@ -73,17 +73,28 @@ impl Plans {
         plan
     }
 
-    /// Every plan held, without this frame's elements (`Plan::detached`).
-    fn detached(&self) -> Vec<Rc<Plan>> {
+    fn detached(&self, flow: Option<&FlowMeasure>) -> Vec<Rc<PublishedPlan>> {
         let mut out = Vec::new();
         for slot in &self.slots {
             let plan = slot.take();
             if let Some(plan) = &plan {
-                out.push(Rc::new(plan.detached()));
+                out.push(Rc::new(PublishedPlan::capture(plan, flow)));
             }
             slot.set(plan);
         }
         out
+    }
+
+    fn len(&self) -> usize {
+        self.slots
+            .iter()
+            .filter(|slot| {
+                let plan = slot.take();
+                let present = plan.is_some();
+                slot.set(plan);
+                present
+            })
+            .count()
     }
 
     fn put(&self, plan: Rc<Plan>) {
@@ -98,28 +109,69 @@ impl Plans {
 /// The plans a band host's measures made, as the outputs of its measured
 /// leaf in a solved-layout mode (`gpui::LeafOutputs`): a served frame runs
 /// no measure, and its prepaint builds the kids from the recorded plan.
-pub(super) struct PlanOutputs(Rc<Plans>);
+pub(super) struct PlanOutputs(
+    Rc<Plans>,
+    Rc<std::cell::RefCell<crate::text::clamp::MeasuredClamp>>,
+    Option<FlowNode>,
+);
+
+pub(super) struct PublishedPlans {
+    pub(super) plans: Vec<Rc<PublishedPlan>>,
+    pub(super) clamp: crate::text::clamp::MeasuredClamp,
+}
 
 impl PlanOutputs {
-    /// Hand `plans` with the host's next measured request in a solved-layout mode.
-    pub(super) fn offer(plans: &Rc<Plans>, window: &gpui::Window) {
+    pub(super) fn offer(
+        plans: &Rc<Plans>,
+        flow: Option<crate::layout::fragment::flow::FlowNode>,
+        measured: Rc<std::cell::RefCell<crate::text::clamp::MeasuredClamp>>,
+        window: &gpui::Window,
+    ) {
         if window.wants_leaf_outputs() {
-            window.set_next_leaf_outputs(Rc::new(Self(plans.clone())));
+            crate::layout::fragment::flow::FlowOutputs::new(
+                flow.clone(),
+                Some(Rc::new(Self(plans.clone(), measured, flow))),
+            )
+            .offer(window);
         }
     }
 }
 
 impl gpui::LeafOutputs for PlanOutputs {
+    fn matches(&self, outputs: &Rc<dyn std::any::Any>) -> bool {
+        outputs
+            .downcast_ref::<PublishedPlans>()
+            .is_some_and(|snapshot| {
+                *self.1.borrow() == snapshot.clamp
+                    && self.0.len() == snapshot.plans.len()
+                    && snapshot.plans.iter().all(|plan| {
+                        self.0.get(plan.plan.width).is_some_and(|live| {
+                            plan.matches(&live, self.2.as_ref().map(|n| &*n.measurements))
+                        })
+                    })
+            })
+    }
+
+    #[cfg(feature = "heap-report")]
+    fn heap_reporter(&self) -> gpui::OutputHeapReporter {
+        super::heap::report
+    }
+
     fn outputs(&self) -> Option<Rc<dyn std::any::Any>> {
-        let plans = self.0.detached();
-        (!plans.is_empty()).then(|| Rc::new(plans) as Rc<dyn std::any::Any>)
+        let plans = self.0.detached(self.2.as_ref().map(|n| &*n.measurements));
+        Some(Rc::new(PublishedPlans {
+            plans,
+            clamp: self.1.borrow().clone(),
+        }))
     }
 
     fn inherit(&self, outputs: &Rc<dyn std::any::Any>) {
-        if let Some(plans) = outputs.downcast_ref::<Vec<Rc<Plan>>>() {
-            for plan in plans {
-                if self.0.get(plan.width).is_none() {
-                    self.0.put(plan.clone());
+        if let Some(snapshot) = outputs.downcast_ref::<PublishedPlans>() {
+            *self.1.borrow_mut() = snapshot.clamp.clone();
+            for plan in &snapshot.plans {
+                if self.0.get(plan.plan.width).is_none() {
+                    self.0
+                        .put(plan.restore(self.2.as_ref().map(|n| &*n.measurements)));
                 }
             }
         }

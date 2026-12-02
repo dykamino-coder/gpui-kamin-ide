@@ -102,7 +102,11 @@ pub(crate) fn route_pieces(
             let text = gpui::StyledText::new(super::finish::own_text(text, shared))
                 .with_ligature_breaking(false)
                 .with_runs(runs);
-            return measured(text.into_any_element(), opts, flow);
+            return measured(
+                crate::text::paragraph::Paragraph::document_styled_text(text, &pieces),
+                opts,
+                flow,
+            );
         }
         // Native construction remains available without installing selection handlers.
         if let Some(wrap) = wrap_rules {

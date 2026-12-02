@@ -4,7 +4,9 @@
 //! with the box.
 
 test_pub_mod! { mod fragments; }
+pub mod capture;
 mod ink;
+pub mod pass;
 
 pub(crate) use fragments::FragmentTarget;
 pub use fragments::InlineFragments;
@@ -13,6 +15,8 @@ pub use ink::measured;
 /// The layout result of one box between frames.
 #[derive(Debug, Default)]
 pub struct LayoutSlot {
+    /// Fragments of the last fully accepted document pass.
+    pub(crate) pass: Option<pass::PassFragments>,
     /// The line fragments of the inline boxes of the paragraphs this box
     /// contains, as the last frame that painted them placed them
     /// (`fragments`); `None` until a paragraph of the box is painted.

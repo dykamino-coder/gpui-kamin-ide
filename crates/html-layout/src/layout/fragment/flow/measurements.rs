@@ -9,6 +9,11 @@ use std::rc::Rc;
 
 type ParagraphGrowth = Rc<RefCell<Vec<f32>>>;
 
+mod geometry;
+mod output;
+pub(crate) use geometry::FrozenGeometry;
+pub(crate) use output::FlowOutputs;
+
 #[derive(Clone, Debug)]
 pub(crate) struct FlowNode {
     pub(crate) measurements: Rc<FlowMeasure>,
@@ -19,6 +24,8 @@ pub(crate) struct FlowNode {
     pub(crate) content: Rc<RefCell<Vec<super::ContentLine>>>,
     pub(crate) resume: Rc<super::inline::Cursor>,
     pub(crate) ordinal: usize,
+    plan: Option<output::HostPlan>,
+    pub(crate) text: Option<Rc<RefCell<super::TextOutput>>>,
 }
 
 impl FlowNode {
@@ -35,6 +42,8 @@ impl FlowNode {
             measurements,
             geometry: Default::default(),
             axis,
+            plan: None,
+            text: None,
         }
     }
 

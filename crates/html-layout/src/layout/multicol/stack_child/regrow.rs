@@ -65,6 +65,7 @@ impl Measured {
                 let mut inner = box_style(&merged, &dom.style, vcx);
                 inner.tree.fragment_clip_ancestor = false;
                 let mut opts = opts_b.in_stack_copy();
+                super::fragment_address(&mut opts, dom.node_id, part, band);
                 opts.frag.watch = (!band).then(|| {
                     let watched = opts_b
                         .frag
@@ -77,26 +78,28 @@ impl Measured {
                         watched.for_part(part)
                     }
                 });
-                let el = build_copy(
-                    &opts,
-                    col_vert,
-                    col_rl,
-                    line_col_w,
-                    &[],
-                    None,
-                    &merged,
-                    dom,
-                    h,
-                    over,
-                    None,
-                    0.0,
-                    &inner,
-                    false,
-                    part == 0 && !band,
-                    part,
-                    band,
-                    &Default::default(),
-                );
+                let el = crate::layout::retained::capture::build(&opts, dom.node_id, || {
+                    build_copy(
+                        &opts,
+                        col_vert,
+                        col_rl,
+                        line_col_w,
+                        &[],
+                        None,
+                        &merged,
+                        dom,
+                        h,
+                        over,
+                        None,
+                        0.0,
+                        &inner,
+                        false,
+                        part == 0 && !band,
+                        part,
+                        band,
+                        &Default::default(),
+                    )
+                });
                 side_margin_wrap(el, dom, col_vert)
             };
             let mut regrow_opts = opts.clone();

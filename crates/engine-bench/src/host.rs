@@ -171,6 +171,7 @@ pub(super) fn launch(args: Args) -> Result<(), Box<dyn std::error::Error>> {
                         step: None,
                         step_opts: None,
                         fresh_scroll: None,
+                        layout_record: None,
                     });
                     let step = super::step::register(&view, window);
                     view.update(cx, |view, _| view.step = Some(step));

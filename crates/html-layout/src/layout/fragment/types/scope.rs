@@ -12,6 +12,10 @@ use crate::layout::options::RenderOpts;
 /// TRANSITIONAL(F2-7): FragCx несёт implicit in_stack_copy вместо явного resume; удалить поле в P22 после последних consumers P10/P21.
 #[derive(Clone, Debug, Default)]
 pub struct FragCx {
+    /// Candidate pass output; absent on the ordinary paint path.
+    pub layout_capture: Option<crate::layout::retained::capture::LayoutCapture>,
+    /// Accepted fragmentainer address: outer address, source node, part, band role.
+    pub(crate) fragment_path: Rc<Vec<u64>>,
     /// Сборщик диагностики конкретного прогона; хост забирает снимок через take.
     #[cfg(feature = "wpt-harness")]
     pub probe: crate::layout::fragment::probe::diagnostics::FragmentProbes,

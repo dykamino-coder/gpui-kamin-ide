@@ -16,7 +16,10 @@ mod heap;
 pub mod inline;
 #[cfg(test)]
 mod key_tests;
+mod layout_key;
+mod layout_pass;
 mod level;
+pub use layout_key::LayoutOwnerKey;
 mod links;
 mod publish;
 mod reuse;
@@ -72,6 +75,11 @@ pub struct BoxTree {
 impl BoxTree {
     pub fn is_empty(&self) -> bool {
         !self.first.is_some()
+    }
+
+    /// Number of live boxes; vacant arena slots do not own layout results.
+    pub fn live_count(&self) -> usize {
+        self.arena.iter().count()
     }
 
     /// The one mutable entry to a document's box tree. Used styles in it are

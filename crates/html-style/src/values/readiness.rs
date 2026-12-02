@@ -80,6 +80,18 @@ impl DocumentValues {
                 .iter()
                 .all(|child| child.frame_ready())
     }
+
+    /// Layout/prepaint reached a fixed point, independently of painting.
+    pub fn layout_ready(&self) -> bool {
+        !self.readiness.deferred.get()
+            && !self.images.borrow().has_pending()
+            && self
+                .readiness
+                .children
+                .borrow()
+                .iter()
+                .all(|child| child.layout_ready())
+    }
 }
 
 #[cfg(any(test, feature = "engine-test-support"))]
