@@ -211,6 +211,12 @@ describe('Antigravity user configuration capability', () => {
       rename.mockRestore()
     }
     expect(published).toBe(true)
+    // A retry owns the already published snapshot, including its revision file.
+    // It must finish the reload without publishing that snapshot a second time.
+    const republish = vi.spyOn(fs, 'renameSync')
+    expect(accepted.apply()).toBe(true)
+    expect(republish).not.toHaveBeenCalled()
+    republish.mockRestore()
     accepted.dispose()
     const retry = prepareAntigravityUserConfiguration(session)
     retry.activate()
