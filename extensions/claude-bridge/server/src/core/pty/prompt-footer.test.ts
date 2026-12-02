@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PromptFooter } from './prompt-footer'
-import { AGY_KEYS_ELSEWHERE, AGY_PROMPT_READY } from '../engine/engines'
+import { PROMPT_QUIET_MS, PromptFooter, type PromptFooterOptions } from './prompt-footer'
+import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY } from '../engine/engines'
 
-const footer = () => new PromptFooter(AGY_PROMPT_READY, AGY_KEYS_ELSEWHERE)
+const footer = (extra: Partial<PromptFooterOptions> = {}) =>
+  new PromptFooter({ prompt: AGY_PROMPT_READY, elsewhere: AGY_KEYS_ELSEWHERE, navigation: AGY_KEYS_NAVIGATE, ...extra })
 
 describe("agy's prompt footer", () => {
   afterEach(() => {
@@ -21,6 +22,7 @@ describe("agy's prompt footer", () => {
     f.output('Rewind Conversation\r\n> (current)\r\nKeyboard: ↑/↓ Navigate  enter Select  esc Cancel')
     vi.advanceTimersByTime(400)
     expect(f.ready(handOff)).toBe(false)
+    expect(f.arrowsNavigate()).toBe(true)
     // Esc: the prompt's hint, split between two chunks; ready after settling.
     vi.advanceTimersByTime(10)
     f.output('\r\n? for sho')
@@ -28,6 +30,7 @@ describe("agy's prompt footer", () => {
     expect(f.ready(handOff)).toBe(false)
     vi.advanceTimersByTime(400)
     expect(f.ready(handOff)).toBe(true)
+    expect(f.arrowsNavigate()).toBe(false)
   })
 
   it('needs the hint again after a hand-off: one shown before it does not count', () => {
@@ -40,5 +43,52 @@ describe("agy's prompt footer", () => {
     f.output(' ┃ esc to dismiss\r\n? for shortcuts')
     vi.advanceTimersByTime(400)
     expect(f.ready(1000)).toBe(true)
+  })
+
+  it('asks for a repaint when the footer stays unseen on a quiet screen, and reads its answer', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const redraw = vi.fn()
+    const f = footer({ redraw })
+    f.output('? for shortcuts')
+    const handOff = Date.now()
+    // A command's output that names hints but leaves the footer line alone.
+    f.output('\r\nShortcuts: ↑/↓ Navigate history\r\n')
+    expect(f.wait(handOff)).toMatch(/menu, panel or picker/)
+    vi.advanceTimersByTime(PROMPT_QUIET_MS)
+    expect(f.wait(handOff)).toBeDefined()
+    expect(redraw).toHaveBeenCalledTimes(1)
+    // The repaint ends with the real footer line.
+    f.output('Shortcuts: ↑/↓ Navigate history\r\n>\r\n? for shortcuts')
+    vi.advanceTimersByTime(400)
+    expect(f.wait(handOff)).toBeUndefined()
+  })
+
+  it('takes a quiet screen with no other hint for the prompt when a repaint brings nothing', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const assumed = vi.fn()
+    const f = footer({ redraw: () => {}, assumed })
+    f.output('? for shortcuts')
+    const handOff = Date.now()
+    f.output('\r\nContext: 31k of 1M\r\n')
+    expect(f.wait(handOff)).toBe('its prompt has not come back yet')
+    vi.advanceTimersByTime(PROMPT_QUIET_MS)
+    expect(f.wait(handOff)).toBeDefined()
+    vi.advanceTimersByTime(PROMPT_QUIET_MS)
+    expect(f.wait(handOff)).toBeUndefined()
+    expect(assumed).toHaveBeenCalledWith({ since: handOff, redrawn: true })
+  })
+
+  it('keeps waiting, with the hint it saw, while a picker stays open on a quiet screen', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const redraw = vi.fn()
+    const f = footer({ redraw })
+    const handOff = Date.now()
+    f.output('Rewind Conversation\r\n> (current)\r\nKeyboard: ↑/↓ Navigate  enter Select  esc Cancel')
+    vi.advanceTimersByTime(PROMPT_QUIET_MS)
+    f.wait(handOff)
+    f.output('Rewind Conversation\r\nKeyboard: ↑/↓ Navigate  enter Select  esc Cancel')
+    vi.advanceTimersByTime(10 * PROMPT_QUIET_MS)
+    expect(f.wait(handOff)).toMatch(/"↑\/↓ Navigate"/)
+    expect(redraw).toHaveBeenCalledTimes(1)
   })
 })

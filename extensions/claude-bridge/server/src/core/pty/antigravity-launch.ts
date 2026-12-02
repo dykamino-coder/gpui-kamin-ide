@@ -80,9 +80,6 @@ const agyModelWindows = new Map<string, number>()
 const AGY_REWIND_PICKER = 'Rewind Conversation'
 /** agy 1.5.20's answer to /compact with nothing to compact (live 02.12). */
 const AGY_NOTHING_TO_COMPACT = 'Nothing to compact yet'
-/** A queued message while agy's console shows anything but its prompt. */
-const AGY_PROMPT_AWAY =
-  "Waiting for Antigravity's prompt: its console shows a picker, panel or menu. Close it (Esc in the console) to send this message."
 /** How long one wait of the /rewind watch lasts before it is armed again. */
 const REWIND_WATCH_MS = 24 * 3600_000
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
@@ -754,7 +751,22 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // (live turn 12). The message goes on when agy's prompt footer is back.
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
-  const promptFooter = new PromptFooter(AGY_PROMPT_READY, AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE)
+  // A repaint request is a resize by one column and back: agy redraws its
+  // whole screen, its footer last.
+  const promptFooter = new PromptFooter({
+    prompt: AGY_PROMPT_READY,
+    elsewhere: AGY_KEYS_ELSEWHERE,
+    navigation: AGY_KEYS_NAVIGATE,
+    redraw: () => {
+      const pty = session?.pty
+      if (!pty || session?.state !== 'running') return
+      const { cols, rows } = pty
+      pty.resize(Math.max(2, cols - 1), rows)
+      setTimeout(() => session?.state === 'running' && pty.resize(cols, rows), 60).unref()
+    },
+    assumed: ({ redrawn }) =>
+      diagnostic('prompt footer not seen; quiet screen taken as the prompt', { redrawn: String(redrawn) }),
+  })
   // The next time agy's screen shows `text` (styles stripped: agy colors parts
   // of a line), or false after `ms` or once `signal` aborts.
   const nextOutput = (text: string, ms: number, signal?: AbortSignal) =>
@@ -972,7 +984,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // each only at that prompt (terminal-delivery.ts).
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
-      promptWait: (since) => (promptFooter.ready(since) ? undefined : AGY_PROMPT_AWAY),
+      promptWait: (since) => {
+        const why = promptFooter.wait(since)
+        return why && `Waiting for Antigravity: ${why}.`
+      },
     })
     driverSettles(session, { rewind: 'rewind' })
     session.arrowsNavigate = () => promptFooter.arrowsNavigate()

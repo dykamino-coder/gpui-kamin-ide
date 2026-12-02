@@ -495,4 +495,22 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(await storedRequests(sessionId)).toEqual(['first', 'after the picker'])
     })
   }, 90_000)
+  it("delivers a message after a command whose output leaves agy's footer unchanged", async () => {
+    await withChat({ cwd: '/work/help' }, async ({ client, sessionId, dir }) => {
+      client.send({ type: 'session:submitText', data: 'first', submissionId: 'w-1' })
+      await client.next(receipt('w-1', (f) => f.state === 'read'))
+      client.send({ type: 'session:submitText', data: '/help', submissionId: 'w-help' })
+      await client.next((f) => f.type === 'session:output' && String(f.data).includes('Shortcuts:'))
+      const at = client.frames.length
+      client.send({ type: 'session:submitText', data: 'after help', submissionId: 'w-2' })
+      // Bridge asks agy to repaint; its footer comes back and the message goes.
+      await client.next(
+        receipt('w-2', (f) => f.state === 'read'),
+        20_000,
+        at,
+      )
+      expect(fs.existsSync(path.join(dir, 'fake-resized.txt'))).toBe(true)
+      expect(await storedRequests(sessionId)).toEqual(['first', 'after help'])
+    })
+  }, 90_000)
 })

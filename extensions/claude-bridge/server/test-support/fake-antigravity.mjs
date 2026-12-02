@@ -433,6 +433,12 @@ async function turn(text) {
     )
     return
   }
+  if (text === '/help') {
+    // A command whose output leaves agy's footer line as it was: the renderer
+    // repaints nothing there (FAKE: its text even names key hints).
+    process.stdout.write('\r\nShortcuts: ↑/↓ Navigate history · esc to cancel a turn\r\n')
+    return
+  }
   if (text === '/compact' && !userSteps.length) {
     // As agy 1.5.20 live (02.12): no turn, no step, only its line.
     process.stdout.write(`\r\nNothing to compact yet.\r\n${PROMPT}`)
@@ -698,6 +704,14 @@ process.stdin.on('data', (chunk) => {
     else if (char === '\x7f') line = line.slice(0, -1)
     else line += char
   }
+})
+// A resize repaints the whole screen, its footer line last (as agy's renderer).
+process.stdout.on('resize', () => {
+  fs.appendFileSync(state('fake-resized.txt'), 'resize\n')
+  if (picker) process.stdout.write('\r\nRewind Conversation\r\n> (current)\r\n')
+  else if (panel) process.stdout.write('\r\nKeyboard: ↑/↓ Navigate  enter Actions  esc Exit\r\n')
+  else if (busy) process.stdout.write('\r\nesc to cancel\r\n')
+  else process.stdout.write(`\r\n${PROMPT}${line}`)
 })
 process.on('SIGTERM', () => {
   if (holdSignals) return

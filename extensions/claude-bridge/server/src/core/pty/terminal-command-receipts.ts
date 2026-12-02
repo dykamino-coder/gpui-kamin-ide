@@ -124,7 +124,6 @@ function remember(session: PtySession, receipt: Record<string, unknown>): void {
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
   sendToClient(session.ws, receipt)
-  return true
 }
 
 /** Reattach: a client that missed a completion still learns it. */
