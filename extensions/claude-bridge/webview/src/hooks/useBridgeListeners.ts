@@ -2,7 +2,7 @@ import { receiveSubmission, noteSubmissionRows, forgetSubmissions, forgetModCapa
 import { dropQueueOnEngineSwitch } from '../signals/queue'
 import { forgetCompaction, noteCompactionRows } from '../signals/compaction'
 import { forgetOtherEngineUsage, setTabUsage } from '../signals/session-usage'
-import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels } from '../signals/agent'
+import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, receiveLegacyModels } from '../signals/agent'
 import { useEffect, useRef } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
@@ -349,6 +349,8 @@ export function useBridgeListeners(
     // sign-in gate of a refused chat (its engine is the tab's).
     const unsubAgentPreferences = bridge.onAgentPreferences?.((_tabId: string, data) => receiveAgentPreferences(data)) ?? (() => {})
     const unsubEngineModels = bridge.onEngineModels?.((_tabId: string, data) => receiveEngineModels(data)) ?? (() => {})
+    // A server older than engine:models answers the selector by codex:models.
+    const unsubLegacyModels = bridge.onCodexModels?.((_tabId: string, data) => receiveLegacyModels(data)) ?? (() => {})
     const unsubCodexAuth = bridge.onCodexAuth?.((tabId: string, data) =>
       receiveEngineAccount(tabs.peek().find(tab => tab.id === tabId)?.engine, data)) ?? (() => {})
 
@@ -848,6 +850,7 @@ export function useBridgeListeners(
       unsubSessionRestarted()
       unsubAgentPreferences()
       unsubEngineModels()
+      unsubLegacyModels()
       unsubCodexAuth()
       unsubConsoleReset()
       unsubJsonlEntries()

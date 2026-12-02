@@ -10,6 +10,7 @@ import { currentModel } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 import {
+  catalogRequest,
   catalogsLoading,
   dashboardUrl,
   defaultEngine,
@@ -20,6 +21,7 @@ import {
   noEngineNotice,
   offeredEngines,
   requestingCatalog,
+  serverListsEngines,
 } from '../../signals/agent'
 import {
   DEFAULT_MODEL_ID,
@@ -71,14 +73,26 @@ export function ModelDropdown(): JSX.Element {
   // active chat is connected (the request rides its socket), then keep the
   // reply — opening the menu refreshes them but already shows the cached ones.
   const tabConnected = activeTab?.status === 'connected'
+  // A server without engine:models (no registry in agent:preferences) gets
+  // only the list request it knows; an engine it has no list for is not asked.
+  const listsEngines = serverListsEngines.value
+  function ask(id: ModelEngine, preferences: boolean): boolean {
+    if (!tabId) return false
+    const request = catalogRequest(id)
+    if (!request) return false
+    requestingCatalog(id)
+    if (request === 'codex:models') bridge.requestCodexModels?.(tabId)
+    else bridge.requestEngineModels?.(tabId, id, preferences)
+    return true
+  }
   useEffect(() => {
-    if (!tabId || !tabConnected) return
+    // The server's age arrives with its first agent:preferences: ask after it.
+    if (!tabId || !tabConnected || listsEngines === null) return
     for (const info of engines) {
-      if (engineCatalogs.peek()[info.id]) continue
-      requestingCatalog(info.id)
-      bridge.requestEngineModels?.(tabId, info.id)
+      if (engineCatalogs.peek()[info.id] || catalogsLoading.peek().has(info.id)) continue
+      ask(info.id, false)
     }
-  }, [tabId, tabConnected, engines.map(info => info.id).join()])
+  }, [tabId, tabConnected, listsEngines, engines.map(info => info.id).join()])
 
   function toggle(): void {
     const next = !open
@@ -86,10 +100,8 @@ export function ModelDropdown(): JSX.Element {
     setExpanded(null)
     // Fresh lists every time the menu opens, and one fresh sign-in state.
     if (next && tabId) {
-      engines.forEach((info, index) => {
-        requestingCatalog(info.id)
-        bridge.requestEngineModels?.(tabId, info.id, index === 0)
-      })
+      let preferences = true
+      for (const info of engines) if (ask(info.id, preferences)) preferences = false
     }
   }
 
@@ -175,7 +187,9 @@ export function ModelDropdown(): JSX.Element {
           // A chat on a model its engine does not list still shows it, checked.
           const outside = isTabEngine && model && !options.some(option => option.value === current.value)
           const empty = options.length === 0 && !reason
-            ? (catalogsLoading.value.has(info.id) || !catalogs[info.id] ? `Loading ${info.name} models…` : `No ${info.name} models reported by the server.`)
+            ? (catalogsLoading.value.has(info.id) || (!catalogs[info.id] && catalogRequest(info.id) !== null)
+              ? `Loading ${info.name} models…`
+              : `No ${info.name} models reported by the server.`)
             : null
           return (
             <EngineRow
