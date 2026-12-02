@@ -19,6 +19,7 @@ pub(super) fn run(
     let place = ElementPlace::of_view(window.entity(cx)?.entity_id());
     for _ in 0..args.runs {
         let watch = crate::why::Watch::begin(args, cx, window)?;
+        let mut failed_work = None;
         let result = window.update(cx, |view, window, cx| -> Result<_> {
             view.layout_record = None;
             let mut builder = Document::builder(&html, BROWSER_CSS);
@@ -33,7 +34,13 @@ pub(super) fn run(
             let start = Instant::now();
             let mut document_pass = None;
             let phases = if args.mode == Mode::DocumentLayout {
-                let (pass, phases) = view.doc.measure_layout_pass(&opts, &place, window, cx)?;
+                let (pass, phases) = match view.doc.measure_layout_pass(&opts, &place, window, cx) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        failed_work = Some(work.finish(true, &view.doc));
+                        return Err(error.into());
+                    }
+                };
                 document_pass = Some(pass);
                 (phases[0], phases[1], phases[2], phases[3])
             } else { window.with_layout_prepaint(
@@ -92,7 +99,9 @@ pub(super) fn run(
                     "mode": format!("{:?}", args.mode).to_lowercase(),
                     "step": "layout-pass", "error": error,
                     "phases_ms": result.as_ref().ok().map(|result| &result.0),
-                    "layout_work": result.as_ref().ok().map(|result| result.1.layout_profile()),
+                    "layout_work": result.as_ref().ok().map(|result| &result.1)
+                        .or(failed_work.as_ref()).map(work::Sample::layout_profile),
+                    "work_counters": failed_work.as_ref().map(|work| work.json().0),
                 }),
             )?;
             if result.is_err() {
