@@ -157,3 +157,56 @@ fn canonicalization_preserves_rasterizer_results_for_malformed_attributes() {
         );
     }
 }
+
+fn no_link_properties_share_work(inline: bool) {
+    for property in [
+        "clip-path",
+        "mask",
+        "filter",
+        "marker",
+        "marker-start",
+        "marker-mid",
+        "marker-end",
+        "fill",
+        "stroke",
+        "cursor",
+        "color-profile",
+    ] {
+        let attribute = if inline {
+            format!("style='{property}:none'")
+        } else {
+            format!("{property}='none'")
+        };
+        let inputs: Vec<_> = (0..8).map(|id| format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='30' height='30'><defs><linearGradient id='g{id}'><stop stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient></defs><g {attribute}><rect width='30' height='30' fill='url(#g{id})'/></g></svg>"
+        )).collect();
+        let originals: Vec<_> = inputs.iter().map(|svg| original_pixels(svg)).collect();
+        let mut store = ImageStore::default();
+        #[cfg(feature = "work-counters")]
+        let session = crate::work::Session::begin();
+        for (svg, original) in inputs.iter().zip(originals) {
+            assert_eq!(cached_pixels(&mut store, svg), original, "{attribute}");
+        }
+        #[cfg(feature = "work-counters")]
+        {
+            use crate::work::Counter;
+            let counts = session.finish();
+            let total = |c: Counter| counts.0.iter().map(|p| p[c as usize]).sum::<u64>();
+            assert_eq!(total(Counter::SvgRenderCalls), 1, "{attribute}");
+            assert_eq!(total(Counter::SvgParseCalls), 1, "{attribute}");
+            assert_eq!(total(Counter::SvgRasterCacheMisses), 1, "{attribute}");
+            assert_eq!(total(Counter::SvgRasterCacheHits), 7, "{attribute}");
+        }
+        assert_eq!(store.rasters.cache.len(), 1, "{attribute}");
+    }
+}
+
+#[test]
+fn no_link_presentation_properties_share_renamed_gradient_rasters() {
+    no_link_properties_share_work(false);
+}
+
+#[test]
+fn no_link_inline_properties_share_renamed_gradient_rasters() {
+    no_link_properties_share_work(true);
+}

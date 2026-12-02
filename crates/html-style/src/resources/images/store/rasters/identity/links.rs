@@ -14,6 +14,8 @@ pub(super) fn independent(value: &str) -> bool {
 fn targets<'a>(name: &str, value: &'a str) -> Option<Vec<&'a str>> {
     let mut targets = Vec::new();
     match name {
+        // Match usvg's no-link value before parsing reference properties.
+        _ if super::iri_attribute(name) && value == "none" => {}
         "href" => targets.push(svgtypes::IRI::from_str(value).ok()?.0),
         "fill" | "stroke" => {
             if let svgtypes::Paint::FuncIRI(target, _) = svgtypes::Paint::from_str(value).ok()? {
