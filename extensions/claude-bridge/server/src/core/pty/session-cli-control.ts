@@ -38,24 +38,29 @@ export class SessionCliControl {
   private awaitingPrompt = false
   private receivedUserInput = false
   private submissions?: CliSubmissions
+  /** Bridge's own queue takes every message with an id (terminal-delivery.ts). */
+  private readonly holdQueue: boolean
 
   constructor(
     private readonly session: PtySession,
     private readonly mod?: CliModTransport,
     onCapabilitiesChanged?: () => void,
     /** A driver whose CLI has no mod but reports its turns itself (nativeStatus):
-     *  Bridge queues the messages sent during a turn (terminal-delivery.ts). */
-    options: { holdQueue?: boolean } = {},
+     *  Bridge queues every message (terminal-delivery.ts). `promptWait(since)`
+     *  is the driver's word on its CLI's screen: why its prompt does not take a
+     *  line now, or has not shown again since Bridge's last hand-off at `since`. */
+    options: { holdQueue?: boolean; promptWait?: (since: number) => string | undefined } = {},
   ) {
     controls.set(session, this)
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),
       () => session.pty.write('\x1b]7501;?\x1b\\'),
     )
-    if (!mod && options.holdQueue)
+    this.holdQueue = !mod && !!options.holdQueue
+    if (this.holdQueue)
       this.submissions = new CliSubmissions(
         session,
-        terminalDelivery(session),
+        terminalDelivery(session, options.promptWait),
         () => this.busy(),
         // "Send now" on a queued message: Stop the turn; it goes once it ended.
         () => this.busy() && writeInputToSession(session, '\x03'),
@@ -268,6 +273,9 @@ export class SessionCliControl {
    *  routing): a hidden history block may quote a command or a mention. */
   submit(text: string, submissionId?: string, userText = text): boolean {
     this.markSubmission()
+    // Commands, mentions and attachments too: the queue types them at the
+    // CLI's prompt in the user's order, never into the CLI's own queue.
+    if (submissionId && this.holdQueue) return this.submissions!.submit(submissionId, text, userText)
     const input = getSessionInputSnapshot(this.session)
     // Engine submit intentionally does not expand mentions, pastes or native commands.
     if (
