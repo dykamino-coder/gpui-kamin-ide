@@ -134,6 +134,38 @@ impl Paragraph {
     }
 }
 
+/// The line boxes a paragraph's measure publishes to its fragmentation flow
+/// (`publish_fragment_lines`), as the outputs of its measured leaf in a
+/// solved-layout mode (`gpui::LeafOutputs`): a served frame runs no measure,
+/// and the flow's readers (column breaks, pagination) read the recorded lines.
+pub(super) struct LineFlowOutputs(pub(super) FlowNode);
+
+type PublishedLines = (
+    FlowGeometry,
+    Vec<(usize, f32)>,
+    Vec<crate::layout::fragment::flow::ContentLine>,
+);
+
+impl gpui::LeafOutputs for LineFlowOutputs {
+    fn outputs(&self) -> Option<Rc<dyn std::any::Any>> {
+        let node = &self.0;
+        let lines: PublishedLines = (
+            node.geometry.borrow().clone(),
+            node.starts.borrow().clone(),
+            node.content.borrow().clone(),
+        );
+        Some(Rc::new(lines))
+    }
+
+    fn inherit(&self, outputs: &Rc<dyn std::any::Any>) {
+        if let Some((geometry, starts, content)) = outputs.downcast_ref::<PublishedLines>() {
+            *self.0.geometry.borrow_mut() = geometry.clone();
+            *self.0.starts.borrow_mut() = starts.clone();
+            *self.0.content.borrow_mut() = content.clone();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

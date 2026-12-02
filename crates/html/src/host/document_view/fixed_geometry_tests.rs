@@ -77,12 +77,19 @@ fn a_frame_from_recorded_geometry_places_the_quads_of_a_fresh_layout(cx: &mut Te
         fresh.work,
         served.work,
     );
-    assert!(recorded.work.measures_performed > 0, "the recording laid the page out");
+    assert!(
+        recorded.work.measures_performed > 0,
+        "the recording laid the page out"
+    );
     assert_eq!(fresh.quads, again.quads, "two fresh layouts place alike");
     assert_ne!(recorded.quads, fresh.quads, "the scroll moved the page");
     let w = served.work;
     assert_eq!(w.solved_misses, 0, "every read found its record: {w:?}");
-    assert_eq!(w.measures_performed + w.measures_probed, 0, "nothing measured: {w:?}");
+    assert_eq!(
+        w.measures_performed + w.measures_probed,
+        0,
+        "nothing measured: {w:?}"
+    );
     assert_eq!(w.nodes_created, 0, "no layout node made: {w:?}");
     assert_eq!(w.layouts, 0, "nothing laid out: {w:?}");
     let first = (0..fresh.quads.len().max(served.quads.len()))

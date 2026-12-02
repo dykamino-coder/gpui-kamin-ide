@@ -319,7 +319,7 @@ pub(crate) use tab_stop::*;
 use taffy::TaffyLayoutEngine;
 pub use solved::{
     LayoutIdentity, LayoutWork, LeafOutputs, SolvedLayout, SolvedMode, enter_layout_identity, layout_work,
-    take_solved_misses, with_layout_identity,
+    solved_layout_measure, take_solved_misses, with_layout_identity,
 };
 pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline, LineFit};
 #[cfg(any(test, feature = "test-support"))]

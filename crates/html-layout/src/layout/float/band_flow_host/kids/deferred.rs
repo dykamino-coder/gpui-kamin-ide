@@ -33,6 +33,14 @@ pub(super) fn deferred(
             if let Some(scope) = &scope {
                 cx.clamp.build = scope.build();
             }
+            // A probe in the host's measure of a frame recording solved
+            // layouts leaves nothing for the frame's later builds to reuse
+            // (a kept paragraph, a flow replay): a served frame runs no
+            // measure, and its prepaint must build the kid as the recording's
+            // prepaint does (`gpui::solved_layout_measure`).
+            if gpui::solved_layout_measure() {
+                cx.contracts.reuse = None;
+            }
         });
         escaped.wrap(build(&probe, cb, avail, shapes, height))
     })

@@ -24,7 +24,7 @@ mod work;
 #[cfg(test)]
 mod tests;
 
-pub use identity::{LayoutIdentity, enter_layout_identity, with_layout_identity};
+pub use identity::{LayoutIdentity, enter_layout_identity, solved_layout_measure, with_layout_identity};
 pub(crate) use identity::{Phase, enter_measure, enter_phase};
 pub(crate) use record::{Read, SolvedNode};
 pub use record::{LeafOutputs, SolvedLayout, SolvedMode};

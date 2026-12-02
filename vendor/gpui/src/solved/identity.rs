@@ -22,6 +22,8 @@ struct Scope {
     key: u64,
     created: u32,
     requested: u32,
+    /// The scope is a measure run or lies within one.
+    measure: bool,
 }
 
 thread_local! {
@@ -60,7 +62,7 @@ pub(crate) fn begin_frame() {
     STACK.with(|s| {
         let mut s = s.borrow_mut();
         s.clear();
-        s.push(Scope { hash: ROOT, key: ROOT, created: 0, requested: 0 });
+        s.push(Scope { hash: ROOT, key: ROOT, created: 0, requested: 0, measure: false });
     });
     ENTERED.with(|e| e.borrow_mut().clear());
     MEASURES.with(|m| m.set(0));
@@ -138,12 +140,21 @@ impl Drop for Entered {
 /// Enter the scope `seed` names (the next free name when taken); elements
 /// made in it are named from `key`, or from the scope's name.
 fn enter(seed: u64, key: Option<u64>) -> Entered {
+    enter_in(seed, key, false)
+}
+
+/// `enter`, `measure`: the scope is a measure run (inherited by what it holds).
+fn enter_in(seed: u64, key: Option<u64>, measure: bool) -> Entered {
     let hash = ENTERED.with(|e| {
         let mut e = e.borrow_mut();
         (0u64..).map(|k| mix(seed, k)).find(|h| e.insert(*h)).unwrap_or(seed)
     });
     let key = key.unwrap_or(hash);
-    STACK.with(|s| s.borrow_mut().push(Scope { hash, key, created: 0, requested: 0 }));
+    STACK.with(|s| {
+        let mut s = s.borrow_mut();
+        let measure = measure || s.last().is_some_and(|scope| scope.measure);
+        s.push(Scope { hash, key, created: 0, requested: 0, measure });
+    });
     Entered(())
 }
 
@@ -161,6 +172,15 @@ pub fn enter_layout_identity(key: u64) -> LayoutIdentity {
     }
     let parent = STACK.with(|s| s.borrow().last().map_or(ROOT, |scope| scope.hash));
     LayoutIdentity(Some(enter(mix(parent, key), Some(mix(HOST, key)))))
+}
+
+/// Whether a measure function of a window recording solved layouts runs now.
+/// A served frame runs no measure, so what a measure's build leaves for the
+/// frame's later builds to reuse (a kept paragraph, a flow replay) would make
+/// the recorded frame build differently from the served one: a host keeps
+/// such side outputs out of a measure while this holds.
+pub fn solved_layout_measure() -> bool {
+    on() && STACK.with(|s| s.borrow().last().is_some_and(|scope| scope.measure))
 }
 
 /// Run `f` in the scope `key` names within the current one
@@ -183,66 +203,9 @@ pub(crate) fn enter_measure() -> Option<Entered> {
             m.set(m.get() + 1);
             m.get()
         });
-        enter(mix(MEASURE, n), None)
+        enter_in(mix(MEASURE, n), None, true)
     })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_follow_scopes_not_the_order_of_siblings() {
-        let names = |skip_first: bool| {
-            begin_frame();
-            let mut made = Vec::new();
-            if !skip_first {
-                made.push(("a", with_layout_identity(1, element)));
-            }
-            made.push(("b", with_layout_identity(2, element)));
-            made.push(("b again", with_layout_identity(2, element)));
-            let out: Vec<_> = made.into_iter().map(|(what, origin)| (what, named(origin), request())).collect();
-            end_frame();
-            out
-        };
-        let full = names(false);
-        let culled = names(true);
-        assert_eq!(full[1].1, culled[0].1, "a missing sibling shifts no element");
-        assert_ne!(full[1].1, full[2].1, "a key entered twice gets two names");
-        assert_eq!(element(), 0, "outside a frame nothing is named");
-    }
-
-    #[test]
-    fn an_element_is_named_where_it_is_requested_not_where_it_was_made() {
-        let name = |in_measure: bool| {
-            begin_frame();
-            let origin = if in_measure {
-                let _m = enter_measure();
-                with_layout_identity(7, element)
-            } else {
-                with_layout_identity(7, element)
-            };
-            let name = named(origin);
-            end_frame();
-            name
-        };
-        assert_eq!(name(false), name(true));
-    }
-
-    #[test]
-    fn a_measure_scope_does_not_shift_the_names_around_it() {
-        let named = |measure: bool| {
-            begin_frame();
-            let first = element();
-            if measure {
-                let _m = enter_measure();
-                element();
-                request();
-            }
-            let second = (element(), request());
-            end_frame();
-            (first, second)
-        };
-        assert_eq!(named(false), named(true));
-    }
-}
+mod tests;

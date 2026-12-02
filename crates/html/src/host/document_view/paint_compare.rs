@@ -22,7 +22,11 @@ pub(super) fn placed_quads(cx: &mut VisualTestContext) -> Vec<(String, f32, f32)
             })
             .collect()
     });
-    list.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.total_cmp(&b.2)).then(a.1.total_cmp(&b.1)));
+    list.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.2.total_cmp(&b.2))
+            .then(a.1.total_cmp(&b.1))
+    });
     list
 }
 
