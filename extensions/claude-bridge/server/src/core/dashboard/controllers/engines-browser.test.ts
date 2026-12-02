@@ -375,13 +375,13 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
               ).toEqual(engine.id === 'antigravity' ? [] : ['45', '25'])
             }
             const tops = await page.$$eval('[data-engine-card]', (cards) =>
-              cards.map((card) =>
-                [card.querySelector('[data-engine-sign-in],[data-engine-sign-out]')!, card.querySelector('dl')!].map(
-                  (node) => Math.round(node.getBoundingClientRect().top - card.getBoundingClientRect().top),
-                ),
-              ),
+              cards.map((card) => {
+                const button = card.querySelector('[data-engine-sign-in],[data-engine-sign-out]')!
+                // Collapsed metadata has no layout box; compare the visible account slot.
+                return Math.round(button.getBoundingClientRect().top - card.getBoundingClientRect().top)
+              }),
             )
-            expect(new Set(tops.map((top) => top.join(','))).size).toBe(1)
+            expect(new Set(tops).size).toBe(1)
           }
           if (artifacts)
             await page.screenshot({ path: path.join(artifacts, `dashboard-${state}-390.png`), fullPage: true })
