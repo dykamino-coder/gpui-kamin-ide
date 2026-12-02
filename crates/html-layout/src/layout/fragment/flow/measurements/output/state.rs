@@ -37,7 +37,8 @@ impl State {
         *node.content.borrow_mut() = self.content.clone();
         node.resume.restore(self.resume.clone());
         if let (Some(target), Some(text)) = (&node.text, &self.text) {
-            *target.borrow_mut() = text.clone();
+            let output: &std::cell::RefCell<crate::layout::fragment::flow::TextOutput> = target;
+            *output.borrow_mut() = text.clone();
         }
     }
 

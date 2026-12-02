@@ -55,7 +55,8 @@ impl Wrap for StyledOutput {
 
     fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         self.child.prepaint(window, cx);
-        let mut output = self.node.text.as_ref().unwrap().borrow_mut();
+        let text: &std::cell::RefCell<super::TextOutput> = self.node.text.as_ref().unwrap();
+        let mut output = text.borrow_mut();
         output.lines.clear();
         output.inline.clear();
         output.ink = None;

@@ -64,13 +64,13 @@ impl FrozenGeometry {
         for (push, binding) in pushes(&mut geometry).zip(&self.bindings) {
             let target = binding.as_ref().zip(flow).map(|(binding, flow)| {
                 let child = flow.context_path(&binding.path);
-                let flow = child.as_deref().unwrap_or(flow);
-                let mut paragraphs = flow.paragraphs.borrow_mut();
+                let resolved_flow: &FlowMeasure = child.as_deref().unwrap_or(flow);
+                let mut paragraphs = resolved_flow.paragraphs.borrow_mut();
                 let count = paragraphs.len().max(binding.ordinal + 1);
                 paragraphs.resize_with(count, Rc::default);
-                let target = paragraphs[binding.ordinal].clone();
-                *target.borrow_mut() = binding.values.clone();
-                target
+                let paragraph_growth: ParagraphGrowth = paragraphs[binding.ordinal].clone();
+                *paragraph_growth.borrow_mut() = binding.values.clone();
+                paragraph_growth
             });
             push.growth =
                 target.unwrap_or_else(|| Rc::new(RefCell::new(push.growth.borrow().clone())));

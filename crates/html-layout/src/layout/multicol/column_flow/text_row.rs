@@ -46,7 +46,7 @@ pub(super) fn build_row(
         }
     }
     for (index, part) in parts.into_iter().enumerate() {
-        let mut fragment_opts;
+        let mut fragment_opts: RenderOpts;
         let opts = if gpui::document_layout_naming() {
             fragment_opts = opts.clone();
             std::rc::Rc::make_mut(&mut fragment_opts.frag.fragment_path).extend([

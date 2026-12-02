@@ -95,6 +95,9 @@ pub(super) fn run(
                     "layout_work": result.as_ref().ok().map(|result| result.1.layout_profile()),
                 }),
             )?;
+            if result.is_err() {
+                crate::why::finish(args, cx, window)?;
+            }
         }
         let (sample, work, storage) = result?;
         samples.push(sample);

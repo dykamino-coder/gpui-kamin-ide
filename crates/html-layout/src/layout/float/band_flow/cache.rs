@@ -167,7 +167,8 @@ impl gpui::LeafOutputs for PlanOutputs {
 
     fn inherit(&self, outputs: &Rc<dyn std::any::Any>) {
         if let Some(snapshot) = outputs.downcast_ref::<PublishedPlans>() {
-            *self.1.borrow_mut() = snapshot.clamp.clone();
+            let clamp: &std::cell::RefCell<crate::text::clamp::MeasuredClamp> = &self.1;
+            *clamp.borrow_mut() = snapshot.clamp.clone();
             for plan in &snapshot.plans {
                 if self.0.get(plan.plan.width).is_none() {
                     self.0

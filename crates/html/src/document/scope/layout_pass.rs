@@ -91,10 +91,7 @@ impl Document {
             if !self.state.values.resources_unchanged() {
                 return Err("resources changed during the document pass");
             }
-            return self
-                .state
-                .boxes
-                .borrow_mut()
+            return kamin_layout::document::boxes::BoxTree::edit(&self.state.boxes)
                 .publish_layout_pass(
                     owners,
                     inputs,
