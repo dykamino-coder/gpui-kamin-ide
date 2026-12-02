@@ -253,6 +253,9 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
     if (newest.id === conversationId) return null // уже tip
     const basePath = path.join(dir, `${conversationId}.jsonl`)
     if (!fs.existsSync(basePath)) return null // базы нет — не с чем сверять
+    // Antigravity /clear creates independent chats in the same settings dir.
+    // Touching an older projection on resume must never make it a successor.
+    if (transcriptEngine(basePath) === 'antigravity') return null
     // Первые `max` uuid — потоково, без чтения всего файла: проба нужна только
     // голове, а целый 100+ МБ кандидат раньше читался синхронно на каждом резюме.
     const uuidsOf = async (p: string, max: number): Promise<Set<string>> => {
@@ -275,6 +278,7 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       return m?.[1] ?? null
     }
     const candPath = path.join(dir, `${newest.id}.jsonl`)
+    if (transcriptEngine(candPath) === 'antigravity') return null
     const baseUuids = await uuidsOf(basePath, 200)
     const candUuids = await uuidsOf(candPath, 200)
     let related = false
