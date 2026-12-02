@@ -41,21 +41,22 @@ pub(crate) struct PaintPlaces {
 }
 
 impl DecorHost {
-    /// The decorated runs of `pieces` with base style `base`. `kept`: the
-    /// paragraph's element and the shared base of a paragraph its build
-    /// records; the pieces are kept then, when an inline element's
-    /// decoration may change alone (`restyle_decorations`). A paragraph no
-    /// record holds keeps nothing: no paint-only restyle can find it.
+    /// The decorated runs of `pieces`, the pieces of the paragraph of element
+    /// `owner`, with base style `base`. `kept`: the shared base of a
+    /// paragraph its build records; the pieces are kept then, when an inline
+    /// element's decoration may change alone (`restyle_decorations`). A
+    /// paragraph no record holds keeps nothing: no restyle can find it.
     pub(crate) fn keep(
         &mut self,
         pieces: &[crate::text::inline::Piece],
         base: &gpui::TextStyle,
-        kept: Option<(u64, Rc<gpui::TextStyle>)>,
+        owner: u64,
+        kept: Option<Rc<gpui::TextStyle>>,
         vcx: crate::values::ValueCx<'_>,
     ) -> Vec<DecorSpan> {
-        let (mut pieces, mut styles) = decor_pieces(pieces);
+        let (mut pieces, mut styles) = decor_pieces(pieces, owner);
         let spans = decor_spans(&pieces, &styles, base, vcx);
-        self.source = kept.and_then(|(owner, base)| {
+        self.source = kept.and_then(|base| {
             let owner = u32::try_from(owner).ok().filter(|&o| o != 0)?;
             styles.iter().any(|s| s.inline(owner)).then(|| {
                 pieces.shrink_to_fit();

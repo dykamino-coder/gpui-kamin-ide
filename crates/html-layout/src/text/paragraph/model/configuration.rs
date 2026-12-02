@@ -59,8 +59,7 @@ impl Paragraph {
         vcx: crate::values::ValueCx<'_>,
     ) -> Self {
         self.invalidate_prepared();
-        let kept = kept.map(|base| (owner, base));
-        self.decor_spans = self.decor_host.keep(pieces, base, kept, vcx);
+        self.decor_spans = self.decor_host.keep(pieces, base, owner, kept, vcx);
         self
     }
 }

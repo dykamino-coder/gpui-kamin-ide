@@ -5,7 +5,7 @@
 use super::*;
 use crate::style::computed::ResetTextBox;
 use crate::text::inline::spans::decor::plain_decor;
-use crate::text::inline::{ATOM, PieceStyle, decor_spans};
+use crate::text::inline::{PieceStyle, decor_spans};
 use std::ops::Range;
 
 impl Paragraph {
@@ -45,9 +45,11 @@ impl Paragraph {
         }
         let inside = |n: u64| n == node || inner.binary_search(&n).is_ok();
         let mut own: Option<u32> = None;
-        for p in source.pieces.iter().filter(|p| p.style != ATOM) {
-            if source.styles[p.style as usize].node != node {
-                continue;
+        // Atoms and plain text (`ATOM`, `PLAIN`) keep no style.
+        for p in &source.pieces {
+            match source.styles.get(p.style as usize) {
+                Some(s) if s.node == node => {}
+                _ => continue,
             }
             match own {
                 Some(s) if s == p.style => {}

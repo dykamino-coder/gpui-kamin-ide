@@ -24,6 +24,10 @@ use std::rc::Rc;
 
 /// The style index of an atom (`DecorPiece::style`).
 pub(crate) const ATOM: u32 = u32::MAX;
+/// The style index of undecorated text outside the paragraph's inline
+/// elements: no restyle of an inline element reaches it, so its style is
+/// not kept.
+pub(crate) const PLAIN: u32 = u32::MAX - 1;
 
 /// A piece of a paragraph as its decorated runs read it: its bytes (0 for an
 /// atom) and the index of its text's style in the paragraph's list (`ATOM`).
@@ -136,10 +140,11 @@ pub(crate) fn plain_decor(d: &Decor) -> bool {
         && d.inset.is_some_and(|[a, b]| zero(a) && zero(b))
 }
 
-/// What the decorated runs read of `pieces`: the pieces and the styles of
-/// their text, one for the pieces of one box style (an element's text on both
-/// sides of a child element too); overlays take no text.
-pub(crate) fn decor_pieces(pieces: &[Piece]) -> (Vec<DecorPiece>, Vec<PieceStyle>) {
+/// What the decorated runs read of `pieces`, the pieces of the paragraph of
+/// element `owner`: the pieces and the styles of their text, one for the
+/// pieces of one box style (an element's text on both sides of a child
+/// element too); overlays take no text.
+pub(crate) fn decor_pieces(pieces: &[Piece], owner: u64) -> (Vec<DecorPiece>, Vec<PieceStyle>) {
     let mut out: Vec<DecorPiece> = Vec::with_capacity(pieces.len());
     let mut styles: Vec<PieceStyle> = Vec::new();
     // The last style of each element.
@@ -147,6 +152,12 @@ pub(crate) fn decor_pieces(pieces: &[Piece]) -> (Vec<DecorPiece>, Vec<PieceStyle
     for p in pieces {
         match p {
             Piece::Text { text, style } => {
+                let len = u32::try_from(text.len()).unwrap_or(u32::MAX);
+                let node = style.self_node;
+                if (node == 0 || node == owner) && style.decors.is_empty() {
+                    out.push(DecorPiece { len, style: PLAIN });
+                    continue;
+                }
                 let shared = (last.get(&style.self_node).copied())
                     .filter(|&at| styles[at as usize].is(style));
                 let at = shared.unwrap_or_else(|| {
@@ -154,7 +165,6 @@ pub(crate) fn decor_pieces(pieces: &[Piece]) -> (Vec<DecorPiece>, Vec<PieceStyle
                     (styles.len() - 1) as u32
                 });
                 last.insert(style.self_node, at);
-                let len = u32::try_from(text.len()).unwrap_or(u32::MAX);
                 out.push(DecorPiece { len, style: at });
             }
             Piece::Atom(_) => out.push(DecorPiece {
@@ -181,13 +191,17 @@ pub(crate) fn decor_spans(
     let mut at = 0usize;
     let mut broken = true;
     for p in pieces {
-        let Some(ink) = inks.get(p.style as usize) else {
-            broken = true;
-            continue;
-        };
         let len = p.len as usize;
         let end = at + len;
-        if !ink.decors.is_empty() && !ink.hidden && len != 0 {
+        let ink = match p.style {
+            ATOM => {
+                broken = true;
+                continue;
+            }
+            PLAIN => None,
+            style => inks.get(style as usize),
+        };
+        if let Some(ink) = ink.filter(|i| !i.decors.is_empty() && !i.hidden && len != 0) {
             let mut items: Vec<DecorItem> = ink
                 .decors
                 .iter()

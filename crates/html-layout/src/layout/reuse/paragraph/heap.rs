@@ -1,7 +1,8 @@
 //! Kept paragraph records in the memory report by owner (`heap-report`,
-//! docs/memprof.md): the record table, the records and their node lists and
-//! the node index under `layout/paragraph-records`; the decoration source of
-//! each kept paragraph under its own `text/decor-*` paths.
+//! docs/memprof.md): the record table, the records and their node lists
+//! (`layout/paragraph-records`), the index of their inline elements
+//! (`layout/paragraph-node-index`) and the decoration source of each kept
+//! paragraph under its own `text/decor-*` paths.
 
 use super::{ParaRecord, Records};
 use std::rc::Rc;
@@ -17,8 +18,9 @@ impl Records {
                 total += ops.shallow(Rc::as_ptr(record));
                 total += ops.buffer(record.nodes.as_ptr(), record.nodes.len());
             }
-            total + index.heap_size(ops)
+            total
         });
+        ops.at("layout/paragraph-node-index", |ops| index.heap_size(ops));
         for record in map.values() {
             record.slot.decor_heap(ops);
         }

@@ -24,10 +24,10 @@ fn kept_paragraphs_report_their_decoration_sources_apart(cx: &mut TestAppContext
     assert!(at("layout/paragraph-records") > 0, "{owners:?}");
     assert!(at("text/decor-sources") > 0, "{owners:?}");
     assert!(at("text/decor-pieces") > 0, "{owners:?}");
-    // Twelve paragraphs, one link each: two text styles per paragraph (its
-    // own and its link's) keep only what their decorations read, not a
-    // copy of the box style (480 B a link before).
-    let per_style = at("text/decor-styles") / 24;
+    // Twelve paragraphs, one link each: only the link's text style is kept
+    // (the paragraph's own text is undecorated), and only what its
+    // decorations read, not a copy of the box style (480 B a link before).
+    let per_style = at("text/decor-styles") / 12;
     assert!(
         per_style > 0 && per_style <= 96,
         "{per_style} B per style: {owners:?}"
