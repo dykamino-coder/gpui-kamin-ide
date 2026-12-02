@@ -82,6 +82,10 @@ const AGY_MODE_FLAGS: Readonly<Record<string, readonly string[]>> = {
 const AGY_PLAN_REFUSAL =
   'Plan mode: only read-only tools run. Describe the change as a plan instead; the user switches the mode to apply it.'
 export const AGY_PERMISSION_MODES: readonly string[] = Object.keys(AGY_MODE_FLAGS)
+/** agy runs a mode as its own slash command: under `--mode plan` it records
+ *  each request as "/plan <text>" (the request's metadata names "/plan" a
+ *  Slash Command; live 1.5.21, 02.12). The chat shows the user's own text. */
+const AGY_MODE_COMMANDS: Readonly<Record<string, string>> = { plan: '/plan' }
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
 // Читается только журнал внутри этого каталога, с документированным суффиксом.
@@ -271,7 +275,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     )
     nativeId = id
     fs.writeFileSync(pointer(settingsDir, id), JSON.stringify({ path: input }), { mode: 0o600 })
-    transcript = new AntigravityTranscript(input, nativeTranscriptPath({ settingsDir, nativeId: id })!, id, diagnostic)
+    transcript = new AntigravityTranscript(
+      input,
+      nativeTranscriptPath({ settingsDir, nativeId: id })!,
+      id,
+      diagnostic,
+      AGY_MODE_COMMANDS[config.permissionMode ?? 'default'],
+    )
     if (!session) throw new Error('Session not registered')
     session.cliConversationId = id
     // A mode picked before agy named the conversation (a new chat, an engine

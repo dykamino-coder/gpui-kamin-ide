@@ -1687,6 +1687,14 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     expect(sessionToolReadOnly(cli.session, 'Bash')).toBe(false)
     // An external tool carries no read-only annotation: plan refuses it.
     expect(sessionToolReadOnly(cli.session, 'ClientLookup')).toBe(false)
+    // agy records each request as its "/plan" command; the chat shows the user's text.
+    const users = () =>
+      fs.existsSync(cli.projection())
+        ? chat(cli.projection())
+            .filter((row) => row.type === 'user' && row.message.content[0]?.type === 'text')
+            .map((row) => row.message.content[0].text)
+        : []
+    await expect.poll(users, { timeout: 15000 }).toEqual(['tool write', 'tool read'])
   }, 40000)
 
   it('in default passes a write to the client permission policy', async () => {

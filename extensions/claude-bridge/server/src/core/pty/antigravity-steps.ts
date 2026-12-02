@@ -186,9 +186,11 @@ export const HIDDEN_STATUSES: ReadonlySet<string> = new Set(['CLEARED', 'INVALID
 
 /** The user's own text: agy wraps it in <USER_REQUEST> next to the local time
  *  and setting changes it adds for the model (live agy 1.5.20). */
-export function userRequest(content: string): string {
+export function userRequest(content: string, modeCommand?: string): string {
   const match = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(content)
-  return match?.[1] ?? content
+  const text = match?.[1] ?? content
+  // The mode's own command (agy adds it under --mode): not the user's words.
+  return modeCommand && text.startsWith(modeCommand + ' ') ? text.slice(modeCommand.length + 1) : text
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)

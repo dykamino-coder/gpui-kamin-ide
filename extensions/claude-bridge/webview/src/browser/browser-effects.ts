@@ -2,6 +2,9 @@ import type { WebviewApi } from '../lib/webview-api'
 
 interface Effect { id: string; operation: string; payload: Record<string, unknown> }
 
+/** How long a notice without actions stays on screen. */
+export const NOTICE_MS = 8000
+
 /** Browser primitives only. Host paths, exports and attachment policy stay in Node. */
 export function installBrowserEffects(api: WebviewApi): void {
   const dialogs = new Set<HTMLDialogElement>()
@@ -117,7 +120,14 @@ export function installBrowserEffects(api: WebviewApi): void {
       dialog.addEventListener('close', () => finish(undefined, new Error('Browser connection closed')))
       dialogs.add(dialog)
       document.body.append(dialog)
-      dialog.showModal()
+      // A notice with no choice to make must not block the page (Stop, the
+      // input): it shows beside it, in a corner, and goes away by itself.
+      if (operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)) {
+        dialog.classList.add('browser-notice')
+        Object.assign(dialog.style, { position: 'fixed', top: '8px', right: '8px', left: 'auto', margin: '0', zIndex: '1000', maxWidth: 'min(420px, calc(100vw - 16px))' })
+        dialog.show()
+        setTimeout(() => finish(null), NOTICE_MS)
+      } else dialog.showModal()
     })
   }
 }

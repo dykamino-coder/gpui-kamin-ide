@@ -412,7 +412,9 @@ async function turn(text) {
   connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
   ranTurn = true
-  step('USER_INPUT', 'USER_EXPLICIT', { content: text })
+  // As agy 1.5.21 live: under --mode plan each request is its /plan slash command.
+  const request = args[args.indexOf('--mode') + 1] === 'plan' && args.includes('--mode') ? `/plan ${text}` : text
+  step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>` })
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
     step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
