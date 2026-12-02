@@ -354,8 +354,8 @@ const status = (agent_state) =>
         model: ranTurn ? { id: model, display_name: model, effort: null } : null,
         // Invented buckets in agy's StatusLineData.quota shape; one disabled.
         quota: {
-           'gemini-weekly': { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
-           'gemini-5h': { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
+          'gemini-weekly': { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
+          'gemini-5h': { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
           fake_pool_off: { remaining_fraction: 1, disabled: true },
         },
       })
