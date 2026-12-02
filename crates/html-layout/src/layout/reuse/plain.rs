@@ -40,9 +40,13 @@ pub(super) fn unlayered(e: &Element) -> bool {
 /// document, whose loading publishes no epoch) and a natively drawn control
 /// (HTML §15.5); MathML and ruby with their own layout (a ruby annotation may
 /// overhang its box, css-ruby-1 §4.4); animations (clock state); first-line
-/// and first-letter (taken from an ancestor's lines); a
-/// list item's marker (its number comes from siblings). The tag alone decides
-/// nothing: `<a>`, `<li>` without a marker or `<dd>` are flow boxes like `<div>`.
+/// and first-letter (taken from an ancestor's lines). A list item's marker
+/// qualifies: its number comes from the `list-item` counter of its siblings,
+/// but the style walk resolves it into the element (`Element::list_item`,
+/// css-lists-3 «The Implicit list-item Counter»), which the record compares (`dom::same_tree_as`) and the
+/// box epoch publishes (`boxes::epochs`), so an insertion that renumbers it
+/// changes its tree like any other value. The tag alone decides nothing:
+/// `<a>`, `<li>` or `<dd>` are flow boxes like `<div>`.
 pub(super) fn flow_kind(e: &Element) -> bool {
     !embedded(e) && own_state_free(e)
 }
@@ -54,7 +58,6 @@ fn own_state_free(e: &Element) -> bool {
         && e.anim.is_none()
         && e.first_letter.is_none()
         && e.first_line.is_none()
-        && e.list_item.is_none()
 }
 
 /// Поддерево `e` можно повторить на экране (`replay`): коробки потока без

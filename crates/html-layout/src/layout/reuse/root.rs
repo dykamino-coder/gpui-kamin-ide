@@ -2,9 +2,10 @@
 
 use crate::dom::Node;
 
-/// Какой поток документа корневой: дети `body`, блоки верхнего уровня или,
-/// у документа под корневым скроллером, блоки снятых обёрток внутри
-/// анонимного бокса окна (`html-viewport`).
+/// Which flow of the document is the root one: the children of `body`, the
+/// top-level blocks or, for a document under the root scroller, the blocks
+/// of the lowered wrappers inside the window's anonymous box
+/// (`html-viewport`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Root {
     Body {
@@ -33,7 +34,7 @@ impl Root {
     ) -> bool {
         match *self {
             Root::Body { body, .. } => inherited.self_node == body,
-            // Стиль начального содержащего блока есть только у корня.
+            // Only the root has the style of the initial containing block.
             Root::TopLevel => inherited.reset_context.icb,
             Root::Viewport { node, flow } => {
                 node != 0 && inherited.self_node == node

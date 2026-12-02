@@ -101,6 +101,8 @@ impl FlowReuse {
         // Far blocks laid out at their new place must still be far (`far`).
         refused.extend(self.validate_far(window, root));
         let ok = refused.is_empty();
+        self.store
+            .count(|s| s.refused_stand_ins(placed, refused.len() - placed));
         if !ok {
             let stand_ins = self.placeholders.borrow().len();
             super::replay::note_flow_refused(placed, refused.len(), stand_ins);
@@ -164,7 +166,8 @@ impl FlowReuse {
             if let Some(narrow) = narrow {
                 self.narrowed.add(narrow);
             }
-            if sealed {
+            let sealed = sealed.inspect_err(|&why| self.store.count(|s| s.unsealed[why] += 1));
+            if sealed.is_ok() {
                 next.insert(node, record);
                 unrecorded.remove(&node);
                 recorded += 1;
@@ -191,13 +194,6 @@ impl FlowReuse {
         stats.recorded += recorded;
         stats.skipped += skipped;
         stats.replayed += replayed;
-        self.store.stats.set(stats);
-    }
-
-    /// Кадр собран заново без заместителей (`validate`).
-    pub fn note_rebuild(&self) {
-        let mut stats = self.store.stats.get();
-        stats.rebuilt_frames += 1;
         self.store.stats.set(stats);
     }
 }

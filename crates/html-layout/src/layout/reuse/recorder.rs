@@ -6,7 +6,7 @@
 use super::lines::LineSink;
 use super::narrow::Narrow;
 use super::width::{Width, reusable_range};
-use super::{Counters, FlowKey, Record, Replay, Source, placed};
+use super::{Record, Replay, placed};
 use crate::hooks::LineCapture;
 use gpui::{
     Bounds, InkSinkList, LayoutId, Pixels, Point, RetainedPaint, RetainedPrepaint, ScaledPixels,
@@ -37,6 +37,8 @@ pub(super) struct Making {
     /// Простые hitbox поддерева: пропуск теряет их только вне экрана.
     hits: Cell<Option<Bounds<ScaledPixels>>>,
     quiet: Cell<bool>,
+    /// Why `quiet` is false, by its name in `stats::UNSEALED`.
+    unquiet: Cell<&'static str>,
     painted: Cell<bool>,
     /// The block's ink sink in the build's list (`FlowReuse::ink`).
     sink: u32,
@@ -84,6 +86,7 @@ impl Making {
             origin: Cell::new(None),
             hits: Cell::new(None),
             quiet: Cell::new(false),
+            unquiet: Cell::new("unsealed_not_prepainted"),
             painted: Cell::new(false),
             sink,
             width,
@@ -115,7 +118,7 @@ impl Pending {
         screen: Bounds<ScaledPixels>,
         mask: Bounds<Pixels>,
         epoch: u64,
-    ) -> (bool, Option<Narrow>, bool) {
+    ) -> (Result<(), usize>, Option<Narrow>, bool) {
         let (m, record) = (&self.making, &self.record);
         // A block whose text wrapped here wraps at any narrower flow, where
         // a record made while the width changes would be refused (`narrow`).
@@ -134,22 +137,29 @@ impl Pending {
         // outlives a scroll past it: its children are reused one by one.
         let spans = matches!(ink, Some((Some(b), _)) if b.top() <= screen.top() && b.bottom() >= screen.bottom());
         let sealed = self.sealed(ink, output, screen, (mask, epoch));
-        (sealed.is_some(), narrow, spans)
+        (sealed, narrow, spans)
     }
 
+    /// The record sealed, or the first condition it failed (`UNSEALED`).
     fn sealed(
         &self,
         ink: Option<(Option<Bounds<ScaledPixels>>, bool)>,
         output: Option<Box<Output>>,
         screen: Bounds<ScaledPixels>,
         (mask, epoch): (Bounds<Pixels>, u64),
-    ) -> Option<()> {
+    ) -> Result<(), usize> {
+        use super::stats::{UNSEALED, index_of};
+        let why = |name| index_of(&UNSEALED, name);
         let (m, record) = (&self.making, &self.record);
-        let (ink, tainted) = ink?;
-        if !m.quiet.get() || !m.painted.get() || tainted {
-            return None;
+        let (ink, tainted) = ink.ok_or(const { index_of(&UNSEALED, "unsealed_no_ink") })?;
+        match () {
+            _ if !m.quiet.get() => return Err(why(m.unquiet.get())),
+            _ if !m.painted.get() => return Err(why("unsealed_not_painted")),
+            _ if tainted => return Err(why("unsealed_tainted")),
+            _ => {}
         }
-        let origin = m.origin.get()?;
+        let no_leaf = const { index_of(&UNSEALED, "unsealed_no_leaf") };
+        let origin = m.origin.get().ok_or(no_leaf)?;
         let ink = match (ink, m.hits.get()) {
             (Some(a), Some(b)) => Some(a.union(&b)),
             (a, b) => a.or(b),
@@ -182,7 +192,7 @@ impl Pending {
             _ => None,
         };
         if !far && replay.is_none() {
-            return None;
+            return Err(why("unsealed_near_no_replay"));
         }
         let resizable = reusable_range(
             m.width,
@@ -191,10 +201,10 @@ impl Pending {
             m.lines.slack(),
         );
         if !m.settled && resizable.is_none() {
-            return None;
+            return Err(why("unsealed_width"));
         }
         // The wrap wrote the leaf itself (`wrap`).
-        record.snapshot.get()?;
+        record.snapshot.get().ok_or(no_leaf)?;
         // Блок шире потока держит пол (`Width::Floor`), а не поток.
         let stretch = m.width == Width::Stretch
             && record
@@ -206,33 +216,7 @@ impl Pending {
         record.stretch.set(stretch);
         record.far.set(far);
         record.replay.replace(replay);
-        Some(())
-    }
-}
-
-impl Record {
-    /// The record of the block `source`, to be made by this frame.
-    pub(super) fn new(
-        source: Source,
-        key: Rc<FlowKey>,
-        (start, end): (Counters, Counters),
-        relative_counters: bool,
-    ) -> Self {
-        Self {
-            source,
-            key,
-            start,
-            end,
-            relative_counters,
-            snapshot: Cell::new(None),
-            ink: Cell::new(None),
-            resizable: Cell::new(None),
-            stretch: Cell::new(false),
-            far: Cell::new(false),
-            replay: RefCell::new(None),
-            repaint: Cell::new(false),
-            kept: Cell::new(false),
-        }
+        Ok(())
     }
 }
 

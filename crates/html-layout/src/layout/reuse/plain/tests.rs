@@ -56,10 +56,11 @@ fn the_box_and_its_state_decide_plainness_not_the_tag() {
             "{tag}"
         );
     }
-    // State the box epoch does not publish: a marker's number.
+    // A marker's number is the element's own value (`Element::list_item`),
+    // compared by the record and published by the box epoch: no refusal.
     let mut item = el("li", vec![text()]);
     item.list_item = Some(1);
-    assert!(!plain(&el("ul", vec![Node::Element(item)])));
+    assert!(plain(&el("ul", vec![Node::Element(item)])));
     let mut math = el("math", vec![]);
     let used = math.style.used_mut();
     used.reset_svg_math.mathml = true;

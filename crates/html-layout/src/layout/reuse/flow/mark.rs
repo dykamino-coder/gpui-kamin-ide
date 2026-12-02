@@ -84,6 +84,17 @@ impl super::FlowCx {
     /// может оказаться далёким блоком (`far_worth_recording`).
     pub fn mark(&self, e: &Element, opts: &RenderOpts, out: usize) -> Mark {
         let mut mark = mark_of(opts, out);
+        if let Some(why) = self.declined.take() {
+            use super::super::stats::{BUILT, index_of};
+            let why = match self.reuse.again {
+                true => const { index_of(&BUILT, "built_again") },
+                false => why,
+            };
+            let stats = &self.reuse.store.stats;
+            let mut s = stats.get();
+            s.built[why] += 1;
+            stats.set(s);
+        }
         if !self.records {
             // A flow that only passes seats on records nothing (`Seat::records`).
             return mark;

@@ -108,10 +108,25 @@ impl Skip<'_> {
                 child.prepaint(window, cx)
             });
         });
-        let hits = range
-            .quiet(window)
-            .filter(|_| root && callbacks == window.next_frame_callback_count());
-        let Some((id, hits)) = self.pending(|p| p.making.layout.get()).flatten().zip(hits) else {
+        let hits = range.quiet(window);
+        let unquiet = match () {
+            _ if hits.is_none() => Some("unsealed_prepaint_not_inert"),
+            _ if !root => Some("unsealed_not_translated"),
+            _ if callbacks != window.next_frame_callback_count() => {
+                Some("unsealed_frame_callbacks")
+            }
+            _ => None,
+        };
+        let layout = self.pending(|p| {
+            let layout = p.making.layout.get();
+            let why = unquiet.or(layout.is_none().then_some("unsealed_no_layout"));
+            if let Some(why) = why {
+                p.making.unquiet.set(why);
+            }
+            layout
+        });
+        let hits = hits.filter(|_| unquiet.is_none());
+        let Some((id, hits)) = layout.flatten().zip(hits) else {
             return;
         };
         let scale = window.scale_factor();
@@ -144,6 +159,7 @@ impl Skip<'_> {
                 making.border.set(snapshot.width());
             }
             making.quiet.set(snapshot.is_some());
+            making.unquiet.set("unsealed_no_snapshot");
             p.record.snapshot.set(snapshot);
             making.origin.set(Some(origin));
             if near {

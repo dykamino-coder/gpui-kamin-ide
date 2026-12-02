@@ -56,7 +56,6 @@ fn reason(e: &Element, vcx: crate::values::ValueCx<'_>) -> Option<&'static str> 
         _ if crate::text::ruby::ruby_role(e).is_some() => Some("ruby"),
         _ if e.anim.is_some() => Some("animation"),
         _ if e.first_letter.is_some() || e.first_line.is_some() => Some("first_line_or_letter"),
-        _ if e.list_item.is_some() => Some("list_item"),
         _ if !super::unlayered(e) => Some("layered"),
         _ if style.wm().vertical() => Some("vertical"),
         _ if style.has_viewport_lengths(vcx) => Some("viewport_lengths"),

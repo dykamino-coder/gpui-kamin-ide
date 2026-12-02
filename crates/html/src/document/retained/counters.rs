@@ -81,6 +81,12 @@ impl Document {
         let s = self.reuse.stats.get();
         let refused = crate::layout::reuse::REFUSALS.iter().zip(s.refused);
         let refused = refused.map(|(name, n)| (*name, n));
+        let built = crate::layout::reuse::BUILT.iter().zip(s.built);
+        let unsealed = crate::layout::reuse::UNSEALED.iter().zip(s.unsealed);
+        let refused = refused
+            .chain(built.map(|(name, n)| (*name, n)))
+            .chain(unsealed.map(|(name, n)| (*name, n)));
+        let [screen, far] = s.stand_ins_refused;
         [
             ("tracked", s.tracked),
             ("recorded", s.recorded),
@@ -90,6 +96,8 @@ impl Document {
             ("far", s.far),
             ("contents", s.contents),
             ("refused_frames", s.rebuilt_frames),
+            ("stand_ins_refused_screen", screen),
+            ("stand_ins_refused_far", far),
         ]
         .into_iter()
         .chain(refused)

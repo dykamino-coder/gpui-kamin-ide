@@ -192,6 +192,7 @@ impl FlowReuse {
             recolour: self.store.restyled.get() || keep_replays && !settled_outside_widths,
             floats: std::cell::Cell::new(false),
             records,
+            declined: std::cell::Cell::new(None),
         }
     }
 }

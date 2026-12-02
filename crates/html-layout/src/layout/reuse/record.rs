@@ -42,6 +42,30 @@ pub(crate) struct Record {
 }
 
 impl Record {
+    /// The record of the block `source`, to be made by this frame.
+    pub(super) fn new(
+        source: Source,
+        key: Rc<FlowKey>,
+        (start, end): (Counters, Counters),
+        relative_counters: bool,
+    ) -> Self {
+        Self {
+            source,
+            key,
+            start,
+            end,
+            relative_counters,
+            snapshot: Cell::new(None),
+            ink: Cell::new(None),
+            resizable: Cell::new(None),
+            stretch: Cell::new(false),
+            far: Cell::new(false),
+            replay: RefCell::new(None),
+            repaint: Cell::new(false),
+            kept: Cell::new(false),
+        }
+    }
+
     /// This record compared with `source`, the block of a restyled tree.
     /// `repaint`: the block differs in paint-only values, so the recorded
     /// output is dropped (Blink keeps the layout result of a

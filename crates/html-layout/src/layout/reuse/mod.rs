@@ -46,7 +46,7 @@ mod root;
 use root::{Root, under_viewport};
 mod source;
 mod stats;
-pub use stats::REFUSALS;
+pub use stats::{BUILT, REFUSALS, UNSEALED};
 mod store;
 #[cfg(test)]
 mod tests;
@@ -242,15 +242,5 @@ impl crate::layout::cx::WidthSink for FlowReuse {
     }
 }
 
-/// Добавить в конец списка в ячейке, не держа её заём.
-fn push_cell<T>(cell: &Cell<Vec<T>>, value: T) {
-    let mut all = cell.take();
-    all.push(value);
-    cell.set(all);
-}
-
-fn push<T>(cell: &RefCell<Vec<T>>, value: T) {
-    let mut all = cell.take();
-    all.push(value);
-    cell.replace(all);
-}
+mod push;
+use push::{push, push_cell};

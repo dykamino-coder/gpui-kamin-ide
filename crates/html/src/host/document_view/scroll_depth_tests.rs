@@ -13,7 +13,7 @@ use std::time::Duration;
 
 const ROWS: u64 = 1500;
 
-fn at(cx: &mut VisualTestContext, ms: u64) {
+pub(super) fn at(cx: &mut VisualTestContext, ms: u64) {
     cx.update(|window, cx| {
         cx.set_global(AnimationElapsedTime(Duration::from_millis(ms)));
         window.simulate_next_frame(cx);
@@ -105,7 +105,7 @@ fn rows_inside_a_grid_item_and_a_stacking_context_are_built_only_near_the_window
 /// the float and the paragraph, and the rows after it stay rows of the root
 /// flow. An absolute box with set insets keeps `body` off a host of the root
 /// (`band_nest_ok`). The float reaches none of the rows (`FlowCx::built`).
-const FLOAT_ALONE: &str = "<div style='float:right;position:relative;z-index:2;\
+pub(super) const FLOAT_ALONE: &str = "<div style='float:right;position:relative;z-index:2;\
                            width:345px;height:120px;background:#9c9'></div>\
                            <p><span style='background:#ddd'>beside the float</span></p>\
                            <div style='clear:both;position:relative'>cleared</div>\

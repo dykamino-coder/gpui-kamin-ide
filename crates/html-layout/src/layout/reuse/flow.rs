@@ -51,6 +51,9 @@ pub struct FlowCx {
     /// paint in its layer, so no record of one stands in for it, while the
     /// block flows inside them are flows like any other.
     records: bool,
+    /// Why the last child asked for a stand-in got none (`BUILT`): counted
+    /// when it is built (`mark`).
+    declined: std::cell::Cell<Option<usize>>,
 }
 
 impl FlowCx {
