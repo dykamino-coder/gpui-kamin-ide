@@ -46094,6 +46094,11 @@ function handleServerMessage(msg, ctx) {
       ctx.notifySessionInfo();
       break;
     }
+    case "session:delete-result": {
+      if (typeof msg.conversationId !== "string") break;
+      ctx.settleDeletion?.(msg.conversationId, msg.ok === true, typeof msg.error === "string" ? msg.error : void 0);
+      break;
+    }
     case "session:codex-collaboration":
       ctx.noteCollaboration?.(msg.codexCollaboration, msg.sessionId);
       ctx.notifySessionInfo();
@@ -46247,6 +46252,7 @@ var RESUME_LOOP_ALIVE_MS = 8e3;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
 var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0;
 var lastConnectionAuthoritySequence = 0;
+var DELETION_TIMEOUT_MS = 6e4;
 var ConnectionManager = class _ConnectionManager {
   disposed = false;
   submissions = new SubmissionHandoff((update) => this.window.webContents.send("session:submission", this.tabId, update));
@@ -47658,6 +47664,11 @@ var ConnectionManager = class _ConnectionManager {
       noteCollaboration: (value, id) => {
         if (!id || id === this.getSessionId()) this.codexCollaboration = value;
       },
+      settleDeletion: (id, ok, error) => {
+        const settle = this.pendingDeletions.get(id);
+        this.pendingDeletions.delete(id);
+        settle?.(ok ? { ok } : { ok, error: error ?? "The server could not delete this conversation." });
+      },
       noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
       notifyAgentPreferences: (engine) => _ConnectionManager.onAgentPreferences?.(this.tabId, engine),
@@ -47710,6 +47721,28 @@ var ConnectionManager = class _ConnectionManager {
     if (this.ws?.readyState === wrapper_default.OPEN) {
       this.ws.send(JSON.stringify(msg));
     }
+  }
+  pendingDeletions = /* @__PURE__ */ new Map();
+  /** Deletes a conversation's server data and waits for the server's outcome
+   *  (session:delete-result). A server without the reply, or none at all
+   *  within the limit, is reported as unknown, never as success. */
+  deleteConversationData(conversationId, timeoutMs = DELETION_TIMEOUT_MS) {
+    if (this.ws?.readyState !== wrapper_default.OPEN || this.state.status !== "authenticated")
+      return Promise.resolve({ ok: false, error: "Bridge is not connected; the conversation was not deleted." });
+    this.pendingDeletions.get(conversationId)?.({ ok: false, error: "A newer deletion of this conversation replaced this one." });
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.pendingDeletions.get(conversationId) !== finish) return;
+        this.pendingDeletions.delete(conversationId);
+        resolve({ ok: false, error: "The server did not confirm the deletion; check the conversation and try again." });
+      }, timeoutMs);
+      const finish = (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
+      this.pendingDeletions.set(conversationId, finish);
+      this.sendRaw({ type: "session:delete-data", conversationId });
+    });
   }
   /** Send a raw JSON message (for server commands like session:delete-data) */
   sendRaw(msg) {
@@ -48897,7 +48930,8 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
     const conn = tm()?.getFirstConnection();
-    if (conn) conn.sendRaw({ type: "session:delete-data", conversationId });
+    if (!conn) return { ok: false, error: "Bridge is not connected; the conversation was not deleted." };
+    return conn.deleteConversationData(conversationId);
   });
   ipcMain.on("tree:request", (event) => {
     if (ConnectionManager.lastTree) {
