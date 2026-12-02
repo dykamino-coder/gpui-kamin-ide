@@ -44,7 +44,9 @@ export const dashboardEngine = z.object({
       defaultModel: str.optional(),
       accountSnapshot: z
         .object({
-          state: z.enum(['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error']).optional(),
+          state: z
+            .enum(['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error', 'cli-unavailable'])
+            .optional(),
           usageAllowed: bool.nullable().optional(),
           credits: z.object({ hasCredits: bool, unlimited: bool, balance: nullableString }).nullable().optional(),
           reached: z.array(z.object({ scope: str, reason: str })).optional(),

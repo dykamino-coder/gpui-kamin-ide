@@ -175,7 +175,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
               await page.$$eval(`${selector} [role=progressbar]`, (bars) =>
                 bars.map((bar) => bar.getAttribute('aria-valuenow')),
               ),
-            ).toEqual(['25', '45'])
+            ).toEqual([])
             expect(await page.$eval(`${selector} details`, (details) => details.hasAttribute('open'))).toBe(false)
             expect(await page.$eval(selector, (card) => card.textContent)).not.toContain('Quotas')
             expect(await page.$$eval(`${selector} details [role=progressbar]`, (bars) => bars.length)).toBe(0)
@@ -352,15 +352,28 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           await page.waitForFunction(
             `document.querySelector('[data-engine-card="claude"]')?.textContent?.includes(${JSON.stringify(needle)})`,
           )
-          if (missing)
+          if (missing) {
             expect(
               await page.$$eval('[data-engine-sign-in]', (buttons) =>
                 buttons.every((b) => (b as unknown as { disabled: boolean }).disabled),
               ),
             ).toBe(true)
+            for (const engine of engines) {
+              const text = await page.$eval(`[data-engine-card="${engine.id}"]`, (card) => card.textContent ?? '')
+              expect(text.split('CLI is not installed')).toHaveLength(2)
+              expect(text).not.toContain('Limits request failed')
+            }
+          }
           if (signedIn) {
             // Signed-in cards swap Sign in for Sign out in the same slot: rows stay aligned.
             expect(await page.$$eval('[data-engine-sign-out]', (buttons) => buttons.length)).toBe(2)
+            for (const engine of engines) {
+              expect(
+                await page.$$eval(`[data-engine-card="${engine.id}"] [role=progressbar]`, (bars) =>
+                  bars.map((bar) => bar.getAttribute('aria-valuenow')),
+                ),
+              ).toEqual(engine.id === 'antigravity' ? [] : ['45', '25'])
+            }
             const tops = await page.$$eval('[data-engine-card]', (cards) =>
               cards.map((card) =>
                 [card.querySelector('[data-engine-sign-in],[data-engine-sign-out]')!, card.querySelector('dl')!].map(

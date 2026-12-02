@@ -39,6 +39,47 @@ function fixture(kind?: 'api') {
 }
 
 describe('registry-driven administrative inventory', () => {
+  it.each(
+    ADMIN_ENGINES.flatMap(({ id }) =>
+      ['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error', 'cli-unavailable'].map((state) => ({
+        id,
+        state,
+      })),
+    ),
+  )('$id / $state survives the controller and public schema', async ({ id, state }) => {
+    const { app, deps } = fixture()
+    vi.mocked(deps.cli).mockResolvedValue({
+      available: state !== 'cli-unavailable',
+      version: null,
+      reason: state === 'cli-unavailable' ? 'CLI is not installed' : null,
+    })
+    vi.mocked(deps.account).mockResolvedValue({
+      loggedIn: state === 'request-error' ? null : state !== 'signed-out',
+      error: state === 'request-error' ? 'Account check failed' : null,
+    })
+    vi.mocked(deps.details).mockResolvedValue({
+      accountSnapshot: {
+        email: null,
+        plan: null,
+        observedAt: null,
+        errors: [],
+        windows:
+          state === 'signed-in-limits'
+            ? [{ id: 'week', label: 'Weekly', scope: 'All models', usedPercent: 20, resetsAt: null }]
+            : [],
+      },
+    })
+    const response = await app.request(`/api/dashboard/engines?engine=${id}`)
+    const { engines } = (await response.json()) as any
+    const engine = dashboardEngine.parse(engines[0])
+    expect(engine.details?.accountSnapshot?.state).toBe(state)
+    if (state === 'cli-unavailable') {
+      expect(engine.account.error).toBeNull()
+      expect(engine.details?.accountSnapshot?.errors).toEqual([])
+      expect(deps.account).not.toHaveBeenCalled()
+      expect(deps.details).not.toHaveBeenCalled()
+    }
+  })
   it('refreshes only the requested card and preserves the account state through the public schema', async () => {
     const { app, deps } = fixture()
     const response = await app.request('/api/dashboard/engines?force=true&engine=codex')

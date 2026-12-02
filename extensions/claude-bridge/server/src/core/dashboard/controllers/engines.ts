@@ -63,7 +63,7 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             .catch(() => ({ available: false, version: null, reason: 'CLI version check failed' }))
           let account: DashboardEngine['account'] = {
             loggedIn: null,
-            error: cli.reason ?? 'Cannot check account: CLI unavailable',
+            error: null,
           }
           if (cli.available || !descriptor.runnable) {
             try {
@@ -96,6 +96,7 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
           resultDetails.accountSnapshot = normalizeAccountSnapshot(
             resultDetails.accountSnapshot ?? emptyAccountSnapshot(),
             account,
+            cli,
           )
           return {
             id: descriptor.id,

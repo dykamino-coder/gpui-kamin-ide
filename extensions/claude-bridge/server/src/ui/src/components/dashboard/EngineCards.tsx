@@ -25,7 +25,6 @@ export function engineInventoryItems(engine: DashboardEngine, activeSessions = 0
     {
       label: 'Status',
       value: signedIn === null ? 'Unknown' : signedIn ? 'Signed in' : 'Not signed in',
-      hint: engine.account.error ?? undefined,
       color: signedIn === null ? 'var(--text-secondary)' : signedIn ? 'var(--accent-green)' : 'var(--accent-yellow)',
     },
     { label: 'CLI', value: engine.cli.available ? 'Installed' : (engine.cli.reason ?? 'Not installed') },
@@ -89,6 +88,7 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   const snapshot = normalizeAccountSnapshot(
     engine.details?.accountSnapshot ?? { email: null, plan: null, windows: [], observedAt: null, errors: [] },
     engine.account,
+    engine.cli,
   )
   const limits = [
     ...(snapshot?.windows.map((window) => ({
@@ -148,7 +148,7 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
             </div>
           ),
         )}
-        {!limits.length && (
+        {!limits.length && snapshot.state !== 'cli-unavailable' && (
           <p class={styles.scope}>
             {snapshot.state === 'signed-out'
               ? 'Sign in to view limits'
@@ -195,25 +195,36 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   )
 }
 
-export function EngineCard({ engine, refresh }: { engine: DashboardEngine; refresh: () => Promise<void> }) {
+type SetEnabled = (id: DashboardEngine['id'], enabled: boolean) => Promise<void>
+
+export function EngineCard({
+  engine,
+  refresh,
+  setEnabled = api.setEngineEnabled,
+}: {
+  engine: DashboardEngine
+  refresh: () => Promise<void>
+  setEnabled?: SetEnabled
+}) {
   const deviceLogin = engine.capabilities.login === 'device-code'
-  const device = useDeviceAccount(deviceLogin && engine.cli.available && engine.runnable, engine)
+  const device = useDeviceAccount(deviceLogin && engine.cli.available && engine.runnable, engine, engine.account)
+  const lastDevice = useRef<boolean | undefined>(undefined)
   useEffect(() => {
-    if (deviceLogin && device.status?.loggedIn && !engine.account.loggedIn) void refresh()
-  }, [device.status?.loggedIn, engine.account.loggedIn])
+    const next = device.status?.loggedIn
+    if (deviceLogin && next !== undefined && next !== lastDevice.current) {
+      lastDevice.current = next
+      if (next !== engine.account.loggedIn) void refresh()
+    }
+  }, [device.status?.loggedIn, engine.id])
   const [saving, setSaving] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const account =
-    deviceLogin && (device.status || device.view.error)
-      ? { loggedIn: device.status?.loggedIn ?? null, error: engine.account.error || device.view.error?.message || null }
-      : engine.account
-  const inventory = { ...engine, account }
+  const account = engine.account
   const canLogin =
     engine.enabled &&
     engine.runnable &&
     engine.cli.available &&
-    (deviceLogin ? device.view.canSignIn : !!engine.loginCommand)
+    (deviceLogin ? !account.loggedIn : !!engine.loginCommand)
   const refreshAll = async () => {
     setRefreshing(true)
     setError(null)
@@ -229,7 +240,7 @@ export function EngineCard({ engine, refresh }: { engine: DashboardEngine; refre
     setSaving(true)
     setError(null)
     try {
-      await api.setEngineEnabled(engine.id, !engine.enabled)
+      await setEnabled(engine.id, !engine.enabled)
       await refresh()
     } catch (err) {
       setError((err as Error).message)
@@ -253,9 +264,7 @@ export function EngineCard({ engine, refresh }: { engine: DashboardEngine; refre
       ('account' in command && command.account === 'logout') || ('launch' in command && command.launch === 'logout'),
   )
   const canLogout =
-    !!logoutCommand &&
-    engine.cli.available &&
-    (deviceLogin ? device.view.canSignOut : engine.enabled && engine.runnable)
+    !!logoutCommand && engine.cli.available && (deviceLogin ? !!account.loggedIn : engine.enabled && engine.runnable)
   const logout = () => {
     if (!canLogout || !logoutCommand) return
     // The device account asks in its own signOut, the same question.
@@ -274,8 +283,8 @@ export function EngineCard({ engine, refresh }: { engine: DashboardEngine; refre
         icon={<EngineIcon engine={engine} />}
         iconColor={engine.color}
         title={engine.displayName}
-        status={engineCardState(inventory)}
-        items={engineInventoryItems(inventory, ptySessions.value.filter((s) => s.engine === engine.id).length)}
+        status={engineCardState(engine)}
+        items={engineInventoryItems(engine, ptySessions.value.filter((s) => s.engine === engine.id).length)}
         action={{
           icon: 'fa-solid fa-rotate',
           label: `Refresh ${engine.displayName}`,
@@ -331,12 +340,12 @@ export function EngineCard({ engine, refresh }: { engine: DashboardEngine; refre
             </button>
           </div>
         </div>
-        {(error || account.error) && (
+        {error && (
           <p class={styles.error} role="alert">
-            {error || account.error}
+            {error}
           </p>
         )}
-        {deviceLogin && <DeviceAccountDetails account={device} />}
+        {deviceLogin && engine.cli.available && <DeviceAccountDetails account={device} />}
         <EngineAccountBlock engine={engine} />
       </StatusCard>
     </section>
@@ -348,37 +357,77 @@ export function EngineCards() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
+  const full = useRef(0)
+  const requests = useRef(new Map<string, number>())
+  const mutations = useRef(new Set<string>())
+  const mounted = useRef(true)
+  const setEnabled: SetEnabled = async (id, enabled) => {
+    requests.current.set(id, ++seq.current)
+    mutations.current.add(id)
+    try {
+      await api.setEngineEnabled(id, enabled)
+      dashboardEngines.value = dashboardEngines.value.map((entry) => (entry.id === id ? { ...entry, enabled } : entry))
+    } finally {
+      mutations.current.delete(id)
+      requests.current.set(id, ++seq.current)
+    }
+  }
   const refresh = async (force = false, engine?: string) => {
     const request = ++seq.current
+    if (engine) requests.current.set(engine, request)
+    else full.current = request
+    const current = (id: string) =>
+      mounted.current &&
+      !mutations.current.has(id) &&
+      (requests.current.get(id) ?? 0) <= request &&
+      full.current <= request
     try {
       const result = await api.getEngines(force, engine)
-      if (request !== seq.current) return
-      dashboardEngines.value = engine
-        ? dashboardEngines.value.map((entry) => result.engines.find((updated) => updated.id === entry.id) ?? entry)
-        : result.engines
+      if (!mounted.current) return
+      const updates = result.engines.filter((entry) => (!engine || entry.id === engine) && current(entry.id))
+      dashboardEngines.value = [
+        ...dashboardEngines.value.map((entry) => updates.find((updated) => updated.id === entry.id) ?? entry),
+        ...updates.filter((entry) => !dashboardEngines.value.some((known) => known.id === entry.id)),
+      ]
       engineInventoryState.value = 'ready'
       setError(null)
     } catch (err) {
-      if (request === seq.current) {
+      if (dashboardEngines.value.length) {
+        const reason = `Engine refresh failed: ${(err as Error).message}`
+        dashboardEngines.value = dashboardEngines.value.map((entry) =>
+          (!engine || entry.id === engine) && current(entry.id)
+            ? { ...entry, account: { ...entry.account, error: reason } }
+            : entry,
+        )
+      } else if (!engine && mounted.current && full.current === request) {
         setError((err as Error).message)
         engineInventoryState.value = 'error'
       }
     } finally {
-      if (request === seq.current) setLoading(false)
+      if (mounted.current) setLoading(false)
     }
   }
   useEffect(() => {
+    mounted.current = true
     void refresh()
     const timer = setInterval(() => void refresh(), 60_000)
     return () => {
       clearInterval(timer)
-      ++seq.current
+      mounted.current = false
     }
   }, [])
   useEffect(() => {
     if (accountEvent) void refresh()
   }, [accountEvent])
-  return <EngineCardsView engines={dashboardEngines.value} loading={loading} error={error} refresh={refresh} />
+  return (
+    <EngineCardsView
+      engines={dashboardEngines.value}
+      loading={loading}
+      error={error}
+      refresh={refresh}
+      setEnabled={setEnabled}
+    />
+  )
 }
 
 export function EngineCardsView({
@@ -386,11 +435,13 @@ export function EngineCardsView({
   loading,
   error,
   refresh,
+  setEnabled,
 }: {
   engines: DashboardEngine[]
   loading: boolean
   error: string | null
   refresh: (force?: boolean, engine?: string) => Promise<void>
+  setEnabled?: SetEnabled
 }) {
   if (!engines.length)
     return (
@@ -418,6 +469,7 @@ export function EngineCardsView({
         {engines.map((engine) => (
           <EngineCard
             key={engine.id}
+            setEnabled={setEnabled}
             engine={
               error ? { ...engine, account: { ...engine.account, error: `Engine refresh failed: ${error}` } } : engine
             }

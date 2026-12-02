@@ -151,6 +151,9 @@ export class ClaudeAuthMonitor {
 
   /** A sign-in seen elsewhere (startup or dashboard health check). */
   record(value: ClaudeAuthResult): void {
+    // Health checks know only sign-in, not account metadata. Do not erase the
+    // full probe or renew its TTL while the same sign-in is being observed.
+    if (Object.keys(value).length === 1 && this.last?.value.loggedIn === value.loggedIn) return
     const now = this.options.now ?? Date.now
     this.last = { value, at: now() }
     if (this.known === value.loggedIn) return

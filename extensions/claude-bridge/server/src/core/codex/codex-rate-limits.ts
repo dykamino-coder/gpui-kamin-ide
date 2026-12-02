@@ -41,26 +41,9 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
   const buckets: EngineLimitBucket[] = []
   const first = bucket(main)
   const byId = obj(res.rateLimitsByLimitId)
-  // Codex can copy a feature bucket into the legacy single-bucket field.
-  // Prefer an explicitly keyed account over an unlabelled legacy snapshot.
-  const mappedAccount = bucket(byId?.codex)
-  if (first) {
-    if (first.id === null && mappedAccount) {
-      // A legacy feature duplicate has an exact window match; otherwise it
-      // complements the keyed account (older app-servers omit limitId).
-      const duplicate = Object.entries(byId ?? {}).find(([id, value]) => {
-        const candidate = bucket(value)
-        return (
-          id !== 'codex' &&
-          candidate &&
-          ((first.primary && JSON.stringify(first.primary) === JSON.stringify(candidate.primary)) ||
-            (first.secondary && JSON.stringify(first.secondary) === JSON.stringify(candidate.secondary)))
-        )
-      })
-      first.id = duplicate?.[0] ?? 'codex'
-    }
-    buckets.push(first)
-  }
+  // A legacy field without an ID has no known group. Equal windows are not
+  // identity: independent quotas frequently share their percentage or reset.
+  if (first) buckets.push(first)
   for (const [id, value] of Object.entries(byId ?? {})) {
     const b = bucket(value)
     if (!b) continue
@@ -70,13 +53,13 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
       buckets[existing] = {
         ...previous,
         ...b,
-        id: b.id ?? id,
+        id,
         name: b.name ?? previous.name,
         reached: b.reached ?? previous.reached,
         primary: previous.primary ?? b.primary,
         secondary: previous.secondary ?? b.secondary,
       }
-    } else buckets.push({ ...b, id: b.id ?? id })
+    } else buckets.push({ ...b, id })
   }
   const credits = obj(main?.credits)
   return {

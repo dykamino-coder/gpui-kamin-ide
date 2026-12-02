@@ -14,11 +14,23 @@ vi.mock('preact/jsx-dev-runtime', () => ({
 vi.mock('preact/compat', () => ({
   useState: (value: unknown) => [value, vi.fn()],
   useEffect: vi.fn(),
-  useRef: () => ({ current: 0 }),
+  useRef: (value: unknown) => ({ current: value }),
 }))
+vi.mock('./CodexAccountCard', async (original) => {
+  const module = await original<typeof import('./CodexAccountCard')>()
+  return { ...module, useDeviceAccount: vi.fn(module.useDeviceAccount) }
+})
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
-import { EngineCardsView, engineCardState, engineInventoryItems, engineDetailItems } from './EngineCards'
-import { confirmSignOut } from './CodexAccountCard'
+import {
+  EngineCard,
+  EngineCards,
+  EngineCardsView,
+  engineCardState,
+  engineInventoryItems,
+  engineDetailItems,
+} from './EngineCards'
+import { confirmSignOut, useDeviceAccount } from './CodexAccountCard'
+import { api } from '../../services/api-client'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
@@ -40,6 +52,118 @@ function text(node: any): string {
 let engines: DashboardEngine[]
 const refresh = vi.fn(async () => {})
 const view = (overrides = {}) => EngineCardsView({ engines, loading: false, error: null, refresh, ...overrides })
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+it.each(ADMIN_ENGINES.map(({ id }) => id))(
+  '%s uses the inventory for header, button and limits even when device status disagrees',
+  (id) => {
+    const engine = engines.find((entry) => entry.id === id)!
+    engine.capabilities = { ...engine.capabilities, login: 'device-code' }
+    engine.account.loggedIn = true
+    engine.details!.accountSnapshot = {
+      email: 'current@example.test',
+      plan: null,
+      windows: [],
+      errors: [],
+      observedAt: null,
+    }
+    const device = useDeviceAccount(false, engine)
+    vi.mocked(useDeviceAccount).mockReturnValueOnce({ ...device, status: { loggedIn: false } as any })
+    const card = EngineCard({ engine, refresh })
+    expect(text(card)).toContain('Signed in')
+    expect(text(card)).toContain('Sign out')
+    expect(text(card)).not.toContain(`Sign in with ${engine.displayName}`)
+  },
+)
+
+it.each(ADMIN_ENGINES.map(({ id }) => id))('%s reports missing CLI once without a failed limits request', (id) => {
+  const engine = engines.find((entry) => entry.id === id)!
+  engine.cli = { available: false, version: null, reason: 'CLI is not installed' }
+  engine.account = { loggedIn: null, error: 'CLI is not installed' }
+  const card = EngineCard({ engine, refresh })
+  expect(text(card).match(/CLI is not installed/g)).toHaveLength(1)
+  expect(text(card)).not.toContain('Limits request failed')
+  expect(text(card)).not.toContain('Sign in to view limits')
+})
+
+it('accepts concurrent addressed replies independently and ignores foreign cards', async () => {
+  const first = deferred<{ engines: DashboardEngine[] }>()
+  const second = deferred<{ engines: DashboardEngine[] }>()
+  vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  const controller = EngineCards() as any
+  const a = controller.props.refresh(true, engines[0].id)
+  const b = controller.props.refresh(true, engines[1].id)
+  second.resolve({ engines: [{ ...engines[1], account: { loggedIn: true, error: null } }] })
+  await b
+  first.resolve({
+    engines: [
+      { ...engines[0], account: { loggedIn: true, error: null } },
+      { ...engines[1], enabled: false },
+    ],
+  })
+  await a
+  expect(dashboardEngines.value[0].account.loggedIn).toBe(true)
+  expect(dashboardEngines.value[1].account.loggedIn).toBe(true)
+  expect(dashboardEngines.value[1].enabled).toBe(true)
+})
+
+it('does not roll Enabled back when an inventory reply crosses a save', async () => {
+  const old = deferred<{ engines: DashboardEngine[] }>()
+  const saved = deferred<void>()
+  const updated = engines.map((engine, i) => ({ ...engine, enabled: i === 0 ? false : engine.enabled }))
+  const get = vi.spyOn(api, 'getEngines').mockReturnValueOnce(old.promise).mockResolvedValueOnce({ engines: updated })
+  vi.spyOn(api, 'setEngineEnabled').mockReturnValueOnce(saved.promise)
+  const controller = EngineCards() as any
+  const pending = controller.props.refresh()
+  nodes(controller)
+    .find((node) => node.props.role === 'switch')!
+    .props.onClick()
+  saved.resolve()
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(dashboardEngines.value[0].enabled).toBe(false))
+  old.resolve({ engines: engines.map((engine) => ({ ...engine })) })
+  await pending
+  expect(dashboardEngines.value[0].enabled).toBe(false)
+})
+
+it('retains saved Enabled when another card replies before its addressed refresh', async () => {
+  const first = deferred<{ engines: DashboardEngine[] }>()
+  const get = vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise)
+  vi.spyOn(api, 'setEngineEnabled').mockResolvedValueOnce(undefined)
+  const controller = EngineCards() as any
+  const saving = nodes(controller)
+    .find((node) => node.props.role === 'switch')!
+    .props.onClick()
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+  get.mockResolvedValueOnce({ engines: [engines[1]] })
+  await controller.props.refresh(true, engines[1].id)
+  first.resolve({ engines: [{ ...engines[0], enabled: false }] })
+  await saving
+  expect(dashboardEngines.value[0].enabled).toBe(false)
+})
+
+it('keeps a full refresh failure from poisoning a newer addressed success', async () => {
+  const old = deferred<{ engines: DashboardEngine[] }>()
+  vi.spyOn(api, 'getEngines')
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce({ engines: [engines[0]] })
+  const controller = EngineCards() as any
+  const pending = controller.props.refresh()
+  await controller.props.refresh(true, engines[0].id)
+  old.reject(new Error('Offline'))
+  await pending
+  expect(dashboardEngines.value[0].account.error).toBeNull()
+  expect(dashboardEngines.value[1].account.error).toContain('Offline')
+})
 
 beforeEach(() => {
   vi.clearAllMocks()

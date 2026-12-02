@@ -27,7 +27,11 @@ export function confirmSignOut(displayName: string): boolean {
 }
 
 /** Общий контроллер device-code входа; представление карточки находится в EngineCard. */
-export function useDeviceAccount(active: boolean, engine: { id: string; displayName: string }) {
+export function useDeviceAccount(
+  active: boolean,
+  engine: { id: string; displayName: string },
+  account?: { loggedIn: boolean | null },
+) {
   const [status, setStatus] = useState<CodexAccountStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -122,7 +126,17 @@ export function useDeviceAccount(active: boolean, engine: { id: string; displayN
       .catch(() => undefined)
   }
 
-  const view = codexCardView(status, { loading, busy, fetchError, actionError: actionErr })
+  // The inventory owns account state. This controller owns only the pending
+  // device flow and action errors when embedded in an engine card.
+  const view = codexCardView(
+    account && status ? { ...status, loggedIn: account.loggedIn === true, error: null } : status,
+    {
+      loading,
+      busy,
+      fetchError: account ? null : fetchError,
+      actionError: actionErr,
+    },
+  )
 
   return {
     displayName: engine.displayName,
