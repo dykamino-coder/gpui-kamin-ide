@@ -31,7 +31,7 @@ fn text_node(pieces: &[Piece]) -> FlowNode {
 impl Paragraph {
     pub fn document_layout_spans(mut self, enabled: bool, pieces: &[Piece]) -> Self {
         if enabled {
-            self.layout_flow = Some(text_node(pieces));
+            self.layout_flow = Some(Box::new(text_node(pieces)));
         }
         self
     }
@@ -44,11 +44,11 @@ impl Paragraph {
             let mut node = flow.node.clone();
             node.text = self.layout_flow.as_ref().and_then(|node| node.text.clone());
             if node.text.is_some() {
-                self.layout_flow = Some(node.clone());
+                self.layout_flow = Some(Box::new(node.clone()));
             }
             FlowOutputs::new(Some(node), None).offer(window);
         } else if let Some(node) = &self.layout_flow {
-            FlowOutputs::new(Some(node.clone()), None).offer(window);
+            FlowOutputs::new(Some((**node).clone()), None).offer(window);
         }
     }
 }

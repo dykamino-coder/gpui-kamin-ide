@@ -246,5 +246,5 @@ pub struct Paragraph {
     pub(super) kept: super::kept::Kept,
     pub(super) fragments: Option<std::rc::Rc<crate::layout::retained::FragmentTarget>>,
     pub(super) pointer_targets: Option<std::rc::Rc<crate::text::paragraph::PointerTargets>>,
-    pub(super) layout_flow: Option<crate::layout::fragment::flow::FlowNode>,
+    pub(super) layout_flow: Option<Box<crate::layout::fragment::flow::FlowNode>>,
 }
