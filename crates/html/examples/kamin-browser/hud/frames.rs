@@ -1,14 +1,17 @@
 //! Presented frames of this window, read from the engine's foreground journal.
 //! Draining the journal never requests a frame.
 
+use super::record::sample::{Input, Row, Sample};
 use gpui::{
     App, Window, WindowId,
     profiler::{
         Instant, TraceGuard,
-        journal::{ForegroundJournalCollector, ForegroundJournalEntry as Entry, IntervalBoundary},
+        journal::{
+            ForegroundEvent, ForegroundJournalCollector, ForegroundJournalEntry as Entry,
+            IntervalBoundary,
+        },
     },
 };
-use std::time::Duration;
 
 pub struct Frames {
     collector: ForegroundJournalCollector,
@@ -17,45 +20,6 @@ pub struct Frames {
     _trace: TraceGuard,
     /// The engine journal records while the panel shows (rebuild ledger).
     why: Option<kamin_html::why::Subscription>,
-}
-
-#[derive(Default)]
-pub struct Sample {
-    pub presented: u32,
-    pub skipped: u32,
-    pub lost: u64,
-    pub draw: Span,
-    pub present: Span,
-    pub interval: Span,
-    pub dirty_to_present: Span,
-}
-
-#[derive(Default, Clone, Copy)]
-pub struct Span {
-    total: Duration,
-    max: Duration,
-    count: u32,
-}
-
-impl Span {
-    fn add(&mut self, duration: Duration) {
-        self.total += duration;
-        self.max = self.max.max(duration);
-        self.count += 1;
-    }
-
-    /// Mean and maximum in milliseconds, or dashes when nothing was observed.
-    pub fn text(&self) -> String {
-        if self.count == 0 {
-            return "- / -".into();
-        }
-        let ms = |d: Duration| d.as_secs_f64() * 1000.;
-        format!(
-            "{:.1} / {:.1}",
-            ms(self.total) / f64::from(self.count),
-            ms(self.max)
-        )
-    }
 }
 
 impl Frames {
@@ -77,10 +41,6 @@ impl Frames {
         }
     }
 
-    pub fn watching(&self) -> bool {
-        self.why.is_some()
-    }
-
     /// The last document draw that did work: nodes by kind and the main reason.
     pub fn rebuild_line(&self) -> String {
         if self.why.is_none() {
@@ -94,9 +54,9 @@ impl Frames {
             .map(|(name, n)| format!("{name} {n}"))
             .collect();
         let top = last
-            .top
+            .cause
             .map_or(String::new(), |((work, source, reason), n)| {
-                format!("   top {} {source} {reason} ({n})", work.name())
+                format!("   cause {} {source} {reason} ({n})", work.name())
             });
         format!(
             "REBUILD draw #{} {}: {}   layout calls {}{top}",
@@ -107,7 +67,8 @@ impl Frames {
         )
     }
 
-    pub fn drain(&mut self) -> Sample {
+    /// The frames since the last drain; `rows`: also each presented frame.
+    pub fn drain(&mut self, rows: bool) -> Sample {
         let batch = self.collector.collect_unseen();
         let mut sample = Sample {
             lost: batch.lost,
@@ -127,8 +88,18 @@ impl Frames {
                     sample
                         .present
                         .add(present.present_end.duration_since(present.present_start));
-                    if let Some(total) = frame.dirty_to_present_duration() {
+                    let dirty = frame.dirty_to_present_duration();
+                    if let Some(total) = dirty {
                         sample.dirty_to_present.add(total);
+                    }
+                    if rows {
+                        sample.rows.push(Row {
+                            draw_start: draw.draw_start,
+                            draw_end: draw.draw_end,
+                            dirty_at: draw.dirty_at,
+                            present_start: present.present_start,
+                            end: present.present_end,
+                        });
                     }
                     if let Some(last) = self.last_present {
                         sample
@@ -137,6 +108,11 @@ impl Frames {
                     }
                     self.last_present = Some(present.present_end);
                 }
+                Entry::Event(ForegroundEvent::Input(input)) if rows => sample.inputs.push(Input {
+                    start: input.start,
+                    end: input.end,
+                    invalidated: input.caused_invalidation,
+                }),
                 Entry::Boundary(IntervalBoundary::FrameSkipped(_)) => sample.skipped += 1,
                 // A pause between bursts is not a frame interval.
                 Entry::Boundary(IntervalBoundary::Idle { .. }) => self.last_present = None,

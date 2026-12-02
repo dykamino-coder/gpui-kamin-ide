@@ -51,6 +51,31 @@ fn records_count_exactly_and_keep_a_bounded_list() {
 }
 
 #[test]
+fn top_is_the_largest_group_and_cause_passes_over_the_style_probe_only() {
+    let (_one, _sub) = test_reader();
+    take_rebuilds();
+    let _hover = source("state:hover");
+    rebuild(Work::Style, 0, 5, "restyle", String::new);
+    rebuild(Work::Layout, 15, 1, "text_box", String::new);
+    let r = take_rebuilds();
+    // `top` keeps its meaning in journals already written: the most nodes.
+    let probe = Some(((Work::Style, "state:hover", "restyle"), 5));
+    assert_eq!(r.counts.top(), probe, "{r:#?}");
+    let named = Some(((Work::Layout, "state:hover", "text_box"), 1));
+    assert_eq!(r.counts.cause(), named, "{r:#?}");
+    // Blocks a restyle dropped are laid out again: real work, a cause.
+    rebuild(Work::Style, 0, 5, "restyle", String::new);
+    rebuild(Work::Layout, 0, 3, "restyle", String::new);
+    rebuild(Work::Layout, 15, 1, "text_box", String::new);
+    let cause = take_rebuilds().counts.cause();
+    assert_eq!(cause, Some(((Work::Layout, "state:hover", "restyle"), 3)));
+    // Only the probe: it is the cause.
+    rebuild(Work::Style, 0, 2, "restyle", String::new);
+    let cause = take_rebuilds().counts.cause();
+    assert_eq!(cause, Some(((Work::Style, "state:hover", "restyle"), 2)));
+}
+
+#[test]
 fn a_plan_keeps_its_records_only_when_it_holds() {
     let (_one, _sub) = test_reader();
     take_rebuilds();
@@ -73,14 +98,22 @@ fn every_built_draw_names_its_work_and_draws_do_not_mix() {
     take_rebuilds();
     // Draw A: built with no record of its work.
     frame_miss("frame_miss.key");
-    window_frame(true);
+    let phases = [std::time::Duration::from_micros(7); 6];
+    let began = std::time::Instant::now();
+    window_frame(true, Some((began, phases)));
     // Draw B: replayed after a paint written in place.
     rebuild(Work::Paint, 4, 1, "background", String::new);
-    window_frame(false);
+    window_frame(false, None);
+    // Draw C: replayed, no work.
+    window_frame(false, None);
     let r = take_rebuilds();
-    let [a, b] = &r.draws[..] else {
+    let [a, b, _] = &r.draws[..] else {
         panic!("{r:#?}")
     };
+    assert_eq!(a.phases, Some(phases));
+    // The phases lie between the attempt's start and the draw's close.
+    assert_eq!(a.phases_from, Some(began));
+    assert!(a.at.unwrap() >= began);
     assert_eq!(b.draw, a.draw + 1);
     assert!(a.built && !b.built);
     assert_eq!(a.miss, Some("frame_miss.key"));
@@ -93,11 +126,14 @@ fn every_built_draw_names_its_work_and_draws_do_not_mix() {
     let paint = r.entries.iter().find(|e| e.work == Work::Paint).unwrap();
     assert_eq!(paint.draw, b.draw);
     assert_eq!(b.records, [0, 0, 0, 1]);
-    // A recorder and the panel see the draws that did work.
-    let (worked, more) = take_frame_summaries();
-    assert_eq!((worked.len(), more), (2, 0));
+    // A recorder sees every draw, replays without work too (it ties each
+    // presented frame to its draws); the panel the last draw that did work.
+    let (draws, more) = take_frame_summaries();
+    assert_eq!((draws.len(), more), (3, 0));
     assert_eq!(last_rebuild().map(|d| d.draw), Some(b.draw));
-    assert!(worked.iter().all(|d| d.at.is_some()));
+    assert!(draws.iter().all(|d| d.at.is_some()));
+    // While a draw is open, work done now belongs to it.
+    assert_eq!(open_draw(), draws[2].draw + 1);
 }
 
 #[test]
@@ -114,7 +150,7 @@ fn geometry_keeps_one_row_per_node_in_a_draw() {
             ..Default::default()
         });
     }
-    window_frame(false);
+    window_frame(false, None);
     geometry(|| Row {
         node: 3,
         kind: "sticky",
@@ -139,7 +175,7 @@ fn a_repeated_layout_names_what_gpui_saw_change() {
     });
     layout_call(2);
     layout_call(3);
-    window_frame(true);
+    window_frame(true, None);
     let calls = take_rebuilds().layout_calls;
     assert_eq!(calls.len(), 3, "{calls:#?}");
     assert!(

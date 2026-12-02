@@ -12,14 +12,11 @@ use std::{
 mod attempt;
 
 const LIMIT: usize = 64;
-const NAMES: [&str; 6] = [
-    "build",
-    "request_layout",
-    "layout_as_root",
-    "host_layout_between_request_and_prepaint",
-    "prepaint",
-    "paint",
-];
+/// Attempts kept for reuse past `LIMIT` (a frame's element and prepared
+/// layout still hold its attempt when the next frame begins).
+const SPARES: usize = 4;
+/// One list of names for the root report and the rebuild ledger's draws.
+const NAMES: [&str; 6] = kamin_style::journal::ROOT_PHASES;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Phase {
@@ -40,6 +37,8 @@ struct Log {
     document: Option<u64>,
     next: u64,
     attempts: Vec<Attempt>,
+    /// Unreported attempts, reused once released: no allocation per frame.
+    spares: Vec<Rc<RefCell<Data>>>,
     dropped: u64,
     work: [u64; 5],
     /// The draw of the last `request_layout` and its calls in that draw.
@@ -65,8 +64,37 @@ fn work_json(calls: [u64; 5]) -> Value {
 #[derive(Clone, Default)]
 pub(crate) struct Attempt(Option<Rc<RefCell<Data>>>);
 
+/// What the report names an attempt by, as plain values: rendered to JSON
+/// only when the report is taken.
+#[derive(Clone, Copy)]
+struct Identity {
+    document: u64,
+    tree: u64,
+    attempt: u64,
+    prepared: bool,
+    viewport: (f32, f32),
+    freeze_scrollbars: bool,
+    root_scroller: bool,
+    scale_factor: Option<f32>,
+}
+
+impl Identity {
+    fn json(&self) -> Value {
+        let mut out = json!({"document": self.document, "tree": self.tree,
+            "attempt": self.attempt, "prepared": self.prepared, "viewport": self.viewport,
+            "freeze_scrollbars": self.freeze_scrollbars, "root_scroller": self.root_scroller});
+        if let Some(scale) = self.scale_factor {
+            out["scale_factor"] = json!(scale);
+        }
+        out
+    }
+}
+
 struct Data {
-    identity: Value,
+    identity: Identity,
+    /// When the attempt began: its phases lie between this and the close
+    /// of its draw (a layout of `update_rendering` precedes the window draw).
+    began: Instant,
     inclusive: [Duration; 6],
     exclusive: [Duration; 6],
     calls: [u64; 6],
@@ -131,15 +159,20 @@ impl Journal {
         let mut log = owner.borrow_mut();
         let document = *log.document.get_or_insert(document);
         log.next += 1;
-        if log.attempts.len() == LIMIT {
-            log.dropped += 1;
-            return Attempt::default();
-        }
-        let attempt = Attempt(Some(Rc::new(RefCell::new(Data {
-            identity: json!({"document": document, "tree": tree, "attempt": log.next,
-                "prepared": prepared, "viewport": opts.viewport,
-                "freeze_scrollbars": opts.cx.deferred.freeze_scrollbars,
-                "root_scroller": root_scroller}),
+        let full = log.attempts.len() == LIMIT;
+        log.dropped += u64::from(full);
+        let data = Data {
+            identity: Identity {
+                document,
+                tree,
+                attempt: log.next,
+                prepared,
+                viewport: opts.viewport,
+                freeze_scrollbars: opts.cx.deferred.freeze_scrollbars,
+                root_scroller,
+                scale_factor: None,
+            },
+            began: Instant::now(),
             inclusive: [Duration::ZERO; 6],
             exclusive: [Duration::ZERO; 6],
             calls: [0; 6],
@@ -148,9 +181,15 @@ impl Journal {
             gap: None,
             live: true,
             painted: false,
-        }))));
-        log.attempts.push(attempt.clone());
-        attempt
+        };
+        if !full {
+            let attempt = Attempt(Some(Rc::new(RefCell::new(data))));
+            log.attempts.push(attempt.clone());
+            return attempt;
+        }
+        // Past the bound an attempt is not reported, but it is still timed:
+        // its draw closes with its phases in the rebuild ledger.
+        Attempt(Some(log.spare(data)))
     }
 
     /// A checkpoint invalidates pending gaps and scopes, including abandoned roots.
@@ -168,7 +207,7 @@ impl Journal {
                 let cell: &RefCell<Data> = attempt.0.as_deref().unwrap();
                 let mut data = cell.borrow_mut();
                 data.live = false;
-                let mut out = data.identity.clone();
+                let mut out = data.identity.json();
                 out["painted"] = json!(data.painted);
                 out["pending_host_layout"] = json!(data.gap.take().is_some());
                 for (i, name) in NAMES.iter().enumerate() {
@@ -185,6 +224,25 @@ impl Journal {
             .collect();
         json!({"clock": "wall", "attempts": attempts, "dropped": std::mem::take(&mut log.dropped),
             "work_calls": work_json(std::mem::take(&mut log.work))})
+    }
+}
+
+impl Log {
+    /// An unreported attempt holding `data`: a spare no frame holds any
+    /// more is overwritten in place; a new one is kept while spares are few.
+    fn spare(&mut self, data: Data) -> Rc<RefCell<Data>> {
+        let free: Option<&Rc<RefCell<Data>>> =
+            self.spares.iter().find(|s| Rc::strong_count(s) == 1);
+        if let Some(free) = free {
+            let cell: &RefCell<Data> = free;
+            cell.replace(data);
+            return free.clone();
+        }
+        let fresh = Rc::new(RefCell::new(data));
+        if self.spares.len() < SPARES {
+            self.spares.push(fresh.clone());
+        }
+        fresh
     }
 }
 

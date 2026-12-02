@@ -1,0 +1,87 @@
+//! A frame asked for by inputs and the panel together, two actions sharing
+//! one draw, and the place of the draw's phases on the session's clock.
+
+use super::sample::{Input, Row, Sample};
+use super::tests::{JOURNAL, lines, temp};
+use super::*;
+use kamin_html::why::RebuildWork as Work;
+use kamin_style::journal;
+
+fn never() -> Option<Instant> {
+    None
+}
+
+#[test]
+fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_handling() {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let _sub = journal::subscribe_thread();
+    let _ = journal::take_frame_summaries();
+    let path = temp("causes");
+    let mut r = Recorder::create(path, 1, json!({}), LIMIT, never).unwrap();
+    let ms = Duration::from_millis;
+    let t0 = Instant::now();
+    // The panel's tick invalidates first; two inputs follow before the draw.
+    let tick = (t0, t0 + ms(1));
+    let hover = Input {
+        start: t0 + ms(2),
+        end: t0 + ms(5),
+        invalidated: true,
+    };
+    let press = Input {
+        start: t0 + ms(6),
+        end: t0 + ms(13),
+        invalidated: true,
+    };
+    let draw = kamin_html::why::open_draw();
+    r.action_at("hover", t0 + ms(3), None, json!({}));
+    r.action_at("press", t0 + ms(7), None, json!({}));
+    journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
+    // The root's attempt begins in `update_rendering`, before the window draw.
+    let began = t0 + ms(14);
+    std::thread::sleep(ms(20));
+    let start = Instant::now();
+    journal::window_frame(
+        true,
+        Some((began, [ms(1), ms(0), ms(4), ms(0), ms(0), ms(1)])),
+    );
+    let end = Instant::now();
+    let frame = Row {
+        draw_start: start,
+        draw_end: end,
+        dirty_at: Some(t0 + Duration::from_micros(500)),
+        present_start: end,
+        end: end + ms(2),
+    };
+    let sample = Sample {
+        rows: vec![frame],
+        inputs: vec![hover, press],
+        ..Default::default()
+    };
+    r.frames(sample, &[tick]);
+    let began_t = r.ms(began);
+    let l = lines(&r.stop());
+    let find = |k: &str, f: &dyn Fn(&Value) -> bool| {
+        (l.iter().find(|x| x["kind"] == k && f(x)).cloned())
+            .unwrap_or_else(|| panic!("{k}: {l:#?}"))
+    };
+    let f = find("frame", &|x| x["draws"] == json!([draw]));
+    // Not «the panel caused it»: the inputs did, the tick came along.
+    assert_eq!(f["cause"], "input", "{f}");
+    assert_eq!(
+        f["invalidated_by"],
+        json!([{"by": "input", "inputs": 2, "actions": 2}, {"by": "panel", "ticks": 1}])
+    );
+    // The phases began before the window draw: readable from the file.
+    let (from, draw_start) = (f["phases_from_t"].as_f64(), f["draw_start_t"].as_f64());
+    assert_eq!(from, Some(began_t), "{f}");
+    assert!(from < draw_start, "{f}");
+    let rebuild = find("rebuild", &|x| x["draw"] == draw);
+    assert_eq!(rebuild["phases_from_t"], f["phases_from_t"]);
+    for (action, handling) in [("hover", 3.), ("press", 7.)] {
+        let a = find("action", &|x| x["action"] == action);
+        let response = &a["response"];
+        assert_eq!(response["handling_ms"], handling, "{a}");
+        assert_eq!(response["draw_shared_by"], 2, "{a}");
+        assert_eq!(response["phases_from_t"], f["phases_from_t"], "{a}");
+    }
+}

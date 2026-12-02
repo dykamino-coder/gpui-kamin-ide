@@ -181,7 +181,8 @@ impl Element for Retained {
         if let Some(root) = (self.builder.state.root_scroll.as_ref()).filter(|_| self.replay) {
             crate::why::rebuilds::root_scroll(&root.handle);
         }
-        kamin_style::journal::window_frame(!self.replay);
+        let phases = self.builder.phases.exclusive_now();
+        kamin_style::journal::window_frame(!self.replay, phases);
         self.builder.state.scrolling.painted(!self.replay);
         if let Some((bars, hits)) = self.root_bars.take() {
             bars.paint(&hits, window, cx);

@@ -7,19 +7,49 @@ pub fn button(
     label: impl Into<gpui::SharedString>,
     id: impl Into<gpui::ElementId>,
 ) -> gpui::Stateful<gpui::Div> {
+    tinted(label, id, (0x364152, 0x4b5b70))
+}
+
+/// A toolbar button in `colors` (normal, hovered).
+fn tinted(
+    label: impl Into<gpui::SharedString>,
+    id: impl Into<gpui::ElementId>,
+    (normal, hovered): (u32, u32),
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex_shrink_0()
         .px_2()
         .py_1()
         .rounded_sm()
-        .bg(rgb(0x364152))
-        .hover(|style| style.bg(rgb(0x4b5b70)))
+        .bg(rgb(normal))
+        .hover(move |style| style.bg(rgb(hovered)))
         .cursor_pointer()
         .child(label.into())
 }
 
 impl Browser {
+    /// «Record (F9)»; while a session records, a red dot with its time.
+    fn record_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        #[cfg(not(feature = "why-profiler"))]
+        {
+            let _ = cx;
+            None::<gpui::Div>
+        }
+        #[cfg(feature = "why-profiler")]
+        Some(
+            match &self.hud.recorder {
+                None => button("Record (F9)", "record"),
+                Some(r) => tinted(
+                    format!("\u{25CF} REC {}:{:02}", r.seconds() / 60, r.seconds() % 60),
+                    "record",
+                    (0x8a2b2b, 0xa33b3b),
+                ),
+            }
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_record(window, cx))),
+        )
+    }
+
     pub fn toolbar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let path = self
             .current
@@ -96,6 +126,7 @@ impl Browser {
                 button("Profiler (F3)", "profiler")
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_hud(window, cx))),
             )
+            .children(self.record_button(cx))
             .child(
                 button("Open in Chrome", "chrome").on_click(cx.listener(|this, _, _, cx| {
                     if let Some(path) = &this.current {
