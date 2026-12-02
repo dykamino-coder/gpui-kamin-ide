@@ -28,6 +28,7 @@ export interface EngineAuth {
 export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
 
 export interface ClaudeAuthResult {
+  account?: Record<string, unknown>
   loggedIn: boolean
   authMethod?: string
   apiProvider?: string
@@ -77,6 +78,7 @@ export async function runClaudeAuthStatus(
     throw new Error(`claude auth status returned non-JSON: ${trimmed.slice(0, 200)}`)
   }
   return {
+    account: parsed,
     loggedIn: parsed.loggedIn === true,
     authMethod: typeof parsed.authMethod === 'string' ? parsed.authMethod : undefined,
     apiProvider: typeof parsed.apiProvider === 'string' ? parsed.apiProvider : undefined,

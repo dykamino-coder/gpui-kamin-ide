@@ -60,7 +60,7 @@ export function captureControlUsage(command: string, env: Record<string, string>
         } catch {
           continue
         }
-        if (message.type !== 'control_response') continue
+        if (!message || typeof message !== 'object' || message.type !== 'control_response') continue
         const reply = message.response
         if (reply?.subtype !== 'success') {
           finish()

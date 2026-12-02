@@ -34,7 +34,11 @@ export function accountFromAuthStatus(parsed: Record<string, any>, localInfo: Lo
 }
 const authCache = new TtlCache<{ loggedIn: boolean; authMethod?: string; apiProvider?: string }>(2 * 60 * 1000)
 
-export async function loadDashboardAccount(force = false): Promise<Record<string, unknown>> {
+export async function loadDashboardAccount(
+  force = false,
+  knownStatus?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (knownStatus) return accountFromAuthStatus(knownStatus, readClaudeLocalInfo())
   const cached = accountCache.get(force)
   if (cached) return cached
 

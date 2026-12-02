@@ -51,6 +51,19 @@ export function codexSnapshot(
   snapshot.email = account.email ?? null
   snapshot.plan = limits?.planType ?? account.planType ?? null
   snapshot.observedAt = limits ? new Date(limits.readAt).toISOString() : null
+  snapshot.usageAllowed = limits?.usageAllowed ?? null
+  snapshot.credits = limits?.credits ?? null
+  snapshot.reached =
+    limits?.buckets.flatMap((bucket) =>
+      bucket.reached
+        ? [
+            {
+              scope: bucket.name || (bucket.id && bucket.id !== 'codex' ? bucket.id : 'All models'),
+              reason: bucket.reached,
+            },
+          ]
+        : [],
+    ) ?? []
   snapshot.windows =
     limits?.buckets.flatMap((bucket, b) =>
       [bucket.primary, bucket.secondary].flatMap((window, i) =>
@@ -59,7 +72,7 @@ export function codexSnapshot(
               {
                 id: `${bucket.id ?? b}:${i}`,
                 label: limitWindowLabel(window.windowMinutes, i ? 'Secondary limit' : 'Primary limit'),
-                scope: bucket.name || 'All models',
+                scope: bucket.name || (bucket.id && bucket.id !== 'codex' ? bucket.id : 'All models'),
                 usedPercent: window.usedPercent,
                 resetsAt: window.resetsAt === null ? null : new Date(window.resetsAt).toISOString(),
               },

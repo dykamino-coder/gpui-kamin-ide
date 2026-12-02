@@ -39,6 +39,19 @@ function fixture(kind?: 'api') {
 }
 
 describe('registry-driven administrative inventory', () => {
+  it('refreshes only the requested card and preserves the account state through the public schema', async () => {
+    const { app, deps } = fixture()
+    const response = await app.request('/api/dashboard/engines?force=true&engine=codex')
+    const { engines } = (await response.json()) as any
+    expect(engines).toHaveLength(1)
+    expect(engines[0].id).toBe('codex')
+    expect(dashboardEngine.parse(engines[0]).details?.accountSnapshot?.state).toBe('signed-out')
+    for (const probe of [deps.cli, deps.account, deps.details]) {
+      expect(probe).toHaveBeenCalledTimes(1)
+      expect(probe).toHaveBeenCalledWith('codex', true)
+    }
+    expect((await app.request('/api/dashboard/engines?engine=unknown')).status).toBe(400)
+  })
   it('returns every descriptor, account state and capabilities; Antigravity runs only once enabled', async () => {
     const { app } = fixture()
     const res = await app.request('/api/dashboard/engines')

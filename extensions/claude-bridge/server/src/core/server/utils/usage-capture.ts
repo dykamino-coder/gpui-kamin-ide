@@ -105,7 +105,8 @@ async function captureSnapshot(): Promise<UsageData> {
           const result = parseUsageScreen(lines.join('\n'), observedAt)
           result.attemptedAt = attemptedAt
           result.diagnostics.outputLimited = limited
-          if (reason) result.reason = reason
+          if (reason && (reason !== 'capture-timeout' || !result.windows.length)) result.reason = reason
+          if (!result.windows.length && !reason) result.reason = 'Claude usage request returned no readable response'
           void probe
             .read()
             .then((structured) => resolve(combinePlanUsage(result, structured, cachedUsage)))
@@ -123,8 +124,10 @@ async function captureSnapshot(): Promise<UsageData> {
         observedAt = new Date().toISOString()
         terminal.write(chunk)
       })
-      exitSub = proc.onExit(() => finish())
-      renderTimer = setTimeout(() => finish(), 8000)
+      exitSub = proc.onExit((event) =>
+        finish(event?.exitCode ? `Claude usage CLI exited with code ${event.exitCode}` : undefined),
+      )
+      renderTimer = setTimeout(() => finish('capture-timeout'), 8000)
       hardTimer = setTimeout(() => finish('capture-timeout'), 12_000)
     })
   } catch {

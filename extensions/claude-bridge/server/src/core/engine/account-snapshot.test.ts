@@ -3,10 +3,90 @@ import { antigravitySnapshot, claudeSnapshot, codexSnapshot } from './account-sn
 import { parseUsageScreen } from '../server/utils/plan-usage'
 import { agyResetTime } from '../pty/antigravity-usage'
 import { parseControlUsage } from '../server/utils/usage-control'
+import { normalizeAccountSnapshot } from '../../shared/engine-account-snapshot'
+import { parseCodexRateLimits } from '../codex/codex-rate-limits'
 
 const at = '2026-12-02T21:11:34.000Z'
 
+const providers = {
+  claude: () =>
+    claudeSnapshot(
+      { email: 'test@example.com', plan: 'Max' },
+      parseUsageScreen('Current week (all models)\n52% used', at),
+    ),
+  codex: () =>
+    codexSnapshot(
+      { email: 'test@example.com', planType: 'plus' },
+      parseCodexRateLimits({ rateLimits: { primary: { usedPercent: 52, windowDurationMins: 10080 } } }),
+    ),
+  antigravity: () =>
+    antigravitySnapshot({
+      at,
+      buckets: [
+        {
+          id: 'weekly',
+          group: 'Gemini models',
+          groupModels: [],
+          label: 'Weekly',
+          description: '',
+          window: 'weekly',
+          remaining: 0.48,
+          resetsAt: null,
+        },
+      ],
+    }),
+}
+
+describe.each(Object.entries(providers))('%s account states', (_engine, create) => {
+  it.each(['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error'] as const)(
+    '%s preserves the successful provider result or the failure reason',
+    (state) => {
+      const source = create()
+      if (state === 'signed-in-empty') source.windows = []
+      if (state === 'request-error') source.errors.push('Usage request failed')
+      const snapshot = normalizeAccountSnapshot(source, { loggedIn: state !== 'signed-out', error: null })
+      expect(snapshot.state).toBe(state)
+      if (state === 'signed-out') {
+        expect(snapshot.windows).toEqual([])
+        expect(snapshot.errors).toEqual([])
+      } else {
+        expect(snapshot).toMatchObject(source)
+        expect(snapshot.windows.length).toBe(state === 'signed-in-empty' ? 0 : 1)
+      }
+    },
+  )
+})
+
 describe('dashboard account snapshots', () => {
+  it('retains empty successful app-server metadata and feature-specific quota identity', () => {
+    const limits = parseCodexRateLimits({
+      ordinaryUsageAllowed: false,
+      rateLimits: { planType: 'plus', credits: { hasCredits: true, unlimited: false, balance: '4.25' } },
+      rateLimitsByLimitId: {
+        review: { rateLimitReachedType: 'weekly', primary: { usedPercent: 100, windowDurationMins: 300 } },
+      },
+    })
+    const snapshot = codexSnapshot({}, limits)
+    expect(snapshot.plan).toBe('plus')
+    expect(snapshot.credits?.balance).toBe('4.25')
+    expect(snapshot.windows[0]?.scope).toBe('review')
+    expect(snapshot.usageAllowed).toBe(false)
+    expect(snapshot.reached).toEqual([{ scope: 'review', reason: 'weekly' }])
+    const empty = normalizeAccountSnapshot(codexSnapshot({ planType: 'plus' }, null), { loggedIn: true, error: null })
+    expect(empty.state).toBe('signed-in-empty')
+    expect(empty.plan).toBe('plus')
+    expect(empty.errors).toEqual([])
+  })
+  it('combines complementary unlabelled legacy and keyed account windows', () => {
+    const snapshot = codexSnapshot(
+      {},
+      parseCodexRateLimits({
+        rateLimits: { secondary: { usedPercent: 35, windowDurationMins: 10080 } },
+        rateLimitsByLimitId: { codex: { primary: { usedPercent: 12, windowDurationMins: 300 } } },
+      }),
+    )
+    expect(snapshot.windows.map((w) => w.usedPercent)).toEqual([12, 35])
+  })
   it('reads the stand CLI ISO reset and treats an unstarted epoch window as unknown', () => {
     expect(agyResetTime('2026-12-08T07:19:28Z')).toBe('2026-12-08T07:19:28.000Z')
     expect(agyResetTime('1970-01-01T00:00:00Z')).toBeNull()

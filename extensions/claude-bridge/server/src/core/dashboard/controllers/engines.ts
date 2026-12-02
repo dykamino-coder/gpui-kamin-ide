@@ -9,6 +9,7 @@ import { getDb } from '../../stats/database/lifecycle'
 import { engineRollupStats } from '../../stats/database/stats-queries'
 import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
+import { normalizeAccountSnapshot } from '../../../shared/engine-account-snapshot'
 
 export const engineAdminDeps = {
   cli: engineCliStatus,
@@ -40,6 +41,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
     const denied = denyApiToken(c)
     if (denied) return denied
     const fresh = c.req.query('force') === 'true'
+    const requested = c.req.query('engine')
+    if (requested && !isDashboardEngineId(requested)) return c.json({ error: 'Unknown engine' }, 400)
     const now = new Date()
     const fallback = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const start = c.req.query('todayStart') ?? fallback.toISOString()
@@ -53,58 +56,64 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
     )
       return c.json({ error: 'Invalid today range' }, 400)
     const engines = await Promise.all(
-      ADMIN_ENGINES.map(async (descriptor): Promise<DashboardEngine> => {
-        const cli = await deps
-          .cli(descriptor.id, fresh)
-          .catch(() => ({ available: false, version: null, reason: 'CLI version check failed' }))
-        let account: DashboardEngine['account'] = {
-          loggedIn: null,
-          error: cli.reason ?? 'Cannot check account: CLI unavailable',
-        }
-        if (cli.available || !descriptor.runnable) {
-          try {
-            account = await deps.account(descriptor.id, fresh)
-          } catch (error) {
-            account = { loggedIn: null, error: accountRequestError(error, 'Account check') }
+      ADMIN_ENGINES.filter((descriptor) => !requested || descriptor.id === requested).map(
+        async (descriptor): Promise<DashboardEngine> => {
+          const cli = await deps
+            .cli(descriptor.id, fresh)
+            .catch(() => ({ available: false, version: null, reason: 'CLI version check failed' }))
+          let account: DashboardEngine['account'] = {
+            loggedIn: null,
+            error: cli.reason ?? 'Cannot check account: CLI unavailable',
           }
-        }
-        const errors: string[] = []
-        const [details, usage, models] = await Promise.all([
-          cli.available
-            ? deps.details(descriptor.id, fresh).catch((error) => ({
-                accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
-              }))
-            : Promise.resolve({}),
-          deps.usage(descriptor.id, start, end).catch((error) => {
-            errors.push(accountRequestError(error, 'Usage history request'))
-            return undefined
-          }),
-          descriptor.admin.models === 'history'
-            ? deps.historyModels(descriptor.id).catch(() => undefined)
-            : Promise.resolve(undefined),
-        ])
-        const resultDetails = details as DashboardEngine['details']
-        if (errors.length) {
-          const snapshot = resultDetails?.accountSnapshot ?? emptyAccountSnapshot()
-          snapshot.errors.push(...errors)
-          if (resultDetails) resultDetails.accountSnapshot = snapshot
-        }
-        return {
-          id: descriptor.id,
-          displayName: descriptor.displayName,
-          color: descriptor.color,
-          icon: descriptor.icon,
-          console: descriptor.console,
-          loginCommand: descriptor.loginCommand,
-          accountSource: descriptor.accountSource,
-          runnable: descriptor.runnable,
-          enabled: deps.enabled(descriptor.id),
-          capabilities: descriptor.admin,
-          cli,
-          account,
-          details: { ...(models === undefined ? {} : { models }), ...details, ...(usage ? { usage } : {}) },
-        }
-      }),
+          if (cli.available || !descriptor.runnable) {
+            try {
+              account = await deps.account(descriptor.id, fresh)
+            } catch (error) {
+              account = { loggedIn: null, error: accountRequestError(error, 'Account check') }
+            }
+          }
+          const errors: string[] = []
+          const [details, usage, models] = await Promise.all([
+            cli.available
+              ? deps.details(descriptor.id, fresh).catch((error) => ({
+                  accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
+                }))
+              : Promise.resolve({}),
+            deps.usage(descriptor.id, start, end).catch((error) => {
+              errors.push(accountRequestError(error, 'Usage history request'))
+              return undefined
+            }),
+            descriptor.admin.models === 'history'
+              ? deps.historyModels(descriptor.id).catch(() => undefined)
+              : Promise.resolve(undefined),
+          ])
+          const resultDetails = details as NonNullable<DashboardEngine['details']>
+          if (errors.length) {
+            const snapshot = resultDetails?.accountSnapshot ?? emptyAccountSnapshot()
+            snapshot.errors.push(...errors)
+            if (resultDetails) resultDetails.accountSnapshot = snapshot
+          }
+          resultDetails.accountSnapshot = normalizeAccountSnapshot(
+            resultDetails.accountSnapshot ?? emptyAccountSnapshot(),
+            account,
+          )
+          return {
+            id: descriptor.id,
+            displayName: descriptor.displayName,
+            color: descriptor.color,
+            icon: descriptor.icon,
+            console: descriptor.console,
+            loginCommand: descriptor.loginCommand,
+            accountSource: descriptor.accountSource,
+            runnable: descriptor.runnable,
+            enabled: deps.enabled(descriptor.id),
+            capabilities: descriptor.admin,
+            cli,
+            account,
+            details: { ...(models === undefined ? {} : { models }), ...details, ...(usage ? { usage } : {}) },
+          }
+        },
+      ),
     )
     return c.json({ engines })
   })

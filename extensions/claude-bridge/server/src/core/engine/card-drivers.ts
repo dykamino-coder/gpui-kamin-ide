@@ -30,9 +30,10 @@ export const claudeCardDriver: EngineAdminDriver = {
       import('../dashboard/controllers/account'),
       import('../server/utils/usage-capture'),
     ])
-    const status = await (await import('./engine-auth')).claudeAuth().status({ fresh })
+    // The inventory already awaited account(fresh); reuse that exact probe.
+    const status = await (await import('./engine-auth')).claudeAuth().status()
     const [account, usage] = await Promise.all([
-      loadDashboardAccount(fresh),
+      status.loggedIn ? loadDashboardAccount(false, status.account ?? {}) : {},
       status.loggedIn ? captureUsage(fresh) : null,
     ])
     return {
@@ -56,7 +57,7 @@ export const codexCardDriver: EngineAdminDriver = {
     let usageError: string | undefined
     const [models, account, limits] = await Promise.all([
       runtime.recentModels().catch(() => null),
-      runtime.accountStatus({ fresh }),
+      runtime.accountStatus(),
       (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh).catch((error) => {
         usageError = accountRequestError(error, 'Usage request')
         return null

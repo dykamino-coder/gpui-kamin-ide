@@ -131,7 +131,8 @@ it('omits unknown values and uses the same data rows for every engine, including
 })
 
 it('keeps every limit and observation visible above one collapsed metadata block for every engine', () => {
-  for (const engine of engines)
+  for (const engine of engines) {
+    engine.account.loggedIn = true
     engine.details!.accountSnapshot = {
       email: 'admin@example.test',
       plan: 'Pro',
@@ -145,6 +146,7 @@ it('keeps every limit and observation visible above one collapsed metadata block
       })),
       errors: ['Usage: refresh failed; previous observation retained'],
     }
+  }
   for (const card of nodes(view()).filter((n) => n.props['data-engine-card'])) {
     const details = nodes(card).filter((n) => n.type === 'details')
     expect(details).toHaveLength(1)
@@ -160,7 +162,8 @@ it('keeps every limit and observation visible above one collapsed metadata block
 })
 
 it('places missing provider windows after weekly bars in muted text, while request failures stay alerts', () => {
-  for (const engine of engines)
+  for (const engine of engines) {
+    engine.account.loggedIn = true
     engine.details!.accountSnapshot = {
       email: null,
       plan: null,
@@ -171,6 +174,7 @@ it('places missing provider windows after weekly bars in muted text, while reque
       ],
       errors: ['Usage request failed'],
     }
+  }
   for (const card of nodes(view()).filter((n) => n.props['data-engine-card'])) {
     const missing = nodes(card).find((n) => n.props.title === 'rate_limits.five_hour is null')!
     expect(text(missing)).toBe('5-hour limit — not reported by Fixture CLI')
@@ -193,6 +197,30 @@ it('asks the same sign-out question for every engine', () => {
     vi.unstubAllGlobals()
   }
 })
+
+it.each(ADMIN_ENGINES.map((engine) => engine.id))(
+  '%s distinguishes empty success, signed out, expired data and request failure',
+  (id) => {
+    const engine = engines.find((entry) => entry.id === id)!
+    const card = () => nodes(view()).find((node) => node.props['data-engine-card'] === id)!
+    engine.account.loggedIn = true
+    engine.details!.accountSnapshot = { email: null, plan: 'Plus', observedAt: null, windows: [], errors: [] }
+    expect(text(card())).toContain('No limit windows reported by CLI')
+    expect(nodes(card()).filter((node) => node.props.role === 'alert')).toHaveLength(0)
+    engine.details!.accountSnapshot.errors = ['Usage request failed']
+    expect(text(card())).toContain('Usage request failed')
+    engine.details!.accountSnapshot.errors = []
+    engine.details!.accountSnapshot.windows = [
+      { id: 'weekly', label: 'Weekly limit', scope: 'All models', usedPercent: 100, resetsAt: '2000-01-01T00:00:00Z' },
+    ]
+    expect(text(card())).toContain('Reset passed · Previous observation')
+    const progress = nodes(card()).find((node) => node.props.role === 'progressbar')!
+    expect(nodes(progress).some((node) => node.props.style?.opacity === 0.4)).toBe(true)
+    engine.account.loggedIn = false
+    expect(text(card())).toContain('Sign in to view limits')
+    expect(nodes(card()).some((node) => node.props.role === 'progressbar')).toBe(false)
+  },
+)
 
 it('shows loading, missing CLI, signed-out, signed-in and check errors without hiding the engine', () => {
   expect(text(view({ engines: [], loading: true }))).toContain('Loading engines')

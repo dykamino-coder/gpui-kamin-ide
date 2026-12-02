@@ -148,7 +148,7 @@ export function cachedAntigravityUsage(): boolean {
 /** One read at a time, kept 5 minutes; within 30 s of a failure it fails at
  *  once unless `fresh` asks again. */
 export function loadAntigravityUsage(fresh = false): Promise<{ at: string; buckets: Quotas }> {
-  if (!fresh && cachedAntigravityUsage()) return Promise.resolve(lastAntigravityUsage()!)
+  if (!fresh && !failedAt && cachedAntigravityUsage()) return Promise.resolve(lastAntigravityUsage()!)
   if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS) return Promise.reject(new Error(failure))
   loading ??= runAntigravityCommand(['--output-format', 'json', '-p', '/usage'])
     .then(parseAgyBuckets)

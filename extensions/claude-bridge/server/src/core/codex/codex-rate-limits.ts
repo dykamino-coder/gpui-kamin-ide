@@ -31,7 +31,7 @@ function bucket(raw: unknown): EngineLimitBucket | null {
     secondary: window(s.secondary),
     reached: str(s.rateLimitReachedType),
   }
-  return b.primary || b.secondary ? b : null
+  return b.primary || b.secondary || b.reached ? b : null
 }
 
 /** Normalizes an `account/rateLimits/read` response. */
@@ -44,7 +44,23 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
   // Codex can copy a feature bucket into the legacy single-bucket field.
   // Prefer an explicitly keyed account over an unlabelled legacy snapshot.
   const mappedAccount = bucket(byId?.codex)
-  if (first && (first.id !== null || !mappedAccount)) buckets.push(first)
+  if (first) {
+    if (first.id === null && mappedAccount) {
+      // A legacy feature duplicate has an exact window match; otherwise it
+      // complements the keyed account (older app-servers omit limitId).
+      const duplicate = Object.entries(byId ?? {}).find(([id, value]) => {
+        const candidate = bucket(value)
+        return (
+          id !== 'codex' &&
+          candidate &&
+          ((first.primary && JSON.stringify(first.primary) === JSON.stringify(candidate.primary)) ||
+            (first.secondary && JSON.stringify(first.secondary) === JSON.stringify(candidate.secondary)))
+        )
+      })
+      first.id = duplicate?.[0] ?? 'codex'
+    }
+    buckets.push(first)
+  }
   for (const [id, value] of Object.entries(byId ?? {})) {
     const b = bucket(value)
     if (!b) continue

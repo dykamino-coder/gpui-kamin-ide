@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/compat'
 import type { DashboardEngine } from '../../../../shared/dashboard-engines'
+import { normalizeAccountSnapshot } from '../../../../shared/engine-account-snapshot'
 import { api } from '../../services/api-client'
 import {
   dashboardEngines,
@@ -85,9 +86,16 @@ function timestamp(value: string): string {
 
 /** Registry drivers supply the data; every engine uses this same account view. */
 export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
-  const snapshot = engine.details?.accountSnapshot
+  const snapshot = normalizeAccountSnapshot(
+    engine.details?.accountSnapshot ?? { email: null, plan: null, windows: [], observedAt: null, errors: [] },
+    engine.account,
+  )
   const limits = [
-    ...(snapshot?.windows.map((window) => ({ ...window, missing: false as const })) ?? []),
+    ...(snapshot?.windows.map((window) => ({
+      ...window,
+      expired: !!window.resetsAt && Date.parse(window.resetsAt) <= Date.now(),
+      missing: false as const,
+    })) ?? []),
     ...(snapshot?.notReported?.map((window) => ({ ...window, missing: true as const })) ?? []),
   ].sort((a, b) => Number(a.label === '5-hour limit') - Number(b.label === '5-hour limit'))
   const items = [
@@ -113,7 +121,11 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
               </div>
               <div class={styles.scope}>
                 {window.scope}
-                {window.stale ? ' · Previous observation' : ''}
+                {window.expired
+                  ? ' · Reset passed · Previous observation'
+                  : window.stale
+                    ? ' · Previous observation'
+                    : ''}
               </div>
               <div
                 class={styles.track}
@@ -123,7 +135,12 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
                 aria-valuemax={100}
                 aria-valuenow={window.usedPercent}
               >
-                <span style={{ width: `${Math.max(0, Math.min(100, window.usedPercent))}%` }} />
+                <span
+                  style={{
+                    width: `${Math.max(0, Math.min(100, window.usedPercent))}%`,
+                    ...(window.expired ? { background: 'var(--text-secondary)', opacity: 0.4 } : {}),
+                  }}
+                />
               </div>
               <div class={styles.reset}>
                 Resets {window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
@@ -132,7 +149,27 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
           ),
         )}
         {!limits.length && (
-          <p class={styles.scope}>{engine.account.loggedIn ? 'Limits could not be read' : 'Sign in to view limits'}</p>
+          <p class={styles.scope}>
+            {snapshot.state === 'signed-out'
+              ? 'Sign in to view limits'
+              : snapshot.state === 'request-error'
+                ? 'Limits request failed; see reason below'
+                : 'No limit windows reported by CLI'}
+          </p>
+        )}
+        {snapshot.usageAllowed === false && <p class={styles.scope}>Ordinary usage is not allowed</p>}
+        {snapshot.reached?.map((limit) => (
+          <p key={limit.scope} class={styles.scope}>
+            {limit.scope}: limit reached ({limit.reason})
+          </p>
+        ))}
+        {snapshot.credits && (
+          <p class={styles.scope}>
+            Credits:{' '}
+            {snapshot.credits.unlimited
+              ? 'Unlimited'
+              : (snapshot.credits.balance ?? (snapshot.credits.hasCredits ? 'Available' : 'None'))}
+          </p>
         )}
         {snapshot?.errors.map((error) => (
           <p key={error} class={styles.error} role="alert">
@@ -181,7 +218,7 @@ export function EngineCard({ engine, refresh }: { engine: DashboardEngine; refre
     setRefreshing(true)
     setError(null)
     try {
-      await Promise.all([refresh(), device.refresh(true)])
+      await refresh()
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -311,12 +348,14 @@ export function EngineCards() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const seq = useRef(0)
-  const refresh = async (force = false) => {
+  const refresh = async (force = false, engine?: string) => {
     const request = ++seq.current
     try {
-      const result = await api.getEngines(force)
+      const result = await api.getEngines(force, engine)
       if (request !== seq.current) return
-      dashboardEngines.value = result.engines
+      dashboardEngines.value = engine
+        ? dashboardEngines.value.map((entry) => result.engines.find((updated) => updated.id === entry.id) ?? entry)
+        : result.engines
       engineInventoryState.value = 'ready'
       setError(null)
     } catch (err) {
@@ -337,7 +376,7 @@ export function EngineCards() {
     }
   }, [])
   useEffect(() => {
-    if (accountEvent) void refresh(true)
+    if (accountEvent) void refresh()
   }, [accountEvent])
   return <EngineCardsView engines={dashboardEngines.value} loading={loading} error={error} refresh={refresh} />
 }
@@ -351,7 +390,7 @@ export function EngineCardsView({
   engines: DashboardEngine[]
   loading: boolean
   error: string | null
-  refresh: (force?: boolean) => Promise<void>
+  refresh: (force?: boolean, engine?: string) => Promise<void>
 }) {
   if (!engines.length)
     return (
@@ -383,7 +422,7 @@ export function EngineCardsView({
               error ? { ...engine, account: { ...engine.account, error: `Engine refresh failed: ${error}` } } : engine
             }
             refresh={async () => {
-              await refresh(true)
+              await refresh(true, engine.id)
             }}
           />
         ))}
