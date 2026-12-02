@@ -71,6 +71,8 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
         ...previous,
         ...b,
         id: b.id ?? id,
+        name: b.name ?? previous.name,
+        reached: b.reached ?? previous.reached,
         primary: previous.primary ?? b.primary,
         secondary: previous.secondary ?? b.secondary,
       }
