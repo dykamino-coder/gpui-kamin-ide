@@ -40,6 +40,9 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { autoCompactThreshold } from './auto-compact'
+import { driverSettles, settleTerminalCommand } from './terminal-command-receipts'
+import { PromptFooter } from './prompt-footer'
 import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
@@ -49,10 +52,11 @@ import {
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
-import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_KEYS_ELSEWHERE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { prepareAtFirstPrompt } from './session-input-coordinator'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
+import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import {
@@ -72,6 +76,20 @@ const validId = (v: unknown): v is string =>
 const AGY_MCP_SERVER = 'bridge'
 /** The gateway's row in agy 1.5.20's /mcp panel once it is loaded (live 01.12). */
 const AGY_MCP_LOADED = `✓ ${AGY_MCP_SERVER}`
+/** agy 1.5.20's compaction override: a token count, `800K` or a percentage. */
+const AGY_AUTO_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
+/** Each model's window as agy's status line reported it (context_window_size).
+ *  A launch of that model compacts at Claude chats' point within it; a model
+ *  not seen yet is bounded by Bridge's own window, as a Claude model whose
+ *  window is unknown. */
+const agyModelWindows = new Map<string, number>()
+/** The title of agy 1.5.20's /rewind picker (live 02.12). */
+const AGY_REWIND_PICKER = 'Rewind Conversation'
+/** A queued message while agy's console shows anything but its prompt. */
+const AGY_PROMPT_AWAY =
+  "Waiting for Antigravity's prompt: its console shows a picker, panel or menu. Close it (Esc in the console) to send this message."
+/** How long one wait of the /rewind watch lasts before it is armed again. */
+const REWIND_WATCH_MS = 24 * 3600_000
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
@@ -237,6 +255,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let control: SessionCliControl | undefined
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
+  /** The token count this agy compacts at (set at launch from its model's window). */
+  let compactAt = autoCompactThreshold(null)
   let inTurn = false
   /** Bridge sent the user's Stop (Ctrl+C) during the current turn. */
   let interruptSent = false
@@ -289,9 +309,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (nativeId) {
-      if (nativeId !== id) throw new Error('Unexpected native conversation change')
-      return
+    if (nativeId === id) return
+    // agy's /clear runs a new conversation in the same process (live 1.5.20);
+    // its next hook or status line names it. The chat follows it, as a Claude
+    // chat follows the CLI's new transcript after /clear: the conversation
+    // left keeps its projection, the new one gets its own.
+    const left = nativeId
+    if (left) {
+      drain()
+      diagnostic('native conversation changed')
     }
     const input = checkedTranscript(
       appDir,
@@ -307,8 +333,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       diagnostic,
       AGY_MODE_COMMANDS,
     )
+    // agy's /compact keeps the conversation and writes a compaction step
+    // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
+    // and the boundary says it was asked for, as Claude's manual compaction.
+    transcript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     if (!session) throw new Error('Session not registered')
+    // First the watcher: it reports the new id (session:conversation-id, the
+    // alias and link from the conversation left) as it moves to the new file.
+    if (left && watching) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
     session.cliConversationId = id
+    // The new conversation is the receipt of a terminal-delivered /clear, as
+    // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
+    // without it the chat's queue kept /clear pending (live 02.12).
+    if (left) settleTerminalCommand(session, 'clear', id)
     // A mode picked before agy named the conversation (a new chat, an engine
     // switch, an empty chat started afresh) is kept for its cold resume too.
     const mode = session.launchConfig?.permissionMode
@@ -368,8 +405,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           usage: {
             windows,
             contextPercent: null,
-            contextWindowSize: null,
-            autoCompactAt: null,
+            contextWindowSize: (session.model && agyModelWindows.get(session.model)) || null,
+            // The meter's 100% is where this agy compacts, as in Claude chats.
+            autoCompactAt: compactAt,
             model: session.model ?? null,
             effort: session.effort ?? null,
             observedAt: new Date().toISOString(),
@@ -397,8 +435,17 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
     if (!session) throw new Error('Session not registered')
     const incomingId = payload.conversationId ?? payload.conversation_id
+    // A delivered /clear authorizes a new parent identity at the idle prompt.
+    const cleared =
+      nativeId &&
+      validId(incomingId) &&
+      incomingId !== nativeId &&
+      !inTurn &&
+      event === 'Status' &&
+      payload.agent_state === 'idle' &&
+      settleTerminalCommand(session, 'clear', incomingId)
     // Children share the authenticated relay, but never the parent's turn state.
-    if (nativeId && typeof incomingId === 'string' && incomingId !== nativeId) {
+    if (nativeId && typeof incomingId === 'string' && incomingId !== nativeId && !cleared) {
       if (event !== 'PreToolUse') return undefined
     } else {
       try {
@@ -464,7 +511,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return undefined
       }
       case 'Status': {
+        learnShape(payload)
         learnModel(payload)
+        learnCost(payload)
         const state = payload.agent_state
         if (state === 'authenticating') authenticating()
         else if (typeof state === 'string' && state) started()
@@ -602,6 +651,62 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     }
     if (id) defaultModel(id, !pendingEffort)
   }
+  // The status line's fields, as key and value type (nested one level), once
+  // per new shape: which of agy's own numbers Bridge could show.
+  const statusShapes = new Set<string>()
+  const learnShape = (status: Record<string, unknown>) => {
+    const typeOf = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
+    const shape = Object.entries(status)
+      .map(([k, v]) =>
+        record(v)
+          ? `${k.slice(0, 40)}{${Object.keys(v)
+              .map((n) => n.slice(0, 40))
+              .slice(0, 12)
+              .join(',')}}`
+          : `${k.slice(0, 40)}:${typeOf(v)}`,
+      )
+      .slice(0, 30)
+      .join(' ')
+    learnContext(status.context_window)
+    if (statusShapes.has(shape) || statusShapes.size >= 4) return
+    statusShapes.add(shape)
+    diagnostic('status line shape', { shape })
+  }
+  // agy's own count of its context (StatusLineData.context_window). Live agy
+  // 1.5.20 after one turn: used_percentage 2.9259…% of context_window_size
+  // 1048576 = 30681 = its /context total, while current_usage.input_tokens
+  // 22477 is the model's usage the chat's meter read before. agy compacts by
+  // its own count, so the meter shows it. The occupancy is taken from the
+  // percentage, not total_input_tokens: in Claude's status line that field
+  // is a running sum over the session.
+  const learnContext = (window: unknown) => {
+    if (!record(window) || !record(window.current_usage)) return
+    const { used_percentage: percent, context_window_size: size } = window
+    if (typeof percent !== 'number' || typeof size !== 'number' || !(percent > 0) || !(size > 0)) return
+    if (session?.model) agyModelWindows.set(session.model, size)
+    transcript?.context(Math.round((percent / 100) * size))
+  }
+  // agy's own cost of the conversation (StatusLineData.cost {total_usd,
+  // subagent_usd, estimated}): the chat's cost line prefers it to Bridge's
+  // price table. Each new shape is recorded once, numbers as categories.
+  const costShapes = new Set<string>()
+  const learnCost = (status: Record<string, unknown>) => {
+    const cost = status.cost
+    const shape = record(cost)
+      ? Object.entries(cost)
+          .map(([k, v]) => `${k.slice(0, 40)}:${typeof v === 'number' ? (v > 0 ? 'positive' : 'zero') : typeof v}`)
+          .slice(0, 10)
+          .join(',')
+      : cost === undefined
+        ? 'absent'
+        : typeof cost
+    if (!costShapes.has(shape) && costShapes.size < 8) {
+      costShapes.add(shape)
+      diagnostic('status line cost', { cost: shape })
+    }
+    if (!record(cost) || typeof cost.total_usd !== 'number') return
+    transcript?.cost(cost.total_usd, cost.estimated === true)
+  }
   // The model a chat started without --model runs: agy's default, from its
   // /model command at launch or a status line naming it, whichever is first.
   const defaultModel = (id: string, observed: boolean) => {
@@ -677,6 +782,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // still loads only cancels that step, the panel stays and takes the message
   // (live turn 12). The message goes on when agy's prompt footer is back.
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
+  // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
+  const promptFooter = new PromptFooter(AGY_PROMPT_READY, AGY_KEYS_ELSEWHERE)
   // The next time agy's screen shows `text` (styles stripped: agy colors parts
   // of a line), or false after `ms` or once `signal` aborts.
   const nextOutput = (text: string, ms: number, signal?: AbortSignal) =>
@@ -822,6 +929,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
             serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${mcpEndpoint.id}`,
             headers: { Authorization: `Bearer ${mcpEndpoint.token}` },
             tools: Object.fromEntries(eager),
+            // agy ends a tool call after 180 s unless the server sets its own
+            // limit (mcp_config.json `timeoutSeconds`, documented in agy 1.1.16;
+            // 0 means the default): Claude chats' limit instead.
+            timeoutSeconds: MCP_TOOL_TIMEOUT_MS / 1000,
           },
         },
       }),
@@ -836,10 +947,16 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const env = cli.env
     env[HOOK_RELAY_TOKEN_ENV] = mcpToken
     env[AGY_HOOK_BASE_ENV] = `http://127.0.0.1:${serverConfig.port}/api/hooks/${encodeURIComponent(launch.sessionId)}`
+    // Bridge's compaction policy (auto-compact.ts): agy compacts at the same
+    // token count as Claude chats. agy 1.5.20 takes a token count here and
+    // shows it in /context and /model ("Auto-compact at N tokens (overridden
+    // by AGY_CLI_AUTO_COMPACT_OVERRIDE=N)"); unset, its server default applies.
     // A resumed chat runs the model last picked in it (a wake, a server
     // restart); its id names the effort variant, so the level comes back too.
     if (!config.model && config.resumeConversationId)
       config.model = readModelSelection(config.resumeConversationId)?.model ?? undefined
+    compactAt = autoCompactThreshold(agyModelWindows.get(config.model ?? '') ?? null)
+    env[AGY_AUTO_COMPACT_ENV] = String(compactAt)
     // A named model carries its level in the id, and `--effort` would conflict
     // with it. agy's own default model is read while agy starts (defaultModel),
     // and agy refuses to start with `--effort` for a model without effort
@@ -891,7 +1008,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective)),
       permissionModes: AGY_PERMISSION_MODES,
     }
-    control = new SessionCliControl(session)
+    // agy's hooks and status line say when a turn runs and its footer when its
+    // prompt takes a line: Bridge queues every message with receipts and types
+    // each only at that prompt (terminal-delivery.ts).
+    control = new SessionCliControl(session, undefined, undefined, {
+      holdQueue: true,
+      promptWait: (since) => (promptFooter.ready(since) ? undefined : AGY_PROMPT_AWAY),
+    })
+    driverSettles(session, { rewind: 'rewind' })
     control.parser.report = questionBeforePrompt
     host.register(session)
     // A chat that names its model at launch shows its limits at once.
@@ -913,6 +1037,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     let authTail = ''
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)
     pty.onData((data) => {
+      promptFooter.output(data)
       outputArrived(data)
       authTail = (authTail + data).slice(-8192)
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
@@ -921,6 +1046,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
     })
     prepareAtFirstPrompt(session, (control) => loadBridgeTools(prompt, control))
+    // agy's /rewind opens its "Rewind Conversation" picker (live 1.5.20); the
+    // command has run once agy's prompt footer is back, whether a message was
+    // picked (the next one forks the projection) or Esc closed it.
+    void (async () => {
+      while (!cliLife.signal.aborted)
+        if (
+          (await nextOutput(AGY_REWIND_PICKER, REWIND_WATCH_MS, cliLife.signal)) &&
+          (await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)) &&
+          session
+        )
+          settleTerminalCommand(session, 'rewind', nativeId)
+    })()
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })

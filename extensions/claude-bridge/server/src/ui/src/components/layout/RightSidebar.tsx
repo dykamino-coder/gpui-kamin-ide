@@ -7,7 +7,7 @@ import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
 import { refreshUsers, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
 import styles from './RightSidebar.module.css'
-import { codexCostLine, engineTokensTooltip } from './user-engine-lines'
+import { apiEquivalentLines, engineTokensTooltip } from './user-engine-lines'
 
 // Explicit, labelled sort. The order is frozen between data refreshes so rows
 // never jump under the pointer; new users are appended, and a "Re-sort" button
@@ -142,15 +142,16 @@ const UserRow = memo(function UserRow({ u, mode }: { u: UserSummary; mode: SortM
               {formatCost(u.cost)}
             </span>
           )}
-          {codexCostLine(u) && (
+          {apiEquivalentLines(u).map((line) => (
             <span
+              key={line.engine}
               class={styles.userMetaItem}
-              title={codexCostLine(u)!.tooltip}
+              title={line.tooltip}
               style={{ color: 'var(--accent-green)' }}
             >
-              {codexCostLine(u)!.text}
+              {line.text}
             </span>
-          )}
+          ))}
         </div>
         {u.lastSeen && <div class={styles.userTime}>{timeAgo(u.lastSeen)}</div>}
       </div>

@@ -37,6 +37,8 @@ export interface StepContext {
   turnNote(uuid: string, text: string, level: NoteLevel, interrupted?: boolean): void
   /** The user's message starts a turn: its notes are not shown yet. */
   turnStarted(): void
+  /** Whether a compaction was asked for in the chat (`/compact`) or is agy's own. */
+  compactTrigger?(): 'manual' | 'auto'
   diagnostic(reason: string): void
 }
 
@@ -176,7 +178,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
         subtype: 'compact_boundary',
         content: 'Conversation compacted',
         level: 'info',
-        compactMetadata: { trigger: 'auto' },
+        compactMetadata: { trigger: ctx.compactTrigger?.() ?? 'auto' },
       })
       // The summary agy continues from, shown collapsed like Claude's.
       if (text)

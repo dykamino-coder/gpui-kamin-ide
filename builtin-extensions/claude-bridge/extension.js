@@ -44185,6 +44185,7 @@ var KNOWN_ENGINES = [
     reportsEffort: false,
     consoleWaitsForOutput: false,
     saysNoPlanLimits: false,
+    pricing: "anthropic",
     consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
   },
   {
@@ -44197,7 +44198,8 @@ var KNOWN_ENGINES = [
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: true,
-    saysNoPlanLimits: true
+    saysNoPlanLimits: true,
+    pricing: "openai"
   },
   {
     id: "antigravity",
@@ -44209,7 +44211,8 @@ var KNOWN_ENGINES = [
     reportsEffort: true,
     consoleModeHint: null,
     consoleWaitsForOutput: false,
-    saysNoPlanLimits: false
+    saysNoPlanLimits: false,
+    pricing: "google"
   }
 ];
 

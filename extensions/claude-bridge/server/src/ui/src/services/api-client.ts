@@ -243,6 +243,15 @@ export interface UserEngineSummary {
 import type { EngineRateLimits } from '../../../shared/engine-rate-limits'
 export type { EngineRateLimits, EngineLimitBucket, EngineLimitWindow } from '../../../shared/engine-rate-limits'
 
+export interface EngineCostSummary {
+  apiEquivalentUsd: number
+  unpricedTokens: number
+  unpricedModels: string[]
+  pricesAsOf: string | null
+  /** What the amount means, from the server's price table. */
+  note: string
+}
+
 export interface UserSummary {
   userName: string
   activeSessions: number
@@ -251,8 +260,9 @@ export interface UserSummary {
   contextTokens: number
   /** Claude responses at Anthropic API rates. */
   cost: number
-  /** ChatGPT (codex): billed by the ChatGPT plan; API-equivalent list price. */
-  codex?: { apiEquivalentUsd: number; unpricedTokens: number; unpricedModels: string[]; pricesAsOf: string }
+  /** Engines a plan bills, by engine id: API-equivalent list price of their
+   *  tokens and the tokens of models without a published price. */
+  apiEquivalent?: Record<string, EngineCostSummary>
   /** The same totals per engine (absent on older servers). */
   engines?: Record<string, UserEngineSummary>
   firstSeen: string | null

@@ -138,7 +138,7 @@ it('keeps mixed-engine counts, filtered contexts and per-request Codex cost tier
     }
     const users = await json('/api/dashboard/users?engine=codex')
     expect(users[0].cost).toBe(0)
-    expect(users[0].codex.apiEquivalentUsd).toBeGreaterThan(0)
+    expect(users[0].apiEquivalent.codex.apiEquivalentUsd).toBeGreaterThan(0)
     expect(Object.keys(users[0].engines)).toEqual(['codex'])
     const cards = await json('/api/dashboard/stats/users-overview?engine=codex')
     expect(cards.cards['*'].assistantMessages).toBe(3)

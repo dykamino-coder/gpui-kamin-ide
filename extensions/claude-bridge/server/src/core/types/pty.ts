@@ -148,6 +148,8 @@ export interface PtySession {
     replayAll?(history?: SessionConfig['history']): void
     /** Follow an inline /resume reported by the CLI's SessionStart hook. */
     adoptResumedTranscript?(conversationId: string): boolean
+    /** An engine's projection moved to another conversation's file (agy's /clear). */
+    followFixedTranscript?(file: string): boolean
     segmentRange?(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null>
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void

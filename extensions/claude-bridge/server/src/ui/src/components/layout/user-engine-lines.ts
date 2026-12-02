@@ -1,28 +1,31 @@
-// Users list: the ChatGPT (codex) part of a user's totals. codex runs on the
-// server's ChatGPT plan, so its price is shown only as the API equivalent at
-// OpenAI list prices, and tokens of a model with no published price stay
-// tokens — never a guessed or Claude rate.
+// Users list: the part of a user's totals that a plan bills (every engine whose
+// registry price table is not Anthropic's). Its price is shown only as the API
+// equivalent at the table's list prices, and tokens of a model with no
+// published price stay tokens — never a guessed or another provider's rate.
 
 import type { UserSummary } from '../../services/api-client'
 import { formatCost, formatTokens } from '../../utils/formatters'
 import { engineLabel } from '../../signals/engines'
 
-export function codexCostLine(u: UserSummary): { text: string; tooltip: string } | null {
-  const c = u.codex
-  if (!c || (c.apiEquivalentUsd <= 0 && c.unpricedTokens <= 0)) return null
-  const parts: string[] = []
-  const notes: string[] = []
-  if (c.apiEquivalentUsd > 0) {
-    parts.push(`≈${formatCost(c.apiEquivalentUsd)} API`)
-    notes.push(
-      `ChatGPT: billed by the ChatGPT plan. ≈${formatCost(c.apiEquivalentUsd)} is what the same tokens cost on the OpenAI API (list prices as of ${c.pricesAsOf}).`,
-    )
+/** One line per plan-billed engine with usage, in the server's order. */
+export function apiEquivalentLines(u: UserSummary): Array<{ engine: string; text: string; tooltip: string }> {
+  const lines: Array<{ engine: string; text: string; tooltip: string }> = []
+  for (const [engine, c] of Object.entries(u.apiEquivalent ?? {})) {
+    if (c.apiEquivalentUsd <= 0 && c.unpricedTokens <= 0) continue
+    const name = engineLabel(engine)
+    const parts: string[] = []
+    const notes: string[] = []
+    if (c.apiEquivalentUsd > 0) {
+      parts.push(`≈${formatCost(c.apiEquivalentUsd)} API`)
+      notes.push(`${name} ≈${formatCost(c.apiEquivalentUsd)}: ${c.note}.`)
+    }
+    if (c.unpricedTokens > 0) {
+      parts.push(`${formatTokens(c.unpricedTokens)} tok`)
+      notes.push(`${name}: no published API price for ${c.unpricedModels.join(', ')}: shown as tokens.`)
+    }
+    lines.push({ engine, text: parts.join(' + '), tooltip: notes.join(' ') })
   }
-  if (c.unpricedTokens > 0) {
-    parts.push(`${formatTokens(c.unpricedTokens)} tok`)
-    notes.push(`No published API price for ${c.unpricedModels.join(', ')}: shown as tokens.`)
-  }
-  return { text: parts.join(' + '), tooltip: notes.join(' ') }
+  return lines
 }
 
 export function engineTokensTooltip(u: UserSummary, total: number): string {

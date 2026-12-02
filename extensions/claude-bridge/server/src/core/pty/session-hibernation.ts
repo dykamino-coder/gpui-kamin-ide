@@ -237,9 +237,14 @@ export function sweepIdleSessions(
   return slept
 }
 
+/** A chat whose driver runs no CLI process: its input goes to a thread
+ *  binding (agentInput), as a ChatGPT chat's does. */
+const runsNoCli = (s: PtySession) => !!s.agentInput
+
+/** Running CLI processes (Claude, agy, …): what maxAwake bounds. */
 function awakeClaudeCount(): number {
   let n = 0
-  for (const s of sessions.values()) if (s.engine !== 'codex' && !s.teardown && !s.hibernating) n++
+  for (const s of sessions.values()) if (!runsNoCli(s) && !s.teardown && !s.hibernating) n++
   return n
 }
 
@@ -249,7 +254,7 @@ function evict(excess: number, now: number, config: HibernationConfig, deps: Blo
   for (const candidate of candidates(now, config.evictIdleMs, deps)) {
     if (slept >= excess) break
     // The bound counts CLI processes; a ChatGPT chat holds none.
-    if (candidate.session.engine === 'codex') continue
+    if (runsNoCli(candidate.session)) continue
     if (sleep(candidate)) slept++
   }
   return slept

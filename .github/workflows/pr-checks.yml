@@ -103,7 +103,9 @@ jobs:
           set_scope root_node '^(src/|tests/|package(-lock)?\.json$|tsconfig\.json$|eslint\.config\.mjs$|vitest\.config\.[^/]+$|vite\.[^/]*\.config\.[^/]+$|scripts/.*\.(js|mjs|ts)$|\.github/(main-ruleset\.json|workflows/pr-metadata\.yml)$)'
           set_scope bridge_server '^extensions/claude-bridge/server/'
           set_scope bridge_dashboard '^extensions/claude-bridge/server/src/ui/'
-          set_scope bridge_extension '^(extensions/claude-bridge/(extension/|server/)|builtin-extensions/claude-bridge/(extension\.js|package\.json)$|src/kamin-host/rolling-log\.ts$)'
+          # The webview's copies of the server registry are checked against it here
+          # (extension/acceptance/client-fallback-registry.test.ts).
+          set_scope bridge_extension '^(extensions/claude-bridge/(extension/|server/|webview/shared/types\.ts$|webview/src/lib/model-options\.ts$)|builtin-extensions/claude-bridge/(extension\.js|package\.json)$|src/kamin-host/rolling-log\.ts$)'
           set_scope bridge_webview '^(extensions/claude-bridge/(webview|browser-client)/|extensions/claude-bridge/server/src/ui/src/lib/terminal-console/|builtin-extensions/claude-bridge/(chat|tools|customize)\.html$)'
           set_scope bridge_workspace '^(extensions/claude-bridge/(workspace|extension|webview|browser-client|server)/|src/kamin-host/services/(pty[^/]*\.ts|shells\.ts)$|package(-lock)?\.json$|\.github/workflows/bridge-workspace\.yml$)'
           set_scope rust '^(Cargo\.(toml|lock)$|rust-toolchain(\.toml)?$|\.cargo/|crates/|vendor/|scripts/(check_(event_routing|conventions|engine_test_support)|fetch_main_baseline|test_fetch_main_baseline|ci/(build_main_baseline|test_build_main_baseline))\.py$|(clippy|rustfmt)\.toml$)'

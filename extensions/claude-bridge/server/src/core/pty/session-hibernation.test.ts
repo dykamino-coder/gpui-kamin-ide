@@ -143,9 +143,21 @@ describe('sweep and the awake bound', () => {
     const ids = ['gpt', 'cli1', 'cli2']
     const offs = ids.map((id) => registerHibernationHandle(handleFor(id, slept)))
     // gpt is the least recently used, yet it runs no CLI: two CLIs, bound 1.
-    ids.forEach((id, i) => h.sessions.set(id, session(id, 5 - i, id === 'gpt' ? { engine: 'codex' } : {})))
+    // What the driver gives the session decides, not the engine's name.
+    const binding = { engine: 'codex', agentInput: { liveWork: () => null } }
+    ids.forEach((id, i) => h.sessions.set(id, session(id, 5 - i, id === 'gpt' ? binding : {})))
     sweepIdleSessions(NOW, { ...config, maxAwake: 1 }, idle())
     expect(slept).toEqual(['cli1'])
+    offs.forEach((off) => off())
+  })
+
+  it('counts an Antigravity chat as the CLI process it runs and evicts it like a Claude one', () => {
+    const slept: string[] = []
+    const ids = ['agy', 'claude']
+    const offs = ids.map((id) => registerHibernationHandle(handleFor(id, slept)))
+    ids.forEach((id, i) => h.sessions.set(id, session(id, 5 - i, id === 'agy' ? { engine: 'antigravity' } : {})))
+    sweepIdleSessions(NOW, { ...config, maxAwake: 1 }, idle())
+    expect(slept).toEqual(['agy'])
     offs.forEach((off) => off())
   })
 

@@ -72,6 +72,8 @@ export interface AgentEngineInfo {
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
   saysNoPlanLimits: boolean
+  /** Price table of the engine's usage lines (server shared/engine-pricing.ts); absent from older servers. */
+  pricing?: 'anthropic' | 'openai' | 'google' | 'unpriced'
 }
 
 /** The engine of data that names none (servers that do not tag it run it). */
@@ -82,17 +84,18 @@ export const LEGACY_ENGINE: AgentEngine = 'claude'
 export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
   {
     id: 'claude', name: 'Claude', icon: 'fa-gem', newChats: 'New chats run Claude Code', cliName: 'Claude Code',
-    modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false,
+    modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'anthropic',
     consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
     id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
     modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
+    pricing: 'openai',
   },
   {
     id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
     cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
-    consoleWaitsForOutput: false, saysNoPlanLimits: false,
+    consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
   },
 ]
 

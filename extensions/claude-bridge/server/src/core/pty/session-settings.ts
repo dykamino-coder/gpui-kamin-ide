@@ -21,6 +21,7 @@ import { userConfigSnapshot } from './user-config-snapshot'
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
 import { autoCompactEnv } from './auto-compact'
+import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import {
   hasCliHandlerConditions,
   readHookConditionState,
@@ -239,7 +240,7 @@ export function writeSessionSettings(
       // mid-size chats; only large ones are worth summarizing ahead of time.
       CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '350000',
       // Default CLI value is ~27.8h; pin explicitly so future CLI updates don't shrink it.
-      MCP_TOOL_TIMEOUT: '100000000',
+      MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS),
       // The image pins the CLI (the queued-delivery mod needs 2.1.322), and the
       // non-root `bridge` user cannot write the npm prefix, so the auto-updater
       // could only fail with "no write permission to npm prefix".

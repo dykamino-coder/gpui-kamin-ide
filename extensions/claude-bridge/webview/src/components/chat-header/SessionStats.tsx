@@ -8,6 +8,7 @@ import { usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
 import { computeContextStats, costDisplay, type CostPart } from '../../utils/session-cost'
 import { engineIcon, engineName } from '../../lib/engine-icon'
+import { engines } from '../../signals/agent'
 import { CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFillStyle } from '../input-bar/usage-chip'
 
 // Context pressure bands — reused by color AND by the Compact button. The pct
@@ -59,7 +60,9 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     // только снимок того агента, на котором чат идёт сейчас.
     const usage = usageForEngine(usageByTab.value.get(id), tab?.engine)
     const session = { autoCompactAt: usage?.autoCompactAt ?? null, contextWindowSize: usage?.contextWindowSize ?? null }
-    const key = `${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session.autoCompactAt ?? ''}|${session.contextWindowSize ?? ''}`
+    // The registry's price tables price other engines' lines (session-cost.ts).
+    const tables = engines.value.map(info => `${info.id}:${info.pricing ?? ''}`).join(',')
+    const key = `${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session.autoCompactAt ?? ''}|${session.contextWindowSize ?? ''}|${tables}`
     if (statsCache.key === key) return statsCache.value
     // While the transcript is still replaying, the segment set and every
     // boundary index are in flux (reverse-load prepends older history), so a
