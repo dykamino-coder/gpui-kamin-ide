@@ -345,7 +345,7 @@ fn scroller_frame(
     (prepaint, paint, recorded)
 }
 
-/// Б46-1: a part replayed in place under a rounded scroller after the card
+/// Review blocker 46-1: a part replayed in place under a rounded scroller after the card
 /// around it grew is drawn through the card's curve now, within the
 /// scroller's, as a fresh paint is; then a step of the scroller replays it
 /// where a fresh paint at the new offset puts it.
