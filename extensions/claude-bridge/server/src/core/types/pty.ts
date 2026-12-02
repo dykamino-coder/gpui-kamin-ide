@@ -115,6 +115,10 @@ export interface PtySession {
    *  setting (SessionConfig.permissionMode): the modes the chat may pick. A
    *  change restarts the engine with it (permission-modes.ts). */
   permissionModes?: readonly string[]
+  /** Called when the user's Stop is about to reach the engine as Ctrl+C
+   *  (claude-turn.ts interruptClaudeTurn): a driver whose engine reports no
+   *  end for an interrupted turn ends it on its next idle state. */
+  onUserInterrupt?: () => void
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else

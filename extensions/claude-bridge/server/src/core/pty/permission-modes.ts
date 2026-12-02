@@ -8,7 +8,7 @@ import { sendToClient } from './session-io'
 import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
 import { hibernationBlocker } from './session-hibernation'
-import { isClaudeMode, retainClaudeMode } from './claude-permissions'
+import { isClaudeMode, retainModeSelection } from './permission-selections'
 
 /** The mode a chat of such an engine runs: its pick, else the engine's default. */
 export function selectedEngineMode(session: PtySession): string {
@@ -43,9 +43,11 @@ export function engineModeChangeBlocker(session: PtySession, mode: string): stri
 }
 
 /** Keeps the pick for a later cold resume of the same conversation (the store
- *  of Claude's picks, keyed by conversation); a chat without a conversation yet
- *  keeps it for its own restarts only. */
+ *  of mode picks, keyed by conversation). A chat without a conversation yet
+ *  keeps it in its launch config; its driver saves it once the engine names
+ *  the conversation (antigravity-launch.ts adopt). */
 export function retainEngineMode(session: PtySession, mode: string): void {
   if (!isClaudeMode(mode) || !session.cliConversationId) return
-  retainClaudeMode(session, mode)
+  const id = session.conversation?.id ?? session.cliConversationId
+  retainModeSelection(session.tokenId, id, mode, [session.settingsDir, session.cliConversationId])
 }

@@ -121,13 +121,19 @@ if (args[0] === 'models') {
   process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
   process.exit(0)
 }
-// `agy conversations clean --yes <id>...` (agy 1.5.20 help: "Delete old or
-// specific saved conversations"): as agy 1.5.20 live (02.12), the database
-// goes and brain/<id> stays.
+// `agy conversations clean --yes <id>...` as agy 1.5.21 live (02.12): only the
+// named database goes and brain/<id> stays; an unknown id deletes nothing and
+// fails `conversation "<id>" not found`; no id and no filter is refused.
+// FAKE_AGY_CLEAN_FAIL=1: the command fails for another reason.
 if (args[0] === 'conversations' && args[1] === 'clean') {
   const appDir = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
   if (!args.includes('--yes')) fail('confirmation required')
-  for (const id of args.slice(2).filter((a) => !a.startsWith('-'))) {
+  if (process.env.FAKE_AGY_CLEAN_FAIL === '1') fail('database is locked')
+  const ids = args.slice(2).filter((a) => !a.startsWith('-'))
+  if (!ids.length) fail('specify at least one filter (--older-than, --keep-recent, --min-size, or conversation IDs)')
+  for (const id of ids)
+    if (!fs.existsSync(path.join(appDir, 'conversations', `${id}.db`))) fail(`conversation "${id}" not found`)
+  for (const id of ids) {
     fs.rmSync(path.join(appDir, 'conversations', `${id}.db`), { force: true })
     fs.appendFileSync(path.join(appDir, 'fake-cleaned.txt'), `${id}\n`)
   }
@@ -222,6 +228,9 @@ if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-se
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })
+// agy keeps each conversation's database beside brain/ (clean deletes it).
+fs.mkdirSync(path.join(app, 'conversations'), { recursive: true })
+fs.writeFileSync(path.join(app, 'conversations', `${id}.db`), '', { flag: 'a' })
 // The transcript path the hooks and the status line report (test option). agy
 // 1.5.21 also keeps chunk files beside transcript.jsonl
 // (logs/chunks/transcript/00000000.jsonl); which path its payloads carry was not
@@ -435,13 +444,19 @@ async function turn(text) {
     process.stdout.write('\r\nInterrupted\r\nagy> ')
     return
   }
-  const wanted = text === 'tool client' ? 'ClientLookup' : 'Read'
+  // The model's own text may quote agy's interrupt line: the turn goes on.
+  if (text === 'say-interrupted')
+    process.stdout.write('\r\n  ⎿ Interrupted · What should Antigravity CLI do instead?\r\n')
+  const wanted = text === 'tool client' ? 'ClientLookup' : text === 'tool write' ? 'Write' : 'Read'
   if (text.startsWith('tool ') && !tools.has(wanted)) {
     // The model has no declaration for the tool: it answers without calling it.
     respond({ content: `No Bridge MCP tools are available: ${text}` })
   } else if (text.startsWith('tool ') || text === 'native') {
     const tool = wanted
-    const input = { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
+    const input =
+      tool === 'Write'
+        ? { file_path: 'written.txt', content: 'fake write' }
+        : { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
     // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
     // format string mcp_%s_%s); run_command is a native tool.
     const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]

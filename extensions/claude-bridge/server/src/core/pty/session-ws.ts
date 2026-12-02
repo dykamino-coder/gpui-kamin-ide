@@ -151,6 +151,7 @@ type SleepingChat = Pick<
   | 'tokenId'
   | 'cliConversationId'
   | 'settingsDir'
+  | 'engine'
   | 'effort'
   | 'model'
   | 'streamProtocol'
@@ -170,6 +171,7 @@ function sleepingChat(s: PtySession): SleepingChat {
     tokenId: s.tokenId,
     cliConversationId: s.cliConversationId,
     settingsDir: s.settingsDir,
+    engine: s.engine,
     effort: s.effort,
     model: s.model,
     streamProtocol: s.streamProtocol,
@@ -441,8 +443,19 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           const identity = old.cliConversationId ?? launch.pristineClaudeId
           if (identity && findSessionByConversation(old.tokenId, identity))
             throw new Error('chat already running elsewhere')
+          // A conversation the engine never wrote (an empty chat whose id agy
+          // names at start) cannot be continued: it starts afresh, as a restart does.
+          const nativeId =
+            old.cliConversationId &&
+            (old.conversation ||
+              engineDriver(engineOrLegacy(old.engine)).hasNativeConversation?.(
+                old.settingsDir,
+                old.cliConversationId,
+              ) !== false)
+              ? old.cliConversationId
+              : undefined
           const resumeId =
-            old.cliConversationId ??
+            nativeId ??
             (launch.pristineClaudeId && flushedPristineTranscript(old.settingsDir, launch.pristineClaudeId)
               ? launch.pristineClaudeId
               : undefined)
