@@ -185,26 +185,8 @@ pub(super) struct Slot {
     carry: element::LayoutCarry,
 }
 
-/// Опции хоста, от которых зависит кадр. Остальные поля `RenderOpts` хосту
-/// закрыты; опции уже начатого кадра (`frame_opts`) не сохраняются.
-#[derive(Clone, PartialEq)]
-pub(super) struct FrameKey {
-    viewport: (f32, f32),
-    text: gpui::TextStyle,
-    normal_line_height: f32,
-    freeze_scrollbars: bool,
-}
-
-impl FrameKey {
-    fn of(opts: &crate::RenderOpts) -> Option<Self> {
-        opts.cx.contracts.document_root.is_none().then(|| Self {
-            viewport: opts.viewport,
-            text: opts.text.clone(),
-            normal_line_height: opts.normal_line_height,
-            freeze_scrollbars: opts.cx.deferred.freeze_scrollbars,
-        })
-    }
-}
+mod frame_key;
+pub(super) use frame_key::FrameKey;
 
 impl Document {
     /// Собрать кадр документа в коробке области просмотра (`opts.viewport`)
