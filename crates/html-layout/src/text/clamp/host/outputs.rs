@@ -27,7 +27,8 @@ impl LeafOutputs for PlanOutputs {
 
     fn inherit(&self, outputs: &Rc<dyn Any>) {
         if let Some(plan) = outputs.downcast_ref::<Snapshot>() {
-            *self.0.borrow_mut() = Some(plan.clone());
+            let cached_plan: &std::cell::RefCell<Option<Snapshot>> = &self.0;
+            *cached_plan.borrow_mut() = Some(plan.clone());
         }
     }
 

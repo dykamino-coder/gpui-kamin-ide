@@ -68,7 +68,8 @@ impl FrozenGeometry {
                 let mut paragraphs = resolved_flow.paragraphs.borrow_mut();
                 let count = paragraphs.len().max(binding.ordinal + 1);
                 paragraphs.resize_with(count, Rc::default);
-                let paragraph_growth: ParagraphGrowth = paragraphs[binding.ordinal].clone();
+                let paragraph_growth: std::rc::Rc<std::cell::RefCell<Vec<f32>>> =
+                    paragraphs[binding.ordinal].clone();
                 *paragraph_growth.borrow_mut() = binding.values.clone();
                 paragraph_growth
             });
