@@ -83,8 +83,7 @@ impl Hooks for BandFlow {
         let build = self.build;
         let measured = Rc::new(RefCell::new(Default::default()));
         let output = measured.clone();
-        let context = window.element_layout_context();
-        let inline_up = self.inline_up;
+        let (context, inline_up) = (window.element_layout_context(), self.inline_up);
         let style = gpui::Style {
             flex_shrink: 0.0,
             ..Default::default()
@@ -190,7 +189,7 @@ impl Hooks for BandFlow {
                         scopes.clone(),
                         build,
                     );
-                    p.engine = Some(retained);
+                    p.keep_prepared(retained);
                     plan(&kids, cb, contain_floats, &mut p)
                 });
                 if let Some(f) = &fragment {
@@ -202,6 +201,7 @@ impl Hooks for BandFlow {
                 measured
             })
         };
+        super::cache::PlanOutputs::offer(&self.plan, window);
         let id = window.request_measured_layout_with_box(style, measure);
         if let Some((_, clamp)) = &self.clamp {
             clamp.lift(id, measured);

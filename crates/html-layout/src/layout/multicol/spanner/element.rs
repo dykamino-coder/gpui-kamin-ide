@@ -139,7 +139,10 @@ impl Hooks for SpannerFlow {
                     .as_ref()
                     .zip(held)
                     .is_some_and(|(a, before)| a.paint.held_paint_last.get() == before);
-                kept.replace(unregistered.then(|| (available, child, engine)));
+                // A frame recording solved layouts hands its prepaint no child
+                // of the measure: a served frame runs none (`gpui::solved_layout_measure`).
+                let keep = unregistered && !gpui::solved_layout_measure();
+                kept.replace(keep.then(|| (available, child, engine)));
                 measured.set(Some((available, content.clone())));
                 content
             },

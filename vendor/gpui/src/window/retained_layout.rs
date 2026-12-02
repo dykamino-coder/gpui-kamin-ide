@@ -127,12 +127,19 @@ impl Window {
         axis: crate::Axis,
         cx: &mut crate::App,
     ) -> crate::Size<crate::Pixels> {
+        let args = measure_args(available, axis);
+        if let Some(index) = id.stub_index() {
+            return self
+                .solved_answer(index, crate::solved::Read::MeasureSize, args)
+                .unwrap_or_default();
+        }
         let mut engine = self
             .layout_engine
             .take()
             .expect("layout engine during measurement");
         let size = engine.measure_size(id, available, axis, self, cx);
         self.layout_engine = Some(engine);
+        self.solved_keep(id, crate::solved::Read::MeasureSize, args, &size);
         size
     }
 
@@ -169,4 +176,19 @@ impl Window {
         let restore = Restore { window: self, outer };
         f(restore.window)
     }
+}
+
+/// KaminIDE patch: the arguments of an intrinsic query, as the key of its
+/// recorded answer (`crate::solved::Read::MeasureSize`).
+fn measure_args(available: crate::Size<crate::AvailableSpace>, axis: crate::Axis) -> u64 {
+    let space = |s: crate::AvailableSpace| -> u64 {
+        match s {
+            crate::AvailableSpace::Definite(v) => u64::from(v.0.to_bits()) << 2,
+            crate::AvailableSpace::MinContent => 1,
+            crate::AvailableSpace::MaxContent => 2,
+        }
+    };
+    space(available.width).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ space(available.height).rotate_left(29)
+        ^ (axis as u64)
 }

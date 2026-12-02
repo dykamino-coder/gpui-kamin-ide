@@ -348,6 +348,7 @@ impl TaffyLayoutEngine {
 
     /// Register a node created in this pass; `key` is its layout key.
     pub(super) fn created(&mut self, node: LayoutId, key: Option<u64>) -> LayoutId {
+        crate::solved::count(|work| work.nodes_created += 1);
         if self.frame_tree {
             self.retained.astray = true;
             self.retained.note(node.0);

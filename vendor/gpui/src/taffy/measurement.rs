@@ -20,6 +20,9 @@ pub struct LayoutMeasurement {
     tree: TaffyTree<NodeContext>,
     root: NodeId,
     scale_factor: f32,
+    /// KaminIDE patch: the copy of a served stub (`crate::solved`), described:
+    /// it holds nothing, and measuring it is a miss.
+    served: Option<String>,
 }
 
 impl TaffyLayoutEngine {
@@ -29,7 +32,19 @@ impl TaffyLayoutEngine {
             tree,
             root,
             scale_factor,
+            served: None,
         }
+    }
+}
+
+impl LayoutMeasurement {
+    /// KaminIDE patch: the copy of a served stub `what` (`crate::solved`): one
+    /// empty box. A served frame measures nothing; measuring it is a miss.
+    pub(crate) fn served(scale_factor: f32, what: String) -> Self {
+        let mut tree = TaffyTree::with_capacity(1);
+        tree.disable_rounding();
+        let root = tree.new_leaf(Style::default()).expect(EXPECT_MESSAGE);
+        LayoutMeasurement { tree, root, scale_factor, served: Some(what) }
     }
 }
 
@@ -101,6 +116,9 @@ impl LayoutMeasurement {
         window: &mut Window,
         cx: &mut App,
     ) -> (Size<Pixels>, Option<Pixels>, Option<Pixels>) {
+        if let Some(what) = &self.served {
+            crate::solved::miss(|| format!("measurement of the copy of {what}"));
+        }
         let scale = self.scale_factor;
         let available = taffy::Size {
             width: to_native(available.width, scale),
@@ -193,6 +211,12 @@ pub(super) fn leaf(
                 height: input.known_dimensions.height.is_some(),
             };
         }
+        crate::solved::count(|work| match performed {
+            true => work.measures_performed += 1,
+            false => work.measures_probed += 1,
+        });
+        // What a measure makes is named in a scope of its own (`crate::solved`).
+        let _scope = crate::solved::enter_measure();
         let measured = context.measure.borrow_mut().measure(known, available, geometry, window, cx);
         let output = measured.to_native(scale);
         // Intrinsic probes must not replace metadata belonging to a cached full layout.

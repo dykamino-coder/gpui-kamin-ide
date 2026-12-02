@@ -34,6 +34,18 @@ pub fn probe(kid: &Kid, cb: f32, avail: f32, shapes: Option<Shapes>, p: &mut Pro
     size
 }
 
+impl Probe<'_> {
+    /// Keep the probes' elements in `engine` for the host's prepaint
+    /// (`Prepared`). A frame recording solved layouts keeps none: a served
+    /// frame runs no measure, so the recording's prepaint must build and name
+    /// the kids as the served frame's does.
+    pub(super) fn keep_prepared(&mut self, engine: super::prepared::Engine) {
+        if !self.window.solved_layout_recording() {
+            self.engine = Some(engine);
+        }
+    }
+}
+
 /// `probe` для любого построителя: каркас по виду `kind`.
 #[test_pub]
 pub(super) fn probe_of(

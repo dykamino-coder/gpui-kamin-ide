@@ -59,7 +59,9 @@ impl Window {
             return None;
         }
         let scale = self.scale_factor();
-        let extent = self.layout_engine.as_ref()?.overflow_extent(id, scale);
+        let extent = self.solved_read(id, crate::solved::Read::OverflowExtent, 0, || {
+            self.layout_engine.as_ref().map(|engine| engine.overflow_extent(id, scale))
+        })?;
         // The unrounded origin when prepaint kept the layout position (a
         // node moved by `prepaint_at` has only its prepaint one).
         let exact = self.layout_origin_unrounded(id);
@@ -85,8 +87,28 @@ impl Window {
     /// (`TaffyLayoutEngine::subtree_line_fits`).
     pub fn subtree_line_fits(&self, id: LayoutId, mut f: impl FnMut(Pixels, crate::LineFit) -> bool) {
         let scale = self.scale_factor();
-        if let Some(engine) = self.layout_engine.as_ref() {
-            engine.subtree_line_fits(id, scale, &mut f);
+        let solved = id.stub_index().is_some() || self.solved_layout_recording();
+        if !solved {
+            if let Some(engine) = self.layout_engine.as_ref() {
+                engine.subtree_line_fits(id, scale, &mut f);
+            }
+            return;
+        }
+        // A solved-layout mode keeps every fit of the subtree, then asks `f`.
+        let fits: Vec<(Pixels, crate::LineFit)> = self.solved_read(id, crate::solved::Read::LineFits, 0, || {
+            let mut all = Vec::new();
+            if let Some(engine) = self.layout_engine.as_ref() {
+                engine.subtree_line_fits(id, scale, &mut |width, fit| {
+                    all.push((width, fit));
+                    true
+                });
+            }
+            all
+        });
+        for (width, fit) in fits {
+            if !f(width, fit) {
+                break;
+            }
         }
     }
 }
