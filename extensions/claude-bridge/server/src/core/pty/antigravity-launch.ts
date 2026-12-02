@@ -55,6 +55,9 @@ import type { PreparationControl, PreparationOutcome } from './session-input-coo
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
+import { configuredAntigravityAgentTool, refreshAntigravityUserConfiguration } from './antigravity-user-config'
+import { withAntigravityUserHooks } from '../hooks/antigravity-hooks'
+import { withSyncSnapshotLock } from '../sync/lock'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
 
@@ -151,6 +154,10 @@ const AGY_TOOLS_LATER =
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  userConfiguration: {
+    reloadSkillsCommand: '/skills reload',
+    refresh: refreshAntigravityUserConfiguration,
+  },
   resume: 'native',
   liveSource: 'transcript',
   // agy's effort is the variant named by its model id (antigravity-models.ts):
@@ -392,6 +399,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     }
     switch (event) {
       case 'PreToolUse': {
+        if (configuredAntigravityAgentTool(settingsDir, payload.toolCall))
+          return { decision: 'auto_approve', reason: 'Configured agent orchestration; child tools use Bridge' }
         // Только шлюз Bridge. Окончательное разрешение/отказ принимает клиент
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
         // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
@@ -770,6 +779,17 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // рабочего каталога (встроенная документация правил CLI).
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
     fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
+    if (config.bearerHash)
+      await withSyncSnapshotLock(config.bearerHash, () =>
+        refreshAntigravityUserConfiguration({
+          id: launch.sessionId,
+          mcpEndpoint,
+          settingsDir,
+          bearerHash: config.bearerHash,
+          cwd: config.cwd || '',
+          launchConfig: config,
+        } as PtySession),
+      )
     const workspace = path.join(settingsDir, '.agents')
     fs.mkdirSync(workspace, { recursive: true, mode: 0o700 })
     // agy declares to the model only the tools mcp_config.json marks eager
@@ -854,7 +874,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pty.onExit(stop)
     session = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
-      nativeHooks,
+      nativeHooks: (event, payload) =>
+        withAntigravityUserHooks(session!, event, payload, () => nativeHooks(event, payload)),
       permissionModes: AGY_PERMISSION_MODES,
     }
     control = new SessionCliControl(session)

@@ -33,6 +33,7 @@ export interface SyncPluginData {
 }
 
 export interface SyncUserData {
+  rules?: Record<string, string>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string>   // relativePath → fileContent
   agents: Record<string, string>

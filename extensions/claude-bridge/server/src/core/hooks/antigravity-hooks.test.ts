@@ -1,0 +1,115 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { PtySession } from '../pty/types'
+import { listSession, clearSession } from './registry'
+import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
+
+const state = vi.hoisted(() => ({ root: '', dispatch: vi.fn() }))
+vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))
+vi.mock('../sync/storage', () => ({
+  getUserSyncDir: (owner: string) => path.join(state.root, owner, 'user'),
+  getProjectSyncDir: (owner: string) => path.join(state.root, owner, 'project'),
+}))
+const session = () => ({ id: 'alice', bearerHash: 'alice', tokenId: 'owner-a', cwd: '/project' }) as PtySession
+const write = (file: string, data: unknown) => {
+  const target = path.join(state.root, 'alice', file)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, JSON.stringify(data))
+}
+const command = (command: string, extra = {}) => ({ type: 'command', command, ...extra })
+const tool = { conversationId: 'native-a', toolCall: { name: 'mcp_bridge_Read', args: { file_path: '/project/a' } } }
+
+beforeEach(() => {
+  state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-hooks-'))
+  state.dispatch.mockReset().mockResolvedValue({ exitCode: 0, outcome: 'success', stdout: '', stderr: '' })
+})
+afterEach(() => {
+  clearSession('alice')
+  clearSession('bob')
+  fs.rmSync(state.root, { recursive: true, force: true })
+})
+
+it('keeps an unchanged consumed once hook across a changed upload and preserves plugin ownership', async () => {
+  write('user/settings.json', {
+    hooks: { PreToolUse: [{ matcher: 'Read', hooks: [command('user', { once: true })] }] },
+  })
+  write('user/plugins.json', [
+    {
+      id: 'checks@local',
+      sourceRoot: '/client/plugin',
+      hooks: {
+        PreToolUse: [{ matcher: 'Read', hooks: [command('plugin')] }],
+      },
+    },
+  ])
+  const own = session()
+  registerAntigravityHooks(own)
+  await antigravityUserHooks(own, 'PreToolUse', tool)
+  write('project/settings.json', { hooks: { PreToolUse: [{ matcher: 'Read', hooks: [command('project')] }] } })
+  registerAntigravityHooks(own)
+  await antigravityUserHooks(own, 'PreToolUse', tool)
+  const calls = state.dispatch.mock.calls.map((call) => listSession('alice').find((hook) => hook.id === call[1]))
+  // The first registry ids were replaced, but exactly two new declarations run.
+  expect(state.dispatch).toHaveBeenCalledTimes(4)
+  expect(calls.slice(-2).map((hook) => hook?.handler)).toEqual([command('project'), command('plugin')])
+  const plugin = listSession('alice').find((hook) => hook.source.kind === 'plugin')!
+  expect(plugin.source).toMatchObject({ kind: 'plugin', pluginId: 'checks@local' })
+  expect(plugin.effectiveHost).toBe('local')
+  expect(state.dispatch.mock.calls.at(-1)?.[4]).toBe('owner-a')
+  registerAntigravityHooks({ ...own, id: 'bob', bearerHash: 'bob' })
+  await antigravityUserHooks({ ...own, id: 'bob', bearerHash: 'bob' }, 'PreToolUse', tool)
+  expect(state.dispatch).toHaveBeenCalledTimes(4)
+})
+
+it('deduplicates prompt notifications and defers post-tool context without replacing the result', async () => {
+  write('user/settings.json', {
+    hooks: {
+      UserPromptSubmit: [{ hooks: [command('prompt')] }],
+      PostToolUse: [{ matcher: 'Read', hooks: [command('post')] }],
+      Stop: [{ hooks: [command('stop')] }],
+    },
+  })
+  const own = session()
+  registerAntigravityHooks(own)
+  const prompt = { conversationId: 'native-a', initialNumSteps: 3, lastUserInput: 'hello' }
+  await antigravityUserHooks(own, 'PreInvocation', prompt)
+  await antigravityUserHooks(own, 'PreInvocation', prompt)
+  await antigravityUserHooks(own, 'PreInvocation', { ...prompt, initialNumSteps: 5 })
+  expect(state.dispatch).toHaveBeenCalledTimes(1)
+  state.dispatch.mockResolvedValueOnce({
+    exitCode: 0,
+    outcome: 'success',
+    stdout: '',
+    jsonOutput: {
+      hookSpecificOutput: { additionalContext: 'POST_CONTEXT' },
+    },
+  })
+  expect(await antigravityUserHooks(own, 'PostToolUse', tool)).toEqual({})
+  expect(await antigravityUserHooks(own, 'PreInvocation', prompt)).toEqual({
+    injectSteps: [{ systemMessage: { systemMessage: 'POST_CONTEXT' } }],
+  })
+  state.dispatch.mockResolvedValueOnce({ exitCode: 2, outcome: 'success', stdout: '', stderr: 'Keep going' })
+  expect(await antigravityUserHooks(own, 'Stop', { fullyIdle: false })).toEqual({})
+  expect(await antigravityUserHooks(own, 'Stop', { fullyIdle: true })).toEqual({
+    decision: 'continue',
+    reason: 'Keep going',
+  })
+  await antigravityUserHooks(own, 'PreInvocation', { ...prompt, initialNumSteps: 7 })
+  expect(state.dispatch).toHaveBeenCalledTimes(3)
+  await antigravityUserHooks(own, 'Stop', { fullyIdle: true })
+  await antigravityUserHooks(own, 'PreInvocation', prompt)
+  expect(state.dispatch).toHaveBeenCalledTimes(5)
+})
+
+it('fails closed after an unsupported hook upload and recovers after correction', async () => {
+  const own = session()
+  write('user/settings.json', { hooks: { PreToolUse: [{ hooks: [command('async', { async: true })] }] } })
+  expect(() => registerAntigravityHooks(own)).toThrow('synchronous')
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toMatchObject({ decision: 'deny' })
+  expect(await antigravityUserHooks(own, 'PreInvocation', {})).toEqual({ terminationBehavior: 'terminate' })
+  write('user/settings.json', { hooks: {} })
+  registerAntigravityHooks(own)
+  expect(await antigravityUserHooks(own, 'PreToolUse', tool)).toEqual({})
+})

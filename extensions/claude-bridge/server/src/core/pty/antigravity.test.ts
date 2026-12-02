@@ -673,7 +673,7 @@ async function start(options: StartOptions = {}) {
       messages.push(message)
       if (message.type === 'mcp:call')
         queueMicrotask(() => {
-          if (message.input.path === 'denied.txt') gateway.handleMcpDenied(message.requestId, 'Denied on client')
+          if (message.input.file_path === 'denied.txt') gateway.handleMcpDenied(message.requestId, 'Denied on client')
           else
             gateway.handleMcpResponse(message.requestId, { content: [{ type: 'text', text: 'Client file content' }] })
         })

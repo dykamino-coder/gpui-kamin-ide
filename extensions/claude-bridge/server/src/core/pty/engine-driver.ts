@@ -63,6 +63,14 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  /** Files and reload syntax belong to the engine, never to the sync route. */
+  readonly userConfiguration?: {
+    readonly reloadSkillsCommand?: string
+    /** A failed overlay can still be reloaded from its last intact snapshot. */
+    readonly retainOnRefreshFailure?: boolean
+    /** True when discoverable commands/skills/agents changed. */
+    refresh(session: PtySession): boolean | void
+  }
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
   /** Источник живого потока выбирает драйвер; журнал остаётся историей. */

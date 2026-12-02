@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { codexRuntime } from '../codex/codex-runtime'
+import { registerCodexToolHooks } from '../hooks/codex-tool-hooks'
 import { restartSegmentFresh } from '../conversation/conversation'
 import { codexContinuation } from './codex-continuation'
 import { classifyCodexError } from '../codex/codex-errors'
@@ -36,6 +37,7 @@ import {
 
 export const codexDriver: EngineDriver = {
   id: 'codex',
+  userConfiguration: { refresh: registerCodexToolHooks },
   resume: 'native',
   modelCatalog: codexModelCatalog,
   continuation: codexContinuation,

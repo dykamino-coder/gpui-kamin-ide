@@ -47927,6 +47927,11 @@ async function readEntrypointMd(baseDir, kind) {
   await Promise.all(entries2.map(async (entry) => {
     const full = import_path9.default.join(baseDir, entry.name);
     if (entry.isDirectory()) {
+      if (kind === "commands") {
+        const nested = await readEntrypointMd(full, kind);
+        for (const [name, content] of Object.entries(nested)) result[`${entry.name}/${name}`] = content;
+        return;
+      }
       const candidates = kind === "skills" ? ["SKILL.md", "skill.md"] : kind === "agents" ? ["AGENT.md", "agent.md", `${entry.name}.md`] : ["COMMAND.md", "command.md", `${entry.name}.md`];
       for (const cand of candidates) {
         const mdPath = import_path9.default.join(full, cand);
@@ -47971,7 +47976,7 @@ async function syncUserDataOnce(serverUrl, token) {
   }
   const hash = tokenHash(token);
   const claudeDir = import_path9.default.join(import_os5.default.homedir(), ".claude");
-  const [skills, agents, commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins] = await Promise.all([
+  const [skills, agents, commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     readEntrypointMd(import_path9.default.join(claudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(claudeDir, "agents"), "agents"),
     readEntrypointMd(import_path9.default.join(claudeDir, "commands"), "commands"),
@@ -47979,9 +47984,10 @@ async function syncUserDataOnce(serverUrl, token) {
     safeReadFile(import_path9.default.join(claudeDir, "settings.json")),
     safeReadFile(import_path9.default.join(claudeDir, "CLAUDE.md")),
     safeReadFile(import_path9.default.join(claudeDir, "AGENTS.md")),
-    scopedToolHookPlugins()
+    scopedToolHookPlugins(),
+    readEntrypointMd(import_path9.default.join(claudeDir, "rules"), "commands")
   ]);
-  const data = { skills, agents, commands: commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
+  const data = { skills, rules, agents, commands: commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/user`;
   try {
     const resp = await fetch(url, {
