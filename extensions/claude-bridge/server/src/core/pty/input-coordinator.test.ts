@@ -103,6 +103,78 @@ describe('PTY input coordinator', () => {
     clearSessionInputState(f.session)
   })
 
+  it('retries a transient application error without disposing the accepted generation', () => {
+    const f = fakePty()
+    const release = vi.fn()
+    const apply = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('EIO apply')
+      })
+      .mockReturnValue(true)
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/skills reload', undefined, false, apply, release)
+    expect(() => vi.advanceTimersByTime(1)).not.toThrow()
+    expect(release).not.toHaveBeenCalled()
+    expect(getSessionInputSnapshot(f.session).pendingMaintenance).toEqual(['reload-skills'])
+    vi.advanceTimersByTime(1000)
+    finishSubmission(f, 'reload')
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(f.writes.filter((item) => item === '\r')).toHaveLength(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    clearSessionInputState(f.session)
+  })
+
+  it('owns the replacement even when cleanup of the previous generation fails', () => {
+    const f = fakePty()
+    setSessionPromptReady(f.session, false)
+    const oldCleanup = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('EPERM cleanup')
+      })
+      .mockReturnValue(undefined)
+    const nextApply = vi.fn(() => true)
+    const nextCleanup = vi.fn()
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/old', undefined, false, () => true, oldCleanup)
+    expect(() =>
+      requestMaintenanceSubmission(f.session, 'reload-skills', '/new', undefined, false, nextApply, nextCleanup),
+    ).not.toThrow()
+    setSessionPromptReady(f.session, true)
+    vi.advanceTimersByTime(1001)
+    finishSubmission(f, 'new')
+    expect(oldCleanup).toHaveBeenCalledTimes(2)
+    expect(nextApply).toHaveBeenCalledTimes(1)
+    expect(f.pastes()).toEqual(['\x1b[200~/new\x1b[201~'])
+    expect(nextCleanup).toHaveBeenCalledTimes(1)
+    clearSessionInputState(f.session)
+  })
+
+  it('retries an accepted generation when its native Enter write fails', () => {
+    const f = fakePty()
+    const original = f.session.pty.write.bind(f.session.pty)
+    let fail = true
+    f.session.pty.write = (data) => {
+      if (data === '\r' && fail) {
+        fail = false
+        throw new Error('EIO Enter')
+      }
+      original(data)
+    }
+    const apply = vi.fn(() => true)
+    const release = vi.fn()
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/skills reload', undefined, false, apply, release)
+    vi.advanceTimersByTime(1)
+    finishSubmission(f, 'reload')
+    expect(release).not.toHaveBeenCalled()
+    expect(getSessionInputSnapshot(f.session).pendingMaintenance).toEqual(['reload-skills'])
+    vi.advanceTimersByTime(1000)
+    finishSubmission(f, 'reload')
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(f.writes.filter((data) => data === '\r')).toHaveLength(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    clearSessionInputState(f.session)
+  })
+
   it('releases a rejected maintenance generation and can apply the next one', () => {
     const f = fakePty()
     const release = vi.fn()

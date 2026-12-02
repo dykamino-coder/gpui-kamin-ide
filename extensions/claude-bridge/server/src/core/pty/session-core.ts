@@ -69,6 +69,7 @@ import { SessionAdmission } from './session-admission'
 import { closeToolNotificationStream } from './mcp-tool-notify'
 import { sessionCliControl } from './session-cli-control'
 import type { CarriedSubmission } from './cli-submissions'
+import { conversationIdentityStamp } from './session-conversation-identity'
 
 // Re-export the per-session MCP-call helpers so callers that historically
 // imported them from session-core/session-manager keep working.
@@ -1075,7 +1076,12 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   if (plan && committed) {
     // Clients and dashboards that still hold the chat's first id land here.
     if (!plan.existing && plan.from.nativeId) recordCompactLink(plan.from.nativeId, committed.id)
-    sendToClient(ws, { type: 'jsonl:status', status: 'watching', compacted: true })
+    sendToClient(ws, {
+      type: 'jsonl:status',
+      ...conversationIdentityStamp(session),
+      status: 'watching',
+      compacted: true,
+    })
   }
   session.attachTranscript?.()
   const stopped = retireSwitchedSession(old)

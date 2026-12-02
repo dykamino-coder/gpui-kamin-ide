@@ -16,7 +16,23 @@ const h = vi.hoisted(() => ({
   watches: [] as string[],
   apiErrors: vi.fn(async () => {}),
   models: new Map<string, string>(),
+  failEnter: false,
 }))
+vi.mock('./pty-launch', async (original) => {
+  const real = await original<typeof import('./pty-launch')>()
+  return {
+    ...real,
+    spawnInteractivePty: async (...args: Parameters<typeof real.spawnInteractivePty>) => {
+      const pty = await real.spawnInteractivePty(...args)
+      const write = pty.write.bind(pty)
+      pty.write = (data) => {
+        if (h.failEnter && data === '\r') throw new Error('injected Enter failure')
+        write(data)
+      }
+      return pty
+    },
+  }
+})
 // The model picked in a chat, kept in memory (the real store is the server's data dir).
 vi.mock('./model-selection', () => ({
   readModelSelection: (id: string) => (h.models.has(id) ? { model: h.models.get(id)!, at: '' } : null),
@@ -53,6 +69,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
   h.root = root
   h.watches.length = 0
+  h.failEnter = false
   vi.stubEnv('NODE_ENV', 'test')
   vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
   vi.stubEnv('BRIDGE_FAKE_CLI_HOME', root)
@@ -60,6 +77,7 @@ beforeEach(() => {
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(root, 'antigravity-home'))
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   const core = await import('./session-core')
   for (const session of sessions.splice(0)) {
     session.outputDebounce?.dispose()
@@ -1123,6 +1141,68 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     const diagnostic = rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))
     expect(diagnostic.filter((row) => row.reason === 'invalid hook or status payload')).toEqual([])
     expect(diagnostic).toContainEqual(expect.objectContaining({ reason: 'native conversation changed' }))
+  }, 60000)
+
+  it('does not authorize a conversation change when writing Enter to the PTY fails', async () => {
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    const first = cli.session.cliConversationId
+    cli.session.pty.write('/clear')
+    h.failEnter = true
+    expect(() => cli.session.pty.write('\r')).toThrow('injected Enter failure')
+    const unauthorized = '00000000-0000-4000-8000-000000000001'
+    await cli.session.nativeHooks?.('Status', { conversationId: unauthorized, agent_state: 'idle' })
+    expect(cli.session.cliConversationId).toBe(first)
+    h.failEnter = false
+    cli.session.pty.write('\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).not.toBe(first)
+    expect(cli.session.cliConversationId).not.toBe(unauthorized)
+  }, 60000)
+
+  it('retries a failed conversation pointer write and closes tools until publication succeeds', async () => {
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    const first = cli.session.cliConversationId
+    // Deliver only the parser's clear: the hook is controlled deterministically.
+    cli.session.pty.write('/clear\r')
+    const write = fs.writeFileSync
+    const failure = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+      if (String(file).includes('.bridge-agy-transcript-') && !String(file).includes(String(first)))
+        throw new Error('injected pointer failure')
+      return write(file, ...args)
+    })
+    const next = { conversationId: '00000000-0000-4000-8000-000000000002', agent_state: 'idle' }
+    await cli.session.nativeHooks?.('Status', next)
+    expect(cli.session.cliConversationId).toBe(first)
+    const tool = { ...next, toolCall: { id: 'blocked', name: 'mcp_bridge_Read', args: {} } }
+    expect(await cli.session.nativeHooks?.('PreToolUse', tool)).toMatchObject({ decision: 'deny' })
+    expect(await cli.session.nativeHooks?.('PostToolUse', tool)).toHaveProperty('overwriteResult')
+    failure.mockRestore()
+    await cli.session.nativeHooks?.('Status', next)
+    expect(cli.session.cliConversationId).toBe(next.conversationId)
+    expect(await cli.session.nativeHooks?.('PreToolUse', tool)).toMatchObject({ decision: 'auto_approve' })
+    expect(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(cli.session.settingsDir, `.bridge-agy-transcript-${next.conversationId}.json`),
+          'utf8',
+        ),
+      ),
+    ).toHaveProperty('path')
   }, 60000)
 
   it('follows the conversation agy names whatever transcript path its hooks report', async () => {

@@ -60,6 +60,9 @@ interface SessionInputState {
   pendingMaintenance: Map<string, PendingMaintenance>
   maintenanceRevision: number
   maintenanceTimer: ReturnType<typeof setTimeout> | null
+  disposals: Array<() => void>
+  disposalTimer: ReturnType<typeof setTimeout> | null
+  maintenanceRetryAt: number
   /** Registered by the driver, started at the first prompt, then cleared. */
   preparation: Preparation | null
   /** A preparation cancelled before it finished waits for the next message
@@ -109,6 +112,9 @@ function inputState(session: PtySession): SessionInputState {
       pendingMaintenance: new Map(),
       maintenanceRevision: 0,
       maintenanceTimer: null,
+      disposals: [],
+      disposalTimer: null,
+      maintenanceRetryAt: 0,
       preparation: null,
       preparationOnMessage: false,
       preparing: null,
@@ -124,6 +130,31 @@ function cancelMaintenanceTimer(state: SessionInputState): void {
   state.maintenanceTimer = null
 }
 
+/** Cleanup owns its resource until it succeeds, including after replacement/exit. */
+function retireMaintenance(session: PtySession, state: SessionInputState, pending: PendingMaintenance): void {
+  if (!pending.dispose) return
+  state.disposals.push(pending.dispose)
+  drainDisposals(session, state)
+}
+
+function drainDisposals(session: PtySession, state: SessionInputState): void {
+  if (state.disposalTimer) return
+  while (state.disposals.length) {
+    try {
+      state.disposals[0]!()
+      state.disposals.shift()
+    } catch {
+      state.disposalTimer = setTimeout(() => {
+        state.disposalTimer = null
+        drainDisposals(session, state)
+        schedulePendingMaintenance(session, state)
+      }, 1000)
+      state.disposalTimer.unref?.()
+      return
+    }
+  }
+}
+
 function canRunMaintenance(session: PtySession, state: SessionInputState): boolean {
   return (
     session.state === 'running' &&
@@ -133,7 +164,8 @@ function canRunMaintenance(session: PtySession, state: SessionInputState): boole
     !state.active &&
     !state.preparation &&
     state.queue.length === 0 &&
-    state.pendingMaintenance.size > 0
+    state.pendingMaintenance.size > 0 &&
+    state.disposals.length === 0
   )
 }
 
@@ -150,24 +182,32 @@ function schedulePendingMaintenance(
 
   // Older clients send raw Ctrl+U immediately before session:submitText. Keep
   // this short reservation window so maintenance cannot take that prompt.
-  const delay = Math.max(0, state.lastRawInputAt + MAINTENANCE_INPUT_QUIET_MS - Date.now())
+  const delay = Math.max(
+    0,
+    state.lastRawInputAt + MAINTENANCE_INPUT_QUIET_MS - Date.now(),
+    state.maintenanceRetryAt - Date.now(),
+  )
   state.maintenanceTimer = setTimeout(() => {
     state.maintenanceTimer = null
     if (!canRunMaintenance(session, state)) return
     const first = state.pendingMaintenance.entries().next().value as [string, PendingMaintenance] | undefined
     if (!first) return
     const [maintenanceKey, pending] = first
-    let ready = false
+    let ready: boolean
     try {
       ready = pending.beforeSubmit?.() !== false
-    } finally {
-      if (!ready) {
-        pending.dispose?.()
-        state.pendingMaintenance.delete(maintenanceKey)
-        schedulePendingMaintenance(session, state, reason)
-      }
+    } catch {
+      state.maintenanceRetryAt = Date.now() + 1000
+      schedulePendingMaintenance(session, state, reason)
+      return
     }
-    if (!ready) return
+    if (!ready) {
+      state.pendingMaintenance.delete(maintenanceKey)
+      retireMaintenance(session, state, pending)
+      schedulePendingMaintenance(session, state, reason)
+      return
+    }
+    state.maintenanceRetryAt = 0
     startSubmission(session, state, {
       kind: 'maintenance',
       text: pending.text,
@@ -274,6 +314,7 @@ function finishSubmission(
   if (state.active !== active) return
   disposeActiveTimers(active)
   state.active = null
+  if (!submitted && active.kind === 'maintenance') state.maintenanceRetryAt = Date.now() + 1000
   active.written?.(submitted)
 
   const buffered = state.bufferedRawInput.splice(0)
@@ -338,7 +379,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
             if (pending && pending.revision === active.maintenanceRevision) {
               state.pendingMaintenance.delete(active.maintenanceKey)
               pending.submitted?.()
-              pending.dispose?.()
+              retireMaintenance(session, state, pending)
             }
           }
           if (active.kind === 'maintenance') {
@@ -545,7 +586,7 @@ export function requestMaintenanceSubmission(
   state.maintenanceRevision++
   const queuedAt = Date.now()
   const coalesced = state.pendingMaintenance.has(key)
-  state.pendingMaintenance.get(key)?.dispose?.()
+  const previous = state.pendingMaintenance.get(key)
   // Only the fixed skills maintenance key participates in this diagnostic lane.
   const context = key === 'reload-skills' ? telemetry : undefined
   state.pendingMaintenance.set(key, {
@@ -557,6 +598,7 @@ export function requestMaintenanceSubmission(
     dispose,
     submitted,
   })
+  if (previous) retireMaintenance(session, state, previous)
   const blockedBy: SkillsReloadEvent['blockedBy'] =
     session.state !== 'running'
       ? 'not-running'
@@ -608,10 +650,11 @@ export function clearSessionInputState(session: PtySession): void {
   state.preparation = null
   if (state.active) disposeActiveTimers(state.active)
   for (const pending of state.pendingMaintenance.values()) {
-    pending.dispose?.()
+    retireMaintenance(session, state, pending)
     recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {
       reason: 'teardown',
     })
   }
+  state.pendingMaintenance.clear()
   sessionInputStates.delete(session)
 }
