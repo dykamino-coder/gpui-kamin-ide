@@ -1,6 +1,7 @@
 // Main-turn lifecycle and terminal status share one precedence decision.
 import type { PtySession } from './types'
-import { sendToClient } from './session-io'
+import { sendToClient, writeInputToSession } from './session-io'
+import { terminalDelivery } from './terminal-delivery'
 import {
   getSessionInputSnapshot,
   isTerminalResponseInput,
@@ -42,12 +43,23 @@ export class SessionCliControl {
     private readonly session: PtySession,
     private readonly mod?: CliModTransport,
     onCapabilitiesChanged?: () => void,
+    /** A driver whose CLI has no mod but reports its turns itself (nativeStatus):
+     *  Bridge queues the messages sent during a turn (terminal-delivery.ts). */
+    options: { holdQueue?: boolean } = {},
   ) {
     controls.set(session, this)
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),
       () => session.pty.write('\x1b]7501;?\x1b\\'),
     )
+    if (!mod && options.holdQueue)
+      this.submissions = new CliSubmissions(
+        session,
+        terminalDelivery(session),
+        () => this.busy(),
+        // "Send now" on a queued message: Stop the turn; it goes once it ended.
+        () => this.busy() && writeInputToSession(session, '\x03'),
+      )
     if (mod) {
       // A replaced PTY can exit after its successor has taken over the same socket.
       const ownsTerminal = () => session.state === 'running' && !session.isRestarting
@@ -187,11 +199,13 @@ export class SessionCliControl {
 
   snapshot(): void {
     const hasMod = !!this.mod?.healthy() && this.modReady
+    // Receipts by id: the mod's, or Bridge's own queue for a CLI without one.
+    const receipts = this.mod ? hasMod : !!this.submissions
     sendToClient(this.session.ws, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
-      capable: hasMod && (this.submissions?.capable ?? true),
+      capable: receipts && (this.submissions?.capable ?? true),
     })
     if (!hasMod && this.osc === undefined) return
     const waiting = this.osc === 'blocked'

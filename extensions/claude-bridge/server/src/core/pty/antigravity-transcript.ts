@@ -51,6 +51,8 @@ export class AntigravityTranscript {
   private rewriteSteps = false
   /** Реально прочитанные байты: тест проверяет отсутствие повторного чтения. */
   bytesRead = 0
+  /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
+  compactTrigger?: () => 'manual' | 'auto'
 
   constructor(
     readonly input: string,
@@ -322,6 +324,7 @@ export class AntigravityTranscript {
         this.cursor.turnError = false
         this.cursor.turnInterrupted = false
       },
+      compactTrigger: () => this.compactTrigger?.() ?? 'auto',
       diagnostic: this.diagnostic,
     })
   }

@@ -1,0 +1,26 @@
+// Delivery receipts for a CLI without Bridge's mod whose driver reports its
+// turns authoritatively (hooks and status line), such as agy. The CLI's own
+// queue takes a message typed mid-turn without an id Bridge could follow, and
+// agy 1.5.20 puts that message back into its input line when the turn is
+// interrupted, where it stays unsent (live 02.12). So Bridge keeps the message
+// itself: the client gets a `queued` receipt with its id at once, the text is
+// typed when the CLI is idle again (at once after an interruption), and the
+// CLI's stored prompt row is the read receipt (cli-submissions.ts).
+import type { PtySession } from './types'
+import type { SubmissionTransport } from './cli-submissions'
+import { submitCoordinatedText } from './session-input-coordinator'
+
+export function terminalDelivery(session: PtySession): SubmissionTransport {
+  return {
+    holdsWhileBusy: true,
+    healthy: () => session.state === 'running',
+    submit(text, _fallback, _id, accepted, dropped) {
+      submitCoordinatedText(session, text, (sent) => (sent ? accepted?.() : dropped?.()))
+      return true
+    },
+    // Nothing is handed to the CLI while it is busy.
+    arm: () => false,
+    // A text given to the terminal cannot be taken back.
+    withdrawSubmission: () => false,
+  }
+}

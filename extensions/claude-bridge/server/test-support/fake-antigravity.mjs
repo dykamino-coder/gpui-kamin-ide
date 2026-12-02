@@ -455,6 +455,15 @@ async function turn(text) {
     ? '\n<ADDITIONAL_METADATA>\n/plan is a [Slash Command]:\n<PLAN>Plan carefully.</PLAN>\n</ADDITIONAL_METADATA>'
     : ''
   step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
+  if (text === '/compact') {
+    // As agy 1.5.20 live (02.12): the same conversation, its request row, then a
+    // compaction step with the summary it continues from.
+    step('CHECKPOINT', 'SYSTEM', { content: '# Resuming from a compaction\n\nFake summary of the conversation.' })
+    await status('idle')
+    await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: true })
+    process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
+    return
+  }
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
     step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
@@ -539,6 +548,8 @@ async function turn(text) {
 }
 let line = ''
 let queue = Promise.resolve()
+/** Lines entered and not yet run, oldest first. */
+const pendingLines = []
 let busy = false
 let canceled = false
 let exitArmedAt = 0
@@ -589,6 +600,12 @@ process.stdin.on('data', (chunk) => {
       // running, a second press exits the CLI.
       if (busy) {
         canceled = true
+        // As agy 1.5.20 live (02.12): the messages queued during the turn go
+        // back into the input line and stay there, unsent.
+        if (pendingLines.length) {
+          line = pendingLines.splice(0).join(' ')
+          fs.appendFileSync(state('fake-returned-input.txt'), `${line}\n`)
+        }
         continue
       }
       if (Date.now() - exitArmedAt < 2000) {
@@ -602,13 +619,20 @@ process.stdin.on('data', (chunk) => {
     if (char === '\r' || char === '\n') {
       const text = line
       line = ''
-      if (text)
+      if (text) {
+        // agy's own queue: a line entered during a turn waits for it.
+        pendingLines.push(text)
+        if (busy) fs.appendFileSync(state('fake-native-queue.txt'), `${text}\n`)
         queue = queue
-          .then(() => turn(text))
+          .then(() => {
+            const next = pendingLines.shift()
+            return next === undefined ? undefined : turn(next)
+          })
           .catch((error) => {
             process.stderr.write(`Fake agy failed: ${error.message}\n`)
             process.exit(1)
           })
+      }
     } else if (char === '\x15') line = ''
     else if (char === '\x7f') line = line.slice(0, -1)
     else line += char

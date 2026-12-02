@@ -55,13 +55,14 @@ export function trackTerminalCommand(session: PtySession, id: string, text: stri
   pending.set(session, list)
 }
 
-/** SessionStart from this session's CLI: settle the oldest command it completes. */
-export function settleTerminalCommand(session: PtySession, source: unknown, conversationId: unknown): void {
+/** SessionStart from this session's CLI: settle the oldest command it completes.
+ *  True when one was settled. */
+export function settleTerminalCommand(session: PtySession, source: unknown, conversationId: unknown): boolean {
   const list = pending.get(session)
-  if (!list?.length || typeof source !== 'string') return
+  if (!list?.length || typeof source !== 'string') return false
   const id = typeof conversationId === 'string' ? conversationId.toLowerCase() : ''
   const index = list.findIndex((item) => item.source === source && (item.target === undefined || item.target === id))
-  if (index < 0) return
+  if (index < 0) return false
   const [item] = list.splice(index, 1)
   const receipt = {
     type: 'session:submission',
@@ -78,6 +79,7 @@ export function settleTerminalCommand(session: PtySession, source: unknown, conv
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
   sendToClient(session.ws, receipt)
+  return true
 }
 
 /** Reattach: a client that missed a completion still learns it. */

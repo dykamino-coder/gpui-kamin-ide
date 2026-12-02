@@ -200,4 +200,121 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     client.send({ type: 'session:end' })
     client.close()
   }, 90_000)
+
+  it('queues a message sent during a turn with its receipt and delivers it at once after Stop', async () => {
+    // agy 1.5.20 sends no Stop hook after Ctrl+C (live 02.12): only its line and the prompt.
+    process.env.FAKE_AGY_CANCEL = 'screen'
+    const { getSession } = await import('./session-core')
+    const client = await Client.open(port)
+    client.send({
+      type: 'session:create',
+      token: 'tok-a',
+      protocolVersion: 1,
+      cwd: '/work/queue',
+      engine: 'antigravity',
+    })
+    const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error')
+    expect(created.type).toBe('session:created')
+    const dir = getSession(created.sessionId)!.settingsDir
+    client.send({ type: 'session:submitText', data: 'slow', submissionId: 'q-slow' })
+    await expect.poll(() => fs.existsSync(path.join(dir, 'fake-slow.running')), { timeout: 20_000 }).toBe(true)
+    const at = client.frames.length
+    client.send({ type: 'session:submitText', data: 'after stop', submissionId: 'q-next' })
+    // E4: Bridge's own receipt names the message and says it waits for the turn.
+    const queued = await client.next((f) => f.type === 'session:submission' && f.id === 'q-next', 20_000, at)
+    expect(queued).toMatchObject({ state: 'queued', cancelable: true, text: 'after stop' })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    // Not typed into agy's own queue, where a Ctrl+C would leave it unsent.
+    expect(fs.existsSync(path.join(dir, 'fake-native-queue.txt'))).toBe(false)
+    const stopped = Date.now()
+    client.send({ type: 'session:interrupt' })
+    const read = await client.next(
+      (f) => f.type === 'session:submission' && f.id === 'q-next' && f.state === 'read',
+      20_000,
+      at,
+    )
+    expect(read.uuid).toEqual(expect.any(String))
+    expect(Date.now() - stopped).toBeLessThan(10_000)
+    await client.next(
+      (f) => f.type === 'jsonl:entries' && JSON.stringify(f.entries ?? []).includes('Fake response: after stop'),
+      20_000,
+      at,
+    )
+    expect(fs.existsSync(path.join(dir, 'fake-returned-input.txt'))).toBe(false)
+    client.send({ type: 'session:end' })
+    client.close()
+    delete process.env.FAKE_AGY_CANCEL
+  }, 90_000)
+
+  it("settles the chat's /compact by agy's compaction step and marks it manual", async () => {
+    const client = await Client.open(port)
+    client.send({
+      type: 'session:create',
+      token: 'tok-a',
+      protocolVersion: 1,
+      cwd: '/work/compact',
+      engine: 'antigravity',
+    })
+    const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error')
+    expect(created.type).toBe('session:created')
+    client.send({ type: 'session:submitText', data: 'hello', submissionId: 'c-hello' })
+    await client.next((f) => f.type === 'session:submission' && f.id === 'c-hello' && f.state === 'read')
+    const at = client.frames.length
+    client.send({ type: 'session:submitText', data: '/compact', submissionId: 'c-compact' })
+    const done = await client.next(
+      (f) => f.type === 'session:submission' && f.id === 'c-compact' && f.committed === true,
+      20_000,
+      at,
+    )
+    expect(done.warning).toBeUndefined()
+    const boundary = await client.next(
+      (f) => f.type === 'jsonl:entries' && (f.entries ?? []).some((e: any) => e.subtype === 'compact_boundary'),
+      20_000,
+      at,
+    )
+    const entry = boundary.entries.find((e: any) => e.subtype === 'compact_boundary')
+    expect(entry.compactMetadata).toEqual({ trigger: 'manual' })
+    client.send({ type: 'session:end' })
+    client.close()
+  }, 90_000)
+
+  it('puts an idle chat to sleep and wakes it on the same agy conversation by the next message', async () => {
+    const { getSession } = await import('./session-core')
+    const { sweepIdleSessions } = await import('./session-hibernation')
+    const client = await Client.open(port)
+    client.send({
+      type: 'session:create',
+      token: 'tok-a',
+      protocolVersion: 1,
+      cwd: '/work/sleep',
+      engine: 'antigravity',
+    })
+    const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error')
+    expect(created.type).toBe('session:created')
+    client.send({ type: 'session:submitText', data: 'before sleep', submissionId: 'h-1' })
+    await client.next((f) => f.type === 'session:submission' && f.id === 'h-1' && f.state === 'read')
+    const first = getSession(created.sessionId)!
+    const conversation = first.cliConversationId
+    expect(conversation).toEqual(expect.any(String))
+    const at = client.frames.length
+    // An hour later the sweep finds the chat idle.
+    await expect.poll(() => sweepIdleSessions(Date.now() + 3_600_000), { timeout: 20_000 }).toBeGreaterThan(0)
+    await client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep', 20_000, at)
+    await expect.poll(() => first.state, { timeout: 20_000 }).toBe('exited')
+    client.send({ type: 'session:submitText', data: 'after sleep', submissionId: 'h-2' })
+    const restarted = await client.next((f) => f.type === 'session:restarted', 30_000, at)
+    const read = await client.next(
+      (f) => f.type === 'session:submission' && f.id === 'h-2' && f.state === 'read',
+      30_000,
+      at,
+    )
+    expect(read.uuid).toEqual(expect.any(String))
+    const woken = getSession(restarted.sessionId)!
+    expect(woken.cliConversationId).toBe(conversation)
+    expect(woken.settingsDir).toBe(first.settingsDir)
+    const argv = JSON.parse(fs.readFileSync(path.join(woken.settingsDir, 'fake-args.json'), 'utf8')) as string[]
+    expect(argv).toEqual(expect.arrayContaining(['--conversation', conversation!]))
+    client.send({ type: 'session:end' })
+    client.close()
+  }, 90_000)
 })

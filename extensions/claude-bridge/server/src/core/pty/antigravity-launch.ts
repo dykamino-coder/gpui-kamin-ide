@@ -306,6 +306,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       diagnostic,
       AGY_MODE_COMMANDS,
     )
+    // agy's /compact keeps the conversation and writes a compaction step
+    // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
+    // and the boundary says it was asked for, as Claude's manual compaction.
+    transcript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     if (!session) throw new Error('Session not registered')
     // First the watcher: it reports the new id (session:conversation-id, the
     // alias and link from the conversation left) as it moves to the new file.
@@ -905,7 +909,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       nativeHooks,
       permissionModes: AGY_PERMISSION_MODES,
     }
-    control = new SessionCliControl(session)
+    // agy's hooks and status line say when a turn runs: messages sent during
+    // one are queued by Bridge with receipts (terminal-delivery.ts).
+    control = new SessionCliControl(session, undefined, undefined, { holdQueue: true })
     control.parser.report = questionBeforePrompt
     host.register(session)
     // A chat that names its model at launch shows its limits at once.

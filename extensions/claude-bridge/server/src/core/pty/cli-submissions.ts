@@ -1,6 +1,5 @@
 // Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import type { PtySession } from './types'
-import type { CliModTransport } from './cli-mod-transport'
 import { getSessionInputSnapshot, isTerminalResponseInput, submitCoordinatedText } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
@@ -17,6 +16,8 @@ interface Submission {
   uuid?: string
   warning?: string
   interrupt?: boolean
+  /** Not sent: the client puts the text back into its input. */
+  rejected?: boolean
   /** Server time of acceptance: lets a client settle a lost receipt from the transcript. */
   createdAt: number
   /** Server time the mod reported the CLI accepted an idle submit. */
@@ -29,6 +30,25 @@ export interface CarriedSubmission {
   /** What the user wrote (the joining engine adds its own context). */
   text: string
   createdAt: number
+}
+
+/** How a submission reaches the CLI: its mod (cli-mod-transport.ts), or the
+ *  terminal for a CLI without one (terminal-delivery.ts). */
+export interface SubmissionTransport {
+  healthy(): boolean
+  /** `dropped`: the text never reached the CLI (a transport that knows it). */
+  submit(
+    text: string,
+    fallback: () => void,
+    submissionId?: string,
+    accepted?: () => void,
+    dropped?: () => void,
+  ): boolean
+  arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
+  withdrawSubmission(submissionId: string): boolean
+  /** The CLI's own queue cannot be addressed by id: a message stays with
+   *  Bridge, queued, while a turn runs and goes when the CLI is idle again. */
+  readonly holdsWhileBusy?: boolean
 }
 
 /** A text handed to the CLI whose stored prompt row is not seen yet. */
@@ -60,7 +80,7 @@ export class CliSubmissions {
 
   constructor(
     private session: PtySession,
-    private mod: CliModTransport,
+    private mod: SubmissionTransport,
     private busy: () => boolean,
     private abort: () => boolean,
   ) {
@@ -85,8 +105,21 @@ export class CliSubmissions {
       uuid: item.uuid,
       cancelable: item.state === 'queued',
       warning: item.warning,
+      ...(item.rejected ? { rejected: true } : {}),
       createdAt: item.createdAt,
     })
+  }
+
+  /** The transport dropped the text before it reached the CLI (a Ctrl+C while
+   *  it waited for the prompt): it was not sent, so it goes back to the user. */
+  private dropped(item: Submission): void {
+    if (this.items.get(item.id) !== item || item.state !== 'sending') return
+    this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+    if (this.dispatching === item.id) this.dispatching = undefined
+    item.state = 'cancelled'
+    item.rejected = true
+    item.warning = 'Not sent: the turn was stopped before this message reached the CLI.'
+    this.emit(item)
   }
 
   replay(): void {
@@ -234,6 +267,8 @@ export class CliSubmissions {
 
   rawInput(data: string): void {
     if (isTerminalResponseInput(data)) return
+    // Stop's Ctrl+C: what Bridge holds is not in the CLI's own queue to reorder.
+    if (this.mod.holdsWhileBusy && data === '\x03') return
     if (/\x1b(?:\[A|OA)/.test(data) || this.dispatching) this.disableReceipts()
   }
 
@@ -294,6 +329,8 @@ export class CliSubmissions {
       wait('Waiting for the CLI to finish interrupting the current turn.')
       return
     }
+    // Queued until the turn ends, or its interruption does: then at once.
+    if (this.mod.holdsWhileBusy && this.busy()) return
     if (!this.capable || !this.mod.healthy()) {
       this.fallback(item)
       return
@@ -307,7 +344,9 @@ export class CliSubmissions {
       const accepted = () => {
         item.acceptedAt = Date.now()
       }
-      if (!this.mod.submit(item.text, () => this.fallback(item), item.id, accepted)) this.fallback(item)
+      // Only a transport that can drop a text before the CLI got it reports so.
+      const dropped = this.mod.holdsWhileBusy ? [() => this.dropped(item)] : []
+      if (!this.mod.submit(item.text, () => this.fallback(item), item.id, accepted, ...dropped)) this.fallback(item)
     } else if (
       !this.mod.arm(
         item.id,
