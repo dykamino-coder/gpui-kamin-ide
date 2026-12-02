@@ -932,6 +932,15 @@ impl WindowProfiler {
         });
     }
 
+    // KaminIDE patch: expose the journal's exact active dispatch identity to recorders.
+    /// Start of the innermost active input, before its journal entry closes.
+    pub fn input_dispatch_start(&self) -> Option<Instant> {
+        self.active_activities.iter().rev().find_map(|activity| match activity {
+            WindowActivity::Input { started_at, .. } => Some(*started_at),
+            _ => None,
+        })
+    }
+
     /// Records the end of an input dispatch.
     pub fn end_input(&mut self, caused_invalidation: bool) {
         let Some(WindowActivity::Input { started_at, kind }) = self.active_activities.pop() else {
@@ -1393,6 +1402,22 @@ mod tests {
                 .iter()
                 .all(|event| !event_matches_window(*event, window_id))
         );
+    }
+
+    #[cfg(feature = "profiler")]
+    #[test]
+    fn recording_reads_the_active_exact_dispatch_before_it_closes() {
+        let mut profiler = WindowProfiler::new(WindowId::from(99)).unwrap();
+        assert_eq!(profiler.input_dispatch_start(), None);
+        let outer = Instant::now();
+        begin_input_at(&mut profiler, outer);
+        let inner = outer + Duration::from_nanos(1);
+        begin_input_at(&mut profiler, inner);
+        assert_eq!(profiler.input_dispatch_start(), Some(inner));
+        profiler.end_input(false);
+        assert_eq!(profiler.input_dispatch_start(), Some(outer));
+        profiler.end_input(false);
+        assert_eq!(profiler.input_dispatch_start(), None);
     }
 
     #[cfg(feature = "profiler")]

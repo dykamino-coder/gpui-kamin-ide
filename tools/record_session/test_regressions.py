@@ -106,6 +106,53 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(result["slow_repeat_submissions"][0]["why"][0]["code"],
                          "NO_NEW_DRAW_REASON_UNAVAILABLE")
 
+    def test_lossless_rotation_and_empty_rotated_tail(self):
+        lines = self.write([{"kind": "action", "seq": 1, "t": 1, "action": "key"}])
+        second = self.path.with_name("session.part1.jsonl")
+        prefix = lines[:-1]
+        more = [(json.dumps(r) + "\n").encode() for r in [
+            {"kind": "header", "format": 2},
+            {"kind": "cut", "part": 1, "dropped_lines": 0, "dropped_bytes": 0}]]
+        end = {"kind": "end", "part": 1, "lines": len(prefix + more),
+               "bytes": sum(map(len, prefix + more)), "actions": 1, "last_seq": 1}
+        self.path.write_bytes(b"".join(prefix))
+        second.write_bytes(b"".join(more) + (json.dumps(end) + "\n").encode())
+        self.assertEqual(self.summary()["evidence_status"], "complete")
+        second.write_bytes(b"")
+        session = read_session(self.path)
+        self.assertEqual(session["rows"][0]["seq"], 1)
+        self.assertEqual(session["completeness"], "interrupted")
+
+    def test_exact_ns_dispatch_boundaries_and_non_dispatch_rows(self):
+        self.write([
+            {"kind": "action", "t": 10, "action": "move", "dispatch_id": "10000100", "input": {"start_t": 10}},
+            {"kind": "action", "t": 10, "action": "hover", "derived": True, "dispatch_id": "10000100", "input": {"start_t": 10}},
+            {"kind": "action", "t": 10, "action": "move", "dispatch_id": "10000400", "input": {"start_t": 10}},
+            {"kind": "frame", "t": 16, "draw_start_t": 15},
+            {"kind": "action", "t": 20, "action": "key", "dispatch_id": "20000000", "input": {"start_t": 20}},
+            {"kind": "action", "t": 30, "action": "resize"},
+            {"kind": "action", "t": 40, "action": "key", "key": "f9"}])
+        result = self.summary()
+        self.assertEqual(result["dispatches"], 3)
+        self.assertEqual(result["actions_without_dispatch"], 2)
+        self.assertEqual([a["series_frames"] for a in result["actions"][:3]], [0, 0, 1])
+
+    def test_unknown_draw_submission_is_not_counted_as_repeat(self):
+        self.write([{"kind": "present_without_draw", "t": 200, "present_ms": 150}])
+        result = self.summary()
+        self.assertEqual(result["repeat_submissions"], [])
+        self.assertEqual(len(result["unpaired_submissions"]), 1)
+        self.assertEqual(result["slow_unpaired_submissions"][0]["why"][0]["code"], "DRAW_TIMING_UNAVAILABLE")
+
+    def test_cpu_after_skips_empty_sample_but_keeps_nearest_memory(self):
+        self.write([{"kind": "action", "t": 1, "action": "move"},
+                    {"kind": "action", "t": 2, "action": "key"},
+                    {"kind": "load", "t": 3, "cpu_core_pct": None, "private_bytes": 7},
+                    {"kind": "load", "t": 5, "cpu_from_t": 3, "cpu_core_pct": 25}])
+        item = self.summary()["actions"][0]
+        self.assertEqual(item["load_after"]["cpu_core_pct"], 25)
+        self.assertEqual(item["memory_after"]["private_bytes"], 7)
+
 
 if __name__ == "__main__":
     unittest.main()

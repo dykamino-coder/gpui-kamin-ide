@@ -1,7 +1,7 @@
 //! The owner's actions a session records: every pointer move, hover in
 //! and out of page elements, presses, wheel turns, keys, resizes and page
 //! opens; a session's start and end in the panel. The window's listeners
-//! exist only while a session records.
+//! exist from the first paint; the recorder gates admission.
 
 use super::Recorder;
 use crate::app::Browser;
@@ -35,6 +35,9 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
                     let _ = v.update(cx, |b, cx| {
+                        if !b.hud.recording() {
+                            return;
+                        }
                         b.record_pointer("press", e.position, window, cx)
                     });
                 }
@@ -56,11 +59,16 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                     };
                     let at = [f32::from(e.position.x), f32::from(e.position.y)];
                     let _ = v.update(cx, |b, cx| {
+                        if !b.hud.recording() {
+                            return;
+                        }
                         let target = b.pointed(e.position, window, cx).as_ref().map(element);
-                        b.record(|r, now| {
-                            r.action(
+                        b.record(window, |r, now, dispatch| {
+                            r.action_input(
                                 "wheel",
                                 now,
+                                (r.os_time)(),
+                                dispatch,
                                 json!({"at": at, "delta": delta, "target": target}),
                             )
                         })
@@ -111,9 +119,13 @@ impl Drop for crate::hud::Hud {
 
 impl Browser {
     /// Run `f` on the recorder when a session records.
-    pub fn record(&mut self, f: impl FnOnce(&mut Recorder, Instant)) {
+    pub fn record(
+        &mut self,
+        window: &Window,
+        f: impl FnOnce(&mut Recorder, Instant, Option<Instant>),
+    ) {
         if let Some(r) = self.hud.recorder.as_mut() {
-            f(r, Instant::now());
+            f(r, Instant::now(), window.input_dispatch_start());
         }
     }
 
@@ -146,30 +158,35 @@ impl Browser {
             return;
         };
         let os = (r.os_time)();
+        let dispatch = window.input_dispatch_start();
         let key = pointed.as_ref().map(|e| e.key);
         if key != r.under {
             let out = r.under;
             r.under = key;
             let target = pointed.as_ref().map(element);
-            r.action_at(
+            r.action_input(
                 "hover",
                 now,
                 os,
+                dispatch,
                 json!({"at": at, "out": out, "in": target, "derived": true}),
             );
         }
-        r.action_at(
+        r.action_input(
             action,
             now,
             os,
+            dispatch,
             json!({"at": at, "target": pointed.as_ref().map(element)}),
         );
     }
 
     /// A key the browser saw (its own shortcuts included).
-    pub fn record_key(&mut self, event: &gpui::KeyDownEvent) {
+    pub fn record_key(&mut self, event: &gpui::KeyDownEvent, window: &Window) {
         let key = event.keystroke.unparse();
-        self.record(|r, now| r.action("key", now, json!({"key": key})));
+        self.record(window, |r, now, dispatch| {
+            r.action_input("key", now, (r.os_time)(), dispatch, json!({"key": key}))
+        });
     }
 
     /// Start or stop a session (button and F9).
@@ -190,6 +207,8 @@ impl Browser {
             }
         }
         self.sync_hud_timer(window, cx);
-        cx.notify();
+        if self.hud.visible {
+            cx.notify();
+        }
     }
 }

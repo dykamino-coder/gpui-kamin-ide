@@ -34,10 +34,10 @@ class SessionTests(unittest.TestCase):
         self.write([
             {"kind": "load", "t": 0, "cpu_core_pct": 10, "private_bytes": 1048576},
             {"kind": "action", "seq": 1, "t": 10, "action": "wheel",
-             "target": {"tag": "main", "text": "مرحبا • 世界"}, "input": {"start_t": 9},
+             "target": {"tag": "main", "text": "مرحبا • 世界"}, "input": {"start_t": 9}, "dispatch_id": "9000000",
              "response": {"total_ms": 25, "frame_t": 34}},
             {"kind": "action", "seq": 2, "t": 11, "action": "hover",
-             "input": {"start_t": 9}, "no_response": "no_invalidation"},
+             "input": {"start_t": 9}, "dispatch_id": "9000000", "no_response": "no_invalidation"},
             {"kind": "frame", "seq": 3, "t": 34, "draw_start_t": 12,
              "phases_ms": {"style": 120, "layout": 5}, "draw_ms": 20,
              "present_ms": 2, "draws": [7, 8]},

@@ -24,8 +24,9 @@ impl Recorder {
         own: &[&Draw],
         inputs: &[Input],
         panel: &[(Instant, Instant)],
+        links: &super::identity::Links,
     ) -> Value {
-        let by = self.invalidated_by(row, own, inputs, panel);
+        let by = self.invalidated_by(row, own, inputs, panel, links);
         let cause = ["input", "panel", "other"]
             .into_iter()
             .find(|k| by.iter().any(|b| b["by"] == *k));

@@ -6,6 +6,7 @@
 //! the wait as input delay, processing and presentation; Gecko carries the
 //! input's time into the composition as a payload.
 
+use super::identity::Links;
 use super::sample::{Input, Row, Sample};
 use super::{Recorder, merge, ms};
 use kamin_html::why::{RebuildDraw as Draw, draw_phases_ms};
@@ -21,6 +22,7 @@ pub struct Pending {
     pub at: Instant,
     /// When the OS queued its event, as read in the handler.
     pub os: Option<Instant>,
+    pub dispatch: Option<Instant>,
     /// The engine draw its work joins (`open_draw` in the handler).
     pub draw: u64,
     pub line: Value,
@@ -57,22 +59,23 @@ impl Recorder {
             .collect();
         let mut inputs = std::mem::take(&mut self.inputs);
         inputs.extend(s.inputs.iter().copied());
+        let links = Links::collect(&mut self.pending, &inputs);
         self.frames += frames.len() as u64;
         for (row, own) in &frames {
-            self.line(self.frame_line(row, own, &inputs, panel));
+            self.line(self.frame_line(row, own, &inputs, panel, &links));
         }
         for d in draws.iter().filter(|d| d.records != [0; 4]) {
             self.line(self.rebuild_line(d));
         }
-        for (start, end) in &s.repeats {
-            self.line(json!({"kind": "repeat_present", "t": self.ms(*end),
+        for (start, end) in &s.unpaired {
+            self.line(json!({"kind": "present_without_draw", "t": self.ms(*end),
                 "present_start_t": self.ms(*start), "present_ms": ms(*end - *start),
                 "presentation_source": "gpui_platform_render_return",
                 "presentation_status": "unconfirmed", "renderer_success": null}));
         }
         // Frame attribution must see all pending actions before answer removes
         // them; reversing this order loses invalidated_by.actions in the file.
-        self.answer(&s.inputs, &frames, false);
+        self.answer(&frames, &links, false);
         self.inputs = s.inputs;
         if s.skipped > 0 || s.lost > 0 || more > 0 {
             let t = self.ms(Instant::now());
@@ -91,6 +94,7 @@ impl Recorder {
         own: &[&Draw],
         inputs: &[Input],
         panel: &[(Instant, Instant)],
+        links: &Links,
     ) -> Vec<Value> {
         let Some(dirty) = row.dirty_at else {
             return Vec::new();
@@ -100,9 +104,14 @@ impl Recorder {
         let input = (inputs.iter())
             .filter(|i| i.invalidated && overlaps((i.start, i.end)))
             .count();
-        let actions = (self.pending.iter())
-            .filter(|p| own.iter().any(|d| d.draw == p.draw))
-            .count();
+        let counts: Vec<_> = own.iter().filter_map(|d| links.0.get(&d.draw)).collect();
+        let actions: usize = counts.iter().map(|c| c.linked).sum();
+        let candidates: usize = counts.iter().map(|c| c.candidates).sum();
+        let dispatches = counts
+            .iter()
+            .flat_map(|c| c.dispatches.iter())
+            .collect::<std::collections::HashSet<_>>()
+            .len();
         let ticks = panel.iter().filter(|span| overlaps(**span)).count();
         let first_known = (panel.iter().any(|span| within(dirty, *span)))
             || inputs
@@ -110,7 +119,8 @@ impl Recorder {
                 .any(|i| i.invalidated && within(dirty, (i.start, i.end)));
         let mut by = Vec::new();
         if input > 0 {
-            by.push(json!({"by": "input", "inputs": input, "actions": actions}));
+            by.push(json!({"by": "input", "inputs": input, "actions": actions,
+                "candidates": candidates, "dispatches": dispatches}));
         }
         if ticks > 0 {
             by.push(json!({"by": "panel", "ticks": ticks}));
@@ -129,23 +139,26 @@ impl Recorder {
     }
 
     /// Write the actions whose frame is known; all of them when `last`.
-    pub(super) fn answer(&mut self, inputs: &[Input], frames: &[Frame<'_>], last: bool) {
+    pub(super) fn answer(&mut self, frames: &[Frame<'_>], links: &Links, last: bool) {
         let pending = std::mem::take(&mut self.pending);
         // Actions whose work joins one draw share its phases; each keeps
         // its own dispatch (`handling_ms`).
-        let draws: Vec<u64> = pending.iter().map(|p| p.draw).collect();
+        let frames: std::collections::HashMap<_, _> = frames
+            .iter()
+            .flat_map(|frame| frame.1.iter().map(move |d| (d.draw, frame)))
+            .collect();
         for mut p in pending {
-            if p.input.is_none() {
-                p.input = inputs
-                    .iter()
-                    .find(|i| within(p.at, (i.start, i.end)))
-                    .copied();
-            }
-            let frame = frames
-                .iter()
-                .find(|(_, own)| own.iter().any(|d| d.draw == p.draw));
+            let frame = frames.get(&p.draw).copied();
             let missing = match (p.input, frame) {
                 (Some(i), _) if !i.invalidated => Some("the input asked for no frame"),
+                (None, _) if p.dispatch.is_some() && (last || p.waited >= WAIT) => {
+                    Some("dispatch journal entry unavailable")
+                }
+                (None, _) if p.dispatch.is_some() => {
+                    p.waited += 1;
+                    self.pending.push(p);
+                    continue;
+                }
                 (_, Some(_)) => None,
                 _ if last => Some("the session ended before a frame presented its draw"),
                 _ if p.waited >= WAIT => Some("no presented frame of this window painted its draw"),
@@ -155,10 +168,13 @@ impl Recorder {
                     continue;
                 }
             };
-            let shared = draws.iter().filter(|d| **d == p.draw).count();
+            let counts = links.0.get(&p.draw);
             let mut line = self.action_line(p, frame.filter(|_| missing.is_none()), missing);
             if line["response"].is_object() {
-                line["response"]["draw_shared_by"] = json!(shared);
+                line["response"]["draw_shared_by"] = json!(counts.map_or(0, |c| c.linked));
+                line["response"]["draw_candidates"] = json!(counts.map_or(0, |c| c.candidates));
+                line["response"]["draw_dispatches"] =
+                    json!(counts.map_or(0, |c| c.dispatches.len()));
             }
             self.line(line);
         }
@@ -175,10 +191,10 @@ impl Recorder {
         // String encoding retains the full monotonic dispatch timestamp without
         // millisecond rounding collisions; derived hover and move share it.
         line["dispatch_id"] = p.input.map_or(Value::Null, |i| {
-            json!(format!(
-                "{}",
-                i.start.duration_since(self.started).as_nanos()
-            ))
+            json!(match i.start.checked_duration_since(self.started) {
+                Some(d) => d.as_nanos().to_string(),
+                None => format!("-{}", (self.started - i.start).as_nanos()),
+            })
         });
         line["input"] = p.input.map_or(Value::Null, |i| {
             json!({"os_t": os.map(|os| self.ms(os)), "start_t": self.ms(i.start),

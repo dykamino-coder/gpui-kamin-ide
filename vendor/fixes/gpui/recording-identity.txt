@@ -1,0 +1,5 @@
+Recording handlers need the exact active input start used by the completed
+InputTiming journal entry. Expose a read-only Window/WindowProfiler accessor
+instead of reconstructing identity from handler-time interval containment.
+See src/profiler/design.md for lifecycle and missing draw timing semantics.
+The host recording tests cover capture before paint and exact identity joins.

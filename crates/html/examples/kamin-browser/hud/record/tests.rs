@@ -122,6 +122,8 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     let draw = kamin_html::why::open_draw();
     r.action_at("press", before - ms(5), Some(before - ms(10)), json!({}));
     r.action_at("move", before - ms(18), Some(before - ms(20)), json!({}));
+    r.pending[0].dispatch = Some(input.start);
+    r.pending[1].dispatch = Some(moved.start);
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
     let phases = [ms(1), ms(0), ms(3), ms(0), ms(0), ms(2)];
     std::thread::sleep(ms(25));

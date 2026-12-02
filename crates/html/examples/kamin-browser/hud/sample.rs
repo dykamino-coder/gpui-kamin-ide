@@ -20,8 +20,8 @@ pub struct Sample {
     pub rows: Vec<Row>,
     /// Each platform input dispatch, only while a session records.
     pub inputs: Vec<Input>,
-    /// Submission of an already drawn scene, without a new frame/draw join.
-    pub repeats: Vec<(Instant, Instant)>,
+    /// Submission without available draw timing, including discarded draws.
+    pub unpaired: Vec<(Instant, Instant)>,
 }
 
 /// One presented frame of a recorded session.
@@ -80,7 +80,7 @@ impl Sample {
         Self {
             rows: std::mem::take(&mut self.rows),
             inputs: std::mem::take(&mut self.inputs),
-            repeats: std::mem::take(&mut self.repeats),
+            unpaired: std::mem::take(&mut self.unpaired),
             skipped: self.skipped,
             lost: self.lost,
             ..Default::default()

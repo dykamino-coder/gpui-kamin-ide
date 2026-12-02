@@ -114,7 +114,7 @@ impl Frames {
                     invalidated: input.caused_invalidation,
                 }),
                 Entry::Event(ForegroundEvent::Present(p)) if rows && p.window_id == self.window => {
-                    sample.repeats.push((p.present_start, p.present_end));
+                    sample.unpaired.push((p.present_start, p.present_end));
                 }
                 Entry::Boundary(IntervalBoundary::FrameSkipped(_)) => sample.skipped += 1,
                 // A pause between bursts is not a frame interval.

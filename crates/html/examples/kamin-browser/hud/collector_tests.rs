@@ -54,7 +54,7 @@ fn final_submission(cx: &mut TestAppContext, close_window: bool) {
     );
     assert_eq!(
         rows.iter()
-            .filter(|r| r["kind"] == "repeat_present")
+            .filter(|r| r["kind"] == "present_without_draw")
             .count(),
         1,
         "{text}"
@@ -70,11 +70,13 @@ fn final_submission(cx: &mut TestAppContext, close_window: bool) {
 }
 
 #[gpui::test]
-fn f9_drains_the_observed_final_frame_and_repeat(cx: &mut TestAppContext) {
+fn f9_drains_the_observed_final_frame_and_unpaired_submission(cx: &mut TestAppContext) {
     final_submission(cx, false);
 }
 
 #[gpui::test]
-fn closing_the_window_drains_the_observed_final_frame_and_repeat(cx: &mut TestAppContext) {
+fn closing_the_window_drains_the_observed_final_frame_and_unpaired_submission(
+    cx: &mut TestAppContext,
+) {
     final_submission(cx, true);
 }

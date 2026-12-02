@@ -7,7 +7,7 @@
 //!   gpui's dispatch of it, `response` the render-return proxy for that draw:
 //!   input delay, handling, presentation delay (DevTools' interaction parts)
 //!   and the draw's wall time by root phase; `draw_shared_by`: actions whose
-//!   work joined that draw (its phases are theirs together, `handling_ms`
+//!   invalidating dispatch joined that draw (its phases are shared, `handling_ms`
 //!   each one's own); or `no_response` and why;
 //! - `frame`: a submitted frame (presentation unconfirmed), its engine draws, `invalidated_by`
 //!   everything that asked for it (input dispatches with the actions joined
@@ -30,11 +30,14 @@
 //!
 //! Actions are held until the panel's tick and written joined, after that
 //! tick's frames, so `t` is not monotonic in the file: sort by it. Everything
-//! is written on the writer's thread. Nothing listens or writes while off.
+//! is written on the writer's thread. Listeners stay installed; admission is off
+//! outside a recording, before target queries or journal writes.
 //!
 //! Built and tested without `why-profiler`; only `input` (listeners, F9) needs it.
 
 // The panel's listeners and F9: the only part that needs `why-profiler`.
+#[path = "record/identity.rs"]
+mod identity;
 #[cfg(feature = "why-profiler")]
 #[path = "record/input.rs"]
 pub mod input;
@@ -157,27 +160,6 @@ impl Recorder {
         self.writer.line(line);
     }
 
-    /// One action of the owner handled at `at`, with its fields; the OS
-    /// time of the event being handled is read now.
-    pub fn action(&mut self, action: &str, at: Instant, fields: Value) {
-        let os = (self.os_time)();
-        self.action_at(action, at, os, fields);
-    }
-
-    fn action_at(&mut self, action: &str, at: Instant, os: Option<Instant>, fields: Value) {
-        self.actions += 1;
-        let mut line = json!({"action": action});
-        merge(&mut line, fields);
-        self.pending.push(join::Pending {
-            at,
-            os,
-            draw: kamin_html::why::open_draw(),
-            line,
-            input: None,
-            waited: 0,
-        });
-    }
-
     /// The process and GPU load sampled now; the panel's line about the session.
     pub fn load(&mut self, load: Value) -> String {
         let mut line = json!({"t": self.ms(Instant::now()), "kind": "load"});
@@ -201,7 +183,7 @@ impl Recorder {
         // slowdown): they wait for room instead of being dropped, as the
         // `end` line does; the writer is joined next anyway.
         self.writer.wait_for_room();
-        self.answer(&[], &[], true);
+        self.answer(&[], &identity::Links::default(), true);
         let t = self.ms(Instant::now());
         let path = (self.writer).finish(
             json!({"t": t, "actions": self.actions, "frames": self.frames, "stopped_by": how}),

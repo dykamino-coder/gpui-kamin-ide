@@ -6,6 +6,7 @@ import json
 
 from .read import number
 from .timing import frame_cost
+from .identity import boundaries
 
 
 def work_ms(frame):
@@ -38,7 +39,7 @@ def build_summary(session):
     actions = sorted((r for r in rows if r["kind"] == "action"), key=lambda r: r["t"])
     load_times = [r["t"] for r in loads]
     frame_times = [r.get("draw_start_t", r["t"]) for r in frames]
-    starts = sorted({(a.get("input") or {}).get("start_t", a["t"]) for a in actions})
+    frame_ns = [round(t * 1_000_000) for t in frame_times]
 
     def reasons(frame):
         return [{"draw": draw, "code": "REBUILD_REASON" if rebuilds.get(draw, {}).get("cause") else "NO_REBUILD_REASON",
@@ -58,17 +59,18 @@ def build_summary(session):
     def after(t):
         index = bisect_left(load_times, t)
         # With interval metadata, CPU must be entirely on the requested side.
-        return next((r for r in loads[index:]
-                     if not number(r.get("cpu_from_t")) or r["cpu_from_t"] >= t), None)
+        candidates = [r for r in loads[index:]
+                      if not number(r.get("cpu_from_t")) or r["cpu_from_t"] >= t]
+        return next((r for r in candidates if number(r.get("cpu_core_pct"))),
+                    candidates[0] if candidates else None)
 
     result = []
-    for action in actions:
-        start = (action.get("input") or {}).get("start_t", action["t"])
-        index = bisect_right(starts, start)
-        until = starts[index] if index < len(starts) else float("inf")
+    for action, (start_ns, until_ns) in zip(actions, boundaries(actions)):
+        start = start_ns / 1_000_000
+        until = until_ns / 1_000_000 if until_ns is not None else float("inf")
         # Frames whose draw starts in this dispatch burst; shared dispatches
         # intentionally have the same burst. No time-only response inference.
-        burst = frames[bisect_left(frame_times, start):bisect_left(frame_times, until)]
+        burst = frames[bisect_left(frame_ns, start_ns):bisect_left(frame_ns, until_ns) if until_ns is not None else len(frames)]
         response = action.get("response")
         worst = max(burst, key=work_ms, default=None)
         confirmed = response and response.get("presentation_status") == "confirmed"
@@ -78,6 +80,7 @@ def build_summary(session):
                        "render_return_proxy_ms": response.get("total_ms") if response and not confirmed else None,
                        "presentation_status": "confirmed" if confirmed else "unconfirmed_render_return",
                        "series_status": status, "observed_series_from_t": start,
+                       "series_from_ns": str(start_ns), "series_until_ns": str(until_ns) if until_ns is not None else None,
                        "observed_series_until_t": until if number(until) else None,
                        "series_from_t": start if complete else None,
                        "series_until_t": until if complete and number(until) else None,
@@ -86,11 +89,17 @@ def build_summary(session):
                        "worst_frame": frame_info(worst) if worst and complete else None,
                        "observed_worst_frame": frame_info(worst) if worst else None,
                        "load_before": before(start),
+                       "memory_after": loads[bisect_left(load_times, until)] if complete and number(until) and bisect_left(load_times, until) < len(loads) else None,
                        "load_after": after(until) if complete and number(until) else None})
     return {"files": session["files"], "header": session["header"],
             "evidence_status": session.get("evidence_status", "incomplete"),
+            "completeness": session.get("completeness", "complete" if complete else "lost"),
             "counts_status": "exact" if complete else "surviving_evidence_only",
-            "dispatches": len({a.get("dispatch_id") or (a.get("input") or {}).get("start_t", a["t"]) for a in actions if not a.get("derived")}),
+            "dispatches": len({a["dispatch_id"] for a in actions if a.get("dispatch_id") is not None}),
+            "actions_without_dispatch": sum(a.get("dispatch_id") is None for a in actions),
+            "unpaired_submissions": [r for r in rows if r["kind"] == "present_without_draw"],
+            "slow_unpaired_submissions": [{**r, "why": [{"code": "DRAW_TIMING_UNAVAILABLE"}]}
+                                          for r in rows if r["kind"] == "present_without_draw" and r.get("present_ms", 0) > 100],
             "repeat_submissions": [r for r in rows if r["kind"] == "repeat_present"],
             "slow_repeat_submissions": [{**r, "why": [{"code": "NO_NEW_DRAW_REASON_UNAVAILABLE"}]}
                                         for r in rows if r["kind"] == "repeat_present" and r.get("present_ms", 0) > 100],
@@ -135,7 +144,7 @@ def summarize(session, as_json=False):
     lines = [f"SESSION {', '.join(summary['files'])}",
              f"header={compact(summary['header'])}",
              f"{len(summary['actions'])} actions {dict(sorted(counts.items()))}; {summary['frames']} frames",
-             f"Evidence={summary['evidence_status']}; counts={summary['counts_status']}; physical dispatches={summary['dispatches']}",
+             f"Evidence={summary['evidence_status']}; completeness={summary['completeness']}; counts={summary['counts_status']}; physical dispatches={summary['dispatches']}; actions without dispatch={summary['actions_without_dispatch']}",
              "Times are session milliseconds. Render-return proxy is NOT confirmed presentation (renderer success unknown).",
              "Series: frame draws from this dispatch until the next distinct dispatch; temporal, not causal.",
              "Worst: strongest busy-work lower bound including nonoverlapping tails; span union includes root gaps.",
@@ -153,9 +162,12 @@ def summarize(session, as_json=False):
             f"  worst {frame_text(item['worst_frame'])}",
             f"  before {load_text(item['load_before'])}",
             f"  after  {load_text(item['load_after'])}",
+            f"  nearest memory after {load_text(item['memory_after'])}",
         ])
     lines.append(f"FRAMES OVER 100 ms: {len(summary['slow_frames'])} (work, dirty->present, or root-attempt span)")
     lines.extend(f"  slow={fmt(f['slow_ms'])} ms {frame_text(f)}" for f in summary["slow_frames"])
     lines.append(f"REPEAT SUBMISSIONS: {len(summary['repeat_submissions'])}; over 100 ms: {len(summary['slow_repeat_submissions'])}")
     lines.extend(f"  {compact(r)}" for r in summary["slow_repeat_submissions"])
+    lines.append(f"SUBMISSIONS WITHOUT DRAW TIMING: {len(summary['unpaired_submissions'])}; over 100 ms: {len(summary['slow_unpaired_submissions'])}")
+    lines.extend(f"  {compact(r)}" for r in summary["slow_unpaired_submissions"])
     return "\n".join(lines)

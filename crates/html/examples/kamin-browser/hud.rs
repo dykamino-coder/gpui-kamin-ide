@@ -5,6 +5,9 @@
 #[path = "hud/collector_tests.rs"]
 mod collector_tests;
 #[cfg(all(test, feature = "why-profiler"))]
+#[path = "record_identity_tests.rs"]
+mod record_identity_tests;
+#[cfg(all(test, feature = "why-profiler"))]
 #[path = "record_tests.rs"]
 mod record_tests;
 

@@ -85,6 +85,8 @@ pub enum ForegroundEvent {
     /// A completed window draw.
     Draw(FrameTiming),
     /// Work spent submitting a frame to the platform.
+    // KaminIDE patch: absent paired draw timing does not prove a repeated scene.
+    /// Submission without valid draw timing, including discarded frame samples.
     Present(PresentTiming),
     /// Aggregate of task polls below [`TASK_POLL_FLOOR`], flushed before the
     /// next individually retained event or interval boundary.

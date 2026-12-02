@@ -81,7 +81,7 @@ impl Browser {
 
     fn shortcut(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(feature = "why-profiler")]
-        self.record_key(event);
+        self.record_key(event, window);
         match (event.keystroke.modifiers.alt, event.keystroke.key.as_str()) {
             (_, "f3") => self.toggle_hud(window, cx),
             (_, "f4") => {
@@ -171,7 +171,7 @@ impl Render for Browser {
             root = root.child(self.selector(cx));
         }
         #[cfg(feature = "why-profiler")]
-        if self.hud.recording() {
+        {
             root = root.child(crate::hud::record::input::listeners(cx));
         }
         if self.hud.visible {

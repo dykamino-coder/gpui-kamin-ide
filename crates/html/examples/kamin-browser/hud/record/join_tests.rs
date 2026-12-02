@@ -12,6 +12,35 @@ fn never() -> Option<Instant> {
 }
 
 #[test]
+fn dense_candidates_count_only_linked_actions_and_unique_exact_dispatches() {
+    let mut r = Recorder::create(temp("dense-identity"), 1, json!({}), LIMIT, never).unwrap();
+    let start = Instant::now();
+    let mut inputs = Vec::new();
+    for n in 0..1200_u64 {
+        let id = start + Duration::from_nanos(n / 2);
+        if n % 2 == 0 {
+            inputs.push(Input {
+                start: id,
+                end: id + Duration::from_millis(1),
+                invalidated: n < 600,
+            });
+        }
+        r.action_input("move", start, None, Some(id), json!({}));
+    }
+    // All handler times overlap all dispatches; only the captured identity can join them.
+    let links = identity::Links::collect(&mut r.pending, &inputs);
+    assert_eq!(links.0.len(), 1);
+    let count = links.0.values().next().unwrap();
+    assert_eq!(
+        (count.candidates, count.linked, count.dispatches.len()),
+        (1200, 600, 300)
+    );
+    for (p, n) in r.pending.iter().zip(0..1200_u64) {
+        assert_eq!(p.input.unwrap().start, start + Duration::from_nanos(n / 2));
+    }
+}
+
+#[test]
 fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_handling() {
     let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
     let _sub = journal::subscribe_thread();
@@ -35,6 +64,15 @@ fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_ha
     let draw = kamin_html::why::open_draw();
     r.action_at("hover", t0 + ms(3), None, json!({}));
     r.action_at("press", t0 + ms(7), None, json!({}));
+    r.action_at("move", t0 + ms(15), None, json!({}));
+    let no_frame = Input {
+        start: t0 + ms(14),
+        end: t0 + ms(16),
+        invalidated: false,
+    };
+    for (pending, input) in r.pending.iter_mut().zip([hover, press, no_frame]) {
+        pending.dispatch = Some(input.start);
+    }
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
     // The root's attempt begins in `update_rendering`, before the window draw.
     let began = t0 + ms(14);
@@ -54,7 +92,7 @@ fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_ha
     };
     let sample = Sample {
         rows: vec![frame],
-        inputs: vec![hover, press],
+        inputs: vec![hover, press, no_frame],
         ..Default::default()
     };
     r.frames(sample, &[tick]);
@@ -69,7 +107,7 @@ fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_ha
     assert_eq!(f["cause"], "input", "{f}");
     assert_eq!(
         f["invalidated_by"],
-        json!([{"by": "input", "inputs": 2, "actions": 2}, {"by": "panel", "ticks": 1}])
+        json!([{"by": "input", "inputs": 2, "actions": 2, "candidates": 3, "dispatches": 2}, {"by": "panel", "ticks": 1}])
     );
     // The phases began before the window draw: readable from the file.
     let (from, draw_start) = (f["phases_from_t"].as_f64(), f["draw_start_t"].as_f64());
