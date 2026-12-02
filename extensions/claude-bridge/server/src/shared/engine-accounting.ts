@@ -48,10 +48,13 @@ export function isEngineUsageLine(line: Line | null | undefined): boolean {
   return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && lineEngine(line) !== 'claude'
 }
 
-/** System subtype of a line with the cost an engine reports itself for its
- *  conversation: `costUsd` is the increase since its previous report, so the
- *  lines of a conversation add up to the engine's own total. */
+/** Native cost observations. Legacy records contain increments; records with
+ * costMode=cumulative contain the conversation total, folded by the projection. */
 export const ENGINE_COST_SUBTYPE = 'engine_cost'
+
+export function isServiceUsage(line: Line & { usageKind?: unknown }): boolean {
+  return isEngineUsageLine(line) && line.usageKind === 'service'
+}
 
 /** A non-Claude `system/engine_cost` line with a finite, non-negative amount. */
 export function engineCostOf(line: (Line & { costUsd?: unknown }) | null | undefined): number | null {

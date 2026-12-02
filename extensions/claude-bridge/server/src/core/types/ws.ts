@@ -9,6 +9,7 @@ import type { ToolDefinition, TreeNode } from './pty'
 
 export interface WsMsgSessionCreate {
   type: 'session:create'
+  effort?: string
   hookSyncFailed?: boolean
   codexHookProtocol?: 1
   token: string
@@ -110,6 +111,7 @@ export interface WsMsgSessionEnd {
 /** Client requests session resume */
 export interface WsMsgSessionResume {
   type: 'session:resume'
+  effort?: string
   hookSyncFailed?: boolean
   codexHookProtocol?: 1
   /** Missing transcript returns session:resume-not-found without spawning. */

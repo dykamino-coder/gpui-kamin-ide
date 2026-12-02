@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   effort: null as { effort: string; timestamp: string } | null,
   spawn: vi.fn((_cmd: string, _args: string[], _options: { env: Record<string, string> }) => ({
     pid: 1,
+    onData: vi.fn(() => ({ dispose() {} })),
     onExit: vi.fn((_callback: (event: { exitCode: number }) => void) => ({ dispose() {} })),
     kill() {},
   })),
@@ -55,6 +56,7 @@ vi.mock('./session-io', () => ({
   attachStartupAutoResponder: vi.fn(),
   attachOutputDebounce: vi.fn(),
   clearInputThrottle: vi.fn(),
+  closeTerminalQueue: vi.fn(),
 }))
 vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: h.streaming }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), infoLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))

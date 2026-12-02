@@ -8,6 +8,9 @@ export interface OpenSession {
   conversationId?: string
   sessionTitle?: string
   workspacePermission?: string
+  engine?: string
+  model?: string
+  effort?: string
   label: string
   createdAt: string
 }
@@ -45,6 +48,7 @@ export class WorkspaceSessionState {
             !Number.isSafeInteger(Number(tab.label.slice(1))) || !text(tab.createdAt, 64) ||
             !Number.isFinite(Date.parse(tab.createdAt)) ||
             !(tab.conversationId === undefined || text(tab.conversationId, 128)) ||
+            !['engine', 'model', 'effort'].every(key => tab[key] === undefined || text(tab[key], 256)) ||
             !(tab.sessionTitle === undefined || typeof tab.sessionTitle === 'string' && tab.sessionTitle.length <= 65536)) return empty
         ids.add(tab.id)
       }
@@ -55,8 +59,8 @@ export class WorkspaceSessionState {
 
   save(tabs: OpenSession[], active: string | null): void {
     const state: SessionState = { version: 1, scope: this.scope, active,
-      tabs: tabs.map(({ id, cwd, conversationId, sessionTitle, label, createdAt, workspacePermission }) =>
-        ({ id, cwd, conversationId, sessionTitle, label, createdAt, workspacePermission })) }
+      tabs: tabs.map(({ id, cwd, conversationId, sessionTitle, label, createdAt, workspacePermission, engine, model, effort }) =>
+        ({ id, cwd, conversationId, sessionTitle, label, createdAt, workspacePermission, engine, model, effort })) }
     const temporary = `${this.file}.tmp`
     fs.writeFileSync(temporary, JSON.stringify(state), { mode: 0o600 })
     fs.renameSync(temporary, this.file)

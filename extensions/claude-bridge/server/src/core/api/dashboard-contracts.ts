@@ -328,6 +328,10 @@ export const dashboardContracts: Contract[] = [
     },
   ),
   d('GET', '/users', 'Users and token/cost totals', z.array(s.user), { ...admin, query: s.engineQuery }),
+  d('GET', '/costs', 'Every engine spend over the last N days, per UTC hour', s.costSeries, {
+    ...admin,
+    query: s.engineQuery.extend({ days: s.integerQuery.optional() }),
+  }),
   d('GET', '/users/:userName/requests', 'Recent requests for one user', z.array(s.requestLog), {
     query: z.object({ limit: s.integerQuery.optional() }),
   }),

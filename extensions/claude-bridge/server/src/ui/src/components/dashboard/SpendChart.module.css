@@ -1,0 +1,82 @@
+/* Spend card: per-engine cards over the shared Usage chart frame
+   (UsageChart.module.css). --engine is the registry color of the card's engine. */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-secondary);
+  border-left: 3px solid var(--engine);
+  border-radius: var(--radius-md);
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cardIcon {
+  display: inline-flex;
+  color: var(--engine);
+}
+
+.cardName {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amount {
+  font-size: 20px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.share {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bg-quaternary);
+  overflow: hidden;
+}
+
+.share span {
+  display: block;
+  height: 100%;
+  background: var(--engine);
+}
+
+.caption {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grid {
+  stroke: var(--border-secondary);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.axis {
+  font-size: 10px;
+  fill: var(--text-muted);
+  font-family: var(--font-mono);
+}

@@ -98,6 +98,27 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
     for (const call of calls.splice(0)) closeCall(call)
   }
   const kind = stepKind(row.type)
+  const writeUsage = () => {
+    const tokens = (name: string) => (Number.isSafeInteger(row[name]) && Number(row[name]) > 0 ? Number(row[name]) : 0)
+    const usage = {
+      input_tokens: tokens('input_tokens'),
+      cache_read_input_tokens: tokens('cache_read_tokens'),
+      output_tokens: tokens('output_tokens'),
+    }
+    const model = typeof row.model === 'string' ? row.model : undefined
+    // Native response and CHECKPOINT usage; bookkeeping never becomes a parent.
+    if (usage.input_tokens + usage.cache_read_input_tokens + usage.output_tokens > 0)
+      write(
+        {
+          ...base(id(':usage'), 'system'),
+          subtype: ENGINE_USAGE_SUBTYPE,
+          usageKind: kind === 'compact' ? 'service' : 'response',
+          ...(model ? { model } : {}),
+          usage,
+        },
+        false,
+      )
+  }
   // A cleared or invalid step is not shown, but it holds its step_index, so a
   // later result's position counts it by its kind: any other step is a gap; a
   // tool step is its call's result, and that call is answered with nothing.
@@ -142,20 +163,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           ...base(id(), 'assistant'),
           message: { role: 'assistant', content: blocks, ...(model ? { model } : {}) },
         })
-      const tokens = (name: string) =>
-        Number.isSafeInteger(row[name]) && Number(row[name]) > 0 ? Number(row[name]) : 0
-      // input_tokens excludes cache reads (live agy 1.5.20: 2207 fresh + 7982 cached).
-      const usage = {
-        input_tokens: tokens('input_tokens'),
-        cache_read_input_tokens: tokens('cache_read_tokens'),
-        output_tokens: tokens('output_tokens'),
-      }
-      // Bookkeeping, not conversation: like codex, it does not become the parent.
-      if (usage.input_tokens + usage.cache_read_input_tokens + usage.output_tokens > 0)
-        write(
-          { ...base(id(':usage'), 'system'), subtype: ENGINE_USAGE_SUBTYPE, ...(model ? { model } : {}), usage },
-          false,
-        )
+      writeUsage()
       if (status === 'ERROR') error()
       else if (failed) ctx.turnNote(id(':note'), INTERRUPTED, 'info', true)
       return
@@ -173,6 +181,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       error()
       return
     case 'compact':
+      writeUsage()
       write({
         ...base(id(), 'system'),
         subtype: 'compact_boundary',

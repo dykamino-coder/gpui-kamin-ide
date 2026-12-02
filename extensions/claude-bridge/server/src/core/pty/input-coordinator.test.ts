@@ -5,6 +5,7 @@ import {
   notifySessionAttachmentChanged,
   prepareAtFirstPrompt,
   requestMaintenanceSubmission,
+  submitCoordinatedText,
   setSessionPromptReady,
 } from './session-input-coordinator'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
@@ -65,6 +66,66 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each([
+    ['Esc then delayed Ctrl+U', '\x1b', 1500, '\x15', false],
+    ['Esc then Ctrl+U', '\x1b', 0, '\x15', false],
+    ['Esc then Ctrl+C', '\x1b', 0, '\x03', false],
+    ['Esc Esc then Ctrl+U', '\x1b\x1b', 0, '\x15', false],
+    ['Esc then text', '\x1b', 0, 'text', true],
+    ['expired CSI then text', '\x1b[', 1500, 'A', true],
+  ] as const)('%s does not swallow an edit control or ordinary text', (_name, prefix, pause, next, dirty) => {
+    const f = fakePty()
+    if (!dirty) writeInputToSession(f.session, 'draft')
+    writeInputToSession(f.session, prefix)
+    vi.advanceTimersByTime(pause)
+    writeInputToSession(f.session, next)
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(dirty)
+  })
+
+  it('teardown refuses active and queued sends exactly once without writing again', () => {
+    const f = fakePty()
+    const active = vi.fn()
+    const queued = vi.fn()
+    submitCoordinatedText(f.session, 'active', active)
+    submitCoordinatedText(f.session, 'queued', queued)
+    const before = [...f.writes]
+    clearSessionInputState(f.session)
+    clearSessionInputState(f.session)
+    vi.advanceTimersByTime(5000)
+    expect(active).toHaveBeenCalledExactlyOnceWith(false)
+    expect(queued).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.writes).toEqual(before)
+  })
+  it('rejects an oversized prepared B and wakes C after A releases the prompt', () => {
+    const f = fakePty()
+    const accepted = vi.fn()
+    const written = vi.fn()
+    submitCoordinatedText(f.session, 'A')
+    submitCoordinatedText(f.session, 'B', written, () => ({ text: 'x'.repeat(131_073), accepted }))
+    submitCoordinatedText(f.session, 'C')
+    finishSubmission(f, 'A')
+    expect(written).toHaveBeenCalledExactlyOnceWith(false)
+    expect(accepted).not.toHaveBeenCalled()
+    finishSubmission(f, 'C')
+    expect(f.pastes()).toEqual(['\x1b[200~A\x1b[201~', '\x1b[200~C\x1b[201~'])
+    expect(getSessionInputSnapshot(f.session).queuedSubmissions).toBe(0)
+  })
+  it.each(
+    ['\x1b[A', '\x1b[B', '\x1bOA', '\x1bOB'].flatMap((sequence) =>
+      Array.from({ length: sequence.length - 1 }, (_, n) => [sequence, n + 1] as const),
+    ),
+  )('never creates a draft for a menu arrow %j split at %i', (sequence, split) => {
+    const f = fakePty()
+    f.session.arrowsNavigate = () => true
+    writeInputToSession(f.session, sequence.slice(0, split))
+    // The menu can disappear between the prefix and final byte.
+    f.session.arrowsNavigate = () => false
+    writeInputToSession(f.session, sequence.slice(split))
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(false)
+    submitTextToSession(f.session, 'next question')
+    finishSubmission(f, 'next question')
+    expect(f.pastes()).toHaveLength(1)
+  })
   it.each([0, 25, 50, 100])('retains an accepted generation interrupted %i ms before Enter', (delay) => {
     const f = fakePty()
     const release = vi.fn()
@@ -276,8 +337,9 @@ describe('PTY input coordinator', () => {
 
   it('lets Ctrl+C bypass the transaction and cancel delayed/queued sends', () => {
     const f = fakePty()
-    submitTextToSession(f.session, 'first')
-    submitTextToSession(f.session, 'second')
+    Object.assign(f.session.ws, { readyState: 1 })
+    submitTextToSession(f.session, 'first', 'cancel-first')
+    submitTextToSession(f.session, 'second', 'cancel-second')
     vi.advanceTimersByTime(CLEAR_SETTLE_MS)
     f.echo('first')
 
@@ -287,6 +349,16 @@ describe('PTY input coordinator', () => {
     expect(f.writes).not.toContain('\r')
     expect(f.pastes()).toEqual(['\x1b[200~first\x1b[201~'])
     expect(f.writes.at(-1)).toBe('\x03')
+    const outcomes = vi
+      .mocked(f.session.ws.send)
+      .mock.calls.map(([raw]) => JSON.parse(String(raw)))
+      .filter((frame) => frame.rejected || frame.committed)
+    expect(outcomes).toEqual(
+      expect.arrayContaining(
+        ['cancel-first', 'cancel-second'].map((id) => expect.objectContaining({ id, rejected: true })),
+      ),
+    )
+    expect(outcomes).toHaveLength(2)
     expect(getSessionInputSnapshot(f.session).queuedSubmissions).toBe(0)
   })
 

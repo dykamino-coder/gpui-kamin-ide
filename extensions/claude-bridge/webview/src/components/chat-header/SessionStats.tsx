@@ -69,11 +69,8 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     // segment-scoped stat visibly JUMPS between compacts and the number churns.
     // Bypass segmentation during replay: compute over the resident store as the
     // live segment — a value that only converges, never leaps to an old compact.
-    // Restrict stats to the currently-selected compact segment so the
-    // context-pressure bar AND the cost reflect just the conversation the user is
-    // actually looking at. On "Current" (default) this is the post-compact range;
-    // on an archived segment the user sees what THAT sub-conversation cost / how
-    // full it got before compaction kicked in.
+    // Context follows the selected segment. Cost always uses the full journal,
+    // including earlier reports that establish a cumulative conversation total.
     const segs = replayingNow ? [] : compactSegments.value
     const segIdx = segIdxNow
     const range = segs.length > 0 ? segs[segIdx] : null
@@ -81,7 +78,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     // The live "Current" segment (the last one, or the whole session when there
     // are no compactions) reflects the CURRENT window; an archived one its peak.
     const isLiveSegment = segs.length === 0 || segIdx === segs.length - 1
-    const out = computeContextStats(entries, isLiveSegment, model, session)
+    const out = computeContextStats(entries, isLiveSegment, model, session, undefined, allEntries)
     statsCache.key = key
     statsCache.value = out
     return out
@@ -90,13 +87,8 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   const s = stats.value
   if (!s) return null
 
-  // The cost is a CUMULATIVE sum over the segment. While history is still
-  // replaying it is computed over the resident store, which grows as older
-  // compacts stream in — so the number creeps up and then snaps down to the
-  // current-segment total the instant replay completes and segmentation kicks
-  // back in. That visible churn is the "деньги прыгали" report. `used`/`pct`
-  // come from the LATEST turn (loaded first, stable), so only the cost is held
-  // back: show a placeholder until the sum has settled.
+  // Reverse replay loads newer reports before the usage they cover. Show a
+  // placeholder until the full session's accounting has settled.
   const replayingId = activeTabId.value
   const costSettling = replayingId ? replayProgressByTab.value.get(replayingId) != null : false
 
@@ -159,7 +151,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
           title={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
-          style={CHIP_STYLE}
+          style={`${CHIP_STYLE}max-width:100%;height:auto;min-height:18px;padding-top:3px;padding-bottom:3px`}
         >
           {costSettling
             ? <span style="color:var(--text-disabled);font-weight:600">{costText}</span>
@@ -218,7 +210,7 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
  *  shifting while a sum grows. */
 export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
   return (
-    <span style="display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums">
+    <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}

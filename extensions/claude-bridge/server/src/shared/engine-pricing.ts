@@ -72,6 +72,20 @@ export function pricesAsOf(table: PricingTable): string | null {
   return table === 'openai' ? OPENAI_PRICES_AS_OF : table === 'google' ? GEMINI_PRICES_AS_OF : null
 }
 
+/** A table's amount in a few words, for a card's caption. */
+export function pricingBasis(table: PricingTable): string {
+  switch (table) {
+    case 'anthropic':
+      return 'Anthropic API prices'
+    case 'openai':
+      return 'OpenAI API list-price equivalent'
+    case 'google':
+      return 'Gemini API list-price equivalent'
+    case 'unpriced':
+      return 'No published API price'
+  }
+}
+
 /** What a table's amount means, for tooltips ("<engine> $x: <note>"). */
 export function pricingNote(table: PricingTable): string {
   switch (table) {

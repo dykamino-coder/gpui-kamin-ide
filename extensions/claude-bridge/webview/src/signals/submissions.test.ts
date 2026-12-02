@@ -84,6 +84,20 @@ describe('submission transcript identity', () => {
     expect(pendingSubmissionRows([], submissions.value.get('tab')!).map(row => row.submissionId)).toEqual(['another'])
   })
 
+  it('ends the queue item of a command the engine declined, and toasts its reason once', () => {
+    const shownFor = (id: string) => submissions.peek().get('tab')?.find(item => item.id === id)
+    receiveSubmission('tab', { id: 'compact', text: '/compact', state: 'queued', cancelable: true })
+    receiveSubmission('tab', { id: 'compact', text: '/compact', state: 'fallback', cancelable: false })
+    expect(localQueue.value.get('tab')?.map(item => item.id)).toEqual(['compact'])
+    const declined = { id: 'compact', text: '/compact', state: 'cancelled' as const, warning: 'Antigravity: nothing to compact yet.' }
+    expect(shouldToastDelivery(declined, shownFor('compact'))).toBe(true)
+    receiveSubmission('tab', declined)
+    expect(localQueue.value.has('tab')).toBe(false)
+    expect(shouldToastDelivery(declined, shownFor('compact'))).toBe(false)
+    // A waiting reason on a queued message stays on its badge.
+    expect(shouldToastDelivery({ id: 'next', state: 'queued', warning: 'Waiting for Antigravity' }, shownFor('compact'))).toBe(false)
+  })
+
   it('replays a fallback identity once and never resurrects it after JSONL acceptance', () => {
     const receipt = { id: 'fallback', text: 'queued message', state: 'fallback' as const }
     receiveSubmission('tab', receipt)

@@ -13,7 +13,8 @@ test('restart disk state is atomic, credential-free, scoped and rejects corrupt 
     fs.rmSync(directory, { recursive: true })
   })
   const store = (root = '/workspace', url = 'ws://bridge', token = 'synthetic-token') => new WorkspaceSessionState(directory, root, url, token)
-  const tabs = [{ id: 'tab-id', cwd: '/workspace', label: '#8', sessionTitle: 'pwd в файл', createdAt: new Date().toISOString() }]
+  const tabs = [{ id: 'tab-id', cwd: '/workspace', label: '#8', sessionTitle: 'pwd в файл',
+    engine: 'future-engine', model: 'model-id', effort: 'low', createdAt: new Date().toISOString() }]
   store().save(tabs, 'tab-id')
   assert.deepEqual(store().load(), { active: 'tab-id', tabs })
   const file = path.join(directory, 'workspace-sessions.json')
