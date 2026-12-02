@@ -104,7 +104,7 @@ const rows = (file: string) =>
     .filter(Boolean)
     .map((line) => JSON.parse(line))
 /** The chat's entries, without the usage bookkeeping lines. */
-const chat = (file: string) => rows(file).filter((row) => row.subtype !== 'api_usage')
+const chat = (file: string) => rows(file).filter((row) => row.subtype !== 'api_usage' && row.subtype !== 'engine_cost')
 
 /** A transcript.jsonl line as agy 1.5.20 writes it (invented content); each
  *  line is the next step unless `step_index` is given. */
@@ -996,6 +996,32 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
   }, 60000)
 
+  it('writes the cost agy reports for the conversation as bookkeeping lines of each increase', async () => {
+    vi.stubEnv('FAKE_AGY_COST', '1')
+    const cli = await start()
+    for (const text of ['first text', 'second text']) {
+      cli.session.pty.write(`${text}\r`)
+      await expect
+        .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+          timeout: 15000,
+        })
+        .toBe(`Fake response: ${text}`)
+    }
+    const costs = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_cost')
+    // Each turn's status lines repeat the running total: one line per increase.
+    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.0125])
+    expect(costs().every((row) => row.engine === 'antigravity' && row.estimated === true)).toBe(true)
+    // Bookkeeping: no conversation line hangs on it.
+    const parents = new Set(rows(cli.projection()).map((row) => row.parentUuid))
+    expect(costs().some((row) => parents.has(row.uuid))).toBe(false)
+    expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+      expect.objectContaining({
+        reason: 'status line cost',
+        cost: 'total_usd:positive,subagent_usd:zero,estimated:boolean',
+      }),
+    )
+  }, 60000)
+
   it('follows the conversation agy names whatever transcript path its hooks report', async () => {
     // On the acceptance server (agy 1.5.21) Bridge refused every hook and status
     // payload: no working state, no transcript, Bridge tools denied.
@@ -1138,7 +1164,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       // Only the status line's model shape is recorded, no refusal.
       const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
       expect(
-        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter((row) => row.reason !== 'status line model'),
+        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter(
+          (row) => row.reason !== 'status line model' && row.reason !== 'status line cost',
+        ),
       ).toEqual([])
     } finally {
       launch.setAntigravitySignInGraceForTests(undefined)

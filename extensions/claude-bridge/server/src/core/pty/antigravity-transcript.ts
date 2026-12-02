@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import {
   projectStep,
@@ -24,6 +25,8 @@ type Cursor = {
   turnError?: boolean
   turnInterrupted?: boolean
   gaps?: number[]
+  /** The conversation's total cost agy reported last (Status `cost.total_usd`). */
+  costUsd?: number
 }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isCall = (c: unknown): c is PendingCall =>
@@ -174,6 +177,37 @@ export class AntigravityTranscript {
     fs.appendFileSync(this.output, encoded)
     this.cursor.output += Buffer.byteLength(encoded)
     this.cursor.parent = uuid
+    this.saveCursor()
+  }
+
+  /** agy's own running total of the conversation's cost: its increase since the
+   *  last report becomes one bookkeeping line (not a parent of the conversation).
+   *  A smaller total (a new count) only moves the baseline. */
+  cost(totalUsd: number, estimated: boolean): void {
+    if (!Number.isFinite(totalUsd) || totalUsd < 0) return
+    this.drain()
+    const saved = this.cursor.costUsd
+    const last = typeof saved === 'number' && Number.isFinite(saved) && saved >= 0 ? saved : 0
+    const delta = Math.round((totalUsd - last) * 1e9) / 1e9
+    if (delta === 0) return
+    this.cursor.costUsd = totalUsd
+    if (delta > 0) {
+      const uuid = createHash('sha256').update(`${this.nativeId}:cost:${totalUsd}`).digest('hex')
+      const entry = {
+        type: 'system',
+        subtype: ENGINE_COST_SUBTYPE,
+        uuid,
+        parentUuid: this.cursor.parent,
+        sessionId: this.nativeId,
+        engine: 'antigravity',
+        timestamp: new Date().toISOString(),
+        costUsd: delta,
+        ...(estimated ? { estimated: true } : {}),
+      }
+      const encoded = `${JSON.stringify(entry)}\n`
+      fs.appendFileSync(this.output, encoded)
+      this.cursor.output += Buffer.byteLength(encoded)
+    }
     this.saveCursor()
   }
 

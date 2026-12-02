@@ -2,10 +2,11 @@
 // Keep this estimate aligned with server dashboard pricing when models change.
 // Every other engine's usage lines are priced by the table the server's engine
 // registry names for it (agent:preferences `engines[].pricing`), with the list
-// prices shared with the dashboard (server shared/engine-pricing.ts).
+// prices shared with the dashboard (server shared/engine-pricing.ts). An engine
+// that reports its own cost (`system/engine_cost` lines) is shown at that figure.
 //
 // Per-million-token rates in USD.
-import { isEngineUsageLine, lineEngine } from '../../../server/src/shared/engine-accounting'
+import { engineCostOf, isEngineUsageLine, lineEngine } from '../../../server/src/shared/engine-accounting'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '../../shared/types'
@@ -140,15 +141,23 @@ interface StatEntry {
   uuid?: string
   /** Model window codex reported with a usage line. */
   contextWindow?: number
+  /** An engine's own cost increase (`system/engine_cost`). */
+  costUsd?: number
+  estimated?: boolean
 }
 
 /** One engine's share of a segment's cost. */
 export interface EngineCost {
   engine: string
-  /** API-equivalent USD of its priced models. */
+  /** The cost the engine reported itself when it did, else the API-equivalent
+   *  USD of its priced models. */
   usd: number
-  /** Tokens of models its table has no price for. */
+  /** Tokens of models its table has no price for (0 when the engine reported
+   *  its cost: it priced them itself). */
   unpricedTokens: number
+  /** Whether `usd` is the engine's own figure, and whether it called it an estimate. */
+  reported?: boolean
+  estimated?: boolean
 }
 
 /** The price table the server's registry names for `engine`; an engine the
@@ -206,6 +215,13 @@ export function computeContextStats(
 ): ContextStats | null {
   let cumulativeCost = 0
   const engineCosts = new Map<string, EngineCost>()
+  const engineCost = (engine: string): EngineCost => {
+    const acc = engineCosts.get(engine) ?? { engine, usd: 0, unpricedTokens: 0 }
+    engineCosts.set(engine, acc)
+    return acc
+  }
+  // What engines reported themselves: it replaces the table's estimate.
+  const reportedCosts = new Map<string, { usd: number; estimated: boolean }>()
   let peakUsage: UsageBlock | null = null
   let peakUsedTokens = -1
   let peakModel: string | null = null
@@ -237,6 +253,14 @@ export function computeContextStats(
       lastCompact = null
       continue
     }
+    const reported = engineCostOf(e)
+    if (reported !== null) {
+      const engine = lineEngine(e)
+      engineCost(engine)
+      const acc = reportedCosts.get(engine) ?? { usd: 0, estimated: false }
+      reportedCosts.set(engine, { usd: acc.usd + reported, estimated: acc.estimated || e.estimated === true })
+      continue
+    }
     // Other engines: one `api_usage` line per model response; their item lines
     // carry no usage (shared/engine-accounting.ts). A plan bills them, so the
     // price is the API equivalent under the engine's registry table.
@@ -256,8 +280,7 @@ export function computeContextStats(
         output: usage.output_tokens ?? 0,
       }
       const usd = apiEquivalentCost(pricingOf(engine), modelId, tokens, isLongOpenAiRequest(tokens), tierForModel)
-      const acc = engineCosts.get(engine) ?? { engine, usd: 0, unpricedTokens: 0 }
-      engineCosts.set(engine, acc)
+      const acc = engineCost(engine)
       acc.usd += usd ?? 0
       if (usd === null) acc.unpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
     } else {
@@ -286,6 +309,9 @@ export function computeContextStats(
     latestWindow = window
     if (modelId) latestModel = modelId
   }
+
+  for (const [engine, own] of reportedCosts)
+    Object.assign(engineCost(engine), { usd: own.usd, unpricedTokens: 0, reported: true, estimated: own.estimated })
 
   if (!peakUsage && !lastCompact) return null
   const useUsage = isLiveSegment ? (latestUsage ?? peakUsage) : peakUsage
@@ -368,7 +394,10 @@ export function costDisplay(
   for (const c of s.engineCosts) {
     if (c.usd > 0 || c.unpricedTokens === 0) {
       parts.push({ engine: c.engine, text: formatCost(c.usd) })
-      notes.push(`${name(c.engine)} ${formatCost(c.usd)}: ${pricingNote(enginePricing(c.engine, list))}`)
+      const note = c.reported
+        ? `cost reported by ${name(c.engine)}${c.estimated ? ' (its estimate)' : ''}`
+        : pricingNote(enginePricing(c.engine, list))
+      notes.push(`${name(c.engine)} ${formatCost(c.usd)}: ${note}`)
     }
     if (c.unpricedTokens > 0) {
       const tokens = formatTokenCount(c.unpricedTokens)

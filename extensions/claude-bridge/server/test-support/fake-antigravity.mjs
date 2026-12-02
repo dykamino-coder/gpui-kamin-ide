@@ -271,11 +271,19 @@ async function hook(event, extra = {}) {
 }
 // agy 1.5.21 reports `model: null` in the status line until a turn ran.
 let ranTurn = false
+let turns = 0
+// FAKE_AGY_COST=1: agy's StatusLineData.cost {total_usd, subagent_usd,
+// estimated}, an invented 1.25 cents per turn; absent before the first turn.
+const cost = () =>
+  process.env.FAKE_AGY_COST === '1' && turns > 0
+    ? { cost: { total_usd: 0.0125 * turns, subagent_usd: 0, estimated: true } }
+    : {}
 const status = (agent_state) =>
   command(settings.statusLine.command, {
     conversation_id: id,
     transcript_path: reported,
     agent_state,
+    ...cost(),
     model: ranTurn ? { id: model, display_name: model, effort: null } : null,
     // Invented buckets in agy's StatusLineData.quota shape; one disabled.
     quota: {
@@ -416,6 +424,7 @@ async function turn(text) {
   connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
   ranTurn = true
+  turns++
   // As agy 1.5.21 live: under --mode plan each request is its /plan slash command.
   // The request's metadata names the command a Slash Command, as agy's does.
   const plan = args[args.indexOf('--mode') + 1] === 'plan' && args.includes('--mode')

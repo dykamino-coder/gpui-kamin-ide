@@ -14,16 +14,19 @@ import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
+import { ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
 
 type Entry = JsonlEntry & { uuid?: string; parentUuid?: string | null; subtype?: string }
 
 export const ENGINE_SWITCH_SUBTYPE = 'engine_switch'
 
 /** Rows that hang on the chain but never parent the next entry: sub-agent side
- *  chains and usage records (codex `system/api_usage`). */
+ *  chains, usage records (`system/api_usage`) and engine-reported cost. */
 function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: unknown }): boolean {
   return (
-    Boolean(e.isSidechain) || (e.type === 'system' && (e.subtype === 'api_usage' || e.subtype === 'codex_turn_request'))
+    Boolean(e.isSidechain) ||
+    (e.type === 'system' &&
+      (e.subtype === ENGINE_USAGE_SUBTYPE || e.subtype === ENGINE_COST_SUBTYPE || e.subtype === 'codex_turn_request'))
   )
 }
 

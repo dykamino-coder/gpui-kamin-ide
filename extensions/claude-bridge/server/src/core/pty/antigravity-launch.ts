@@ -443,6 +443,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
       case 'Status': {
         learnModel(payload)
+        learnCost(payload)
         const state = payload.agent_state
         if (state === 'authenticating') authenticating()
         else if (typeof state === 'string' && state) started()
@@ -579,6 +580,27 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       diagnostic('status line model', { model: shape, ...(id ? { catalogId: id } : {}) })
     }
     if (id) defaultModel(id, !pendingEffort)
+  }
+  // agy's own cost of the conversation (StatusLineData.cost {total_usd,
+  // subagent_usd, estimated}): the chat's cost line prefers it to Bridge's
+  // price table. Each new shape is recorded once, numbers as categories.
+  const costShapes = new Set<string>()
+  const learnCost = (status: Record<string, unknown>) => {
+    const cost = status.cost
+    const shape = record(cost)
+      ? Object.entries(cost)
+          .map(([k, v]) => `${k.slice(0, 40)}:${typeof v === 'number' ? (v > 0 ? 'positive' : 'zero') : typeof v}`)
+          .slice(0, 10)
+          .join(',')
+      : cost === undefined
+        ? 'absent'
+        : typeof cost
+    if (!costShapes.has(shape) && costShapes.size < 8) {
+      costShapes.add(shape)
+      diagnostic('status line cost', { cost: shape })
+    }
+    if (!record(cost) || typeof cost.total_usd !== 'number') return
+    transcript?.cost(cost.total_usd, cost.estimated === true)
   }
   // The model a chat started without --model runs: agy's default, from its
   // /model command at launch or a status line naming it, whichever is first.

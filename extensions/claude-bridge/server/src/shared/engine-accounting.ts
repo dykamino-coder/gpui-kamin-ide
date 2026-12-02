@@ -48,6 +48,18 @@ export function isEngineUsageLine(line: Line | null | undefined): boolean {
   return line?.type === 'system' && line.subtype === ENGINE_USAGE_SUBTYPE && lineEngine(line) !== 'claude'
 }
 
+/** System subtype of a line with the cost an engine reports itself for its
+ *  conversation: `costUsd` is the increase since its previous report, so the
+ *  lines of a conversation add up to the engine's own total. */
+export const ENGINE_COST_SUBTYPE = 'engine_cost'
+
+/** A non-Claude `system/engine_cost` line with a finite, non-negative amount. */
+export function engineCostOf(line: (Line & { costUsd?: unknown }) | null | undefined): number | null {
+  if (line?.type !== 'system' || line.subtype !== ENGINE_COST_SUBTYPE || lineEngine(line) === 'claude') return null
+  const usd = line.costUsd
+  return typeof usd === 'number' && Number.isFinite(usd) && usd >= 0 ? usd : null
+}
+
 /** A non-Claude item line (`assistant`, no usage): content only, never a response. */
 export function isUsagelessItemLine(line: Line | null | undefined): boolean {
   return line?.type === 'assistant' && lineEngine(line) !== 'claude'

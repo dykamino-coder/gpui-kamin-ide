@@ -345,4 +345,30 @@ describe('engine price tables from the registry in the cost chip', () => {
     expect(computeContextStats([{ ...agyUsage('x:1', 'gemini-4-carbon', 1000, 0, 0), engine: 'future' }] as any, true, null)!
       .engineCosts).toEqual([{ engine: 'future', usd: 0, unpricedTokens: 1000 }])
   })
+
+  it("shows the cost an engine reports itself instead of the table's, with what it is", () => {
+    const own = (uuid: string, costUsd: number) =>
+      ({ type: 'system', subtype: 'engine_cost', engine: 'antigravity', uuid, costUsd, estimated: true })
+    const stats = computeContextStats(
+      [
+        agyUsage('a:1', 'gemini-4-carbon-medium', 1_000_000, 0, 0),
+        own('c:1', 0.5),
+        agyUsage('a:2', 'gemini-pro-orchestrator', 300, 0, 200),
+        own('c:2', 0.25),
+        // Malformed amounts are not costs.
+        { ...own('c:3', -1) },
+        { ...own('c:4', 0), costUsd: 'NaN' },
+      ] as any,
+      true,
+      null,
+    )!
+    expect(stats.engineCosts).toEqual([
+      { engine: 'antigravity', usd: 0.75, unpricedTokens: 0, reported: true, estimated: true },
+    ])
+    const shown = costDisplay(stats)
+    expect(shown.parts).toEqual([{ engine: 'antigravity', text: formatCost(0.75) }])
+    expect(shown.tooltip).toBe('Antigravity $0.750: cost reported by Antigravity (its estimate)')
+    // A Claude line is never another engine's cost.
+    expect(computeContextStats([{ ...own('c:1', 1), engine: undefined }] as any, true, null)).toBeNull()
+  })
 })
