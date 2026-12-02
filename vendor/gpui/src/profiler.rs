@@ -1566,6 +1566,7 @@ mod tests {
         let mut profiler = WindowProfiler::new(id).unwrap();
         let first = Instant::now();
         for (offset, invalidated) in [(0, true), (1, true), (2, false)] {
+            journal::begin_foreground_turn();
             begin_input_at(&mut profiler, first + Duration::from_nanos(offset));
             profiler.end_input(invalidated);
         }
