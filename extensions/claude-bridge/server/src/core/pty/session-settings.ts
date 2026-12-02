@@ -10,17 +10,18 @@ import path from 'path'
 import os from 'os'
 import { config } from '../config'
 import { debugLog, warnLog } from '../logging'
-import { getUserSyncDir, getProjectSyncDir } from '../sync/routes'
+import { getUserSyncDir, getProjectSyncDir } from '../sync/storage'
 import { mergeAllHooks, rewriteHooksForCli } from '../hooks'
 import { bridgeStatusHookMatchers } from '../hooks/bridge-status-hooks'
 import type { HookMatcher } from '../hooks/types'
 import { bridgeClaudeMd } from './bridge-default-claude-md'
 import type { HostDeclaration } from './host-declaration'
 import { getDisallowedBuiltinTools } from './session-env'
-import { replaceSkillsOverlay } from './skills-snapshot'
+import { userConfigSnapshot } from './user-config-snapshot'
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
 import { autoCompactEnv } from './auto-compact'
+import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import {
   hasCliHandlerConditions,
   readHookConditionState,
@@ -239,7 +240,7 @@ export function writeSessionSettings(
       // mid-size chats; only large ones are worth summarizing ahead of time.
       CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '350000',
       // Default CLI value is ~27.8h; pin explicitly so future CLI updates don't shrink it.
-      MCP_TOOL_TIMEOUT: '100000000',
+      MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS),
       // The image pins the CLI (the queued-delivery mod needs 2.1.322), and the
       // non-root `bridge` user cannot write the npm prefix, so the auto-updater
       // could only fail with "no write permission to npm prefix".
@@ -359,10 +360,7 @@ export function copyDirRecursive(src: string, dest: string): void {
  * User skills form the base and project skills override matching paths. */
 export function refreshSessionSkills(settingsDir: string, tokenId: string, userCwd: string | undefined): void {
   const destination = path.join(settingsDir, '.claude', 'skills')
-  const userSource = path.join(getUserSyncDir(tokenId), 'skills')
-  const projectSource = userCwd ? path.join(getProjectSyncDir(tokenId, userCwd), 'skills') : null
-
-  replaceSkillsOverlay(destination, userSource, projectSource)
+  userConfigSnapshot(tokenId, userCwd).overlay(destination, 'skills')
   debugLog('[sync] Rebuilt effective session skills', {
     tokenId,
     project: userCwd,
@@ -402,18 +400,12 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
     // Initial spawn and live reload must use identical overlay semantics. A
     // local copy also prevents project files from mutating the user snapshot.
     refreshSessionSkills(settingsDir, hash, userCwd)
+    const snapshot = userConfigSnapshot(hash, userCwd)
+    for (const component of ['rules', 'agents', 'commands'])
+      snapshot.overlay(path.join(claudeDir, component), component)
 
     // ─── User-level sync ───
     if (fs.existsSync(userDir)) {
-      const replaceFromSync = (src: string, dst: string, label: string) => {
-        fs.rmSync(dst, { recursive: true, force: true })
-        if (!fs.existsSync(src)) return
-        copyDirRecursive(src, dst)
-        debugLog(`[sync] Copied user ${label}`, { tokenId: hash, target: dst })
-      }
-      replaceFromSync(path.join(userDir, 'agents'), path.join(claudeDir, 'agents'), 'agents')
-      replaceFromSync(path.join(userDir, 'commands'), path.join(claudeDir, 'commands'), 'commands')
-
       // Proxy-plugin roots keep native plugin namespaces and are immutable for
       // the lifetime of this CLI spawn. Plugin configuration changes require a
       // session restart (same contract as Claude Code's plugin configuration).
@@ -455,15 +447,6 @@ export function applySyncData(settingsDir: string, tokenId: string, userCwd: str
     if (userCwd) {
       const projDir = getProjectSyncDir(hash, userCwd)
       if (fs.existsSync(projDir)) {
-        const copyIfPresent = (src: string, dst: string, label: string) => {
-          if (!fs.existsSync(src)) return
-          copyDirRecursive(src, dst)
-          debugLog(`[sync] Copied project ${label}`, { tokenId: hash, project: userCwd })
-        }
-        copyIfPresent(path.join(projDir, 'rules'), path.join(claudeDir, 'rules'), 'rules')
-        copyIfPresent(path.join(projDir, 'agents'), path.join(claudeDir, 'agents'), 'agents')
-        copyIfPresent(path.join(projDir, 'commands'), path.join(claudeDir, 'commands'), 'commands')
-
         // Project instructions follow Claude CLI's AGENTS.md rule (2.1.277,
         // default `claude-md-or-agents-md`): a project with no CLAUDE.md of
         // its own uses AGENTS.md exactly where CLAUDE.md would be. The CLI

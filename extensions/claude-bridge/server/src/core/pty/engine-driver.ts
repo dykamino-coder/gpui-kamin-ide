@@ -16,6 +16,10 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
+import type { UserConfigRoots } from './user-config-snapshot'
+
+/** Configuration refusal is recoverable without discarding the transport. */
+export class EngineConfigurationError extends Error {}
 
 /** Services of the core a driver's session needs. */
 export interface EngineSessionHost {
@@ -63,6 +67,26 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  /** Files and reload syntax belong to the engine, never to the sync route. */
+  readonly userConfiguration?: {
+    validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void
+    invalidate?(session: PtySession): void
+    /** Capture a validated generation while the upload still owns its source lock. */
+    prepare?(session: PtySession): {
+      activate(): void
+      apply(): boolean | void
+      submitted?(): void
+      dispose(): void
+    }
+    /** Reject reattachment when the host failed to supply a current snapshot. */
+    verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
+    readonly applyAtIdle?: boolean
+    readonly reloadSkillsCommand?: string
+    /** A failed overlay can still be reloaded from its last intact snapshot. */
+    readonly retainOnRefreshFailure?: boolean
+    /** True when discoverable commands/skills/agents changed. */
+    refresh(session: PtySession): boolean | void
+  }
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
   /** Источник живого потока выбирает драйвер; журнал остаётся историей. */

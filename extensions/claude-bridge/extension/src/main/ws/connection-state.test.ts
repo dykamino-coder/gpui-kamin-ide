@@ -54,6 +54,19 @@ describe('renderer connection state', () => {
     expect(terminateSessionWithError).toHaveBeenCalledOnce()
     expect(terminateSessionWithError).toHaveBeenCalledWith('Session not found')
   })
+
+  it('shows a recoverable configuration rejection without closing the session', () => {
+    const terminateSessionWithError = vi.fn()
+    const send = vi.fn()
+    handleServerMessage(
+      { type: 'session:error', error: 'Configuration rejected', fatal: false },
+      { terminateSessionWithError, window: { webContents: { send } }, tabId: 'tab-1' } as unknown as HandlerCtx,
+    )
+    expect(terminateSessionWithError).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledWith('session-restarted', 'tab-1', {
+      inPlace: true, engineNotice: 'Configuration rejected',
+    })
+  })
 })
 
 /** Диагностика классифицирует разрыв ровно по тому объекту, который отдал

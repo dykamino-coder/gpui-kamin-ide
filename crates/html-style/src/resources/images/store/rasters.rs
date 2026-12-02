@@ -1,4 +1,4 @@
-//! Кэш SVG документа: параметры, шрифты и ревизии всех запрошенных ресурсов.
+//! Document SVG cache: requests, fonts and revisions of every loaded resource.
 
 use super::ImageStore;
 use crate::cache::{BoundedCache, MIB};
@@ -12,6 +12,10 @@ use resvg::usvg::fontdb::Database;
 use std::sync::{Arc, Mutex};
 mod identity;
 use identity::Identity;
+#[cfg(test)]
+mod parser_tests;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod static_tests;
 #[cfg(test)]
@@ -38,8 +42,7 @@ pub(super) struct Rasters {
 }
 impl Default for Rasters {
     fn default() -> Self {
-        // Прежний markup API usvg использовал пустую базу. Системные шрифты
-        // подключаются только явным решением владельца документа.
+        // The markup API starts with no fonts; the document owner opts in.
         Self {
             fonts: Arc::new(Database::new()),
             identities: BoundedCache::new(4 * MIB, |id: &Identity| id.markup.len())
@@ -86,8 +89,8 @@ impl ImageStore {
     }
 
     fn svg_resource(&self, href: &str, request: RasterRequest) -> ExternalResource {
-        // Контракт markup API не наследует базу документа. Корневой SVG
-        // привязывается через with_base; usvg сохраняет базы вложенных SVG.
+        // The markup API does not inherit the document base. with_base resolves
+        // the root SVG; usvg preserves bases of nested SVG resources.
         let (url, _) = ResourceUrl::resolve(href, None);
         let allowed =
             self.policy.allows(&url) && (request.external_resources || url.scheme() == "data");
@@ -147,8 +150,8 @@ impl ImageStore {
             }
         }
         crate::work::add!(SvgRasterCacheMisses, 1);
-        // Только парсер знает фактически запрошенные вложенные use/image.
-        // Сохраняем и отказы: появившийся файл должен инвалидировать fallback.
+        // Only the parser knows which nested resources were requested. Retain
+        // failures too: a newly available file must invalidate the fallback.
         let resources = Mutex::new(Vec::<ExternalResource>::new());
         let load = |href: &str| {
             let mut resources = resources.lock().ok()?;
@@ -161,7 +164,7 @@ impl ImageStore {
             bytes
         };
         let raster = svg_raster::rasterize(
-            markup,
+            &source.0.markup,
             request,
             self.rasters.fonts.clone(),
             &load,

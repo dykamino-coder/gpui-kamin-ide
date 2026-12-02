@@ -11,8 +11,7 @@ import { debugLog, warnLog } from '../logging'
 import type { SyncUserData, SyncProjectData } from '../pty/types'
 import { getAllSessions } from '../pty/session-core'
 import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
-import { refreshSessionSkills } from '../pty/session-settings'
-import { registerCodexToolHooks } from '../hooks/codex-tool-hooks'
+import { engineDriver } from '../pty/engine-drivers'
 import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
 import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage, resolveSyncBase } from './storage'
@@ -20,6 +19,8 @@ import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage, resolveSyncBase 
 export { getProjectSyncDir, getUserSyncDir } from './storage'
 import { writePluginModuleTree } from './plugin-modules'
 import { readSkillsReloadTelemetry, recordSkillsSnapshot } from './skills-reload-telemetry'
+import { configurationTransaction } from './configuration-transaction'
+import { sendToClient } from '../pty/session-io'
 import type { SkillsReloadContext } from './skills-reload-telemetry'
 
 // ---------------------------------------------------------------------------
@@ -174,6 +175,7 @@ async function writePluginSnapshots(userDir: string, plugins: SyncUserData['plug
     const modules = await writePluginModuleTree(root, plugin)
     if (modules.length > 0) debugLog('[sync] Plugin hooks modules synced', { plugin: pluginId, modules })
     await writeFileMap(path.join(root, 'skills'), plugin.skills ?? {})
+    await writeFileMap(path.join(root, 'rules'), plugin.rules ?? {})
     await writeFileMap(path.join(root, 'agents'), plugin.agents ?? {})
     await writeFileMap(path.join(root, 'commands'), plugin.commands ?? {})
     await writeFileMap(path.join(root, 'workflows'), plugin.workflows ?? {})
@@ -185,12 +187,6 @@ async function writePluginSnapshots(userDir: string, plugins: SyncUserData['plug
   await fsp.writeFile(path.join(userDir, 'plugins.json'), JSON.stringify(index, null, 2), 'utf-8')
 }
 
-/**
- * After a live skills upload, make the freshly-synced skills visible in
- * already-running sessions for this token WITHOUT a restart. Rebuild the exact
- * session-local user + project overlay, then leave `/reload-skills` pending in
- * the PTY coordinator. It runs only at an attached, clean, prompt-ready boundary.
- */
 /** Compare an incoming {relPath: content} map against what's already on disk —
  *  used to skip the /reload-skills injection when a sync upload didn't actually
  *  change anything (the client re-uploads on a poll, so most uploads are no-ops). */
@@ -222,32 +218,69 @@ export async function syncSkillsSnapshot(
 }
 
 /** Called while the authenticated upload still owns the snapshot lock. */
-function refreshCodexHooks(tokenHash: string, projectPath?: string): void {
-  let failed = false
+function refreshUserConfigurations(tokenHash: string, projectPath?: string, telemetry?: SkillsReloadContext): void {
   for (const session of getAllSessions()) {
-    if (session.engine !== 'codex' || session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath))
-      continue
+    if (session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath)) continue
+    const capability = engineDriver(session.engine ?? 'claude').userConfiguration
+    if (!capability) continue
     try {
-      registerCodexToolHooks(session)
-    } catch {
-      failed = true
+      capability.validate?.(tokenHash, session.cwd, {
+        user: getUserSyncDir(tokenHash),
+        project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
+      })
+      if (capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand) {
+        const prepared = capability.prepare?.(session)
+        requestMaintenanceSubmission(
+          session,
+          'reload-skills',
+          capability.reloadSkillsCommand,
+          telemetry,
+          false,
+          () => {
+            try {
+              return (prepared ? prepared.apply() : capability.refresh(session)) !== false
+            } catch (error) {
+              if (session.ws)
+                sendToClient(session.ws, {
+                  type: 'session:error',
+                  error: `Configuration was not applied; retry synchronization: ${String(error)}`,
+                  fatal: false,
+                })
+              return false
+            }
+          },
+          prepared?.dispose,
+          prepared?.submitted,
+        )
+        if (prepared) prepared.activate()
+        else capability.invalidate?.(session)
+        continue
+      }
+      const changed = capability.refresh(session)
+      if (session.state === 'running' && capability.reloadSkillsCommand && (changed || telemetry?.changed))
+        requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, true)
+    } catch (error) {
+      if (capability.retainOnRefreshFailure) {
+        if (session.state === 'running' && capability.reloadSkillsCommand && telemetry?.changed)
+          requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, false)
+      } else if (session.ws)
+        sendToClient(session.ws, {
+          type: 'session:error',
+          error: `Configuration rejected; previous snapshot retained: ${String(error)}`,
+          fatal: false,
+        })
     }
   }
-  if (failed) throw new Error('Invalid workspace hook snapshot')
 }
 
-function reloadSkillsForRunningSessions(tokenId: string, telemetry: SkillsReloadContext, projectPath?: string): void {
-  for (const s of getAllSessions()) {
-    if (s.bearerHash !== tokenId || s.state !== 'running') continue
-    if (projectPath && s.cwd !== projectPath) continue
-    let overlayRefreshed = true
-    try {
-      refreshSessionSkills(s.settingsDir, tokenId, s.cwd || undefined)
-    } catch {
-      overlayRefreshed = false /* pending reload still refreshes any intact tree */
-    }
-    requestMaintenanceSubmission(s, 'reload-skills', '/reload-skills', telemetry, overlayRefreshed)
-  }
+function reportConfigurationError(tokenHash: string, reason: string, projectPath?: string): void {
+  for (const session of getAllSessions())
+    if (session.bearerHash === tokenHash && (!projectPath || session.cwd === projectPath) && session.ws)
+      sendToClient(session.ws, {
+        type: 'session:error',
+        error: `Configuration rejected; previous snapshot retained: ${reason}`,
+        fatal: false,
+      })
 }
 
 /** Read all files recursively from a directory into a Record<relativePath,
@@ -311,19 +344,17 @@ export function createSyncRoutes(): Hono {
     }
 
     const hash = tokenId // tokenId is already the hash from the client host
-    const userDir = getUserSyncDir(hash)
 
     return withUserSyncLock(hash, async () => {
+      const transaction = await configurationTransaction(hash)
+      const userDir = transaction.directory
       try {
         if (body.toolHookPlugins !== undefined) {
           await fsp.mkdir(userDir, { recursive: true })
           await fsp.writeFile(path.join(userDir, 'codex-tool-hooks.json'), JSON.stringify(body.toolHookPlugins), 'utf8')
         }
         const skillsUpdate = await syncSkillsSnapshot(path.join(userDir, 'skills'), body.skills)
-        if (skillsUpdate.present) {
-          const telemetry = recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
-          if (skillsUpdate.changed) reloadSkillsForRunningSessions(hash, telemetry)
-        }
+        if (body.rules !== undefined) await writeFileMap(path.join(userDir, 'rules'), body.rules)
 
         // Write agents
         await writeFileMap(path.join(userDir, 'agents'), body.agents ?? {})
@@ -356,12 +387,22 @@ export function createSyncRoutes(): Hono {
         else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
         debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
 
-        refreshCodexHooks(hash)
-        return c.json({ ok: true })
+        await transaction.commit()
+        const telemetry = skillsUpdate.present
+          ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
+          : undefined
+        refreshUserConfigurations(hash, undefined, telemetry)
+        return c.json({
+          ok: true,
+          ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
+        })
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
         warnLog('[sync] Failed to sync user data', { tokenId: hash, error: errMsg })
+        reportConfigurationError(hash, errMsg)
         return c.json({ error: 'Sync failed', details: errMsg }, 500)
+      } finally {
+        transaction.dispose()
       }
     })
   })
@@ -385,9 +426,10 @@ export function createSyncRoutes(): Hono {
     }
 
     const hash = tokenId
-    const projDir = getProjectSyncDir(hash, body.projectPath)
 
     return withProjectSyncLock(hash, body.projectPath, async () => {
+      const transaction = await configurationTransaction(hash, body.projectPath)
+      const projDir = transaction.directory
       try {
         await fsp.mkdir(projDir, { recursive: true })
 
@@ -395,11 +437,8 @@ export function createSyncRoutes(): Hono {
           await fsp.mkdir(projDir, { recursive: true })
           await fsp.writeFile(path.join(projDir, 'codex-tool-hooks.json'), JSON.stringify(body.toolHookPlugins), 'utf8')
         }
+        await writePluginSnapshots(projDir, body.plugins ?? {})
         const skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills)
-        if (skillsUpdate.present) {
-          const telemetry = recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
-          if (skillsUpdate.changed) reloadSkillsForRunningSessions(hash, telemetry, body.projectPath)
-        }
 
         // Write rules
         await writeFileMap(path.join(projDir, 'rules'), body.rules ?? {})
@@ -478,12 +517,22 @@ export function createSyncRoutes(): Hono {
         // Store the projectPath for later lookup
         await fsp.writeFile(path.join(projDir, '_projectPath.txt'), body.projectPath, 'utf-8')
 
-        refreshCodexHooks(hash, body.projectPath)
-        return c.json({ ok: true })
+        await transaction.commit()
+        const telemetry = skillsUpdate.present
+          ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
+          : undefined
+        refreshUserConfigurations(hash, body.projectPath, telemetry)
+        return c.json({
+          ok: true,
+          ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
+        })
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
         warnLog('[sync] Failed to sync project data', { tokenId: hash, error: errMsg })
+        reportConfigurationError(hash, errMsg, body.projectPath)
         return c.json({ error: 'Sync failed', details: errMsg }, 500)
+      } finally {
+        transaction.dispose()
       }
     })
   })

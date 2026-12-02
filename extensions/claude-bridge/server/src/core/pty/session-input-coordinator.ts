@@ -17,6 +17,14 @@ interface QueuedSubmission {
   telemetry?: SkillsReloadContext
   queuedAt?: number
   submitReason?: ReloadReason
+  /** A user message's outcome: true once Enter reached the CLI, false when it
+   *  was dropped before that (Ctrl+C, a failed preparation, teardown). */
+  written?: (sent: boolean) => void
+}
+
+/** Drops queued messages, telling each sender it was not sent. */
+function dropQueue(state: SessionInputState): void {
+  for (const queued of state.queue.splice(0)) queued.written?.(false)
 }
 
 interface ActiveSubmission extends QueuedSubmission {
@@ -29,6 +37,9 @@ interface ActiveSubmission extends QueuedSubmission {
 }
 
 interface PendingMaintenance {
+  dispose?: () => void
+  submitted?: () => void
+  beforeSubmit?: () => boolean | void
   text: string
   revision: number
   telemetry?: SkillsReloadContext
@@ -146,6 +157,17 @@ function schedulePendingMaintenance(
     const first = state.pendingMaintenance.entries().next().value as [string, PendingMaintenance] | undefined
     if (!first) return
     const [maintenanceKey, pending] = first
+    let ready = false
+    try {
+      ready = pending.beforeSubmit?.() !== false
+    } finally {
+      if (!ready) {
+        pending.dispose?.()
+        state.pendingMaintenance.delete(maintenanceKey)
+        schedulePendingMaintenance(session, state, reason)
+      }
+    }
+    if (!ready) return
     startSubmission(session, state, {
       kind: 'maintenance',
       text: pending.text,
@@ -252,15 +274,7 @@ function finishSubmission(
   if (state.active !== active) return
   disposeActiveTimers(active)
   state.active = null
-
-  if (submitted && active.kind === 'maintenance' && active.maintenanceKey) {
-    const pending = state.pendingMaintenance.get(active.maintenanceKey)
-    // Only acknowledge the revision that actually reached Enter. A newer sync
-    // may have arrived while the previous reload was being rendered.
-    if (pending?.revision === active.maintenanceRevision) {
-      state.pendingMaintenance.delete(active.maintenanceKey)
-    }
-  }
+  active.written?.(submitted)
 
   const buffered = state.bufferedRawInput.splice(0)
   for (const data of buffered) writeRawNow(session, state, data)
@@ -310,14 +324,23 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     const body = queued.text.replace(/\r\n?/g, '\n')
     const fireEnter = () => {
       if (active.fired || state.active !== active) return
-      active.fired = true
       disposeActiveTimers(active)
       let submitted = false
       if (session.state === 'running') {
         try {
           session.pty.write('\r')
+          active.fired = true
           state.promptReady = false
           submitted = true
+          if (active.kind === 'maintenance' && active.maintenanceKey) {
+            const pending = state.pendingMaintenance.get(active.maintenanceKey)
+            // Enter, rather than a timer or cancellation, commits this revision.
+            if (pending && pending.revision === active.maintenanceRevision) {
+              state.pendingMaintenance.delete(active.maintenanceKey)
+              pending.submitted?.()
+              pending.dispose?.()
+            }
+          }
           if (active.kind === 'maintenance') {
             recordSkillsMaintenance(
               active.telemetry,
@@ -362,14 +385,18 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
  *  put the screen back at the prompt, and the key does not reach the CLI (it
  *  would land in the driver's own screen, and no turn of the user runs yet). */
 function cancelActiveSubmission(state: SessionInputState): boolean {
-  state.queue = []
   state.bufferedRawInput = []
+  dropQueue(state)
   if (state.active?.kind === 'preparation' && state.preparing) {
     state.preparing.cancelled.abort()
     return true
   }
   const active = state.active
-  if (active) disposeActiveTimers(active)
+  if (active) {
+    disposeActiveTimers(active)
+    // Enter may have reached the CLI just before the Ctrl+C.
+    active.written?.(active.fired)
+  }
   state.active = null
   return false
 }
@@ -386,11 +413,11 @@ export function writeCoordinatedInput(session: PtySession, data: string): void {
   }
 }
 
-export function submitCoordinatedText(session: PtySession, text: string): void {
-  if (session.state !== 'running') return
+export function submitCoordinatedText(session: PtySession, text: string, written?: (sent: boolean) => void): void {
+  if (session.state !== 'running') return written?.(false)
   const state = inputState(session)
   cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text }
+  const queued: QueuedSubmission = { kind: 'user', text, written }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
   if (!state.promptObserved || state.active || state.preparation) {
@@ -447,7 +474,7 @@ function startPreparation(session: PtySession, state: SessionInputState): void {
       if (state.preparing === preparing) state.preparing = null
       if (state.active !== active) return
       if (outcome === 'drop') {
-        state.queue = []
+        dropQueue(state)
         state.bufferedRawInput = []
       } else if (outcome === 'again') {
         // The messages wait for the preparation: it starts again at once when
@@ -510,14 +537,26 @@ export function requestMaintenanceSubmission(
   text: string,
   telemetry?: SkillsReloadContext,
   overlayRefreshed?: boolean,
+  beforeSubmit?: () => boolean | void,
+  dispose?: () => void,
+  submitted?: () => void,
 ): void {
   const state = inputState(session)
   state.maintenanceRevision++
   const queuedAt = Date.now()
   const coalesced = state.pendingMaintenance.has(key)
+  state.pendingMaintenance.get(key)?.dispose?.()
   // Only the fixed skills maintenance key participates in this diagnostic lane.
   const context = key === 'reload-skills' ? telemetry : undefined
-  state.pendingMaintenance.set(key, { text, revision: state.maintenanceRevision, telemetry: context, queuedAt })
+  state.pendingMaintenance.set(key, {
+    text,
+    revision: state.maintenanceRevision,
+    telemetry: context,
+    queuedAt,
+    beforeSubmit,
+    dispose,
+    submitted,
+  })
   const blockedBy: SkillsReloadEvent['blockedBy'] =
     session.state !== 'running'
       ? 'not-running'
@@ -569,6 +608,7 @@ export function clearSessionInputState(session: PtySession): void {
   state.preparation = null
   if (state.active) disposeActiveTimers(state.active)
   for (const pending of state.pendingMaintenance.values()) {
+    pending.dispose?.()
     recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {
       reason: 'teardown',
     })

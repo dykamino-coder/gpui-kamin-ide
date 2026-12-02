@@ -50,7 +50,15 @@ export function assertBridgeOwnedAntigravityHome(home: string, operatorHome: str
  *  `http://127.0.0.1:<port>/api/hooks/<sessionId>` (hooks/routes.ts). */
 export const AGY_HOOK_BASE_ENV = 'BRIDGE_AGY_HOOK_BASE'
 /** Hook events Bridge subscribes to (docs/hooks) plus the statusLine command. */
-export const AGY_HOOK_EVENTS = ['SessionStart', 'PreInvocation', 'PreToolUse', 'Stop', 'Status'] as const
+export const AGY_HOOK_EVENTS = [
+  'SessionStart',
+  'PreInvocation',
+  'PostInvocation',
+  'PreToolUse',
+  'PostToolUse',
+  'Stop',
+  'Status',
+] as const
 export type AgyHookEvent = (typeof AGY_HOOK_EVENTS)[number]
 
 const UNAVAILABLE_DENY = JSON.stringify({ decision: 'deny', reason: 'Bridge hook unavailable' })
@@ -188,7 +196,7 @@ export function prepareAntigravityHome(home: string = defaultAntigravityHome()):
     writeAtomic(file, agyRelayScript(event))
     return relayCommand(file)
   }
-  const hook = (event: AgyHookEvent) => ({ type: 'command', command: command(event), timeout: 10 })
+  const hook = (event: AgyHookEvent) => ({ type: 'command', command: command(event), timeout: 600 })
   // Session-independent bytes only: every session's identity and credential
   // travel in its process environment (AGY_HOOK_BASE_ENV, HOOK_RELAY_TOKEN_ENV).
   mergeJson(path.join(globalConfig, 'hooks.json'), {
@@ -196,6 +204,8 @@ export function prepareAntigravityHome(home: string = defaultAntigravityHome()):
       SessionStart: [hook('SessionStart')],
       PreInvocation: [hook('PreInvocation')],
       PreToolUse: [{ matcher: '*', hooks: [hook('PreToolUse')] }],
+      PostToolUse: [{ matcher: '*', hooks: [hook('PostToolUse')] }],
+      PostInvocation: [hook('PostInvocation')],
       Stop: [hook('Stop')],
     },
   })

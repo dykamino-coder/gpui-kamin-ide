@@ -64,6 +64,21 @@ describe('browser host effects', () => {
     expect(plain).toHaveLength(0)
   })
 
+  it('draws its notices and dialogs in the chat theme, not as bare browser dialogs', () => {
+    const { effect } = host()
+    effect('message', { level: 'info', text: 'Using native terminal delivery for this message.', actions: [] })
+    effect('message', { level: 'error', text: 'Delivery failed.', actions: [] })
+    const style = document.getElementById('browser-effect-style')?.textContent ?? ''
+    expect(style).toContain('dialog.browser-effect{background:var(--bg-primary)')
+    expect(style).toContain('border-left:3px solid var(--accent-primary)')
+    expect(plain[0]!.classList.contains('browser-effect')).toBe(true)
+    expect(modal[0]!.classList.contains('level-error')).toBe(true)
+    // Still the "Dismiss" button a user and the acceptance runner find by name.
+    const dismiss = plain[0]!.querySelector('button')!
+    expect(dismiss.textContent).toBe('Dismiss')
+    expect(dismiss.classList.contains('effect-dismiss')).toBe(true)
+  })
+
   it('keeps a message that asks for a choice modal', () => {
     const { effect } = host()
     effect('message', { level: 'warning', text: 'Replace the file?', actions: ['Replace'] })

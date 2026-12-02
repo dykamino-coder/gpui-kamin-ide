@@ -28,7 +28,7 @@ import { HOOK_RELAY_TOKEN_ENV } from '../hooks'
 import { buildSessionEnv as buildEnv, modelForResume } from './session-env'
 import { watchSessionStatusLine } from './session-statusline'
 import { buildSessionClaudeArgs } from './session-plugin-args'
-import { writeSessionSettings, writeSessionClaudeMd, applySyncData } from './session-settings'
+import { writeSessionSettings, writeSessionClaudeMd, applySyncData, refreshSessionSkills } from './session-settings'
 import { modelForResumeWithSelection } from './model-selection'
 import { effortForResume } from './effort-selection'
 import { repairTranscriptForResume, lastModelEntryForResume } from './session-resume-helpers'
@@ -51,6 +51,13 @@ const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'x
 
 export const claudeDriver: EngineDriver = {
   id: 'claude',
+  userConfiguration: {
+    reloadSkillsCommand: '/reload-skills',
+    retainOnRefreshFailure: true,
+    refresh: (session) => {
+      if (session.bearerHash) refreshSessionSkills(session.settingsDir, session.bearerHash, session.cwd)
+    },
+  },
   resume: 'native',
   liveSource: 'proxy',
   listModels: listClaudeModels,

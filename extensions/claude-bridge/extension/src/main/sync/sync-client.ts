@@ -90,6 +90,11 @@ async function readEntrypointMd(
   await Promise.all(entries.map(async (entry) => {
     const full = path.join(baseDir, entry.name)
     if (entry.isDirectory()) {
+      if (kind === 'commands') {
+        const nested = await readEntrypointMd(full, kind)
+        for (const [name, content] of Object.entries(nested)) result[`${entry.name}/${name}`] = content
+        return
+      }
       // Per-skill dir: SKILL.md is canonical entrypoint. Also accept lower
       // case skill.md / agent.md / command.md to be forgiving.
       const candidates = kind === 'skills'
@@ -149,7 +154,7 @@ async function syncUserDataOnce(serverUrl: string, token: string): Promise<SyncR
   const hash = tokenHash(token)
   const claudeDir = path.join(os.homedir(), '.claude')
 
-  const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins] = await Promise.all([
+  const [skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     readEntrypointMd(path.join(claudeDir, 'skills'), 'skills'),
     readEntrypointMd(path.join(claudeDir, 'agents'), 'agents'),
     readEntrypointMd(path.join(claudeDir, 'commands'), 'commands'),
@@ -158,8 +163,9 @@ async function syncUserDataOnce(serverUrl: string, token: string): Promise<SyncR
     safeReadFile(path.join(claudeDir, 'CLAUDE.md')),
     safeReadFile(path.join(claudeDir, 'AGENTS.md')),
     scopedToolHookPlugins(),
+    readEntrypointMd(path.join(claudeDir, 'rules'), 'commands'),
   ])
-  const data: SyncUserData = { skills, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins }
+  const data: SyncUserData = { skills, rules, agents, commands, plugins, settings, claudeMd, agentsMd, toolHookPlugins }
 
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/user`
 
@@ -214,7 +220,7 @@ async function syncProjectDataOnce(serverUrl: string, token: string, projectPath
   const hash = tokenHash(token)
   const dotClaudeDir = path.join(projectPath, '.claude')
 
-  const [skills, rules, agents, commands, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins] = await Promise.all([
+  const [skills, rules, agents, commands, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
     readEntrypointMd(path.join(dotClaudeDir, 'skills'), 'skills'),
     readEntrypointMd(path.join(dotClaudeDir, 'rules'), 'commands'),  // rules: flat .md, treat like commands
     readEntrypointMd(path.join(dotClaudeDir, 'agents'), 'agents'),
@@ -226,9 +232,10 @@ async function syncProjectDataOnce(serverUrl: string, token: string, projectPath
     safeReadFile(path.join(projectPath, 'AGENTS.md')),
     safeReadFile(path.join(dotClaudeDir, 'AGENTS.md')),
     scopedToolHookPlugins(projectPath),
+    buildPluginSnapshots(projectPath),
   ])
   const data: SyncProjectData = {
-    skills, rules, agents, commands, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, projectPath, toolHookPlugins,
+    skills, rules, agents, commands, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, projectPath, toolHookPlugins, plugins,
   }
 
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/project`

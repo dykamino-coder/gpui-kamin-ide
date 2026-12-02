@@ -148,6 +148,8 @@ export interface PtySession {
     replayAll?(history?: SessionConfig['history']): void
     /** Follow an inline /resume reported by the CLI's SessionStart hook. */
     adoptResumedTranscript?(conversationId: string): boolean
+    /** An engine's projection moved to another conversation's file (agy's /clear). */
+    followFixedTranscript?(file: string): boolean
     segmentRange?(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null>
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void
@@ -378,6 +380,7 @@ export interface SavedSession {
 // ---------------------------------------------------------------------------
 
 export interface SyncPluginData {
+  rules?: Record<string, string>
   id: string
   name: string
   marketplace: string
@@ -403,6 +406,7 @@ export interface SyncPluginFile {
 }
 
 export interface SyncUserData {
+  rules?: Record<string, string>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string> // relativePath → fileContent
   agents: Record<string, string>
@@ -414,6 +418,7 @@ export interface SyncUserData {
 }
 
 export interface SyncProjectData {
+  plugins?: Record<string, SyncPluginData>
   toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
   skills: Record<string, string>
   rules: Record<string, string>

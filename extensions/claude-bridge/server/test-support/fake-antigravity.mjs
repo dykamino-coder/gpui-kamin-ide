@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { exec, spawn } from 'node:child_process'
+import { parse } from 'yaml'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
@@ -157,7 +158,8 @@ if (args.includes('--effort')) {
   if (!own) fail(`--effort is not supported for model "${flagModel}"`)
   if (!variant(flagModel, effort)) fail(`--effort=${effort} is not supported for model "${flagModel}"`)
 }
-const id = args.includes('--conversation') ? value('--conversation') : randomUUID()
+// `let`: /clear starts another conversation in the same process.
+let id = args.includes('--conversation') ? value('--conversation') : randomUUID()
 if (!/^[a-f0-9-]{36}$/i.test(id)) throw new Error('Invalid fake native id')
 let model = args.includes('--model')
   ? value('--model')
@@ -186,6 +188,38 @@ const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_conf
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE, тот же путь, что у agy 1.5.20 после входа.
 const credentials = path.join(app, 'antigravity-oauth-token')
 const state = (name) => path.join(workspace, name)
+// Parse the native discovery files, rather than reading Bridge's sync snapshot.
+let configuration
+let reloads = 0
+function loadConfiguration() {
+  const assets = { rules: {}, skills: {}, agents: {} }
+  const read = (dir, kind, prefix = '', namespace = '') => {
+    if (!fs.existsSync(dir)) return
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name)
+      if (entry.isDirectory()) read(file, kind, `${prefix}${entry.name}/`, namespace)
+      else if (entry.name.endsWith('.md')) {
+        const text = fs.readFileSync(file, 'utf8')
+        const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)
+        const meta = front ? parse(front[1]) : {}
+        if (kind === 'skills' && (entry.name !== 'SKILL.md' || !meta.name || !meta.description)) continue
+        if (kind === 'agents' && meta.subagent !== true) continue
+        if (kind === 'agents' && meta.tools?.some((tool) => tool.startsWith('mcp_')))
+          throw new Error('MCP tools are not native agent components')
+        assets[kind][namespace + (meta.name ?? `${prefix}${entry.name}`)] = {
+          meta,
+          body: front ? text.slice(front[0].length) : text,
+        }
+      }
+    }
+  }
+  for (const kind of Object.keys(assets)) read(path.join(workspace, '.agents', kind), kind)
+  for (const entry of readJson(path.join(workspace, '.agents', 'plugins.json')).entries ?? [])
+    for (const kind of Object.keys(assets)) read(path.join(entry.path, kind), kind, '', `${path.basename(entry.path)}:`)
+  configuration = { ...assets, instructions: fs.readFileSync(path.join(workspace, 'GEMINI.md'), 'utf8'), reloads }
+  fs.writeFileSync(state('fake-configuration.json'), JSON.stringify(configuration))
+}
+loadConfiguration()
 // A CLI stuck in a question that does not exit on a polite signal (test option).
 const holdSignals = process.env.FAKE_AGY_HOLD_SIGNALS === '1'
 if (holdSignals) for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(signal, () => {})
@@ -229,20 +263,28 @@ fs.writeFileSync(
   JSON.stringify(settingsAt < 0 ? args : [...args.slice(0, settingsAt), ...args.slice(settingsAt + 2)]),
 )
 if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-settings.json'))
-const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
+// The compaction point agy 1.5.20 reads from its environment.
+fs.writeFileSync(state('fake-auto-compact.txt'), process.env.AGY_CLI_AUTO_COMPACT_OVERRIDE ?? '')
+const transcriptOf = (conversation) =>
+  path.join(app, 'brain', conversation, '.system_generated', 'logs', 'transcript.jsonl')
+let transcript = transcriptOf(id)
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
-fs.mkdirSync(path.dirname(transcript), { recursive: true })
-// agy keeps each conversation's database beside brain/ (clean deletes it).
-fs.mkdirSync(path.join(app, 'conversations'), { recursive: true })
-fs.writeFileSync(path.join(app, 'conversations', `${id}.db`), '', { flag: 'a' })
+const createConversation = () => {
+  fs.mkdirSync(path.dirname(transcript), { recursive: true })
+  // agy keeps each conversation's database beside brain/ (clean deletes it).
+  fs.mkdirSync(path.join(app, 'conversations'), { recursive: true })
+  fs.writeFileSync(path.join(app, 'conversations', `${id}.db`), '', { flag: 'a' })
+}
+createConversation()
 // The transcript path the hooks and the status line report (test option). agy
 // 1.5.21 also keeps chunk files beside transcript.jsonl
 // (logs/chunks/transcript/00000000.jsonl); which path its payloads carry was not
 // recorded on the acceptance server, where Bridge refused every such payload.
-const reported =
+const reportedOf = (file) =>
   process.env.FAKE_AGY_REPORTED_TRANSCRIPT === 'chunk'
-    ? path.join(path.dirname(transcript), 'chunks', 'transcript', '00000000.jsonl')
-    : transcript
+    ? path.join(path.dirname(file), 'chunks', 'transcript', '00000000.jsonl')
+    : file
+let reported = reportedOf(transcript)
 // Field names as the agy 1.5.21 binary tags them (json:"transcript_path", "workspace_paths").
 const common = () => ({
   conversationId: id,
@@ -266,16 +308,47 @@ const command = (cmd, data) =>
     child.stdin.end(JSON.stringify(data))
   })
 async function hook(event, extra = {}) {
+  if (!hooks[event]?.length) return {}
   const item = hooks[event][0]
   return command((item.hooks?.[0] ?? item).command, { ...common(), ...extra })
 }
 // agy 1.5.21 reports `model: null` in the status line until a turn ran.
 let ranTurn = false
+let turns = 0
+// FAKE_AGY_COST=1: agy's StatusLineData.cost {total_usd, subagent_usd,
+// estimated}, an invented 1.25 cents per turn; absent before the first turn.
+const cost = () =>
+  process.env.FAKE_AGY_COST === '1' && turns > 0
+    ? { cost: { total_usd: 0.0125 * turns, subagent_usd: 0, estimated: true } }
+    : {}
+// FAKE_AGY_CONTEXT=1: agy 1.5.20's StatusLineData.context_window. Its own
+// count (used_percentage of the window: invented 30000 + 100 per turn) is
+// larger than the model usage of the turn (current_usage, 22000 per turn),
+// as live; current_usage is null before the first turn.
+// FAKE_AGY_CONTEXT_SIZE: a model with a smaller window (test option).
+const SIZE = Number(process.env.FAKE_AGY_CONTEXT_SIZE) || 1048576
+const contextWindow = () =>
+  process.env.FAKE_AGY_CONTEXT === '1'
+    ? {
+        context_window: {
+          total_input_tokens: turns ? 30000 + 100 * turns : 0,
+          total_output_tokens: turns ? 23 : 0,
+          context_window_size: SIZE,
+          used_percentage: turns ? ((30000 + 100 * turns) / SIZE) * 100 : 0,
+          remaining_percentage: turns ? 100 - ((30000 + 100 * turns) / SIZE) * 100 : 100,
+          current_usage: turns
+            ? { input_tokens: 22000, output_tokens: 23, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+            : null,
+        },
+      }
+    : {}
 const status = (agent_state) =>
   command(settings.statusLine.command, {
     conversation_id: id,
     transcript_path: reported,
     agent_state,
+    ...cost(),
+    ...contextWindow(),
     model: ranTurn ? { id: model, display_name: model, effort: null } : null,
     // Invented buckets in agy's StatusLineData.quota shape; one disabled.
     quota: {
@@ -365,9 +438,43 @@ process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
 async function turn(text) {
+  if (text === '/skills' || text === '/skills reload') {
+    if (text.endsWith(' reload')) {
+      reloads++
+      loadConfiguration()
+    }
+    process.stdout.write(`\r\nSkills: ${Object.keys(configuration.skills).join(', ')}\r\n${PROMPT}`)
+    await status('idle')
+    return
+  }
   if (text === '/exit') {
     child?.kill()
     process.exit(0)
+  }
+  if (text === '/clear') {
+    // As agy 1.5.20 live: /clear starts a new conversation in the same process,
+    // and its next status line names it.
+    id = randomUUID()
+    transcript = transcriptOf(id)
+    reported = reportedOf(transcript)
+    stepIndex = 0
+    turns = 0
+    userSteps.length = 0
+    createConversation()
+    if (!fs.existsSync(state('fake-defer-clear-id'))) await status('idle')
+    process.stdout.write(`\r\nStarted a new conversation (${id})\r\n${PROMPT}`)
+    return
+  }
+  if (text === '/rewind') {
+    // agy 1.5.20 (live 02.12): a picker of the conversation's messages; ↑ and
+    // Enter put the chosen message back into the input line, Esc cancels. The
+    // transcript is not rewritten: the next message is appended at the chosen
+    // message's step_index, and the steps after it are numbered on from there.
+    picker = { choice: userSteps.length }
+    process.stdout.write(
+      `\r\nRewind Conversation\r\n${userSteps.map((s) => `  ${s.text}`).join('\r\n')}\r\n> (current)\r\n`,
+    )
+    return
   }
   if (text === '/auth') {
     // Сначала ссылка в консоли (худший порядок для Bridge), затем состояние.
@@ -382,7 +489,7 @@ async function turn(text) {
   }
   if (text.startsWith('/login ')) {
     fs.writeFileSync(credentials, JSON.stringify({ refresh_token: text.slice(7) }), { mode: 0o600 })
-    process.stdout.write('\r\nsigned-in\r\nagy> ')
+    process.stdout.write('\r\nsigned-in\r\n' + PROMPT)
     return
   }
   if (text.startsWith('/effort ')) {
@@ -392,17 +499,17 @@ async function turn(text) {
       model = next
       fs.writeFileSync(state('fake-model.txt'), model)
     }
-    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\nagy> `)
+    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\n${PROMPT}`)
     return
   }
   if (text === '/whoami') {
-    process.stdout.write(`\r\n${signedIn() ? 'signed-in' : 'signed-out'}\r\nagy> `)
+    process.stdout.write(`\r\n${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
     return
   }
   if (text === '/relay-down') {
     // Хуки дальше идут в закрытый порт: Bridge недоступен.
     process.env.BRIDGE_AGY_HOOK_BASE = 'http://127.0.0.1:1/api/hooks/down'
-    process.stdout.write('\r\nagy> ')
+    process.stdout.write('\r\n' + PROMPT)
     return
   }
   if (text === '/child') {
@@ -414,8 +521,11 @@ async function turn(text) {
   // first turn starts loading the rest without waiting for them.
   const tools = new Set(declared)
   connect().catch(() => {})
-  await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
+  await hook('PreInvocation', { invocationNum: 1, initialNumSteps: stepIndex, lastUserInput: text })
+  // agy's footer during a turn (live 02.12); its prompt's comes back at the end.
+  process.stdout.write('\r\nesc to cancel\r\n')
   ranTurn = true
+  turns++
   // As agy 1.5.21 live: under --mode plan each request is its /plan slash command.
   // The request's metadata names the command a Slash Command, as agy's does.
   const plan = args[args.indexOf('--mode') + 1] === 'plan' && args.includes('--mode')
@@ -423,7 +533,17 @@ async function turn(text) {
   const metadata = plan
     ? '\n<ADDITIONAL_METADATA>\n/plan is a [Slash Command]:\n<PLAN>Plan carefully.</PLAN>\n</ADDITIONAL_METADATA>'
     : ''
+  userSteps.push({ index: stepIndex, text })
   step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
+  if (text === '/compact') {
+    // As agy 1.5.20 live (02.12): the same conversation, its request row, then a
+    // compaction step with the summary it continues from.
+    step('CHECKPOINT', 'SYSTEM', { content: '# Resuming from a compaction\n\nFake summary of the conversation.' })
+    await status('idle')
+    await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: true })
+    process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
+    return
+  }
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
     step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
@@ -434,7 +554,7 @@ async function turn(text) {
       error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded',
       fullyIdle: true,
     })
-    process.stdout.write('\r\nError: fake quota exceeded\r\nagy> ')
+    process.stdout.write(`\r\nError: fake quota exceeded\r\n${PROMPT}`)
     return
   }
   if (text === 'slow') {
@@ -452,7 +572,7 @@ async function turn(text) {
       return
     }
     await hook('Stop', { executionNum: 1, terminationReason: 'USER_CANCELED', fullyIdle: true })
-    process.stdout.write('\r\nInterrupted\r\nagy> ')
+    process.stdout.write('\r\nInterrupted\r\n' + PROMPT)
     return
   }
   // The model's own text may quote agy's interrupt line: the turn goes on.
@@ -467,27 +587,59 @@ async function turn(text) {
     const input =
       tool === 'Write'
         ? { file_path: 'written.txt', content: 'fake write' }
-        : { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
+        : { file_path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
     // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
     // format string mcp_%s_%s); run_command is a native tool.
     const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]
     // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
-    const encoded = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, JSON.stringify(value)]))
+    const callId = `call-${stepIndex}`
     const permission = await hook('PreToolUse', {
-      toolCall: { name, args, id: `call-${stepIndex}` },
+      toolCall: { name, args, id: callId },
       stepIdx: stepIndex,
     })
-    if (permission.decision === 'auto_approve') {
+    const actual = { ...args, ...permission.overwrite }
+    const encoded = Object.fromEntries(Object.entries(actual).map(([key, value]) => [key, JSON.stringify(value)]))
+    if (['auto_approve', 'allow'].includes(permission.decision)) {
       respond({ tool_calls: [{ name, args: encoded }] })
       if (!listed.has(tool)) throw new Error(`Gateway did not list ${tool}`)
-      const result = await rpc('tools/call', { name: tool, arguments: input })
-      step('MCP_TOOL', 'MODEL', { content: JSON.stringify(result.result ?? result.error) })
+      const result = await rpc('tools/call', { name: tool, arguments: actual })
+      const post = await hook('PostToolUse', {
+        toolCall: { name, args: actual, id: callId },
+        result: result.result,
+        stepIdx: stepIndex,
+      })
+      step('MCP_TOOL', 'MODEL', { content: post.overwriteResult ?? JSON.stringify(result.result ?? result.error) })
+      const next = await hook('PreInvocation', { invocationNum: 2, lastUserInput: text })
+      if (next.injectSteps?.length) respond({ content: JSON.stringify(next.injectSteps) })
     } else {
       respond({ tool_calls: [{ name, args: encoded }] })
       step('RUN_COMMAND', 'MODEL', { status: 'CANCELED', error: 'Native tool denied by Bridge hook' })
     }
   }
-  respond({ content: `Fake response: ${text}` })
+  const skill = text.startsWith('/') ? configuration.skills[text.slice(1).split(' ')[0]] : undefined
+  const agent = text.startsWith('agent ') ? configuration.agents[text.slice(6)] : undefined
+  const delegation = agent
+    ? await hook('PreToolUse', {
+        toolCall: { id: `call-${stepIndex}`, name: 'invoke_subagent', args: { TypeName: text.slice(6) } },
+      })
+    : undefined
+  if (text === 'child turn') {
+    const childId = randomUUID()
+    await hook('PreInvocation', { conversationId: childId, lastUserInput: 'child task' })
+    await hook('Stop', { conversationId: childId, fullyIdle: true, terminationReason: 'completed' })
+    await hook('Status', { conversationId: childId, agent_state: 'idle' })
+    fs.writeFileSync(state('fake-child.pending'), '')
+    while (!fs.existsSync(state('fake-child.release'))) await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  respond({
+    content: agent
+      ? delegation?.decision === 'auto_approve'
+        ? `Invoked agent: ${agent.body}`
+        : 'Configured agent denied'
+      : skill
+        ? `Invoked skill: ${skill.body}`
+        : `Fake response: ${text}`,
+  })
   // Idle не завершает ход, пока Stop.fullyIdle не подтвердит конец.
   await status('idle')
   await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: false })
@@ -504,10 +656,17 @@ async function turn(text) {
     if (!['continue', 'deny', 'block'].includes(answer?.decision) || ++loops >= 3) break
   }
   fs.writeFileSync(state('fake-stop-loops'), String(loops))
-  process.stdout.write(`\r\nturn-end ${text}\r\nagy> `)
+  process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
 }
 let line = ''
+let cursor = 0
+let inputEscape = ''
 let queue = Promise.resolve()
+/** Lines entered and not yet run, oldest first. */
+const pendingLines = []
+/** The conversation's user messages (/rewind picks one), and the open picker. */
+const userSteps = []
+let picker = null
 let busy = false
 let canceled = false
 let exitArmedAt = 0
@@ -519,6 +678,23 @@ process.stdin.on('data', (chunk) => {
     .replace(/\x1b\[(?:200|201)~/g, '')
     .replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
   /* eslint-enable no-control-regex */
+  if (picker) {
+    picker.choice = Math.max(0, picker.choice - data.split('\x1b[A').length + 1)
+    if (data === '\x1b') {
+      picker = null
+      process.stdout.write(`\r\n${PROMPT}`)
+    } else if (data.includes('\r') && picker.choice < userSteps.length) {
+      const chosen = userSteps[picker.choice]
+      userSteps.splice(picker.choice)
+      stepIndex = chosen.index
+      line = chosen.text
+      cursor = line.length
+      picker = null
+      fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
+      process.stdout.write(`\r\n${PROMPT}${line}`)
+    }
+    return
+  }
   for (const char of data) {
     if (panel) {
       if (char !== '\x1b') continue
@@ -531,10 +707,31 @@ process.stdin.on('data', (chunk) => {
       process.stdout.write(`\r\n${PROMPT}`)
       continue
     }
-    if (char === '\x1b') continue
+    if (inputEscape === '\x1b' && char !== '[' && char !== 'O') inputEscape = ''
+    if (inputEscape) {
+      inputEscape += char
+      if (inputEscape === '\x1b[' || inputEscape === '\x1bO') continue
+      if (/[A-Za-z~]/.test(char)) {
+        const movement = /^(?:\[(\d*)|O)([CD])$/.exec(inputEscape.slice(1))
+        if (movement)
+          cursor = Math.max(
+            0,
+            Math.min(line.length, cursor + Number(movement[1] || 1) * (movement[2] === 'C' ? 1 : -1)),
+          )
+        else if (['\x1b[H', '\x1bOH'].includes(inputEscape)) cursor = 0
+        else if (['\x1b[F', '\x1bOF'].includes(inputEscape)) cursor = line.length
+        inputEscape = ''
+      }
+      continue
+    }
+    if (char === '\x1b') {
+      inputEscape = char
+      continue
+    }
     if ((char === '\r' || char === '\n') && line === '/mcp') {
       // Like agy's /mcp: loads the configured servers now, no model turn.
       line = ''
+      cursor = 0
       panel = true
       panelMode = openPanelMode()
       fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
@@ -558,6 +755,13 @@ process.stdin.on('data', (chunk) => {
       // running, a second press exits the CLI.
       if (busy) {
         canceled = true
+        // As agy 1.5.20 live (02.12): the messages queued during the turn go
+        // back into the input line and stay there, unsent.
+        if (pendingLines.length) {
+          line = pendingLines.splice(0).join(' ')
+          cursor = line.length
+          fs.appendFileSync(state('fake-returned-input.txt'), `${line}\n`)
+        }
         continue
       }
       if (Date.now() - exitArmedAt < 2000) {
@@ -565,22 +769,41 @@ process.stdin.on('data', (chunk) => {
         process.exit(130)
       }
       exitArmedAt = Date.now()
-      process.stdout.write('\r\nPress Ctrl+C again to exit\r\nagy> ')
+      process.stdout.write('\r\nPress Ctrl+C again to exit\r\n' + PROMPT)
       continue
     }
     if (char === '\r' || char === '\n') {
       const text = line
       line = ''
-      if (text)
+      cursor = 0
+      if (text) {
+        // agy's own queue: a line entered during a turn waits for it.
+        pendingLines.push(text)
+        if (busy) fs.appendFileSync(state('fake-native-queue.txt'), `${text}\n`)
         queue = queue
-          .then(() => turn(text))
+          .then(() => {
+            const next = pendingLines.shift()
+            return next === undefined ? undefined : turn(next)
+          })
           .catch((error) => {
             process.stderr.write(`Fake agy failed: ${error.message}\n`)
             process.exit(1)
           })
-    } else if (char === '\x15') line = ''
-    else if (char === '\x7f') line = line.slice(0, -1)
-    else line += char
+      }
+    } else if (char === '\x15') {
+      line = ''
+      cursor = 0
+    } else if (char === '\x01') cursor = 0
+    else if (char === '\x05') cursor = line.length
+    else if (char === '\x7f') {
+      if (cursor > 0) {
+        line = line.slice(0, cursor - 1) + line.slice(cursor)
+        cursor--
+      }
+    } else {
+      line = line.slice(0, cursor) + char + line.slice(cursor)
+      cursor++
+    }
   }
 })
 process.on('SIGTERM', () => {

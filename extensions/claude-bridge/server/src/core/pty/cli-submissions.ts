@@ -1,9 +1,9 @@
 // Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import type { PtySession } from './types'
-import type { CliModTransport } from './cli-mod-transport'
 import { getSessionInputSnapshot, isTerminalResponseInput, submitCoordinatedText } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
+import { trackTerminalCommand, untrackTerminalCommand } from './terminal-command-receipts'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
 type State = 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
@@ -17,6 +17,8 @@ interface Submission {
   uuid?: string
   warning?: string
   interrupt?: boolean
+  /** Not sent: the client puts the text back into its input. */
+  rejected?: boolean
   /** Server time of acceptance: lets a client settle a lost receipt from the transcript. */
   createdAt: number
   /** Server time the mod reported the CLI accepted an idle submit. */
@@ -29,6 +31,28 @@ export interface CarriedSubmission {
   /** What the user wrote (the joining engine adds its own context). */
   text: string
   createdAt: number
+}
+
+/** How a submission reaches the CLI: its mod (cli-mod-transport.ts), or the
+ *  terminal for a CLI without one (terminal-delivery.ts). */
+export interface SubmissionTransport {
+  healthy(): boolean
+  /** `dropped`: the text never reached the CLI (a transport that knows it). */
+  submit(
+    text: string,
+    fallback: () => void,
+    submissionId?: string,
+    accepted?: () => void,
+    dropped?: () => void,
+  ): boolean
+  arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
+  withdrawSubmission(submissionId: string): boolean
+  /** The CLI's own queue cannot be addressed by id: a message stays with
+   *  Bridge, queued, while a turn runs and goes when the CLI is idle again. */
+  readonly holdsWhileBusy?: boolean
+  /** Why the CLI's prompt does not take a line now (a picker or panel is
+   *  open), or has not shown again since the hand-off at `since`. */
+  readonly promptWait?: (since: number) => string | undefined
 }
 
 /** A text handed to the CLI whose stored prompt row is not seen yet. */
@@ -45,11 +69,21 @@ const CLOCK_MARGIN_MS = 2000
 /** An accepted idle submit whose prompt row has not appeared this long after
  * the CLI went idle again is reported unconfirmed instead of blocking the queue. */
 const UNMATCHED_MS = 5000
+/** A prompt that stays away this long gets the driver's reason in the chat. */
+const PROMPT_NOTICE_MS = 1500
+/** A turn status this long past the prompt's return is reported stuck. */
+const STUCK_TURN_MS = 30_000
+/** A slash command, not a path line such as `/home/me/shot.png`. */
+const SLASH_COMMAND = /^\s*\/[A-Za-z][\w-]*(?:\s|$)/
 
 export class CliSubmissions {
   capable = true
   private items = new Map<string, Submission>()
   private dispatching: string | undefined
+  /** When the last message went to the CLI (a queue that holds while busy). */
+  private handOffAt = 0
+  private promptWaitSince: number | undefined
+  private promptBackSince: number | undefined
   private timer: ReturnType<typeof setInterval>
   /** In hand-off order, which is the order the CLI stores them in. */
   private awaiting: Awaiting[] = []
@@ -60,7 +94,7 @@ export class CliSubmissions {
 
   constructor(
     private session: PtySession,
-    private mod: CliModTransport,
+    private mod: SubmissionTransport,
     private busy: () => boolean,
     private abort: () => boolean,
   ) {
@@ -85,8 +119,22 @@ export class CliSubmissions {
       uuid: item.uuid,
       cancelable: item.state === 'queued',
       warning: item.warning,
+      ...(item.rejected ? { rejected: true } : {}),
       createdAt: item.createdAt,
     })
+  }
+
+  /** The transport dropped the text before it reached the CLI (a Ctrl+C while
+   *  it waited for the prompt): it was not sent, so it goes back to the user. */
+  private dropped(item: Submission): void {
+    if (this.items.get(item.id) !== item || !['sending', 'fallback'].includes(item.state)) return
+    untrackTerminalCommand(this.session, item.id)
+    this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+    if (this.dispatching === item.id) this.dispatching = undefined
+    item.state = 'cancelled'
+    item.rejected = true
+    item.warning = 'Not sent: the turn was stopped before this message reached the CLI.'
+    this.emit(item)
   }
 
   replay(): void {
@@ -177,18 +225,23 @@ export class CliSubmissions {
   }
 
   submit(id: string, text: string, userText = text): boolean {
-    if (!id || id.length > 128 || Buffer.byteLength(text) > 131_072) return false
+    if (!id || id.length > 128) return false
     const existing = this.items.get(id)
     if (existing) {
       this.emit(existing)
       return true
     }
-    if (
-      !this.capable ||
-      !this.mod.healthy() ||
-      [...this.items.values()].filter((i) => i.state === 'queued').length >= 64
-    )
-      return false
+    // A queue that holds every message never hands one to the terminal
+    // instead: it refuses with the reason, and the client gets the text back.
+    const refuse = (warning: string) => {
+      if (!this.mod.holdsWhileBusy) return false
+      this.emit({ id, text, userText, state: 'cancelled', rejected: true, warning, createdAt: Date.now() })
+      return true
+    }
+    if (Buffer.byteLength(text) > 131_072) return refuse('Not sent: the message is too long for the terminal.')
+    if (!this.capable || !this.mod.healthy()) return refuse('Not sent: the CLI is not running.')
+    if ([...this.items.values()].filter((i) => i.state === 'queued').length >= 64)
+      return refuse('Not sent: 64 messages already wait for the CLI.')
     // Retain a bounded receipt window for reconnect/repeated frames.
     if (this.items.size >= 256) {
       for (const [key, item] of this.items) {
@@ -197,7 +250,7 @@ export class CliSubmissions {
           break
         }
       }
-      if (this.items.size >= 256) return false
+      if (this.items.size >= 256) return refuse('Not sent: too many messages wait for their receipts.')
     }
     const item: Submission = { id, text, userText, state: 'queued', createdAt: Date.now() }
     this.items.set(id, item)
@@ -234,6 +287,10 @@ export class CliSubmissions {
 
   rawInput(data: string): void {
     if (isTerminalResponseInput(data)) return
+    // Bridge holds its messages outside the CLI's own queue: keys typed in the
+    // console (Stop's Ctrl+C, arrows in agy's /rewind picker) cannot reorder
+    // them, and a draft they leave holds the next delivery (rawInputDirty).
+    if (this.mod.holdsWhileBusy) return
     if (/\x1b(?:\[A|OA)/.test(data) || this.dispatching) this.disableReceipts()
   }
 
@@ -275,6 +332,30 @@ export class CliSubmissions {
       item.warning = warning
       this.emit(item)
     }
+    if (this.mod.holdsWhileBusy) {
+      // Queued until the turn ends, or its interruption does, and the CLI's
+      // prompt takes a line again (no picker or panel): then at once.
+      const now = Date.now()
+      const notReady = this.mod.promptWait?.(this.handOffAt)
+      if (this.busy()) {
+        // A turn status that outlives the prompt's return is stuck: say so.
+        this.promptBackSince = this.mod.promptWait && !notReady ? (this.promptBackSince ?? now) : undefined
+        // The prompt's own wait starts when the turn has ended.
+        this.promptWaitSince = undefined
+        if (this.promptBackSince !== undefined && now - this.promptBackSince >= STUCK_TURN_MS)
+          wait('The CLI shows its prompt but still reports a running turn. Stop the turn or cancel this message.')
+        return
+      }
+      this.promptBackSince = undefined
+      // A message in flight waits for its own receipt below.
+      if (notReady && !this.dispatching) {
+        // Not on every hand-off's short wait: only a prompt that stays away.
+        this.promptWaitSince ??= now
+        if (now - this.promptWaitSince >= PROMPT_NOTICE_MS) wait(notReady)
+        return
+      }
+      this.promptWaitSince = undefined
+    }
     if (this.dispatching) {
       wait('Waiting for the CLI to confirm an earlier message. Check its delivery status in the chat.')
       return
@@ -298,16 +379,24 @@ export class CliSubmissions {
       this.fallback(item)
       return
     }
+    // A slash command stores no prompt row to match: typed at the prompt, it
+    // ran; one whose completion the CLI reports is settled then (committed).
+    const command = !!this.mod.holdsWhileBusy && SLASH_COMMAND.test(item.userText)
     this.dispatching = item.id
-    item.state = 'sending'
+    item.state = command ? 'fallback' : 'sending'
     item.warning = undefined
     this.emit(item)
     if (!this.busy()) {
-      this.handedOff(item)
+      this.handOffAt = Date.now()
+      if (command) trackTerminalCommand(this.session, item.id, item.userText, item.createdAt)
+      else this.handedOff(item)
       const accepted = () => {
         item.acceptedAt = Date.now()
+        if (command && this.dispatching === item.id) this.dispatching = undefined
       }
-      if (!this.mod.submit(item.text, () => this.fallback(item), item.id, accepted)) this.fallback(item)
+      // Only a transport that can drop a text before the CLI got it reports so.
+      const dropped = this.mod.holdsWhileBusy ? [() => this.dropped(item)] : []
+      if (!this.mod.submit(item.text, () => this.fallback(item), item.id, accepted, ...dropped)) this.fallback(item)
     } else if (
       !this.mod.arm(
         item.id,
