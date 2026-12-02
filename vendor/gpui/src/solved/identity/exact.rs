@@ -69,7 +69,6 @@ impl Names {
 
 struct Scope {
     node: u64, key: u64, created: u32, requested: u32, measure: bool,
-    entered: FxHashMap<u64, u32>,
 }
 struct Frame {
     names: Rc<RefCell<Names>>,
@@ -88,7 +87,7 @@ pub(super) fn begin(names: Rc<RefCell<Names>>) -> FrameNames {
     FRAME.with(|frame| {
         assert!(frame.borrow().is_none(), "nested document naming frame");
         *frame.borrow_mut() = Some(Frame {
-            names, stack: vec![Scope { node: root, key: root, created: 0, requested: 0, measure: false, entered: FxHashMap::default() }],
+            names, stack: vec![Scope { node: root, key: root, created: 0, requested: 0, measure: false }],
             measures: 0,
         });
     });
@@ -117,10 +116,9 @@ pub(super) fn named(mut origin: u64) -> u64 {
         let identity = frame.names.borrow().identity(origin);
         let parent = identity.map_or(0, |id| frame.names.borrow_mut().root(id.owner, id.fragment));
         let seed = edge(frame, parent, 2, origin, 0);
-        let ordinal = frame.stack.last_mut().unwrap().entered.entry(seed).or_default();
-        let n = *ordinal;
-        *ordinal += 1;
-        edge(frame, seed, 3, 0, n)
+        // Construction already distinguishes local elements. Retrying the same
+        // fragment under a frame transport must not allocate another identity.
+        edge(frame, seed, 3, 0, 0)
     })
 }
 pub(super) fn request() -> u64 {
@@ -137,7 +135,7 @@ impl Drop for Entered {
 }
 fn push(frame: &mut Frame, node: u64, key: u64, measure: bool) -> Entered {
     let measure = measure || frame.stack.last().is_some_and(|scope| scope.measure);
-    frame.stack.push(Scope { node, key, created: 0, requested: 0, measure, entered: FxHashMap::default() });
+    frame.stack.push(Scope { node, key, created: 0, requested: 0, measure });
     Entered
 }
 pub(super) fn fragment(owner: u64, fragment: u32) -> Entered {
@@ -189,7 +187,7 @@ pub(super) fn measure() -> Entered {
 }
 pub(super) fn measuring() -> bool { with(|frame| frame.stack.last().unwrap().measure) }
 #[cfg(test)]
-pub(super) fn entered_len() -> usize { with(|frame| frame.stack.iter().map(|scope| scope.entered.len()).sum()) }
+pub(super) fn entered_len() -> usize { 0 }
 
 #[cfg(test)]
 mod tests;

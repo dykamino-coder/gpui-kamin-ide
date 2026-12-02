@@ -46,7 +46,9 @@ use super::Phase;
 
 /// One step of SplitMix64 over `a` and `b`; never 0, the absence of a name.
 pub(crate) fn mix(a: u64, b: u64) -> u64 {
-    let mut h = a ^ b.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    let mut h = a ^ b
+        .wrapping_add(0x9e37_79b9_7f4a_7c15)
+        .wrapping_mul(0xbf58_476d_1ce4_e5b9);
     h ^= h >> 30;
     h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
     h ^= h >> 31;
@@ -74,7 +76,13 @@ pub(crate) fn begin_frame() -> FrameNames {
     STACK.with(|s| {
         let mut s = s.borrow_mut();
         s.clear();
-        s.push(Scope { hash: ROOT, key: ROOT, created: 0, requested: 0, measure: false });
+        s.push(Scope {
+            hash: ROOT,
+            key: ROOT,
+            created: 0,
+            requested: 0,
+            measure: false,
+        });
     });
     ENTERED.with(|e| e.borrow_mut().clear());
     MEASURES.with(|m| m.set(0));
@@ -138,7 +146,10 @@ pub(crate) fn named(origin: u64) -> u64 {
     });
     ENTERED.with(|e| {
         let mut e = e.borrow_mut();
-        (0u64..).map(|k| mix(seed, k)).find(|h| e.insert(*h)).unwrap_or(seed)
+        (0u64..)
+            .map(|k| mix(seed, k))
+            .find(|h| e.insert(*h))
+            .unwrap_or(seed)
     })
 }
 
@@ -169,13 +180,22 @@ fn enter(seed: u64, key: Option<u64>) -> Entered {
 fn enter_in(seed: u64, key: Option<u64>, measure: bool) -> Entered {
     let hash = ENTERED.with(|e| {
         let mut e = e.borrow_mut();
-        (0u64..).map(|k| mix(seed, k)).find(|h| e.insert(*h)).unwrap_or(seed)
+        (0u64..)
+            .map(|k| mix(seed, k))
+            .find(|h| e.insert(*h))
+            .unwrap_or(seed)
     });
     let key = key.unwrap_or(hash);
     STACK.with(|s| {
         let mut s = s.borrow_mut();
         let measure = measure || s.last().is_some_and(|scope| scope.measure);
-        s.push(Scope { hash, key, created: 0, requested: 0, measure });
+        s.push(Scope {
+            hash,
+            key,
+            created: 0,
+            requested: 0,
+            measure,
+        });
     });
     Entered(())
 }
@@ -216,5 +236,3 @@ pub(crate) fn enter_measure() -> Option<Entered> {
 pub(crate) fn entered_len() -> usize {
     ENTERED.with(|e| e.borrow().len())
 }
-
-

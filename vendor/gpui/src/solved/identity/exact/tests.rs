@@ -101,3 +101,16 @@ fn frame_transport_wrappers_do_not_alias_or_rename_document_elements() {
     }
     assert_eq!(count, names.borrow().identities.len());
 }
+
+#[test]
+fn retrying_a_fragment_outside_its_construction_scope_reuses_its_name() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let _frame = begin(names.clone());
+    let make = || { let _owner = fragment(0, 0); element() };
+    let first = named(make());
+    assert_eq!(first, named(make()), "a root retry keeps its local identity");
+    let count = names.borrow().identities.len();
+    names.borrow_mut().freeze();
+    assert_eq!(first, named(make()));
+    assert_eq!(count, names.borrow().identities.len());
+}

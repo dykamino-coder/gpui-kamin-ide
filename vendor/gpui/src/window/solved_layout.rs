@@ -1,11 +1,11 @@
 //! KaminIDE patch: a window in a solved-layout mode (`crate::solved`). Every
 //! layout request, compute request and layout read of the window passes here
-//! first: a serving window answers stubs from the record, a recording one
-//! names the nodes of its engines and keeps what they solved and answered.
+//! first: serving answers stubs from the record; recording names engine nodes and keeps answers.
 //! The mode is the window's, so it holds for every engine the window swaps in
 //! (the frame tree, `RetainedLayout`, `with_nested_layout`).
 use super::*;
 use crate::solved::{LeafOutputs, Read, Session, SolvedMode, frame};
+mod leaf_outputs;
 impl Window {
     /// Record or serve solved layouts from the next frame on (`None`: lay out
     /// as always); returns the previous mode. A host owns the record.
