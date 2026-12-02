@@ -1,7 +1,9 @@
-//! Полная идентичность SVG; локальные имена стираются только в замкнутой статической сцене.
-//! Исходная разметка остаётся входом растеризатора, нормализуется только ключ кэша.
+//! SVG identity ignores local names only within a closed static scene.
+//! The canonical document is both the cache key and the rasterizer input.
 
 use std::{collections::HashMap, sync::Arc};
+mod canonical;
+mod links;
 #[cfg(test)]
 #[path = "identity_tests.rs"]
 mod tests;
@@ -30,7 +32,7 @@ fn token(value: &str) -> bool {
 }
 
 fn closed_local_ids(markup: &str) -> Option<String> {
-    // Крупные/сложные документы сохраняют точный ключ без дополнительного разбора.
+    // Large or complex documents keep their exact key without another parse.
     if markup.len() > 256 * 1024 || !markup.contains("id") {
         return None;
     }
@@ -65,51 +67,7 @@ fn closed_local_ids(markup: &str) -> Option<String> {
     if ids.is_empty() {
         return None;
     }
-    let mut replacements = Vec::new();
-    for node in xml.descendants().filter(|n| n.is_element()) {
-        for attr in node.attributes() {
-            let name = attr.name();
-            let value = attr.value();
-            if attr.namespace().is_some()
-                && !(attr.namespace() == Some("http://www.w3.org/1999/xlink") && name == "href")
-            {
-                return None;
-            }
-            if name == "style" || name.starts_with("on") {
-                return None;
-            }
-            let replacement = if name == "id" {
-                Some(format!("_svg_{}", ids.get(value)?))
-            } else if name == "href" {
-                Some(format!("#_svg_{}", ids.get(value.strip_prefix('#')?)?))
-            } else if iri_attribute(name) {
-                let v = value.trim();
-                if let Some(id) = v.strip_prefix("url(#").and_then(|v| v.strip_suffix(')')) {
-                    Some(value.replace(
-                        &format!("url(#{id})"),
-                        &format!("url(#_svg_{})", ids.get(id)?),
-                    ))
-                } else {
-                    // Не разбираем здесь CSS escapes, кавычки, списки и внешние URL.
-                    // Они остаются в точном ключе и обрабатываются только usvg.
-                    if v.to_ascii_lowercase().contains("url") || v.contains('\\') {
-                        return None;
-                    }
-                    None
-                }
-            } else {
-                None
-            };
-            if let Some(value) = replacement {
-                replacements.push((attr.range_value(), value));
-            }
-        }
-    }
-    let mut normalized = markup.to_owned();
-    for (range, value) in replacements.into_iter().rev() {
-        normalized.replace_range(range, &value);
-    }
-    Some(normalized)
+    canonical::document(&xml, &ids)
 }
 
 fn iri_attribute(name: &str) -> bool {
