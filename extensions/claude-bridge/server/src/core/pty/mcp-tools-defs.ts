@@ -4,6 +4,11 @@
 // in the parent file. Definitions are pure data — no JS deps — so the file
 // is safe to import from anywhere without circular issues.
 
+/** MCP tool annotation (spec 2025-03-26): the tool does not modify its
+ *  environment — no files, processes or repository state. An engine's plan
+ *  mode lets only such tools run (antigravity-launch.ts PreToolUse). */
+export const READ_ONLY = { readOnlyHint: true } as const
+
 /** Default tool definitions — fallback when session.registeredTools is empty.
  * Expanded to 24+ tools matching the full client-host tool registry. */
 export const MCP_TOOLS = [
@@ -40,6 +45,7 @@ export const MCP_TOOLS = [
   // ── File system ─────────────────────────────────────
   {
     name: 'Read',
+    annotations: READ_ONLY,
     description: `Reads text files from the user's filesystem, or returns supported images (PNG, JPG, GIF, WebP) as image content. Read screenshots with this tool. PDF rendering is not implemented; extract PDF content with an appropriate host utility first.
 
 Pass an absolute file_path. Text defaults to the first 2000 lines; use offset (1-based) and limit for a smaller range. Lines longer than 2000 characters are truncated. Text is returned with line numbers. Jupyter notebooks are returned as cells with their source and outputs.
@@ -106,6 +112,7 @@ Usage:
   },
   {
     name: 'Glob',
+    annotations: READ_ONLY,
     description: `Fast file pattern matching tool that works with any codebase size.
 - Supports glob patterns like "**/*.js" or "src/**/*.ts"
 - Returns matching file paths sorted by modification time
@@ -126,6 +133,7 @@ Usage:
   },
   {
     name: 'Grep',
+    annotations: READ_ONLY,
     description: `A powerful search tool built on ripgrep.
 
 Usage:
@@ -264,6 +272,7 @@ Restrictions:
   },
   {
     name: 'BashOutput',
+    annotations: READ_ONLY,
     description: `Read output from a legacy background shell started without MCP Tasks support by Bash/PowerShell run_in_background:true. Returns the stdout/stderr produced SINCE THE LAST BashOutput call (a per-shell cursor), plus the shell's status (running or exited with code). Call repeatedly to follow a long-running command (dev server, build, watcher). Use the bash_id from the run_in_background result — NOT TaskOutput, which cannot see these client-side background shells. Given the task id of a background MCP task instead, it reports the task's status and, once finished, its output.`,
     inputSchema: {
       type: 'object',
@@ -319,6 +328,7 @@ Restrictions:
   // ── Web ─────────────────────────────────────────────
   {
     name: 'WebFetch',
+    annotations: READ_ONLY,
     description: `Fetches public URL content on the user's machine and returns it, converting HTML to markdown. No separate model processes the prompt: inspect the returned content yourself. Large content is truncated, not summarized.
 
 HTTP is upgraded to HTTPS unless allow_http is true. Localhost and private/internal addresses are blocked, including redirect targets; allow_http does not bypass this protection. This tool is read-only.`,
@@ -372,6 +382,7 @@ Use only after the user is finished with the worktree. Use \`git worktree remove
   // ── UI — rendered as a widget in KaminIDE ──────────
   {
     name: 'AskUserQuestion',
+    annotations: READ_ONLY,
     description: `Use this tool when you need to ask the user questions during execution. This allows you to:
 1. Gather user preferences or requirements
 2. Clarify ambiguous instructions
@@ -424,6 +435,7 @@ Usage notes:
   // ── Notification & todo (bridge-side) ───────────────
   {
     name: 'PushNotification',
+    annotations: READ_ONLY,
     description: `Send a desktop notification to the user via the bridge's toast pipeline. When the main window is focused the toast appears in-app; when it isn't, an OS-level toast window pops in the bottom-right corner. Use sparingly — for finished work, important results, or time-sensitive prompts. Mobile push (Remote Control) is not wired in this client; this is desktop-only.`,
     inputSchema: {
       type: 'object',
@@ -439,6 +451,7 @@ Usage notes:
   },
   {
     name: 'ShowWidget',
+    annotations: READ_ONLY,
     description: `Render an HTML/CSS/SVG widget inline in the chat when a picture is clearly easier to understand than text: charts, diagrams or visual comparisons. Do not duplicate a table that Markdown can express clearly. Keep HTML/SVG concise: it consumes output tokens.
 
 Pass a self-contained HTML fragment with inline CSS. External resources are blocked; embed images as data: URIs or draw with SVG/CSS. Script elements do not execute in the style-isolated Shadow DOM; use declarative HTML/CSS/SVG. CSS animations and transitions work.
@@ -464,12 +477,14 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
   },
   {
     name: 'TodoList',
+    annotations: READ_ONLY,
     description:
       "Return the most recent todo list (as written by TodoWrite) for this session. Use sparingly — on each turn the prior TodoWrite's result is already visible in your context, so reading is rarely necessary.",
     inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'TodoWrite',
+    annotations: READ_ONLY,
     description: `Track progress on a multi-step task by writing the full todo list. Replaces any prior list for this session. Each call should send the full updated set of todos — partial updates are not merged. Use whenever a task has 3+ steps to give the user visibility into progress.`,
     inputSchema: {
       type: 'object',
@@ -503,6 +518,7 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
   // internal file tools.
   {
     name: 'LspDiagnostics',
+    annotations: READ_ONLY,
     description:
       'Current diagnostics (errors, warnings) for a file, via a plugin-provided LSP server. File extension determines which LSP is used (e.g. .go → gopls, .py → pyright). Returns a JSON array of LSP Diagnostic objects with range/severity/message.',
     inputSchema: {
@@ -515,6 +531,7 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
   },
   {
     name: 'LspHover',
+    annotations: READ_ONLY,
     description:
       'Type/documentation for the symbol at a position, via the LSP server registered for this file extension. Use after Grep to understand an unfamiliar symbol without having to read its entire definition.',
     inputSchema: {
@@ -529,6 +546,7 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
   },
   {
     name: 'LspDefinition',
+    annotations: READ_ONLY,
     description:
       'Location(s) where the symbol under cursor is defined, via LSP. Returns a JSON array of LSP Location objects {uri, range}. Jumps across files.',
     inputSchema: {
@@ -543,6 +561,7 @@ The height parameter caps the frame with scrolling; omit it for natural height.`
   },
   {
     name: 'LspReferences',
+    annotations: READ_ONLY,
     description:
       'All call sites / references for the symbol under cursor, via LSP. Useful before refactoring — checks impact radius without a slow project-wide Grep.',
     inputSchema: {

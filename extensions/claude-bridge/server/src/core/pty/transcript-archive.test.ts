@@ -277,6 +277,42 @@ describe('INC-2026-0054: явное удаление делает беседу �
   })
 })
 
+describe('deleting a conversation while an engine cleans its own copy', () => {
+  it('refuses to open the conversation until the deletion ends, and a failed cleanup keeps it whole', async () => {
+    const { jsonl, settingsDir } = seedConversation()
+    await freshHelpers()
+    const { engineDriver } = await import('./engine-drivers')
+    const core = await import('./session-core')
+    const driver = engineDriver('claude') as { forgetNative?: (dir: string, id: string) => Promise<void> }
+    const saved = driver.forgetNative
+    try {
+      // A cleanup that fails: nothing of Bridge's own goes, the deletion can repeat.
+      driver.forgetNative = async () => {
+        throw new Error('engine home busy')
+      }
+      await expect(core.deleteSessionByConversationId(CONV, 'тест', TOKEN)).rejects.toThrow('engine home busy')
+      expect(fs.existsSync(jsonl)).toBe(true)
+      expect(fs.existsSync(settingsDir)).toBe(true)
+
+      let finish!: () => void
+      driver.forgetNative = () => new Promise<void>((resolve) => (finish = resolve))
+      const deleting = core.deleteSessionByConversationId(CONV, 'тест', TOKEN)
+      await expect.poll(() => typeof finish).toBe('function')
+      const ws = { readyState: 1, bufferedAmount: 0, send: () => {} }
+      await expect(core.createSession(ws as never, 'тест', TOKEN, { resumeConversationId: CONV })).rejects.toThrow(
+        'This conversation is being deleted.',
+      )
+      // A second deletion of the same conversation waits for nothing: refused.
+      await expect(core.deleteSessionByConversationId(CONV, 'тест', TOKEN)).rejects.toThrow('being opened or deleted')
+      finish()
+      await deleting
+      expect(fs.existsSync(jsonl)).toBe(false)
+    } finally {
+      driver.forgetNative = saved
+    }
+  })
+})
+
 describe('AB-01 delete namespace isolation', () => {
   it.each([undefined, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeef'])(
     'refuses unknown/cross-token caller %s without touching victim data',
