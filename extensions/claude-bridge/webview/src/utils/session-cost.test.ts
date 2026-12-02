@@ -242,15 +242,17 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
       'gpt-5.5',
     )!
     expect(stats.cost).toBeCloseTo(costForUsage(claude.message.usage, tierForModel('claude-opus-5')), 10)
-    expect(stats.codexCost).toBeCloseTo((1000 * 5 + 9000 * 0.5 + 100 * 30) / 1e6, 10)
-    expect(stats.codexUnpricedTokens).toBe(0)
+    expect(stats.engineCosts).toHaveLength(1)
+    expect(stats.engineCosts[0]!.usd).toBeCloseTo((1000 * 5 + 9000 * 0.5 + 100 * 30) / 1e6, 10)
+    expect(stats.engineCosts[0]!.unpricedTokens).toBe(0)
     expect(stats).toMatchObject({ used: 10000, limit: 258000, limitSource: 'engine', model: 'gpt-5.5' })
     const shown = costDisplay(stats)
     // Each amount is its agent's; the chip text carries no "≈", "~", "API" or "estimate".
     expect(shown.parts.map((p) => p.engine)).toEqual(['claude', 'codex'])
     for (const p of shown.parts) expect(p.text).toMatch(/^\$[\d.]+$/)
-    expect(shown.tooltip).toContain('ChatGPT plan')
-    expect(shown.tooltip).toContain('OpenAI API prices')
+    expect(shown.tooltip).toContain('ChatGPT $')
+    expect(shown.tooltip).toContain('billed by the plan')
+    expect(shown.tooltip).toContain('OpenAI API list prices')
   })
 
   it('a chat switched from Claude measures codex context by the codex window, not the old auto-compact point', () => {
@@ -276,7 +278,7 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
     const toClaude = [usageLine('usage:t:1', 'gpt-5.5', 800, 25_000, 50), sw('claude')] as any
     expect(computeContextStats(toClaude, true, 'claude-opus-5')).toMatchObject({ used: null, freshness: 'switch' })
     // The cost of the earlier engine still counts.
-    expect(computeContextStats(toClaude, true, 'claude-opus-5')!.codexCost).toBeGreaterThan(0)
+    expect(computeContextStats(toClaude, true, 'claude-opus-5')!.engineCosts[0]!.usd).toBeGreaterThan(0)
     // An archived segment is not live: it keeps its peak.
     expect(computeContextStats(toGpt, false, 'gpt-5.5')).toMatchObject({ used: 400_000 })
   })
@@ -284,15 +286,63 @@ describe('ChatGPT (codex) responses in the cost and context chip', () => {
   it('shows tokens without a price for a model with no published API price', () => {
     const stats = computeContextStats([usageLine('usage:t:1', 'codex-future', 1500, 0, 500)] as any, true, null)!
     expect(stats.cost).toBe(0)
-    expect(stats.codexCost).toBe(0)
-    expect(stats.codexUnpricedTokens).toBe(2000)
+    expect(stats.engineCosts).toEqual([{ engine: 'codex', usd: 0, unpricedTokens: 2000 }])
     expect(costDisplay(stats).parts).toEqual([{ engine: 'codex', text: '2.0K tok' }])
     // A chat of one engine shows that engine's icon before its one amount.
-    expect(costDisplay({ cost: 0.5, codexCost: null, codexUnpricedTokens: 0 }).parts).toEqual([
+    expect(costDisplay({ cost: 0.5, engineCosts: [] }).parts).toEqual([
       { engine: 'claude', text: formatCost(0.5) },
     ])
-    expect(costDisplay({ cost: 0, codexCost: 0.09, codexUnpricedTokens: 0 }).parts).toEqual([
+    expect(costDisplay({ cost: 0, engineCosts: [{ engine: 'codex', usd: 0.09, unpricedTokens: 0 }] }).parts).toEqual([
       { engine: 'codex', text: formatCost(0.09) },
     ])
+  })
+})
+
+describe('engine price tables from the registry in the cost chip', () => {
+  const agyUsage = (uuid: string, model: string, input: number, cached: number, output: number) => ({
+    type: 'system',
+    subtype: 'api_usage',
+    engine: 'antigravity',
+    uuid,
+    model,
+    usage: { input_tokens: input, cache_read_input_tokens: cached, output_tokens: output },
+  })
+
+  it('prices Antigravity Gemini turns at Gemini list prices and its Claude turns at Anthropic rates', () => {
+    const stats = computeContextStats(
+      [
+        agyUsage('a:1', 'gemini-4-carbon-medium', 1_000_000, 1_000_000, 100_000),
+        agyUsage('a:2', 'claude-opus-5-5-high', 1_000_000, 0, 0),
+      ] as any,
+      true,
+      'gemini-4-carbon-medium',
+    )!
+    expect(stats.cost).toBe(0)
+    expect(stats.engineCosts).toHaveLength(1)
+    expect(stats.engineCosts[0]!.engine).toBe('antigravity')
+    // Carbon $4 in + $0.20 cached + $20 x 0.1 out; Opus 5.5 through agy $4 in.
+    expect(stats.engineCosts[0]!.usd).toBeCloseTo(4 + 0.2 + 2 + 4, 9)
+    const shown = costDisplay(stats)
+    expect(shown.parts).toEqual([{ engine: 'antigravity', text: formatCost(10.2) }])
+    expect(shown.tooltip).toContain('Antigravity $10.20')
+    expect(shown.tooltip).toContain('Gemini API list prices')
+    expect(shown.tooltip).toContain('Claude models at Anthropic API prices')
+  })
+
+  it('keeps tokens of a model without a published price, and the table comes from the registry', () => {
+    const stats = computeContextStats([agyUsage('a:1', 'gemini-pro-orchestrator', 300, 0, 200)] as any, true, null)!
+    expect(stats.engineCosts).toEqual([{ engine: 'antigravity', usd: 0, unpricedTokens: 500 }])
+    // A registry that names no table for the engine prices nothing.
+    const unpriced = computeContextStats(
+      [agyUsage('a:1', 'gemini-4-carbon', 1000, 0, 0)] as any,
+      true,
+      null,
+      null,
+      () => 'unpriced',
+    )!
+    expect(unpriced.engineCosts).toEqual([{ engine: 'antigravity', usd: 0, unpricedTokens: 1000 }])
+    // An engine this client does not know is never priced as Claude.
+    expect(computeContextStats([{ ...agyUsage('x:1', 'gemini-4-carbon', 1000, 0, 0), engine: 'future' }] as any, true, null)!
+      .engineCosts).toEqual([{ engine: 'future', usd: 0, unpricedTokens: 1000 }])
   })
 })

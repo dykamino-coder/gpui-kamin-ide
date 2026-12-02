@@ -21,6 +21,7 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
+import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
   DashboardEngine,
@@ -42,7 +43,8 @@ export interface EngineDescriptor {
   readonly accountDriver?: EngineAccountDriver
   readonly loginCommand: string | null
   readonly accountSource: DashboardEngine['accountSource']
-  readonly pricing: 'anthropic' | 'openai' | 'unpriced'
+  /** Price table of the engine's usage (shared/engine-pricing.ts). */
+  readonly pricing: PricingTable
   readonly cli: {
     readonly command: string
     readonly args: readonly string[]
@@ -292,7 +294,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       ),
     },
     accountSource: null,
-    pricing: 'unpriced',
+    // Gemini models at Gemini API list prices, Claude models at Anthropic's
+    // (shared/gemini-pricing.ts); the Google account's plan bills them.
+    pricing: 'google',
     cli: {
       command: 'agy',
       args: ['--version'],
