@@ -44167,14 +44167,52 @@ function appendStreamingText(entry, delta) {
 }
 
 // src/shared/types.ts
+var AGENT_ENGINES = ["claude", "codex", "antigravity"];
 function isAgentEngine(value) {
-  return value === "claude" || value === "codex";
+  return AGENT_ENGINES.includes(value);
 }
-var CLAUDE_ALIASES = /* @__PURE__ */ new Set(["default", "opus", "sonnet", "haiku", "fable", "opusplan"]);
-function engineOfModelId(model) {
-  const id = model.trim().toLowerCase();
-  return id.startsWith("claude") || CLAUDE_ALIASES.has(id.replace(/\[.*\]$/, "")) ? "claude" : "codex";
-}
+var LEGACY_ENGINE = "claude";
+var KNOWN_ENGINES = [
+  {
+    id: "claude",
+    name: "Claude",
+    icon: "fa-gem",
+    newChats: "New chats run Claude Code",
+    cliName: "Claude Code",
+    modes: "session",
+    reportsEffort: false,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "anthropic",
+    consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
+  },
+  {
+    id: "codex",
+    name: "ChatGPT",
+    icon: "fa-robot",
+    newChats: "New chats run ChatGPT through Codex",
+    cliName: "Codex",
+    modes: "collaboration",
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: true,
+    saysNoPlanLimits: true,
+    pricing: "openai"
+  },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    icon: "fa-rocket",
+    newChats: "New chats run the Antigravity CLI",
+    cliName: "Antigravity CLI",
+    modes: "session",
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: "google"
+  }
+];
 
 // src/main/mcp/permission-manager.ts
 var import_node_fs2 = __toESM(require("node:fs"), 1);
@@ -45852,12 +45890,22 @@ function handleServerMessage(msg, ctx) {
     case "agent:preferences": {
       const { type: _type, ...data } = msg;
       if (isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
+      if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => isAgentEngine(info?.id)));
       ctx.window.webContents.send("agent-preferences", ctx.tabId, data);
       break;
     }
     case "codex:models": {
       const { type: _type, ...data } = msg;
       ctx.window.webContents.send("codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
+      break;
+    }
+    case "engine:models": {
+      const { type: _type, ...data } = msg;
+      ctx.window.webContents.send("engine-models", ctx.tabId, {
+        ...data,
+        engine: isAgentEngine(data.engine) ? data.engine : null,
+        models: Array.isArray(data.models) ? data.models : []
+      });
       break;
     }
     case "codex:auth": {
@@ -46084,6 +46132,11 @@ function handleServerMessage(msg, ctx) {
       ctx.notifySessionInfo();
       break;
     }
+    case "session:delete-result": {
+      if (typeof msg.conversationId !== "string") break;
+      ctx.settleDeletion?.(msg.conversationId, msg.ok === true, typeof msg.error === "string" ? msg.error : void 0);
+      break;
+    }
     case "session:codex-collaboration":
       ctx.noteCollaboration?.(msg.codexCollaboration, msg.sessionId);
       ctx.notifySessionInfo();
@@ -46237,6 +46290,7 @@ var RESUME_LOOP_ALIVE_MS = 8e3;
 var parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
 var CONNECTION_AUTHORITY_GENERATION = Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0;
 var lastConnectionAuthoritySequence = 0;
+var DELETION_TIMEOUT_MS = 6e4;
 var ConnectionManager = class _ConnectionManager {
   disposed = false;
   submissions = new SubmissionHandoff((update) => this.window.webContents.send("session:submission", this.tabId, update));
@@ -46466,11 +46520,11 @@ var ConnectionManager = class _ConnectionManager {
   claudePermissions;
   codexCollaboration;
   changeClaudePermissionMode(mode, sessionId) {
-    if (this.state.status !== "authenticated" || this.getEngine() !== "claude" || !sessionId || sessionId !== this.getSessionId()) return;
+    if (this.state.status !== "authenticated" || !sessionId || sessionId !== this.getSessionId()) return;
     if (this.claudePermissions?.available.includes(mode)) this.send({ type: "session:change-claude-permission-mode", sessionId, mode });
   }
   changeCodexCollaboration(mode, sessionId) {
-    if (this.getEngine() === "codex" && sessionId === this.getSessionId() && this.codexCollaboration && (mode === "default" || mode === "plan" && this.codexCollaboration.available.includes(mode))) {
+    if (sessionId === this.getSessionId() && this.codexCollaboration && (mode === "default" || mode === "plan" && this.codexCollaboration.available.includes(mode))) {
       this.send({ type: "session:codex-collaboration", mode, sessionId });
     }
   }
@@ -47250,8 +47304,8 @@ var ConnectionManager = class _ConnectionManager {
    *  other engine continues this chat on that engine (same tab, same
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
-  changeModel(model) {
-    const engine = engineOfModelId(model);
+  changeModel(model, picked) {
+    const engine = picked ?? this.getEngine();
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model);
       return;
@@ -47278,11 +47332,22 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** The chat's agent: the tab's request until the server reports the real one. */
   getEngine() {
-    return this.engine ?? "claude";
+    return this.engine ?? LEGACY_ENGINE;
+  }
+  /** The registered engines as the server last described them (agent:preferences). */
+  static engines = KNOWN_ENGINES;
+  /** Where the chat's modes come from, by its engine's description. */
+  engineModes() {
+    const id = this.getEngine();
+    return (_ConnectionManager.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id))?.modes ?? "session";
   }
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
   requestCodexModels() {
     this.send({ type: "codex:models" });
+  }
+  /** An engine's model list from its server driver (reply: engine:models). */
+  requestEngineModels(engine, preferences = false) {
+    this.send({ type: "engine:models", engine, ...preferences ? { preferences: true } : {} });
   }
   /** The user's main agent for new chats; the server stores it per token. */
   setDefaultEngine(engine) {
@@ -47296,6 +47361,10 @@ var ConnectionManager = class _ConnectionManager {
    *  signed out), the pick belongs to the requested engine and is dropped: a
    *  GPT model id must never reach a Claude session, nor the reverse. */
   noteSessionEngine(engine, model) {
+    if (engine && engine !== this.engine) {
+      this.claudePermissions = void 0;
+      this.codexCollaboration = void 0;
+    }
     if (engine) this.engine = engine;
     const wanted = this.pendingModel;
     this.pendingModel = null;
@@ -47639,10 +47708,18 @@ var ConnectionManager = class _ConnectionManager {
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        if (id === void 0 || id === this.getSessionId() && this.getEngine() === "claude") this.claudePermissions = value;
+        if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") this.claudePermissions = value;
       },
       noteCollaboration: (value, id) => {
         if (!id || id === this.getSessionId()) this.codexCollaboration = value;
+      },
+      noteEngines: (engines) => {
+        if (engines.length) _ConnectionManager.engines = engines;
+      },
+      settleDeletion: (id, ok, error) => {
+        const settle = this.pendingDeletions.get(id);
+        this.pendingDeletions.delete(id);
+        settle?.(ok ? { ok } : { ok, error: error ?? "The server could not delete this conversation." });
       },
       noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
@@ -47696,6 +47773,28 @@ var ConnectionManager = class _ConnectionManager {
     if (this.ws?.readyState === wrapper_default.OPEN) {
       this.ws.send(JSON.stringify(msg));
     }
+  }
+  pendingDeletions = /* @__PURE__ */ new Map();
+  /** Deletes a conversation's server data and waits for the server's outcome
+   *  (session:delete-result). A server without the reply, or none at all
+   *  within the limit, is reported as unknown, never as success. */
+  deleteConversationData(conversationId, timeoutMs = DELETION_TIMEOUT_MS) {
+    if (this.ws?.readyState !== wrapper_default.OPEN || this.state.status !== "authenticated")
+      return Promise.resolve({ ok: false, error: "Bridge is not connected; the conversation was not deleted." });
+    this.pendingDeletions.get(conversationId)?.({ ok: false, error: "A newer deletion of this conversation replaced this one." });
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.pendingDeletions.get(conversationId) !== finish) return;
+        this.pendingDeletions.delete(conversationId);
+        resolve({ ok: false, error: "The server did not confirm the deletion; check the conversation and try again." });
+      }, timeoutMs);
+      const finish = (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
+      this.pendingDeletions.set(conversationId, finish);
+      this.sendRaw({ type: "session:delete-data", conversationId });
+    });
   }
   /** Send a raw JSON message (for server commands like session:delete-data) */
   sendRaw(msg) {
@@ -48835,9 +48934,12 @@ function registerSessionsIPC(ctx) {
     const conn = tm()?.getConnection(tabId);
     if (conn) conn.changeEffort(effort);
   });
-  ipcMain.on("change-model", (_event, tabId, model) => {
+  ipcMain.on("change-model", (_event, tabId, model, engine) => {
     const conn = tm()?.getConnection(tabId);
-    if (conn) conn.changeModel(model);
+    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0);
+  });
+  ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
+    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true);
   });
   const prevAgentPreferences = ConnectionManager.onAgentPreferences;
   ConnectionManager.onAgentPreferences = (tabId, engine) => {
@@ -48880,7 +48982,8 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
     const conn = tm()?.getFirstConnection();
-    if (conn) conn.sendRaw({ type: "session:delete-data", conversationId });
+    if (!conn) return { ok: false, error: "Bridge is not connected; the conversation was not deleted." };
+    return conn.deleteConversationData(conversationId);
   });
   ipcMain.on("tree:request", (event) => {
     if (ConnectionManager.lastTree) {
@@ -56343,10 +56446,10 @@ var BridgeHost = class {
     this.tabManager.submitText(tabId, "/rename");
     return true;
   }
-  cmdChangeModel(model) {
+  cmdChangeModel(model, engine) {
     const a = this.activeConn();
     if (!a?.conn) return false;
-    a.conn.changeModel(model);
+    a.conn.changeModel(model, engine);
     return true;
   }
   cmdChangeEffort(effort) {
@@ -57333,7 +57436,7 @@ function activate(context) {
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
     vscode9.commands.registerCommand("claude-bridge.sendMessage", (text) => typeof text === "string" && host.cmdSendMessage(text)),
-    vscode9.commands.registerCommand("claude-bridge.changeModel", (model) => typeof model === "string" && host.cmdChangeModel(model)),
+    vscode9.commands.registerCommand("claude-bridge.changeModel", (model, engine) => typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : void 0)),
     vscode9.commands.registerCommand("claude-bridge.changeEffort", (effort) => typeof effort === "string" && host.cmdChangeEffort(effort)),
     vscode9.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),
     vscode9.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),

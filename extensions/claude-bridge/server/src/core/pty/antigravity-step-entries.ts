@@ -21,6 +21,8 @@ export const INTERRUPTED = 'Interrupted by user'
 
 export interface StepContext {
   nativeId: string
+  /** The slash commands agy puts before a request in one of its modes. */
+  modeCommands?: readonly string[]
   /** The step's identity: `step:<index>`, or `offset:<n>` for a line without one. */
   key: string
   index: number | null
@@ -35,6 +37,8 @@ export interface StepContext {
   turnNote(uuid: string, text: string, level: NoteLevel, interrupted?: boolean): void
   /** The user's message starts a turn: its notes are not shown yet. */
   turnStarted(): void
+  /** Whether a compaction was asked for in the chat (`/compact`) or is agy's own. */
+  compactTrigger?(): 'manual' | 'auto'
   diagnostic(reason: string): void
 }
 
@@ -115,7 +119,10 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
     case 'user':
       closeCalls()
       ctx.turnStarted()
-      write({ ...base(id(), 'user'), message: { role: 'user', content: [{ type: 'text', text: userRequest(text) }] } })
+      write({
+        ...base(id(), 'user'),
+        message: { role: 'user', content: [{ type: 'text', text: userRequest(text, ctx.modeCommands) }] },
+      })
       return
     case 'planner': {
       closeCalls()
@@ -171,7 +178,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
         subtype: 'compact_boundary',
         content: 'Conversation compacted',
         level: 'info',
-        compactMetadata: { trigger: 'auto' },
+        compactMetadata: { trigger: ctx.compactTrigger?.() ?? 'auto' },
       })
       // The summary agy continues from, shown collapsed like Claude's.
       if (text)

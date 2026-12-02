@@ -7,7 +7,8 @@ import { replayProgressByTab } from '../../signals/replay-progress'
 import { usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
 import { computeContextStats, costDisplay, type CostPart } from '../../utils/session-cost'
-import { engineIcon } from '../../lib/engine-icon'
+import { engineIcon, engineName } from '../../lib/engine-icon'
+import { engines } from '../../signals/agent'
 import { CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFillStyle } from '../input-bar/usage-chip'
 
 // Context pressure bands — reused by color AND by the Compact button. The pct
@@ -59,7 +60,9 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     // только снимок того агента, на котором чат идёт сейчас.
     const usage = usageForEngine(usageByTab.value.get(id), tab?.engine)
     const session = { autoCompactAt: usage?.autoCompactAt ?? null, contextWindowSize: usage?.contextWindowSize ?? null }
-    const key = `${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session.autoCompactAt ?? ''}|${session.contextWindowSize ?? ''}`
+    // The registry's price tables price other engines' lines (session-cost.ts).
+    const tables = engines.value.map(info => `${info.id}:${info.pricing ?? ''}`).join(',')
+    const key = `${id}|${getJsonlStructureVersion(id)}|${segIdxNow}|${replayingNow}|${model ?? ''}|${session.autoCompactAt ?? ''}|${session.contextWindowSize ?? ''}|${tables}`
     if (statsCache.key === key) return statsCache.value
     // While the transcript is still replaying, the segment set and every
     // boundary index are in flux (reverse-load prepends older history), so a
@@ -219,7 +222,7 @@ export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}
-          <i class={engineIcon(p.engine)} aria-label={p.engine === 'codex' ? 'ChatGPT' : 'Claude'} style="font-size:9px;color:var(--text-muted)" />
+          <i class={engineIcon(p.engine)} aria-label={engineName(p.engine)} style="font-size:9px;color:var(--text-muted)" />
           <span style="min-width:4ch;color:var(--text-secondary);font-weight:600">{p.text}</span>
         </span>
       ))}

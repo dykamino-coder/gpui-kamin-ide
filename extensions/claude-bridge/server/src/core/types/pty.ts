@@ -115,8 +115,8 @@ export interface PtySession {
    *  setting (SessionConfig.permissionMode): the modes the chat may pick. A
    *  change restarts the engine with it (permission-modes.ts). */
   permissionModes?: readonly string[]
-  /** Called when the user's Stop is about to reach the engine as Ctrl+C
-   *  (claude-turn.ts interruptClaudeTurn): a driver whose engine reports no
+  /** Called when a Ctrl+C from the user is about to reach the engine's PTY
+   *  (session-io.ts writeInputToSession): a driver whose engine reports no
    *  end for an interrupted turn ends it on its next idle state. */
   onUserInterrupt?: () => void
   /** Open only between `destroySession()` and the finalizer. The CLI fires
@@ -148,6 +148,8 @@ export interface PtySession {
     replayAll?(history?: SessionConfig['history']): void
     /** Follow an inline /resume reported by the CLI's SessionStart hook. */
     adoptResumedTranscript?(conversationId: string): boolean
+    /** An engine's projection moved to another conversation's file (agy's /clear). */
+    followFixedTranscript?(file: string): boolean
     segmentRange?(fromTs: string, toTs: string): Promise<{ lower: number; upper: number } | null>
     scanSubagents?(): Promise<void>
     selectSubagent?(agentId: string | null): void

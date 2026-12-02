@@ -15,7 +15,7 @@ import { createRevisionCache } from '../../stats/database/revision-cache'
 import { getAllSessions } from '../../pty/session-manager'
 import { denyApiToken, denyForeignUser } from '../authz'
 import { parseEngineFilter, type EngineFilter } from '../../stats/engine-filter'
-import { OPENAI_PRICES_AS_OF, openAiCost } from '../../../shared/openai-pricing'
+import { apiEquivalentCost, pricesAsOf, pricingNote, type PricingTable } from '../../../shared/engine-pricing'
 import { warnLog } from '../../logging'
 import { readSessionOwners } from '../../stats/database/session-owners'
 import { engineDescriptor, isDashboardEngineId } from '../../engine/engines'
@@ -46,7 +46,7 @@ const usersCache = createRevisionCache<{
   aggRows: UserTotalsRow[]
   costByUser: Map<string, number>
   ctxByUser: Map<string, number>
-  codexCost: Map<string, CodexCostAcc>
+  engineCost: EngineCostByUser
   enginesByUser: Map<string, Record<string, unknown>>
 }>({ max: 3, maxStaleMs: 60_000 })
 
@@ -57,14 +57,14 @@ async function loadUserStats(engine: EngineFilter) {
   // Per-(user, model) breakdown for cost computation — every model
   // family has its own per-1M-token rates.
   const costByUser = new Map<string, number>()
-  const codexCost = new Map<string, CodexCostAcc>()
+  const engineCost: EngineCostByUser = new Map()
   for (const r of await userCostRows(db, engine)) {
+    // An engine this server does not register has no price: its tokens stay tokens.
     const pricing = isDashboardEngineId(r.engine) ? engineDescriptor(r.engine).pricing : 'unpriced'
-    if (pricing === 'openai') {
-      addCodexCost(codexCost, r)
+    if (pricing !== 'anthropic') {
+      addEngineCost(engineCost, r, pricing)
       continue
     }
-    if (pricing !== 'anthropic') continue
     const base = tierForModel(r.model)
     const multiplier = r.model.includes('haiku-5') && r.long_prompt ? 5 : 1
     const tier = {
@@ -103,7 +103,7 @@ async function loadUserStats(engine: EngineFilter) {
       ),
     )
   }
-  return { aggRows, costByUser, ctxByUser, codexCost, enginesByUser }
+  return { aggRows, costByUser, ctxByUser, engineCost, enginesByUser }
 }
 
 async function loadRoster() {
@@ -125,7 +125,7 @@ async function loadRoster() {
     aggRows,
     costByUser: new Map<string, number>(),
     ctxByUser: new Map<string, number>(),
-    codexCost: new Map<string, CodexCostAcc>(),
+    engineCost: new Map() as EngineCostByUser,
     enginesByUser: new Map<string, Record<string, unknown>>(),
   }
 }
@@ -150,15 +150,20 @@ export function tierForModel(model: string | null | undefined): CostTier {
   return TIER_3_15
 }
 
-interface CodexCostAcc {
+interface EngineCostAcc {
+  pricing: PricingTable
   usd: number
   unpricedTokens: number
   unpricedModels: Set<string>
 }
 
+/** user → engine → its API-equivalent cost. */
+type EngineCostByUser = Map<string, Map<string, EngineCostAcc>>
+
 interface CostRow {
   user_name: string
   model: string
+  engine: string
   input_tokens: bigint | number
   output_tokens: bigint | number
   cache_read_tokens: bigint | number
@@ -166,18 +171,21 @@ interface CostRow {
   long_context: boolean
 }
 
-/** Adds one (user, model, rate tier) group of codex tokens at the OpenAI list
- *  price; a model without a published price adds its tokens, never a guess. */
-export function addCodexCost(acc: Map<string, CodexCostAcc>, r: CostRow): void {
-  const entry = acc.get(r.user_name) ?? { usd: 0, unpricedTokens: 0, unpricedModels: new Set<string>() }
-  acc.set(r.user_name, entry)
+/** Adds one (user, engine, model, rate tier) group of a plan-billed engine's
+ *  tokens at its table's list price; a model without a published price adds
+ *  its tokens, never a guess. */
+export function addEngineCost(acc: EngineCostByUser, r: CostRow, pricing: PricingTable): void {
+  const byEngine = acc.get(r.user_name) ?? new Map<string, EngineCostAcc>()
+  acc.set(r.user_name, byEngine)
+  const entry = byEngine.get(r.engine) ?? { pricing, usd: 0, unpricedTokens: 0, unpricedModels: new Set<string>() }
+  byEngine.set(r.engine, entry)
   const tokens = {
     input: Number(r.input_tokens ?? 0),
     cacheRead: Number(r.cache_read_tokens ?? 0),
     cacheWrite: Number(r.cache_write_tokens ?? 0),
     output: Number(r.output_tokens ?? 0),
   }
-  const usd = openAiCost(r.model, tokens, Boolean(r.long_context))
+  const usd = apiEquivalentCost(pricing, r.model, tokens, Boolean(r.long_context), tierForModel)
   if (usd !== null) {
     entry.usd += usd
     return
@@ -186,18 +194,30 @@ export function addCodexCost(acc: Map<string, CodexCostAcc>, r: CostRow): void {
   entry.unpricedModels.add(r.model)
 }
 
-export function codexSummary(acc: CodexCostAcc | undefined): {
+export interface EngineCostSummary {
   apiEquivalentUsd: number
   unpricedTokens: number
   unpricedModels: string[]
-  pricesAsOf: string
-} {
-  return {
-    apiEquivalentUsd: acc?.usd ?? 0,
-    unpricedTokens: acc?.unpricedTokens ?? 0,
-    unpricedModels: [...(acc?.unpricedModels ?? [])].sort(),
-    pricesAsOf: OPENAI_PRICES_AS_OF,
-  }
+  /** Date of the list prices; null for an engine without a price table. */
+  pricesAsOf: string | null
+  /** What the amount means (shared/engine-pricing.ts pricingNote). */
+  note: string
+}
+
+/** Each plan-billed engine's API-equivalent cost of one user, by engine id. */
+export function engineCostSummaries(acc: Map<string, EngineCostAcc> | undefined): Record<string, EngineCostSummary> {
+  return Object.fromEntries(
+    [...(acc ?? new Map<string, EngineCostAcc>())].map(([engine, e]) => [
+      engine,
+      {
+        apiEquivalentUsd: e.usd,
+        unpricedTokens: e.unpricedTokens,
+        unpricedModels: [...e.unpricedModels].sort(),
+        pricesAsOf: pricesAsOf(e.pricing),
+        note: pricingNote(e.pricing),
+      },
+    ]),
+  )
 }
 
 export function registerUserRoutes(api: Hono): void {
@@ -217,7 +237,7 @@ export function registerUserRoutes(api: Hono): void {
     const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup')
     const build = rollupBuildStatus()
     if (!build.ready) c.header('X-Stats-Building', String(build.pct))
-    const { aggRows, costByUser, ctxByUser, codexCost, enginesByUser } = build.ready
+    const { aggRows, costByUser, ctxByUser, engineCost, enginesByUser } = build.ready
       ? (await usersCache.get(engine ?? 'all', rollupRevision(), () => loadUserStats(engine))).data
       : await loadRoster()
     const aggMap = new Map(aggRows.map((r) => [r.user_name, r]))
@@ -248,9 +268,10 @@ export function registerUserRoutes(api: Hono): void {
           contextTokens: ctxByUser.get(userName) ?? 0,
           // Claude: USD summed across model tiers.
           cost: costByUser.get(userName) ?? 0,
-          // ChatGPT (codex): billed by the ChatGPT plan; the API list price of
-          // the same tokens, and the tokens of models with no published price.
-          codex: codexSummary(codexCost.get(userName)),
+          // Engines a plan bills (EngineDescriptor.pricing other than
+          // Anthropic's): the API list price of the same tokens, and the
+          // tokens of models with no published price, per engine id.
+          apiEquivalent: engineCostSummaries(engineCost.get(userName)),
           engines: enginesByUser.get(userName) ?? {},
           firstSeen: r?.first_seen ?? null,
           lastSeen: r?.last_seen ?? null,

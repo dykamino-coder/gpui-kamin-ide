@@ -104,7 +104,8 @@ const rows = (file: string) =>
     .filter(Boolean)
     .map((line) => JSON.parse(line))
 /** The chat's entries, without the usage bookkeeping lines. */
-const chat = (file: string) => rows(file).filter((row) => row.subtype !== 'api_usage')
+const chat = (file: string) =>
+  rows(file).filter((row) => !['api_usage', 'engine_cost', 'engine_context'].includes(String(row.subtype)))
 
 /** A transcript.jsonl line as agy 1.5.20 writes it (invented content); each
  *  line is the next step unless `step_index` is given. */
@@ -118,6 +119,92 @@ const stepLine = (type: string, extra: Record<string, unknown> = {}) =>
     created_at: '2026-12-01T00:00:00Z',
     ...extra,
   }) + '\n'
+
+describe('Antigravity quota in the chat limits row', () => {
+  // The shape agy 1.5.21 answered live (02.12); the numbers are invented.
+  const answer = JSON.stringify({
+    command: {
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            description: 'Usage for Gemini models.\nModels within this group: Gemini 4 Neon, Gemini 4 Carbon',
+            buckets: [
+              {
+                id: 'gemini-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: 0.9,
+                reset_time: '12/08/2026 07:19:28',
+              },
+              {
+                id: 'gemini-5h',
+                name: 'Five Hour Limit Remaining',
+                window: '5h',
+                remaining_fraction: 0.25,
+                reset_time: '12/02/2026 12:00:46',
+              },
+            ],
+          },
+          {
+            name: 'Claude and GPT models',
+            description: 'Models within this group: Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B',
+            buckets: [
+              {
+                id: '3p-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: 1,
+                reset_time: '01/01/1970 00:00:00',
+              },
+              {
+                id: '3p-5h',
+                name: 'Five Hour Limit Remaining',
+                window: '5h',
+                remaining_fraction: 1,
+                reset_time: '01/01/1970 00:00:00',
+              },
+            ],
+          },
+        ],
+      },
+    },
+  })
+
+  it("shows the windows of the chat model's group as the 5h and 7d limits", async () => {
+    const { agyUsageWindows, parseAgyBuckets } = await import('./antigravity-usage')
+    const buckets = parseAgyBuckets(answer)
+    // The group is the one whose description names the chat's model family.
+    expect(agyUsageWindows(buckets, 'Gemini 4 Carbon')).toEqual([
+      { id: 'seven_day', label: 'Gemini Models weekly', percent: 10, resetsAt: '2026-12-08T07:19:28.000Z' },
+      { id: 'five_hour', label: 'Gemini Models 5h', percent: 75, resetsAt: '2026-12-02T12:00:46.000Z' },
+    ])
+    // agy also runs Claude and GPT models: their own buckets; a window not started has no reset.
+    expect(agyUsageWindows(buckets, 'claude opus 5.5')).toEqual([
+      { id: 'seven_day', label: 'Claude and GPT models weekly', percent: 0, resetsAt: null },
+      { id: 'five_hour', label: 'Claude and GPT models 5h', percent: 0, resetsAt: null },
+    ])
+  })
+
+  it('drops the mode command agy put before a request only when the step names it a command', async () => {
+    const { userRequest } = await import('./antigravity-steps')
+    const wrap = (text: string, extra = '') => `<USER_REQUEST>\n${text}\n</USER_REQUEST>${extra}`
+    const meta = '\n<ADDITIONAL_METADATA>/plan is a [Slash Command]</ADDITIONAL_METADATA>'
+    expect(userRequest(wrap('/plan sketch it', meta), ['/plan'])).toBe('sketch it')
+    // The user's own words starting the same way stay: the step does not call it a command.
+    expect(userRequest(wrap('/plan sketch it'), ['/plan'])).toBe('/plan sketch it')
+    // Nothing is a mode command unless the engine names it one.
+    expect(userRequest(wrap('/plan sketch it', meta))).toBe('/plan sketch it')
+  })
+
+  it('shows no window for a model no group names, never another group’s', async () => {
+    const { agyUsageWindows, parseAgyBuckets } = await import('./antigravity-usage')
+    const buckets = parseAgyBuckets(answer)
+    expect(agyUsageWindows(buckets, 'Gemini 5 Future')).toEqual([])
+    expect(agyUsageWindows(buckets, 'gemini-4-carbon-medium')).toEqual([])
+    expect(agyUsageWindows(buckets, null)).toEqual([])
+  })
+})
 
 describe('Antigravity transcript projection', () => {
   const project = (lines: string) => {
@@ -405,6 +492,42 @@ describe('Antigravity transcript projection', () => {
       'dropped answer, a long one',
       'again',
     ])
+  })
+
+  it("follows agy's /rewind: a message appended at an earlier step_index forks from that message's parent", () => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(
+      input,
+      stepLine('USER_INPUT', { step_index: 0, content: 'first' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 1, content: 'first answer' }) +
+        stepLine('USER_INPUT', { step_index: 2, content: 'second' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'second answer' }),
+    )
+    const diagnostic = vi.fn()
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    // A restart in between: the parents are read back from the step record.
+    // As agy 1.5.20 live: the file is kept; the new message takes index 2.
+    fs.appendFileSync(
+      input,
+      stepLine('USER_INPUT', { step_index: 2, content: 'again', created_at: '2026-12-02T00:00:00Z' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'again answer' }),
+    )
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    expect(diagnostic).toHaveBeenCalledWith('native conversation rewound')
+    const out = chat(output)
+    const byText = (text: string) => out.find((r) => r.message.content[0].text === text)
+    expect(out.map((r) => r.message.content[0].text)).toEqual([
+      'first',
+      'first answer',
+      'second',
+      'second answer',
+      'again',
+      'again answer',
+    ])
+    expect(byText('again').parentUuid).toBe(byText('second').parentUuid)
+    expect(byText('again answer').parentUuid).toBe(byText('again').uuid)
+    expect(new Set(out.map((r) => r.uuid)).size).toBe(out.length)
   })
 
   it('waits for unfinished steps, hides rewound ones and closes calls that never got a result', () => {
@@ -910,6 +1033,98 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
   }, 60000)
 
+  it('writes the cost agy reports for the conversation as bookkeeping lines of each increase', async () => {
+    vi.stubEnv('FAKE_AGY_COST', '1')
+    const cli = await start()
+    for (const text of ['first text', 'second text']) {
+      cli.session.pty.write(`${text}\r`)
+      await expect
+        .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+          timeout: 15000,
+        })
+        .toBe(`Fake response: ${text}`)
+    }
+    const costs = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_cost')
+    // Each turn's status lines repeat the running total: one line per increase.
+    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.0125])
+    expect(costs().every((row) => row.engine === 'antigravity' && row.estimated === true)).toBe(true)
+    // Bookkeeping: no conversation line hangs on it.
+    const parents = new Set(rows(cli.projection()).map((row) => row.parentUuid))
+    expect(costs().some((row) => parents.has(row.uuid))).toBe(false)
+    expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
+      expect.objectContaining({
+        reason: 'status line cost',
+        cost: 'total_usd:positive,subagent_usd:zero,estimated:boolean',
+      }),
+    )
+  }, 60000)
+
+  it("writes agy's own count of its context after the turn's usage, for the chat's meter", async () => {
+    // Live agy 1.5.20: its status line counted 30681 (its /context) where the
+    // model's usage said 22477, and the meter showed 22.5K.
+    vi.stubEnv('FAKE_AGY_CONTEXT', '1')
+    const cli = await start()
+    for (const text of ['first text', 'second text']) {
+      cli.session.pty.write(`${text}\r`)
+      await expect
+        .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
+          timeout: 15000,
+        })
+        .toBe(`Fake response: ${text}`)
+    }
+    const counted = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_context')
+    await expect.poll(() => counted().map((row) => row.contextTokens), { timeout: 15000 }).toEqual([30100, 30200])
+    expect(counted().every((row) => row.engine === 'antigravity')).toBe(true)
+    const all = rows(cli.projection())
+    // Each count follows its turn's usage line, and nothing hangs on it.
+    const usage = all.map((row, i) => (row.subtype === 'api_usage' ? i : -1)).filter((i) => i >= 0)
+    const context = all.map((row, i) => (row.subtype === 'engine_context' ? i : -1)).filter((i) => i >= 0)
+    expect(context[0]).toBeGreaterThan(usage[0]!)
+    expect(context[1]).toBeGreaterThan(usage[1]!)
+    const parents = new Set(all.map((row) => row.parentUuid))
+    expect(counted().some((row) => parents.has(row.uuid))).toBe(false)
+    const { engineContextOf } = await import('../../shared/engine-accounting')
+    expect(counted().map((row) => engineContextOf(row))).toEqual([30100, 30200])
+  }, 60000)
+
+  it("follows the new conversation agy's /clear starts instead of refusing its hooks", async () => {
+    const cli = await start()
+    const followed: string[] = []
+    cli.session.jsonlWatcher = {
+      stop() {},
+      getFilePath: () => null,
+      followFixedTranscript(file: string) {
+        followed.push(file)
+        h.watches.push(file)
+        return true
+      },
+    }
+    const answer = () => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text
+    cli.session.pty.write('first text\r')
+    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: first text')
+    const first = cli.session.cliConversationId
+    // The chat queued /clear and delivered it to the terminal (session-io.ts).
+    const { trackTerminalCommand } = await import('./terminal-command-receipts')
+    trackTerminalCommand(cli.session, 'queued-clear', '/clear', Date.now())
+    cli.session.pty.write('/clear\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).not.toBe(first)
+    // Its receipt: the queue item is done once agy runs the new conversation.
+    expect(cli.messages).toContainEqual(
+      expect.objectContaining({ type: 'session:submission', id: 'queued-clear', committed: true }),
+    )
+    expect(followed).toHaveLength(1)
+    expect(path.basename(followed[0]!, '.jsonl')).toBe(cli.session.cliConversationId)
+    // The new conversation runs in the chat: its turn lands in its own projection.
+    cli.session.pty.write('second text\r')
+    await expect.poll(answer, { timeout: 15000 }).toBe('Fake response: second text')
+    expect(JSON.stringify(rows(cli.projection()))).not.toContain('first text')
+    expect(cli.session.state).toBe('running')
+    expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
+    const diagnostic = rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))
+    expect(diagnostic.filter((row) => row.reason === 'invalid hook or status payload')).toEqual([])
+    expect(diagnostic).toContainEqual(expect.objectContaining({ reason: 'native conversation changed' }))
+  }, 60000)
+
   it('follows the conversation agy names whatever transcript path its hooks report', async () => {
     // On the acceptance server (agy 1.5.21) Bridge refused every hook and status
     // payload: no working state, no transcript, Bridge tools denied.
@@ -1049,10 +1264,12 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       await new Promise((resolve) => setTimeout(resolve, 3000))
       expect(cli.session.state).toBe('running')
       expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
-      // Only the status line's model shape is recorded, no refusal.
+      // Only the status line's shapes are recorded, no refusal.
       const diagnostic = path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl')
       expect(
-        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter((row) => row.reason !== 'status line model'),
+        (fs.existsSync(diagnostic) ? rows(diagnostic) : []).filter(
+          (row) => !['status line model', 'status line cost', 'status line shape'].includes(String(row.reason)),
+        ),
       ).toEqual([])
     } finally {
       launch.setAntigravitySignInGraceForTests(undefined)
@@ -1159,6 +1376,16 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     }
   }, 60000)
 
+  it("lets a gateway tool call run as long as a Claude chat's, not agy's own 180 s", async () => {
+    const cli = await start()
+    const config = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, '.agents', 'mcp_config.json'), 'utf8'))
+      .mcpServers.bridge
+    const { MCP_TOOL_TIMEOUT_MS } = await import('./mcp-call-timeout')
+    // agy reads mcp_config.json `timeoutSeconds` (0 or absent: its 180 s default).
+    expect(config.timeoutSeconds).toBe(MCP_TOOL_TIMEOUT_MS / 1000)
+    expect(config.timeoutSeconds).toBeGreaterThan(180)
+  })
+
   it('gives agy the shared session context with the real client path in the file it reads', async () => {
     const cli = await start({ cwd: 'C:\\Users\\client\\project' })
     const context = fs.readFileSync(path.join(cli.session.settingsDir, 'GEMINI.md'), 'utf8')
@@ -1208,10 +1435,12 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
   // `idle`: agy 1.5.20 live (02.12) sends no Stop hook after Ctrl+C, only its
   // idle status: Bridge's own Ctrl+C plus idle ends the turn. `hook`: Stop
   // USER_CANCELED (docs/hooks).
-  it.each(['hook', 'idle'])(
+  // raw: the host's interrupt command or a key in the native console, a bare
+  // Ctrl+C as session input instead of the Stop path.
+  it.each(['hook', 'idle', 'raw'])(
     'interrupts a running turn (%s end) and keeps the CLI for the next turn',
     async (end) => {
-      if (end === 'idle') vi.stubEnv('FAKE_AGY_CANCEL', 'screen')
+      if (end !== 'hook') vi.stubEnv('FAKE_AGY_CANCEL', 'screen')
       const cli = await start()
       const { sessionCliControl } = await import('./session-cli-control')
       const { interruptClaudeTurn } = await import('./claude-turn')
@@ -1221,11 +1450,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
         .toBe(true)
       expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
-      interruptClaudeTurn(
-        cli.session.id,
-        () => cli.session,
-        (_id, data) => writeInputToSession(cli.session, data),
-      )
+      if (end === 'raw') writeInputToSession(cli.session, '\x03')
+      else
+        interruptClaudeTurn(
+          cli.session.id,
+          () => cli.session,
+          (_id, data) => writeInputToSession(cli.session, data),
+        )
       await expect
         .poll(() => chat(cli.projection()).at(-1), { timeout: 15000 })
         .toMatchObject({ type: 'system', level: 'info', content: 'Interrupted by user', interruptedByUser: true })
@@ -1266,8 +1497,10 @@ describe('Antigravity engine card', () => {
     fs.writeFileSync(path.join(prepareAntigravityHome().appDir, 'antigravity-oauth-token'), 'fake-token')
     // Before any chat: the model list, agy's `/usage` and its `/model`.
     const first = await antigravityCardDriver.details(true)
+    // The card counts model families, the selector's entries, not agy's
+    // per-level variants (the fake lists 5 ids in 3 families).
     expect(first).toMatchObject({
-      models: 5,
+      models: 3,
       defaultModel: 'fake-google-model',
       quotas: [
         { label: 'Fake weekly', description: 'Fake models — Fake weekly limit', remaining: 75, limit: 100, unit: '%' },
@@ -1327,7 +1560,7 @@ describe('Antigravity engine card', () => {
     await expect(catalog.loadAntigravityModels()).rejects.toThrow('unavailable')
     expect(Date.now() - started).toBeLessThan(2000)
     // An explicit refresh asks again and the card shows the list.
-    expect(await antigravityCardDriver.details(true)).toMatchObject({ models: 5 })
+    expect(await antigravityCardDriver.details(true)).toMatchObject({ models: 3 })
   }, 40000)
 })
 
@@ -1557,6 +1790,97 @@ describe('Antigravity model and effort through its driver', () => {
     expect(parseAgyModelCommand('not json')).toBeUndefined()
   })
 
+  it('groups the selector list by model family with its effort levels (agy 1.5.20 names)', async () => {
+    const { agyModelEntries } = await import('./antigravity-models')
+    const live = [
+      { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+      { id: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)' },
+      { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+      { id: 'gemini-4-carbon-medium', name: 'Gemini 4 Carbon (Medium)' },
+      { id: 'gemini-4-carbon-low', name: 'Gemini 4 Carbon (Low)' },
+      { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+      { id: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' },
+    ]
+    expect(agyModelEntries(live, 'gemini-4-neon-high')).toEqual([
+      {
+        id: 'gemini-4-neon',
+        model: 'gemini-4-neon-high',
+        displayName: 'Gemini 4 Neon',
+        description: '',
+        isDefault: true,
+        defaultReasoningEffort: 'high',
+        reasoningEfforts: ['low', 'high', 'xhigh'],
+        // Level → the variant a pick of that level runs: the client switches
+        // variants from it without knowing agy's id scheme.
+        efforts: { low: 'gemini-4-neon-low', high: 'gemini-4-neon-high', xhigh: 'gemini-4-neon-xhigh' },
+      },
+      expect.objectContaining({
+        id: 'gemini-4-carbon',
+        model: 'gemini-4-carbon-medium',
+        isDefault: false,
+        reasoningEfforts: ['low', 'medium'],
+        efforts: { low: 'gemini-4-carbon-low', medium: 'gemini-4-carbon-medium' },
+      }),
+      expect.objectContaining({
+        id: 'gemini-pro-orchestrator-neon',
+        model: 'gemini-pro-orchestrator-neon',
+        displayName: 'Orchestrator (Neon)',
+        defaultReasoningEffort: null,
+        reasoningEfforts: [],
+        // No levels: an empty map, so the client offers none rather than guessing.
+        efforts: {},
+      }),
+      expect.objectContaining({ id: 'claude-opus-5-5', model: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5' }),
+    ])
+  })
+
+  it('answers engine:models from the driver and refuses an engine without a list', async () => {
+    const { handleAgentWsMessage } = await import('./session-ws-agent')
+    const frames: Array<Record<string, unknown>> = []
+    const ws = { readyState: 1, bufferedAmount: 0, send: (f: string) => frames.push(JSON.parse(f)) }
+    const deps = { getDefaultEngine: async () => 'claude' as const }
+    await handleAgentWsMessage(ws as never, { type: 'engine:models', engine: 'antigravity' }, 'tok', deps)
+    const reply = frames.find((f) => f.type === 'engine:models')!
+    expect(reply.engine).toBe('antigravity')
+    expect(reply.error).toBeUndefined()
+    expect(reply.models).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'fake-pro', reasoningEfforts: ['low', 'medium', 'high'] }),
+        expect.objectContaining({ id: 'fake-flash', model: 'fake-flash' }),
+      ]),
+    )
+    // Without `preferences` the reply is the list alone; the one marked request
+    // of a menu opening also carries the engines and their sign-in state.
+    expect(frames.some((f) => f.type === 'agent:preferences')).toBe(false)
+    frames.length = 0
+    const { ClaudeAuthMonitor } = await import('../engine/engine-auth')
+    const account = { loggedIn: true, email: null, planType: null, accountType: null, pendingLogin: null, error: null }
+    const signedIn = {
+      ...deps,
+      claude: new ClaudeAuthMonitor({ probe: async () => ({ loggedIn: true }), onChange: () => {} }),
+      runtime: () =>
+        ({
+          availability: async () => ({ available: true, version: '0.160.1', reason: null }),
+          accountStatus: async () => account,
+          knownAccount: () => account,
+        }) as never,
+    }
+    await handleAgentWsMessage(
+      ws as never,
+      { type: 'engine:models', engine: 'antigravity', preferences: true },
+      'tok',
+      signedIn,
+    )
+    const prefs = frames.find((f) => f.type === 'agent:preferences') as { engines?: Array<{ id: string }> } | undefined
+    expect(prefs?.engines?.map((e) => e.id)).toEqual(['claude', 'codex', 'antigravity'])
+    frames.length = 0
+    await handleAgentWsMessage(ws as never, { type: 'engine:models', engine: 'nope' }, 'tok', deps)
+    expect(frames.find((f) => f.type === 'engine:models')).toMatchObject({ engine: null, error: 'Unknown engine' })
+    frames.length = 0
+    await handleAgentWsMessage(ws as never, { type: 'engine:models', engine: 'antigravity' }, null, deps)
+    expect(frames.find((f) => f.type === 'engine:models')).toMatchObject({ error: 'Invalid token' })
+  })
+
   it('reads the model list and the fake CLI refuses the flags agy 1.5.20 refuses', async () => {
     const catalog = await import('./antigravity-catalog')
     const { agyVariant } = await import('./antigravity-models')
@@ -1612,6 +1936,85 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
   }, 40000)
 
+  it("publishes the account's quota windows to the chat's limits row, at start and after a turn", async () => {
+    const cli = await start()
+    const usages = () => cli.messages.filter((m) => m.type === 'session:usage')
+    await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(0)
+    expect(usages()[0]).toMatchObject({
+      sessionId: cli.session.id,
+      usage: {
+        engine: 'antigravity',
+        model: 'fake-google-model',
+        windows: [
+          { id: 'seven_day', percent: 25, resetsAt: '2099-01-01T05:00:00.000Z' },
+          { id: 'five_hour', percent: 50, resetsAt: '2099-01-01T05:00:00.000Z' },
+        ],
+      },
+    })
+    const before = usages().length
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(before)
+  }, 40000)
+
+  it("compacts at Claude chats' point and makes it the context meter's 100%", async () => {
+    const { autoCompactThreshold } = await import('./auto-compact')
+    const cli = await start()
+    const point = autoCompactThreshold(null)
+    expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-auto-compact.txt'), 'utf8')).toBe(String(point))
+    await expect
+      .poll(() => cli.messages.find((m) => m.type === 'session:usage')?.usage?.autoCompactAt, { timeout: 15000 })
+      .toBe(point)
+  }, 40000)
+
+  it("compacts a model with a window smaller than Bridge's within that window from its next launch", async () => {
+    const { autoCompactThreshold } = await import('./auto-compact')
+    vi.stubEnv('FAKE_AGY_CONTEXT', '1')
+    vi.stubEnv('FAKE_AGY_CONTEXT_SIZE', '200000')
+    const cli = await start({ config: { model: 'fake-flash' } })
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    await expect
+      .poll(() => cli.messages.filter((m) => m.type === 'session:usage').at(-1)?.usage?.contextWindowSize, {
+        timeout: 15000,
+      })
+      .toBe(200000)
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
+    const next = await start({ config: { model: 'fake-flash' } })
+    const point = autoCompactThreshold(200000)
+    expect(point).toBeLessThan(autoCompactThreshold(null))
+    expect(fs.readFileSync(path.join(next.session.settingsDir, 'fake-auto-compact.txt'), 'utf8')).toBe(String(point))
+    await expect
+      .poll(() => next.messages.find((m) => m.type === 'session:usage')?.usage?.autoCompactAt, { timeout: 15000 })
+      .toBe(point)
+  }, 60000)
+
+  it('resumes in default a conversation whose stored mode agy does not offer', async () => {
+    const cli = await start()
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    const id = cli.session.cliConversationId!
+    // acceptEdits, as an older build kept it for this conversation.
+    const { retainModeSelection } = await import('./permission-selections')
+    retainModeSelection('fixture', id, 'acceptEdits', [cli.session.settingsDir, id])
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
+    const resumed = await start({ resume: cli.session })
+    const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toContain('--conversation')
+    expect(argv).not.toContain('--mode')
+    expect(resumed.session.state).toBe('running')
+    // The mode the chat shows is the one it runs, not the stale pick.
+    const { publishClaudePermissions } = await import('./claude-permissions')
+    publishClaudePermissions(resumed.session)
+    expect(resumed.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
+      available: ['default', 'plan'],
+      selected: 'default',
+    })
+  }, 40000)
+
   it('in plan runs only the gateway tools marked read-only: a write is refused, a read reaches the client', async () => {
     const cli = await start({ config: { permissionMode: 'plan' } })
     cli.session.pty.write('tool write\r')
@@ -1626,6 +2029,14 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     expect(sessionToolReadOnly(cli.session, 'Bash')).toBe(false)
     // An external tool carries no read-only annotation: plan refuses it.
     expect(sessionToolReadOnly(cli.session, 'ClientLookup')).toBe(false)
+    // agy records each request as its "/plan" command; the chat shows the user's text.
+    const users = () =>
+      fs.existsSync(cli.projection())
+        ? chat(cli.projection())
+            .filter((row) => row.type === 'user' && row.message.content[0]?.type === 'text')
+            .map((row) => row.message.content[0].text)
+        : []
+    await expect.poll(users, { timeout: 15000 }).toEqual(['tool write', 'tool read'])
   }, 40000)
 
   it('in default passes a write to the client permission policy', async () => {

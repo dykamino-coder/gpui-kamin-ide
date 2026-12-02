@@ -43,7 +43,7 @@ import { PROJECT_SESSION_TOOLS, isProjectSessionTool, projectSessionToolsEnabled
 import { runForSession } from '../project-sessions/session-glue'
 import { observeMcpCatalog, observeMcpCall } from '../stats/mcp-catalog'
 import { noteMcpToolsListed } from './mcp-tools-listed'
-import { sessionToolCatalog } from './mcp-session-catalog'
+import { advertisedTool, sessionToolCatalog } from './mcp-session-catalog'
 
 export { MCP_TOOLS } from './mcp-tools-defs'
 
@@ -626,7 +626,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       // (INC-2026-0072) and any external tools registered via WS.
       const catalog = sessionToolCatalog(session)
       const { builtinTools, externalTools } = catalog
-      const toolList = catalog.tools.map(withResultSize)
+      const toolList = catalog.tools.map((tool) => withResultSize(advertisedTool(tool)))
       observeMcpCatalog(session, toolList)
 
       logMcpRequest(session, 'tools/list', 'ok', undefined, Date.now() - reqStart)

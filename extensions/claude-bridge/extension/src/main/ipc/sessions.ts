@@ -225,9 +225,14 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     if (conn) conn.changeEffort(effort)
   })
 
-  ipcMain.on('change-model', (_event: IpcMainEvent, tabId: string, model: string) => {
+  ipcMain.on('change-model', (_event: IpcMainEvent, tabId: string, model: string, engine?: unknown) => {
     const conn = tm()?.getConnection(tabId)
-    if (conn) conn.changeModel(model)
+    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : undefined)
+  })
+
+  // The model list of an engine without its own selector request (reply: engine:models).
+  ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
+    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true)
   })
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────
@@ -282,9 +287,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     ctx.configStore.removeSavedSession(conversationId)
   })
 
+  // Resolves with the server's outcome: the renderer drops the chat only once
+  // the server deleted it (a failed engine cleanup keeps the data).
   ipcMain.handle('session:delete-data', (_event: IpcMainInvokeEvent, conversationId: string) => {
     const conn = tm()?.getFirstConnection()
-    if (conn) conn.sendRaw({ type: 'session:delete-data', conversationId })
+    if (!conn) return { ok: false, error: 'Bridge is not connected; the conversation was not deleted.' }
+    return conn.deleteConversationData(conversationId)
   })
 
   // ─── Session Tree (re-send cached tree on renderer request) ───────────────

@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { usageByTab, usageForEngine } from '../../signals/session-usage'
+import { engineInfo } from '../../signals/agent'
 import { formatPercent, usageItems } from '../../lib/usage-format'
 import type { UsageLevel } from '../../lib/usage-format'
 import { SessionStats } from '../chat-header/SessionStats'
@@ -75,9 +76,10 @@ export function UsageLimitsRow(): JSX.Element | null {
   // Context comes from SessionStats (tokens + compact action); the CLI's own
   // context percentage would only duplicate it.
   const items = usageItems(usage, now).filter(item => item.key !== 'context')
-  // A ChatGPT chat without plan windows from the server says so instead of
-  // leaving the slot to look like "no limits" (or to another agent's numbers).
-  const noPlanData = engine === 'codex' && items.length === 0
+  // An engine whose plan windows come from the server (registry
+  // `saysNoPlanLimits`) says when there are none instead of leaving the slot
+  // to look like "no limits" (or to another agent's numbers).
+  const noPlanData = engineInfo(engine).saysNoPlanLimits && items.length === 0
 
   return (
     <div

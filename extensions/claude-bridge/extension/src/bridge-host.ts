@@ -44,6 +44,7 @@ import { registerSyncIPC } from "./main/ipc/sync"
 import { installIncidentDiagnostics, recordBridgeOutbound, recordInvokeBoundary } from "./incident-diagnostics"
 import { InvokeDiagnostics } from './invoke-diagnostics'
 import { initBridgeState } from './main/bridge-state'
+import type { AgentEngine } from './shared/types'
 
 interface InboundMessage {
   kind: "invoke" | "send" | "invoke-diagnostic"
@@ -149,10 +150,10 @@ export class BridgeHost {
     this.tabManager.submitText(tabId, '/rename')
     return true
   }
-  cmdChangeModel(model: string): boolean {
+  cmdChangeModel(model: string, engine?: AgentEngine): boolean {
     const a = this.activeConn()
     if (!a?.conn) return false
-    a.conn.changeModel(model)
+    a.conn.changeModel(model, engine)
     return true
   }
   cmdChangeEffort(effort: string): boolean {

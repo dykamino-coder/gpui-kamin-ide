@@ -19,6 +19,7 @@ export type ClientMessage =
 // Server → VSIX bridge host
 export type ServerMessage =
   | { type: 'session:claude-permissions'; sessionId: string; available: string[]; selected?: string; requested?: string; reason?: string }
+  | { type: 'session:delete-result'; conversationId: string; ok: boolean; error?: string }
   | { type: 'mcp:result-ack'; sessionId: string; requestId: string; accepted: boolean }
   | { type: 'session:created'; sessionId: string; effort?: string; model?: string; settingsDir?: string }
   | { type: 'session:output'; data: string }

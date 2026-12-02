@@ -6,7 +6,25 @@
 import { codexRuntime } from '../codex/codex-runtime'
 import { restartSegmentFresh } from '../conversation/conversation'
 import { codexContinuation } from './codex-continuation'
-import type { EngineDriver } from './engine-driver'
+import { classifyCodexError } from '../codex/codex-errors'
+import type { EngineDriver, EngineModelCatalog } from './engine-driver'
+
+/** The GPT list and whether this server's codex can run chats (installed,
+ *  started, its ChatGPT account signed in). */
+async function codexModelCatalog(): Promise<EngineModelCatalog> {
+  const runtime = codexRuntime()
+  const availability = await runtime.availability()
+  if (!availability.available) return { models: [], unavailable: availability.reason }
+  try {
+    const [models, account] = await Promise.all([runtime.models(), runtime.accountStatus()])
+    const signedOut = account.loggedIn
+      ? null
+      : (account.error?.message ?? 'ChatGPT is not signed in. An administrator signs in from the Bridge dashboard.')
+    return { models, signedOut }
+  } catch (error) {
+    return { models: [], error: classifyCodexError((error as Error).message).message }
+  }
+}
 import {
   codexBinding,
   codexEffort,
@@ -19,6 +37,7 @@ import {
 export const codexDriver: EngineDriver = {
   id: 'codex',
   resume: 'native',
+  modelCatalog: codexModelCatalog,
   continuation: codexContinuation,
   openedNativeId: (session) => codexBinding(session)?.agent.conversationId() ?? null,
   async launch({ ws, userName, tokenId, config, settingsDir, resumeNotFound, manifest, host, signal }) {

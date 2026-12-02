@@ -21,6 +21,7 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
+import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
   DashboardEngine,
@@ -42,7 +43,8 @@ export interface EngineDescriptor {
   readonly accountDriver?: EngineAccountDriver
   readonly loginCommand: string | null
   readonly accountSource: DashboardEngine['accountSource']
-  readonly pricing: 'anthropic' | 'openai' | 'unpriced'
+  /** Price table of the engine's usage (shared/engine-pricing.ts). */
+  readonly pricing: PricingTable
   readonly cli: {
     readonly command: string
     readonly args: readonly string[]
@@ -63,6 +65,30 @@ export interface EngineDescriptor {
    *  (engine-enablement.ts). Default true; a runnable engine still awaiting
    *  live verification starts disabled. */
   readonly defaultEnabled?: boolean
+  /** How the chat client presents and drives this engine (agent:preferences). */
+  readonly chat: EngineChatTraits
+}
+
+/** What the chat client needs to know about an engine, so it builds its menus
+ *  from this registry instead of naming engines (session-ws-agent.ts). */
+export interface EngineChatTraits {
+  /** Font Awesome icon of the engine in the chat (`fa-…`). */
+  readonly icon: string
+  /** The main-agent menu's line for this engine. */
+  readonly newChats: string
+  /** The CLI's own name, as the permission menu heads its modes. */
+  readonly cliName: string
+  /** Where the chat's modes come from: the session's permission modes
+   *  (session:claude-permissions) or the engine's collaboration modes. */
+  readonly modes: 'session' | 'collaboration'
+  /** The chat shows the effort level the engine reports, not the user's last pick. */
+  readonly reportsEffort: boolean
+  /** How to change the mode in the engine's own console, when it has a way. */
+  readonly consoleModeHint: string | null
+  /** The chat console shows no CLI output until the engine writes some. */
+  readonly consoleWaitsForOutput: boolean
+  /** The limits row says when the server has no plan windows for a chat. */
+  readonly saysNoPlanLimits: boolean
 }
 
 // Names found in the official 1.5.20 binary, meaning inferred from the name
@@ -90,6 +116,11 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
   .join(' ')} "\${${AGY_CLI_ENV}:-agy}"`
 // Footer of the agy 1.5.20 TUI once its input prompt accepts typing.
 export const AGY_PROMPT_READY = 'for shortcuts'
+// The hints that replace it on that line while something else takes the keys
+// (live 02.12): a turn and the command menu ("esc to cancel"), a panel or a
+// picker ("↑/↓ Navigate … esc Exit", "↑/↓ Scroll … esc Close"); /rewind's
+// picker is named by its title.
+export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓|Rewind Conversation/
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
@@ -143,6 +174,17 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     driver: claudeCardDriver,
     mcpToolPrefix: 'mcp__user-tools__',
     runtimeText: CLAUDE_RUNTIME_TEXT,
+    chat: {
+      icon: 'fa-gem',
+      newChats: 'New chats run Claude Code',
+      cliName: 'Claude Code',
+      modes: 'session',
+      reportsEffort: false,
+      consoleModeHint:
+        'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
+      consoleWaitsForOutput: false,
+      saysNoPlanLimits: false,
+    },
     runnable: true,
     admin: {
       ...COMMON_ADMIN,
@@ -198,6 +240,18 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     driver: codexCardDriver,
     mcpToolPrefix: 'mcp__bridge__',
     runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
+    chat: {
+      icon: 'fa-robot',
+      newChats: 'New chats run ChatGPT through Codex',
+      cliName: 'Codex',
+      modes: 'collaboration',
+      reportsEffort: true,
+      consoleModeHint: null,
+      // The chat runs on codex's app-server: its console shows output only
+      // once the engine writes some.
+      consoleWaitsForOutput: true,
+      saysNoPlanLimits: true,
+    },
     runnable: true,
     admin: {
       ...COMMON_ADMIN,
@@ -245,7 +299,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       ),
     },
     accountSource: null,
-    pricing: 'unpriced',
+    // Gemini models at Gemini API list prices, Claude models at Anthropic's
+    // (shared/gemini-pricing.ts); the Google account's plan bills them.
+    pricing: 'google',
     cli: {
       command: 'agy',
       args: ['--version'],
@@ -262,6 +318,16 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
     mcpToolPrefix: 'mcp_bridge_',
     runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
+    chat: {
+      icon: 'fa-rocket',
+      newChats: 'New chats run the Antigravity CLI',
+      cliName: 'Antigravity CLI',
+      modes: 'session',
+      reportsEffort: true,
+      consoleModeHint: null,
+      consoleWaitsForOutput: false,
+      saysNoPlanLimits: false,
+    },
     runnable: true,
     // Off until the owner's live verification of the real CLI (PR "Live
     // verification" list); an administrator enables it on the dashboard.

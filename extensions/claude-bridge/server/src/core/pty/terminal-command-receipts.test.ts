@@ -7,7 +7,9 @@ vi.mock('./session-io', () => ({
 
 import type { PtySession } from './types'
 import {
+  driverSettles,
   replayTerminalCommandReceipts,
+  untrackTerminalCommand,
   sessionStartCommand,
   settleTerminalCommand,
   trackTerminalCommand,
@@ -79,5 +81,18 @@ describe('terminal command receipts', () => {
     expect(settledIds()).toEqual(['c', 'c'])
     replayTerminalCommandReceipts(session())
     expect(sent).toHaveLength(2)
+  })
+
+  it('tracks /rewind only in a chat whose driver settles it', () => {
+    const claude = session()
+    expect(sessionStartCommand('/rewind', claude)).toBeUndefined()
+    const agy = session()
+    driverSettles(agy, { rewind: 'rewind' })
+    trackTerminalCommand(agy, 'rw', '/rewind', 1)
+    trackTerminalCommand(agy, 'gone', '/rewind', 2)
+    untrackTerminalCommand(agy, 'gone')
+    settleTerminalCommand(agy, 'rewind', A)
+    settleTerminalCommand(agy, 'rewind', A)
+    expect(settledIds()).toEqual(['rw'])
   })
 })

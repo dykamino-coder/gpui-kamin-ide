@@ -522,6 +522,23 @@ describe('AB-01 delete-data authentication', () => {
     await socket.message({ type: 'session:create', token: 'synthetic' })
     await socket.message({ type: 'session:delete-data', conversationId: '11111111-2222-3333-4444-555555555555' })
     expect(h.deleteData).toHaveBeenCalledWith('11111111-2222-3333-4444-555555555555', 'tester', 'token')
+    const sent = () => vi.mocked(sendToClient).mock.calls.map(([, frame]) => frame)
+    expect(sent()).toContainEqual({
+      type: 'session:delete-result',
+      conversationId: '11111111-2222-3333-4444-555555555555',
+      ok: true,
+    })
+    // A failed deletion (an engine kept its copy) reaches the client with the reason.
+    h.deleteData.mockRejectedValueOnce(
+      new Error('Antigravity could not delete this conversation from its home; try again.'),
+    )
+    await socket.message({ type: 'session:delete-data', conversationId: '11111111-2222-3333-4444-666666666666' })
+    expect(sent()).toContainEqual({
+      type: 'session:delete-result',
+      conversationId: '11111111-2222-3333-4444-666666666666',
+      ok: false,
+      error: 'Antigravity could not delete this conversation from its home; try again.',
+    })
   })
 })
 

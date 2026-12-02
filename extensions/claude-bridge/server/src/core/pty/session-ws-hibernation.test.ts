@@ -575,7 +575,8 @@ describe('sleepAction', () => {
       'mcp:register-external-tools',
     ])
       expect(sleepAction(type)).toBe('ignore')
-    for (const type of ['commands:list', 'commands:report', 'codex:models']) expect(sleepAction(type)).toBe('pass')
+    for (const type of ['commands:list', 'commands:report', 'codex:models', 'engine:models'])
+      expect(sleepAction(type)).toBe('pass')
     for (const type of ['session:end', 'session:create', 'session:resume']) expect(sleepAction(type)).toBe('release')
   })
 })

@@ -86,7 +86,7 @@ export interface SessionUsage {
   limitsObservedAt?: string | null
   /** The agent the snapshot describes. The Claude status line leaves it out
    *  (clients read untagged as Claude); codex plan windows say `codex`. */
-  engine?: 'claude' | 'codex'
+  engine?: 'claude' | 'codex' | 'antigravity'
 }
 
 function clean(value: unknown): string | null {

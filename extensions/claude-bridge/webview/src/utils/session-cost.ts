@@ -1,10 +1,16 @@
 // Cost + context estimation using Anthropic's published base API rates.
 // Keep this estimate aligned with server dashboard pricing when models change.
-// ChatGPT (codex) lines use the OpenAI list prices shared with the dashboard.
+// Every other engine's usage lines are priced by the table the server's engine
+// registry names for it (agent:preferences `engines[].pricing`), with the list
+// prices shared with the dashboard (server shared/engine-pricing.ts). An engine
+// that reports its own cost (`system/engine_cost` lines) is shown at that figure.
 //
 // Per-million-token rates in USD.
-import { isEngineUsageLine } from '../../../server/src/shared/engine-accounting'
-import { OPENAI_PRICES_AS_OF, openAiRequestCost } from '../../../server/src/shared/openai-pricing'
+import { engineContextOf, engineCostOf, isEngineUsageLine, lineEngine } from '../../../server/src/shared/engine-accounting'
+import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
+import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
+import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '../../shared/types'
+import { engines } from '../signals/agent'
 
 export interface CostTier {
   input: number
@@ -135,6 +141,30 @@ interface StatEntry {
   uuid?: string
   /** Model window codex reported with a usage line. */
   contextWindow?: number
+  /** An engine's own cost increase (`system/engine_cost`). */
+  costUsd?: number
+  estimated?: boolean
+}
+
+/** One engine's share of a segment's cost. */
+export interface EngineCost {
+  engine: string
+  /** The cost the engine reported itself when it did, else the API-equivalent
+   *  USD of its priced models. */
+  usd: number
+  /** Tokens of models its table has no price for (0 when the engine reported
+   *  its cost: it priced them itself). */
+  unpricedTokens: number
+  /** Whether `usd` is the engine's own figure, and whether it called it an estimate. */
+  reported?: boolean
+  estimated?: boolean
+}
+
+/** The price table the server's registry names for `engine`; an engine the
+ *  client does not know has no price (its tokens stay tokens). */
+export function enginePricing(engine: string, list: readonly AgentEngineInfo[] = engines.value): PricingTable {
+  const known = KNOWN_ENGINES.find(info => info.id === engine)
+  return list.find(info => info.id === engine)?.pricing ?? known?.pricing ?? 'unpriced'
 }
 
 export interface ContextStats {
@@ -149,12 +179,10 @@ export interface ContextStats {
   limitSource: 'compact' | 'cli' | 'engine' | 'model'
   /** Cumulative $ cost of the segment's Claude responses (deduped by message.id). */
   cost: number
-  /** ChatGPT (codex) responses: billed by the ChatGPT plan, so only the
-   *  API-equivalent list price of priced models; null when the segment has
-   *  no codex usage. */
-  codexCost: number | null
-  /** codex tokens of models without a published API price (shown as tokens). */
-  codexUnpricedTokens: number
+  /** Other engines' responses (usage lines), one entry per engine in order of
+   *  first use: the API-equivalent list price of priced models under the
+   *  engine's registry table, and the tokens of models without a price. */
+  engineCosts: EngineCost[]
   /** Model id used to estimate the limit (empty when none is known). */
   model: string
   /** Compact metadata is provisional until a real post-boundary usage arrives. */
@@ -182,10 +210,18 @@ export function computeContextStats(
   /** The session's `session:usage`: `autoCompactAt` is the meter's 100%;
    *  `contextWindowSize` (older servers) is the live model window. */
   session?: { autoCompactAt?: number | null; contextWindowSize?: number | null } | null,
+  /** Price table of an engine (default: the server's registry). */
+  pricingOf: (engine: string) => PricingTable = enginePricing,
 ): ContextStats | null {
   let cumulativeCost = 0
-  let codexCost: number | null = null
-  let codexUnpricedTokens = 0
+  const engineCosts = new Map<string, EngineCost>()
+  const engineCost = (engine: string): EngineCost => {
+    const acc = engineCosts.get(engine) ?? { engine, usd: 0, unpricedTokens: 0 }
+    engineCosts.set(engine, acc)
+    return acc
+  }
+  // What engines reported themselves: it replaces the table's estimate.
+  const reportedCosts = new Map<string, { usd: number; estimated: boolean }>()
   let peakUsage: UsageBlock | null = null
   let peakUsedTokens = -1
   let peakModel: string | null = null
@@ -197,6 +233,9 @@ export function computeContextStats(
   const messageCosts = new Map<string, number>()
   let lastCompact: { postTokens?: number } | null = null
   let switchedSinceUsage = false
+  // An engine's own count of its window (`system/engine_context`), newer than
+  // the latest usage line: what the engine's /context shows and compacts by.
+  let latestEngineContext: number | null = null
 
   for (const e of entries) {
     if ((e.isSidechain || e.subagentId) && e.type !== 'assistant') continue
@@ -206,6 +245,7 @@ export function computeContextStats(
       lastCompact = e.compactMetadata ?? {}
       latestUsage = null
       latestUsedTokens = -1
+      latestEngineContext = null
       continue
     }
     if (isLiveSegment && e.type === 'system' && e.subtype === 'engine_switch') {
@@ -214,29 +254,46 @@ export function computeContextStats(
       switchedSinceUsage = true
       latestUsage = null
       latestUsedTokens = -1
+      latestEngineContext = null
       lastCompact = null
       continue
     }
-    // ChatGPT (codex): one `api_usage` line per model response; its item lines
-    // carry no usage (shared/engine-accounting.ts). The plan bills it, so the
-    // price is the API equivalent at OpenAI list prices, never a Claude rate.
-    const codex = isEngineUsageLine(e)
-    if (!codex && e.type !== 'assistant') continue
+    const counted = engineContextOf(e)
+    if (counted !== null) {
+      latestEngineContext = counted
+      if (counted > peakUsedTokens && peakUsage) peakUsedTokens = counted
+      continue
+    }
+    const reported = engineCostOf(e)
+    if (reported !== null) {
+      const engine = lineEngine(e)
+      engineCost(engine)
+      const acc = reportedCosts.get(engine) ?? { usd: 0, estimated: false }
+      reportedCosts.set(engine, { usd: acc.usd + reported, estimated: acc.estimated || e.estimated === true })
+      continue
+    }
+    // Other engines: one `api_usage` line per model response; their item lines
+    // carry no usage (shared/engine-accounting.ts). A plan bills them, so the
+    // price is the API equivalent under the engine's registry table.
+    const engineLine = isEngineUsageLine(e)
+    if (!engineLine && e.type !== 'assistant') continue
     const model = e.model ?? e.message?.model
     if (model === '<synthetic>') continue
     const usage = e.usage ?? e.message?.usage
     if (!usage) continue
     const modelId = typeof model === 'string' ? model : null
-    if (codex) {
+    if (engineLine) {
+      const engine = lineEngine(e)
       const tokens = {
         input: usage.input_tokens ?? 0,
         cacheRead: usage.cache_read_input_tokens ?? 0,
         cacheWrite: usage.cache_creation_input_tokens ?? 0,
         output: usage.output_tokens ?? 0,
       }
-      const usd = openAiRequestCost(modelId, tokens)
-      codexCost = (codexCost ?? 0) + (usd ?? 0)
-      if (usd === null) codexUnpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
+      const usd = apiEquivalentCost(pricingOf(engine), modelId, tokens, isLongOpenAiRequest(tokens), tierForModel)
+      const acc = engineCost(engine)
+      acc.usd += usd ?? 0
+      if (usd === null) acc.unpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
     } else {
       const messageId = e.message?.id
       const cost = costForUsage(usage, tierForModel(modelId))
@@ -248,7 +305,7 @@ export function computeContextStats(
     }
     // Стоимость включает субагентов, их отдельное окно не меняет главный бар.
     if (e.isSidechain || e.subagentId) continue
-    const window = codex && typeof e.contextWindow === 'number' ? e.contextWindow : 0
+    const window = engineLine && typeof e.contextWindow === 'number' ? e.contextWindow : 0
     const used = effectiveInputTokens(usage)
     if (used > peakUsedTokens) {
       peakUsedTokens = used
@@ -258,11 +315,15 @@ export function computeContextStats(
     }
     // Chronological input → last assignment is the newest real turn.
     switchedSinceUsage = false
+    latestEngineContext = null
     latestUsedTokens = used
     latestUsage = usage
     latestWindow = window
     if (modelId) latestModel = modelId
   }
+
+  for (const [engine, own] of reportedCosts)
+    Object.assign(engineCost(engine), { usd: own.usd, unpricedTokens: 0, reported: true, estimated: own.estimated })
 
   if (!peakUsage && !lastCompact) return null
   const useUsage = isLiveSegment ? (latestUsage ?? peakUsage) : peakUsage
@@ -300,6 +361,12 @@ export function computeContextStats(
     used = null
     freshness = 'switch'
   }
+  // After its usage line, after a compaction or a switch: the engine's own
+  // count is the newest word on the window (agy: 30.7k where usage says 22.5k).
+  if (isLiveSegment && latestEngineContext !== null) {
+    used = latestEngineContext
+    freshness = 'usage'
+  }
   const pct = used === null ? null : Math.min(100, Math.round((used / limit) * 100))
   return {
     pct,
@@ -307,8 +374,7 @@ export function computeContextStats(
     limit,
     limitSource: compactLimit ? 'compact' : cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
     cost: cumulativeCost,
-    codexCost,
-    codexUnpricedTokens,
+    engineCosts: [...engineCosts.values()],
     model: modelForLimit,
     freshness,
   }
@@ -316,47 +382,50 @@ export function computeContextStats(
 
 /** One amount of the cost chip and the agent it belongs to. */
 export interface CostPart {
-  engine: 'claude' | 'codex'
+  engine: string
   text: string
 }
 
 /** The chip's cost amounts, each with its agent (the chip draws the agent's
  *  icon before it: the same icons as the engine-switch dividers), and the
  *  tooltip. The chip text is only the icon and the amount; what an amount
- *  means lives in the tooltip. Claude responses show their API cost; ChatGPT
- *  responses are billed by the ChatGPT plan, so their amount is the
+ *  means lives in the tooltip, from the engine's price table. Claude lines
+ *  (no engine field) show their API cost; every other engine's amount is the
  *  API-equivalent list price, or tokens where no price is published. */
-export function costDisplay(s: Pick<ContextStats, 'cost' | 'codexCost' | 'codexUnpricedTokens'>): {
+export function costDisplay(
+  s: Pick<ContextStats, 'cost' | 'engineCosts'>,
+  list: readonly AgentEngineInfo[] = engines.value,
+): {
   parts: CostPart[]
   /** The amounts as plain text (tooltips, logs). */
   text: string
   tooltip: string
 } {
+  const name = (engine: string) =>
+    (list.find(info => info.id === engine) ?? KNOWN_ENGINES.find(info => info.id === engine))?.name ?? engine
   const parts: CostPart[] = []
   const notes: string[] = []
-  if (s.codexCost === null || s.cost > 0) {
-    parts.push({ engine: 'claude', text: formatCost(s.cost) })
-    notes.push(`Claude ${formatCost(s.cost)}: session cost at Anthropic API prices`)
+  if (s.engineCosts.length === 0 || s.cost > 0) {
+    parts.push({ engine: LEGACY_ENGINE, text: formatCost(s.cost) })
+    notes.push(`${name(LEGACY_ENGINE)} ${formatCost(s.cost)}: ${pricingNote(enginePricing(LEGACY_ENGINE, list))}`)
   }
-  if (s.codexCost !== null) {
-    const priced = s.codexCost > 0 || s.codexUnpricedTokens === 0
-    if (priced) {
-      parts.push({ engine: 'codex', text: formatCost(s.codexCost) })
-      notes.push(
-        `ChatGPT ${formatCost(s.codexCost)}: billed by the ChatGPT plan; this is the equivalent at OpenAI API ` +
-          `prices (list prices as of ${OPENAI_PRICES_AS_OF})`,
-      )
+  for (const c of s.engineCosts) {
+    if (c.usd > 0 || c.unpricedTokens === 0) {
+      parts.push({ engine: c.engine, text: formatCost(c.usd) })
+      const note = c.reported
+        ? `cost reported by ${name(c.engine)}${c.estimated ? ' (its estimate)' : ''}`
+        : pricingNote(enginePricing(c.engine, list))
+      notes.push(`${name(c.engine)} ${formatCost(c.usd)}: ${note}`)
     }
-    if (s.codexUnpricedTokens > 0) {
-      const tokens = formatTokenCount(s.codexUnpricedTokens)
-      parts.push({ engine: 'codex', text: `${tokens} tok` })
-      notes.push(`${tokens} ChatGPT tokens of a model without a published API price`)
+    if (c.unpricedTokens > 0) {
+      const tokens = formatTokenCount(c.unpricedTokens)
+      parts.push({ engine: c.engine, text: `${tokens} tok` })
+      notes.push(`${tokens} ${name(c.engine)} tokens of a model without a published API price`)
     }
   }
-  const label = { claude: 'Claude', codex: 'ChatGPT' } as const
   return {
     parts,
-    text: parts.map((p) => `${label[p.engine]} ${p.text}`).join(' · '),
+    text: parts.map((p) => `${name(p.engine)} ${p.text}`).join(' · '),
     tooltip: notes.join(' · '),
   }
 }
