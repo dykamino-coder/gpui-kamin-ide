@@ -427,7 +427,7 @@ describe('engine price tables from the registry in the cost chip', () => {
     const rows = [agyUsage('response', 'gemini-4-carbon', 1000, 0, 50),
       { ...agyUsage('checkpoint', '', 7000, 0, 50), ...identity },
       { type: 'system', subtype: 'compact_boundary', engine: 'antigravity', uuid: 'boundary', ...identity }]
-    expect(computeContextStats(rows as any, true, null)).toMatchObject({ used: 1000, engineCosts: [{ unpricedTokens: 7050 }] })
+    expect(computeContextStats(rows as any, false, null)).toMatchObject({ used: 1000, engineCosts: [{ unpricedTokens: 7050 }] })
   })
 
   it('rev59-10 keeps service usage in cost without replacing post-compact native context', () => {
