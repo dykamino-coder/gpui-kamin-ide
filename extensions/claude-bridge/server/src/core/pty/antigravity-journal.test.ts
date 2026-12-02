@@ -75,6 +75,9 @@ it('preserves native Bridge calls, complete results and image bytes; projections
   if (result.kind !== 'seeded') throw new Error('not seeded')
   const db = new Database(path.join(home, '.gemini', 'antigravity-cli', 'conversations', `${result.nativeId}.db`))
   try {
+    // agy 1.5.20 rejects version 0 as "conversation not found" before
+    // reading any steps; version 1 resumes these same bytes (live CLI probe).
+    expect(db.pragma('user_version', { simple: true })).toBe(1)
     const rows = db.prepare('SELECT step_type,step_payload AS p FROM steps ORDER BY idx').all() as {
       step_type: number
       p: Buffer
