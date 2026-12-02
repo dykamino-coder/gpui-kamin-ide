@@ -1483,11 +1483,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           }
           const convId = msg.conversationId
           if (convId) {
+            // The client learns the outcome: a failed deletion keeps the data
+            // and the chat (session:delete-result).
             try {
               await deleteSessionByConversationId(convId, authenticatedUser, authenticatedTokenId)
               debugLog('Session data deleted', { conversationId: convId })
+              sendToClient(ws, { type: 'session:delete-result', conversationId: convId, ok: true })
             } catch (err) {
               warnLog('Failed to delete session data', { conversationId: convId, error: String(err) })
+              const error = err instanceof Error ? err.message : String(err)
+              sendToClient(ws, { type: 'session:delete-result', conversationId: convId, ok: false, error })
             }
           }
           break

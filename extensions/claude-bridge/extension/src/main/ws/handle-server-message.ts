@@ -66,6 +66,8 @@ export interface HandlerCtx {
   notifySessionInfo: (effort?: string, model?: string) => void
   /** session:created's engine (absent from older servers → Claude) and model. */
   noteClaudePermissions?: (value: import('../../shared/types').TabInfo['claudePermissions'], sessionId?: string) => void
+  /** The server's outcome of session:delete-data. */
+  settleDeletion?: (conversationId: string, ok: boolean, error?: string) => void
   noteCollaboration?: (value: import('../../shared/types').TabInfo['codexCollaboration'], sessionId?: string) => void
   noteSessionEngine?: (engine: AgentEngine | undefined, model: string | undefined) => void
   /** An engine switch was reported: done, or refused (the tab's request is undone). */
@@ -493,6 +495,12 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
         reason: typeof reason === 'string' ? reason : undefined,
       }, msg.sessionId)
       ctx.notifySessionInfo()
+      break
+    }
+
+    case 'session:delete-result': {
+      if (typeof msg.conversationId !== 'string') break
+      ctx.settleDeletion?.(msg.conversationId, msg.ok === true, typeof msg.error === 'string' ? msg.error : undefined)
       break
     }
 

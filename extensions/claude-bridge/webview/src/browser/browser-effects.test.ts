@@ -1,0 +1,53 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installBrowserEffects, NOTICE_MS } from './browser-effects'
+
+type Listener = (frame: unknown) => void
+
+let modal: HTMLDialogElement[] = []
+let plain: HTMLDialogElement[] = []
+beforeEach(() => {
+  modal = []
+  plain = []
+  // The DOM test environment does not implement dialogs: record how one opens.
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { modal.push(this); this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.show = function (this: HTMLDialogElement) { plain.push(this); this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open') }
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+})
+
+function host() {
+  let listener: Listener = () => {}
+  const posted: unknown[] = []
+  installBrowserEffects({
+    onHostMessage: (fn: Listener) => { listener = fn },
+    onDisconnect: () => {},
+    postMessage: (message: unknown) => posted.push(message),
+  } as never)
+  const effect = (operation: string, payload: Record<string, unknown>) =>
+    listener({ kind: 'event', channel: 'workspace:effect', args: [{ id: operation, operation, payload }] })
+  return { effect, posted }
+}
+
+describe('browser host effects', () => {
+  it('shows a notice without actions beside the page, not over it, and closes it by itself', async () => {
+    const { effect, posted } = host()
+    effect('message', { level: 'info', text: 'Using native terminal delivery for this message.', actions: [] })
+    expect(plain).toHaveLength(1)
+    expect(modal).toHaveLength(0)
+    expect(plain[0]!.style.position).toBe('fixed')
+    await vi.advanceTimersByTimeAsync(NOTICE_MS)
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(posted).toEqual([{ kind: 'send', channel: 'workspace:effect-result', args: ['message', null] }])
+  })
+
+  it('keeps a message that asks for a choice modal', () => {
+    const { effect } = host()
+    effect('message', { level: 'warning', text: 'Replace the file?', actions: ['Replace'] })
+    expect(modal).toHaveLength(1)
+    expect(plain).toHaveLength(0)
+  })
+})

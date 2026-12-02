@@ -1208,10 +1208,12 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
   // `idle`: agy 1.5.20 live (02.12) sends no Stop hook after Ctrl+C, only its
   // idle status: Bridge's own Ctrl+C plus idle ends the turn. `hook`: Stop
   // USER_CANCELED (docs/hooks).
-  it.each(['hook', 'idle'])(
+  // raw: the host's interrupt command or a key in the native console, a bare
+  // Ctrl+C as session input instead of the Stop path.
+  it.each(['hook', 'idle', 'raw'])(
     'interrupts a running turn (%s end) and keeps the CLI for the next turn',
     async (end) => {
-      if (end === 'idle') vi.stubEnv('FAKE_AGY_CANCEL', 'screen')
+      if (end !== 'hook') vi.stubEnv('FAKE_AGY_CANCEL', 'screen')
       const cli = await start()
       const { sessionCliControl } = await import('./session-cli-control')
       const { interruptClaudeTurn } = await import('./claude-turn')
@@ -1221,11 +1223,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
         .toBe(true)
       expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
-      interruptClaudeTurn(
-        cli.session.id,
-        () => cli.session,
-        (_id, data) => writeInputToSession(cli.session, data),
-      )
+      if (end === 'raw') writeInputToSession(cli.session, '\x03')
+      else
+        interruptClaudeTurn(
+          cli.session.id,
+          () => cli.session,
+          (_id, data) => writeInputToSession(cli.session, data),
+        )
       await expect
         .poll(() => chat(cli.projection()).at(-1), { timeout: 15000 })
         .toMatchObject({ type: 'system', level: 'info', content: 'Interrupted by user', interruptedByUser: true })
@@ -1671,6 +1675,24 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     // agy's accept-edits would change nothing for gateway tools: not offered.
     expect(engineModeChangeBlocker(cli.session, 'acceptEdits')).toBe('This engine has no such permission mode.')
     expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
+  }, 40000)
+
+  it('resumes in default a conversation whose stored mode agy does not offer', async () => {
+    const cli = await start()
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    const id = cli.session.cliConversationId!
+    // acceptEdits, as an older build kept it for this conversation.
+    const { retainModeSelection } = await import('./permission-selections')
+    retainModeSelection('fixture', id, 'acceptEdits', [cli.session.settingsDir, id])
+    const done = exited(cli.session)
+    cli.session.pty.kill()
+    await done
+    const resumed = await start({ resume: cli.session })
+    const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toContain('--conversation')
+    expect(argv).not.toContain('--mode')
+    expect(resumed.session.state).toBe('running')
   }, 40000)
 
   it('in plan runs only the gateway tools marked read-only: a write is refused, a read reaches the client', async () => {

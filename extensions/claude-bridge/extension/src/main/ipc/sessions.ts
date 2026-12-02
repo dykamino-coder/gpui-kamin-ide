@@ -287,9 +287,12 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     ctx.configStore.removeSavedSession(conversationId)
   })
 
+  // Resolves with the server's outcome: the renderer drops the chat only once
+  // the server deleted it (a failed engine cleanup keeps the data).
   ipcMain.handle('session:delete-data', (_event: IpcMainInvokeEvent, conversationId: string) => {
     const conn = tm()?.getFirstConnection()
-    if (conn) conn.sendRaw({ type: 'session:delete-data', conversationId })
+    if (!conn) return { ok: false, error: 'Bridge is not connected; the conversation was not deleted.' }
+    return conn.deleteConversationData(conversationId)
   })
 
   // ─── Session Tree (re-send cached tree on renderer request) ───────────────

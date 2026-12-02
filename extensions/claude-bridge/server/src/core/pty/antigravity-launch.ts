@@ -177,19 +177,23 @@ export const antigravityDriver: EngineDriver = {
   // Live, agy 1.5.21 with 19 conversations (02.12): `clean --yes <id>` deleted
   // only conversations/<id>.db; an unknown id deleted nothing and exited 1 with
   // `conversation "<id>" not found`; without an id or filter it refuses to run.
-  // Bridge always names one validated id. A failure other than "not found"
-  // (already gone, e.g. a repeated deletion) fails the deletion.
+  // Bridge always names one validated id. agy has no exit code or output
+  // format of its own for "not found", so the outcome is the fact on disk:
+  // the deletion succeeded once conversations/<id>.db is gone (already gone,
+  // e.g. a repeated deletion, needs no clean); a database still there fails it.
   async forgetNative(dir, id) {
     if (!validId(id) || !fs.existsSync(pointer(dir, id))) return
     const { appDir } = prepareAntigravityHome()
-    try {
-      await runAntigravityCommand(['conversations', 'clean', '--yes', id])
-    } catch (error) {
-      const message = (error as Error).message
-      if (!message.includes(`conversation "${id}" not found`)) {
-        warnLog('Antigravity conversation not deleted from its home', { error: message.slice(0, 200) })
-        throw new Error('Antigravity could not delete this conversation from its home; try again.', { cause: error })
-      }
+    const database = path.join(appDir, 'conversations', `${id}.db`)
+    let failure: unknown
+    if (fs.existsSync(database))
+      await runAntigravityCommand(['conversations', 'clean', '--yes', id]).catch((error: unknown) => {
+        failure = error
+      })
+    if (fs.existsSync(database)) {
+      const message = failure instanceof Error ? failure.message : 'the database is still there'
+      warnLog('Antigravity conversation not deleted from its home', { error: message.slice(0, 200) })
+      throw new Error('Antigravity could not delete this conversation from its home; try again.', { cause: failure })
     }
     // agy's clean deletes the database and leaves brain/<id> with the
     // conversation's transcripts (seen live 02.12); Bridge's projection keeps
@@ -769,13 +773,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     else if (!(AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)) config.effort = undefined
     pendingEffort = config.model ? undefined : config.effort
     // A resumed conversation runs the permission mode last picked in it.
-    if (!config.permissionMode && config.resumeConversationId)
-      config.permissionMode = restoredClaudeMode(
+    if (!config.permissionMode && config.resumeConversationId) {
+      const restored = restoredClaudeMode(
         launch.tokenId,
         config.resumeConversationId,
         settingsDir,
         host.followCompactLinks,
       )
+      // A pick agy no longer offers (acceptEdits, kept by an older build)
+      // resumes in default instead of failing the chat.
+      if (restored && !Object.hasOwn(AGY_MODE_FLAGS, restored))
+        warnLog('Antigravity resumes a stored mode it does not offer in default', { mode: restored.slice(0, 32) })
+      else config.permissionMode = restored
+    }
     if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))
       throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)
     const modeFlags = AGY_MODE_FLAGS[config.permissionMode ?? 'default'] ?? []

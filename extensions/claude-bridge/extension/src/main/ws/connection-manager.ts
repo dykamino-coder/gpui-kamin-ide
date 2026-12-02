@@ -151,6 +151,11 @@ const CONNECTION_AUTHORITY_GENERATION =
   Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0
 let lastConnectionAuthoritySequence = 0
 
+/** The server's outcome of a conversation deletion. */
+export interface DeletionResult { ok: boolean; error?: string }
+/** An engine's own cleanup (agy's `conversations clean`) can take a while. */
+const DELETION_TIMEOUT_MS = 60_000
+
 export class ConnectionManager {
   private disposed = false
   private submissions = new SubmissionHandoff(update => this.window.webContents.send('session:submission', this.tabId, update))
@@ -1909,6 +1914,11 @@ export class ConnectionManager {
         if (id === undefined || (id === this.getSessionId() && this.getEngine() !== 'codex')) this.claudePermissions = value
       },
       noteCollaboration: (value, id) => { if (!id || id === this.getSessionId()) this.codexCollaboration = value },
+      settleDeletion: (id, ok, error) => {
+        const settle = this.pendingDeletions.get(id)
+        this.pendingDeletions.delete(id)
+        settle?.(ok ? { ok } : { ok, error: error ?? 'The server could not delete this conversation.' })
+      },
       noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
       notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
@@ -1968,6 +1978,27 @@ export class ConnectionManager {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg))
     }
+  }
+
+  private pendingDeletions = new Map<string, (result: DeletionResult) => void>()
+
+  /** Deletes a conversation's server data and waits for the server's outcome
+   *  (session:delete-result). A server without the reply, or none at all
+   *  within the limit, is reported as unknown, never as success. */
+  deleteConversationData(conversationId: string, timeoutMs = DELETION_TIMEOUT_MS): Promise<DeletionResult> {
+    if (this.ws?.readyState !== WebSocket.OPEN || this.state.status !== 'authenticated')
+      return Promise.resolve({ ok: false, error: 'Bridge is not connected; the conversation was not deleted.' })
+    this.pendingDeletions.get(conversationId)?.({ ok: false, error: 'A newer deletion of this conversation replaced this one.' })
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.pendingDeletions.get(conversationId) !== finish) return
+        this.pendingDeletions.delete(conversationId)
+        resolve({ ok: false, error: 'The server did not confirm the deletion; check the conversation and try again.' })
+      }, timeoutMs)
+      const finish = (result: DeletionResult) => { clearTimeout(timer); resolve(result) }
+      this.pendingDeletions.set(conversationId, finish)
+      this.sendRaw({ type: 'session:delete-data', conversationId })
+    })
   }
 
   /** Send a raw JSON message (for server commands like session:delete-data) */

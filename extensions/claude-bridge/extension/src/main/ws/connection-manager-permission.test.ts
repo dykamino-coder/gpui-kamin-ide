@@ -291,3 +291,19 @@ it('takes the permission modes an Antigravity session publishes', () => {
   manager.changeClaudePermissionMode('plan', 'agy')
   expect(frames).toEqual([{ type: 'session:change-claude-permission-mode', sessionId: 'agy', mode: 'plan' }])
 })
+
+describe('conversation deletion outcome', () => {
+  it('resolves with the server outcome of session:delete-data and never reports an unanswered deletion as done', async () => {
+    const { manager, internal, frames } = fixture('del')
+    internal.state = { ...internal.state, status: 'authenticated' }
+    const failed = manager.deleteConversationData('conv-a')
+    expect(frames.at(-1)).toEqual({ type: 'session:delete-data', conversationId: 'conv-a' })
+    internal.dispatchMessage({ type: 'session:delete-result', conversationId: 'conv-a', ok: false, error: 'agy kept it' })
+    await expect(failed).resolves.toEqual({ ok: false, error: 'agy kept it' })
+    const done = manager.deleteConversationData('conv-b')
+    internal.dispatchMessage({ type: 'session:delete-result', conversationId: 'conv-b', ok: true })
+    await expect(done).resolves.toEqual({ ok: true })
+    // No answer within the limit (an older server): unknown, not success.
+    await expect(manager.deleteConversationData('conv-c', 20)).resolves.toMatchObject({ ok: false })
+  })
+})

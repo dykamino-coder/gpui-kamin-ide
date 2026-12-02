@@ -786,7 +786,8 @@ export interface KaminBridgeApi {
   resumeSession(config: ConnectionConfig & { conversationId: string }): Promise<string>
   getSavedSessions(): Promise<SavedSession[]>
   removeSavedSession(conversationId: string): Promise<void>
-  deleteSessionData(conversationId: string): Promise<void>
+  /** The server's outcome: ok false keeps the conversation (its data was not deleted). */
+  deleteSessionData(conversationId: string): Promise<{ ok: boolean; error?: string }>
 
   // ─── Permissions ────────────────────────────────────
   openPermissionConsole(tabId: string): void

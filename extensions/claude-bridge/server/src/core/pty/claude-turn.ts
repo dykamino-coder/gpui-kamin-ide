@@ -24,7 +24,6 @@ export function interruptClaudeTurn(
   writeInput: WriteInput,
 ): void {
   const session = getSession(sessionId)
-  session?.onUserInterrupt?.()
   if (!(session && sessionCliControl(session)?.interrupt())) {
     try {
       getSession(sessionId)?.streamingProxy?.interrupt()
