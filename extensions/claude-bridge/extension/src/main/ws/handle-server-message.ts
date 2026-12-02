@@ -200,7 +200,9 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
 
     case 'session:error':
-      ctx.terminateSessionWithError(msg.error)
+      if (msg.fatal === false)
+        ctx.window.webContents.send('session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
+      else ctx.terminateSessionWithError(msg.error)
       break
 
     case 'mcp:call':

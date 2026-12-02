@@ -57,6 +57,7 @@ class Client {
   readonly mcpCalls: Frame[] = []
   readonly hookCalls: Frame[] = []
   hookResponse?: (frame: Frame) => Record<string, unknown> | Promise<Record<string, unknown>>
+  mcpResponse?: (frame: Frame) => Promise<void>
 
   private constructor(readonly ws: WebSocket) {
     ws.on('message', (raw) => {
@@ -88,12 +89,14 @@ class Client {
       }
       if (frame.type === 'mcp:call') {
         this.mcpCalls.push(frame)
-        this.send({
-          type: 'mcp:response',
-          requestId: frame.requestId,
-          ...(frame.taskOwner ? { taskOwner: frame.taskOwner, sessionId: frame.sessionId } : {}),
-          result: { content: [{ type: 'text', text: `host ran ${frame.toolName}` }] },
-        })
+        void Promise.resolve(this.mcpResponse?.(frame)).then(() =>
+          this.send({
+            type: 'mcp:response',
+            requestId: frame.requestId,
+            ...(frame.taskOwner ? { taskOwner: frame.taskOwner, sessionId: frame.sessionId } : {}),
+            result: { content: [{ type: 'text', text: `host ran ${frame.toolName}` }] },
+          }),
+        )
       }
       for (const w of [...this.waiters]) {
         if (w.pred(frame)) {
@@ -274,11 +277,16 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       body: JSON.stringify(data),
     })
     const body = await response.json()
-    if (rejected) expect(body).toMatchObject({ error: 'Sync failed' })
-    else expect(body).toEqual({ ok: true })
-    return body
+    expect(response.status).toBe(200)
+    expect(body).toMatchObject({ ok: true })
+    if (rejected) expect(body.configurationErrors).toContainEqual(expect.objectContaining({ engine: 'antigravity' }))
+    return { ...body, details: body.configurationErrors?.map((entry: { error: string }) => entry.error).join('\n') }
   }
   const chat = async (cwd: string, token = 'tok-a') => {
+    const hash = createHash('sha256').update(token).digest('hex').slice(0, 16)
+    const { getProjectSyncDir } = await import('../sync/storage')
+    if (!fs.existsSync(path.join(getProjectSyncDir(hash, cwd), 'plugins.json')))
+      await upload(token, 'project', { projectPath: cwd, plugins: {} })
     const client = await Client.open(port)
     client.send({
       type: 'session:create',
@@ -311,6 +319,189 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
     return { client, session, loaded, send, close }
   }
+
+  it('rev58: accepts shared source edits when only Antigravity rejects an HTTP hook', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('old-hook') })
+    const own = await chat('/work/rev58-http')
+    try {
+      const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
+      const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/user`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer tok-a', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          skills: { 'http-safe/SKILL.md': 'SHARED_SKILL' },
+          settings: JSON.stringify({
+            hooks: { PreToolUse: [{ hooks: [{ type: 'http', url: 'https://example.invalid' }] }] },
+          }),
+        }),
+      })
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.configurationErrors).toContainEqual(
+        expect.objectContaining({ engine: 'antigravity', error: expect.stringContaining('http') }),
+      )
+      const error = await own.client.next((f) => f.type === 'session:error')
+      expect(error).toMatchObject({ fatal: false, error: expect.stringContaining('http') })
+      expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
+      const { getUserSyncDir } = await import('../sync/storage')
+      expect(fs.readFileSync(path.join(getUserSyncDir(hash), 'skills/http-safe/SKILL.md'), 'utf8')).toBe('SHARED_SKILL')
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: refuses to launch after a failed host snapshot instead of using stale plugins', async () => {
+    await upload('tok-a', 'user', {})
+    const client = await Client.open(port)
+    try {
+      client.send({
+        type: 'session:create',
+        token: 'tok-a',
+        protocolVersion: 1,
+        codexHookProtocol: 1,
+        hookSyncFailed: true,
+        engine: 'antigravity',
+        cwd: '/work/rev58-stale',
+      })
+      const frame = await client.next((f) => ['session:error', 'session:created'].includes(f.type))
+      expect(frame).toMatchObject({ type: 'session:error', error: expect.stringMatching(/sync|snapshot/i) })
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
+  }, 90_000)
+
+  it('rev58: leaves a waiting tool permission valid when only a skill changes', async () => {
+    const settings = hookSettings('skill-allow')
+    await upload('tok-a', 'user', { settings })
+    const own = await chat('/work/rev58-skill')
+    let release!: (value: Record<string, unknown>) => void
+    own.client.hookResponse = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    try {
+      const turn = own.send('tool read')
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      await upload('tok-a', 'user', { settings, skills: { 'fresh/SKILL.md': 'NEW_SKILL' } })
+      release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
+      await turn
+      expect(own.client.mcpCalls).toHaveLength(1)
+      await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: withholds an in-flight result when a new post policy is awaiting reload', async () => {
+    await upload('tok-a', 'user', {})
+    const own = await chat('/work/rev58-post')
+    let release!: () => void
+    own.client.mcpResponse = () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    try {
+      const turn = own.send('tool read')
+      await expect.poll(() => own.client.mcpCalls.length, { timeout: 20_000 }).toBe(1)
+      await upload('tok-a', 'user', {
+        settings: JSON.stringify({
+          hooks: {
+            PostToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'new-post-policy' }] }],
+          },
+        }),
+      })
+      release()
+      await turn
+      expect(JSON.stringify(own.client.frames)).toContain('result withheld')
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: retries an identical upload after a transient generation publication failure', async () => {
+    await upload('tok-a', 'user', { skills: { 'old/SKILL.md': 'OLD' } })
+    const own = await chat('/work/rev58-retry')
+    const rename = fs.renameSync
+    let failed = false
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation((source, destination) => {
+      if (!failed && String(destination) === path.join(own.session.settingsDir, '.agents')) {
+        failed = true
+        throw new Error('TEST_TRANSIENT_PUBLICATION')
+      }
+      return rename(source, destination)
+    })
+    try {
+      const next = { skills: { 'new/SKILL.md': 'NEW' } }
+      await upload('tok-a', 'user', next)
+      await own.client.next(
+        (f) => f.type === 'session:error' && String(f.error ?? f.message).includes('TEST_TRANSIENT'),
+      )
+      spy.mockRestore()
+      await upload('tok-a', 'user', next)
+      await expect.poll(() => own.loaded().skills.new, { timeout: 20_000 }).toBeTruthy()
+      await own.send('tool read')
+      expect(own.client.mcpCalls).toHaveLength(1)
+    } finally {
+      spy.mockRestore()
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: follows a raw terminal clear without requiring a chat submission receipt', async () => {
+    await upload('tok-a', 'user', {})
+    const own = await chat('/work/rev58-clear')
+    try {
+      await own.send('before clear')
+      const previous = own.session.cliConversationId
+      own.client.send({ type: 'session:input', data: '/clear\r' })
+      await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
+      await own.send('after clear')
+      expect(await storedRequests(own.session.id)).toEqual(['after clear'])
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: refuses a rewrite that would bypass another conditional hook', async () => {
+    await upload('tok-a', 'user', {
+      settings: JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            { matcher: 'Read', hooks: [{ type: 'command', command: 'rewrite-target' }] },
+            { matcher: 'Read', hooks: [{ type: 'command', command: 'deny-target', if: 'Read(**/denied.txt)' }] },
+          ],
+        },
+      }),
+    })
+    const own = await chat('/work/rev58-retarget')
+    own.client.hookResponse = (f) =>
+      success({
+        hookSpecificOutput:
+          f.command === 'rewrite-target'
+            ? { updatedInput: { file_path: 'denied.txt' } }
+            : { permissionDecision: 'deny' },
+      })
+    try {
+      await own.send('tool read')
+      expect(own.client.mcpCalls).toHaveLength(0)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: rejects unsupported conditional tool arguments instead of silently skipping a hook', async () => {
+    const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
+    const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/user`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer tok-a', 'content-type': 'application/json' },
+      body: JSON.stringify({ settings: hookSettings('unsafe-condition', { if: 'invoke_subagent(secret)' }) }),
+    })
+    const body = await response.json()
+    expect(body.configurationErrors).toContainEqual(
+      expect.objectContaining({ engine: 'antigravity', error: expect.stringContaining('condition') }),
+    )
+  })
 
   it('loads user and project rules into the CLI discovery tree without leaking to another owner', async () => {
     await upload('tok-a', 'user', {
@@ -408,8 +599,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await own.send('tool read deny')
       expect(own.client.hookCalls.filter((f) => f.command === 'user-deny')).toHaveLength(1)
       expect(own.client.hookCalls.filter((f) => f.command === 'project-update')).toHaveLength(2)
-      expect(own.client.mcpCalls).toHaveLength(1)
-      expect(JSON.stringify(own.client.mcpCalls[0])).toContain('rewritten.txt')
+      expect(own.client.mcpCalls).toHaveLength(0)
       await other.send('tool read deny')
       expect(other.client.hookCalls).toHaveLength(0)
       expect(other.client.mcpCalls).toHaveLength(1)
@@ -472,6 +662,14 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
 
   it('selects the effective plugin snapshot per project including an explicitly empty list and plugin rules', async () => {
     await upload('tok-a', 'user', {
+      plugins: {
+        'checks@local': plugin({
+          PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'plugin-hook' }] }],
+        }),
+      },
+    })
+    await upload('tok-a', 'project', {
+      projectPath: '/work/plugin-enabled',
       plugins: {
         'checks@local': plugin({
           PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'plugin-hook' }] }],
@@ -584,8 +782,19 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(own.loaded()).toEqual(before)
       await own.send('tool read')
       expect(own.client.hookCalls.at(-1)?.command).toBe('old-hook')
-      const fresh = await chat('/work/atomic')
-      expect(fresh.loaded().skills.old.body).toContain('OLD_SKILL')
+      const fresh = await Client.open(port)
+      fresh.send({
+        type: 'session:create',
+        token: 'tok-a',
+        protocolVersion: 1,
+        codexHookProtocol: 1,
+        cwd: '/work/atomic',
+        engine: 'antigravity',
+      })
+      expect(await fresh.next((f) => f.type === 'session:error' || f.type === 'session:created')).toMatchObject({
+        type: 'session:error',
+        error: expect.stringMatching(/command|skill/i),
+      })
       fresh.close()
       const turn = own.send('wait for Stop')
       await expect

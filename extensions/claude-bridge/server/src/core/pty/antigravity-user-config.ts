@@ -13,6 +13,33 @@ import { warnLog } from '../logging'
 import { prepareAntigravityHooks, registerAntigravityHooks } from '../hooks/antigravity-hooks'
 import type { UserConfigRoots } from './user-config-snapshot'
 import type { PtySession } from './types'
+import type { SessionConfig } from '../types/pty'
+import { getProjectSyncDir } from '../sync/storage'
+
+/** A failed upload is not permission to launch against an older user's data. */
+export function assertAntigravitySnapshot(config: SessionConfig): void {
+  if (config.hookSyncFailed) throw new Error('Configuration snapshot synchronization failed; retry synchronization')
+  if (
+    config.bearerHash &&
+    config.cwd &&
+    config.codexHookProtocol === 1 &&
+    !fs.existsSync(path.join(getProjectSyncDir(config.bearerHash, config.cwd), 'plugins.json'))
+  )
+    throw new Error(
+      'Current project configuration snapshot is missing; synchronize this project before starting Antigravity',
+    )
+}
+
+export function verifyAntigravityAttach(session: PtySession, config: SessionConfig): void {
+  assertAntigravitySnapshot({ ...session.launchConfig, ...config, bearerHash: session.bearerHash, cwd: session.cwd })
+  if (session.bearerHash) {
+    const snapshot = userConfigSnapshot(session.bearerHash, session.cwd)
+    validateAntigravityUserConfiguration(session.bearerHash, session.cwd, {
+      user: snapshot.user,
+      project: snapshot.project,
+    })
+  }
+}
 
 type Metadata = Record<string, unknown>
 const record = (value: unknown): value is Metadata => !!value && typeof value === 'object' && !Array.isArray(value)

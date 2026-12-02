@@ -43,6 +43,7 @@ import { AntigravityTranscript } from './antigravity-transcript'
 import { autoCompactThreshold } from './auto-compact'
 import { driverSettles, settleTerminalCommand } from './terminal-command-receipts'
 import { PromptFooter } from './prompt-footer'
+import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
@@ -61,6 +62,8 @@ import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import {
   configuredAntigravityAgentTool,
+  assertAntigravitySnapshot,
+  verifyAntigravityAttach,
   refreshAntigravityUserConfiguration,
   validateAntigravityUserConfiguration,
 } from './antigravity-user-config'
@@ -179,6 +182,7 @@ export const antigravityDriver: EngineDriver = {
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
+    verifyAttach: verifyAntigravityAttach,
     applyAtIdle: true,
     reloadSkillsCommand: '/skills reload',
     refresh: refreshAntigravityUserConfiguration,
@@ -255,6 +259,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let control: SessionCliControl | undefined
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
+  const identity = new AntigravityConversationIdentity()
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
   let inTurn = false
@@ -434,18 +439,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // Ответ — stdout хука; undefined — ничего (не блокирует Stop и прочие).
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
     if (!session) throw new Error('Session not registered')
-    const incomingId = payload.conversationId ?? payload.conversation_id
-    // A delivered /clear authorizes a new parent identity at the idle prompt.
-    const cleared =
-      nativeId &&
-      validId(incomingId) &&
-      incomingId !== nativeId &&
-      !inTurn &&
-      event === 'Status' &&
-      payload.agent_state === 'idle' &&
-      settleTerminalCommand(session, 'clear', incomingId)
     // Children share the authenticated relay, but never the parent's turn state.
-    if (nativeId && typeof incomingId === 'string' && incomingId !== nativeId && !cleared) {
+    if (!identity.accepts(nativeId, event, payload, inTurn)) {
       if (event !== 'PreToolUse') return undefined
     } else {
       try {
@@ -897,6 +892,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Контекст сессии (реальный путь пользователя, шлюз, синхронизированные
     // правила) — тот же текст, что у остальных движков; agy читает GEMINI.md
     // рабочего каталога (встроенная документация правил CLI).
+    assertAntigravitySnapshot(config)
     fs.mkdirSync(settingsDir, { recursive: true, mode: 0o700 })
     fs.writeFileSync(path.join(settingsDir, 'GEMINI.md'), sessionInstructions(config, 'antigravity'), { mode: 0o600 })
     if (config.bearerHash)
@@ -1001,6 +997,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (process.env.BRIDGE_CLI_DEBUG_LOG) args.push('--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
+    const write = pty.write.bind(pty)
+    pty.write = (data) => {
+      identity.input(typeof data === 'string' ? data : data.toString('utf8'))
+      write(data)
+    }
     pty.onExit(stop)
     session = {
       ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),

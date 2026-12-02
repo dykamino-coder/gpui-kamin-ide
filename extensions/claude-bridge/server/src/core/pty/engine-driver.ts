@@ -68,6 +68,8 @@ export interface EngineDriver {
   readonly userConfiguration?: {
     validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void
     invalidate?(session: PtySession): void
+    /** Reject reattachment when the host failed to supply a current snapshot. */
+    verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
     readonly applyAtIdle?: boolean
     readonly reloadSkillsCommand?: string
     /** A failed overlay can still be reloaded from its last intact snapshot. */

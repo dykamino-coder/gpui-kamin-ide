@@ -90,6 +90,7 @@ it('deduplicates prompt notifications and defers post-tool context without repla
   await antigravityUserHooks(own, 'PreInvocation', prompt)
   await antigravityUserHooks(own, 'PreInvocation', { ...prompt, initialNumSteps: 5 })
   expect(state.dispatch).toHaveBeenCalledTimes(1)
+  await antigravityUserHooks(own, 'PreToolUse', tool)
   state.dispatch.mockResolvedValueOnce({
     exitCode: 0,
     outcome: 'success',

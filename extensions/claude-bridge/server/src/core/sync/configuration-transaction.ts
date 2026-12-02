@@ -7,6 +7,12 @@ import { engineEnabled } from '../engine/engine-enablement'
 import { getProjectSyncDir, getUserSyncDir } from './storage'
 import { warnLog } from '../logging'
 
+export interface ConfigurationRejection {
+  engine: string
+  projectPath: string
+  error: string
+}
+
 async function fingerprint(root: string): Promise<string> {
   const hash = crypto.createHash('sha256')
   async function walk(dir: string, prefix: string): Promise<void> {
@@ -36,10 +42,12 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
     throw error
   }
   let committed = false
+  const configurationErrors: ConfigurationRejection[] = []
   return {
     directory: candidate,
+    configurationErrors,
     async commit() {
-      if ((await fingerprint(destination)) === (await fingerprint(candidate))) return false
+      const changed = (await fingerprint(destination)) !== (await fingerprint(candidate))
       const projects = new Set<string>(cwd ? [cwd] : [''])
       if (!cwd) {
         const root = path.dirname(getProjectSyncDir(tokenHash, '_'))
@@ -54,9 +62,18 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
           user: cwd ? getUserSyncDir(tokenHash) : candidate,
           project: cwd ? candidate : project ? getProjectSyncDir(tokenHash, project) : undefined,
         }
-        for (const driver of engineDrivers())
-          if (engineEnabled(driver.id)) driver.userConfiguration?.validate?.(tokenHash, project, roots)
+        for (const driver of engineDrivers()) {
+          if (!engineEnabled(driver.id)) continue
+          try {
+            driver.userConfiguration?.validate?.(tokenHash, project, roots)
+          } catch (error) {
+            configurationErrors.push({ engine: driver.id, projectPath: project, error: String(error) })
+          }
+        }
       }
+      // Source files are shared. Conversion rejection belongs to the engine's
+      // transaction and must not prevent another engine from accepting them.
+      if (!changed) return false
       const backup = `${candidate}.previous`
       const existed = fs.existsSync(destination)
       if (existed) fs.renameSync(destination, backup)

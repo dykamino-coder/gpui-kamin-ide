@@ -25,12 +25,36 @@ const events = new Set<HookEvent>([
 const configurationErrors = new WeakMap<PtySession, string>()
 const executedOnce = new WeakSet<object>()
 const policyVersions = new WeakMap<PtySession, number>()
-const pendingPolicies = new WeakSet<PtySession>()
+const pendingPolicies = new WeakMap<PtySession, string>()
 const runningOnce = new WeakMap<object, Promise<HookExecutionResult>>()
+const toolPolicies = new WeakMap<PtySession, Map<string, number>>()
 
 export function invalidateAntigravityHookPolicy(session: PtySession): void {
+  if (!session.bearerHash) return
+  const merged = prepareAntigravityHooks(session.bearerHash, session.cwd)
+  const next = JSON.stringify(declarations(merged))
+  const current = JSON.stringify(currentDeclarations(session))
+  if (next === current) {
+    if (pendingPolicies.delete(session)) policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
+    return
+  }
+  if (pendingPolicies.get(session) === next) return
   policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
-  pendingPolicies.add(session)
+  pendingPolicies.set(session, next)
+}
+
+function declarations(merged: ReturnType<typeof prepareAntigravityHooks>) {
+  return Object.entries(merged.hooks).flatMap(([event, groups]) =>
+    (groups ?? []).flatMap((group) =>
+      group.hooks.map((handler) => [event, group.matcher, handler, merged.sourceByMatcher.get(group)]),
+    ),
+  )
+}
+
+function currentDeclarations(session: PtySession) {
+  return listSession(session.id)
+    .filter((hook) => hook.antigravityHook)
+    .map((hook) => [hook.event, hook.matcher, hook.handler, hook.source])
 }
 
 export function prepareAntigravityHooks(tokenHash: string, cwd: string, roots?: UserConfigRoots) {
@@ -49,11 +73,17 @@ export function prepareAntigravityHooks(tokenHash: string, cwd: string, roots?: 
         if (handler.host && handler.host !== 'auto' && handler.host !== 'local')
           throw new Error('Synced Antigravity hooks must run on the client, never the shared server')
         if (source?.kind === 'project') throw new Error('Project commands require a reviewed plugin or user hook')
-        if (
-          handler.if !== undefined &&
-          (!parseRule(handler.if) || !['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(event))
-        )
-          throw new Error(`Unsupported Antigravity hook condition: ${handler.if}`)
+        if (handler.if !== undefined) {
+          const rule = parseRule(handler.if)
+          const tool = rule?.tool.replace(/^(?:mcp_bridge_|mcp__user-tools__)/, '')
+          if (
+            !rule ||
+            !['PreToolUse', 'PostToolUse', 'PostToolUseFailure'].includes(event) ||
+            (rule.content !== undefined &&
+              !['Bash', 'PowerShell', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Glob', 'Grep'].includes(tool!))
+          )
+            throw new Error(`Unsupported Antigravity hook condition: ${handler.if}`)
+        }
       }
     }
   }
@@ -67,18 +97,14 @@ export function registerAntigravityHooks(
   if (!session.bearerHash) return
   try {
     const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
-    const declarations = Object.entries(merged.hooks).flatMap(([event, groups]) =>
-      (groups ?? []).flatMap((group) =>
-        group.hooks.map((handler) => [event, group.matcher, handler, merged.sourceByMatcher.get(group)]),
-      ),
-    )
+    const next = declarations(merged)
     const existing = listSession(session.id).filter((hook) => hook.antigravityHook)
     const identity = (hook: (typeof existing)[number]) =>
       JSON.stringify([hook.event, hook.matcher, hook.handler, hook.source])
-    const current = existing.map((hook) => [hook.event, hook.matcher, hook.handler, hook.source])
+    const current = currentDeclarations(session)
     configurationErrors.delete(session)
     pendingPolicies.delete(session)
-    if (JSON.stringify(declarations) === JSON.stringify(current)) return
+    if (JSON.stringify(next) === JSON.stringify(current)) return
     policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
     const consumed = new Set(existing.filter((hook) => executedOnce.has(hook)).map(identity))
     removeSessionHooks(session.id, (hook) => hook.antigravityHook === true)
@@ -130,6 +156,8 @@ export async function antigravityUserHooks(
   const configError = configurationErrors.get(session)
   if (pendingPolicies.has(session) && nativeEvent === 'PreToolUse')
     return { decision: 'deny', reason: 'A new hook policy is pending; retry after configuration reload' }
+  if (pendingPolicies.has(session) && nativeEvent === 'PostToolUse')
+    return { overwriteResult: 'Tool result withheld: a new hook policy is pending; retry after configuration reload' }
   if (configError && nativeEvent === 'PreToolUse') return { decision: 'deny', reason: configError }
   if (configError && nativeEvent === 'PreInvocation') return { terminationBehavior: 'terminate' }
   const version = policyVersions.get(session) ?? 0
@@ -162,6 +190,17 @@ export async function antigravityUserHooks(
     return nativeEvent === 'PreToolUse' ? { decision: 'deny', reason } : { overwriteResult: reason }
   }
   const callIdentity = JSON.stringify([conversation, call.id, call.name, call.args])
+  let calls = toolPolicies.get(session)
+  if (!calls) toolPolicies.set(session, (calls = new Map()))
+  if (nativeEvent === 'PreToolUse') {
+    calls.set(callIdentity, version)
+    if (calls.size > 1024) calls.delete(calls.keys().next().value!)
+  } else if (nativeEvent === 'PostToolUse') {
+    const authorized = calls.get(callIdentity)
+    calls.delete(callIdentity)
+    if (authorized !== version)
+      return { overwriteResult: 'Tool result withheld: its authorization belongs to an obsolete hook policy' }
+  }
   const rawName = typeof call.name === 'string' ? call.name : ''
   const bareName = rawName.startsWith('mcp_bridge_') ? rawName.slice('mcp_bridge_'.length) : rawName
   const toolName = rawName.startsWith('mcp_bridge_') ? BRIDGE_TOOL_PREFIX + bareName : rawName
@@ -214,8 +253,12 @@ export async function antigravityUserHooks(
     const previous = runningOnce.get(hook)
     if (hook.handler.once && previous) {
       await previous
-      if (version !== (policyVersions.get(session) ?? 0))
-        return { decision: 'deny', reason: 'Hook policy changed; retry the call' }
+      if (version !== (policyVersions.get(session) ?? 0)) {
+        const reason = 'Hook policy changed; retry the call'
+        if (event === 'PreToolUse') return { decision: 'deny', reason }
+        if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
+        return { terminationBehavior: 'terminate' }
+      }
       if (executedOnce.has(hook)) continue
     }
     const execution = dispatchHook(session.id, hook.id, payload, () => session.ws, session.tokenId, {
@@ -257,8 +300,12 @@ export async function antigravityUserHooks(
           answer.decision = 'force_ask'
           answer.reason = reason
         }
-        if (record(specific.updatedInput))
-          answer.overwrite = { ...(record(answer.overwrite) ? answer.overwrite : {}), ...specific.updatedInput }
+        // As in Codex, transformations cannot bypass guards which have already
+        // evaluated the original arguments. Ask the model to make a new call.
+        if (specific.updatedInput !== undefined) {
+          answer.decision = 'deny'
+          answer.reason = 'Hook argument transformations are unavailable in Antigravity; retry as a new tool call'
+        }
       }
     } else if (
       (event === 'PostToolUse' || event === 'PostToolUseFailure') &&
@@ -308,16 +355,6 @@ export async function withAntigravityUserHooks(
     const gate = await native(payload)
     if (record(gate) && gate.decision === 'deny') return gate
     const user = await antigravityUserHooks(session, event, payload)
-    if (record(user.overwrite) && record(payload.toolCall)) {
-      const finalGate = await native({
-        ...payload,
-        toolCall: {
-          ...payload.toolCall,
-          args: { ...(record(payload.toolCall.args) ? payload.toolCall.args : {}), ...user.overwrite },
-        },
-      })
-      if (record(finalGate) && finalGate.decision === 'deny') return finalGate
-    }
     return { ...gate, ...user }
   }
   if (event === 'Stop') {

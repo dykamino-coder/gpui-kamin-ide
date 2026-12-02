@@ -45922,7 +45922,9 @@ function handleServerMessage(msg, ctx) {
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
     case "session:error":
-      ctx.terminateSessionWithError(msg.error);
+      if (msg.fatal === false)
+        ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
+      else ctx.terminateSessionWithError(msg.error);
       break;
     case "mcp:call":
       ctx.handleMcpCall(msg);

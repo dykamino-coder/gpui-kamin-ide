@@ -219,12 +219,15 @@ export async function syncSkillsSnapshot(
 
 /** Called while the authenticated upload still owns the snapshot lock. */
 function refreshUserConfigurations(tokenHash: string, projectPath?: string, telemetry?: SkillsReloadContext): void {
-  let failure: unknown
   for (const session of getAllSessions()) {
     if (session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath)) continue
     const capability = engineDriver(session.engine ?? 'claude').userConfiguration
     if (!capability) continue
     try {
+      capability.validate?.(tokenHash, session.cwd, {
+        user: getUserSyncDir(tokenHash),
+        project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
+      })
       if (capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand) {
         capability.invalidate?.(session)
         requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, false, () => {
@@ -234,7 +237,8 @@ function refreshUserConfigurations(tokenHash: string, projectPath?: string, tele
             if (session.ws)
               sendToClient(session.ws, {
                 type: 'session:error',
-                message: `Configuration was not applied: ${String(error)}`,
+                error: `Configuration was not applied; retry synchronization: ${String(error)}`,
+                fatal: false,
               })
             return false
           }
@@ -248,10 +252,14 @@ function refreshUserConfigurations(tokenHash: string, projectPath?: string, tele
       if (capability.retainOnRefreshFailure) {
         if (session.state === 'running' && capability.reloadSkillsCommand && telemetry?.changed)
           requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, false)
-      } else failure = error
+      } else if (session.ws)
+        sendToClient(session.ws, {
+          type: 'session:error',
+          error: `Configuration rejected; previous snapshot retained: ${String(error)}`,
+          fatal: false,
+        })
     }
   }
-  if (failure) throw failure
 }
 
 function reportConfigurationError(tokenHash: string, reason: string, projectPath?: string): void {
@@ -259,7 +267,8 @@ function reportConfigurationError(tokenHash: string, reason: string, projectPath
     if (session.bearerHash === tokenHash && (!projectPath || session.cwd === projectPath) && session.ws)
       sendToClient(session.ws, {
         type: 'session:error',
-        message: `Configuration rejected; previous snapshot retained: ${reason}`,
+        error: `Configuration rejected; previous snapshot retained: ${reason}`,
+        fatal: false,
       })
 }
 
@@ -367,12 +376,15 @@ export function createSyncRoutes(): Hono {
         else await fsp.rm(path.join(userDir, 'AGENTS.md'), { force: true })
         debugLog('[sync] User AGENTS.md synced', { tokenId: hash, present: body.agentsMd !== undefined })
 
-        const changed = await transaction.commit()
+        await transaction.commit()
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'user', undefined, body.skills!, skillsUpdate.changed)
           : undefined
-        if (changed) refreshUserConfigurations(hash, undefined, telemetry)
-        return c.json({ ok: true })
+        refreshUserConfigurations(hash, undefined, telemetry)
+        return c.json({
+          ok: true,
+          ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
+        })
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
         warnLog('[sync] Failed to sync user data', { tokenId: hash, error: errMsg })
@@ -414,7 +426,7 @@ export function createSyncRoutes(): Hono {
           await fsp.mkdir(projDir, { recursive: true })
           await fsp.writeFile(path.join(projDir, 'codex-tool-hooks.json'), JSON.stringify(body.toolHookPlugins), 'utf8')
         }
-        if (body.plugins !== undefined) await writePluginSnapshots(projDir, body.plugins)
+        await writePluginSnapshots(projDir, body.plugins ?? {})
         const skillsUpdate = await syncSkillsSnapshot(path.join(projDir, 'skills'), body.skills)
 
         // Write rules
@@ -494,12 +506,15 @@ export function createSyncRoutes(): Hono {
         // Store the projectPath for later lookup
         await fsp.writeFile(path.join(projDir, '_projectPath.txt'), body.projectPath, 'utf-8')
 
-        const changed = await transaction.commit()
+        await transaction.commit()
         const telemetry = skillsUpdate.present
           ? recordSkillsSnapshot(hash, 'project', body.projectPath, body.skills!, skillsUpdate.changed)
           : undefined
-        if (changed) refreshUserConfigurations(hash, body.projectPath, telemetry)
-        return c.json({ ok: true })
+        refreshUserConfigurations(hash, body.projectPath, telemetry)
+        return c.json({
+          ok: true,
+          ...(transaction.configurationErrors.length ? { configurationErrors: transaction.configurationErrors } : {}),
+        })
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err)
         warnLog('[sync] Failed to sync project data', { tokenId: hash, error: errMsg })

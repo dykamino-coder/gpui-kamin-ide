@@ -1001,6 +1001,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             if (!ownsStartup(operation)) return
             const live = findSessionByConversation(resolved.tokenId, msg.conversationId)
             if (live) {
+              try {
+                await engineDriver(live.engine ?? 'claude').userConfiguration?.verifyAttach?.(live, {
+                  hookSyncFailed: msg.hookSyncFailed === true,
+                  codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
+                })
+              } catch (error) {
+                if (ownsStartup(operation)) sendError(ws, String(error))
+                return
+              }
+              if (!ownsStartup(operation)) return
               if (live.engine === 'codex') {
                 try {
                   if (msg.hookSyncFailed) throw new Error(HOOK_SYNC_ERROR)
