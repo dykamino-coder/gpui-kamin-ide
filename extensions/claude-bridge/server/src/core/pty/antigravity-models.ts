@@ -53,6 +53,8 @@ export function agyModelEntries(models: readonly AgyModel[], defaultModel: strin
       isDefault: !!own,
       defaultReasoningEffort: agyEffortOf(model)?.level ?? null,
       reasoningEfforts: [...levels],
+      // Every level is a variant id; a family without variants has none.
+      efforts: Object.fromEntries(levels.map((level) => [level, variants.get(level)!])),
     }
   })
 }

@@ -9,7 +9,7 @@ import type { ServerMessage } from '../../shared/mcp-protocol'
 import type { JsonlBatcher } from './jsonl-batcher'
 import { cacheFileOrder } from '../../shared/jsonl-cache-order'
 import type { ExtendedConnectionState } from './connection-manager'
-import { isAgentEngine, type AgentEngine } from '../../shared/types'
+import { isAgentEngine, type AgentEngine, type AgentEngineInfo } from '../../shared/types'
 
 export interface HandlerCtx {
   window: BrowserWindow
@@ -74,6 +74,8 @@ export interface HandlerCtx {
   settleEngineSwitch?: (ok: boolean) => void
   /** The user's main agent arrived (agent:preferences). */
   notifyAgentPreferences?: (engine: AgentEngine) => void
+  /** The server's registry of engines (agent:preferences `engines`). */
+  noteEngines?: (engines: readonly AgentEngineInfo[]) => void
   notifyTreeUpdate: (tree: any[]) => void
   trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
   /** Реплей закрыт — снять settle-окно idle-трекера (C17). */
@@ -159,6 +161,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
     case 'agent:preferences': {
       const { type: _type, ...data } = msg
       if (isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine)
+      if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter(info => isAgentEngine(info?.id)))
       ctx.window.webContents.send('agent-preferences', ctx.tabId, data)
       break
     }

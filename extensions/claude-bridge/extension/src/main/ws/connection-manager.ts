@@ -3,8 +3,8 @@ import * as vscode from 'vscode'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { AgentEngine, ConnectionConfig, ConnectionRefusal, ConnectionState, PermissionDecision, SubmissionUpdate } from '../../shared/types'
-import { engineOfModelId } from '../../shared/types'
+import type { AgentEngine, AgentEngineInfo, ConnectionConfig, ConnectionRefusal, ConnectionState, PermissionDecision, SubmissionUpdate } from '../../shared/types'
+import { KNOWN_ENGINES, LEGACY_ENGINE } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { PermissionManager } from '../mcp/permission-manager'
 import type { HostDeclaration } from '../mcp/host-declaration'
@@ -413,13 +413,15 @@ export class ConnectionManager {
   codexCollaboration: TabInfo['codexCollaboration']
 
   changeClaudePermissionMode(mode: string, sessionId: string): void {
-    // Any engine whose server session publishes permission modes (Claude, Antigravity).
-    if (this.state.status !== 'authenticated' || this.getEngine() === 'codex' || !sessionId || sessionId !== this.getSessionId()) return
+    // Any engine whose server session publishes permission modes: only such a
+    // session has them (the engine's own are dropped on an engine change).
+    if (this.state.status !== 'authenticated' || !sessionId || sessionId !== this.getSessionId()) return
     if (this.claudePermissions?.available.includes(mode)) this.send({ type: 'session:change-claude-permission-mode', sessionId, mode })
   }
 
   changeCodexCollaboration(mode: string, sessionId: string): void {
-    if (this.getEngine() === 'codex' && sessionId === this.getSessionId() &&
+    // Only an engine with collaboration modes published them for this session.
+    if (sessionId === this.getSessionId() &&
         this.codexCollaboration && (mode === 'default' || (mode === 'plan' && this.codexCollaboration.available.includes(mode)))) {
       this.send({ type: 'session:codex-collaboration', mode, sessionId })
     }
@@ -1439,8 +1441,8 @@ export class ConnectionManager {
   changeModel(model: string, picked?: AgentEngine): void {
     // The selector names the engine of the model it lists: one id can be
     // offered by two engines (Antigravity lists Claude models too). Without
-    // it, a model of the chat's own engine stays on it.
-    const engine = picked ?? (this.getEngine() === 'antigravity' ? 'antigravity' : engineOfModelId(model))
+    // it, the model stays on the chat's own engine.
+    const engine = picked ?? this.getEngine()
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model)
       return
@@ -1473,7 +1475,16 @@ export class ConnectionManager {
 
   /** The chat's agent: the tab's request until the server reports the real one. */
   getEngine(): AgentEngine {
-    return this.engine ?? 'claude'
+    return this.engine ?? LEGACY_ENGINE
+  }
+
+  /** The registered engines as the server last described them (agent:preferences). */
+  static engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
+
+  /** Where the chat's modes come from, by its engine's description. */
+  private engineModes(): AgentEngineInfo['modes'] {
+    const id = this.getEngine()
+    return (ConnectionManager.engines.find(info => info.id === id) ?? KNOWN_ENGINES.find(info => info.id === id))?.modes ?? 'session'
   }
 
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
@@ -1482,8 +1493,8 @@ export class ConnectionManager {
   }
 
   /** An engine's model list from its server driver (reply: engine:models). */
-  requestEngineModels(engine: AgentEngine): void {
-    this.send({ type: 'engine:models', engine })
+  requestEngineModels(engine: AgentEngine, preferences = false): void {
+    this.send({ type: 'engine:models', engine, ...(preferences ? { preferences: true } : {}) })
   }
 
   /** The user's main agent for new chats; the server stores it per token. */
@@ -1499,6 +1510,12 @@ export class ConnectionManager {
    *  signed out), the pick belongs to the requested engine and is dropped: a
    *  GPT model id must never reach a Claude session, nor the reverse. */
   private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void {
+    // Modes belong to the engine that published them: another engine
+    // publishes its own (or none).
+    if (engine && engine !== this.engine) {
+      this.claudePermissions = undefined
+      this.codexCollaboration = undefined
+    }
     if (engine) this.engine = engine
     const wanted = this.pendingModel
     this.pendingModel = null
@@ -1910,10 +1927,12 @@ export class ConnectionManager {
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        // Codex has its collaboration modes instead (noteCollaboration).
-        if (id === undefined || (id === this.getSessionId() && this.getEngine() !== 'codex')) this.claudePermissions = value
+        // Only an engine with session permission modes has them (an engine
+        // with collaboration modes reports those through noteCollaboration).
+        if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) this.claudePermissions = value
       },
       noteCollaboration: (value, id) => { if (!id || id === this.getSessionId()) this.codexCollaboration = value },
+      noteEngines: (engines) => { if (engines.length) ConnectionManager.engines = engines },
       settleDeletion: (id, ok, error) => {
         const settle = this.pendingDeletions.get(id)
         this.pendingDeletions.delete(id)

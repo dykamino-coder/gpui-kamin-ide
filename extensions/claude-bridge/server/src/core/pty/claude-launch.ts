@@ -42,6 +42,7 @@ import { BASH_HOME_ENV } from '../hooks/hook-environment'
 import { SessionCliControl } from './session-cli-control'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { changeClaudeSettings } from './claude-turn'
+import { listClaudeModels } from './claude-models'
 import { claudeContinuation } from './claude-journal'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 
@@ -52,6 +53,7 @@ export const claudeDriver: EngineDriver = {
   id: 'claude',
   resume: 'native',
   liveSource: 'proxy',
+  listModels: listClaudeModels,
   prepareNativeResume: repairTranscriptForResume,
   launch: launchClaude,
   // A swept Claude transcript comes back from the archive (INC-2026-0054) and

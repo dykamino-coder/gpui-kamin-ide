@@ -39,10 +39,29 @@ describe('browser host effects', () => {
     effect('message', { level: 'info', text: 'Using native terminal delivery for this message.', actions: [] })
     expect(plain).toHaveLength(1)
     expect(modal).toHaveLength(0)
-    expect(plain[0]!.style.position).toBe('fixed')
+    // A fixed corner column that lets clicks through; only the notice takes them.
+    const stack = plain[0]!.parentElement!
+    expect(stack.style).toMatchObject({ position: 'fixed', pointerEvents: 'none' })
+    expect(plain[0]!.style.pointerEvents).toBe('auto')
     await vi.advanceTimersByTimeAsync(NOTICE_MS)
     expect(document.querySelector('dialog')).toBeNull()
     expect(posted).toEqual([{ kind: 'send', channel: 'workspace:effect-result', args: ['message', null] }])
+  })
+
+  it('stacks notices one under another instead of over each other', () => {
+    const { effect } = host()
+    effect('message', { level: 'info', text: 'First.', actions: [] })
+    effect('message', { level: 'warning', text: 'Second.' })
+    expect(plain).toHaveLength(2)
+    expect(plain[0]!.parentElement).toBe(plain[1]!.parentElement)
+    expect([...plain[0]!.parentElement!.children]).toEqual(plain)
+  })
+
+  it('keeps an error modal even without actions', () => {
+    const { effect } = host()
+    effect('message', { level: 'error', text: 'Delivery failed.', actions: [] })
+    expect(modal).toHaveLength(1)
+    expect(plain).toHaveLength(0)
   })
 
   it('keeps a message that asks for a choice modal', () => {

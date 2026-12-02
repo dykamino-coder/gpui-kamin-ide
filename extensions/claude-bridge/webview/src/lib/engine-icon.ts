@@ -1,21 +1,13 @@
-import { isAgentEngine, type AgentEngine } from '../../shared/types'
+import { engineInfo } from '../signals/agent'
 
-/** The icon of each agent: the engine-switch dividers in the chat and the
- *  amounts of the cost chip use the same one, so a sum reads as its agent's. */
-export const ENGINE_ICON: Record<AgentEngine, string> = {
-  claude: 'fas fa-gem',
-  codex: 'fas fa-robot',
-  antigravity: 'fas fa-rocket',
-}
-
-/** The name the chat shows for each agent. */
-export const ENGINE_NAME: Record<AgentEngine, string> = { claude: 'Claude', codex: 'ChatGPT', antigravity: 'Antigravity' }
-
-/** An unknown or missing engine is Claude's (servers that do not tag it run Claude). */
+/** The icon of an agent as the server's registry names it: the engine-switch
+ *  dividers in the chat and the amounts of the cost chip use the same one, so
+ *  a sum reads as its agent's. An unknown or missing engine is the legacy one. */
 export function engineIcon(engine: unknown): string {
-  return ENGINE_ICON[isAgentEngine(engine) ? engine : 'claude']
+  return `fas ${engineInfo(engine).icon}`
 }
 
+/** The name the chat shows for an agent. */
 export function engineName(engine: unknown): string {
-  return ENGINE_NAME[isAgentEngine(engine) ? engine : 'claude']
+  return engineInfo(engine).name
 }

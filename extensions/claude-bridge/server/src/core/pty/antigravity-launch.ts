@@ -12,7 +12,7 @@ import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
-import { isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
+import { forgetClaudeMode, isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
 import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
 import {
@@ -32,6 +32,7 @@ import {
   cachedAntigravityModels,
   loadAntigravityModels,
   runAntigravityCommand,
+  type AgyModel,
 } from './antigravity-catalog'
 import { cliDebugLogPath } from './session-plugin-args'
 import { readModelSelection } from './model-selection'
@@ -85,8 +86,9 @@ const AGY_PLAN_REFUSAL =
 export const AGY_PERMISSION_MODES: readonly string[] = Object.keys(AGY_MODE_FLAGS)
 /** agy runs a mode as its own slash command: under `--mode plan` it records
  *  each request as "/plan <text>" (the request's metadata names "/plan" a
- *  Slash Command; live 1.5.21, 02.12). The chat shows the user's own text. */
-const AGY_MODE_COMMANDS: Readonly<Record<string, string>> = { plan: '/plan' }
+ *  Slash Command; live 1.5.21, 02.12). The chat shows the user's own text:
+ *  the projection drops a mode command the step itself marks as one. */
+const AGY_MODE_COMMANDS: readonly string[] = ['/plan']
 /** After a turn the quota is read again at most this often (each read starts
  *  agy's `/usage`, which runs no model turn); otherwise the 5-minute cache. */
 const USAGE_REFRESH_MS = 60_000
@@ -289,7 +291,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       nativeTranscriptPath({ settingsDir, nativeId: id })!,
       id,
       diagnostic,
-      AGY_MODE_COMMANDS[config.permissionMode ?? 'default'],
+      AGY_MODE_COMMANDS,
     )
     if (!session) throw new Error('Session not registered')
     session.cliConversationId = id
@@ -336,12 +338,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // chat's model, as agy's own /usage reports them (antigravity-usage.ts).
   const publishUsage = (afterTurn = false) => {
     const fresh = afterTurn && Date.now() - lastUsageReadAt >= USAGE_REFRESH_MS
-    if (fresh) lastUsageReadAt = Date.now()
-    loadAntigravityUsage(fresh).then(
-      () => {
+    Promise.all([loadAntigravityUsage(fresh), loadAntigravityModels().catch(() => [] as AgyModel[])]).then(
+      ([, models]) => {
         const read = lastAntigravityBuckets()
+        // Only a read that happened counts toward the next fresh one.
+        if (read) lastUsageReadAt = Math.max(lastUsageReadAt, Date.parse(read.at))
         if (!session || session.state !== 'running' || !read) return
-        const windows = agyUsageWindows(read.buckets, session.model)
+        // agy's name of the chat's model family (`Gemini 4 Neon (High)` → `Gemini 4 Neon`).
+        const name = models.find((m) => m.id === session!.model)?.name.replace(/\s*\([^()]*\)\s*$/, '')
+        const windows = agyUsageWindows(read.buckets, name)
         if (!windows.length) return
         sendToClient(session.ws, {
           type: 'session:usage',
@@ -819,9 +824,16 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       )
       // A pick agy no longer offers (acceptEdits, kept by an older build)
       // resumes in default instead of failing the chat.
-      if (restored && !Object.hasOwn(AGY_MODE_FLAGS, restored))
+      // The stale pick is dropped, so the next resume neither warns again nor
+      // shows it: the chat runs, and reports, default.
+      if (restored && !Object.hasOwn(AGY_MODE_FLAGS, restored)) {
         warnLog('Antigravity resumes a stored mode it does not offer in default', { mode: restored.slice(0, 32) })
-      else config.permissionMode = restored
+        try {
+          forgetClaudeMode(launch.tokenId, config.resumeConversationId)
+        } catch {
+          /* unreadable store: the warning repeats on the next resume */
+        }
+      } else config.permissionMode = restored
     }
     if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))
       throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)

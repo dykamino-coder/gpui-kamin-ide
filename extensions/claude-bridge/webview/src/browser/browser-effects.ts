@@ -5,6 +5,20 @@ interface Effect { id: string; operation: string; payload: Record<string, unknow
 /** How long a notice without actions stays on screen. */
 export const NOTICE_MS = 8000
 
+/** The top-right column non-blocking notices stack in, one under another. */
+function noticeStack(): HTMLElement {
+  const existing = document.querySelector<HTMLElement>('.browser-notices')
+  if (existing) return existing
+  const stack = document.createElement('div')
+  stack.className = 'browser-notices'
+  Object.assign(stack.style, {
+    position: 'fixed', top: '8px', right: '8px', zIndex: '1000', display: 'flex', flexDirection: 'column', gap: '6px',
+    maxWidth: 'min(420px, calc(100vw - 16px))', pointerEvents: 'none',
+  })
+  document.body.append(stack)
+  return stack
+}
+
 /** Browser primitives only. Host paths, exports and attachment policy stay in Node. */
 export function installBrowserEffects(api: WebviewApi): void {
   const dialogs = new Set<HTMLDialogElement>()
@@ -119,15 +133,20 @@ export function installBrowserEffects(api: WebviewApi): void {
       dialog.addEventListener('cancel', event => { event.preventDefault(); finish(undefined, new Error('Browser action cancelled')) })
       dialog.addEventListener('close', () => finish(undefined, new Error('Browser connection closed')))
       dialogs.add(dialog)
-      document.body.append(dialog)
-      // A notice with no choice to make must not block the page (Stop, the
-      // input): it shows beside it, in a corner, and goes away by itself.
-      if (operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)) {
+      // A notice with no choice to make and nothing gone wrong (how a message
+      // was delivered) must not block the page (Stop, the input): it shows in
+      // a corner stack, under any earlier one, and goes away by itself. An
+      // error, or a message with choices, stays modal until answered.
+      if (operation === 'message' && payload.level !== 'error' && !(Array.isArray(payload.actions) && payload.actions.length)) {
         dialog.classList.add('browser-notice')
-        Object.assign(dialog.style, { position: 'fixed', top: '8px', right: '8px', left: 'auto', margin: '0', zIndex: '1000', maxWidth: 'min(420px, calc(100vw - 16px))' })
+        Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'auto' })
+        noticeStack().append(dialog)
         dialog.show()
         setTimeout(() => finish(null), NOTICE_MS)
-      } else dialog.showModal()
+      } else {
+        document.body.append(dialog)
+        dialog.showModal()
+      }
     })
   }
 }

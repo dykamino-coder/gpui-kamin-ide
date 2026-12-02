@@ -44171,11 +44171,45 @@ var AGENT_ENGINES = ["claude", "codex", "antigravity"];
 function isAgentEngine(value) {
   return AGENT_ENGINES.includes(value);
 }
-var CLAUDE_ALIASES = /* @__PURE__ */ new Set(["default", "opus", "sonnet", "haiku", "fable", "opusplan"]);
-function engineOfModelId(model) {
-  const id = model.trim().toLowerCase();
-  return id.startsWith("claude") || CLAUDE_ALIASES.has(id.replace(/\[.*\]$/, "")) ? "claude" : "codex";
-}
+var LEGACY_ENGINE = "claude";
+var KNOWN_ENGINES = [
+  {
+    id: "claude",
+    name: "Claude",
+    icon: "fa-gem",
+    newChats: "New chats run Claude Code",
+    cliName: "Claude Code",
+    modes: "session",
+    reportsEffort: false,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
+  },
+  {
+    id: "codex",
+    name: "ChatGPT",
+    icon: "fa-robot",
+    newChats: "New chats run ChatGPT through Codex",
+    cliName: "Codex",
+    modes: "collaboration",
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: true,
+    saysNoPlanLimits: true
+  },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    icon: "fa-rocket",
+    newChats: "New chats run the Antigravity CLI",
+    cliName: "Antigravity CLI",
+    modes: "session",
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false
+  }
+];
 
 // src/main/mcp/permission-manager.ts
 var import_node_fs2 = __toESM(require("node:fs"), 1);
@@ -45853,6 +45887,7 @@ function handleServerMessage(msg, ctx) {
     case "agent:preferences": {
       const { type: _type, ...data } = msg;
       if (isAgentEngine(data.defaultEngine)) ctx.notifyAgentPreferences?.(data.defaultEngine);
+      if (Array.isArray(data.engines)) ctx.noteEngines?.(data.engines.filter((info) => isAgentEngine(info?.id)));
       ctx.window.webContents.send("agent-preferences", ctx.tabId, data);
       break;
     }
@@ -46482,11 +46517,11 @@ var ConnectionManager = class _ConnectionManager {
   claudePermissions;
   codexCollaboration;
   changeClaudePermissionMode(mode, sessionId) {
-    if (this.state.status !== "authenticated" || this.getEngine() === "codex" || !sessionId || sessionId !== this.getSessionId()) return;
+    if (this.state.status !== "authenticated" || !sessionId || sessionId !== this.getSessionId()) return;
     if (this.claudePermissions?.available.includes(mode)) this.send({ type: "session:change-claude-permission-mode", sessionId, mode });
   }
   changeCodexCollaboration(mode, sessionId) {
-    if (this.getEngine() === "codex" && sessionId === this.getSessionId() && this.codexCollaboration && (mode === "default" || mode === "plan" && this.codexCollaboration.available.includes(mode))) {
+    if (sessionId === this.getSessionId() && this.codexCollaboration && (mode === "default" || mode === "plan" && this.codexCollaboration.available.includes(mode))) {
       this.send({ type: "session:codex-collaboration", mode, sessionId });
     }
   }
@@ -47267,7 +47302,7 @@ var ConnectionManager = class _ConnectionManager {
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
   changeModel(model, picked) {
-    const engine = picked ?? (this.getEngine() === "antigravity" ? "antigravity" : engineOfModelId(model));
+    const engine = picked ?? this.getEngine();
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model);
       return;
@@ -47294,15 +47329,22 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** The chat's agent: the tab's request until the server reports the real one. */
   getEngine() {
-    return this.engine ?? "claude";
+    return this.engine ?? LEGACY_ENGINE;
+  }
+  /** The registered engines as the server last described them (agent:preferences). */
+  static engines = KNOWN_ENGINES;
+  /** Where the chat's modes come from, by its engine's description. */
+  engineModes() {
+    const id = this.getEngine();
+    return (_ConnectionManager.engines.find((info) => info.id === id) ?? KNOWN_ENGINES.find((info) => info.id === id))?.modes ?? "session";
   }
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
   requestCodexModels() {
     this.send({ type: "codex:models" });
   }
   /** An engine's model list from its server driver (reply: engine:models). */
-  requestEngineModels(engine) {
-    this.send({ type: "engine:models", engine });
+  requestEngineModels(engine, preferences = false) {
+    this.send({ type: "engine:models", engine, ...preferences ? { preferences: true } : {} });
   }
   /** The user's main agent for new chats; the server stores it per token. */
   setDefaultEngine(engine) {
@@ -47316,6 +47358,10 @@ var ConnectionManager = class _ConnectionManager {
    *  signed out), the pick belongs to the requested engine and is dropped: a
    *  GPT model id must never reach a Claude session, nor the reverse. */
   noteSessionEngine(engine, model) {
+    if (engine && engine !== this.engine) {
+      this.claudePermissions = void 0;
+      this.codexCollaboration = void 0;
+    }
     if (engine) this.engine = engine;
     const wanted = this.pendingModel;
     this.pendingModel = null;
@@ -47659,10 +47705,13 @@ var ConnectionManager = class _ConnectionManager {
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        if (id === void 0 || id === this.getSessionId() && this.getEngine() !== "codex") this.claudePermissions = value;
+        if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") this.claudePermissions = value;
       },
       noteCollaboration: (value, id) => {
         if (!id || id === this.getSessionId()) this.codexCollaboration = value;
+      },
+      noteEngines: (engines) => {
+        if (engines.length) _ConnectionManager.engines = engines;
       },
       settleDeletion: (id, ok, error) => {
         const settle = this.pendingDeletions.get(id);
@@ -48886,8 +48935,8 @@ function registerSessionsIPC(ctx) {
     const conn = tm()?.getConnection(tabId);
     if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0);
   });
-  ipcMain.on("engine:models", (_event, tabId, engine) => {
-    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine);
+  ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
+    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true);
   });
   const prevAgentPreferences = ConnectionManager.onAgentPreferences;
   ConnectionManager.onAgentPreferences = (tabId, engine) => {

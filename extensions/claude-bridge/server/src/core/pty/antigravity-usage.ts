@@ -26,6 +26,9 @@ const text = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, ma
 export interface AgyBucket {
   id: string
   group: string
+  /** The models the group counts, as its description lists them ("Models
+   *  within this group: Gemini 4 Neon, …"). */
+  groupModels: string[]
   label: string
   description: string
   window: string
@@ -42,6 +45,17 @@ export function agyResetTime(value: unknown): string | null {
   const [, month, day, year, hour, minute, second] = match.map(Number)
   const at = Date.UTC(year!, month! - 1, day!, hour!, minute!, second!)
   return at > 0 && Number.isFinite(at) ? new Date(at).toISOString() : null
+}
+
+/** The model names a group's description lists (live 1.5.20/1.5.21: "Models
+ *  within this group: Claude Opus 5.5, Claude Sonnet 5.5"). */
+function groupModels(description: unknown): string[] {
+  const list = /Models within this group:\s*([^\n]+)/i.exec(text(description, 2000))?.[1] ?? ''
+  return list
+    .split(',')
+    .map((name) => name.trim().replace(/\.$/, ''))
+    .filter(Boolean)
+    .slice(0, 50)
 }
 
 /** The buckets of agy's JSON answer; an unknown shape gives none. */
@@ -62,6 +76,7 @@ export function parseAgyBuckets(stdout: string): AgyBucket[] {
                 {
                   id: text(bucket.id, 80),
                   group: text(group.name, 80),
+                  groupModels: groupModels(group.description),
                   label: text(bucket.name, 80),
                   description: text(bucket.description, 160),
                   window: text(bucket.window, 40),
@@ -88,15 +103,16 @@ export function parseAgyUsage(stdout: string): Quotas {
   return parseAgyBuckets(stdout).map(quota)
 }
 
-/** The windows of the chat's model in the chat's limits row: agy counts Gemini
- *  models in the gemini-* buckets and the Claude and GPT models it also runs
- *  in the 3p-* ones. The 5-hour and weekly windows take the ids the Claude
- *  status line uses, so the row labels them 5h and 7d. */
-export function agyUsageWindows(buckets: readonly AgyBucket[], model: string | null | undefined) {
-  const prefix = /^(claude|gpt)/i.test(model ?? '') ? '3p-' : 'gemini-'
+/** The windows of the chat's model in the chat's limits row: those of the
+ *  group whose description lists the model's name (`modelName`, agy's name of
+ *  the family); a model no group names shows none rather than another group's.
+ *  The 5-hour and weekly windows take the ids the Claude status line uses, so
+ *  the row labels them 5h and 7d. */
+export function agyUsageWindows(buckets: readonly AgyBucket[], modelName: string | null | undefined) {
+  const name = modelName?.trim().toLowerCase()
   const ids: Record<string, string> = { '5h': 'five_hour', weekly: 'seven_day' }
   return buckets.flatMap((bucket) =>
-    bucket.id.startsWith(prefix) && ids[bucket.window]
+    !!name && bucket.groupModels.some((listed) => listed.toLowerCase() === name) && ids[bucket.window]
       ? [
           {
             id: ids[bucket.window]!,

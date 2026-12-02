@@ -53,6 +53,8 @@ if (args.join(' ') === '--output-format json -p /usage') {
           groups: [
             {
               name: 'Fake models',
+              // As agy's: the group's description lists the models it counts.
+              description: 'Models within this group: Fake Pro, Fake Flash, Fake Google Model',
               buckets: [
                 // Ids as agy's Gemini group names them (gemini-5h, gemini-weekly).
                 bucket('gemini-weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
@@ -415,8 +417,13 @@ async function turn(text) {
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
   ranTurn = true
   // As agy 1.5.21 live: under --mode plan each request is its /plan slash command.
-  const request = args[args.indexOf('--mode') + 1] === 'plan' && args.includes('--mode') ? `/plan ${text}` : text
-  step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>` })
+  // The request's metadata names the command a Slash Command, as agy's does.
+  const plan = args[args.indexOf('--mode') + 1] === 'plan' && args.includes('--mode')
+  const request = plan ? `/plan ${text}` : text
+  const metadata = plan
+    ? '\n<ADDITIONAL_METADATA>\n/plan is a [Slash Command]:\n<PLAN>Plan carefully.</PLAN>\n</ADDITIONAL_METADATA>'
+    : ''
+  step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
     step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })

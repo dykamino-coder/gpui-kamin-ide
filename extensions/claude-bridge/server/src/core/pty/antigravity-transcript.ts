@@ -54,8 +54,8 @@ export class AntigravityTranscript {
     readonly output: string,
     private readonly nativeId: string,
     private readonly diagnostic: (reason: string) => void,
-    /** The slash command agy puts before each request in the chat's mode. */
-    private readonly modeCommand?: string,
+    /** The slash commands agy puts before a request in one of its modes. */
+    private readonly modeCommands: readonly string[] = [],
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
     try {
@@ -274,7 +274,7 @@ export class AntigravityTranscript {
     }
     projectStep(row as Record<string, unknown> & { type: string; status: string }, {
       nativeId: this.nativeId,
-      modeCommand: this.modeCommand,
+      modeCommands: this.modeCommands,
       key,
       index,
       calls: (this.cursor.calls ??= []),

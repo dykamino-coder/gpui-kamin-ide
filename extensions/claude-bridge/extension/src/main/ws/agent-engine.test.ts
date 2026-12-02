@@ -126,7 +126,7 @@ describe('agent engine on the client connection', () => {
   it('continues the chat on the other engine when a model of that engine is picked', async () => {
     const { m, internal, frames, sent, socket } = manager({ engine: 'claude' }, '00000000-0000-4000-8000-000000000001')
     internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
-    m.changeModel('gpt-6.1-sol')
+    m.changeModel('gpt-6.1-sol', 'codex')
     m.changeModel('claude-sonnet-5-5') // still Claude until the server says otherwise
     expect(frames.filter((f) => f.type !== 'session:resume')).toEqual([
       { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.1-sol' },
@@ -142,7 +142,7 @@ describe('agent engine on the client connection', () => {
       sessionId: 's2', model: 'gpt-6.1-sol', effort: undefined, engine: 'codex',
     })
     // Back to Claude is the same route; a reconnect keeps the conversation.
-    m.changeModel('claude-opus-5-5')
+    m.changeModel('claude-opus-5-5', 'claude')
     expect(frames.at(-1)).toEqual({ type: 'session:switch-engine', engine: 'claude', model: 'claude-opus-5-5' })
     await internal.startSession(socket)
     expect(frames.at(-1)).toMatchObject({ type: 'session:resume', conversationId: '00000000-0000-4000-8000-000000000001' })
@@ -151,7 +151,7 @@ describe('agent engine on the client connection', () => {
   it('undoes the tab request when the server refuses the switch', async () => {
     const { m, internal, frames, socket } = manager({ engine: 'claude' })
     internal.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
-    m.changeModel('gpt-6.1-sol')
+    m.changeModel('gpt-6.1-sol', 'codex')
     internal.dispatchMessage({ type: 'session:engine-switch-failed', error: 'Failed to switch engine: boom' })
     expect(m.getEngine()).toBe('claude')
     // A reconnect of the still-empty chat creates it on Claude again, without
@@ -186,10 +186,12 @@ describe('agent engine on the client connection', () => {
     const { m, frames } = manager({})
     m.requestCodexModels()
     m.requestEngineModels('antigravity')
+    m.requestEngineModels('codex', true)
     m.setDefaultEngine('codex')
     expect(frames).toEqual([
       { type: 'codex:models' },
       { type: 'engine:models', engine: 'antigravity' },
+      { type: 'engine:models', engine: 'codex', preferences: true },
       { type: 'agent:set-default-engine', engine: 'codex' },
     ])
   })

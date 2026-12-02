@@ -4,8 +4,8 @@ import type { JsonlEntryData } from '../../types/jsonl'
 import { hasCliXmlTags } from './utils'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
-import { codexCatalog, engineCatalogs } from '../../signals/agent'
-import { MODEL_OPTIONS, gptModelOptions, agyOptionOf } from '../../lib/model-options'
+import { engineCatalogs, engineInfo } from '../../signals/agent'
+import { entryOf, modelOption, modelsOf } from '../../lib/model-options'
 import { engineIcon, engineName } from '../../lib/engine-icon'
 
 function formatNumber(n: number | undefined): string {
@@ -60,11 +60,10 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
 function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const model = (entry as { model?: unknown }).model
   const engine = (entry as { engine?: unknown }).engine
-  const known = typeof model === 'string'
-    ? engine === 'antigravity'
-      ? agyOptionOf(model, engineCatalogs.value.antigravity?.models ?? [])
-      : [...MODEL_OPTIONS, ...gptModelOptions(codexCatalog.value?.models ?? [])].find(o => o.value === model)
-    : undefined
+  // The model's entry in the list of the engine the chat moved to.
+  const info = engineInfo(engine)
+  const listed = typeof model === 'string' ? entryOf(model, modelsOf(info.id, engineCatalogs.value[info.id]?.models)) : undefined
+  const known = listed ? modelOption(listed, info) : undefined
   const fallback = typeof entry.content === 'string' ? entry.content.replace(/^→\s*/, '') : ''
   const label = known?.name ?? (fallback || engineName(engine))
   return (

@@ -19,7 +19,7 @@ export type ClientMessage =
     }
   | { type: 'agent:set-default-engine'; engine: import('./types').AgentEngine }
   | { type: 'codex:models' }
-  | { type: 'engine:models'; engine: import('./types').AgentEngine }
+  | { type: 'engine:models'; engine: import('./types').AgentEngine; preferences?: true }
   | { type: 'session:input'; data: string }
   | { type: 'session:interrupt' }
   | { type: 'session:warm' }

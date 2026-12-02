@@ -231,8 +231,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   })
 
   // The model list of an engine without its own selector request (reply: engine:models).
-  ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown) => {
-    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine)
+  ipcMain.on('engine:models', (_event: IpcMainEvent, tabId: string, engine: unknown, preferences?: unknown) => {
+    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true)
   })
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────

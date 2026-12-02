@@ -21,8 +21,8 @@ export const INTERRUPTED = 'Interrupted by user'
 
 export interface StepContext {
   nativeId: string
-  /** The slash command agy puts before each request in the chat's mode. */
-  modeCommand?: string
+  /** The slash commands agy puts before a request in one of its modes. */
+  modeCommands?: readonly string[]
   /** The step's identity: `step:<index>`, or `offset:<n>` for a line without one. */
   key: string
   index: number | null
@@ -119,7 +119,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       ctx.turnStarted()
       write({
         ...base(id(), 'user'),
-        message: { role: 'user', content: [{ type: 'text', text: userRequest(text, ctx.modeCommand) }] },
+        message: { role: 'user', content: [{ type: 'text', text: userRequest(text, ctx.modeCommands) }] },
       })
       return
     case 'planner': {

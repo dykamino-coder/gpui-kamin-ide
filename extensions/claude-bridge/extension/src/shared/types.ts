@@ -35,15 +35,6 @@ export function isAgentEngine(value: unknown): value is AgentEngine {
   return (AGENT_ENGINES as readonly unknown[]).includes(value)
 }
 
-const CLAUDE_ALIASES = new Set(['default', 'opus', 'sonnet', 'haiku', 'fable', 'opusplan'])
-
-/** The engine a model id belongs to: a Claude id (or Claude CLI alias) runs on
- *  Claude, any other id is a model of the server's codex catalog (the selector
- *  reads ids the same way, webview lib/model-options.ts engineOfModel). */
-export function engineOfModelId(model: string): AgentEngine {
-  const id = model.trim().toLowerCase()
-  return id.startsWith('claude') || CLAUDE_ALIASES.has(id.replace(/\[.*\]$/, '')) ? 'claude' : 'codex'
-}
 /** A GPT model from the server's codex `model/list`. */
 export interface CodexModelInfo {
   id: string
@@ -53,7 +44,54 @@ export interface CodexModelInfo {
   isDefault: boolean
   defaultReasoningEffort: string | null
   reasoningEfforts: string[]
+  /** Font Awesome icon of the entry; absent: the engine's. */
+  icon?: string
+  /** The model id of each level, for an entry whose levels are variants of its id. */
+  efforts?: Record<string, string>
 }
+
+/** An engine as the server's registry describes it to the chat (agent:preferences
+ *  `engines`, server session-ws-agent.ts agentEngineInfos): the chat builds its
+ *  menus from these instead of naming engines. */
+export interface AgentEngineInfo {
+  id: AgentEngine
+  name: string
+  /** Font Awesome icon (`fa-…`). */
+  icon: string
+  /** The main-agent menu's line. */
+  newChats: string
+  /** The CLI's own name, heading its permission modes. */
+  cliName: string
+  /** Session permission modes (session:claude-permissions) or the engine's collaboration modes. */
+  modes: 'session' | 'collaboration'
+  /** The chat shows the level the engine reports, not the user's last pick. */
+  reportsEffort: boolean
+  consoleModeHint: string | null
+  consoleWaitsForOutput: boolean
+  saysNoPlanLimits: boolean
+}
+
+/** The engine of data that names none (servers that do not tag it run it). */
+export const LEGACY_ENGINE: AgentEngine = 'claude'
+
+/** The registry as it was before servers sent it (agent:preferences without
+ *  `engines`); a newer server's list replaces it. */
+export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
+  {
+    id: 'claude', name: 'Claude', icon: 'fa-gem', newChats: 'New chats run Claude Code', cliName: 'Claude Code',
+    modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false,
+    consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
+  },
+  {
+    id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
+    modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
+  },
+  {
+    id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
+    cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
+    consoleWaitsForOutput: false, saysNoPlanLimits: false,
+  },
+]
 
 /** The server's shared ChatGPT account, as the chat may show it (no tokens). */
 export interface CodexAccountInfo {
@@ -77,6 +115,10 @@ export interface EngineModelsPayload {
   engine: AgentEngine | null
   models: CodexModelInfo[]
   error?: string
+  /** This server cannot run the engine (not installed, does not start). */
+  unavailable?: string | null
+  /** The engine's account is not signed in: the reason. */
+  signedOut?: string | null
 }
 
 /** Whether this Bridge server can run chats on an engine: signed in, signed
@@ -93,6 +135,8 @@ export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<R
 export interface AgentPreferencesPayload {
   defaultEngine?: AgentEngine
   auth?: EngineAuthState
+  /** The registered engines, in registry order (newer servers). */
+  engines?: AgentEngineInfo[]
   error?: string
 }
 
@@ -754,7 +798,8 @@ export interface KaminBridgeApi {
   /** Ask the tab's server for the GPT model list and ChatGPT account state. */
   requestCodexModels(tabId: string): void
   /** Ask the tab's server for an engine's model list (reply: onEngineModels). */
-  requestEngineModels(tabId: string, engine: AgentEngine): void
+  /** `preferences`: also answer with one fresh agent:preferences. */
+  requestEngineModels(tabId: string, engine: AgentEngine, preferences?: boolean): void
   onEngineModels(callback: (tabId: string, data: EngineModelsPayload) => void): () => void
   /** The user's main agent for new chats (stored per token on the server). */
   setDefaultEngine(tabId: string, engine: AgentEngine): void
