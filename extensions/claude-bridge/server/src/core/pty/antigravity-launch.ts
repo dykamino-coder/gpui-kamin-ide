@@ -55,6 +55,7 @@ import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { prepareAtFirstPrompt } from './session-input-coordinator'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
+import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import { sessionInstructions } from './session-instructions'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
@@ -72,6 +73,10 @@ const AGY_AUTO_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
 /** Claude chats' compaction point. agy's model windows are not reported, so
  *  Bridge's own window bounds it, as for a Claude model whose window is unknown. */
 const AGY_AUTO_COMPACT_AT = autoCompactThreshold(null)
+/** The title of agy 1.5.20's /rewind picker (live 02.12). */
+const AGY_REWIND_PICKER = 'Rewind Conversation'
+/** How long one wait of the /rewind watch lasts before it is armed again. */
+const REWIND_WATCH_MS = 24 * 3600_000
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
@@ -836,6 +841,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
             serverUrl: `http://127.0.0.1:${serverConfig.port}/mcp/${mcpEndpoint.id}`,
             headers: { Authorization: `Bearer ${mcpEndpoint.token}` },
             tools: Object.fromEntries(eager),
+            // agy ends a tool call after 180 s unless the server sets its own
+            // limit (mcp_config.json `timeoutSeconds`, documented in agy 1.1.16;
+            // 0 means the default): Claude chats' limit instead.
+            timeoutSeconds: MCP_TOOL_TIMEOUT_MS / 1000,
           },
         },
       }),
@@ -941,6 +950,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
     })
     prepareAtFirstPrompt(session, (control) => loadBridgeTools(prompt, control))
+    // agy's /rewind opens its "Rewind Conversation" picker (live 1.5.20); the
+    // command has run once agy's prompt footer is back, whether a message was
+    // picked (the next one forks the projection) or Esc closed it.
+    void (async () => {
+      while (!cliLife.signal.aborted)
+        if (
+          (await nextOutput(AGY_REWIND_PICKER, REWIND_WATCH_MS, cliLife.signal)) &&
+          (await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)) &&
+          session
+        )
+          settleTerminalCommand(session, 'rewind', nativeId)
+    })()
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })

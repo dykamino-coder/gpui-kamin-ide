@@ -493,6 +493,42 @@ describe('Antigravity transcript projection', () => {
     ])
   })
 
+  it("follows agy's /rewind: a message appended at an earlier step_index forks from that message's parent", () => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(
+      input,
+      stepLine('USER_INPUT', { step_index: 0, content: 'first' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 1, content: 'first answer' }) +
+        stepLine('USER_INPUT', { step_index: 2, content: 'second' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'second answer' }),
+    )
+    const diagnostic = vi.fn()
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    // A restart in between: the parents are read back from the step record.
+    // As agy 1.5.20 live: the file is kept; the new message takes index 2.
+    fs.appendFileSync(
+      input,
+      stepLine('USER_INPUT', { step_index: 2, content: 'again', created_at: '2026-12-02T00:00:00Z' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'again answer' }),
+    )
+    new AntigravityTranscript(input, output, 'native', diagnostic).drain()
+    expect(diagnostic).toHaveBeenCalledWith('native conversation rewound')
+    const out = chat(output)
+    const byText = (text: string) => out.find((r) => r.message.content[0].text === text)
+    expect(out.map((r) => r.message.content[0].text)).toEqual([
+      'first',
+      'first answer',
+      'second',
+      'second answer',
+      'again',
+      'again answer',
+    ])
+    expect(byText('again').parentUuid).toBe(byText('second').parentUuid)
+    expect(byText('again answer').parentUuid).toBe(byText('again').uuid)
+    expect(new Set(out.map((r) => r.uuid)).size).toBe(out.length)
+  })
+
   it('waits for unfinished steps, hides rewound ones and closes calls that never got a result', () => {
     const { rows: out } = project(
       stepLine('PLANNER_RESPONSE', { status: 'GENERATING', content: 'partial' }) +
@@ -1310,6 +1346,16 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
       expect(fs.statSync(path.join(root, 'session-a', '.agents', 'mcp_config.json')).mode & 0o777).toBe(0o600)
     }
   }, 60000)
+
+  it("lets a gateway tool call run as long as a Claude chat's, not agy's own 180 s", async () => {
+    const cli = await start()
+    const config = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, '.agents', 'mcp_config.json'), 'utf8'))
+      .mcpServers.bridge
+    const { MCP_TOOL_TIMEOUT_MS } = await import('./mcp-call-timeout')
+    // agy reads mcp_config.json `timeoutSeconds` (0 or absent: its 180 s default).
+    expect(config.timeoutSeconds).toBe(MCP_TOOL_TIMEOUT_MS / 1000)
+    expect(config.timeoutSeconds).toBeGreaterThan(180)
+  })
 
   it('gives agy the shared session context with the real client path in the file it reads', async () => {
     const cli = await start({ cwd: 'C:\\Users\\client\\project' })

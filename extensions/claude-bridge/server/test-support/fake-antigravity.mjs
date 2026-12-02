@@ -394,9 +394,21 @@ async function turn(text) {
     reported = reportedOf(transcript)
     stepIndex = 0
     turns = 0
+    userSteps.length = 0
     createConversation()
     await status('idle')
     process.stdout.write(`\r\nStarted a new conversation (${id})\r\n${PROMPT}`)
+    return
+  }
+  if (text === '/rewind') {
+    // agy 1.5.20 (live 02.12): a picker of the conversation's messages; ↑ and
+    // Enter put the chosen message back into the input line, Esc cancels. The
+    // transcript is not rewritten: the next message is appended at the chosen
+    // message's step_index, and the steps after it are numbered on from there.
+    picker = { choice: userSteps.length }
+    process.stdout.write(
+      `\r\nRewind Conversation\r\n${userSteps.map((s) => `  ${s.text}`).join('\r\n')}\r\n> (current)\r\n`,
+    )
     return
   }
   if (text === '/auth') {
@@ -454,6 +466,7 @@ async function turn(text) {
   const metadata = plan
     ? '\n<ADDITIONAL_METADATA>\n/plan is a [Slash Command]:\n<PLAN>Plan carefully.</PLAN>\n</ADDITIONAL_METADATA>'
     : ''
+  userSteps.push({ index: stepIndex, text })
   step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
   if (text === '/compact') {
     // As agy 1.5.20 live (02.12): the same conversation, its request row, then a
@@ -550,6 +563,9 @@ let line = ''
 let queue = Promise.resolve()
 /** Lines entered and not yet run, oldest first. */
 const pendingLines = []
+/** The conversation's user messages (/rewind picks one), and the open picker. */
+const userSteps = []
+let picker = null
 let busy = false
 let canceled = false
 let exitArmedAt = 0
@@ -561,6 +577,22 @@ process.stdin.on('data', (chunk) => {
     .replace(/\x1b\[(?:200|201)~/g, '')
     .replace(/\x1b\]7501;[^\x07]*(?:\x07|\x1b\\)/g, '')
   /* eslint-enable no-control-regex */
+  if (picker) {
+    picker.choice = Math.max(0, picker.choice - data.split('\x1b[A').length + 1)
+    if (data === '\x1b') {
+      picker = null
+      process.stdout.write(`\r\n${PROMPT}`)
+    } else if (data.includes('\r') && picker.choice < userSteps.length) {
+      const chosen = userSteps[picker.choice]
+      userSteps.splice(picker.choice)
+      stepIndex = chosen.index
+      line = chosen.text
+      picker = null
+      fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
+      process.stdout.write(`\r\n${PROMPT}${line}`)
+    }
+    return
+  }
   for (const char of data) {
     if (panel) {
       if (char !== '\x1b') continue

@@ -7,7 +7,8 @@
 import type { PtySession } from './types'
 import { sendToClient } from './session-io'
 
-type SessionStartSource = 'resume' | 'clear' | 'compact'
+/** `rewind`: a driver settles it when the CLI's picker closed (agy). */
+type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
 
 interface PendingCommand {
   id: string
@@ -25,6 +26,7 @@ const COMMANDS: Record<string, SessionStartSource> = {
   reset: 'clear',
   new: 'clear',
   compact: 'compact',
+  rewind: 'rewind',
 }
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_PENDING = 32

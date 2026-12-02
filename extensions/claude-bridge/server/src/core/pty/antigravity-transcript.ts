@@ -27,6 +27,9 @@ type Cursor = {
   gaps?: number[]
   /** The conversation's total cost agy reported last (Status `cost.total_usd`). */
   costUsd?: number
+  /** How many times agy's /rewind forked the conversation: the entries of a
+   *  step index written again get new uuids. */
+  branch?: number
 }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const isCall = (c: unknown): c is PendingCall =>
@@ -42,7 +45,10 @@ export class AntigravityTranscript {
   private oversized = false
   /** Projected steps: step_index → digest of its line, kept in `${output}.steps`. */
   private steps = new Map<number, string>()
-  /** `${output}.steps` lines not yet written: "<step_index> <digest>". */
+  /** step_index → the chat's last entry before the step (its parent; null: the
+   *  root), kept with it: where a /rewind to that step continues from. */
+  private before = new Map<number, string | null>()
+  /** `${output}.steps` lines not yet written: "<step_index> <digest> <parent|->". */
   private stepLog: string[] = []
   /** A rewritten file read again: the steps projected before, up to the first
    *  changed one or the input offset rewindUntil. */
@@ -73,7 +79,8 @@ export class AntigravityTranscript {
         Number(saved.output) < 0 ||
         !(saved.parent === null || typeof saved.parent === 'string') ||
         !(saved.calls === undefined || (Array.isArray(saved.calls) && saved.calls.every(isCall))) ||
-        !(saved.gaps === undefined || (Array.isArray(saved.gaps) && saved.gaps.every(Number.isSafeInteger)))
+        !(saved.gaps === undefined || (Array.isArray(saved.gaps) && saved.gaps.every(Number.isSafeInteger))) ||
+        !(saved.branch === undefined || Number.isSafeInteger(saved.branch))
       )
         throw new Error('Invalid cursor')
       if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
@@ -81,8 +88,11 @@ export class AntigravityTranscript {
       fs.truncateSync(output, this.cursor.output)
       if (fs.existsSync(`${output}.steps`))
         for (const line of fs.readFileSync(`${output}.steps`, 'utf8').split('\n')) {
-          const [index, digest] = line.split(' ')
-          if (index && digest) this.steps.set(Number(index), digest)
+          const [index, digest, parent] = line.split(' ')
+          if (!index || !digest) continue
+          this.steps.set(Number(index), digest)
+          // A projection written before rewinds were followed has no parent field.
+          if (parent) this.before.set(Number(index), parent === '-' ? null : parent)
         }
     } catch (error) {
       if (fs.existsSync(`${output}.cursor`) || fs.existsSync(output)) throw error
@@ -150,7 +160,7 @@ export class AntigravityTranscript {
       // After the cursor: a crash before this line loses only the duplicate guard.
       const steps = `${this.output}.steps`
       if (this.rewriteSteps) {
-        fs.writeFileSync(steps, [...this.steps].map(([index, digest]) => `${index} ${digest}\n`).join(''))
+        fs.writeFileSync(steps, [...this.steps].map(([index, digest]) => this.stepRecord(index, digest)).join(''))
         this.rewriteSteps = false
       } else if (this.stepLog.length) fs.appendFileSync(steps, this.stepLog.join(''))
       this.stepLog = []
@@ -249,6 +259,31 @@ export class AntigravityTranscript {
     this.oversized = false
   }
 
+  private stepRecord(index: number, digest: string): string {
+    const parent = this.before.get(index)
+    return parent === undefined ? `${index} ${digest}\n` : `${index} ${digest} ${parent ?? '-'}\n`
+  }
+
+  /** agy rewound the conversation to the message at `index`: the new message
+   *  continues from that message's parent, as a Claude rewind writes a second
+   *  prompt under the same parent (the chat then shows only the new branch).
+   *  The steps from `index` on belong to the branch left behind. */
+  private fork(index: number): void {
+    this.diagnostic('native conversation rewound')
+    const parent = this.before.get(index)
+    // An older projection without parents: the chat keeps both branches.
+    if (parent !== undefined) this.cursor.parent = parent
+    for (const step of [...this.steps.keys()])
+      if (step >= index) {
+        this.steps.delete(step)
+        this.before.delete(step)
+      }
+    this.rewriteSteps = true
+    this.cursor.calls = []
+    this.cursor.gaps = []
+    this.cursor.branch = (this.cursor.branch ?? 0) + 1
+  }
+
   private saveCursor(): void {
     fs.writeFileSync(`${this.output}.cursor.tmp`, JSON.stringify(this.cursor), { mode: 0o600 })
     fs.renameSync(`${this.output}.cursor.tmp`, `${this.output}.cursor`)
@@ -296,11 +331,21 @@ export class AntigravityTranscript {
     }
     if (index !== null) {
       const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
-      if (this.seen(index, digest, offset)) return
+      // agy's /rewind (live 1.5.20, 02.12) keeps the file and appends the new
+      // message at the step_index of the message rewound to, then numbers on
+      // from there. A user message at a projected index with other content is
+      // that fork; any other repeated index stays a repeated line.
+      const rewritten = !!this.previous && offset <= this.rewindUntil
+      const known = this.steps.get(index)
+      if (!rewritten && known !== undefined && known !== digest && row.type === 'USER_INPUT') this.fork(index)
+      else if (this.seen(index, digest, offset)) return
+      this.before.set(index, this.cursor.parent)
       this.steps.set(index, digest)
-      this.stepLog.push(`${index} ${digest}\n`)
+      this.stepLog.push(this.stepRecord(index, digest))
     }
-    const key = index !== null ? `step:${index}` : `offset:${offset}`
+    // Entries of a step written again after a fork get their own uuids.
+    const branch = this.cursor.branch ? `:b${this.cursor.branch}` : ''
+    const key = index !== null ? `step:${index}${branch}` : `offset:${offset}`
     const timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
     const write = (entry: AntigravityEntry, chain = true) => {
       const encoded = `${JSON.stringify(entry)}\n`

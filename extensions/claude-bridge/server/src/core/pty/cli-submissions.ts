@@ -267,8 +267,10 @@ export class CliSubmissions {
 
   rawInput(data: string): void {
     if (isTerminalResponseInput(data)) return
-    // Stop's Ctrl+C: what Bridge holds is not in the CLI's own queue to reorder.
-    if (this.mod.holdsWhileBusy && data === '\x03') return
+    // Bridge holds its messages outside the CLI's own queue: keys typed in the
+    // console (Stop's Ctrl+C, arrows in agy's /rewind picker) cannot reorder
+    // them, and a draft they leave holds the next delivery (rawInputDirty).
+    if (this.mod.holdsWhileBusy) return
     if (/\x1b(?:\[A|OA)/.test(data) || this.dispatching) this.disableReceipts()
   }
 

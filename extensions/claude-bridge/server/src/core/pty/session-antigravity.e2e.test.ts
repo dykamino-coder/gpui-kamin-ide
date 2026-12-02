@@ -278,6 +278,51 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     client.close()
   }, 90_000)
 
+  it("shows the message sent after agy's /rewind as a new branch from the message rewound to", async () => {
+    const { getSession } = await import('./session-core')
+    const client = await Client.open(port)
+    client.send({
+      type: 'session:create',
+      token: 'tok-a',
+      protocolVersion: 1,
+      cwd: '/work/rewind',
+      engine: 'antigravity',
+    })
+    const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error')
+    expect(created.type).toBe('session:created')
+    const dir = getSession(created.sessionId)!.settingsDir
+    const entries = () => client.frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries ?? [])
+    const prompt = (text: string) =>
+      entries().filter((e: any) => e.type === 'user' && e.message?.content?.[0]?.text === text)
+    for (const [text, id] of [
+      ['first', 'r-1'],
+      ['second', 'r-2'],
+    ]) {
+      client.send({ type: 'session:submitText', data: text, submissionId: id })
+      await client.next((f) => f.type === 'session:submission' && f.id === id && f.state === 'read')
+      await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain(`Fake response: ${text}`)
+    }
+    client.send({ type: 'session:submitText', data: '/rewind', submissionId: 'r-rewind' })
+    await client.next((f) => f.type === 'session:output' && String(f.data).includes('Rewind Conversation'))
+    // In agy's picker: one up from "(current)" is "second", then Enter.
+    client.send({ type: 'session:input', data: '\x1b[A' })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    client.send({ type: 'session:input', data: '\r' })
+    await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
+    // The command ran once agy's picker closed: its queue item is settled.
+    await client.next((f) => f.type === 'session:submission' && f.id === 'r-rewind' && f.committed === true)
+    client.send({ type: 'session:submitText', data: 'third', submissionId: 'r-3' })
+    await client.next((f) => f.type === 'session:submission' && f.id === 'r-3' && f.state === 'read', 20_000)
+    await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain('Fake response: third')
+    const [second] = prompt('second')
+    const [third] = prompt('third')
+    // A sibling of the message rewound to: the chat drops the branch left behind.
+    expect(third.parentUuid).toBe(second.parentUuid)
+    expect(third.uuid).not.toBe(second.uuid)
+    client.send({ type: 'session:end' })
+    client.close()
+  }, 90_000)
+
   it('puts an idle chat to sleep and wakes it on the same agy conversation by the next message', async () => {
     const { getSession } = await import('./session-core')
     const { sweepIdleSessions } = await import('./session-hibernation')
