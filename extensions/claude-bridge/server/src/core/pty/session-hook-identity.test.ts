@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock('node-pty', () => ({ spawn: h.spawn }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => path.join(h.root, 'data') }))
-vi.mock('../sync/routes', () => ({
+vi.mock('../sync/storage', () => ({
   getUserSyncDir: () => h.sync,
   getProjectSyncDir: () => h.sync,
 }))

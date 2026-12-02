@@ -21,7 +21,7 @@ export interface HandlerCtx {
   setSettingsDir: (d: string) => void
   /** Returns false when the tab keeps its stored identity (INC-2026-0070
    *  hold): the id must then not be persisted as the tab's conversation. */
-  setConversationId: (id: string) => boolean
+  setConversationId: (id: string, revision?: number, sessionId?: string) => boolean
   scheduleReconnect: () => void
   resetReconnectAttempt: () => void
   /** Ghost-resume loop breaker: mark session:created, and on session:exit decide
@@ -57,6 +57,7 @@ export interface HandlerCtx {
   /** Fatal protocol/lifecycle failure: close the socket and reattach rather
    *  than inventing an authenticated state locally. */
   terminateSessionWithError: (error: string) => void
+  rejectConfiguration: (error: string) => void
   /** Background (warm-pool) tab — live streaming has no render target. */
   isRendererMuted?: () => boolean
   notifyAuthenticated: () => void
@@ -200,7 +201,13 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
       break
 
     case 'session:error':
-      ctx.terminateSessionWithError(msg.error)
+      if (msg.configurationRejected) {
+        ctx.rejectConfiguration(msg.error)
+        break
+      }
+      if (msg.fatal === false)
+        ctx.window.webContents.send('session-restarted', ctx.tabId, { inPlace: true, engineNotice: msg.error })
+      else ctx.terminateSessionWithError(msg.error)
       break
 
     case 'mcp:call':
@@ -447,7 +454,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
 
     case 'session:conversation-id': {
       const conversationId = (msg as any).conversationId as string
-      if (conversationId && ctx.setConversationId(conversationId)) {
+      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
         ctx.notifyConversationId(conversationId)
       }
       break

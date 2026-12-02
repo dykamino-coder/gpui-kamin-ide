@@ -3,6 +3,7 @@
 // same slug directory, so both are tailed, replayed, paged and indexed by the
 // one JsonlWatcher. Moved verbatim from createAdmittedSession (session-core).
 import { noteScheduledWakeups } from './scheduled-wakeup'
+import { declareConversationIdentity } from './session-conversation-identity'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -85,13 +86,7 @@ function startJsonlWatcher(
       // old→new, чтобы холодный резюм после смерти PTY дошёл до свежего
       // файла, а не воскрешал скомпакченный (инцидент «откат чата»).
       const prev = session.cliConversationId
-      if (prev && prev !== conversationId) {
-        ;(session.conversationAliases ??= []).push(prev)
-        // A resumed conversation is not the successor of the one it replaced:
-        // a compact link would make the old id open the resumed chat.
-        if (reason !== 'resume') hooks.recordCompactLink(prev, conversationId)
-      }
-      session.cliConversationId = conversationId
+      declareConversationIdentity(session, conversationId, reason !== 'resume' ? hooks.recordCompactLink : undefined)
       hooks.onConversationId?.(conversationId)
       // INC-2026-0070: every identity the client is told to adopt, old→new.
       // `discovered` with previousRef equal to conversationRef confirms the
@@ -103,7 +98,6 @@ function startJsonlWatcher(
         idSource: reason === 'resume' ? 'resumed' : prev && prev !== conversationId ? 'changed' : 'discovered',
       })
       debugLog('JSONL conversationId discovered', { sessionId, conversationId })
-      sendToClient(session.ws, { type: 'session:conversation-id', sessionId, conversationId })
       // Map JSONL session → PTY token so the JSONL sweeper can attribute
       // jsonl_events rows to the right API token (Stats panel + per-token
       // session list rely on this). DuckDB is async — wrap in a fire-and-

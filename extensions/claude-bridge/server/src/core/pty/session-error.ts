@@ -2,6 +2,12 @@ import { WebSocket as WS } from 'ws'
 
 type ErrorSocket = Pick<WS, 'readyState' | 'send' | 'close'>
 
+/** Keep the socket available for configuration repair and explicit retry. */
+export function sendConfigurationError(ws: ErrorSocket, error: string): void {
+  if (ws.readyState === WS.OPEN)
+    ws.send(JSON.stringify({ type: 'session:error', error, fatal: false, configurationRejected: true }))
+}
+
 /** `session:error` is terminal for the current WS/session binding. Send the
  * structured reason first, then close so every client must re-authenticate and
  * cannot keep writing into a missing PTY. */

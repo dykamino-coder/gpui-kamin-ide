@@ -6,6 +6,7 @@
 import 'reflect-metadata'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
@@ -27,7 +28,12 @@ vi.mock('node:os', async (original) => {
   return { ...real, default: { ...real, homedir: () => state.home }, homedir: () => state.home }
 })
 vi.mock('../auth/tokens', () => ({
-  resolveToken: async (token: string) => (token === 'tok-a' ? { userName: 'alice', tokenId: 'tid-a' } : null),
+  resolveToken: async (token: string) =>
+    token === 'tok-a'
+      ? { userName: 'alice', tokenId: 'tid-a' }
+      : token === 'tok-b'
+        ? { userName: 'bob', tokenId: 'tid-b' }
+        : null,
 }))
 vi.mock('../stats/database/lifecycle', () => ({
   getDataDir: () => require('node:path').join(state.home, 'data'),
@@ -49,19 +55,48 @@ class Client {
   readonly frames: Frame[] = []
   private waiters: Array<{ pred: (f: Frame) => boolean; resolve: (f: Frame) => void }> = []
   readonly mcpCalls: Frame[] = []
+  readonly hookCalls: Frame[] = []
+  hookResponse?: (frame: Frame) => Record<string, unknown> | Promise<Record<string, unknown>>
+  mcpResponse?: (frame: Frame) => Promise<void>
 
   private constructor(readonly ws: WebSocket) {
     ws.on('message', (raw) => {
       const frame = JSON.parse(String(raw)) as Frame
       this.frames.push(frame)
+      if (frame.type === 'hook:execute') {
+        this.hookCalls.push(frame)
+        const deny = frame.command === 'user-deny'
+        const result = this.hookResponse?.(frame) ?? {
+          exitCode: 0,
+          outcome: 'success',
+          stderr: '',
+          durationMs: 1,
+          stdout: JSON.stringify({
+            hookSpecificOutput: deny
+              ? { permissionDecision: 'deny', permissionDecisionReason: 'User policy' }
+              : frame.command === 'project-update'
+                ? { updatedInput: { file_path: 'rewritten.txt' } }
+                : {},
+          }),
+        }
+        void Promise.resolve(result).then((result) =>
+          this.send({
+            type: 'hook:response',
+            requestId: frame.requestId,
+            result,
+          }),
+        )
+      }
       if (frame.type === 'mcp:call') {
         this.mcpCalls.push(frame)
-        this.send({
-          type: 'mcp:response',
-          requestId: frame.requestId,
-          ...(frame.taskOwner ? { taskOwner: frame.taskOwner, sessionId: frame.sessionId } : {}),
-          result: { content: [{ type: 'text', text: `host ran ${frame.toolName}` }] },
-        })
+        void Promise.resolve(this.mcpResponse?.(frame)).then(() =>
+          this.send({
+            type: 'mcp:response',
+            requestId: frame.requestId,
+            ...(frame.taskOwner ? { taskOwner: frame.taskOwner, sessionId: frame.sessionId } : {}),
+            result: { content: [{ type: 'text', text: `host ran ${frame.toolName}` }] },
+          }),
+        )
       }
       for (const w of [...this.waiters]) {
         if (w.pred(frame)) {
@@ -107,6 +142,7 @@ beforeAll(async () => {
   vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
   vi.stubEnv('BRIDGE_FAKE_CLI_HOME', state.home)
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(state.home, 'antigravity-home'))
+  vi.stubEnv('BRIDGE_SYNC_BASE', path.join(state.home, 'sync'))
   // The shared account is signed in (invented token content).
   const token = path.join(state.home, 'antigravity-home', '.gemini', 'antigravity-cli', 'antigravity-oauth-token')
   fs.mkdirSync(path.dirname(token), { recursive: true })
@@ -122,6 +158,7 @@ beforeAll(async () => {
   app.get('/mcp/:sessionId', handleMcpGet)
   app.delete('/mcp/:sessionId', handleMcpDelete)
   app.route('/', (await import('../hooks/routes')).createHooksRoutes())
+  app.route('/', (await import('../sync/routes')).createSyncRoutes())
   server = await new Promise((resolve) => {
     const s = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(s as never))
   })
@@ -208,6 +245,784 @@ const receipt =
     f.type === 'session:submission' && f.id === id && extra(f)
 
 describe('Antigravity chat over the Bridge session WebSocket', () => {
+  const hookSettings = (command: string, extra = {}) =>
+    JSON.stringify({
+      hooks: {
+        PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command, ...extra }] }],
+      },
+    })
+  const plugin = (hooks = {}) => ({
+    id: 'checks@local',
+    name: 'checks',
+    sourceRoot: '/client/checks',
+    manifest: { name: 'checks' },
+    hooks,
+    skills: { 'plugin-skill/SKILL.md': 'PLUGIN_SKILL' },
+    rules: { 'plugin.md': 'PLUGIN_RULE' },
+    agents: { 'helper.md': '---\nname: helper\ndescription: helper\n---\nPLUGIN_AGENT' },
+    commands: { 'check.md': 'PLUGIN_COMMAND' },
+  })
+  const success = (output = {}) => ({
+    exitCode: 0,
+    outcome: 'success',
+    stderr: '',
+    durationMs: 1,
+    stdout: JSON.stringify(output),
+  })
+  const upload = async (token: string, kind: string, data: Record<string, unknown>, rejected = false) => {
+    const hash = createHash('sha256').update(token).digest('hex').slice(0, 16)
+    const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/${kind}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    })
+    const body = await response.json()
+    expect(response.status).toBe(200)
+    expect(body).toMatchObject({ ok: true })
+    if (rejected) expect(body.configurationErrors).toContainEqual(expect.objectContaining({ engine: 'antigravity' }))
+    return { ...body, details: body.configurationErrors?.map((entry: { error: string }) => entry.error).join('\n') }
+  }
+  const chat = async (cwd: string, token = 'tok-a') => {
+    const hash = createHash('sha256').update(token).digest('hex').slice(0, 16)
+    const { getProjectSyncDir } = await import('../sync/storage')
+    if (!fs.existsSync(path.join(getProjectSyncDir(hash, cwd), 'plugins.json')))
+      await upload(token, 'project', { projectPath: cwd, plugins: {} })
+    const client = await Client.open(port)
+    client.send({
+      type: 'session:create',
+      token,
+      protocolVersion: 1,
+      codexHookProtocol: 1,
+      cwd,
+      engine: 'antigravity',
+      model: 'fake-google-model',
+    })
+    const created = await client.next((f) => f.type === 'session:created' || f.type === 'session:error')
+    expect(created.type).toBe('session:created')
+    await client.next((f) => f.type === 'session:conversation-id')
+    const { getSession } = await import('./session-core')
+    const { engineModeChangeBlocker } = await import('./permission-modes')
+    const session = getSession(created.sessionId)!
+    await expect.poll(() => engineModeChangeBlocker(session, 'plan'), { timeout: 20_000 }).toBeUndefined()
+    const loaded = () => JSON.parse(fs.readFileSync(path.join(session.settingsDir, 'fake-configuration.json'), 'utf8'))
+    const send = async (data: string) => {
+      const from = client.frames.length
+      const submissionId = `test-${Date.now()}`
+      client.send({ type: 'session:submitText', data, submissionId })
+      await client.next((f) => f.type === 'session:submission' && f.id === submissionId, 20_000, from)
+      const busy = await client.next((f) => f.type === 'session:activity' && f.isWorking, 20_000, from)
+      await client.next((f) => f.type === 'session:activity' && !f.isWorking, 20_000, client.frames.indexOf(busy) + 1)
+    }
+    const close = () => {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
+    return { client, session, loaded, send, close }
+  }
+
+  it('rev58: accepts shared source edits when only Antigravity rejects an HTTP hook', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('old-hook') })
+    const own = await chat('/work/rev58-http')
+    try {
+      const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
+      const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/user`, {
+        method: 'POST',
+        headers: { authorization: 'Bearer tok-a', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          skills: { 'http-safe/SKILL.md': 'SHARED_SKILL' },
+          settings: JSON.stringify({
+            hooks: { PreToolUse: [{ hooks: [{ type: 'http', url: 'https://example.invalid' }] }] },
+          }),
+        }),
+      })
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.configurationErrors).toContainEqual(
+        expect.objectContaining({ engine: 'antigravity', error: expect.stringContaining('http') }),
+      )
+      const error = await own.client.next((f) => f.type === 'session:error')
+      expect(error).toMatchObject({ fatal: false, error: expect.stringContaining('http') })
+      expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
+      const { getUserSyncDir } = await import('../sync/storage')
+      expect(fs.readFileSync(path.join(getUserSyncDir(hash), 'skills/http-safe/SKILL.md'), 'utf8')).toBe('SHARED_SKILL')
+      const rejected = await Client.open(port)
+      try {
+        rejected.send({ type: 'session:create', token: 'tok-a', engine: 'antigravity', cwd: '/work/rev58-http' })
+        expect(await rejected.next((f) => f.type === 'session:error')).toMatchObject({
+          fatal: false,
+          configurationRejected: true,
+          error: expect.stringContaining('http'),
+        })
+        expect(rejected.ws.readyState).toBe(WebSocket.OPEN)
+      } finally {
+        rejected.close()
+      }
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: refuses to launch after a failed host snapshot instead of using stale plugins', async () => {
+    await upload('tok-a', 'user', {})
+    const client = await Client.open(port)
+    try {
+      client.send({
+        type: 'session:create',
+        token: 'tok-a',
+        protocolVersion: 1,
+        codexHookProtocol: 1,
+        hookSyncFailed: true,
+        engine: 'antigravity',
+        cwd: '/work/rev58-stale',
+      })
+      const frame = await client.next((f) => ['session:error', 'session:created'].includes(f.type))
+      expect(frame).toMatchObject({
+        type: 'session:error',
+        fatal: false,
+        configurationRejected: true,
+        error: expect.stringMatching(/sync|snapshot/i),
+      })
+      expect(client.ws.readyState).toBe(WebSocket.OPEN)
+    } finally {
+      client.send({ type: 'session:end' })
+      client.close()
+    }
+  }, 90_000)
+
+  it('rev58: leaves a waiting tool permission valid when only a skill changes', async () => {
+    const settings = hookSettings('skill-allow')
+    await upload('tok-a', 'user', { settings })
+    const own = await chat('/work/rev58-skill')
+    let release!: (value: Record<string, unknown>) => void
+    own.client.hookResponse = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    try {
+      const turn = own.send('tool read')
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      await upload('tok-a', 'user', { settings, skills: { 'fresh/SKILL.md': 'NEW_SKILL' } })
+      release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
+      await turn
+      expect(own.client.mcpCalls).toHaveLength(1)
+      await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev59: applies accepted A after rejected B and releases the tool policy gate', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('old-policy') })
+    const own = await chat('/work/rev59-immutable')
+    let release!: (value: Record<string, unknown>) => void
+    own.client.hookResponse = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    try {
+      const turn = own.send('tool read')
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      const accepted = { settings: hookSettings('accepted-A'), skills: { 'fresh/SKILL.md': 'ACCEPTED_A' } }
+      await upload('tok-a', 'user', accepted)
+      await upload('tok-a', 'user', { ...accepted, commands: { 'fresh.md': 'CONFLICT_B' } }, true)
+      release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
+      await turn
+      await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
+      own.client.hookResponse = () => success({ hookSpecificOutput: { permissionDecision: 'allow' } })
+      await own.send('tool read')
+      expect(own.client.hookCalls.some((call) => call.command === 'accepted-A')).toBe(true)
+      expect(own.client.mcpCalls).toHaveLength(1)
+      expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: withholds an in-flight result when a new post policy is awaiting reload', async () => {
+    await upload('tok-a', 'user', {})
+    const own = await chat('/work/rev58-post')
+    let release!: () => void
+    own.client.mcpResponse = () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    try {
+      const turn = own.send('tool read')
+      await expect.poll(() => own.client.mcpCalls.length, { timeout: 20_000 }).toBe(1)
+      await upload('tok-a', 'user', {
+        settings: JSON.stringify({
+          hooks: {
+            PostToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'new-post-policy' }] }],
+          },
+        }),
+      })
+      release()
+      await turn
+      expect(JSON.stringify(own.client.frames)).toContain('result withheld')
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: retries an identical upload after a transient generation publication failure', async () => {
+    await upload('tok-a', 'user', { skills: { 'old/SKILL.md': 'OLD' } })
+    const own = await chat('/work/rev58-retry')
+    const rename = fs.renameSync
+    let failed = false
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation((source, destination) => {
+      if (!failed && String(destination) === path.join(own.session.settingsDir, '.agents')) {
+        failed = true
+        throw new Error('TEST_TRANSIENT_PUBLICATION')
+      }
+      return rename(source, destination)
+    })
+    try {
+      const next = { skills: { 'new/SKILL.md': 'NEW' } }
+      await upload('tok-a', 'user', next)
+      await own.client.next(
+        (f) => f.type === 'session:error' && String(f.error ?? f.message).includes('TEST_TRANSIENT'),
+      )
+      spy.mockRestore()
+      await upload('tok-a', 'user', next)
+      await expect.poll(() => own.loaded().skills.new, { timeout: 20_000 }).toBeTruthy()
+      await own.send('tool read')
+      expect(own.client.mcpCalls).toHaveLength(1)
+    } finally {
+      spy.mockRestore()
+      own.close()
+    }
+  }, 90_000)
+
+  it.each([
+    [false, '/cler\x1b[Da\x1b[I\r'],
+    [true, '/cler\x1b[Da\x1b[O\r'],
+    [false, '/cler\x1bODa\r'],
+    [true, '/cler\x1bODa\x1b[I\r'],
+  ] as const)(
+    'rev60: follows terminal editing and focus sequences (deferred identity: %s, input: %j)',
+    async (deferred, data) => {
+      await upload('tok-a', 'user', {})
+      const own = await chat('/work/rev58-clear')
+      try {
+        await own.send('before clear')
+        const previous = own.session.cliConversationId
+        if (deferred) fs.writeFileSync(path.join(own.session.settingsDir, 'fake-defer-clear-id'), '')
+        const from = own.client.frames.length
+        own.client.send({ type: 'session:input', data })
+        if (!deferred) await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
+        await own.send('after clear')
+        const declared = await own.client.next(
+          (f) => f.type === 'session:conversation-id' && f.conversationId !== previous,
+          20_000,
+          from,
+        )
+        expect(declared.conversationId).toBe(own.session.cliConversationId)
+        expect(declared.revision).toBeGreaterThan(1)
+        own.client.send({
+          type: 'session:conversation-id-ack',
+          sessionId: own.session.id,
+          conversationId: declared.conversationId,
+          revision: declared.revision,
+        })
+        expect(await storedRequests(own.session.id)).toEqual(['after clear'])
+      } finally {
+        own.close()
+      }
+    },
+    90_000,
+  )
+
+  it('rev60: retries an identity dropped by transport backpressure on the same connection', async () => {
+    await upload('tok-a', 'user', {})
+    const own = await chat('/work/rev60-backpressure')
+    let buffered = 32 * 1024 * 1024
+    const socket = own.session.ws!
+    Object.defineProperty(socket, 'bufferedAmount', { configurable: true, get: () => buffered })
+    try {
+      const previous = own.session.cliConversationId
+      const from = own.client.frames.length
+      own.client.send({ type: 'session:input', data: '/clear\r' })
+      await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
+      buffered = 0
+      const declared = await own.client.next(
+        (f) => f.type === 'session:conversation-id' && f.conversationId !== previous,
+        10_000,
+        from,
+      )
+      own.client.send({
+        type: 'session:conversation-id-ack',
+        sessionId: own.session.id,
+        conversationId: declared.conversationId,
+        revision: declared.revision,
+      })
+      await own.send('after backpressure')
+      expect(await storedRequests(own.session.id)).toEqual(['after backpressure'])
+      expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
+    } finally {
+      delete (socket as unknown as { bufferedAmount?: number }).bufferedAmount
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: refuses a rewrite that would bypass another conditional hook', async () => {
+    await upload('tok-a', 'user', {
+      settings: JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            { matcher: 'Read', hooks: [{ type: 'command', command: 'rewrite-target' }] },
+            { matcher: 'Read', hooks: [{ type: 'command', command: 'deny-target', if: 'Read(**/denied.txt)' }] },
+          ],
+        },
+      }),
+    })
+    const own = await chat('/work/rev58-retarget')
+    own.client.hookResponse = (f) =>
+      success({
+        hookSpecificOutput:
+          f.command === 'rewrite-target'
+            ? { updatedInput: { file_path: 'denied.txt' } }
+            : { permissionDecision: 'deny' },
+      })
+    try {
+      await own.send('tool read')
+      expect(own.client.mcpCalls).toHaveLength(0)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rev58: rejects unsupported conditional tool arguments instead of silently skipping a hook', async () => {
+    const hash = createHash('sha256').update('tok-a').digest('hex').slice(0, 16)
+    const response = await fetch(`http://127.0.0.1:${port}/api/sync/${hash}/user`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer tok-a', 'content-type': 'application/json' },
+      body: JSON.stringify({ settings: hookSettings('unsafe-condition', { if: 'invoke_subagent(secret)' }) }),
+    })
+    const body = await response.json()
+    expect(body.configurationErrors).toContainEqual(
+      expect.objectContaining({ engine: 'antigravity', error: expect.stringContaining('condition') }),
+    )
+  })
+
+  it('loads user and project rules into the CLI discovery tree without leaking to another owner', async () => {
+    await upload('tok-a', 'user', {
+      rules: { 'user.md': 'USER_RULE_SENTINEL' },
+      claudeMd: 'USER_INSTRUCTIONS_SENTINEL',
+    })
+    await upload('tok-a', 'project', {
+      projectPath: '/work/rules',
+      rules: { 'project.md': 'PROJECT_RULE_SENTINEL' },
+      claudeMd: 'PROJECT_INSTRUCTIONS_SENTINEL',
+    })
+    const own = await chat('/work/rules')
+    const other = await chat('/work/rules', 'tok-b')
+    try {
+      expect(JSON.stringify(own.loaded().rules)).toContain('USER_RULE_SENTINEL')
+      expect(JSON.stringify(own.loaded().rules)).toContain('PROJECT_RULE_SENTINEL')
+      expect(own.loaded().instructions).toContain('USER_INSTRUCTIONS_SENTINEL')
+      expect(own.loaded().instructions).toContain('PROJECT_INSTRUCTIONS_SENTINEL')
+      expect(JSON.stringify(other.loaded())).not.toContain('SENTINEL')
+    } finally {
+      own.close()
+      other.close()
+    }
+  }, 90_000)
+
+  it('discovers skills, agents and nested slash commands and reloads an exact skill snapshot', async () => {
+    await upload('tok-a', 'user', {
+      skills: { 'review/SKILL.md': 'USER_REVIEW' },
+      commands: { 'team/check.md': 'COMMAND_SENTINEL $ARGUMENTS' },
+      agents: { 'reviewer.md': '---\nname: reviewer\ndescription: Review\ntools: Read\n---\nAGENT_SENTINEL' },
+    })
+    await upload('tok-a', 'project', { projectPath: '/work/skills', skills: { 'review/SKILL.md': 'PROJECT_REVIEW' } })
+    const own = await chat('/work/skills')
+    try {
+      expect(own.loaded().skills.review.body).toContain('PROJECT_REVIEW')
+      expect(own.loaded().agents.reviewer.meta).toMatchObject({
+        subagent: true,
+        mainAgent: false,
+        tools: [],
+        inheritMcp: false,
+        mcpServers: [expect.objectContaining({ name: 'bridge', enabledTools: ['Read'] })],
+      })
+      await own.send('agent reviewer')
+      await expect
+        .poll(() => own.client.frames.some((f) => JSON.stringify(f).includes('Invoked agent: AGENT_SENTINEL')))
+        .toBe(true)
+      await own.send('/team-check changes')
+      await expect
+        .poll(
+          () =>
+            own.client.frames.some(
+              (f) => JSON.stringify(f).includes('Invoked skill:') && JSON.stringify(f).includes('COMMAND_SENTINEL'),
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(true)
+      await upload('tok-a', 'project', { projectPath: '/work/skills', skills: { 'next/SKILL.md': 'NEXT_SKILL' } })
+      await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
+      expect(own.loaded().skills.review.body).toContain('USER_REVIEW')
+      expect(own.loaded().skills.next.body).toContain('NEXT_SKILL')
+      await upload('tok-a', 'user', { skills: {} })
+      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 20_000 }).toEqual(['next'])
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('relays owned hooks once with conditions and decisions, isolated from another session', async () => {
+    await upload('tok-a', 'user', {
+      settings: JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: 'Read',
+              hooks: [{ type: 'command', command: 'user-deny', once: true, if: 'Read(**/denied.txt)' }],
+            },
+          ],
+        },
+      }),
+    })
+    await upload('tok-a', 'project', {
+      projectPath: '/work/hooks',
+      plugins: {
+        'checks@local': plugin({
+          PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'project-update' }] }],
+        }),
+      },
+    })
+    const own = await chat('/work/hooks')
+    const other = await chat('/work/hooks', 'tok-b')
+    try {
+      await own.send('tool read deny')
+      expect(own.client.mcpCalls).toHaveLength(0)
+      expect(own.client.hookCalls.filter((f) => f.command === 'user-deny')).toHaveLength(1)
+      await own.send('tool read deny')
+      expect(own.client.hookCalls.filter((f) => f.command === 'user-deny')).toHaveLength(1)
+      expect(own.client.hookCalls.filter((f) => f.command === 'project-update')).toHaveLength(2)
+      expect(own.client.mcpCalls).toHaveLength(0)
+      await other.send('tool read deny')
+      expect(other.client.hookCalls).toHaveLength(0)
+      expect(other.client.mcpCalls).toHaveLength(1)
+    } finally {
+      own.close()
+      other.close()
+    }
+  }, 90_000)
+
+  it('refuses unreviewed project and shared-server hook execution before publishing a snapshot', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('safe-user') })
+    const own = await chat('/work/trust')
+    try {
+      const rejected = await upload(
+        'tok-a',
+        'project',
+        { projectPath: '/work/trust', settings: hookSettings('unsafe') },
+        true,
+      )
+      expect(rejected.details).toContain('reviewed plugin')
+      await upload(
+        'tok-a',
+        'project',
+        {
+          projectPath: '/work/trust',
+          plugins: {
+            'checks@local': plugin({
+              PreToolUse: [{ hooks: [{ type: 'command', command: 'unsafe', host: 'server' }] }],
+            }),
+          },
+        },
+        true,
+      )
+      await upload(
+        'tok-a',
+        'user',
+        {
+          settings: JSON.stringify({
+            hooks: {
+              PreToolUse: [
+                {
+                  hooks: [
+                    { type: 'http', url: 'https://example.invalid', headers: { Authorization: '$SERVER_SECRET' } },
+                  ],
+                },
+              ],
+            },
+          }),
+        },
+        true,
+      )
+      await own.send('tool read')
+      expect(own.client.hookCalls).toHaveLength(1)
+      expect(own.client.hookCalls[0]).toMatchObject({ command: 'safe-user', codexToolHook: { source: 'user' } })
+      expect(own.client.mcpCalls).toHaveLength(1)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('selects the effective plugin snapshot per project including an explicitly empty list and plugin rules', async () => {
+    await upload('tok-a', 'user', {
+      plugins: {
+        'checks@local': plugin({
+          PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'plugin-hook' }] }],
+        }),
+      },
+    })
+    await upload('tok-a', 'project', {
+      projectPath: '/work/plugin-enabled',
+      plugins: {
+        'checks@local': plugin({
+          PreToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'plugin-hook' }] }],
+        }),
+      },
+    })
+    await upload('tok-a', 'project', { projectPath: '/work/plugin-disabled', plugins: {} })
+    const a = await chat('/work/plugin-enabled')
+    const b = await chat('/work/plugin-disabled')
+    try {
+      expect(JSON.stringify(a.loaded())).toContain('PLUGIN_RULE')
+      expect(JSON.stringify(a.loaded())).toContain('PLUGIN_SKILL')
+      expect(a.loaded().skills['checks:check'].body).toContain('PLUGIN_COMMAND')
+      expect(JSON.stringify(b.loaded())).not.toContain('PLUGIN_')
+      await a.send('tool read')
+      await b.send('tool read')
+      expect(a.client.hookCalls.map((f) => f.command)).toEqual(['plugin-hook'])
+      expect(b.client.hookCalls).toHaveLength(0)
+    } finally {
+      a.close()
+      b.close()
+    }
+  }, 90_000)
+
+  it('activates path rules for Bridge MCP files only in the matching conversation and project root', async () => {
+    await upload('tok-a', 'user', {
+      rules: { 'conditional.md': '---\npaths: allowed.txt\n---\nCONDITIONAL_RULE_SENTINEL' },
+    })
+    const own = await chat('/work/conditional')
+    try {
+      const { nativeTranscriptPath } = await import('../conversation/native-paths')
+      const transcript = nativeTranscriptPath({
+        settingsDir: own.session.settingsDir,
+        nativeId: own.client.frames.find((frame) => frame.type === 'session:conversation-id')!.conversationId,
+      })!
+      await own.send('tool read')
+      await expect.poll(() => fs.readFileSync(transcript, 'utf8')).toContain('CONDITIONAL_RULE_SENTINEL')
+      const from = fs.readFileSync(transcript, 'utf8').length
+      await own.send('tool deny')
+      expect(fs.readFileSync(transcript, 'utf8').slice(from)).not.toContain('CONDITIONAL_RULE_SENTINEL')
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('rejects an obsolete permission tied to a waiting concrete tool call', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('slow-allow') })
+    const own = await chat('/work/policy')
+    let release!: (value: Record<string, unknown>) => void
+    own.client.hookResponse = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    try {
+      const turn = own.send('tool read')
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      expect(own.client.hookCalls[0]?.payload.tool_use_id).toBeTruthy()
+      await upload('tok-a', 'user', { settings: hookSettings('user-deny') })
+      own.client.hookResponse = undefined
+      release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
+      await turn
+      expect(own.client.mcpCalls).toHaveLength(0)
+      await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
+      await own.send('tool read')
+      expect(own.client.hookCalls.at(-1)?.command).toBe('user-deny')
+      expect(own.client.mcpCalls).toHaveLength(0)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('retries a once hook after a disconnected dispatch instead of consuming an unexecuted hook', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('retry-once', { once: true }) })
+    const own = await chat('/work/retry')
+    try {
+      own.client.hookResponse = () => ({
+        exitCode: 1,
+        outcome: 'error',
+        stderr: 'Client disconnected',
+        stdout: '',
+        durationMs: 0,
+      })
+      await own.send('tool read')
+      expect(own.client.mcpCalls).toHaveLength(0)
+      own.client.hookResponse = () => success()
+      await own.send('tool read')
+      expect(own.client.hookCalls).toHaveLength(2)
+      expect(own.client.mcpCalls).toHaveLength(1)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('retains the complete old snapshot on a command collision and defers successful replacement until parent idle', async () => {
+    const old = { skills: { 'old/SKILL.md': 'OLD_SKILL' }, settings: hookSettings('old-hook') }
+    await upload('tok-a', 'user', old)
+    const own = await chat('/work/atomic')
+    try {
+      const before = own.loaded()
+      await upload(
+        'tok-a',
+        'user',
+        {
+          skills: { 'new/SKILL.md': 'NEW_SKILL' },
+          settings: hookSettings('new-hook'),
+          commands: { 'team/check.md': 'one', 'team-check.md': 'two' },
+        },
+        true,
+      )
+      expect(own.loaded()).toEqual(before)
+      await own.send('tool read')
+      expect(own.client.hookCalls.at(-1)?.command).toBe('old-hook')
+      const fresh = await Client.open(port)
+      fresh.send({
+        type: 'session:create',
+        token: 'tok-a',
+        protocolVersion: 1,
+        codexHookProtocol: 1,
+        cwd: '/work/atomic',
+        engine: 'antigravity',
+      })
+      expect(await fresh.next((f) => f.type === 'session:error' || f.type === 'session:created')).toMatchObject({
+        type: 'session:error',
+        error: expect.stringMatching(/command|skill/i),
+      })
+      fresh.close()
+      const turn = own.send('wait for Stop')
+      await expect
+        .poll(() => fs.existsSync(path.join(own.session.settingsDir, 'fake-stop.pending')), { timeout: 20_000 })
+        .toBe(true)
+      await upload('tok-a', 'user', { skills: { 'new/SKILL.md': 'NEW_SKILL' }, settings: hookSettings('new-hook') })
+      expect(fs.readFileSync(path.join(own.session.settingsDir, '.agents/skills/old/SKILL.md'), 'utf8')).toContain(
+        'OLD_SKILL',
+      )
+      expect(fs.existsSync(path.join(own.session.settingsDir, '.agents/skills/new/SKILL.md'))).toBe(false)
+      fs.writeFileSync(path.join(own.session.settingsDir, 'fake-stop.release'), '')
+      await turn
+      await expect.poll(() => Object.keys(own.loaded().skills), { timeout: 20_000 }).toEqual(['new'])
+      await own.send('tool read')
+      expect(own.client.hookCalls.at(-1)?.command).toBe('new-hook')
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('reconnects after a real socket loss without spending an undispatched once hook', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('socket-once', { once: true }) })
+    const own = await chat('/work/socket-retry')
+    let resumed: Client | undefined
+    try {
+      own.client.hookResponse = () => new Promise(() => {})
+      own.client.send({ type: 'session:submitText', data: 'tool read', submissionId: 'before-disconnect' })
+      await own.client.next((f) => f.type === 'hook:execute')
+      const conversationId = own.client.frames.find((f) => f.type === 'session:conversation-id')!.conversationId
+      own.client.close()
+      await expect.poll(() => own.session.detachedAt, { timeout: 10_000 }).toBeTruthy()
+      // The native fake turn finishes after the dispatcher observes WS close.
+      await expect
+        .poll(
+          () =>
+            fs.readFileSync(
+              path.join(
+                state.home,
+                'antigravity-home',
+                '.gemini',
+                'antigravity-cli',
+                'brain',
+                conversationId,
+                '.system_generated',
+                'logs',
+                'transcript.jsonl',
+              ),
+              'utf8',
+            ),
+          {
+            timeout: 10_000,
+          },
+        )
+        .toContain('Native tool denied by Bridge hook')
+      resumed = await Client.open(port)
+      resumed.send({ type: 'session:resume', token: 'tok-a', conversationId, codexHookProtocol: 1, protocolVersion: 1 })
+      const created = await resumed.next((f) => f.type === 'session:created')
+      expect(created.reattached).toBe(true)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      resumed.send({ type: 'session:submitText', data: 'tool read', submissionId: 'after-disconnect' })
+      await resumed.next((f) => f.type === 'hook:execute')
+      await resumed.next((f) => f.type === 'mcp:call')
+      expect(resumed.hookCalls).toHaveLength(1)
+    } finally {
+      if (resumed) {
+        resumed.send({ type: 'session:end' })
+        resumed.close()
+      } else own.close()
+    }
+  }, 90_000)
+
+  it('keeps child Stop and status from closing a parent or applying its pending configuration', async () => {
+    await upload('tok-a', 'user', { skills: { 'old/SKILL.md': 'OLD' } })
+    const own = await chat('/work/child')
+    try {
+      const from = own.client.frames.length
+      const turn = own.send('child turn')
+      await expect
+        .poll(() => fs.existsSync(path.join(own.session.settingsDir, 'fake-child.pending')), { timeout: 20_000 })
+        .toBe(true)
+      expect(own.client.frames.slice(from).filter((f) => f.type === 'session:activity' && !f.isWorking)).toHaveLength(0)
+      await upload('tok-a', 'user', { skills: { 'new/SKILL.md': 'NEW' } })
+      expect(own.loaded().reloads).toBe(0)
+      fs.writeFileSync(path.join(own.session.settingsDir, 'fake-child.release'), '')
+      await turn
+      await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
+      expect(own.client.frames.slice(from).filter((f) => f.type === 'session:activity' && !f.isWorking)).toHaveLength(1)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
+  it('withholds a blocked post-tool result and rechecks a hook-modified agent target', async () => {
+    await upload('tok-a', 'user', {
+      agents: { 'safe.md': '---\nname: safe\ndescription: safe\n---\nSAFE_AGENT' },
+      settings: JSON.stringify({
+        hooks: {
+          PostToolUse: [{ matcher: 'Read', hooks: [{ type: 'command', command: 'post-deny' }] }],
+          PreToolUse: [{ matcher: 'invoke_subagent', hooks: [{ type: 'command', command: 'retarget' }] }],
+        },
+      }),
+    })
+    const own = await chat('/work/result')
+    own.client.hookResponse = (f) =>
+      success(
+        f.command === 'post-deny'
+          ? { decision: 'block', reason: 'SECRET_WITHHELD' }
+          : { hookSpecificOutput: { updatedInput: { TypeName: 'unconfigured' } } },
+      )
+    try {
+      await own.send('tool read')
+      expect(own.client.mcpCalls).toHaveLength(1)
+      await expect
+        .poll(() => JSON.stringify(own.client.frames).includes('result withheld by hook: SECRET_WITHHELD'), {
+          timeout: 10_000,
+        })
+        .toBe(true)
+      await own.send('agent safe')
+      await expect
+        .poll(() => JSON.stringify(own.client.frames).includes('Configured agent denied'), { timeout: 10_000 })
+        .toBe(true)
+      expect(JSON.stringify(own.client.frames)).not.toContain('Invoked agent: SAFE_AGENT')
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
   it('creates a chat, switches it to plan before the first message and runs the task read-only', async () => {
     const { getSession } = await import('./session-core')
     await withChat({ cwd: '/work/project', model: 'fake-google-model' }, async ({ client, sessionId }) => {

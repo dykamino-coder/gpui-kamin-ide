@@ -22,6 +22,11 @@ export function listSession(sessionId: string): RegisteredHook[] {
   return Array.from(bySession.get(sessionId)?.values() ?? [])
 }
 
+export function removeSessionHooks(sessionId: string, predicate: (hook: RegisteredHook) => boolean): void {
+  const bucket = bySession.get(sessionId)
+  if (bucket) for (const [id, hook] of bucket) if (predicate(hook)) bucket.delete(id)
+}
+
 /**
  * Register every hook in a HookSettings JSON. Returns the same object
  * with each handler annotated by `__hookId` for the rewriter to use.

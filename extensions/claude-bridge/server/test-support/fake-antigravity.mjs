@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { exec, spawn } from 'node:child_process'
+import { parse } from 'yaml'
 
 const home = process.env.HOME
 const isolated = process.env.BRIDGE_FAKE_CLI_HOME
@@ -187,6 +188,38 @@ const mcp = JSON.parse(fs.readFileSync(path.join(workspace, '.agents', 'mcp_conf
 // AGY_CLI_FORCE_FILE_TOKEN_STORAGE, тот же путь, что у agy 1.5.20 после входа.
 const credentials = path.join(app, 'antigravity-oauth-token')
 const state = (name) => path.join(workspace, name)
+// Parse the native discovery files, rather than reading Bridge's sync snapshot.
+let configuration
+let reloads = 0
+function loadConfiguration() {
+  const assets = { rules: {}, skills: {}, agents: {} }
+  const read = (dir, kind, prefix = '', namespace = '') => {
+    if (!fs.existsSync(dir)) return
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name)
+      if (entry.isDirectory()) read(file, kind, `${prefix}${entry.name}/`, namespace)
+      else if (entry.name.endsWith('.md')) {
+        const text = fs.readFileSync(file, 'utf8')
+        const front = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)
+        const meta = front ? parse(front[1]) : {}
+        if (kind === 'skills' && (entry.name !== 'SKILL.md' || !meta.name || !meta.description)) continue
+        if (kind === 'agents' && meta.subagent !== true) continue
+        if (kind === 'agents' && meta.tools?.some((tool) => tool.startsWith('mcp_')))
+          throw new Error('MCP tools are not native agent components')
+        assets[kind][namespace + (meta.name ?? `${prefix}${entry.name}`)] = {
+          meta,
+          body: front ? text.slice(front[0].length) : text,
+        }
+      }
+    }
+  }
+  for (const kind of Object.keys(assets)) read(path.join(workspace, '.agents', kind), kind)
+  for (const entry of readJson(path.join(workspace, '.agents', 'plugins.json')).entries ?? [])
+    for (const kind of Object.keys(assets)) read(path.join(entry.path, kind), kind, '', `${path.basename(entry.path)}:`)
+  configuration = { ...assets, instructions: fs.readFileSync(path.join(workspace, 'GEMINI.md'), 'utf8'), reloads }
+  fs.writeFileSync(state('fake-configuration.json'), JSON.stringify(configuration))
+}
+loadConfiguration()
 // A CLI stuck in a question that does not exit on a polite signal (test option).
 const holdSignals = process.env.FAKE_AGY_HOLD_SIGNALS === '1'
 if (holdSignals) for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(signal, () => {})
@@ -275,6 +308,7 @@ const command = (cmd, data) =>
     child.stdin.end(JSON.stringify(data))
   })
 async function hook(event, extra = {}) {
+  if (!hooks[event]?.length) return {}
   const item = hooks[event][0]
   return command((item.hooks?.[0] ?? item).command, { ...common(), ...extra })
 }
@@ -404,6 +438,15 @@ process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
 async function turn(text) {
+  if (text === '/skills' || text === '/skills reload') {
+    if (text.endsWith(' reload')) {
+      reloads++
+      loadConfiguration()
+    }
+    process.stdout.write(`\r\nSkills: ${Object.keys(configuration.skills).join(', ')}\r\n${PROMPT}`)
+    await status('idle')
+    return
+  }
   if (text === '/exit') {
     child?.kill()
     process.exit(0)
@@ -418,7 +461,7 @@ async function turn(text) {
     turns = 0
     userSteps.length = 0
     createConversation()
-    await status('idle')
+    if (!fs.existsSync(state('fake-defer-clear-id'))) await status('idle')
     process.stdout.write(`\r\nStarted a new conversation (${id})\r\n${PROMPT}`)
     return
   }
@@ -478,7 +521,7 @@ async function turn(text) {
   // first turn starts loading the rest without waiting for them.
   const tools = new Set(declared)
   connect().catch(() => {})
-  await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
+  await hook('PreInvocation', { invocationNum: 1, initialNumSteps: stepIndex, lastUserInput: text })
   // agy's footer during a turn (live 02.12); its prompt's comes back at the end.
   process.stdout.write('\r\nesc to cancel\r\n')
   ranTurn = true
@@ -544,27 +587,59 @@ async function turn(text) {
     const input =
       tool === 'Write'
         ? { file_path: 'written.txt', content: 'fake write' }
-        : { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
+        : { file_path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
     // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
     // format string mcp_%s_%s); run_command is a native tool.
     const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]
     // The hook gets the arguments as a JSON object, the transcript JSON-encodes each value.
-    const encoded = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, JSON.stringify(value)]))
+    const callId = `call-${stepIndex}`
     const permission = await hook('PreToolUse', {
-      toolCall: { name, args, id: `call-${stepIndex}` },
+      toolCall: { name, args, id: callId },
       stepIdx: stepIndex,
     })
-    if (permission.decision === 'auto_approve') {
+    const actual = { ...args, ...permission.overwrite }
+    const encoded = Object.fromEntries(Object.entries(actual).map(([key, value]) => [key, JSON.stringify(value)]))
+    if (['auto_approve', 'allow'].includes(permission.decision)) {
       respond({ tool_calls: [{ name, args: encoded }] })
       if (!listed.has(tool)) throw new Error(`Gateway did not list ${tool}`)
-      const result = await rpc('tools/call', { name: tool, arguments: input })
-      step('MCP_TOOL', 'MODEL', { content: JSON.stringify(result.result ?? result.error) })
+      const result = await rpc('tools/call', { name: tool, arguments: actual })
+      const post = await hook('PostToolUse', {
+        toolCall: { name, args: actual, id: callId },
+        result: result.result,
+        stepIdx: stepIndex,
+      })
+      step('MCP_TOOL', 'MODEL', { content: post.overwriteResult ?? JSON.stringify(result.result ?? result.error) })
+      const next = await hook('PreInvocation', { invocationNum: 2, lastUserInput: text })
+      if (next.injectSteps?.length) respond({ content: JSON.stringify(next.injectSteps) })
     } else {
       respond({ tool_calls: [{ name, args: encoded }] })
       step('RUN_COMMAND', 'MODEL', { status: 'CANCELED', error: 'Native tool denied by Bridge hook' })
     }
   }
-  respond({ content: `Fake response: ${text}` })
+  const skill = text.startsWith('/') ? configuration.skills[text.slice(1).split(' ')[0]] : undefined
+  const agent = text.startsWith('agent ') ? configuration.agents[text.slice(6)] : undefined
+  const delegation = agent
+    ? await hook('PreToolUse', {
+        toolCall: { id: `call-${stepIndex}`, name: 'invoke_subagent', args: { TypeName: text.slice(6) } },
+      })
+    : undefined
+  if (text === 'child turn') {
+    const childId = randomUUID()
+    await hook('PreInvocation', { conversationId: childId, lastUserInput: 'child task' })
+    await hook('Stop', { conversationId: childId, fullyIdle: true, terminationReason: 'completed' })
+    await hook('Status', { conversationId: childId, agent_state: 'idle' })
+    fs.writeFileSync(state('fake-child.pending'), '')
+    while (!fs.existsSync(state('fake-child.release'))) await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  respond({
+    content: agent
+      ? delegation?.decision === 'auto_approve'
+        ? `Invoked agent: ${agent.body}`
+        : 'Configured agent denied'
+      : skill
+        ? `Invoked skill: ${skill.body}`
+        : `Fake response: ${text}`,
+  })
   // Idle не завершает ход, пока Stop.fullyIdle не подтвердит конец.
   await status('idle')
   await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: false })
@@ -584,6 +659,8 @@ async function turn(text) {
   process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
 }
 let line = ''
+let cursor = 0
+let inputEscape = ''
 let queue = Promise.resolve()
 /** Lines entered and not yet run, oldest first. */
 const pendingLines = []
@@ -611,6 +688,7 @@ process.stdin.on('data', (chunk) => {
       userSteps.splice(picker.choice)
       stepIndex = chosen.index
       line = chosen.text
+      cursor = line.length
       picker = null
       fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
       process.stdout.write(`\r\n${PROMPT}${line}`)
@@ -629,10 +707,31 @@ process.stdin.on('data', (chunk) => {
       process.stdout.write(`\r\n${PROMPT}`)
       continue
     }
-    if (char === '\x1b') continue
+    if (inputEscape === '\x1b' && char !== '[' && char !== 'O') inputEscape = ''
+    if (inputEscape) {
+      inputEscape += char
+      if (inputEscape === '\x1b[' || inputEscape === '\x1bO') continue
+      if (/[A-Za-z~]/.test(char)) {
+        const movement = /^(?:\[(\d*)|O)([CD])$/.exec(inputEscape.slice(1))
+        if (movement)
+          cursor = Math.max(
+            0,
+            Math.min(line.length, cursor + Number(movement[1] || 1) * (movement[2] === 'C' ? 1 : -1)),
+          )
+        else if (['\x1b[H', '\x1bOH'].includes(inputEscape)) cursor = 0
+        else if (['\x1b[F', '\x1bOF'].includes(inputEscape)) cursor = line.length
+        inputEscape = ''
+      }
+      continue
+    }
+    if (char === '\x1b') {
+      inputEscape = char
+      continue
+    }
     if ((char === '\r' || char === '\n') && line === '/mcp') {
       // Like agy's /mcp: loads the configured servers now, no model turn.
       line = ''
+      cursor = 0
       panel = true
       panelMode = openPanelMode()
       fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
@@ -660,6 +759,7 @@ process.stdin.on('data', (chunk) => {
         // back into the input line and stay there, unsent.
         if (pendingLines.length) {
           line = pendingLines.splice(0).join(' ')
+          cursor = line.length
           fs.appendFileSync(state('fake-returned-input.txt'), `${line}\n`)
         }
         continue
@@ -675,6 +775,7 @@ process.stdin.on('data', (chunk) => {
     if (char === '\r' || char === '\n') {
       const text = line
       line = ''
+      cursor = 0
       if (text) {
         // agy's own queue: a line entered during a turn waits for it.
         pendingLines.push(text)
@@ -689,9 +790,20 @@ process.stdin.on('data', (chunk) => {
             process.exit(1)
           })
       }
-    } else if (char === '\x15') line = ''
-    else if (char === '\x7f') line = line.slice(0, -1)
-    else line += char
+    } else if (char === '\x15') {
+      line = ''
+      cursor = 0
+    } else if (char === '\x01') cursor = 0
+    else if (char === '\x05') cursor = line.length
+    else if (char === '\x7f') {
+      if (cursor > 0) {
+        line = line.slice(0, cursor - 1) + line.slice(cursor)
+        cursor--
+      }
+    } else {
+      line = line.slice(0, cursor) + char + line.slice(cursor)
+      cursor++
+    }
   }
 })
 process.on('SIGTERM', () => {

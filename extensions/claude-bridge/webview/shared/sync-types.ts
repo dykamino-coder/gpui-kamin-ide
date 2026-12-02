@@ -3,6 +3,7 @@
 // ============================================================================
 
 export interface SyncUserData {
+  rules?: Record<string, string>
   skills: Record<string, string>   // relativePath → fileContent
   agents: Record<string, string>
   commands: Record<string, string> // ~/.claude/commands/*.md — custom slash commands
