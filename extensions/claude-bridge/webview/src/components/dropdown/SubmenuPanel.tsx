@@ -46,9 +46,17 @@ export function SubmenuPanel({ open, inline, label, children }: Props): JSX.Elem
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place)
     ro?.observe(panel)
     window.addEventListener('resize', place)
+    // The first level scrolls under a fixed panel: follow its row. The panel's
+    // own scroll is not a reason to move it.
+    function onScroll(event: Event): void {
+      if (event.target instanceof Node && panel!.contains(event.target)) return
+      place()
+    }
+    document.addEventListener('scroll', onScroll, true)
     return () => {
       ro?.disconnect()
       window.removeEventListener('resize', place)
+      document.removeEventListener('scroll', onScroll, true)
     }
   }, [open, inline])
 

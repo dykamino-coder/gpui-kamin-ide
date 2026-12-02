@@ -17,16 +17,44 @@ function step(list: HTMLElement[], from: Element | null, delta: number): HTMLEle
   return list[(index + delta + list.length) % list.length]
 }
 
-/** Keyboard of a two-level menu: ↑/↓ move between rows or between a
- *  submenu's items, → / Enter / Space open a row's submenu and enter it,
- *  ← / Esc leave the submenu for its row (Esc on a row closes the menu, as the
- *  dropdown does), Enter / Space pick an item. Focus starts on the first row. */
+/** Where the focus goes back when the menu closes and nothing else took it:
+ *  the element focused before the menu opened, else the chat's input. */
+function returnTarget(before: Element | null): HTMLElement | null {
+  if (before instanceof HTMLElement && before !== document.body && before.isConnected) return before
+  const input = document.getElementById('prompt-input')
+  return input instanceof HTMLElement && !(input as HTMLTextAreaElement).disabled ? input : null
+}
+
+/** Keyboard of a two-level menu: ↑/↓ (and Tab / Shift+Tab) move between rows
+ *  or between a submenu's items, Home / End to the first or last, → / Enter /
+ *  Space open a row's submenu and enter it, ← / Esc leave the submenu for its
+ *  row (Esc on a row closes the menu, as the dropdown does), Enter / Space pick
+ *  an item. Focus starts on the first row and, once the menu closes, returns
+ *  where it was (the chat input), so typing goes on after a pick. */
 export function MenuKeys({ open, onExpand, children }: Props): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (open) ref.current?.querySelector<HTMLElement>(ROW)?.focus({ preventScroll: true })
+    if (!open) return
+    const before = document.activeElement
+    ref.current?.querySelector<HTMLElement>(ROW)?.focus({ preventScroll: true })
+    return () => {
+      // Only a focus the menu held (or lost to nothing) goes back: a click
+      // that focused something else keeps it.
+      const active = document.activeElement
+      const held = !active || active === document.body || (ref.current?.contains(active) ?? false)
+      if (held) returnTarget(before)?.focus({ preventScroll: true })
+    }
   }, [open])
+
+  /** The key's target in `list` from `from`, or undefined for another key. */
+  function moveKey(event: KeyboardEvent, list: HTMLElement[], from: Element | null): HTMLElement | undefined | null {
+    if (event.key === 'ArrowDown' || (event.key === 'Tab' && !event.shiftKey)) return step(list, from, 1)
+    if (event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey)) return step(list, from, -1)
+    if (event.key === 'Home') return list[0]
+    if (event.key === 'End') return list[list.length - 1]
+    return null
+  }
 
   function enter(row: HTMLElement): void {
     onExpand(row.dataset.menuRow ?? null)
@@ -44,8 +72,9 @@ export function MenuKeys({ open, onExpand, children }: Props): JSX.Element {
     const row = active.matches(ROW) ? active : null
     if (row) {
       const rows = [...root.querySelectorAll<HTMLElement>(ROW)]
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        step(rows, row, event.key === 'ArrowDown' ? 1 : -1)?.focus()
+      const target = moveKey(event, rows, row)
+      if (target !== null) {
+        target?.focus()
       } else if (event.key === 'ArrowRight' || event.key === 'Enter' || event.key === ' ') {
         enter(row)
       } else return
@@ -56,8 +85,9 @@ export function MenuKeys({ open, onExpand, children }: Props): JSX.Element {
     const owner = panel?.previousElementSibling as HTMLElement | null
     if (!panel || !owner?.matches(ROW)) return
     const items = [...panel.querySelectorAll<HTMLElement>(ITEM)]
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      step(items, active, event.key === 'ArrowDown' ? 1 : -1)?.focus()
+    const target = moveKey(event, items, active)
+    if (target !== null) {
+      target?.focus()
     } else if (event.key === 'Enter' || event.key === ' ') {
       active.click()
     } else if (event.key === 'ArrowLeft' || event.key === 'Escape') {

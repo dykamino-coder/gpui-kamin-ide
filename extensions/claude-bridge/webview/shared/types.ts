@@ -99,6 +99,12 @@ export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
   },
 ]
 
+/** How a server that sends no registry (agent:preferences without `engines`)
+ *  lists an engine's models: such servers predate engine:models and answer
+ *  only the one list request they had. A frozen table of the old protocol,
+ *  like KNOWN_ENGINES; an engine without an entry has no list there. */
+export const LEGACY_MODEL_REQUESTS: Readonly<Partial<Record<AgentEngine, 'codex:models'>>> = { codex: 'codex:models' }
+
 /** The server's shared ChatGPT account, as the chat may show it (no tokens). */
 export interface CodexAccountInfo {
   loggedIn: boolean

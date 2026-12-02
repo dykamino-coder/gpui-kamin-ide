@@ -7,6 +7,7 @@ const f = vi.hoisted(() => ({
   bridge: {
     changeModel: vi.fn(),
     requestEngineModels: vi.fn(),
+    requestCodexModels: vi.fn(),
     setDefaultEngine: vi.fn(),
     newAgentSession: vi.fn(),
     getConfig: vi.fn(),
@@ -29,7 +30,17 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => f.bridge }))
 import { ModelDropdown } from './ModelDropdown'
 import { DropdownOption } from './DropdownOption'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { catalogsLoading, defaultEngine, engineAuth, engineCatalogs, engines, receiveAgentPreferences, receiveEngineModels } from '../../signals/agent'
+import {
+  catalogsLoading,
+  defaultEngine,
+  engineAuth,
+  engineCatalogs,
+  engines,
+  receiveAgentPreferences,
+  receiveEngineModels,
+  receiveLegacyModels,
+  serverListsEngines,
+} from '../../signals/agent'
 import { KNOWN_ENGINES, type TabInfo } from '../../../shared/types'
 
 function render(): VNode<any> {
@@ -101,6 +112,7 @@ function reset(): void {
   receiveEngineModels({ engine: 'codex', models: [gpt] })
   defaultEngine.value = 'claude'
   engineAuth.value = null
+  serverListsEngines.value = null
 }
 
 // What the server pushes in agent:preferences (live on every sign-in change).
@@ -152,12 +164,39 @@ describe('two-level model selector built from the engine registry', () => {
     expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
     tab('claude', 'claude-opus-5-5', { status: 'connected' })
     render()
+    // The server's age is not known until its first agent:preferences.
+    expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
+    receiveAgentPreferences({ defaultEngine: 'claude', engines: [...KNOWN_ENGINES] })
+    render()
     expect(f.bridge.requestEngineModels.mock.calls.map(c => c[1])).toEqual(KNOWN_ENGINES.map(info => info.id))
     // The reply is kept: later renders do not ask again until the menu opens.
     for (const info of KNOWN_ENGINES) receiveEngineModels({ engine: info.id, models: info.id === 'codex' ? [gpt] : [] })
     f.bridge.requestEngineModels.mockReset()
     expect(submenu(render(), 'ChatGPT').some(o => o.name === 'GPT-5.5')).toBe(true)
     expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
+  })
+
+  it('a server without the registry gets the old codex:models request only, and never engine:models', () => {
+    engineCatalogs.value = {}
+    // agent:preferences of a server older than engine:models: no `engines`.
+    receiveAgentPreferences({ defaultEngine: 'claude' })
+    tab('claude', 'claude-opus-5-5', { status: 'connected' })
+    render()
+    expect(f.bridge.requestCodexModels.mock.calls).toEqual([['t1']])
+    render().props.onToggle()
+    expect(f.bridge.requestCodexModels.mock.calls).toEqual([['t1'], ['t1']])
+    expect(f.bridge.requestEngineModels).not.toHaveBeenCalled()
+    // Its reply fills the ChatGPT group; Claude keeps the built-in list.
+    receiveLegacyModels({ models: [gpt], account: { loggedIn: true } })
+    const node = render()
+    expect(submenu(node, 'ChatGPT').map(o => o.name)).toEqual(['GPT-5.5'])
+    expect(submenu(node, 'Claude').some(o => o.name === 'Opus 5.5')).toBe(true)
+    expect(text(node)).not.toContain('Loading')
+    // An engine the old protocol has no list for says so instead of loading forever.
+    expect(text(node)).toContain('No Antigravity models reported by the server.')
+    // A signed-out account comes through the old reply too.
+    receiveLegacyModels({ models: [], account: { loggedIn: false } })
+    expect(row(render(), 'ChatGPT').detail).toContain('not signed in')
   })
 
   it('says the list is loading, then that the server reported none', () => {

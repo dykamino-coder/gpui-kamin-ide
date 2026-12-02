@@ -97,12 +97,14 @@ test('long assistant prose stays complete and readable across streaming and cano
         const entry = window.__jsonlEntries?.['scroll-tab']?.find(e => e.message?.id === 'scroll-message')
         return entry?.__streaming === undefined && JSON.stringify(entry.message.content) === JSON.stringify(expected)
       }, blocks)
-      // Thinking is readable text too, marked by a lightbulb; the answer is the direct children.
+      // Thinking is folded under a brain row; unfolded it is the same readable text. The answer is the direct children.
       const prose = page.locator('.jsonl-entry-assistant > .block-text')
       const thinking = page.locator('.jsonl-entry-assistant .block-thinking')
+      assert.equal(await thinking.locator('.fa-brain').count(), 1)
+      assert.equal(await thinking.locator('.block-text').isVisible(), false, 'thinking is folded by default')
+      await thinking.locator('summary').click()
       assert.equal(await thinking.locator('.block-text').innerText(), blocks[0].thinking)
-      assert.equal(await thinking.locator('.fa-lightbulb').count(), 1)
-      assert.equal((await thinking.innerText()).trim(), blocks[0].thinking, 'no label, no collapsed teaser')
+      await thinking.locator('summary').click()
       await page.waitForFunction(markers => markers.every(marker => document.querySelector('#content-area').innerText.includes(marker)), markers)
       const texts = await prose.allTextContents()
       assert.equal(texts.length, 3)

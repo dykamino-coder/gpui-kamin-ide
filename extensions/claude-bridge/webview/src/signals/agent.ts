@@ -8,10 +8,12 @@ import {
   isAgentEngine,
   KNOWN_ENGINES,
   LEGACY_ENGINE,
+  LEGACY_MODEL_REQUESTS,
   type AgentEngine,
   type AgentEngineInfo,
   type AgentPreferencesPayload,
   type CodexAccountInfo,
+  type CodexModelsPayload,
   type EngineAuthState,
   type EngineModelsPayload,
 } from '../../shared/types'
@@ -65,8 +67,41 @@ function accountReason(engine: AgentEngine, account: CodexAccountInfo): string {
 /** Which engines the server is signed in to; null until the server says. */
 export const engineAuth = signal<EngineAuthState | null>(null)
 
+/** Whether the tab's server sends its engine registry and so answers
+ *  engine:models: false for a server older than both (it ignores engine:models
+ *  and still lists ChatGPT models by codex:models); null until its first
+ *  agent:preferences, which every server sends when a chat connects. */
+export const serverListsEngines = signal<boolean | null>(null)
+
+/** How the selector asks the tab's server for `engine`'s models: by
+ *  engine:models, by the old protocol's own request, or not at all (an old
+ *  server has no list for it). Unknown server: engine:models. */
+export function catalogRequest(engine: AgentEngine): 'engine:models' | 'codex:models' | null {
+  if (serverListsEngines.value !== false) return 'engine:models'
+  return LEGACY_MODEL_REQUESTS[engine] ?? null
+}
+
+/** The old protocol's codex:models reply, kept as that engine's list. */
+export function receiveLegacyModels(data: CodexModelsPayload): void {
+  for (const engine of Object.keys(LEGACY_MODEL_REQUESTS) as AgentEngine[]) {
+    if (LEGACY_MODEL_REQUESTS[engine] !== 'codex:models') continue
+    const account = data.account
+    receiveEngineModels({
+      engine,
+      models: Array.isArray(data.models) ? data.models : [],
+      unavailable: data.unavailable ?? null,
+      signedOut: account && !account.loggedIn ? accountReason(engine, account) : null,
+      ...(data.error ? { error: data.error.message } : {}),
+    })
+  }
+}
+
 export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
-  if (isAgentEngine(data.defaultEngine)) defaultEngine.value = data.defaultEngine
+  if (isAgentEngine(data.defaultEngine)) {
+    defaultEngine.value = data.defaultEngine
+    // A full payload (not an error reply): its `engines` tell the server's age.
+    serverListsEngines.value = Array.isArray(data.engines)
+  }
   if (Array.isArray(data.engines)) {
     const known = data.engines.filter(info => isAgentEngine(info?.id))
     if (known.length) engines.value = known
