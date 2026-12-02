@@ -77,7 +77,7 @@ describe('dashboard account snapshots', () => {
     expect(empty.plan).toBe('plus')
     expect(empty.errors).toEqual([])
   })
-  it('combines complementary unlabelled legacy and keyed account windows', () => {
+  it('keeps unlabelled legacy windows separate from keyed account windows', () => {
     const snapshot = codexSnapshot(
       {},
       parseCodexRateLimits({
@@ -85,7 +85,10 @@ describe('dashboard account snapshots', () => {
         rateLimitsByLimitId: { codex: { primary: { usedPercent: 12, windowDurationMins: 300 } } },
       }),
     )
-    expect(snapshot.windows.map((w) => w.usedPercent)).toEqual([12, 35])
+    expect(snapshot.windows.map((w) => ({ id: w.id, used: w.usedPercent }))).toEqual([
+      { id: '0:1', used: 35 },
+      { id: 'codex:0', used: 12 },
+    ])
   })
   it('reads the stand CLI ISO reset and treats an unstarted epoch window as unknown', () => {
     expect(agyResetTime('2026-12-08T07:19:28Z')).toBe('2026-12-08T07:19:28.000Z')
