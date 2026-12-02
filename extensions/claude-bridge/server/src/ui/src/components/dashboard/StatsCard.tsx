@@ -465,7 +465,7 @@ export function TokensStatsGrid() {
       </Card>
     )
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(420px, 1fr))', gap: 14 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(420px, 100%), 1fr))', gap: 14 }}>
       <div style={{ minWidth: 0 }}>
         <div
           style={{

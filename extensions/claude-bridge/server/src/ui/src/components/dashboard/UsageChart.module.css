@@ -19,6 +19,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* On a phone the title, the engine filter and the period tabs do not fit
+     one line: they wrap instead of pushing the page wider than the screen. */
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .titleRow {
