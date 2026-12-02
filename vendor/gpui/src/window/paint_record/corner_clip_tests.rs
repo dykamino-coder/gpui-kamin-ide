@@ -28,7 +28,7 @@ fn quad(window: &mut Window, x: f32, y: f32) {
 /// The curves of the quads of `operations`, in paint order.
 fn curves(operations: &[PaintOperation]) -> Vec<CornerClip> {
     let quads = operations.iter().filter_map(|operation| match operation {
-        PaintOperation::Primitive(Primitive::Quad(quad)) => Some(quad.corner_clip),
+        PaintOperation::Primitive(Primitive::Quad(quad)) => Some(quad.corner_clip.clip()),
         _ => None,
     });
     quads.collect()

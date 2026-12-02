@@ -113,7 +113,7 @@ impl Window {
             return base..base;
         }
         let delta = base as i32 - groups.start as i32;
-        let still = |_: ScrollNodeId| (Point::default(), Bounds::default(), crate::CornerClip::default());
+        let still = |_: ScrollNodeId| (Point::default(), Bounds::default(), crate::CurveId::NONE);
         // KaminIDE patch: the copied scroll nodes painted in a group's scene
         // land in the scene of its copy, as those of the record's own scene
         // land in the frame's (`replay_scenes_scrolled`, `land_scroll_paint`).

@@ -646,15 +646,19 @@ float quarter_ellipse_sdf(float2 pt, float2 radii) {
 **
 */
 
-// KaminIDE patch: the rounded clip of an `overflow` box the primitive lies in,
+// KaminIDE patch: the rounded clip of the `overflow` boxes a primitive lies in,
 // in device pixels (`CornerClip` in scene/corner_clip.rs, same field order);
 // an empty rectangle clips nothing. Radii: top left, top right, bottom right,
-// bottom left.
+// bottom left. A primitive names it by its node's id in the thread's curve
+// table (`CurveId`, 0: none), which the renderer uploads once per version
+// (`gpui::with_corner_clips`), as a clip node is shared, not copied per draw.
 struct CornerClip {
     Bounds bounds;
     float4 radii_x;
     float4 radii_y;
 };
+
+StructuredBuffer<CornerClip> corner_clips: register(t8);
 
 // KaminIDE patch: vertical corner radii (`CornerEllipse` in scene.rs).
 struct CornerEllipse {
@@ -676,7 +680,7 @@ struct Quad {
     Corners corner_radii;
     Edges border_widths;
     CornerEllipse ellipse;
-    CornerClip corner_clip;
+    uint corner_clip;
     // KaminIDE patch: преобразование квада. Поле обязано идти последним и
     // совпадать с `Quad` в scene.rs — раскладка структуры не проверяется
     // сборкой, расхождение видно только мусором на экране.
@@ -842,7 +846,11 @@ float ellipse_rect_sdf(float2 p, float2 half_size, float4 rx, float4 ry) {
 // pixel centre, the half-pixel edge every quad has (css-overflow-3
 // §corner-clipping; Blink draws an antialiased `ClipRRectOp`, WebRender
 // evaluates the rounded rect per pixel). 1 without a clip.
-float corner_clip_coverage(CornerClip clip, float2 device_position) {
+float corner_clip_coverage(uint id, float2 device_position) {
+    if (id == 0u) {
+        return 1.0;
+    }
+    CornerClip clip = corner_clips[id];
     if (clip.bounds.size.x <= 0.0 || clip.bounds.size.y <= 0.0) {
         return 1.0;
     }
@@ -1273,7 +1281,7 @@ struct Shadow {
     Corners element_corner_radii;
     uint inset;
     uint pad; // align to 8 bytes
-    CornerClip corner_clip;
+    uint corner_clip;
 };
 
 struct ShadowVertexOutput {
@@ -1390,7 +1398,7 @@ struct PathRasterizationSprite {
     Bounds bounds;
     Bounds color_bounds;
     TransformationMatrix color_transform;
-    CornerClip corner_clip;
+    uint corner_clip;
 };
 
 StructuredBuffer<PathRasterizationSprite> path_rasterization_sprites: register(t1);
@@ -1504,7 +1512,7 @@ struct Underline {
     Hsla color;
     float thickness;
     uint wavy;
-    CornerClip corner_clip;
+    uint corner_clip;
 };
 
 struct UnderlineVertexOutput {
@@ -1588,7 +1596,7 @@ struct MonochromeSprite {
     Bounds content_mask;
     Hsla color;
     AtlasTile tile;
-    CornerClip corner_clip;
+    uint corner_clip;
     TransformationMatrix transformation;
 };
 
@@ -1679,7 +1687,7 @@ struct PolychromeSprite {
     AtlasTile tile;
     // KaminIDE patch: cell size of a repeated image (`PolychromeSprite::pattern`); zero: none.
     float2 pattern;
-    CornerClip corner_clip;
+    uint corner_clip;
     // KaminIDE patch: см. `Quad::transformation`.
     TransformationMatrix transformation;
 };
@@ -2322,7 +2330,7 @@ float4 group_tiles_fragment(BlurFragmentInput input): SV_Target {
 // hand the blender premultiplied colour (`blend_source`), the others straight
 // alpha; a quad without a clip keeps its exact bytes.
 float4 quad_clipped(Quad quad, float4 color, float2 device_position) {
-    if (quad.corner_clip.bounds.size.x <= 0.0 || quad.corner_clip.bounds.size.y <= 0.0) {
+    if (quad.corner_clip == 0u) {
         return color;
     }
     float clip = corner_clip_coverage(quad.corner_clip, device_position);

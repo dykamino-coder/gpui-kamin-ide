@@ -121,7 +121,7 @@ impl Scene {
                 && let PaintOperation::Primitive(p) = &mut command
                 && let Some(clip) = p.corner_clip_mut()
             {
-                *clip = corner_mapped(*clip, matrix);
+                *clip = super::corner_clip::mapped(*clip, &|c| corner_mapped(c, matrix));
             }
             scene.replay_image_operation(command, &self.book.images);
         }

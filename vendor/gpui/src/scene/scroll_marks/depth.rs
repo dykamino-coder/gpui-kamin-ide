@@ -36,12 +36,12 @@ impl Scene {
                     let (shift, chain, curve) = node(mark.node);
                     self.scroll.pivot = record::geometry::scrolled(&mut primitive, shift, item.pivot.as_deref()).map(std::rc::Rc::new);
                     primitive.content_mask_mut().bounds = record::geometry::bounds(mark.own, shift);
-                    // Its own curve moved, drawn within the chain's where it is now.
-                    own_curve(&mut primitive, mark.curve.as_deref().map(|own| own.moved(shift)).as_ref());
-                    self.scroll.curve = chained(&mut primitive, curve);
+                    // Its own curve moved with it, drawn under the chain's where it is now.
+                    stepped(&mut primitive, mark.node, curve);
                     self.scroll.open = Some((mark.node, chain));
                     self.copy_image(&primitive, &prev.book.images);
-                    self.replay_operation(self.relabel_owned(PaintOperation::Primitive(primitive)));
+                    let operation = self.landing(PaintOperation::Primitive(primitive));
+                    self.replay_operation(operation);
                 }
                 (PaintOperation::StartLayer(bounds, _), Some(mark)) => {
                     let (shift, chain, _) = node(mark.node);
@@ -59,7 +59,6 @@ impl Scene {
             }
             self.scroll.open = open;
             self.scroll.pivot = pivot;
-            self.scroll.curve = None;
             at += 1;
         }
         for edge in &mut edges[edge..] {

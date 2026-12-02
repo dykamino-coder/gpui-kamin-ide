@@ -1554,15 +1554,15 @@ pub struct Window {
     /// (paint_live_group), which sizes the group by its ink and reach.
     pub(crate) live_reach: Option<std::rc::Rc<dyn LiveEffect>>,
     pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
-    /// KaminIDE patch: the rounded overflow clip of the boxes painting now
-    /// at one scroll level, in device pixels, with that level (the number of
-    /// paint nodes open when it was set): what a primitive painted at that
-    /// level is clipped by itself (`level_corner_clip`, `insert_scene_primitive`).
-    pub(crate) corner_clip: Option<(crate::CornerClip, usize)>,
-    /// KaminIDE patch: the clips the open rounded boxes replaced, innermost
+    /// KaminIDE patch: the curve node of the rounded overflow clips of the
+    /// boxes painting now (`scene::corner_clip`): the innermost box's curve,
+    /// under its outer boxes' node, at the paint node open when it was set.
+    /// A primitive painted now names it (`insert_scene_primitive`).
+    pub(crate) corner_clip: Option<crate::scene::Curve>,
+    /// KaminIDE patch: the nodes the open rounded boxes replaced, innermost
     /// last (`with_child_style`): kept here, not in the frame each level of a
     /// deep document paints through.
-    corner_clips_outer: Vec<Option<(crate::CornerClip, usize)>>,
+    corner_clips_outer: Vec<Option<crate::scene::Curve>>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -3544,7 +3544,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -3589,7 +3589,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -3872,7 +3872,7 @@ impl Window {
         Underline {
             order: 0,
             pad: 0,
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             bounds: self.underline_bounds(origin, width, style),
             content_mask: self.snapped_content_mask(),
             color: style
@@ -4130,6 +4130,9 @@ impl Window {
         self.sample_host_quads(cx);
         self.sample_live_groups(cx);
         self.next_frame.finish(&mut self.rendered_frame);
+        // KaminIDE patch: the curve nodes landing made live while a scene or
+        // a record holds them (`scene::corner_clip`).
+        crate::scene::corner_clip::unpin();
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
         // redraws only there.
@@ -4958,16 +4961,12 @@ impl Window {
     /// keeping the one it replaces (`corner_clips_outer`); whether it did.
     #[inline(never)]
     fn enter_corner_clip(&mut self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> bool {
-        let Some(curve) = self.rounded_overflow_corner_clip(style, bounds, rect) else {
+        let Some(clip) = self.rounded_overflow_corner_clip(style, bounds, rect) else {
             return false;
         };
-        // A box whose curve its place's swallowed: what it paints carries the
-        // place's curve alone, which a landing elsewhere cannot tell from no
-        // curve of its own (`ScrollBook::fused`).
-        if self.corner_clip.is_some_and(|(outer, _)| outer == curve.0) {
-            let scene = &mut self.next_frame.scene.scroll;
-            scene.fused = scene.fused.wrapping_add(1);
-        }
+        // Its own node under the boxes' around it, at the paint node open now:
+        // a landing or a scroll step finds each box's curve by its node.
+        let curve = crate::scene::Curve::intern(clip, self.current_curve(), self.curve_level());
         let outer = self.corner_clip.replace(curve);
         self.corner_clips_outer.push(outer);
         true
@@ -4984,11 +4983,11 @@ impl Window {
     /// KaminIDE patch: the rounded overflow clip of the children of a box
     /// with `style` at `bounds` whose clip rectangle is `rect` (the snapped
     /// content mask, so the curve's straight sides fall on the mask's), in
-    /// device pixels; the number of paint nodes open now goes with it.
-    /// Through a matrix that is not a scale and a translation the curve is
-    /// not a rounded rectangle on the device and only the mask clips.
+    /// device pixels. Through a matrix that is not a scale and a translation
+    /// the curve is not a rounded rectangle on the device and only the mask
+    /// clips.
     #[inline(never)]
-    fn rounded_overflow_corner_clip(&self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> Option<(crate::CornerClip, usize)> {
+    fn rounded_overflow_corner_clip(&self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> Option<crate::CornerClip> {
         if !matches!(self.invalidator.phase(), DrawPhase::Paint) {
             return None;
         }
@@ -5006,14 +5005,7 @@ impl Window {
         if m != TransformationMatrix::unit() {
             clip = crate::scene::affine_transform::corner_mapped(clip, &m);
         }
-        if clip.is_none() {
-            return None;
-        }
-        // Inside an outer rounded clip at the same scroll level both clip the
-        // children; one outside the open paint node is its chain's curve
-        // (`ScrollNodeRecord::curve_chain`), not combined here.
-        let outer = self.level_corner_clip();
-        Some((clip.within(outer).0, self.next_frame.scroll_paint.open.len()))
+        (!clip.is_none()).then_some(clip)
     }
 
     #[inline(never)]
@@ -5858,7 +5850,7 @@ impl Window {
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
             self.insert_scene_primitive(Shadow {
                 order: 0,
-                corner_clip: crate::CornerClip::default(),
+                corner_clip: crate::CurveId::NONE,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(shadow_bounds),
                 content_mask,
@@ -5904,7 +5896,7 @@ impl Window {
             };
             self.insert_scene_primitive(Shadow {
                 order: 0,
-                corner_clip: crate::CornerClip::default(),
+                corner_clip: crate::CurveId::NONE,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(hole),
                 content_mask,
@@ -5980,7 +5972,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let quad = Quad {
             transformation,
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             order: 0,
             bounds: quad.bounds.scale(scale_factor),
             content_mask: self.content_mask().scale(scale_factor),
@@ -6110,7 +6102,7 @@ impl Window {
         self.insert_scene_primitive(Underline {
             order: 0,
             pad: 0,
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             bounds,
             content_mask: self.snapped_content_mask(),
             thickness: self.snap_stroke(style.thickness),
@@ -6215,7 +6207,7 @@ impl Window {
             if subpixel_rendering {
                 self.insert_scene_primitive(SubpixelSprite {
                     order: 0,
-                    corner_clip: crate::CornerClip::default(),
+                    corner_clip: crate::CurveId::NONE,
                     pad: 0,
                     bounds,
                     content_mask,
@@ -6226,7 +6218,7 @@ impl Window {
             } else {
                 self.insert_scene_primitive(MonochromeSprite {
                     order: 0,
-                    corner_clip: crate::CornerClip::default(),
+                    corner_clip: crate::CurveId::NONE,
                     pad: 0,
                     bounds,
                     content_mask,
@@ -6305,7 +6297,7 @@ impl Window {
             let transformation = self.current_transformation();
             self.insert_scene_primitive(PolychromeSprite {
                 pattern: crate::Size::default(),
-                corner_clip: crate::CornerClip::default(),
+                corner_clip: crate::CurveId::NONE,
                 transformation,
                 order: 0,
                 pad: 0,
@@ -6374,7 +6366,7 @@ impl Window {
 
         self.insert_scene_primitive(MonochromeSprite {
             order: 0,
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             pad: 0,
             bounds: final_bounds,
             content_mask,
@@ -6482,7 +6474,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -6555,7 +6547,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
-            corner_clip: crate::CornerClip::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,

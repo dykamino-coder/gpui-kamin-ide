@@ -38,6 +38,7 @@ impl DirectXRenderer {
         self.atlas.gpu_memory(sink);
         if let Some(gradients) = &self.pipelines.quad_pipeline.gradients { gradients.gpu_memory(sink); }
         self.layer_cache.gradient_memory(sink);
+        self.corner_clips_memory(sink);
         let mut whole = |path: &'static str, texture: &ID3D11Texture2D| {
             let bytes = texture_bytes(texture);
             sink(path, bytes, bytes);

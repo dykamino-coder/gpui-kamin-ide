@@ -81,11 +81,13 @@ pub(in crate::scene) fn scrolled(
     Some(moved)
 }
 
-/// The rounded clip moves with the primitive: it is the clip of a box the
-/// primitive's content lies in, painted at the same offset.
+/// The rounded clip moves with the primitive: it is the clip of the boxes
+/// the primitive's content lies in, painted at the same offset (its node's
+/// whole chain moved, `corner_clip::moved`); a landing elsewhere then puts
+/// it under the node of where it lands (`Scene::landing`).
 fn curve(primitive: &mut Primitive, offset: Point<ScaledPixels>) {
     if let Some(clip) = primitive.corner_clip_mut() {
-        *clip = clip.moved(offset);
+        *clip = crate::scene::corner_clip::moved(*clip, offset);
     }
 }
 

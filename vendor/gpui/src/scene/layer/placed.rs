@@ -247,9 +247,15 @@ fn clipped_away(run: &BoxRange, at: Option<Placed>, dest: &Scene) -> Option<BoxR
 /// record lands with that record's carried marks instead, which a later
 /// recording does not repeat: the box paints the layer anew.
 fn landed(run: &BoxRange, dest: &Scene) -> (crate::scene::BoxEnv, bool) {
+    // KaminIDE patch: its curve node lands as its commands do (`Scene::landing`).
+    let id = run.env.curve.id();
+    let curve = match dest.scroll.place.map(|place| place.land(id)) {
+        Some(landed) if landed != id => crate::scene::Curve::of(landed),
+        _ => run.env.curve.clone(),
+    };
     match run.env.node {
-        Some(_) => (run.env, false),
-        None => (crate::scene::BoxEnv { node: dest.scroll.open, ..run.env }, run.replaceable),
+        Some(_) => (crate::scene::BoxEnv { curve, ..run.env.clone() }, false),
+        None => (crate::scene::BoxEnv { node: dest.scroll.open, curve, ..run.env.clone() }, run.replaceable),
     }
 }
 

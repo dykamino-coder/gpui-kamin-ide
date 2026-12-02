@@ -34,7 +34,6 @@ fn item() -> Item {
         placed: rect(0., 20.),
         end: 0,
         pivot: Some(pivot),
-        curve: None,
     }
 }
 
@@ -54,8 +53,8 @@ fn selection_and_culling_use_the_rebuilt_projection() {
 
 #[test]
 fn nested_layer_bounds_follow_current_visible_ink() {
-    let layer = |end| Item { piece: Piece::Layer(0), own: rect(0., 5000.), placed: rect(0., 20.), end, pivot: None, curve: None };
-    let end = || Item { piece: Piece::End, own: Bounds::default(), placed: Bounds::default(), end: 0, pivot: None, curve: None };
+    let layer = |end| Item { piece: Piece::Layer(0), own: rect(0., 5000.), placed: rect(0., 20.), end, pivot: None };
+    let end = || Item { piece: Piece::End, own: Bounds::default(), placed: Bounds::default(), end: 0, pivot: None };
     let run = Run::new(ScrollNodeId(1, 0), vec![layer(5), layer(4), item(), end(), end()]);
     let mut out = Vec::new();
     run.draw(point(ScaledPixels(0.), ScaledPixels(1000.)), 0, (rect(3000., 20.), Default::default()), &mut out);

@@ -31,10 +31,8 @@ impl Frame {
         // landed under (`ScrollBook::run_node`): no node is open then.
         let run = self.scene.scroll.run_node.filter(|_| open.is_none());
         self.scene.scroll.open = self.scene_node(scale).or(run);
-        self.scene.scroll.open_curve = self.open_curve();
         let result = f(&mut self.scene);
         self.scene.scroll.open = None;
-        self.scene.scroll.open_curve = Default::default();
         // What the run's node could not take stays noted in the run's scene:
         // the recording is refused (`Window::paint_box_run`).
         if run.is_some() {
@@ -51,17 +49,6 @@ impl Frame {
             }
         }
         result
-    }
-
-    /// KaminIDE patch: the rounded curve of the clip chain of the node a
-    /// command painted now is marked under (`ScrollNodeRecord::curve_chain`),
-    /// or of the node a box's run painted again lands under.
-    pub(crate) fn open_curve(&self) -> crate::CornerClip {
-        match self.recorded_node() {
-            Some(index) => self.scroll_nodes[index as usize].curve_chain,
-            None if self.scene.scroll.run_node.is_some() => self.scene.scroll.run_curve,
-            None => Default::default(),
-        }
     }
 
     /// The innermost open paint node a command painted now is marked under:
@@ -127,33 +114,38 @@ impl Window {
         // The flat transform painted now, for a mark's move (`TransformPivot`).
         let pivot = self.transform_pivot.clone();
         let mut primitive = primitive.into();
-        // KaminIDE patch: the rounded overflow clips of the boxes painting
-        // now. Those inside the open paint node (`Window::corner_clip` at its
-        // level) are the primitive's own and move with the node's paint;
-        // those outside it are its clip chain's curve (`curve_chain`), which
-        // stays with the node's clip: the mark keeps the own one and a
-        // scrolled replay draws it within the chain's curve where it is then,
-        // as the mask is own ∩ chain (Blink keeps a clip in its clip node's
-        // space, paint_chunks_to_cc_layer.cc:578-596; WebRender in its
-        // spatial node, clip.rs:1085-1092).
-        let own = self.level_corner_clip();
-        let fresh = primitive.corner_clip_mut().filter(|slot| slot.is_none()).map(|slot| *slot = own).is_some();
+        // KaminIDE patch: drawn through the curve node of the rounded boxes
+        // painting now (`Window::corner_clip`). The node keeps each box's
+        // curve with the paint node it was set under, as Blink's clip node
+        // keeps its parent and local space (clip_paint_property_node.h:83-142)
+        // and WebRender's clip tree node its parent (clip.rs:119-156): a
+        // scroll step moves the curves inside the node and takes the chain's
+        // outside it from where the node is then (`corner_clip::stepped`).
+        let curve = self.current_curve();
+        if let Some(slot) = primitive.corner_clip_mut().filter(|slot| slot.is_none()) {
+            *slot = curve;
+        }
         self.next_frame.with_scene_node(scale, |scene| {
-            if fresh {
-                scene.scroll.curve = crate::scene::scroll_marks::chained(&mut primitive, scene.scroll.open_curve);
-            }
             scene.scroll.pivot = pivot;
             scene.insert_primitive(primitive);
-            (scene.scroll.pivot, scene.scroll.curve) = (None, None);
+            scene.scroll.pivot = None;
         });
     }
 
-    /// KaminIDE patch: the rounded overflow clip of the boxes painting now at
-    /// the level of the open paint node (`Window::corner_clip`); a curve set
-    /// at an outer level is the clip chain's of the nodes opened since.
-    pub(crate) fn level_corner_clip(&self) -> crate::CornerClip {
-        let open = self.next_frame.scroll_paint.open.len();
-        self.corner_clip.filter(|(_, at)| *at == open).map(|(clip, _)| clip).unwrap_or_default()
+    /// KaminIDE patch: the curve node of the rounded boxes painting now.
+    pub(crate) fn current_curve(&self) -> crate::CurveId {
+        self.corner_clip.as_ref().map_or(crate::CurveId::NONE, crate::scene::Curve::id)
+    }
+
+    /// KaminIDE patch: the paint node a curve set now is set under: the node
+    /// a command painted now is marked under, or a box run's when it paints
+    /// again (`Frame::with_scene_node`).
+    pub(crate) fn curve_level(&self) -> Option<ScrollNodeId> {
+        let frame = &self.next_frame;
+        match frame.recorded_node() {
+            Some(index) => Some(frame.scroll_nodes[index as usize].id),
+            None => frame.scene.scroll.run_node.map(|(id, _)| id),
+        }
     }
 
     /// The pivot of the current transformation, when it is the matrix the
@@ -183,14 +175,15 @@ impl Window {
     /// scrolled replay instead of refusing it as unmarked paint.
     pub(crate) fn with_copies_marked<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let scale = self.scale_factor();
-        let place = self.level_corner_clip();
+        // A record holds its own boxes' curves (`record_scene`): its copies
+        // are drawn under the curve node of the boxes around where they land,
+        // its own curves set under the paint node open there.
+        let (to, level) = (self.current_curve(), self.curve_level());
+        let place = (!to.is_none() || level.is_some()).then_some(crate::scene::CurveLanding { from: crate::CurveId::NONE, to, level });
         let frame = &mut self.next_frame;
         let open = frame.recorded_node();
         frame.scene.scroll.open = frame.scene_node(scale);
-        frame.scene.scroll.open_curve = frame.open_curve();
-        // A record holds its own boxes' curves (`record_scene`): its copies
-        // are drawn within the curve of the boxes around where they land.
-        frame.scene.scroll.place = crate::scene::CurvePlace { old: Default::default(), new: place };
+        let outer_place = std::mem::replace(&mut frame.scene.scroll.place, place);
         // KaminIDE patch: copied hit entries land under the node too (`hits`).
         frame.scene.hits.landing = open.map(|index| {
             let node = &frame.scroll_nodes[index as usize];
@@ -199,7 +192,7 @@ impl Window {
         let result = f(self);
         let frame = &mut self.next_frame;
         frame.scene.scroll.open = None;
-        (frame.scene.scroll.open_curve, frame.scene.scroll.place) = Default::default();
+        frame.scene.scroll.place = outer_place;
         frame.scene.hits.landing = None;
         if std::mem::take(&mut frame.scene.scroll.lost) {
             if let Some(index) = open {

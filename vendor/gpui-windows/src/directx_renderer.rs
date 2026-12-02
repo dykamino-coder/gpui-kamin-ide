@@ -134,6 +134,8 @@ pub(crate) struct DirectXRenderer {
     unpresented: bool,
     /// KaminIDE patch: the frame the target keeps and the damage of each buffer (`retained`).
     retained: retained::Retained,
+    /// KaminIDE patch: the GPU copy of the curve table (`corner_clips`).
+    corner_clips: Option<corner_clips::CornerClipBuffer>,
 }
 
 /// KaminIDE patch: ресурсы backdrop blur. Копия бэкбуфера (сэмплить
@@ -623,6 +625,7 @@ impl DirectXRenderer {
             font_info: Self::get_font_info(),
             blur: BlurScratch::default(),
             gpu_timer: batch_cost::GpuTimer::new(directx_devices.instrumentation.clone()),
+            corner_clips: None,
             capture: None,
             timing_main: false,
             layer_cache: Default::default(),
@@ -939,6 +942,8 @@ impl DirectXRenderer {
             _ => [0.0f32; 4],
         };
         self.pre_draw(&clear_color, within.is_none())?;
+        // KaminIDE patch: the curve table every primitive of the frame names.
+        self.bind_corner_clips()?;
         // KaminIDE patch: pre_draw wrote the frame parameters for the viewport size.
         let viewport = self.res().viewport;
         self.blur.frame_globals = Some([viewport.Width, viewport.Height]);
@@ -2824,8 +2829,8 @@ struct PathRasterizationSprite {
     bounds: Bounds<ScaledPixels>,
     color_bounds: Bounds<ScaledPixels>,
     color_transform: TransformationMatrix,
-    /// KaminIDE patch: the path's rounded clip (`gpui::CornerClip`).
-    corner_clip: gpui::CornerClip,
+    /// KaminIDE patch: the path's rounded clip, its curve node (`gpui::CurveId`).
+    corner_clip: gpui::CurveId,
 }
 
 #[derive(Clone, Copy)]
@@ -3607,6 +3612,7 @@ mod amd {
 
 mod backdrop;
 mod analytic_gradient;
+mod corner_clips;
 mod layer_cache;
 mod recovery;
 mod batch_cost;

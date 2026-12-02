@@ -3,9 +3,11 @@
 //! clip on both axes is the padding edge rounded by the inner border radii,
 //! css-backgrounds-3 §corner-shaping).
 //!
-//! It travels by value in each instance, as the content mask does: copies,
-//! replays, the scene's sort and the upload carry it with no code of their
-//! own, and a move goes through `record::geometry` with the mask. The shader
+//! A primitive names the clip by the id of its node in the curve table
+//! (`table`): the curve of one box under the curves of the boxes around it.
+//! Copies, replays, the scene's sort and the upload carry the id; a move goes
+//! through `record::geometry` with the mask; paint landing in another place
+//! is drawn under that place's node (`rerooted`, `stepped`). The shader
 //! multiplies the coverage by the clip's antialiased coverage at the pixel
 //! (Blink rasterizes an antialiased `ClipRRectOp`,
 //! paint_chunks_to_cc_layer.cc:589-599; WebRender's fast path evaluates the
@@ -15,8 +17,11 @@
 
 use crate::{Bounds, Point, ScaledPixels};
 
-mod place;
-pub(crate) use place::CurvePlace;
+mod book;
+pub(crate) use book::{CurveLanding, land};
+mod table;
+pub use table::{Curve, CurveId, with_corner_clips};
+pub(crate) use table::{mapped, moved, rerooted, stepped, unpin};
 
 /// A rounded clip rectangle in device pixels; an empty one clips nothing.
 /// The field order is the one of `struct CornerClip` in the shaders.

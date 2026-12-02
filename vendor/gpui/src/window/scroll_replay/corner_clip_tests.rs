@@ -38,7 +38,7 @@ fn quad(window: &mut Window, y: f32) {
 /// The curves of the drawn quads, in paint order.
 fn curves(window: &Window) -> Vec<CornerClip> {
     let quads = window.next_frame.scene.paint_operations.iter().filter_map(|operation| match operation {
-        PaintOperation::Primitive(Primitive::Quad(quad)) => Some(quad.corner_clip),
+        PaintOperation::Primitive(Primitive::Quad(quad)) => Some(quad.corner_clip.clip()),
         _ => None,
     });
     quads.collect()
@@ -303,6 +303,88 @@ fn a_curve_two_nodes_out_stays_and_the_own_curve_moves_within_it(cx: &mut TestAp
                 assert_eq!(curves(window), vec![container, card.within(container).0], "outer step {outer_step}");
                 window.next_frame.clear();
             }
+        })
+        .unwrap();
+}
+
+/// One frame of a rounded scroller (a 50 px box with 10 px corners) holding
+/// a rounded card of `card_height` partly scrolled out past its top and left
+/// padding edges, the card holding a row at `row_y`: painted fresh, or the
+/// row's part `row` replayed in place. The whole frame is recorded for a
+/// later step.
+fn scroller_frame(
+    window: &mut Window,
+    handle: &ScrollHandle,
+    card_height: f32,
+    row_y: f32,
+    row: Option<&RetainedPaint>,
+) -> (RetainedPrepaint, RetainedPaint, Option<RetainedPaint>) {
+    let node = ScrollNodeId::of(handle);
+    let shift = handle.offset().y.0;
+    window.invalidator.set_phase(DrawPhase::Prepaint);
+    let (_, prepaint) = window.record_retained_prepaint(|window| {
+        window.with_scroll_node_prepaint(handle, rect(0., 0., 100., 50.), |_| {});
+    });
+    window.invalidator.set_phase(DrawPhase::Paint);
+    let scroller = rounded(Overflow::Hidden);
+    let mut card = rounded(Overflow::Hidden);
+    card.border_widths = Edges::default();
+    let mut recorded = None;
+    let (_, paint) = window.record_retained_paint(|window| {
+        window.with_child_style(&scroller, rect(0., 0., 100., 50.), |window| {
+            window.with_scroll_node_paint(node, |window| {
+                window.with_child_style(&card, rect(0., -10. + shift, 80., card_height), |window| match row {
+                    Some(row) => {
+                        window.replay_retained_paint(row);
+                    }
+                    None => recorded = Some(window.record_retained_paint(|window| quad(window, row_y + shift)).1),
+                });
+            });
+        });
+    });
+    (prepaint, paint, recorded)
+}
+
+/// Б46-1: a part replayed in place under a rounded scroller after the card
+/// around it grew is drawn through the card's curve now, within the
+/// scroller's, as a fresh paint is; then a step of the scroller replays it
+/// where a fresh paint at the new offset puts it.
+#[crate::test]
+fn a_part_replayed_in_place_under_a_rounded_scroller_takes_the_grown_card_and_steps(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    window
+        .update(cx, |_, window, _| {
+            window.scroll_interest_margin = px(100.);
+            let handle = ScrollHandle::new();
+            handle.set_max_offset(point(px(0.), px(1000.)));
+            let next = |window: &mut Window| {
+                std::mem::swap(&mut window.rendered_frame, &mut window.next_frame);
+                window.next_frame.clear();
+            };
+            // Frame 1: the card 40 px tall, its top 12 px past the scroller's padding edge.
+            let (_, _, row) = scroller_frame(window, &handle, 40., 18., None);
+            let row = row.expect("the row's part");
+            next(window);
+            // Frame 2: the card grew; the row's part is replayed in place.
+            let (prepaint, paint, _) = scroller_frame(window, &handle, 60., 18., Some(&row));
+            let replayed = curves(window);
+            assert_eq!(replayed.len(), 1, "the row is drawn");
+            next(window);
+            let _ = scroller_frame(window, &handle, 60., 18., None);
+            assert_eq!(replayed, curves(window), "the row in the grown card, in place");
+            window.next_frame.clear();
+            // Frame 3: the scroller's step, from the frame that replayed the row.
+            handle.set_offset(point(px(0.), px(-10.)));
+            let plan = window.plan_scrolled_replay(&prepaint, &paint, None).expect("replayed");
+            window.invalidator.set_phase(DrawPhase::Prepaint);
+            window.replay_retained_prepaint_scrolled(&prepaint, &plan);
+            window.invalidator.set_phase(DrawPhase::Paint);
+            window.replay_retained_paint_scrolled(&paint, &plan);
+            let stepped = curves(window);
+            window.next_frame.clear();
+            let _ = scroller_frame(window, &handle, 60., 18., None);
+            assert_eq!(stepped, curves(window), "the step after the replay");
+            window.next_frame.clear();
         })
         .unwrap();
 }

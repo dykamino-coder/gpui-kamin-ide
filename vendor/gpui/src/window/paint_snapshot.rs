@@ -43,7 +43,7 @@ pub struct PaintCtx {
     hit_clip: Option<Rc<crate::scene::HitClip>>,
     /// KaminIDE patch: the rounded overflow clip of the boxes painting at
     /// capture (`Window::corner_clip`): deferred paint is clipped by it too.
-    corner_clip: Option<(crate::CornerClip, usize)>,
+    corner_clip: Option<crate::scene::Curve>,
 }
 
 /// KaminIDE patch: the release-scope bit of `PaintCtx::ink_scope`.
@@ -126,7 +126,7 @@ impl Window {
             scroll_swapped: false,
             hit_space: self.hit_space,
             hit_clip: self.hit_clip.clone(),
-            corner_clip: self.corner_clip,
+            corner_clip: self.corner_clip.clone(),
         }
     }
 

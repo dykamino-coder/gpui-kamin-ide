@@ -38,7 +38,7 @@ impl Window {
             painter,
             hover,
             node: self.next_frame.scene_node(self.scale_factor()),
-            curve: Some((self.level_corner_clip(), self.next_frame.open_curve())).filter(|(own, chain)| !own.is_none() || !chain.is_none()),
+            curve: self.corner_clip.clone().unwrap_or_default(),
         };
         let area = self.box_area(&env);
         if !self.next_frame.scene.open_box(owner, area, env) {
@@ -138,13 +138,13 @@ impl Window {
             let (area, mut env, placed) = {
                 let content = layer.0.content.borrow();
                 let b = &content.boxes[at];
-                (b.area, b.env, b.placed)
+                (b.area, b.env.clone(), b.placed)
             };
             // The run now records the hover the box shows now.
             env.hover = env.hover.map(|(id, _)| (id, self.hover_shown(id, cx)));
             // A run in a stacking layer keeps the layer's order
             // (`SceneLayer::plan_layer_run`): only band pieces are there.
-            let (scene, bindings) = self.paint_box_run(owner, area, env, placed.is_none(), cx, &mut paint)?;
+            let (scene, bindings) = self.paint_box_run(owner, area, env.clone(), placed.is_none(), cx, &mut paint)?;
             // A run placed from a paint record: the new commands are placed the same way.
             let (scene, bindings) = match placed {
                 Some(placed) => crate::scene::place_run(scene, bindings, placed, env.node)?,
@@ -249,15 +249,12 @@ impl Window {
         let restored = if unit { Vec::new() } else { vec![env.transformation] };
         let transforms = mem::replace(&mut self.transformation_stack, restored);
         self.box_fill = env.fill;
-        // Its own curve at the level it paints at now, within the chain's
-        // curve of the node its recording landed under (`run_curve`).
-        let level = self.next_frame.scroll_paint.open.len();
-        let curve = mem::replace(&mut self.corner_clip, env.curve.map(|(own, _)| (own, level)));
-        self.next_frame.scene.scroll.run_curve = env.curve.map(|(_, chain)| chain).unwrap_or_default();
+        // Under the curve node it was recorded under.
+        let curve = mem::replace(&mut self.corner_clip, Some(env.curve.clone()).filter(|curve| !curve.id().is_none()));
         // The unrounded box its border snapping read when it was recorded.
         let exact = mem::replace(&mut self.raster_frame.exact_bounds, env.exact.map(|exact| (env.bounds, exact)));
         self.next_frame.scene.scroll.run_node = env.node.filter(|_| landed);
-        self.next_frame.scene.open_box(owner, area, env);
+        self.next_frame.scene.open_box(owner, area, env.clone());
         self.with_rem_size(Some(env.rem_size), |window| {
             window.with_paint_owner(owner, |window| paint(window, cx, &env))
         });

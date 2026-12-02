@@ -9,7 +9,7 @@
 //! frame moves the node's ranges and masks through it.
 
 use super::*;
-use crate::scene::scroll_marks::{self, ScrollMark, carry::Carry};
+use crate::scene::scroll_marks::{ScrollMark, carry::Carry};
 
 impl Scene {
     /// Insert `primitive`, the copy of a command marked `mark` (dormant or
@@ -34,12 +34,11 @@ impl Scene {
         let chain = primitive.content_mask().bounds.intersect(&clip);
         let own = Bounds { origin: mark.own.origin + shift, size: mark.own.size }.intersect(&clip);
         primitive.content_mask_mut().bounds = own;
-        // Its drawn curve moved as its mask; its own curve as its own mask.
-        let curve = mark.curve.as_deref().map(|own| scroll_marks::shared_curve(own.moved(shift)));
-        let outer = (self.scroll.open.replace((mark.node, chain)), self.scroll.pivot.take(), std::mem::replace(&mut self.scroll.curve, curve));
+        // Its curve node moved with it (`record::geometry`).
+        let outer = (self.scroll.open.replace((mark.node, chain)), self.scroll.pivot.take());
         self.scroll.pivot = pivot;
         self.insert_image_primitive(primitive, images);
-        (self.scroll.open, self.scroll.pivot, self.scroll.curve) = outer;
+        (self.scroll.open, self.scroll.pivot) = outer;
     }
 
     /// The landing map of a segment copy of this draft, moved by `offset`

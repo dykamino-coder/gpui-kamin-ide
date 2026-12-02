@@ -118,18 +118,13 @@ impl Scene {
         let (offset, clip) = self.scroll.carry.as_ref().map(|carry| (carry.offset, carry.clip))?;
         let moved = |bounds: Bounds<ScaledPixels>| Bounds { origin: bounds.origin + offset, size: bounds.size };
         let own = clip.map_or(moved(mark.own), |clip| moved(mark.own).intersect(&clip));
-        // Its own curve lands as the copy's (`Scene::replay_shifted` drew it within the place's).
-        let place = self.scroll.place;
-        let curve = mark.curve.as_deref().map(|curve| shared_curve(place.landed(curve.moved(offset)).0));
-        let mut mark = ScrollMark { own, placed: moved(mark.placed), curve, ..mark };
+        // Its curve is the primitive's own id, landed with it (`Scene::landing`).
+        let mut mark = ScrollMark { own, placed: moved(mark.placed), ..mark };
         match operation {
             PaintOperation::Primitive(primitive) => {
                 if mark.placed.intersect(&own).is_empty() {
                     return None;
                 }
-                // Drawn within the curve of the chain of the node it lands under.
-                let landed = chained(primitive, self.scroll.open_curve);
-                mark.curve = mark.curve.take().or(landed);
                 let pivot = mark.pivot.take().filter(|_| offset == Point::default());
                 mark.pivot = self.copied_pivot(primitive, index, false).or(pivot);
                 if !shown {

@@ -30,6 +30,7 @@ pub struct ScrollReplay {
 
 #[derive(Clone, Copy)]
 pub(super) struct PlannedNode {
+    id: ScrollNodeId,
     offset: Point<Pixels>,
     /// Shift of the node's children since the record (window pixels).
     shift: Point<Pixels>,
@@ -39,10 +40,10 @@ pub(super) struct PlannedNode {
     chain: Bounds<Pixels>,
     interest: Bounds<Pixels>,
     visibility_changed: bool,
-    /// KaminIDE patch: the curve of its clip chain where it is now (device
-    /// pixels): its `curve` moved with its parent's paint, within the
-    /// parent's (`ScrollNodeRecord::curve_chain`).
-    curve: crate::CornerClip,
+    /// KaminIDE patch: the curve node of the boxes around it where it is
+    /// now: its `curve` with the curves set inside the parent moved with the
+    /// parent's paint, under the parent's (`corner_clip::stepped`).
+    curve: crate::CurveId,
 }
 
 impl ScrollReplay {
@@ -385,9 +386,11 @@ impl Window {
                 // parent's chain curve where it is now.
                 // A node whose parent the plan does not move keeps its chain's.
                 let curve = match parent {
-                    None => node.curve_chain,
-                    Some(parent) if node.anchored => node.curve.within(parent.curve).0,
-                    Some(parent) => node.curve.moved(parent.device_shift(self.scale_factor())).within(parent.curve).0,
+                    None => node.curve.id(),
+                    Some(parent) => {
+                        let shift = if node.anchored { Point::default() } else { parent.device_shift(self.scale_factor()) };
+                        crate::scene::corner_clip::stepped(crate::scene::corner_clip::moved(node.curve.id(), shift), parent.id, parent.curve)
+                    }
                 };
                 // A move by a fraction of a device pixel lands its paint between
                 // the pixels a fresh paint there snaps to: it is built. A
@@ -419,7 +422,7 @@ impl Window {
                 }
                 slots.insert(index as u32, plan.nodes.len());
                 plan.by_id.insert(node.id, plan.nodes.len());
-                plan.nodes.push(PlannedNode { offset: new, shift, whole: !follower, clip, chain, interest, visibility_changed: visible != node.visible, curve });
+                plan.nodes.push(PlannedNode { id: node.id, offset: new, shift, whole: !follower, clip, chain, interest, visibility_changed: visible != node.visible, curve });
             }
         }
         // Paint that follows a moved node's offset outside it (a thumb).

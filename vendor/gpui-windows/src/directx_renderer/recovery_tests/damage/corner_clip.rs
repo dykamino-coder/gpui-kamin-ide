@@ -6,7 +6,7 @@
 
 use super::*;
 use gpui::{
-    AtlasKey, CornerClip, CornerEllipse, FontId, GlyphId, ImageId, MonochromeSprite, Path, PlatformAtlas, PolychromeSprite,
+    AtlasKey, CornerClip, CornerEllipse, Curve, CurveId, FontId, GlyphId, ImageId, MonochromeSprite, Path, PlatformAtlas, PolychromeSprite,
     RenderGlyphParams, RenderImageParams, SubpixelSprite, TransformationMatrix, Underline, point, px,
 };
 use std::borrow::Cow;
@@ -48,7 +48,7 @@ fn glyph_tile(r: &DirectXRenderer, subpixel: bool) -> gpui::AtlasTile {
 }
 
 /// A filled rectangle over the whole target as a path (two triangles).
-fn rect_path(ink: gpui::Hsla,clip: CornerClip) -> Path<ScaledPixels> {
+fn rect_path(ink: gpui::Hsla, clip: CurveId) -> Path<ScaledPixels> {
     let (w, h) = (CW as f32, CH as f32);
     let mut path = Path::new(point(px(0.), px(0.)));
     for (x, y) in [(w, 0.), (w, h), (0., h)] {
@@ -60,8 +60,9 @@ fn rect_path(ink: gpui::Hsla,clip: CornerClip) -> Path<ScaledPixels> {
     path.scale(1.)
 }
 
-/// One black primitive of `kind` over the whole target, through `clip`.
-fn scene(r: &DirectXRenderer, kind: &str, clip: CornerClip) -> Scene {
+/// One black primitive of `kind` over the whole target, through the curve
+/// node `clip` (held by the caller).
+fn scene(r: &DirectXRenderer, kind: &str, clip: CurveId) -> Scene {
     // Black over the white opaque frame.
     let ink = hsla(0., 0., 0., 1.);
     let all = b(0., 0., CW as f32, CH as f32);
@@ -160,7 +161,8 @@ fn a_rounded_clip_cuts_every_instance_kind_alike_on_both_adapters() {
             s
         });
         for kind in ["quad", "elliptical quad", "shadow", "underline", "sprite", "mono glyph", "subpixel glyph", "path"] {
-            let (plain, rounded) = (scene(&r, kind, CornerClip::default()), scene(&r, kind, clip()));
+            let curve = Curve::new(clip());
+            let (plain, rounded) = (scene(&r, kind, CurveId::NONE), scene(&r, kind, curve.id()));
             let unclipped = image(&mut r, &plain);
             let clipped = image(&mut r, &rounded);
             let px = |f: &[u8], x, y| f[at(x, y)..at(x, y) + 4].to_vec();
