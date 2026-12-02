@@ -4,7 +4,7 @@
 // reported figure where it sent one (agy), else its registry price table.
 
 import { signal } from '@preact/signals'
-import { useEffect } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, type CostSeries } from '../../services/api-client'
 import { createRequestOwner } from '../../utils/latest-request'
 import { formatTokens } from '../../utils/formatters'
@@ -37,13 +37,27 @@ async function load(days: Period): Promise<void> {
   if (requests.isCurrent(token)) loading.value = false
 }
 
-const W = 720
+/** Drawn at the width it is shown at: axis text keeps its size on a phone. */
+const MIN_W = 280
+/** The usage chart's column (UsageChart.module.css .chartWrap). */
+const MAX_W = 680
 const H = 180
 const PAD = { l: 48, r: 8, t: 8, b: 22 }
 
 export function SpendChart() {
   useEffect(() => {
     void load(period.value)
+  }, [])
+  const wrap = useRef<HTMLDivElement>(null)
+  const [W, setW] = useState(720)
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) =>
+      setW(Math.min(MAX_W, Math.max(MIN_W, Math.round(entry!.contentRect.width)))),
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
   }, [])
   const engines = dashboardEngines.value
   const filter = engineFilter.value
@@ -52,9 +66,7 @@ export function SpendChart() {
   const color = (id: string) => engines.find((e) => e.id === id)?.color ?? 'var(--accent-blue)'
   const name = (id: string) => engines.find((e) => e.id === id)?.displayName ?? id
   const days = spendDays(
-    data && filter !== 'all'
-      ? { ...data, hours: data.hours.filter((h) => h.engine === filter) }
-      : data,
+    data && filter !== 'all' ? { ...data, hours: data.hours.filter((h) => h.engine === filter) } : data,
     engines.map((e) => e.id),
     period.value,
   )
@@ -64,7 +76,8 @@ export function SpendChart() {
   const ch = H - PAD.t - PAD.b
   const slot = cw / days.length
   const bar = Math.max(2, Math.min(18, slot * 0.7))
-  const labelEvery = Math.ceil(days.length / 8)
+  // One date label per ~72 px.
+  const labelEvery = Math.ceil(days.length / Math.max(2, Math.floor(cw / 72)))
   const hover = hoverDay.value === null ? null : days[hoverDay.value]
   const empty = !loading.value && days.every((d) => d.total === 0)
 
@@ -127,7 +140,7 @@ export function SpendChart() {
         })}
       </div>
 
-      <div class={chart.chartArea} style={{ minHeight: 0 }}>
+      <div class={chart.chartArea} style={{ minHeight: 0 }} ref={wrap}>
         {loading.value && !data ? (
           <div class={chart.loading}>
             <i class="fa-solid fa-spinner fa-spin" />
@@ -138,7 +151,9 @@ export function SpendChart() {
           <div class={chart.chartWrap} style={{ position: 'relative' }}>
             <svg
               viewBox={`0 0 ${W} ${H}`}
-              style={{ width: '100%', display: 'block' }}
+              width={W}
+              height={H}
+              style={{ display: 'block' }}
               role="img"
               aria-label={`Spend per day over the last ${period.value} days`}
               onMouseLeave={() => {
