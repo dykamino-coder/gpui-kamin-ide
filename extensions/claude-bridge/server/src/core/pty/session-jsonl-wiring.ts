@@ -16,6 +16,7 @@ import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession, SessionConfig } from './types'
+import type { JsonlEntry } from '../../shared/jsonl-types'
 
 export interface JsonlWiringHooks {
   /** Persist old→new id when the conversation file changes (auto-compact). */
@@ -55,6 +56,17 @@ function startJsonlWatcher(
   // Bind frames to this watcher's file, even while the launcher's next
   // identity has already been announced and the old tail is being stopped.
   let identityStamp = conversationIdentityStamp(session)
+  const captureSubagentSender = () => {
+    const owner = identityStamp
+    return (agentName: string, entries: JsonlEntry[], agentId?: string) =>
+      trySendToClient(session.ws, {
+        type: 'jsonl:subagent-entries',
+        ...owner,
+        agentName,
+        agentId,
+        entries: leanEntries(entries),
+      })
+  }
   const { tokenId, userName } = session
   // A multi-engine conversation shows the client its unified log (in the
   // conversation's own directory, already on disk); the engine's native
@@ -149,20 +161,14 @@ function startJsonlWatcher(
         }
       })()
     },
-    (agentName, entries, agentId) =>
-      trySendToClient(session.ws, {
-        type: 'jsonl:subagent-entries',
-        ...identityStamp,
-        agentName,
-        agentId,
-        entries: leanEntries(entries),
-      }),
+    captureSubagentSender(),
     () => resetJsonlStats(session),
     (entry) => accumulateJsonlStats(session, entry),
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.
     () => socketWritable(session.ws),
     config.history,
+    captureSubagentSender,
   )
   // Sub-agents of the running engine live under its native session.
   if (conversation) jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)
