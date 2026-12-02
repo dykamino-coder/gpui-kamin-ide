@@ -226,6 +226,7 @@ fn solid_quad(
         corner_radii: Corners::default(),
         border_widths: Edges::default(),
         ellipse: Default::default(),
+        corner_clip: Default::default(),
         // KaminIDE patch: overlay geometry is already in device coordinates.
         transformation: Default::default(),
     }

@@ -159,6 +159,7 @@ mod tests {
     fn page(index: u32) -> PolychromeSprite {
         PolychromeSprite {
             pattern: gpui::Size::default(),
+            corner_clip: Default::default(),
             order: 0,
             pad: 0,
             grayscale: false.into(),

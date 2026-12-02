@@ -200,6 +200,7 @@ fn env() -> super::BoxEnv {
         painter: crate::scene::RunPainter::Box(crate::scene::BoxContents::Own),
         hover: None,
         node: None,
+        curve: Default::default(),
     }
 }
 
@@ -227,7 +228,7 @@ fn host_runs_are_held_apart_from_box_and_band_runs_even_empty() {
     let area = rect(0., 0., 30., 12.);
     // An empty host run (a line painted without decorations) is kept: a
     // decoration that appears is recorded into it.
-    assert!(scene.open_box(7, area, state));
+    assert!(scene.open_box(7, area, state.clone()));
     let empty = scene.close_box().unwrap();
     assert!(scene.open_box(7, area, state));
     scene.insert_primitive(quad(area, red(), 1.));

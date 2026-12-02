@@ -163,6 +163,7 @@ impl ReplayBuffers {
             scroll_swapped: false,
             hit_space: b.hit_space,
             hit_clip: b.hit_clip.clone(),
+            corner_clip: b.corner_clip.clone(),
         }
     }
 

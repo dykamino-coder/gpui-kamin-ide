@@ -82,7 +82,7 @@ impl Window {
         }
         self.allow_replayed(record);
         let made = base..self.next_frame.scene.groups.len();
-        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(made)
+        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(made).placed_as(record)
     }
 
     /// Hand the box runs painted in group `index` (nested groups' runs
@@ -126,7 +126,7 @@ impl Window {
             frame.scene.adopt_backdrops(backdrops);
         }
         let base = frame.scene.groups.len() as i32;
-        let still = |_: crate::ScrollNodeId| (Point::default(), Bounds::default());
+        let still = |_: crate::ScrollNodeId| (Point::default(), Bounds::default(), crate::CurveId::NONE);
         let groups = source.groups.iter().map(|group| Scene::replayed_group(group, base, None, &still));
         frame.scene.groups.extend(groups.collect::<Vec<_>>());
         let landed = frame.scene.paint_operations.len();

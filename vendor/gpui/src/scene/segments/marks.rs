@@ -34,6 +34,7 @@ impl Scene {
         let chain = primitive.content_mask().bounds.intersect(&clip);
         let own = Bounds { origin: mark.own.origin + shift, size: mark.own.size }.intersect(&clip);
         primitive.content_mask_mut().bounds = own;
+        // Its curve node moved with it (`record::geometry`).
         let outer = (self.scroll.open.replace((mark.node, chain)), self.scroll.pivot.take());
         self.scroll.pivot = pivot;
         self.insert_image_primitive(primitive, images);

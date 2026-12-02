@@ -7,6 +7,8 @@ mod plan;
 mod validation;
 #[cfg(test)]
 mod scroll_tests;
+#[cfg(test)]
+mod corner_clip_tests;
 pub(super) mod segments;
 pub use plan::{PaintGroupDescriptor, PaintPlan, PaintScopeDescriptor};
 pub use segments::{PaintSegment, PaintSegmentId, PaintSegmentRecords, PaintSegmentClips, PaintSegmentSlice};

@@ -1555,6 +1555,15 @@ pub struct Window {
     /// (paint_live_group), which sizes the group by its ink and reach.
     pub(crate) live_reach: Option<std::rc::Rc<dyn LiveEffect>>,
     pub(crate) hit_clip: Option<Rc<crate::scene::HitClip>>,
+    /// KaminIDE patch: the curve node of the rounded overflow clips of the
+    /// boxes painting now (`scene::corner_clip`): the innermost box's curve,
+    /// under its outer boxes' node, at the paint node open when it was set.
+    /// A primitive painted now names it (`insert_scene_primitive`).
+    pub(crate) corner_clip: Option<crate::scene::Curve>,
+    /// KaminIDE patch: the nodes the open rounded boxes replaced, innermost
+    /// last (`with_child_style`): kept here, not in the frame each level of a
+    /// deep document paints through.
+    corner_clips_outer: Vec<Option<crate::scene::Curve>>,
     /// KaminIDE patch: the innermost transformed-subtree hit scope during prepaint.
     hit_scope: Option<Rc<hit_transform::HitScope>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -2528,6 +2537,8 @@ impl Window {
             hit_space: 0,
             live_reach: None,
             hit_clip: None,
+            corner_clip: None,
+            corner_clips_outer: Vec::new(),
             hit_scope: None,
             element_opacity: 1.0,
             corner_ellipse: None,
@@ -3534,6 +3545,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -3578,6 +3590,7 @@ impl Window {
         let transformation = self.current_transformation();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -3860,6 +3873,7 @@ impl Window {
         Underline {
             order: 0,
             pad: 0,
+            corner_clip: crate::CurveId::NONE,
             bounds: self.underline_bounds(origin, width, style),
             content_mask: self.snapped_content_mask(),
             color: style
@@ -4117,6 +4131,9 @@ impl Window {
         self.sample_host_quads(cx);
         self.sample_live_groups(cx);
         self.next_frame.finish(&mut self.rendered_frame);
+        // KaminIDE patch: the curve nodes landing made live while a scene or
+        // a record holds them (`scene::corner_clip`).
+        crate::scene::corner_clip::unpin();
         // KaminIDE patch: where the new scene paints otherwise than the one this
         // window drew last (scene/damage.rs); a renderer that keeps its target
         // redraws only there.
@@ -4919,12 +4936,15 @@ impl Window {
         if let Some(text) = style.text_style() {
             self.push_text_style_ref(text);
         }
-        let _clip_scope = self.push_content_mask(style.overflow_mask_snapped(bounds, self));
+        let mask = style.overflow_mask_snapped(bounds, self);
+        let _clip_scope = self.push_content_mask(mask);
         // KaminIDE patch: a rounded overflow clip clips the hit entries of
         // the children by its curve (the content mask is its rectangle).
         // Deep documents paint through this frame once per level: the clip
         // is computed out of line and only a clipping box nests a scope.
-        let outer = self.rounded_overflow_hit_clip(style, bounds).map(|clip| self.hit_clip.replace(clip));
+        let outer = mask.and_then(|_| self.rounded_overflow_hit_clip(style, bounds)).map(|clip| self.hit_clip.replace(clip));
+        // KaminIDE patch: and the pixels of the children by the same curve.
+        let curved = mask.is_some_and(|mask| self.enter_corner_clip(style, bounds, mask.bounds));
         let result = self.with_restore(depth, |window, depth| {
             window.text_style_stack = std::mem::take(&mut depth.0);
             window.content_mask_stack.truncate(depth.1);
@@ -4932,7 +4952,61 @@ impl Window {
         if let Some(outer) = outer {
             self.hit_clip = outer;
         }
+        if curved {
+            self.leave_corner_clip();
+        }
         result
+    }
+
+    /// KaminIDE patch: set the rounded overflow clip of a box's children,
+    /// keeping the one it replaces (`corner_clips_outer`); whether it did.
+    #[inline(never)]
+    fn enter_corner_clip(&mut self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> bool {
+        let Some(clip) = self.rounded_overflow_corner_clip(style, bounds, rect) else {
+            return false;
+        };
+        // Its own node under the boxes' around it, at the paint node open now:
+        // a landing or a scroll step finds each box's curve by its node.
+        let curve = crate::scene::Curve::intern(clip, self.current_curve(), self.curve_level());
+        let outer = self.corner_clip.replace(curve);
+        self.corner_clips_outer.push(outer);
+        true
+    }
+
+    /// KaminIDE patch: restore the clip `enter_corner_clip` replaced.
+    #[inline(never)]
+    fn leave_corner_clip(&mut self) {
+        if let Some(outer) = self.corner_clips_outer.pop() {
+            self.corner_clip = outer;
+        }
+    }
+
+    /// KaminIDE patch: the rounded overflow clip of the children of a box
+    /// with `style` at `bounds` whose clip rectangle is `rect` (the snapped
+    /// content mask, so the curve's straight sides fall on the mask's), in
+    /// device pixels. Through a matrix that is not a scale and a translation
+    /// the curve is not a rounded rectangle on the device and only the mask
+    /// clips.
+    #[inline(never)]
+    fn rounded_overflow_corner_clip(&self, style: &Style, bounds: Bounds<Pixels>, rect: Bounds<Pixels>) -> Option<crate::CornerClip> {
+        if !matches!(self.invalidator.phase(), DrawPhase::Paint) {
+            return None;
+        }
+        let (edge, rx, ry) = style.overflow_corner_clip(bounds, self.rem_size())?;
+        // The curve's rectangle is the mask's (snapped, so their straight sides
+        // meet) past what the mask alone cuts (a scrollbar's gutter, a clamp).
+        let mask = style.overflow_mask(bounds, self.rem_size())?.bounds;
+        let rect = Bounds::from_corners(
+            point(rect.left() - (mask.left() - edge.left()), rect.top() - (mask.top() - edge.top())),
+            point(rect.right() + (edge.right() - mask.right()), rect.bottom() + (edge.bottom() - mask.bottom())),
+        );
+        let scale = self.scale_factor();
+        let mut clip = crate::CornerClip { bounds: rect.scale(scale), radii_x: rx.map(|r| r * scale), radii_y: ry.map(|r| r * scale) };
+        let m = self.current_transformation();
+        if m != TransformationMatrix::unit() {
+            clip = crate::scene::affine_transform::corner_mapped(clip, &m);
+        }
+        (!clip.is_none()).then_some(clip)
     }
 
     #[inline(never)]
@@ -5777,6 +5851,7 @@ impl Window {
             let shadow_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
             self.insert_scene_primitive(Shadow {
                 order: 0,
+                corner_clip: crate::CurveId::NONE,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(shadow_bounds),
                 content_mask,
@@ -5822,6 +5897,7 @@ impl Window {
             };
             self.insert_scene_primitive(Shadow {
                 order: 0,
+                corner_clip: crate::CurveId::NONE,
                 blur_radius: shadow.blur_radius.scale(scale_factor),
                 bounds: self.cover_bounds(hole),
                 content_mask,
@@ -5897,6 +5973,7 @@ impl Window {
         let scale_factor = self.scale_factor();
         let quad = Quad {
             transformation,
+            corner_clip: crate::CurveId::NONE,
             order: 0,
             bounds: quad.bounds.scale(scale_factor),
             content_mask: self.content_mask().scale(scale_factor),
@@ -6026,6 +6103,7 @@ impl Window {
         self.insert_scene_primitive(Underline {
             order: 0,
             pad: 0,
+            corner_clip: crate::CurveId::NONE,
             bounds,
             content_mask: self.snapped_content_mask(),
             thickness: self.snap_stroke(style.thickness),
@@ -6130,6 +6208,7 @@ impl Window {
             if subpixel_rendering {
                 self.insert_scene_primitive(SubpixelSprite {
                     order: 0,
+                    corner_clip: crate::CurveId::NONE,
                     pad: 0,
                     bounds,
                     content_mask,
@@ -6140,6 +6219,7 @@ impl Window {
             } else {
                 self.insert_scene_primitive(MonochromeSprite {
                     order: 0,
+                    corner_clip: crate::CurveId::NONE,
                     pad: 0,
                     bounds,
                     content_mask,
@@ -6218,6 +6298,7 @@ impl Window {
             let transformation = self.current_transformation();
             self.insert_scene_primitive(PolychromeSprite {
                 pattern: crate::Size::default(),
+                corner_clip: crate::CurveId::NONE,
                 transformation,
                 order: 0,
                 pad: 0,
@@ -6286,6 +6367,7 @@ impl Window {
 
         self.insert_scene_primitive(MonochromeSprite {
             order: 0,
+            corner_clip: crate::CurveId::NONE,
             pad: 0,
             bounds: final_bounds,
             content_mask,
@@ -6393,6 +6475,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,
@@ -6465,6 +6548,7 @@ impl Window {
         let before = self.next_frame.scene.len();
         self.insert_scene_primitive(PolychromeSprite {
             pattern: crate::Size::default(),
+            corner_clip: crate::CurveId::NONE,
             transformation,
             order: 0,
             pad: 0,

@@ -118,6 +118,7 @@ impl Scene {
         let (offset, clip) = self.scroll.carry.as_ref().map(|carry| (carry.offset, carry.clip))?;
         let moved = |bounds: Bounds<ScaledPixels>| Bounds { origin: bounds.origin + offset, size: bounds.size };
         let own = clip.map_or(moved(mark.own), |clip| moved(mark.own).intersect(&clip));
+        // Its curve is the primitive's own id, landed with it (`Scene::landing`).
         let mut mark = ScrollMark { own, placed: moved(mark.placed), ..mark };
         match operation {
             PaintOperation::Primitive(primitive) => {

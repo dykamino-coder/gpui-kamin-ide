@@ -199,7 +199,7 @@ impl RecordRuns {
                 .filter(|b| !b.is_empty())
                 .reduce(|a, b| a.union(&b));
             let moved = placed.bounds(run.area);
-            let (env, replaceable) = landed(run, dest);
+            let (env, replaceable) = landed(run, dest, placed.offset);
             out.boxes.push(BoxRange {
                 owner: run.owner,
                 area: ink.map_or(moved, |ink| ink.union(&moved)),
@@ -249,10 +249,15 @@ impl RecordRuns {
 /// there too (`place_run`). A run painted under a node opened inside its
 /// record lands with that record's carried marks instead, which a later
 /// recording does not repeat: the box paints the layer anew.
-fn landed(run: &BoxRange, dest: &Scene) -> (crate::scene::BoxEnv, bool) {
+///
+/// KaminIDE patch: its curve node is carried as its commands are, moved by
+/// the placement's `offset` and landed in `dest`'s place
+/// (`corner_clip::carried`); `place_run` lands a repaint under it.
+fn landed(run: &BoxRange, dest: &Scene, offset: Point<ScaledPixels>) -> (crate::scene::BoxEnv, bool) {
+    let curve = crate::scene::corner_clip::carried_curve(&run.env.curve, offset, dest.scroll.place);
     match run.env.node {
-        Some(_) => (run.env, false),
-        None => (crate::scene::BoxEnv { node: dest.scroll.open, ..run.env }, run.replaceable),
+        Some(_) => (crate::scene::BoxEnv { curve, ..run.env.clone() }, false),
+        None => (crate::scene::BoxEnv { node: dest.scroll.open, curve, ..run.env.clone() }, run.replaceable),
     }
 }
 
@@ -326,20 +331,28 @@ pub(crate) fn release_unheld(bindings: &mut Vec<Binding>, boxes: &mut Vec<BoxRan
 
 /// The commands `scene` (a recording of one run's box, with its `bindings`)
 /// would have where the run was placed: placed by `placed` into a new scene.
-/// The copy lands under `node` as the record's copy landed (`BoxEnv::node`,
-/// `Scene::mark_copied`). `None` when they cannot be placed by a shift, or
+/// The copy lands under the run's node (`env`) as the record's copy landed
+/// (`BoxEnv::node`, `Scene::mark_copied`). `None` when they cannot be placed by a shift, or
 /// that node cannot take them as it took the record's (the box paints anew).
 pub(crate) fn place_run(
     scene: Scene,
     bindings: Vec<Binding>,
     placed: Placed,
-    node: Option<(crate::ScrollNodeId, Bounds<ScaledPixels>)>,
+    env: &crate::scene::BoxEnv,
 ) -> Option<(Scene, Vec<Binding>)> {
     let mut out = Scene::default();
     out.book.placed_map = Some(PlacedMap::new(Some(placed), 0));
-    out.scroll.open = node;
+    out.scroll.open = env.node;
+    // KaminIDE patch: painted in the record's coordinates under the run's
+    // curve (`BoxEnv::curve`, where its commands landed), its commands moved
+    // by the placement land back under that curve, as a moved retained part
+    // lands (`Window::with_curve_landing`).
+    let curve = env.curve.id();
+    let from = crate::scene::corner_clip::moved(curve, placed.offset);
+    out.scroll.place = (from != curve).then_some(crate::scene::CurveLanding { from, to: curve, level: None });
     let done = out.replay_placed(&scene, placed.offset, placed.clip);
     out.scroll.open = None;
+    out.scroll.place = None;
     if !done || out.scroll.lost || out.scroll.unpivoted {
         return None;
     }

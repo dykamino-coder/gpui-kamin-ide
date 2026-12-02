@@ -113,6 +113,8 @@ impl DirectXRenderer {
         self.resources = Some(resources);
         self.globals = globals;
         self.pipelines = pipelines;
+        // KaminIDE patch: the curve table's buffer was the lost device's.
+        self.corner_clips = None;
         self.direct_composition = direct_composition;
         Ok(())
     }

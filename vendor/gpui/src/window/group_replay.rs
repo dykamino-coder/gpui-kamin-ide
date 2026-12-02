@@ -105,7 +105,7 @@ impl Window {
     pub(super) fn replay_groups(
         &mut self,
         groups: Range<usize>,
-        scrolled: Option<(&[crate::scene::GroupLabel], &dyn Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>))>,
+        scrolled: Option<(&[crate::scene::GroupLabel], &dyn Fn(ScrollNodeId) -> crate::scene::scroll_marks::NodePlace)>,
     ) -> Range<usize> {
         let base = self.next_frame.scene.groups.len();
         let prev = &self.rendered_frame.scene;
@@ -113,7 +113,7 @@ impl Window {
             return base..base;
         }
         let delta = base as i32 - groups.start as i32;
-        let still = |_: ScrollNodeId| (Point::default(), Bounds::default());
+        let still = |_: ScrollNodeId| (Point::default(), Bounds::default(), crate::CurveId::NONE);
         // KaminIDE patch: the copied scroll nodes painted in a group's scene
         // land in the scene of its copy, as those of the record's own scene
         // land in the frame's (`replay_scenes_scrolled`, `land_scroll_paint`).
@@ -144,10 +144,14 @@ impl Window {
             }
             copies.push(copy);
         }
+        // KaminIDE patch: in another place (`Window::with_curve_landing`)
+        // the copies' curves and their nodes' land as the commands do.
+        let place = self.next_frame.scene.scroll.place;
+        self.next_frame.scene.land_groups(&mut copies);
         for (index, range, here, main) in landed {
             let node = &mut self.next_frame.scroll_nodes[index as usize];
             match range {
-                Some(range) => node.land(range, here, main),
+                Some(range) => node.land(range, here, main, place),
                 None => node.tear(),
             }
         }

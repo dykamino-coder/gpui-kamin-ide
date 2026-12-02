@@ -27,6 +27,12 @@ pub struct RetainedPaint {
     pub(super) allowed: (u32, u32),
     /// The composition groups it made: an index range of the frame's list.
     pub(super) groups: (u32, u32),
+    /// KaminIDE patch: the curve node of the boxes around where it painted
+    /// (`Window::corner_clip`), the parent of its own boxes' nodes: a copy
+    /// landing under another node puts them under that one instead
+    /// (`scene::CurveLanding`); its curves stay apart from the place's by
+    /// construction. Default: no curve around it.
+    pub(super) place: crate::scene::Curve,
 }
 
 impl RetainedPrepaint {
@@ -65,7 +71,19 @@ impl RetainedPaint {
     }
 
     pub(super) fn of(range: Range<PaintIndex>, replayable: bool, allowed: (u32, u32)) -> Self {
-        Self { range: range.start.pack()..range.end.pack(), replayable, allowed, groups: (0, 0) }
+        Self { range: range.start.pack()..range.end.pack(), replayable, allowed, groups: (0, 0), place: Default::default() }
+    }
+
+    /// The place `record` painted in, for its copy landed at the same place.
+    pub(super) fn placed_as(mut self, record: &RetainedPaint) -> Self {
+        self.place = record.place.clone();
+        self
+    }
+
+    /// A copy landed under curve node `place`.
+    pub(super) fn landed_in(mut self, place: crate::scene::Curve) -> Self {
+        self.place = place;
+        self
     }
 
     pub(crate) fn range(&self) -> Range<PaintIndex> {
@@ -82,7 +100,8 @@ impl RetainedPaint {
         range.end.scene_index = layer.end.scene_index;
         (range.start.hit_at, range.end.hit_at) = (layer.start.hit_at, layer.end.hit_at);
         (range.start.hit_index, range.end.hit_index) = (layer.start.hit_index, layer.end.hit_index);
-        RetainedPaint { groups: self.groups, ..RetainedPaint::of(range, self.replayable && inner.replayable, self.allowed) }
+        let paint = RetainedPaint { groups: self.groups, ..RetainedPaint::of(range, self.replayable && inner.replayable, self.allowed) };
+        paint.placed_as(self)
     }
 
     /// Whether these commands can be copied into a later frame unchanged and
@@ -95,9 +114,10 @@ impl RetainedPaint {
     /// Extend this output by `next`, recorded right after it in the same
     /// frame: one replay of the joined range copies exactly the commands of
     /// both, in order. `false` leaves this output unchanged when `next` does
-    /// not start where this one ends.
+    /// not start where this one ends, or painted under another curve node
+    /// (one landing takes one place).
     pub fn append(&mut self, next: &RetainedPaint) -> bool {
-        if self.range.end != next.range.start {
+        if self.range.end != next.range.start || self.place.id() != next.place.id() {
             return false;
         }
         self.range.end = next.range.end;
@@ -241,6 +261,7 @@ impl Window {
         let groups = self.next_frame.scene.groups.len();
         let start = self.paint_index();
         let before = self.next_frame.scene.ink_allowed;
+        let place = self.corner_clip.clone().unwrap_or_default();
         let result = f(self);
         // Groups made at the frame's root are in its list; a layer's are in
         // the layer's own list (`grouped_layer`), copied into the frame's.
@@ -248,18 +269,50 @@ impl Window {
         let after = self.next_frame.scene.ink_allowed;
         let allowed = (after.0.wrapping_sub(before.0), after.1.wrapping_sub(before.1));
         let made = groups..self.next_frame.scene.groups.len();
-        (result, RetainedPaint::of(start..self.paint_index(), replayable, allowed).grouped(made))
+        // KaminIDE patch: the place it painted in (`RetainedPaint::place`).
+        let paint = RetainedPaint::of(start..self.paint_index(), replayable, allowed).grouped(made).landed_in(place);
+        (result, paint)
     }
 
     /// Copy replayable paint output recorded in the previous frame into this one.
     /// The caller guarantees the record comes from the rendered frame.
     pub fn replay_retained_paint(&mut self, record: &RetainedPaint) -> RetainedPaint {
         debug_assert!(record.replayable, "non-replayable paint record");
-        let (start, groups) = (self.paint_index(), self.replay_groups(record.groups(), None));
-        self.reuse_paint(record.range());
+        let start = self.paint_index();
+        let (groups, place) = self.with_curve_landing(record, Point::default(), |window| {
+            let groups = window.replay_groups(record.groups(), None);
+            window.reuse_paint(record.range());
+            groups
+        });
         self.next_frame.scene.relabel = 0;
         self.allow_replayed(record);
-        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups)
+        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups).landed_in(place)
+    }
+
+    /// KaminIDE patch: run `f`, which copies `record`'s paint `offset` (scene
+    /// pixels) from where it painted, with every curve it copies landing
+    /// under the curve node of where it is now (`Scene::landing`): from the
+    /// node of the place it painted in, moved with it, to the node open now
+    /// (another one when a box around changed its radius or size, or it
+    /// moved). Under the same node nothing is looked at. Every replay of a
+    /// retained part (in place, scrolled, moved) lands through here, its
+    /// commands, its groups and its scroll nodes' curves alike. Returns the
+    /// node it lands under, which the copy keeps (`RetainedPaint::place`).
+    pub(super) fn with_curve_landing<R>(
+        &mut self,
+        record: &RetainedPaint,
+        offset: Point<ScaledPixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> (R, crate::scene::Curve) {
+        let place = self.corner_clip.clone().unwrap_or_default();
+        let from = crate::scene::corner_clip::moved(record.place.id(), offset);
+        let outer = self.next_frame.scene.scroll.place;
+        if from != place.id() {
+            self.next_frame.scene.scroll.place = Some(crate::scene::CurveLanding { from, to: place.id(), level: None });
+        }
+        let result = f(self);
+        self.next_frame.scene.scroll.place = outer;
+        (result, place)
     }
 
     /// The effects of `record` its frame allowed are allowed in this one
@@ -337,16 +390,21 @@ impl Window {
         let scenes = range.start.scene_index..range.end.scene_index;
         self.text_system
             .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
-        // KaminIDE patch: a copy under a scroll node is marked under it.
-        match self.replay_source() {
-            Some(source) => self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, source.scene(), offset, clip)),
-            None => {
-                let prev = &self.rendered_frame.scene;
-                self.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, prev, offset, clip))
+        // KaminIDE patch: its primitives drawn under the curve node of the
+        // place it painted in, moved with it (`record::geometry`), land under
+        // the node of where it is now (`with_curve_landing`).
+        let ((), to) = self.with_curve_landing(record, offset, |window| {
+            // KaminIDE patch: a copy under a scroll node is marked under it.
+            match window.replay_source() {
+                Some(source) => window.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, source.scene(), offset, clip)),
+                None => {
+                    let prev = &window.rendered_frame.scene;
+                    window.next_frame.with_scene_node(scale, |scene| scene.replay_moved(scenes, hits, prev, offset, clip))
+                }
             }
-        }
+        });
         // A movable record has no listener or state read to allow.
-        RetainedPaint::of(start..self.paint_index(), true, (0, 0))
+        RetainedPaint::of(start..self.paint_index(), true, (0, 0)).landed_in(to)
     }
 }
 /// KaminIDE patch: placed bounds of everything a retained subtree offered to

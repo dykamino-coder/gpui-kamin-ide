@@ -40,6 +40,21 @@ pub(crate) struct ScrollMark {
     pub(crate) pivot: Option<std::rc::Rc<TransformPivot>>,
 }
 
+/// KaminIDE patch: a scroll node in the frame a scrolled replay draws: its
+/// shift, real clip chain and the curve node of that chain (the curve of the
+/// boxes around the node where they are now), in scene pixels.
+pub(crate) type NodePlace = (Point<ScaledPixels>, Bounds<ScaledPixels>, crate::CurveId);
+
+/// KaminIDE patch: the curve of `primitive`, marked under paint node `node`
+/// and moved with its paint, drawn under `chain`, the curve node of the
+/// node's clip chain where it is now (`corner_clip::stepped`): the boxes
+/// inside the node move with the step, those around it are where they are.
+pub(crate) fn stepped(primitive: &mut Primitive, node: ScrollNodeId, chain: crate::CurveId) {
+    if let Some(slot) = primitive.corner_clip_mut() {
+        *slot = crate::scene::corner_clip::stepped(*slot, node, chain);
+    }
+}
+
 mod space;
 pub(crate) use space::SceneSpace;
 
@@ -84,6 +99,11 @@ pub(crate) struct ScrollBook {
     /// shift cannot move exactly, without its pivot: the node cannot be
     /// replayed moved (`Window::note_unpivoted`).
     pub(crate) unpivoted: bool,
+    /// KaminIDE patch: while paint lands here in another place than it was
+    /// drawn in (a paint record, `Window::with_copies_marked`; a retained
+    /// subtree copied moved or under a changed curve): every copied command
+    /// is drawn under the curve node of where it lands (`Scene::landing`).
+    pub(crate) place: Option<crate::scene::CurveLanding>,
     /// Of a paint record's scene: the pivots of the unmarked primitives it
     /// holds (painted under the nodes open before it began), by command, so
     /// a copy marked where it lands keeps them (`copying`).
@@ -101,7 +121,7 @@ impl ScrollBook {
         self.carry = None;
         self.relayed.clear();
         self.has_nodes = false;
-        (self.pivot, self.unpivoted) = (None, false);
+        (self.pivot, self.unpivoted, self.place) = (None, false, None);
         self.pivots.clear();
         self.copying = None;
     }
@@ -240,7 +260,7 @@ impl Scene {
             let mark = marks.next_if(|mark| mark.op as usize == at);
             match (&self.paint_operations[at], mark) {
                 (PaintOperation::Reservoir(reservoir), _) => {
-                    reservoir.run.expand(reservoir.shift, reservoir.raised, &mut out);
+                    reservoir.run.expand(reservoir.shift, reservoir.raised, reservoir.curve, &mut out);
                     at += reservoir.drawn as usize;
                 }
                 (operation @ (PaintOperation::Primitive(_) | PaintOperation::Dormant(_)), Some(mark)) => {
@@ -303,7 +323,7 @@ impl Scene {
         &mut self,
         range: Range<usize>,
         prev: &Scene,
-        node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: impl Fn(ScrollNodeId) -> NodePlace,
         edges: &mut [(usize, usize)],
     ) {
         let hits = prev.command_edges(&range);
@@ -317,7 +337,7 @@ impl Scene {
         range: Range<usize>,
         hits: Range<super::hits::Edge>,
         prev: &Scene,
-        node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: impl Fn(ScrollNodeId) -> NodePlace,
         edges: &mut [(usize, usize)],
     ) {
         // KaminIDE patch: entries keep their nodes; the query moves them by
@@ -332,7 +352,7 @@ impl Scene {
         &mut self,
         range: Range<usize>,
         prev: &Scene,
-        node: impl Fn(ScrollNodeId) -> (Point<ScaledPixels>, Bounds<ScaledPixels>),
+        node: impl Fn(ScrollNodeId) -> NodePlace,
         edges: &mut [(usize, usize)],
     ) {
         if prev.has_depth(&range) {
@@ -364,12 +384,13 @@ impl Scene {
                         let end = edges.get(edge).map_or(range.end, |edge| edge.0.min(range.end));
                         let items = Item::collect(&prev.paint_operations, &mut marks, &mut at, end, id);
                         let run = std::rc::Rc::new(Run::new(id, items));
-                        Some((ReservoirOp { run, shift: Point::default(), raised: 0, drawn: 0 }, node(id)))
+                        let reservoir = ReservoirOp { run, shift: Point::default(), raised: 0, drawn: 0, curve: crate::CurveId::NONE };
+                        Some((reservoir, node(id)))
                     }
                     _ => None,
                 },
             };
-            let Some((mut reservoir, (shift, chain))) = found else {
+            let Some((mut reservoir, (shift, chain, curve))) = found else {
                 if run_shift != Point::default() && !run.is_empty() {
                     self.replay_run(&run, &prev.book.images);
                     run.clear();
@@ -386,8 +407,10 @@ impl Scene {
             }
             run_shift = Point::default();
             reservoir.shift = reservoir.shift + shift;
+            // Its node's chain curve now (each copy lands through `Scene::landing`).
+            reservoir.curve = curve;
             run.push(PaintOperation::Dormant(std::rc::Rc::new(Primitive::Quad(Default::default()))));
-            reservoir.run.draw(reservoir.shift, reservoir.raised, chain, &mut run);
+            reservoir.run.draw(reservoir.shift, reservoir.raised, (chain, curve), &mut run);
             reservoir.drawn = (run.len() - 1) as u32;
             let source = if reservoir.run.live {
                 // The old index is valid only for translation. A spatially
@@ -526,6 +549,9 @@ impl Item {
     /// Where the items land, as the bounds tree would hold them, packed once
     /// and grafted moved by the shift and clipped by the chain each frame.
     tree: std::rc::Rc<crate::bounds_tree::BoundsTree<ScaledPixels>>,
+    /// KaminIDE patch: the curve nodes its items name, held while it lives
+    /// (the frames sharing it hold only the run).
+    curves: Vec<crate::scene::Curve>,
 }
 
 /// A reservoir in a scene: the shared run, the shift and order raise its
@@ -536,10 +562,48 @@ pub(crate) struct ReservoirOp {
     pub(crate) shift: Point<ScaledPixels>,
     pub(crate) raised: DrawOrder,
     pub(crate) drawn: u32,
+    /// KaminIDE patch: the curve node of its node's clip chain where it was
+    /// drawn last: its items' own curves are drawn under it (`stepped`).
+    pub(crate) curve: crate::CurveId,
 }
 
 impl Run {
+    /// KaminIDE patch: hold the curve nodes `items` name.
+    fn hold_curves(items: &[Item]) -> Vec<crate::scene::Curve> {
+        let mut ids: Vec<u32> = items
+            .iter()
+            .filter_map(|item| match &item.piece {
+                Piece::Primitive(primitive) => primitive.corner_clip().map(|id| id.0).filter(|&id| id != 0),
+                _ => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter().map(|id| crate::scene::Curve::of(crate::CurveId(id))).collect()
+    }
+
+    /// KaminIDE patch: this run with its items drawn under the curve node of
+    /// where it lands (`Scene::landing`); `None` when every one stays.
+    pub(crate) fn landed(&self, place: &crate::scene::CurveLanding) -> Option<Run> {
+        let moves = |item: &Item| match &item.piece {
+            Piece::Primitive(primitive) => primitive.corner_clip().is_some_and(|&id| place.land(id) != id),
+            _ => false,
+        };
+        if !self.items.iter().any(moves) {
+            return None;
+        }
+        let mut run = self.clone();
+        for item in &mut run.items {
+            if let Piece::Primitive(primitive) = &mut item.piece {
+                crate::scene::corner_clip::land(primitive, place);
+            }
+        }
+        run.curves = Self::hold_curves(&run.items);
+        Some(run)
+    }
+
     fn new(node: ScrollNodeId, items: Vec<Item>) -> Self {
+        let curves = Self::hold_curves(&items);
         let live = items.iter().any(|item| item.pivot.is_some());
         // The grid and the tree hold the top commands: a layer stands for
         // what it holds, as `Scene::packed` and the bounds tree see it.
@@ -608,12 +672,13 @@ impl Run {
         let mut tree = crate::bounds_tree::BoundsTree::packed(rects, |coordinate| coordinate.0);
         tree.freeze();
         let tree = std::rc::Rc::new(tree);
-        Run { node, items, origin: area.origin, columns, rows, cells: counts, tiled, spread, live, tree }
+        Run { node, items, origin: area.origin, columns, rows, cells: counts, tiled, spread, live, tree, curves }
     }
 
     /// Append every command of the run moved by `shift` and raised by
-    /// `raised`, primitives with their own masks (a moved copy of it).
-    fn expand(&self, shift: Point<ScaledPixels>, raised: DrawOrder, out: &mut Vec<PaintOperation>) {
+    /// `raised`, primitives with their own masks and their own curves under
+    /// `curve`, the node's chain curve where it was drawn (a moved copy of it).
+    fn expand(&self, shift: Point<ScaledPixels>, raised: DrawOrder, curve: crate::CurveId, out: &mut Vec<PaintOperation>) {
         for item in &self.items {
             match &item.piece {
                 Piece::Primitive(primitive) => {
@@ -621,16 +686,18 @@ impl Run {
                     record::geometry::scrolled(&mut primitive, shift, item.pivot.as_deref());
                     *primitive.order_mut() += raised;
                     primitive.content_mask_mut().bounds = record::geometry::bounds(item.own, shift);
+                    stepped(&mut primitive, self.node, curve);
                     out.push(PaintOperation::Primitive(primitive));
                 }
-                _ => item.draw(shift, raised, Bounds::default(), out),
+                _ => item.draw(self.node, shift, raised, (Bounds::default(), curve), out),
             }
         }
     }
 
     /// Append the primitives `chain` shows with the run moved by `shift`, in
-    /// paint order, each moved and drawn with (own + shift) ∩ chain.
-    fn draw(&self, shift: Point<ScaledPixels>, raised: DrawOrder, chain: Bounds<ScaledPixels>, out: &mut Vec<PaintOperation>) {
+    /// paint order, each moved and drawn with (own + shift) ∩ chain, its own
+    /// curves moved under the chain's `curve` (`stepped`).
+    fn draw(&self, shift: Point<ScaledPixels>, raised: DrawOrder, (chain, curve): (Bounds<ScaledPixels>, crate::CurveId), out: &mut Vec<PaintOperation>) {
         // The clip in the run's coordinates, as tiles.
         let seen = record::geometry::bounds(chain, point(ScaledPixels(-shift.x.0), ScaledPixels(-shift.y.0)));
         let tile = |value: ScaledPixels, from: ScaledPixels| ((value.0 - from.0) / TILE).floor();
@@ -657,7 +724,7 @@ impl Run {
                 Piece::Layer(_) => {
                     let start = out.len();
                     for inner in &self.items[index as usize..(item.end as usize).max(index as usize + 1)] {
-                        inner.draw(shift, raised, seen, out);
+                        inner.draw(self.node, shift, raised, (seen, curve), out);
                     }
                     if self.live {
                         // Text layers order their contents as one unit. Their
@@ -686,7 +753,7 @@ impl Run {
                         }
                     }
                 }
-                _ => item.draw(shift, raised, seen, out),
+                _ => item.draw(self.node, shift, raised, (seen, curve), out),
             }
         }
     }
@@ -703,8 +770,9 @@ impl Item {
 
     /// Append this command moved by `shift` and raised by `raised`: a
     /// primitive only where `seen` (the clip in the run's coordinates) shows
-    /// it, with (own ∩ seen) + shift as its mask; a layer's ends always.
-    fn draw(&self, shift: Point<ScaledPixels>, raised: DrawOrder, seen: Bounds<ScaledPixels>, out: &mut Vec<PaintOperation>) {
+    /// it, with (own ∩ seen) + shift as its mask and its own curves moved
+    /// under `curve` (the chain's of `node`, where it is now); a layer's ends always.
+    fn draw(&self, node: ScrollNodeId, shift: Point<ScaledPixels>, raised: DrawOrder, (seen, curve): (Bounds<ScaledPixels>, crate::CurveId), out: &mut Vec<PaintOperation>) {
         match &self.piece {
             Piece::Primitive(primitive) => {
                 let mask = self.own.intersect(&seen);
@@ -715,6 +783,8 @@ impl Item {
                 record::geometry::scrolled(&mut primitive, shift, self.pivot.as_deref());
                 *primitive.order_mut() += raised;
                 primitive.content_mask_mut().bounds = record::geometry::bounds(mask, shift);
+                // The own curves moved with the node's paint, under the chain's where it is now.
+                stepped(&mut primitive, node, curve);
                 if placed_bounds(&primitive).intersect(&primitive.content_mask().bounds).is_empty() {
                     return;
                 }

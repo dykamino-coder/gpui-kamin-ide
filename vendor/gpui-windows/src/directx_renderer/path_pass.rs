@@ -88,6 +88,7 @@ impl DirectXRenderer {
                     color_transform: path
                         .color_mapping
                         .map_or(TransformationMatrix::unit(), |m| m.1),
+                    corner_clip: path.corner_clip,
                 }
             }));
         }

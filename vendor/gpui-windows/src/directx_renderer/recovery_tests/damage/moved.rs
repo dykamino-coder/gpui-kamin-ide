@@ -22,6 +22,7 @@ fn page(top: f32) -> Scene {
     let bounds = b(20., top + 60., 50., 30.);
     s.shadows.push(Shadow {
         order: next(),
+        corner_clip: Default::default(),
         blur_radius: ScaledPixels(5.),
         bounds,
         corner_radii: Corners::all(ScaledPixels(3.)),
