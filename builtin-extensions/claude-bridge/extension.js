@@ -45922,6 +45922,10 @@ function handleServerMessage(msg, ctx) {
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
       break;
     case "session:error":
+      if (msg.configurationRejected) {
+        ctx.rejectConfiguration(msg.error);
+        break;
+      }
       if (msg.fatal === false)
         ctx.window.webContents.send("session-restarted", ctx.tabId, { inPlace: true, engineNotice: msg.error });
       else ctx.terminateSessionWithError(msg.error);
@@ -47579,6 +47583,11 @@ var ConnectionManager = class _ConnectionManager {
       batcher: this.batcher,
       setState: (s) => this.setState(s),
       terminateSessionWithError: (error) => this.terminateSessionWithError(error),
+      rejectConfiguration: (error) => {
+        this.clearEstablishTimer();
+        this.cancelReconnect();
+        this.setState({ ...this.state, status: "error", error, nextRetryAt: void 0, retryAttempt: void 0 });
+      },
       setLastModel: (m) => {
         this.lastModel = m;
       },
