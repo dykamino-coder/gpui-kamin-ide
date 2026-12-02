@@ -8,6 +8,9 @@ export class AntigravityConversationIdentity {
 
   input(data: string): void {
     for (const ch of data) {
+      // A standalone Esc closes a CLI panel; the following key starts fresh
+      // input rather than continuing an ANSI escape sequence.
+      if (this.escape === '\x1b' && ch !== '[' && ch !== 'O') this.escape = ''
       if (this.escape) {
         this.escape += ch
         if (this.escape.length === 2 && ch === '[') continue
