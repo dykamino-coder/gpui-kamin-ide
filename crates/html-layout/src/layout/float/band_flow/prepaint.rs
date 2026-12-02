@@ -34,7 +34,6 @@ impl BandFlow {
                 let mut engine = gpui::RetainedLayout::default();
                 let retained = engine.clone();
                 let plan = window.with_retained_layout(&mut engine, |window| {
-                    let recording = window.solved_layout_recording();
                     let mut p = Probe::new(
                         window,
                         cx,
@@ -44,9 +43,7 @@ impl BandFlow {
                         self.probe_scopes(),
                         self.build,
                     );
-                    if !recording {
-                        p.engine = Some(retained);
-                    }
+                    p.keep_prepared(retained);
                     plan(&kids, cb, contain_floats, &mut p)
                 });
                 self.plan.insert_made(plan, begun)

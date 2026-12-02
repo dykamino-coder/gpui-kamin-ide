@@ -98,7 +98,16 @@ impl Plans {
 /// The plans a band host's measures made, as the outputs of its measured
 /// leaf in a solved-layout mode (`gpui::LeafOutputs`): a served frame runs
 /// no measure, and its prepaint builds the kids from the recorded plan.
-pub(super) struct PlanOutputs(pub(super) Rc<Plans>);
+pub(super) struct PlanOutputs(Rc<Plans>);
+
+impl PlanOutputs {
+    /// Hand `plans` with the host's next measured request in a solved-layout mode.
+    pub(super) fn offer(plans: &Rc<Plans>, window: &gpui::Window) {
+        if window.wants_leaf_outputs() {
+            window.set_next_leaf_outputs(Rc::new(Self(plans.clone())));
+        }
+    }
+}
 
 impl gpui::LeafOutputs for PlanOutputs {
     fn outputs(&self) -> Option<Rc<dyn std::any::Any>> {
