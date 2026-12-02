@@ -12,6 +12,7 @@
 
 import type { DuckDBConnection } from '@duckdb/node-api'
 import { initAccountingSchema } from './accounting-schema'
+import { initEngineCostSchema } from './engine-costs'
 import { initRollupSchema } from './rollup'
 import { initSessionOwners } from './session-owners'
 import { debugLog, warnLog } from '../../logging'
@@ -151,6 +152,8 @@ export async function initSchema(db: DuckDBConnection): Promise<void> {
   // Per line, not per session: one conversation can run on both engines.
   await tryExec(db, 'ALTER TABLE jsonl_events ADD COLUMN engine TEXT')
   await initAccountingSchema(db)
+  // Costs engines report themselves (agy): engine-costs.ts.
+  await initEngineCostSchema(db)
 
   // ── session_tokens: bridge-managed conversation index, soft-delete,
   //    persisted per-session metadata (title, last_context, compacts...)

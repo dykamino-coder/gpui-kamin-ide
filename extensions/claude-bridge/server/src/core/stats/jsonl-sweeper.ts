@@ -44,7 +44,14 @@ import { dedupeByUuid } from './jsonl-batch'
 import { markDirtySql, scheduleRollupDrain } from './database/rollup'
 import { debugLog, warnLog } from '../logging'
 import { readJsonlLines } from '../pty/jsonl-lines'
-import { isBridgeRecord, isEngineUsageLine, isUsagelessItemLine, lineEngine } from '../../shared/engine-accounting'
+import {
+  engineCostOf,
+  isBridgeRecord,
+  isEngineUsageLine,
+  isUsagelessItemLine,
+  lineEngine,
+} from '../../shared/engine-accounting'
+import { insertEngineCostsSql } from './database/engine-costs'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
@@ -461,7 +468,9 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     const rows = dedupeByUuid(buffered)
     const stale = phantoms
     phantoms = []
-    if (rows.length === 0 && stale.length === 0) return
+    const costs = dedupeByUuid(costBuffer)
+    costBuffer = []
+    if (rows.length === 0 && stale.length === 0 && costs.length === 0) return
     await withStatsWrite(async () => {
       await db.run('BEGIN')
       try {
@@ -476,8 +485,17 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           const chunk = rows.slice(i, i + INSERT_CHUNK_ROWS)
           await db.run(insertEventsSql(chunk.length), chunk.flat() as any[])
         }
-        // Same transaction: the rollup can never miss a committed batch.
-        const dirty = markDirtySql([...rows.map((r) => r[1] as string), ...(stale.length ? [sessionId] : [])])
+        for (let i = 0; i < costs.length; i += INSERT_CHUNK_ROWS) {
+          const chunk = costs.slice(i, i + INSERT_CHUNK_ROWS)
+          await db.run(insertEngineCostsSql(chunk.length), chunk.flat() as any[])
+        }
+        // Same transaction: the rollup can never miss a committed batch. An
+        // engine's cost line marks its session too: readers cached by the
+        // rollup revision then see it.
+        const dirty = markDirtySql([
+          ...rows.map((r) => r[1] as string),
+          ...(stale.length || costs.length ? [sessionId] : []),
+        ])
         await db.run(dirty.sql, dirty.params)
         await db.run('COMMIT')
       } catch (err) {
@@ -527,6 +545,8 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
 
   let inserted = 0
   let buffer: unknown[][] = []
+  // An engine's own cost lines (engine-costs.ts), committed with the rows.
+  let costBuffer: unknown[][] = []
   // Uuids of the records Bridge wrote into this Claude transcript.
   const bridgeRecords = new Set<string>()
   // Durable cursor: the byte just past the last line whose rows (and the
@@ -535,7 +555,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   let consumed = startByte
   let lastCheckpoint = startByte
   const checkpoint = async (upTo: number): Promise<void> => {
-    if (buffer.length > 0 || phantoms.length > 0) {
+    if (buffer.length > 0 || phantoms.length > 0 || costBuffer.length > 0) {
       await insertMany(buffer)
       inserted += buffer.length
       buffer = []
@@ -560,7 +580,10 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     if (consumed - startByte >= maxBytes) break
     // Bounded transactions on EVERY path (the tool_result branch used to
     // `continue` past the size check and grow one transaction without limit).
-    if (buffer.length + phantoms.length >= SWEEP_BATCH_ROWS || rawLine.start - lastCheckpoint >= SWEEP_BATCH_BYTES) {
+    if (
+      buffer.length + phantoms.length + costBuffer.length >= SWEEP_BATCH_ROWS ||
+      rawLine.start - lastCheckpoint >= SWEEP_BATCH_BYTES
+    ) {
       await checkpoint(consumed)
     }
     const line = rawLine.text
@@ -603,6 +626,13 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       continue
     }
     const engine = lineEngine(e)
+    // An engine's own cost increase (agy): its own table, not an event row.
+    const ownCost = engineCostOf(e)
+    if (ownCost !== null) {
+      if (typeof e.uuid === 'string' && typeof e.timestamp === 'string' && isValidIso(e.timestamp))
+        costBuffer.push([e.uuid, sessionId, e.timestamp, engine, ownCost, e.estimated === true])
+      continue
+    }
     // A codex response's tokens: the one row that bills it (engine-accounting.ts).
     const usageLine = isEngineUsageLine(e)
     const type = usageLine ? 'assistant' : e.type
@@ -728,7 +758,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       ])
     }
   }
-  if (buffer.length > 0 || phantoms.length > 0) {
+  if (buffer.length > 0 || phantoms.length > 0 || costBuffer.length > 0) {
     await insertMany(buffer)
     inserted += buffer.length
     buffer = []
