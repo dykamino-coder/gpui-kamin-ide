@@ -57,6 +57,12 @@ vi.mock('./antigravity-default-model', () => ({
   antigravityDefaultModel: () => null,
   loadAntigravityDefaultModel: () => Promise.reject(new Error('not run here')),
 }))
+vi.mock('../engine/engine-auth', () => ({
+  claudeAuth: () => ({ status: async () => ({ loggedIn: false }) }),
+}))
+vi.mock('../dashboard/controllers/account', () => ({
+  loadDashboardAccount: async () => ({}),
+}))
 it('shows no TLS setting for engines whose connections the Bridge does not make', async () => {
   const { antigravityCardDriver, claudeCardDriver, codexCardDriver } = await import('../engine/card-drivers')
   expect((await antigravityCardDriver.details(false)).network).not.toHaveProperty('tlsVerify')
