@@ -8,6 +8,7 @@
 // Per-million-token rates in USD.
 import { engineContextOf, engineCostOf, isEngineUsageLine, isServiceUsage, lineEngine } from '../../../server/src/shared/engine-accounting'
 import { EngineCostProjection } from '../../../server/src/shared/engine-cost-projection'
+import { legacyServiceUsage, type LegacyUsageState } from '../../../server/src/shared/legacy-usage'
 import { apiEquivalentCost, pricingNote, type PricingTable } from '../../../server/src/shared/engine-pricing'
 import { isLongOpenAiRequest } from '../../../server/src/shared/openai-pricing'
 import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '../../shared/types'
@@ -140,6 +141,7 @@ interface StatEntry {
   /** `codex` on ChatGPT lines; absent on Claude CLI lines. */
   engine?: string
   uuid?: string
+  parentUuid?: string | null
   /** Model window codex reported with a usage line. */
   contextWindow?: number
   /** An engine's own cost increase (`system/engine_cost`). */
@@ -233,11 +235,17 @@ export function computeContextStats(
   // What engines reported themselves: it replaces the table's estimate.
   const reportedCosts = new Map<string, { usd: number; estimated: boolean }>()
   const projection = new EngineCostProjection()
+  const groups = new Map<string, string>()
   const covered = new Set<string>()
+  const legacy: LegacyUsageState = {}
+  const legacyServices = new Set<string>()
   for (const entry of costEntries) {
+    const service = legacyServiceUsage(legacy, entry)
+    if (service) legacyServices.add(service)
     const observation = projection.accept(entry)
+    if (projection.usage) groups.set(projection.usage.uuid, projection.usage.group)
     if (!observation) continue
-    observation.covered.forEach(u => covered.add(u.uuid))
+    if (observation.group) covered.add(observation.group)
     const previous = reportedCosts.get(observation.engine)
     reportedCosts.set(observation.engine, {
       usd: (previous?.usd ?? 0) + observation.usd,
@@ -271,7 +279,7 @@ export function computeContextStats(
       }
       const usd = modelId ? apiEquivalentCost(pricingOf(engine), modelId, tokens, isLongOpenAiRequest(tokens), tierForModel) : null
       const acc = engineCost(engine)
-      if (!e.uuid || !covered.has(e.uuid)) {
+      if (!e.uuid || !covered.has(groups.get(e.uuid) ?? '')) {
         acc.usd += usd ?? 0
         if (usd !== null) acc.tablePriced = true
         if (usd === null) acc.unpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
@@ -334,7 +342,7 @@ export function computeContextStats(
     if (!usage) continue
     const modelId = typeof model === 'string' ? model : null
     // Стоимость включает субагентов, их отдельное окно не меняет главный бар.
-    if (e.isSidechain || e.subagentId || isServiceUsage(e)) continue
+    if (e.isSidechain || e.subagentId || isServiceUsage(e) || (e.uuid && legacyServices.has(e.uuid))) continue
     const window = engineLine && typeof e.contextWindow === 'number' ? e.contextWindow : 0
     const used = effectiveInputTokens(usage)
     if (used > peakUsedTokens) {

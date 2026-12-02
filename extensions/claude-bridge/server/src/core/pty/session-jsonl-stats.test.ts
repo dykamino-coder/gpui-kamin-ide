@@ -26,6 +26,21 @@ const codexUsage = (uuid: string, input: number, cached: number, output: number)
   }) as unknown as JsonlEntry
 
 describe('live session counters of a mixed Claude + codex chat', () => {
+  it('rev59-10 replays the old untagged CHECKPOINT without inventing an answer or context', () => {
+    const s = {} as PtySession
+    resetJsonlStats(s)
+    const identity = { sessionId: 'old', parentUuid: 'parent', timestamp: '2026-12-01T12:00:00Z' }
+    for (const e of [
+      codexUsage('answer', 300, 1700, 40),
+      { type: 'system', subtype: 'engine_context', engine: 'codex', contextTokens: 1500 },
+      { ...codexUsage('old-checkpoint', 9000, 2000, 100), ...identity },
+      { type: 'system', subtype: 'compact_boundary', engine: 'codex', uuid: 'boundary', ...identity },
+    ])
+      accumulateJsonlStats(s, e as JsonlEntry)
+    expect(s.assistantMessages).toBe(1)
+    expect(s.contextTokens).toBe(1500)
+    expect(s.totalTokens).toBe(13_140)
+  })
   it('rev59-8 counts a cumulative maximum per conversation, including a new conversation after clear', () => {
     const s = {} as PtySession
     resetJsonlStats(s)

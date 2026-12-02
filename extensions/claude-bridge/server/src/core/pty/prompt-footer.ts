@@ -9,7 +9,7 @@
 // nothing there) would leave the prompt's return unseen. So once the screen
 // stays quiet after a hand-off, the tracker asks the CLI to repaint (a resize
 // redraws its whole screen, the footer last) and reads the footer again; a
-// screen that stays quiet with no other hint after that is the prompt.
+// only a complete prompt footer releases the previous owner of the keys.
 import { stripVTControlCharacters } from 'node:util'
 
 /** Hold this long after the prompt hint came back: a picker a command opens
@@ -53,8 +53,13 @@ export class PromptFooter {
     this.lastOutputAt = Date.now()
     const before = stripVTControlCharacters(this.carry).length
     const text = stripVTControlCharacters(this.carry + data)
+    // Positioning and erasure start a fresh screen line without CRLF.
+    const framed = stripVTControlCharacters((this.carry + data).replace(/\x1b\[[\d;]*[HfGK]/g, '\n'))
+    this.shown = false
     this.carry = (this.carry + data).slice(-CARRY)
-    const prompt = text.lastIndexOf(this.options.prompt)
+    const candidate = framed.lastIndexOf(this.options.prompt)
+    const prefix = framed.slice(framed.lastIndexOf('\n', candidate) + 1, candidate)
+    const prompt = candidate >= 0 && /^[ \t\r>?]*$/.test(prefix) ? text.lastIndexOf(this.options.prompt) : -1
     let other = -1
     let hint = ''
     let navigation = ''
@@ -102,16 +107,7 @@ export class PromptFooter {
       // Ask for the footer again; its answer is read like any other output.
       this.redrawnFor = since
       this.redrawnAt = now
-      this.hint = ''
-      this.navigating = false
-      this.carry = ''
       this.options.redraw?.()
-    } else if (quiet && !this.hint && now - this.redrawnAt >= PROMPT_QUIET_MS) {
-      // Nothing but the prompt could have the keys: the screen is quiet and
-      // shows no other hint, even after a repaint.
-      this.assumedFor = since
-      this.options.assumed?.({ since, redrawn: this.redrawnFor === since })
-      return undefined
     }
     if (this.navigating) return `the console shows a menu, panel or picker ("${this.hint}"); close it there (Esc)`
     if (this.hint) return `the console shows "${this.hint}"`

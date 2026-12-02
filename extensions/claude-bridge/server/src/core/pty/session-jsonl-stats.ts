@@ -9,6 +9,7 @@ import type { PtySession } from './types'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { engineContextOf, isServiceUsage, isEngineUsageLine, isUsagelessItemLine } from '../../shared/engine-accounting'
 import { EngineCostProjection, type CostLine } from '../../shared/engine-cost-projection'
+import { legacyServiceUsage } from '../../shared/legacy-usage'
 
 interface Usage {
   input_tokens?: number
@@ -41,6 +42,12 @@ export function resetJsonlStats(session: PtySession): void {
 export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): void {
   let projection = costProjections.get(session)
   if (!projection) costProjections.set(session, (projection = new EngineCostProjection()))
+  const legacy = (projection.state.legacyUsage ??= {})
+  if (legacyServiceUsage(legacy, entry)) {
+    session.assistantMessages = Math.max(0, session.assistantMessages - 1)
+    session.contextTokens = legacy.contextBefore ?? 0
+  }
+  if (isEngineUsageLine(entry)) legacy.contextBefore = session.contextTokens
   const observation = projection.accept(entry as CostLine)
   const context = engineContextOf(entry)
   if (context !== null) {

@@ -261,3 +261,196 @@ it('rev59-12 keeps model-less service tokens in the user cost projection', async
   const users = await json('/api/dashboard/users?engine=antigravity')
   expect(users.find((u: any) => u.userName === 'unknown-owner').costs.antigravity.unpricedTokens).toBe(21_000)
 })
+
+it('rev59-6 replay equals a fresh projection for every journal truncation, including empty', async () => {
+  const { sweepOneByPath } = await import('../jsonl-sweeper')
+  const native = (uuid: string, costUsd: number) => ({
+    uuid,
+    type: 'system',
+    subtype: 'engine_cost',
+    engine: 'antigravity',
+    costUsd,
+    costMode: 'cumulative',
+  })
+  const lines = [
+    agyTurn('replay')[1]!,
+    { ...agyTurn('replay')[1], uuid: 'usage-two' },
+    native('maximum', 1),
+    native('zero', 0),
+    native('higher', 1.2),
+  ]
+  const path = transcript('replay', lines)
+  const snapshot = async (id: string) => ({
+    costs: (
+      await db.runAndReadAll('SELECT uuid, cost_usd FROM engine_costs WHERE session_id = ? ORDER BY uuid', [id])
+    ).getRowObjects(),
+    allocations: (
+      await db.runAndReadAll(
+        'SELECT usage_uuid, cost_usd FROM engine_allocations WHERE session_id = ? ORDER BY usage_uuid',
+        [id],
+      )
+    ).getRowObjects(),
+    events: (
+      await db.runAndReadAll(
+        'SELECT uuid, type, input_tokens, output_tokens FROM jsonl_events WHERE session_id = ? ORDER BY uuid',
+        [id],
+      )
+    ).getRowObjects(),
+  })
+  await sweepOneByPath(path)
+  for (let length = lines.length - 1; length >= 0; length--) {
+    transcript('replay', lines.slice(0, length))
+    const fresh = transcript(
+      `fresh-${length}`,
+      lines.slice(0, length).map((line) => ({ ...line, uuid: `fresh-${length}:${line.uuid}` })),
+    )
+    await sweepOneByPath(path)
+    await sweepOneByPath(path)
+    await sweepOneByPath(fresh)
+    expect(await snapshot('replay')).toEqual(
+      JSON.parse(JSON.stringify(await snapshot(`fresh-${length}`)).replace(/fresh-\d+:/g, '')),
+    )
+  }
+}, 30_000)
+
+it('rev59-7 allocates a native increase across a temporary zero on the usage day', async () => {
+  const { sweepOneByPath } = await import('../jsonl-sweeper')
+  const own = (uuid: string, costUsd: number, timestamp: string) => ({
+    uuid,
+    type: 'system',
+    subtype: 'engine_cost',
+    engine: 'antigravity',
+    costUsd,
+    costMode: 'cumulative',
+    timestamp,
+  })
+  await sweepOneByPath(
+    transcript('zero-pending', [
+      { ...agyTurn('zero-pending')[1], uuid: 'pending-one', timestamp: '2026-12-01T12:00:00Z' },
+      own('pending-c1', 0.1, '2026-12-01T13:00:00Z'),
+      { ...agyTurn('zero-pending')[1], uuid: 'pending-two', timestamp: '2026-12-02T12:00:00Z' },
+      own('pending-zero', 0, '2026-12-02T13:00:00Z'),
+      own('pending-c2', 0.14, '2026-12-03T13:00:00Z'),
+    ]),
+  )
+  const rows = (
+    await db.runAndReadAll(
+      "SELECT usage_uuid, timestamp, cost_usd FROM engine_allocations WHERE session_id = 'zero-pending' ORDER BY usage_uuid",
+    )
+  ).getRowObjects()
+  expect(rows).toEqual([
+    { usage_uuid: 'pending-one', timestamp: '2026-12-01T12:00:00Z', cost_usd: expect.closeTo(0.1, 9) },
+    { usage_uuid: 'pending-two', timestamp: '2026-12-02T12:00:00Z', cost_usd: expect.closeTo(0.04, 9) },
+  ])
+})
+
+it('rev59-10 recognizes legacy CHECKPOINT usage across reader checkpoints', async () => {
+  const { sweepOneByPath } = await import('../jsonl-sweeper')
+  const identity = { parentUuid: 'old-parent', timestamp: '2026-12-01T12:00:00Z' }
+  const path = transcript('legacy-checkpoint', [
+    agyTurn('legacy-checkpoint')[1]!,
+    {
+      ...agyTurn('legacy-checkpoint')[1],
+      uuid: 'old-checkpoint',
+      usage: { input_tokens: 90_000, output_tokens: 100 },
+      ...identity,
+    },
+    { uuid: 'old-boundary', type: 'system', subtype: 'compact_boundary', engine: 'antigravity', ...identity },
+  ])
+  for (let n = 0; n < 10; n++) if (!(await sweepOneByPath(path, undefined, undefined, 1)).pending) break
+  const rows = (
+    await db.runAndReadAll(
+      "SELECT uuid, type, input_tokens FROM jsonl_events WHERE session_id = 'legacy-checkpoint' ORDER BY uuid",
+    )
+  ).getRowObjects()
+  expect(rows.find((r) => r.uuid === 'old-checkpoint')).toMatchObject({ type: 'service', input_tokens: 90_000 })
+  expect(rows.filter((r) => r.type === 'assistant')).toHaveLength(1)
+})
+
+it('prices long service usage with the same tariff flags in every cost projection', async () => {
+  const { sweepOneByPath } = await import('../jsonl-sweeper')
+  const id = 'long-service'
+  await db.run(
+    `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted) VALUES (?, 'token', ?, ?, 0)`,
+    [id, id, timestamp],
+  )
+  await sweepOneByPath(
+    transcript(id, [{ ...agyTurn(id)[1], usageKind: 'service', usage: { input_tokens: 300_000, output_tokens: 100 } }]),
+  )
+  await rollup.drainRollup(async () => db)
+  const { userCostRows } = await import('./stats-queries')
+  const { hourlySpendRows } = await import('./engine-costs')
+  expect((await userCostRows(db)).find((r) => r.user_name === id)).toMatchObject({
+    long_prompt: true,
+    long_context: true,
+    input_tokens: 300_000,
+  })
+  expect(
+    (await hourlySpendRows(db, new Date(Date.parse(timestamp) - 3_600_000).toISOString(), 'antigravity')).some(
+      (r) => r.input_tokens >= 300_000 && r.long_prompt && r.long_context,
+    ),
+  ).toBe(true)
+})
+
+it.each([
+  [
+    'Asia/Kolkata',
+    '2026-12-01T18:29:00Z',
+    '2026-12-01T18:30:00Z',
+    '2026-12-02T06:00:00Z',
+    '2026-12-01T18:30:00.000Z',
+    '2026-12-02T18:30:00.000Z',
+  ],
+  [
+    'America/New_York',
+    '2026-03-08T04:59:00Z',
+    '2026-03-08T05:00:00Z',
+    '2026-03-08T18:00:00Z',
+    '2026-03-08T05:00:00.000Z',
+    '2026-03-09T04:00:00.000Z',
+  ],
+  [
+    'America/New_York',
+    '2026-11-01T03:59:00Z',
+    '2026-11-01T04:00:00Z',
+    '2026-11-01T18:00:00Z',
+    '2026-11-01T04:00:00.000Z',
+    '2026-11-02T05:00:00.000Z',
+  ],
+])('rev59-9 cards equal bars across local midnight in %s (%s)', async (tz, before, after, now, since, until) => {
+  const { costSeries } = await import('../../dashboard/controllers/costs')
+  const baseline = await costSeries(1, 'antigravity', Date.parse(now), tz)
+  const id = `calendar-${after}`.replace(/:/g, '-')
+  await db.run(
+    `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted) VALUES (?, 'token', ?, ?, 0)`,
+    [id, id, before],
+  )
+  const { sweepOneByPath } = await import('../jsonl-sweeper')
+  await sweepOneByPath(
+    transcript(
+      id,
+      [before, after].map((timestamp, i) => ({
+        uuid: `${id}-${i}`,
+        type: 'system',
+        subtype: 'engine_cost',
+        engine: 'antigravity',
+        costUsd: i ? 0.3 : 0.2,
+        timestamp,
+      })),
+    ),
+  )
+  await rollup.drainRollup(async () => db)
+  const series = await costSeries(1, 'antigravity', Date.parse(now), tz)
+  expect(series.since).toBe(since)
+  expect(series.until).toBe(until)
+  expect(series.engines.antigravity!.usd).toBeCloseTo(
+    series.hours.reduce((sum, h) => sum + h.usd, 0),
+    9,
+  )
+  expect(series.engines.antigravity!.usd - (baseline.engines.antigravity?.usd ?? 0)).toBeCloseTo(0.3, 9)
+  expect(
+    series.hours.reduce((sum, h) => sum + h.usd, 0) - baseline.hours.reduce((sum, h) => sum + h.usd, 0),
+  ).toBeCloseTo(0.3, 9)
+  expect(series.hours.some((h) => h.hour.startsWith(before.slice(0, 16)))).toBe(false)
+  expect(series.hours.some((h) => h.hour === after.slice(0, 16) && h.usd >= 0.3)).toBe(true)
+})

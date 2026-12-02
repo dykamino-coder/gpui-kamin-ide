@@ -15,12 +15,12 @@ import {
 } from './session-input-coordinator'
 import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
-import { trackTerminalCommand } from './terminal-command-receipts'
+import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
 import { acknowledgeTurnContext, peekTurnContext } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock } from '../engine/handoff'
-import { takeEffortNote } from './effort-note'
+import { peekEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
 
 /** Publish a title supplied by the CLI to every session view. */
@@ -209,6 +209,11 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
   session.lastActivityAt = new Date()
   // Non-PTY engines (codex app-server) own their input; see SessionAgentInput.
   if (session.agentInput) return session.agentInput.input(data)
+  if (data.includes('\x03')) {
+    // Remove queued deliveries before cancelling the active coordinator lease:
+    // its completion callback immediately wakes the next item.
+    for (const task of terminalQueues.get(session)?.tasks.splice(0) ?? []) task.cancel()
+  }
   if (data === '\x03' && sessionCliControl(session)?.interrupt()) return true
   sessionCliControl(session)?.rawInput(data)
   // Every Ctrl+C that reaches the CLI (Stop, Esc, the host's interrupt
@@ -274,7 +279,8 @@ export function submitTextToSession(session: PtySession, text: string, submissio
         sessionId: session.id,
         id: submissionId,
         text,
-        state: 'uncertain',
+        state: 'cancelled',
+        rejected: true,
         cancelable: false,
         warning: 'Session is not running; this message was not delivered.',
         createdAt: Date.now(),
@@ -304,16 +310,18 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // A slash command goes to the CLI, not to the model: with the block after it
   // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
   // 02.12) or command arguments, so the history waits for the next message.
-  const command = !session.agentInput && TERMINAL_COMMAND.test(text)
+  const command = TERMINAL_COMMAND.test(text)
   const prepare: PrepareSubmission = () => {
     const ref = session.conversation
     const handoff = ref && !command ? peekTurnContext(ref) : null
-    const effortNote = takeEffortNote(session, text)
+    const note = peekEffortNote(session, text)
+    const effortNote = note?.text ?? null
     const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
     return {
       text: context ? withContextBlock(text, context) : text,
       accepted: () => {
         if (ref && handoff) acknowledgeTurnContext(ref, handoff)
+        note?.accepted()
       },
     }
   }
@@ -336,6 +344,34 @@ export function submitTextToSession(session: PtySession, text: string, submissio
 const FIRST_TURN_PROMPT_WAIT_MS = 10_000
 const firstTurnGates = new WeakMap<PtySession, Promise<void>>()
 
+// Commands share one completion observer, including sessions without a mod.
+const terminalQueues = new WeakMap<
+  PtySession,
+  { tasks: Array<{ run: () => void; cancel: () => void }>; active: boolean }
+>()
+function enqueueTerminal(session: PtySession, task: (done: () => void) => void, cancel: () => void): void {
+  let queue = terminalQueues.get(session)
+  if (!queue) terminalQueues.set(session, (queue = { tasks: [], active: false }))
+  const pump = () => {
+    if (queue.active || !queue.tasks.length) return
+    if (session.state === 'running' && hasPendingTerminalCommand(session)) {
+      setTimeout(pump, 100).unref?.()
+      return
+    }
+    queue.active = true
+    queue.tasks.shift()!.run()
+  }
+  queue.tasks.push({
+    cancel,
+    run: () =>
+      task(() => {
+        queue.active = false
+        pump()
+      }),
+  })
+  pump()
+}
+
 function deliverText(
   session: PtySession,
   text: string,
@@ -345,8 +381,7 @@ function deliverText(
   if (session.state !== 'running') return submitTextToSession(session, text, submissionId)
   if (session.agentInput) {
     const prepared = prepare()
-    session.agentInput.submit(prepared.text, submissionId, text)
-    prepared.accepted()
+    session.agentInput.submit(prepared.text, submissionId, text, prepared.accepted)
     return
   }
   if (sessionCliControl(session)?.submit(text, submissionId, text, prepare)) return
@@ -359,19 +394,58 @@ function deliverText(
       sessionId: session.id,
       id: submissionId,
       text,
-      state: 'fallback',
+      state: 'sending',
       cancelable: false,
       ...(needsTerminalDelivery(text) ? {} : { warning: 'Using native terminal delivery for this message.' }),
       createdAt,
     })
   }
-  submitCoordinatedText(
+  const cancelled = () => {
+    if (submissionId)
+      sendToClient(session.ws, {
+        type: 'session:submission',
+        sessionId: session.id,
+        id: submissionId,
+        text,
+        state: 'cancelled',
+        cancelable: false,
+        rejected: true,
+        warning: 'Not sent: terminal delivery was cancelled.',
+        createdAt: Date.now(),
+      })
+  }
+  enqueueTerminal(
     session,
-    text,
-    (sent) => {
-      if (sent && submissionId) trackTerminalCommand(session, submissionId, text, Date.now())
+    (done) => {
+      if (session.state !== 'running') {
+        submitTextToSession(session, text, submissionId)
+        done()
+        return
+      }
+      submitCoordinatedText(
+        session,
+        text,
+        (sent) => {
+          if (sent && submissionId) trackTerminalCommand(session, submissionId, text, Date.now())
+          if (submissionId && (!sent || !sessionStartCommand(text, session)))
+            sendToClient(session.ws, {
+              type: 'session:submission',
+              sessionId: session.id,
+              id: submissionId,
+              text,
+              state: sent ? 'fallback' : 'cancelled',
+              cancelable: false,
+              ...(sent
+                ? { committed: true }
+                : { rejected: true, warning: 'Not sent: terminal delivery was declined.' }),
+              createdAt: Date.now(),
+            })
+          done()
+        },
+        prepare,
+      )
     },
-    prepare,
+    cancelled,
   )
 }
 

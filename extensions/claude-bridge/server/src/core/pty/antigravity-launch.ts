@@ -776,9 +776,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // The panel is closed only once it shows the loaded server: an Esc while it
   // still loads only cancels that step, the panel stays and takes the message
   // (live turn 12). The message goes on when agy's prompt footer is back.
-  const refusalScreen = new CommandRefusalScreen(AGY_NOTHING_TO_COMPACT, (id) => {
-    if (session) refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`, id)
-  })
+  const refusalScreen = new CommandRefusalScreen(
+    AGY_NOTHING_TO_COMPACT,
+    (id) => {
+      if (session)
+        refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`, id)
+    },
+    AGY_PROMPT_READY,
+  )
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
   // A repaint request is a resize by one column and back: agy redraws its

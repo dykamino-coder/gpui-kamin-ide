@@ -6,6 +6,28 @@ const footer = (extra: Partial<PromptFooterOptions> = {}) =>
   new PromptFooter({ prompt: AGY_PROMPT_READY, elsewhere: AGY_KEYS_ELSEWHERE, navigation: AGY_KEYS_NAVIGATE, ...extra })
 
 describe("agy's prompt footer", () => {
+  it('retains menu ownership through a silent redraw and a partial new hint', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const f = footer()
+    f.output('↑/↓ Navigate · esc to cancel')
+    vi.advanceTimersByTime(PROMPT_QUIET_MS)
+    f.wait(1000)
+    expect(f.arrowsNavigate()).toBe(true)
+    f.output('↑/↓ Navi')
+    vi.advanceTimersByTime(3 * PROMPT_QUIET_MS)
+    expect(f.wait(1000)).toBeDefined()
+    expect(f.arrowsNavigate()).toBe(true)
+  })
+
+  it('does not accept a prompt hint quoted in prose', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const f = footer()
+    f.output('↑/↓ Navigate')
+    f.output('\r\nThe help says "? for shortcuts" to explain the footer.\r\n')
+    vi.advanceTimersByTime(400)
+    expect(f.ready(0)).toBe(false)
+    expect(f.arrowsNavigate()).toBe(true)
+  })
   it('rev59-1: revokes quiet readiness for a navigation hint completed across chunks', () => {
     vi.useFakeTimers({ now: 1000 })
     const f = footer()
@@ -13,7 +35,7 @@ describe("agy's prompt footer", () => {
     vi.advanceTimersByTime(PROMPT_QUIET_MS)
     f.wait(1000)
     vi.advanceTimersByTime(PROMPT_QUIET_MS)
-    expect(f.wait(1000)).toBeUndefined()
+    expect(f.wait(1000)).toBeDefined()
     f.output('↑/↓ Navi')
     f.output('gate')
     expect(f.wait(1000)).toMatch(/menu, panel or picker/)
@@ -23,7 +45,7 @@ describe("agy's prompt footer", () => {
     const f = footer()
     f.output('↑/↓ Navigate · enter Select\r\nesc to cancel')
     expect(f.arrowsNavigate()).toBe(true)
-    f.output('? for shortcuts')
+    f.output('\r\n? for shortcuts')
     expect(f.arrowsNavigate()).toBe(false)
   })
   afterEach(() => {
@@ -83,7 +105,7 @@ describe("agy's prompt footer", () => {
     expect(f.wait(handOff)).toBeUndefined()
   })
 
-  it('takes a quiet screen with no other hint for the prompt when a repaint brings nothing', () => {
+  it('keeps waiting when a repaint brings no confirmed footer', () => {
     vi.useFakeTimers({ now: 1000 })
     const assumed = vi.fn()
     const f = footer({ redraw: () => {}, assumed })
@@ -94,8 +116,8 @@ describe("agy's prompt footer", () => {
     vi.advanceTimersByTime(PROMPT_QUIET_MS)
     expect(f.wait(handOff)).toBeDefined()
     vi.advanceTimersByTime(PROMPT_QUIET_MS)
-    expect(f.wait(handOff)).toBeUndefined()
-    expect(assumed).toHaveBeenCalledWith({ since: handOff, redrawn: true })
+    expect(f.wait(handOff)).toBeDefined()
+    expect(assumed).not.toHaveBeenCalled()
   })
 
   it('keeps waiting, with the hint it saw, while a picker stays open on a quiet screen', () => {

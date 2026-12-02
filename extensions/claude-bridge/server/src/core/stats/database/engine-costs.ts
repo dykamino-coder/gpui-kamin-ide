@@ -21,6 +21,25 @@ export async function initEngineCostSchema(db: DuckDBConnection): Promise<void> 
     PRIMARY KEY (cost_uuid, usage_uuid)
   )`)
   await db.run(`CREATE INDEX IF NOT EXISTS idx_engine_cost_usage ON engine_cost_allocations(usage_uuid)`)
+  await db.run(`CREATE TABLE IF NOT EXISTS engine_usage_groups (
+    uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, group_id TEXT NOT NULL,
+    timestamp TEXT NOT NULL, engine TEXT NOT NULL, tokens DOUBLE NOT NULL
+  )`)
+  await db.run(`CREATE TABLE IF NOT EXISTS engine_cost_groups (
+    cost_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, group_id TEXT NOT NULL,
+    tokens DOUBLE NOT NULL, count BIGINT NOT NULL
+  )`)
+  // Coverage is a relational join: neither a checkpoint nor a late report
+  // materializes an unbounded array of requests in one writer transaction.
+  await db.run(`CREATE OR REPLACE VIEW engine_allocations AS
+    SELECT * FROM engine_cost_allocations
+    UNION ALL
+    SELECT c.uuid, COALESCE(u.uuid, ''), c.session_id, COALESCE(u.timestamp, c.timestamp),
+      c.engine, c.cost_usd * CASE WHEN g.tokens > 0 THEN u.tokens / g.tokens
+        WHEN g.count > 0 THEN 1.0 / g.count ELSE 1 END, c.estimated
+    FROM engine_costs c JOIN engine_cost_groups g ON g.cost_uuid = c.uuid
+    LEFT JOIN engine_usage_groups u ON u.session_id = g.session_id AND u.group_id = g.group_id
+      AND g.group_id != ''`)
 }
 
 /** Row: [uuid, session_id, timestamp, engine, cost_usd, estimated]. A line is
@@ -37,10 +56,17 @@ export const insertCostAllocationsSql = (rows: number): string => `
     timestamp = excluded.timestamp, estimated = excluded.estimated
 `
 
+export const insertUsageGroupsSql = (rows: number): string => `
+  INSERT INTO engine_usage_groups VALUES ${Array.from({ length: rows }, () => '(?, ?, ?, ?, ?, ?)').join(', ')}
+  ON CONFLICT (uuid) DO NOTHING`
+export const insertCostGroupsSql = (rows: number): string => `
+  INSERT INTO engine_cost_groups VALUES ${Array.from({ length: rows }, () => '(?, ?, ?, ?, ?)').join(', ')}
+  ON CONFLICT (cost_uuid) DO NOTHING`
+
 const n = (v: unknown): number => Number(v ?? 0)
 const owned = `JOIN session_tokens st ON st.session_id = c.session_id AND st.deleted = 0 AND COALESCE(st.user_name, '') != ''`
 // Exact usage records priced by an engine report, including a zero report.
-const coveredUsage = `(SELECT DISTINCT usage_uuid FROM engine_cost_allocations WHERE usage_uuid != '')`
+const coveredUsage = `(SELECT DISTINCT usage_uuid FROM engine_allocations WHERE usage_uuid != '')`
 
 async function rows(db: DuckDBConnection, sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
   return (await db.runAndReadAll(sql, params as never[])).getRowObjects()
@@ -69,7 +95,7 @@ export async function reportedCosts(
   const raw = await rows(
     db,
     `SELECT ${key} AS k, c.engine, SUM(c.cost_usd) AS usd, BOOL_OR(c.estimated) AS est
-     FROM engine_cost_allocations c ${owned}
+     FROM engine_allocations c ${owned}
      WHERE (?::TEXT IS NULL OR c.engine = ?) AND (?::TEXT IS NULL OR c.timestamp::TIMESTAMP >= ?::TIMESTAMP)
        AND (?::TEXT IS NULL OR c.timestamp::TIMESTAMP < ?::TIMESTAMP)
      GROUP BY ALL`,
@@ -110,8 +136,8 @@ export async function reportedSessionRows(db: DuckDBConnection, engine: EngineFi
   const raw = await rows(
     db,
     `SELECT st.user_name AS k, COALESCE(r.model, '') AS model, r.engine,
-       (r.type = 'assistant' AND ${context} > 100000) AS long_prompt,
-       (r.type = 'assistant' AND ${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
+       (${context} > 100000) AS long_prompt,
+       (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
        TRUE AS reported, ${TOKENS}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
      JOIN session_tokens st ON st.session_id = r.session_id AND st.deleted = 0
@@ -141,8 +167,8 @@ export async function hourlySpendRows(
      UNION ALL
      SELECT strftime(time_bucket(INTERVAL '15 minutes', r.timestamp::TIMESTAMP), '%Y-%m-%dT%H:%M') AS k,
        COALESCE(r.model, '') AS model, r.engine,
-       (r.type = 'assistant' AND ${context} > 100000) AS long_prompt,
-       (r.type = 'assistant' AND ${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
+       (${context} > 100000) AS long_prompt,
+       (${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
        FALSE AS reported, ${TOKENS.replaceAll('SUM(', '-SUM(')}
      FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
      JOIN session_tokens st ON st.session_id = r.session_id AND st.deleted = 0

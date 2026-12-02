@@ -175,7 +175,7 @@ describe('jsonl sweeper — streamed, bounded, durable', { timeout: 120_000 }, (
     writeFileSync(p, b)
     utimesSync(p, new Date(), new Date(mtime + 2000))
     expect((await sweeper.sweepOneByPath(p)).inserted).toBe(1)
-    expect(await rows('rewrite')).toBe(2)
+    expect(await rows('rewrite')).toBe(1)
   })
 
   it('does not re-update rows whose attribution is still unknown (F10)', async () => {

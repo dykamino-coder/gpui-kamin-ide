@@ -52,8 +52,9 @@ import {
   isUsagelessItemLine,
   lineEngine,
 } from '../../shared/engine-accounting'
-import { insertEngineCostsSql, insertCostAllocationsSql } from './database/engine-costs'
-import { EngineCostProjection, costAllocations, type CostState } from '../../shared/engine-cost-projection'
+import { insertEngineCostsSql, insertUsageGroupsSql, insertCostGroupsSql } from './database/engine-costs'
+import { EngineCostProjection, type CostState } from '../../shared/engine-cost-projection'
+import { legacyServiceUsage } from '../../shared/legacy-usage'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
@@ -66,7 +67,7 @@ const SWEEP_BATCH_BYTES = 8 * 1024 * 1024
 // Each complete-line turn then gives other files a turn and pauses.
 export const SWEEP_SLICE_BYTES = SWEEP_BATCH_BYTES
 const SWEEP_PAUSE_MS = 100
-const PROJECTION_VERSION = 1
+const PROJECTION_VERSION = 3
 const unchanged = new Map<string, { signature: string; attribution: string; checkedAt: number }>()
 const UNCHANGED_LIMIT = 2048
 
@@ -409,6 +410,34 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     startByte && offsetRow?.projection_state ? (JSON.parse(offsetRow.projection_state) as CostState) : undefined,
   )
   const sessionId = path.basename(filePath, '.jsonl')
+  if (startByte === 0) {
+    await withStatsWrite(async () => {
+      await db.run('BEGIN')
+      try {
+        for (const table of [
+          'jsonl_events',
+          'engine_costs',
+          'engine_cost_allocations',
+          'engine_usage_groups',
+          'engine_cost_groups',
+        ]) {
+          await db.run(`DELETE FROM ${table} WHERE session_id = ?`, [sessionId])
+        }
+        const dirty = markDirtySql([sessionId])
+        await db.run(dirty.sql, dirty.params)
+        await db.run(
+          `UPDATE session_tokens SET title = NULL, last_context = 0,
+          compact_boundaries = 0, pre_boundary_snapshots = '[]', context_tokens = 0 WHERE session_id = ?`,
+          [sessionId],
+        )
+        await saveOffset(0)
+        await db.run('COMMIT')
+      } catch (err) {
+        await db.run('ROLLBACK')
+        throw err
+      }
+    })
+  }
 
   // Resolve token attribution from (a) existing session_tokens row, or
   // (b) slug-derived UUID match. Slug is authoritative when session_tokens
@@ -473,6 +502,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       await withStatsWrite(() => saveOffset(size))
     }
     remember()
+    if (startByte === 0) scheduleRollupDrain()
     return { inserted: 0 }
   }
   // The unread range is STREAMED (fd.read into a fixed buffer, byte-framed
@@ -493,8 +523,9 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     phantoms = []
     const costs = dedupeByUuid(costBuffer)
     costBuffer = []
-    const allocations = allocationBuffer
-    allocationBuffer = []
+    const groups = groupBuffer.splice(0)
+    const usageGroups = usageGroupBuffer.splice(0)
+    const services = legacyServices.splice(0)
     await withStatsWrite(async () => {
       await db.run('BEGIN')
       try {
@@ -513,16 +544,19 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           const chunk = costs.slice(i, i + INSERT_CHUNK_ROWS)
           await db.run(insertEngineCostsSql(chunk.length), chunk.flat() as any[])
         }
-        for (let i = 0; i < allocations.length; i += INSERT_CHUNK_ROWS) {
-          const chunk = allocations.slice(i, i + INSERT_CHUNK_ROWS)
-          await db.run(insertCostAllocationsSql(chunk.length), chunk.flat() as any[])
-        }
+        if (usageGroups.length) await db.run(insertUsageGroupsSql(usageGroups.length), usageGroups.flat() as any[])
+        if (groups.length) await db.run(insertCostGroupsSql(groups.length), groups.flat() as any[])
+        if (services.length)
+          await db.run(
+            `UPDATE jsonl_events SET type = 'service' WHERE session_id = ? AND uuid IN (${services.map(() => '?').join(',')})`,
+            [sessionId, ...services],
+          )
         // Same transaction: the rollup can never miss a committed batch. An
         // engine's cost line marks its session too: readers cached by the
         // rollup revision then see it.
         const dirty = markDirtySql([
           ...rows.map((r) => r[1] as string),
-          ...(stale.length || costs.length ? [sessionId] : []),
+          ...(stale.length || costs.length || services.length ? [sessionId] : []),
         ])
         if (dirty.params.length) await db.run(dirty.sql, dirty.params)
         if (!info.isSubagent) await persistMeta()
@@ -579,7 +613,9 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   let buffer: unknown[][] = []
   // An engine's own cost lines (engine-costs.ts), committed with the rows.
   let costBuffer: unknown[][] = []
-  let allocationBuffer: unknown[][] = []
+  const groupBuffer: unknown[][] = []
+  const usageGroupBuffer: unknown[][] = []
+  const legacyServices: string[] = []
   // Uuids of the records Bridge wrote into this Claude transcript.
   const bridgeRecords = new Set<string>()
   // Durable cursor: the byte just past the last line whose rows (and the
@@ -610,7 +646,13 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     // Bounded transactions on EVERY path (the tool_result branch used to
     // `continue` past the size check and grow one transaction without limit).
     if (
-      buffer.length + phantoms.length + costBuffer.length >= SWEEP_BATCH_ROWS ||
+      buffer.length +
+        phantoms.length +
+        costBuffer.length +
+        usageGroupBuffer.length +
+        groupBuffer.length +
+        legacyServices.length >=
+        SWEEP_BATCH_ROWS ||
       rawLine.start - lastCheckpoint >= SWEEP_BATCH_BYTES
     ) {
       await checkpoint(consumed)
@@ -632,6 +674,13 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       continue
     }
     consumed = rawLine.end
+    const legacy = (projection.state.legacyUsage ??= {})
+    const service = legacyServiceUsage(legacy, e)
+    if (service) {
+      legacyServices.push(service)
+      metaPeakInSegment = legacy.contextBefore ?? 0
+    }
+    if (isEngineUsageLine(e)) legacy.contextBefore = metaPeakInSegment
     // Capture per-session metadata from auxiliary entry types — they
     // don't go into jsonl_events but drive the sessions list UI.
     if (e?.type === 'ai-title' && typeof e.aiTitle === 'string') {
@@ -655,23 +704,23 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       continue
     }
     const engine = lineEngine(e)
-    const ownCost = projection.accept(e)
-    if (ownCost) {
-      if (isValidIso(ownCost.timestamp)) {
-        costBuffer.push([ownCost.uuid, sessionId, ownCost.timestamp, engine, ownCost.usd, ownCost.estimated])
-        for (const allocation of costAllocations(ownCost)) {
-          allocationBuffer.push([
-            ownCost.uuid,
-            allocation.uuid,
-            sessionId,
-            allocation.timestamp,
-            engine,
-            allocation.usd,
-            ownCost.estimated,
-          ])
+    // Persisted UUIDs make a resumed projection idempotent too. This lookup
+    // is per input record, independent of the conversation's total length.
+    if (isEngineUsageLine(e) || e.subtype === 'engine_cost') {
+      const table = isEngineUsageLine(e) ? 'engine_usage_groups' : 'engine_costs'
+      const seen = (await db.runAndReadAll(`SELECT uuid FROM ${table} WHERE uuid = ?`, [e.uuid ?? ''])).getRowObjects()
+      if (!seen.length) {
+        const ownCost = projection.accept(e)
+        if (projection.usage && isValidIso(e.timestamp)) {
+          const u = projection.usage
+          usageGroupBuffer.push([u.uuid, sessionId, u.group, e.timestamp, engine, u.tokens])
+        }
+        if (ownCost && isValidIso(ownCost.timestamp)) {
+          costBuffer.push([ownCost.uuid, sessionId, ownCost.timestamp, engine, ownCost.usd, ownCost.estimated])
+          groupBuffer.push([ownCost.uuid, sessionId, ownCost.group, ownCost.tokens, ownCost.count])
         }
       }
-      continue
+      if (e.subtype === 'engine_cost') continue
     }
     const nativeContext = engineContextOf(e)
     if (nativeContext !== null) {

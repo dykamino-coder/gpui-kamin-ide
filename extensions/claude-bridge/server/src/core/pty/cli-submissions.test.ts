@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions } from './cli-submissions'
-import type { CliModTransport } from './cli-mod-transport'
+import type { SubmissionTransport } from './cli-submissions'
 import type { PtySession } from './types'
+import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 
 const input = vi.hoisted(() => ({
   rawInputDirty: false,
@@ -22,7 +23,7 @@ function fixture(busy = true) {
   input.rawInputDirty = false
   input.activeKind = null
   input.queuedSubmissions = 0
-  deliver.mockClear()
+  deliver.mockReset().mockImplementation((_session, _text, written) => written?.(true))
   const frames: any[] = [],
     armed: (() => void)[] = []
   const mod = {
@@ -32,11 +33,11 @@ function fixture(busy = true) {
       armed.push(accepted)
       return true
     }),
-  } as unknown as CliModTransport
+  } as unknown as SubmissionTransport
   const session = { id: 's', state: 'running', ws: { send: (f: any) => frames.push(f) } } as unknown as PtySession
   const abort = vi.fn(() => true)
   const queue = new CliSubmissions(session, mod, () => busy, abort)
-  return { queue, mod, frames, armed, abort }
+  return { queue, mod, frames, armed, abort, session }
 }
 /** A stored prompt row as CLI 2.1.322 writes it. */
 function prompt(content: unknown, uuid: string, extra: object = {}) {
@@ -54,6 +55,69 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(['mod', 'fallback', 'arm'] as const)(
+    'rev59-3: %s has one outcome, keeps command ownership and wakes the next item',
+    (route) => {
+      for (const outcome of ['accepted', 'dropped', 'refused'] as const) {
+        const f = fixture(route === 'arm')
+        driverSettles(f.session, { 'plugin:compact': 'compact' })
+        const consumed = vi.fn()
+        if (route === 'mod')
+          f.mod.submit = vi.fn((_text, _fallback, _id, accepted, dropped) => {
+            if (outcome === 'dropped') dropped?.()
+            else accepted?.()
+            return true
+          })
+        if (route === 'fallback')
+          f.mod.submit = vi.fn((_text, fallback) => {
+            fallback()
+            return false
+          })
+        if (route !== 'mod') deliver.mockImplementation((_session, _text, written) => written?.(outcome !== 'dropped'))
+        f.queue.submit('first', '/plugin:compact', '/plugin:compact', () => ({
+          text: '/plugin:compact',
+          accepted: consumed,
+        }))
+        if (route === 'arm') f.armed[0]!()
+        f.queue.submit('next', '/plugin:compact')
+        if (outcome !== 'dropped') {
+          vi.advanceTimersByTime(200)
+          expect(f.frames.filter((frame) => frame.id === 'next' && frame.state !== 'queued')).toHaveLength(0)
+          if (outcome === 'accepted') expect(settleTerminalCommand(f.session, 'compact', '')).toBe(true)
+          else expect(refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')).toBe(true)
+          expect(settleTerminalCommand(f.session, 'compact', '')).toBe(false)
+        }
+        const receipts = f.frames.filter((frame) => frame.id === 'first' && (frame.committed || frame.rejected))
+        expect(receipts).toHaveLength(1)
+        expect(receipts[0]).toMatchObject(
+          outcome === 'accepted' ? { committed: true } : { rejected: true, warning: expect.any(String) },
+        )
+        expect(consumed).toHaveBeenCalledTimes(outcome === 'dropped' ? 0 : 1)
+        vi.advanceTimersByTime(100)
+        expect(f.frames.some((frame) => frame.id === 'next' && frame.state !== 'queued')).toBe(true)
+        f.queue.retire()
+        vi.clearAllTimers()
+      }
+    },
+  )
+
+  it('rev59-4: oversized prepared history refuses one item and wakes the next', () => {
+    const f = fixture(false)
+    const consumed = vi.fn()
+    f.queue.submit('large', 'hi', 'hi', () => ({ text: 'x'.repeat(131_073), accepted: consumed }))
+    f.queue.submit('next', 'next')
+    vi.advanceTimersByTime(100)
+    expect(f.frames.filter((frame) => frame.id === 'large' && frame.rejected)).toHaveLength(1)
+    expect(consumed).not.toHaveBeenCalled()
+    expect(f.mod.submit).toHaveBeenCalledWith(
+      'next',
+      expect.any(Function),
+      'next',
+      expect.any(Function),
+      expect.any(Function),
+    )
+  })
+
   it('rev59-5: a namespaced slash command never waits for a model prompt receipt', () => {
     const f = fixture(false)
     Object.assign(f.mod, { holdsWhileBusy: true })
@@ -73,7 +137,14 @@ describe('hybrid message receipts', () => {
       const f = fixture(busy)
       f.queue.submit('handoff', engine, user)
       if (busy) f.armed[0]!()
-      else expect(f.mod.submit).toHaveBeenCalledWith(engine, expect.any(Function), 'handoff', expect.any(Function))
+      else
+        expect(f.mod.submit).toHaveBeenCalledWith(
+          engine,
+          expect.any(Function),
+          'handoff',
+          expect.any(Function),
+          expect.any(Function),
+        )
       if (busy) expect(deliver).toHaveBeenCalledWith(expect.anything(), engine, expect.any(Function))
       // The CLI stores the text it got: that row is still the read receipt.
       f.queue.transcript([prompt(engine, 'uuid-handoff')])
@@ -152,6 +223,7 @@ describe('hybrid message receipts', () => {
       'Unicode 世界\nsecond line',
       expect.any(Function),
       'idle',
+      expect.any(Function),
       expect.any(Function),
     )
     expect(deliver).not.toHaveBeenCalled()

@@ -179,7 +179,8 @@ describe('interactive CLI control', () => {
       expect.objectContaining({
         type: 'session:submission',
         id: 'late-id',
-        state: 'uncertain',
+        state: 'cancelled',
+        rejected: true,
         cancelable: false,
         createdAt: expect.any(Number),
       }),
@@ -195,7 +196,7 @@ describe('interactive CLI control', () => {
       f.frames.length = 0
       submitTextToSession(f.session, text, id)
       const receipt = f.frames.find((frame) => frame.type === 'session:submission')
-      expect(receipt).toMatchObject({ id, state: 'fallback' })
+      expect(receipt).toMatchObject({ id, state: 'sending' })
       expect(receipt).not.toHaveProperty('warning')
     }
     expect(f.mod.submit).not.toHaveBeenCalled()
@@ -206,7 +207,7 @@ describe('interactive CLI control', () => {
     submitTextToSession(f.session, 'plain words', 'plain-id')
     expect(f.frames.find((frame) => frame.type === 'session:submission')).toMatchObject({
       id: 'plain-id',
-      state: 'fallback',
+      state: 'sending',
       warning: 'Using native terminal delivery for this message.',
     })
   })

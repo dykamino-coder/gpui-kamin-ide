@@ -1,6 +1,7 @@
 // Derived accounting only. Journals remain the immutable source; this state can
 // be checkpointed with a reader's byte offset and rebuilt at any time.
 import { engineCostOf, isEngineUsageLine, lineEngine } from './engine-accounting'
+import type { LegacyUsageState } from './legacy-usage'
 
 export interface CostLine {
   type?: unknown
@@ -21,18 +22,20 @@ export interface CostLine {
   }
   usageKind?: string
 }
-export interface CoveredUsage {
-  uuid: string
-  timestamp: string
-  tokens: number
-}
 interface ConversationCost {
   maximum: number
-  pending: CoveredUsage[]
-  seen: string[]
+  group: string
+  tokens: number
+  count: number
 }
 export interface CostState {
   conversations: Record<string, ConversationCost>
+  legacyUsage?: LegacyUsageState
+}
+export interface UsageAssignment {
+  uuid: string
+  group: string
+  tokens: number
 }
 export interface CostObservation {
   uuid: string
@@ -40,37 +43,41 @@ export interface CostObservation {
   timestamp: string
   usd: number
   estimated: boolean
-  covered: CoveredUsage[]
+  group: string
+  tokens: number
+  count: number
 }
 
 export class EngineCostProjection {
   readonly state: CostState
-  private readonly seen = new Map<string, Set<string>>()
+  private readonly seen = new Set<string>()
+  usage: UsageAssignment | null = null
   constructor(state?: CostState) {
     this.state = state ?? { conversations: {} }
   }
 
   accept(line: CostLine): CostObservation | null {
+    this.usage = null
     if (!isEngineUsageLine(line) && engineCostOf(line) === null) return null
     const engine = lineEngine(line)
     // /clear creates a new native conversation in the same Bridge session.
     const key = JSON.stringify([engine, line.conversationId ?? line.sessionId ?? ''])
     const state = Object.hasOwn(this.state.conversations, key)
       ? this.state.conversations[key]!
-      : (this.state.conversations[key] = { maximum: 0, pending: [], seen: [] })
+      : (this.state.conversations[key] = { maximum: 0, group: '', tokens: 0, count: 0 })
     if (line.uuid) {
-      let seen = this.seen.get(key)
-      if (!seen) this.seen.set(key, (seen = new Set(state.seen)))
-      if (seen.has(line.uuid)) return null
-      seen.add(line.uuid)
-      state.seen.push(line.uuid)
+      if (this.seen.has(line.uuid)) return null
+      this.seen.add(line.uuid)
     }
     if (isEngineUsageLine(line) && line.uuid) {
       const u = line.usage ?? {}
       const tokens = (
         ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'] as const
       ).reduce((sum, k) => sum + Math.max(0, u[k] ?? 0), 0)
-      state.pending.push({ uuid: line.uuid, timestamp: line.timestamp ?? '', tokens })
+      state.group ||= line.uuid
+      state.tokens += tokens
+      state.count++
+      this.usage = { uuid: line.uuid, group: state.group, tokens }
       return null
     }
     const amount = engineCostOf(line)
@@ -79,28 +86,20 @@ export class EngineCostProjection {
     // cumulative total. A temporary zero/lower report never resets the maximum.
     const usd = line.costMode === 'cumulative' ? Math.max(0, amount - state.maximum) : amount
     state.maximum = line.costMode === 'cumulative' ? Math.max(state.maximum, amount) : state.maximum + amount
-    const covered = state.pending.splice(0)
+    // A stale/zero cumulative reading does not price pending requests.
+    if (line.costMode === 'cumulative' && usd === 0) return null
+    const { group, tokens, count } = state
+    state.group = ''
+    state.tokens = state.count = 0
     return {
       uuid: line.uuid,
       engine,
       timestamp: line.timestamp ?? '',
       usd,
       estimated: line.estimated === true,
-      covered,
+      group,
+      tokens,
+      count,
     }
   }
-}
-
-/** Allocate a report only to usage it observed, at those requests' timestamps.
- * Token weighting is deterministic; a report without usage keeps its timestamp. */
-export function costAllocations(cost: CostObservation): Array<{ uuid: string; timestamp: string; usd: number }> {
-  if (!cost.covered.length) return [{ uuid: '', timestamp: cost.timestamp, usd: cost.usd }]
-  const weight = cost.covered.reduce((n, u) => n + u.tokens, 0)
-  let remaining = cost.usd
-  return cost.covered.map((u, i) => {
-    const usd =
-      i === cost.covered.length - 1 ? remaining : cost.usd * (weight ? u.tokens / weight : 1 / cost.covered.length)
-    remaining -= usd
-    return { uuid: u.uuid, timestamp: u.timestamp || cost.timestamp, usd }
-  })
 }

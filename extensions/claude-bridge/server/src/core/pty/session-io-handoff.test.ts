@@ -23,6 +23,7 @@ import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from './types'
+import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 
 function fakeSession() {
   const writes: string[] = []
@@ -66,6 +67,60 @@ afterEach(() => {
 })
 
 describe('the history block of a joining engine', () => {
+  it('rev59-4: agent commands and rejected turns keep history until asynchronous acceptance', () => {
+    const f = fakeSession()
+    pending.context = 'retained history'
+    const submit = vi.fn()
+    f.session.agentInput = { submit, input: () => true } as any
+    submitTextToSession(f.session, '/compact', 'command')
+    expect(submit.mock.calls[0]![0]).toBe('/compact')
+    submit.mock.calls[0]![3]()
+    expect(pending.context).toBe('retained history')
+    submitTextToSession(f.session, 'rejected', 'rejected')
+    expect(pending.context).toBe('retained history')
+    submitTextToSession(f.session, 'accepted', 'accepted')
+    expect(submit.mock.calls[2]![0]).toContain('retained history')
+    submit.mock.calls[2]![3]()
+    expect(pending.context).toBeNull()
+  })
+
+  it.each(['accepted', 'refused', 'write-failed'] as const)(
+    'rev59-3: direct commands have one %s receipt and release the next send',
+    (outcome) => {
+      const f = fakeSession()
+      const frames: any[] = []
+      f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
+      driverSettles(f.session, { 'plugin:compact': 'compact' })
+      const write = f.session.pty.write.bind(f.session.pty)
+      let failed = false
+      f.session.pty.write = (data) => {
+        if (outcome === 'write-failed' && data === '\r' && !failed) {
+          failed = true
+          throw new Error('closed')
+        }
+        write(data)
+      }
+      setSessionPromptReady(f.session, true)
+      submitTextToSession(f.session, '/plugin:compact', 'first')
+      submitTextToSession(f.session, 'next', 'next')
+      vi.advanceTimersByTime(3000)
+      if (outcome !== 'write-failed') {
+        expect(f.delivered()).toBe('/plugin:compact')
+        if (outcome === 'accepted') expect(settleTerminalCommand(f.session, 'compact', '')).toBe(true)
+        else expect(refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')).toBe(true)
+        expect(settleTerminalCommand(f.session, 'compact', '')).toBe(false)
+        vi.advanceTimersByTime(3000)
+      }
+      expect(frames.filter((frame) => frame.id === 'first' && (frame.committed || frame.rejected))).toEqual([
+        expect.objectContaining(
+          outcome === 'accepted' ? { committed: true } : { rejected: true, warning: expect.any(String) },
+        ),
+      ])
+      expect(f.delivered()).toBe('next')
+      expect(frames.filter((frame) => frame.id === 'next' && frame.committed)).toHaveLength(1)
+    },
+  )
+
   it('rev59-4: a cancelled queued turn leaves history for the next delivered message', () => {
     const f = fakeSession()
     pending.context = '<conversation-history>User: earlier</conversation-history>'

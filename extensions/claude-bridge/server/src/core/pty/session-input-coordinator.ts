@@ -51,6 +51,7 @@ interface SessionInputState {
   rawInputDirty: boolean
   rawPasteMode: boolean
   rawEscape: string
+  rawEscapeNavigating: boolean
   rawControlString: boolean
   lastRawInputAt: number
   queue: QueuedSubmission[]
@@ -100,6 +101,7 @@ function inputState(session: PtySession): SessionInputState {
       rawInputDirty: false,
       rawPasteMode: false,
       rawEscape: '',
+      rawEscapeNavigating: false,
       rawControlString: false,
       lastRawInputAt: 0,
       queue: [],
@@ -173,7 +175,7 @@ export function isTerminalResponseInput(data: string): boolean {
   return data.length > 0 && /^(?:\x1b\[(?:[IO]|[?>]?[\d;]*c|[\d;]+R)|\x1b\]7501;\?(?:\x07|\x1b\\))+$/.test(data)
 }
 
-function updateRawInputState(state: SessionInputState, data: string): void {
+function updateRawInputState(state: SessionInputState, data: string, navigating = false): void {
   for (const ch of data) {
     if (state.rawControlString) {
       if (ch === '\x07' || (state.rawEscape === '\x1b' && ch === '\\')) {
@@ -195,9 +197,10 @@ function updateRawInputState(state: SessionInputState, data: string): void {
         if (sequence === '\x1b[200~') state.rawPasteMode = true
         else if (sequence === '\x1b[201~') state.rawPasteMode = false
         // Up/history can restore text whose length the server cannot observe.
-        else if (sequence === '\x1b[A' || state.rawPasteMode) state.rawInputDirty = true
+        else if ((sequence === '\x1b[A' && !state.rawEscapeNavigating && !navigating) || state.rawPasteMode)
+          state.rawInputDirty = true
       } else if (state.rawEscape.startsWith('\x1bO') && state.rawEscape.length === 3) {
-        if (ch === 'A' || state.rawPasteMode) state.rawInputDirty = true
+        if ((ch === 'A' && !state.rawEscapeNavigating && !navigating) || state.rawPasteMode) state.rawInputDirty = true
         state.rawEscape = ''
       } else if (!state.rawEscape.startsWith('\x1b[') || state.rawEscape.length > 64) {
         if (ch >= ' ' && ch !== '\x7f') state.rawInputDirty = true
@@ -207,6 +210,7 @@ function updateRawInputState(state: SessionInputState, data: string): void {
     }
     if (ch === '\x1b') {
       state.rawEscape = ch
+      state.rawEscapeNavigating = navigating
       continue
     }
     if (state.rawPasteMode) {
@@ -233,7 +237,7 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
   session.pty.write(data)
   state.lastRawInputAt = Date.now()
   // Up recalls history into the prompt only when the prompt has the keys.
-  updateRawInputState(state, session.arrowsNavigate?.() ? data.replace(/\x1b(?:\[|O)[AB]/g, '') : data)
+  updateRawInputState(state, data, session.arrowsNavigate?.())
   schedulePendingMaintenance(session, state, 'raw-input-cleared')
 }
 
@@ -289,6 +293,9 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     const prepared = queued.prepare()
     if (Buffer.byteLength(prepared.text) > 131_072) {
       queued.written?.(false)
+      const next = state.queue.shift()
+      if (next) startSubmission(session, state, next)
+      else schedulePendingMaintenance(session, state, 'queue-drained')
       return
     }
     queued.text = prepared.text

@@ -3,7 +3,12 @@ import type { PtySession } from './types'
 import { getSessionInputSnapshot, isTerminalResponseInput, submitCoordinatedText } from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
-import { trackTerminalCommand, untrackTerminalCommand } from './terminal-command-receipts'
+import {
+  hasPendingTerminalCommand,
+  sessionStartCommand,
+  trackTerminalCommand,
+  untrackTerminalCommand,
+} from './terminal-command-receipts'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 
@@ -27,6 +32,8 @@ interface Submission {
   acceptedAt?: number
   prepare?: PrepareSubmission
   accepted?: () => void
+  committed?: boolean
+  terminalStarted?: boolean
 }
 
 /** A submission an engine switch takes from the leaving CLI. */
@@ -124,20 +131,24 @@ export class CliSubmissions {
       cancelable: item.state === 'queued',
       warning: item.warning,
       ...(item.rejected ? { rejected: true } : {}),
+      ...(item.committed ? { committed: true } : {}),
       createdAt: item.createdAt,
     })
   }
 
   /** The transport dropped the text before it reached the CLI (a Ctrl+C while
    *  it waited for the prompt): it was not sent, so it goes back to the user. */
-  private dropped(item: Submission): void {
+  private dropped(
+    item: Submission,
+    reason = 'Not sent: the turn was stopped before this message reached the CLI.',
+  ): void {
     if (this.items.get(item.id) !== item || !['sending', 'fallback'].includes(item.state)) return
     untrackTerminalCommand(this.session, item.id)
     this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
     if (this.dispatching === item.id) this.dispatching = undefined
     item.state = 'cancelled'
     item.rejected = true
-    item.warning = 'Not sent: the turn was stopped before this message reached the CLI.'
+    item.warning = reason
     this.emit(item)
   }
 
@@ -309,14 +320,35 @@ export class CliSubmissions {
   }
 
   private fallback(item: Submission): void {
+    if (item.acceptedAt !== undefined || item.state === 'cancelled' || item.terminalStarted || this.retired) return
+    item.terminalStarted = true
     item.state = 'fallback'
     item.warning = 'Bridge mod unavailable; using native terminal delivery.'
     this.emit(item)
-    this.dispatching = undefined
+    this.dispatching = item.id
     submitCoordinatedText(this.session, item.text, (sent) => {
-      if (sent) item.accepted?.()
+      if (sent) this.accepted(item, true)
       else this.dropped(item)
     })
+  }
+
+  private accepted(item: Submission, terminal = false): void {
+    if (item.acceptedAt !== undefined || item.state === 'cancelled' || this.retired) return
+    item.acceptedAt = Date.now()
+    item.accepted?.()
+    const command = SLASH_COMMAND.test(item.userText)
+    if (command) {
+      trackTerminalCommand(this.session, item.id, item.userText, item.createdAt)
+      item.state = 'fallback'
+      if (!sessionStartCommand(item.userText, this.session)) item.committed = true
+      if (this.dispatching === item.id) this.dispatching = undefined
+      this.emit(item)
+    } else if (terminal) {
+      item.state = 'fallback'
+      item.committed = true
+      if (this.dispatching === item.id) this.dispatching = undefined
+      this.emit(item)
+    }
   }
 
   private drain(): void {
@@ -338,6 +370,10 @@ export class CliSubmissions {
       if (item.warning === warning) return
       item.warning = warning
       this.emit(item)
+    }
+    if (hasPendingTerminalCommand(this.session)) {
+      wait('Waiting for the CLI to finish the previous command.')
+      return
     }
     if (this.mod.holdsWhileBusy) {
       // Queued until the turn ends, or its interruption does, and the CLI's
@@ -401,7 +437,7 @@ export class CliSubmissions {
     }
     // A slash command stores no prompt row to match: typed at the prompt, it
     // ran; one whose completion the CLI reports is settled then (committed).
-    const command = !!this.mod.holdsWhileBusy && SLASH_COMMAND.test(item.userText)
+    const command = SLASH_COMMAND.test(item.userText)
     this.dispatching = item.id
     item.state = command ? 'fallback' : 'sending'
     item.warning = undefined
@@ -410,19 +446,24 @@ export class CliSubmissions {
       this.handOffAt = Date.now()
       if (!command) this.handedOff(item)
       const accepted = () => {
-        item.accepted?.()
-        if (command) trackTerminalCommand(this.session, item.id, item.userText, item.createdAt)
-        item.acceptedAt = Date.now()
-        if (command && this.dispatching === item.id) this.dispatching = undefined
+        this.accepted(item)
       }
       // Only a transport that can drop a text before the CLI got it reports so.
-      const dropped = this.mod.holdsWhileBusy ? [() => this.dropped(item)] : []
-      if (!this.mod.submit(item.text, () => this.fallback(item), item.id, accepted, ...dropped)) this.fallback(item)
+      if (
+        !this.mod.submit(
+          item.text,
+          () => this.fallback(item),
+          item.id,
+          accepted,
+          () => this.dropped(item),
+        )
+      )
+        this.fallback(item)
     } else if (
       !this.mod.arm(
         item.id,
         () => {
-          if (!this.capable || item.state !== 'sending') {
+          if (!this.capable || !['sending', 'fallback'].includes(item.state)) {
             this.mod.arm(
               '',
               () => {},
@@ -438,19 +479,22 @@ export class CliSubmissions {
               () => {},
               () => {},
             )
-            item.state = 'uncertain'
-            item.warning = 'Terminal input changed during delivery. Check the console before resending.'
-            this.dispatching = undefined
-            this.emit(item)
+            this.dropped(item, 'Not sent: terminal input changed before delivery. Check the console before resending.')
             return
           }
-          item.state = 'native'
-          this.emit(item)
-          this.handedOff(item)
           submitCoordinatedText(this.session, item.text, (sent) => {
-            if (sent) item.accepted?.()
+            if (!sent) {
+              this.dropped(item)
+              return
+            }
+            this.accepted(item)
+            if (!command) {
+              item.state = 'native'
+              this.emit(item)
+              this.handedOff(item)
+            }
+            if (this.dispatching === item.id) this.dispatching = undefined
           })
-          this.dispatching = undefined
         },
         () => this.fallback(item),
       )

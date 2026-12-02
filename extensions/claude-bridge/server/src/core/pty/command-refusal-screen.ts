@@ -7,10 +7,13 @@ export class CommandRefusalScreen {
   private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 2000, allowProposedApi: true })
   private command?: { id: string; count: number }
   private disposed = false
+  private paintTail = ''
+  private repainting = false
 
   constructor(
     private text: string,
     private refuse: (id: string) => void,
+    private frameEnd: string,
   ) {}
 
   resize(cols: number, rows: number): void {
@@ -25,23 +28,42 @@ export class CommandRefusalScreen {
 
   output(data: string): void {
     this.terminal.write(data, () => {
-      if (this.disposed || !this.command) return
+      if (this.disposed) return
+      this.paintTail += data
+      // A clear is not a screen with zero notifications: the following paint
+      // may arrive in any number of OS packets. Only its footer commits it.
+      const clears = [...this.paintTail.matchAll(/\x1b\[(?:2J|H|1;1H)/g)]
+      if (clears.length) {
+        const last = clears.at(-1)!
+        this.paintTail = this.paintTail.slice(last.index! + last[0].length)
+        this.repainting = true
+      }
+      if (this.paintTail.includes(this.frameEnd)) {
+        this.repainting = false
+        this.paintTail = ''
+      }
+      this.paintTail = this.paintTail.slice(-256)
+      if (this.repainting || !this.command) return
       const count = this.count()
       const command = this.command
       if (count > command.count) {
         this.command = undefined
         this.refuse(command.id)
-      }
+      } else command.count = count
     })
   }
 
   private count(): number {
     const buffer = this.terminal.buffer.active
     const lines: string[] = []
-    for (let n = 0; n < buffer.length; n++) lines.push(buffer.getLine(n)?.translateToString(true) ?? '')
-    // Whitespace may include a terminal wrap in the middle of the notification.
+    for (let n = 0; n < buffer.length; n++) {
+      const line = buffer.getLine(n)
+      const text = line?.translateToString(true) ?? ''
+      if (line?.isWrapped && lines.length) lines[lines.length - 1] += text
+      else lines.push(text)
+    }
     const escaped = this.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
-    return [...lines.join('\n').matchAll(new RegExp(escaped, 'g'))].length
+    return lines.filter((line) => new RegExp(`^\\s*${escaped}\\.?\\s*$`).test(line)).length
   }
 
   dispose(): void {

@@ -6,6 +6,7 @@
 // its session_id names the conversation it now runs.
 import type { PtySession } from './types'
 import { sendToClient } from './session-io'
+import { parseTerminalCommand } from '../../shared/terminal-command'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
@@ -52,12 +53,12 @@ export function sessionStartCommand(
   text: string,
   session?: PtySession,
 ): { source: SessionStartSource; target?: string } | undefined {
-  const match = /^\s*\/([A-Za-z][\w-]*)(?:\s+([\s\S]*))?$/.exec(text)
-  const name = match?.[1]!.toLowerCase() ?? ''
+  const match = parseTerminalCommand(text)
+  const name = match?.name ?? ''
   const source = match && (COMMANDS[name] ?? (session && driverCommands.get(session)?.[name]))
   if (!source) return undefined
   // The CLI reads the command line only; a context block may follow it.
-  const arg = match[2]?.split('\n')[0]?.trim() ?? ''
+  const arg = match.argument
   // A resume by title or search term cannot be checked against the id.
   return source === 'resume' && CONVERSATION_ID.test(arg) ? { source, target: arg.toLowerCase() } : { source }
 }
@@ -79,6 +80,11 @@ export function untrackTerminalCommand(session: PtySession, id: string): void {
   const list = pending.get(session)
   const index = list?.findIndex((item) => item.id === id) ?? -1
   if (index >= 0) list!.splice(index, 1)
+}
+
+/** Only one command may own the driver's completion/refusal observer. */
+export function hasPendingTerminalCommand(session: PtySession): boolean {
+  return !!pending.get(session)?.length
 }
 
 /** SessionStart from this session's CLI: settle the oldest command it completes.
@@ -124,6 +130,7 @@ export function refuseTerminalCommand(
     id: item!.id,
     text: item!.text,
     state: 'cancelled',
+    rejected: true,
     cancelable: false,
     warning: reason,
     createdAt: item!.createdAt,
