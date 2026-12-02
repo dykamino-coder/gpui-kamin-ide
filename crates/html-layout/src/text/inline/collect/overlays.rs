@@ -28,13 +28,12 @@ pub(crate) fn overlay_in_row(
         return el;
     }
     let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
-    if let Some(rl) = turned {
-        spot.set(crate::layout::positioned::containing_block::Spot {
-            vertical: true,
-            vertical_rl: rl,
-            ..Default::default()
-        });
-    }
+    spot.set(crate::layout::positioned::containing_block::Spot {
+        node: how.placed.as_ref().map_or(0, |placed| placed.node),
+        vertical: turned.is_some(),
+        vertical_rl: turned.unwrap_or(false),
+        ..Default::default()
+    });
     let probe =
         crate::layout::positioned::containing_block::spot_probe(spot.clone(), false, None, cx);
     match cx.position.state.late_push(spot, el) {

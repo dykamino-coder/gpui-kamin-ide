@@ -52,6 +52,7 @@ pub fn defer(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<Any
     let spot: SpotCell = Default::default();
     let block = !crate::layout::positioned::static_position::hypothetical_inline_level(e);
     spot.set(Spot {
+        node: e.node_id,
         next_line: block.then(|| crate::text::text_box::line_height_px(inherited, opts)),
         line_rect: true,
         line_thickness: crate::text::text_box::line_height_px(inherited, opts),

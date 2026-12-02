@@ -103,11 +103,16 @@ pub enum Piece {
     Overlay(AnyElement, OverlayAt),
 }
 
+mod placed;
+pub use placed::{PlacedOverlay, placed_overlay};
+
 /// Как кусок вне потока садится на своё место в тексте (`lines.rs`).
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct OverlayAt {
     /// Гипотетическая коробка БЛОЧНАЯ: место — начало следующей строки.
     pub next_line: bool,
+    /// The box gives itself to its scrollport's range at this placement.
+    pub placed: Option<PlacedOverlay>,
     /// Относительный сдвиг строчных предков по ДО-ПОВОРОТНОЙ оси y в
     /// повёрнутом абзаце. Прикладывается в `lines.rs` вместе с округлением
     /// до целой физической точки ВНИЗ — так же, как глиф соседнего текста

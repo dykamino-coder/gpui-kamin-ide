@@ -6,9 +6,10 @@
 use crate::layout::fragment::plan::Plan;
 use crate::layout::fragment::types::Intrinsic;
 use crate::layout::multicol::column_stack::ColumnStack;
-use gpui::{AnyElement, App, LayoutId, Window, px, size};
+use gpui::{AnyElement, App, LayoutId, Window, size};
 
 mod breaks;
+mod content;
 
 impl ColumnStack {
     /// Раскладка детей идёт отдельным малым кадром: копия ребёнка может сама
@@ -157,9 +158,9 @@ impl ColumnStack {
         // (`Recipe::take_measured`); `rule_to` reaches only prepaint's pagination.
         let keep = (self.deferred.is_some() && !axis.is_vertical() && self.rule_to.is_none())
             .then(|| window.element_layout_context());
-        let id = window.request_measured_layout_with_baselines(
+        let id = window.request_measured_layout_with_box(
             gpui::Style::default(),
-            move |known, available, window, cx| {
+            move |known, available, _, window, cx| {
                 let mut probe = ColumnStack {
                     paint: paint.clone(),
                     children: Vec::new(),
@@ -206,12 +207,11 @@ impl ColumnStack {
                     probe
                         .col_w
                         .set(((inline - gap * (count as f32 - 1.)) / count as f32).max(1.));
-                    let block = if let Some(recipe) = &deferred {
-                        recipe.measure(&mut probe, inline, None, window, cx).0
-                    } else {
-                        probe.balance(&heights).0
+                    let extent = match &deferred {
+                        Some(recipe) => recipe.measure(&mut probe, inline, None, window, cx),
+                        None => probe.balanced_extent(&heights),
                     };
-                    return (size(px(block), px(inline)), None, None);
+                    return content::vertical(inline, extent);
                 }
                 let w = known
                     .width
@@ -226,8 +226,7 @@ impl ColumnStack {
                     let definite = known.width.is_some()
                         || matches!(available.width, gpui::AvailableSpace::Definite(_));
                     let keep = keep.as_ref().filter(|_| definite);
-                    let (height, first, last) = recipe.measure(&mut probe, w, keep, window, cx);
-                    return (size(px(w), px(height)), first, last);
+                    return content::horizontal(w, recipe.measure(&mut probe, w, keep, window, cx));
                 }
                 probe
                     .col_w
@@ -242,7 +241,7 @@ impl ColumnStack {
                 let (first, last) = baselines.as_mut().map_or((None, None), |baselines| {
                     baselines.measure(&probe, &heights, w, &lines, &plan, &spans, window, cx)
                 });
-                (size(px(w), px(height)), first, last)
+                content::horizontal(w, (height, first, last, probe.reach(&plan)))
             },
         );
         (id, id)

@@ -13,6 +13,7 @@ pub(super) fn position(
     border: Rect<f32>,
     inflow: (&[GridTrack], usize, f32),
     #[cfg(feature = "content_size")] is_scroll_container: bool,
+    #[cfg(feature = "content_size")] padding_box: Size<f32>,
 ) -> Rect<f32> {
     if if rows { flow.width } else { flow.height } {
         for item in placed.iter_mut() {
@@ -25,15 +26,21 @@ pub(super) fn position(
             item.stack_pos = stack_content - item.stack_pos - outer_size;
         }
     }
+    // The tracks and items measured from the scroll origin (`scrollable_overflow`); the
+    // container turns the union back into physical coordinates (`grid_physical_overflow`).
     #[cfg(feature = "content_size")]
-    let mut item_content_size_contribution = super::super::lanes_geometry::inflow_bounds(
-        inflow.0,
-        inflow.1,
-        if rows { flow.height } else { flow.width },
-        rows,
-        stack_start_inset,
-        inflow.2,
-        border,
+    let mut item_content_size_contribution = mirrored(
+        super::super::lanes_geometry::inflow_bounds(
+            inflow.0,
+            inflow.1,
+            if rows { flow.height } else { flow.width },
+            rows,
+            stack_start_inset,
+            inflow.2,
+            border,
+        ),
+        padding_box,
+        flow,
     );
     #[cfg(not(feature = "content_size"))]
     let item_content_size_contribution = {
@@ -86,13 +93,16 @@ pub(super) fn position(
         #[cfg(feature = "content_size")]
         {
             item_content_size_contribution =
-                item_content_size_contribution.union(compute_scrollable_overflow_contribution(
+                item_content_size_contribution.union(contribution_from_origin(
                     Point {
                         x: location.x - border.left,
                         y: location.y - border.top,
                     },
                     p.size,
+                    p.border,
                     p.scrollable_overflow_rect,
+                    padding_box,
+                    flow,
                     p.overflow,
                     p.contain,
                     is_scroll_container,

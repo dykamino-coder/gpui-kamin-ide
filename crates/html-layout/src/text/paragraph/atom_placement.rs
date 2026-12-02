@@ -49,6 +49,18 @@ impl Paragraph {
             origin: window.layout_origin_unrounded(root),
             size: window.layout_size_unrounded(root),
         };
+        self.atom_origins_in(bounds, count, window)
+    }
+
+    /// Where each atom's root goes in a paragraph laid out in `bounds`;
+    /// `None` past the last line. Layout asks it in the paragraph's own
+    /// frame (`atoms_overflow`), prepaint at the paragraph's place.
+    pub(crate) fn atom_origins_in(
+        &self,
+        bounds: Bounds<Pixels>,
+        count: usize,
+        window: &mut Window,
+    ) -> Vec<Option<Point<Pixels>>> {
         let segs = self.measure(window);
         let pads = self.line_padding();
         let lh = f32::from(self.line_height);

@@ -164,20 +164,42 @@ where
     // containers do not extend their overflow region by their own padding.
     #[cfg(feature = "content_size")]
     let scrollable_overflow_rect = {
+        use super::common::scrollable_overflow::{mirrored, scroll_reversed, with_end_padding};
+        use crate::util::sys::{f32_max, f32_min};
         let is_scroll_container = style.overflow().x.is_scroll_container() || style.overflow().y.is_scroll_container();
-        let is_rtl = style.direction().is_rtl();
-        let start_padding = if is_rtl { padding.right } else { padding.left };
-        let end_padding = if is_rtl { padding.left } else { padding.right };
-        // KaminIDE patch: lines longer than the box overflow it (`MeasureOutput::overflow`).
-        let extent = measured.overflow.map_or(measured_size, |o| Size {
-            width: o.width.max(measured_size.width),
-            height: o.height.max(measured_size.height),
-        });
+        // KaminIDE patch: the content's own scrollable overflow (`MeasureOutput::overflow`, its
+        // line boxes and floats wherever they lie, physical) joins the content box; measured
+        // from the scroll origin, a scroll container's end padding follows the farthest
+        // content on the side each axis runs to, and the result is physical again.
+        let content = measured.overflow.map_or(
+            Rect { left: 0.0, right: measured_size.width, top: 0.0, bottom: measured_size.height },
+            |o| Rect {
+                left: f32_min(o.left, 0.0),
+                right: f32_max(o.right, measured_size.width),
+                top: f32_min(o.top, 0.0),
+                bottom: f32_max(o.bottom, measured_size.height),
+            },
+        );
+        let content = Rect {
+            left: padding.left + content.left,
+            right: padding.left + content.right,
+            top: padding.top + content.top,
+            bottom: padding.top + content.bottom,
+        };
+        let padding_box = Size {
+            width: padding.left + measured_size.width + padding.right,
+            height: padding.top + measured_size.height + padding.bottom,
+        };
+        let reversed = scroll_reversed(&style);
+        let from_origin = mirrored(content, padding_box, reversed);
+        let from_origin =
+            if is_scroll_container { with_end_padding(from_origin, padding, reversed) } else { from_origin };
+        let rect = mirrored(from_origin, padding_box, reversed);
         Rect {
-            left: 0.0,
-            right: start_padding + extent.width + if is_scroll_container { end_padding } else { 0.0 },
-            top: 0.0,
-            bottom: padding.top + extent.height + if is_scroll_container { padding.bottom } else { 0.0 },
+            left: f32_min(0.0, rect.left),
+            top: f32_min(0.0, rect.top),
+            right: if reversed.width { f32_max(rect.right, padding_box.width) } else { rect.right },
+            bottom: if reversed.height { f32_max(rect.bottom, padding_box.height) } else { rect.bottom },
         }
     };
 

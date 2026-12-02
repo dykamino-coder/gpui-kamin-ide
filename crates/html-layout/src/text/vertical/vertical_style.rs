@@ -7,10 +7,18 @@ use gpui::{AnyElement, Pixels};
 
 impl VerticalText {
     pub fn new(child: AnyElement) -> Self {
+        use crate::hooks::IntoHooked;
+        let root = std::rc::Rc::default();
         VerticalText {
             paint_context: Default::default(),
             inline_measure: None,
-            child,
+            child: crate::text::paragraph::probes::LayoutTap {
+                child,
+                slot: std::rc::Rc::clone(&root),
+            }
+            .hooked(),
+            root,
+            flat_overflow: None,
             natural: gpui::Size::default(),
             fit_limit: None,
             inline_constraint: None,

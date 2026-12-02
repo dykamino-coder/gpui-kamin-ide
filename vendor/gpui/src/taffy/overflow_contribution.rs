@@ -11,7 +11,7 @@ impl TaffyLayoutEngine {
         let rect = taffy::compute_scrollable_overflow_contribution(
             layout.relative_offset,
             layout.size,
-            layout.scrollable_overflow_rect,
+            taffy::in_border_box(layout.scrollable_overflow_rect, layout.border),
             style.overflow,
             style.contain,
             false,
@@ -35,7 +35,7 @@ impl TaffyLayoutEngine {
         let rect = taffy::compute_scrollable_overflow_contribution(
             taffy::Point::ZERO,
             layout.size,
-            layout.scrollable_overflow_rect,
+            taffy::in_border_box(layout.scrollable_overflow_rect, layout.border),
             style.overflow,
             style.contain,
             false,
@@ -45,6 +45,20 @@ impl TaffyLayoutEngine {
             size: size(
                 Pixels((rect.right - rect.left) / scale),
                 Pixels((rect.bottom - rect.top) / scale),
+            ),
+        }
+    }
+
+    /// KaminIDE patch: the scrollable overflow rectangle of node `id` from its
+    /// last layout (CSS Overflow 3 §2.2), unrounded, relative to its padding
+    /// box origin: what a scroll container scrolls, end padding included.
+    pub fn scrollable_overflow(&self, id: LayoutId, scale: f32) -> Bounds<Pixels> {
+        let r = self.taffy.unrounded_layout(id.into()).scrollable_overflow_rect;
+        Bounds {
+            origin: point(Pixels(r.left / scale), Pixels(r.top / scale)),
+            size: size(
+                Pixels((r.right - r.left) / scale),
+                Pixels((r.bottom - r.top) / scale),
             ),
         }
     }

@@ -67,13 +67,9 @@ impl Paragraph {
             self.refit_atoms(avail, window, _cx);
         }
         self.lines = self.split(Some(limit), window);
-        crate::layout::reuse::lines::report(
-            window,
-            f32::from(bounds.size.width),
-            self.vertical,
-            self.lines.iter().map(|l| f32::from(l.width + l.indent)),
-        );
-        self.publish_scroll_overflow(bounds, *state, window);
+        // How the lines fit is a fact of layout (its final measure), the
+        // same a record learns of a subtree whose prepaint is skipped.
+        crate::layout::reuse::lines::report_laid_out(window, *state);
         self.place_atoms(*state, window, _cx);
         // Куски вне потока встают на своё место в строке: раскладываются
         // по содержимому и подготавливаются от угла своего знака.
@@ -111,6 +107,19 @@ impl Paragraph {
                     self.register_inline_box(&segs, *at, b, info, bounds, window);
                 }
             }
+            // A box this loop places gives itself to its scrollport's range at
+            // its placement (`scroll_extent::placed`), in layout coordinates:
+            // the paragraph's prepaint bounds lie `to_layout` off its layout
+            // box. TRANSITIONAL(oof-placement-in-layout): layout will place it.
+            let to_layout = window.layout_origin_unrounded(*state) - bounds.origin;
+            let turn = rotated.then_some(&*self.paint_context);
+            let report = |how: &crate::text::inline::OverlayAt,
+                          origin: gpui::Point<Pixels>,
+                          window: &mut Window| {
+                if let Some(placed) = &how.placed {
+                    placed.report(origin + to_layout, turn, window);
+                }
+            };
             for (at, el, how) in placed.iter_mut() {
                 // Абсолют от строчного содержащего блока: края считает
                 // раскладка от коробки размером в этот блок (`inline_cb_rect`).
@@ -136,6 +145,7 @@ impl Paragraph {
                         );
                         let o = point(r.origin.x + px(cb.shift.0), r.origin.y + px(cb.shift.1));
                         el.prepaint_at(o, window, _cx);
+                        report(how, o, window);
                         continue;
                     }
                 }
@@ -219,6 +229,7 @@ impl Paragraph {
                 } else {
                     el.prepaint_at(origin, window, _cx);
                 }
+                report(how, origin, window);
             }
             self.overlays = placed;
         }

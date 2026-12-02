@@ -44,9 +44,12 @@ pub(crate) mod flexbox;
 #[cfg(feature = "grid")]
 pub(crate) mod grid;
 
-// KaminIDE patch: independent measured hosts use the native overflow propagation rule.
+// KaminIDE patch: independent measured hosts use the native overflow propagation rule, and a
+// host that places a box after layout gives the box to its scroller through the same rule.
 #[cfg(feature = "content_size")]
-pub use common::scrollable_overflow::compute_scrollable_overflow_contribution;
+pub use common::scrollable_overflow::{
+    compute_scrollable_overflow_contribution, contribution_from_origin, in_border_box, mirrored, with_end_padding,
+};
 
 pub use leaf::compute_leaf_layout;
 pub use oof::{compute_oof_layout, compute_oof_layout_for_area, resolve_static_offset, OofLayoutResult};
@@ -209,26 +212,8 @@ fn compute_in_flow_root_layout(
         width: if style.overflow().y == Overflow::Scroll { style.scrollbar_width() } else { 0.0 },
         height: if style.overflow().x == Overflow::Scroll { style.scrollbar_width() } else { 0.0 },
     };
-    #[cfg(feature = "block_layout")]
-    let reversed = flow.map_or(
-        Size {
-            width: style.direction().is_rtl(),
-            height: false,
-        },
-        |flow| Size {
-            width: if flow.vertical {
-                flow.block_reverse
-            } else {
-                flow.inline_reverse
-            },
-            height: flow.vertical && flow.inline_reverse,
-        },
-    );
-    #[cfg(not(feature = "block_layout"))]
-    let reversed = Size {
-        width: style.direction().is_rtl(),
-        height: false,
-    };
+    // KaminIDE patch: the root sits at the end of a reversed axis (`scroll_reversed`).
+    let reversed = common::scroll_reversed(&style);
     let location = Point {
         x: if reversed.width {
             available_space

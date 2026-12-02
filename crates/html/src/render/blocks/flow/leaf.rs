@@ -93,7 +93,6 @@ fn candidate(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> bool {
             cx.scroll.frame.as_ref(),
             inherited.self_node,
             None,
-            cx.scroll.sticky.as_ref(),
         )
         .is_none()
 }

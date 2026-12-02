@@ -36,6 +36,21 @@ impl PhysicalAtomic {
     }
 }
 
+/// `physical`, a rectangle relative to the atom's physical box of size
+/// `boxed`, in the flat frame of the turned line it sits in (flat size
+/// `boxed` transposed): a clockwise line turns the flat point (x, y) to the
+/// physical (width - y, x), a counter-clockwise one to (y, height - x).
+fn flat_rect(physical: Bounds<Pixels>, boxed: gpui::Size<Pixels>, ccw: bool) -> Bounds<Pixels> {
+    let (x0, x1) = (physical.left(), physical.right());
+    let (y0, y1) = (physical.top(), physical.bottom());
+    let (left, right, top, bottom) = if ccw {
+        (boxed.height - y1, boxed.height - y0, x0, x1)
+    } else {
+        (y0, y1, boxed.width - x1, boxed.width - x0)
+    };
+    Bounds::from_corners(point(left, top), point(right, bottom))
+}
+
 fn flat_baseline(width: Pixels, baseline: Option<Pixels>, ccw: bool, central: bool) -> Pixels {
     let physical = baseline.unwrap_or(if central { width / 2.0 } else { px(0.0) });
     if ccw { physical } else { width - physical }
@@ -79,6 +94,10 @@ impl Wrap for PhysicalAtomic {
                         ccw,
                         central,
                     )),
+                    // The atom's own scrollable overflow (CSS Overflow 3 §2.2)
+                    // in the flat frame of the turned line, the inverse of
+                    // the turn paint undoes (`flat_rect`).
+                    overflow: physical.overflow.map(|r| flat_rect(r, physical.size, ccw)),
                     ..MeasuredContent::new(size(physical.size.height, physical.size.width))
                 }
             },
@@ -129,5 +148,20 @@ mod tests {
         );
         assert_eq!(flat_baseline(px(100.0), None, false, true), px(50.0));
         assert_eq!(flat_baseline(px(100.0), None, false, false), px(100.0));
+    }
+
+    /// A 50x20 atom whose child reaches 450px past its left edge: in a
+    /// clockwise line that is 450px past the flat bottom (the turn takes the
+    /// flat y leftward), in a counter-clockwise one 450px above the flat top.
+    #[test]
+    fn the_physical_overflow_takes_the_inverse_of_the_line_turn() {
+        let reach = Bounds::from_corners(point(px(-450.), px(0.)), point(px(50.), px(20.)));
+        let boxed = size(px(50.), px(20.));
+        let cw = flat_rect(reach, boxed, false);
+        assert_eq!((cw.left(), cw.right()), (px(0.), px(20.)));
+        assert_eq!((cw.top(), cw.bottom()), (px(0.), px(500.)));
+        let ccw = flat_rect(reach, boxed, true);
+        assert_eq!((ccw.left(), ccw.right()), (px(0.), px(20.)));
+        assert_eq!((ccw.top(), ccw.bottom()), (px(-450.), px(50.)));
     }
 }

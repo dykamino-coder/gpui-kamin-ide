@@ -30,6 +30,9 @@ mod final_geometry;
 mod overflow_reach;
 mod overflow_contribution;
 mod subtree_bounds;
+// KaminIDE patch: out-of-flow static positions read in layout from in-flow nodes.
+mod static_source;
+pub use static_source::{StaticAxis, StaticEdge, StaticSource};
 pub use final_geometry::{FinalLayout, LayoutEpoch, LayoutSpace, LayoutTreeId};
 pub use measured_box::MeasuredBox;
 pub use measured_content::{LineFit, MeasuredContent, MeasuredStaticPosition};
@@ -264,6 +267,8 @@ impl TaffyLayoutEngine {
 
     fn with_capacity(capacity: usize) -> Self {
         let mut taffy = TaffyTree::with_capacity(capacity);
+        // KaminIDE patch: static-position rectangles a text leaf published (`StaticSource::measured`).
+        taffy.kamin_set_measured_static_reader(Some(static_source::measured_rect));
         // KaminIDE patch: округление считаем сами (см. `layout_bounds`).
         // Штатное округляет позицию КАЖДОГО узла отдельно относительно
         // родителя, поэтому на дробном масштабе дисплея одна и та же длина
@@ -1254,6 +1259,18 @@ impl ToTaffy<taffy::style::Style> for Style {
             contained_intrinsic_size: taffy::Size {
                 width: self.contained_intrinsic_size[0].map(|size| size * scale_factor),
                 height: self.contained_intrinsic_size[1].map(|size| size * scale_factor),
+            },
+            // KaminIDE patch: the overflow clip edge past the padding box of a box that clips
+            // both axes (`overflow_clip_offset`: top, right, bottom, left), where layout clips
+            // the scrollable overflow it shows (`kamin_output::clip_overflow`).
+            overflow_clip_margin: match (self.overflow.x, self.overflow.y, self.overflow_clip_offset) {
+                (crate::Overflow::Clip, crate::Overflow::Clip, Some([top, right, bottom, left])) => taffy::Rect {
+                    left: left * scale_factor,
+                    right: right * scale_factor,
+                    top: top * scale_factor,
+                    bottom: bottom * scale_factor,
+                },
+                _ => taffy::Rect::ZERO,
             },
             // KaminIDE patch: `contain: layout` — базовых линий нет.
             contain: if self.hides_baseline {

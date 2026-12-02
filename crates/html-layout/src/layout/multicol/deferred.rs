@@ -6,7 +6,7 @@ use crate::layout::multicol::column_stack::ColumnStack;
 use crate::layout::multicol::measure::laid;
 use crate::layout::options::RenderOpts;
 use crate::style::computed::BoxStyle;
-use gpui::{AnyElement, App, Pixels, Window};
+use gpui::{AnyElement, App, Window};
 mod children;
 mod geometry;
 mod measured;
@@ -147,7 +147,7 @@ impl Recipe {
         keep: Option<&gpui::ElementLayoutContext>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (f32, Option<Pixels>, Option<Pixels>) {
+    ) -> crate::layout::multicol::spanner::RowExtent {
         if let Some(extent) = self.row.as_ref().and_then(|row| row.get(width)) {
             crate::work::add!(SpannerRowReuses, 1);
             return extent;
@@ -173,8 +173,8 @@ impl Recipe {
         extent
     }
 
-    /// Высота и базовые линии подготовленной стопки — отдельным кадром после
-    /// вложенных раскладок `prepare`.
+    /// The height, baselines and inline column reach of the prepared stack,
+    /// in a frame of its own after the nested layouts of `prepare`.
     #[inline(never)]
     fn measured_extent(
         &self,
@@ -182,7 +182,7 @@ impl Recipe {
         width: f32,
         window: &mut Window,
         cx: &mut App,
-    ) -> (f32, Option<Pixels>, Option<Pixels>) {
+    ) -> crate::layout::multicol::spanner::RowExtent {
         let kids = stack.kid_geoms();
         let (height, lines, plan, spans) = stack.balance(&kids);
         let height = stack
@@ -195,6 +195,6 @@ impl Recipe {
                 super::column_baselines::Measurements::new(&mut stack.children, window, cx);
             baselines.measure(stack, &kids, width, &lines, &plan, &spans, window, cx)
         };
-        (height, first, last)
+        (height, first, last, stack.reach(&plan))
     }
 }

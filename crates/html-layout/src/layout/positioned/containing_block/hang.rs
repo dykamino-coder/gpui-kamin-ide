@@ -23,11 +23,23 @@ use gpui::{AnyElement, App, Bounds, Pixels, Window, px};
 /// разница проявилась бы только у абсолюта с ненулевым боковым полем.
 pub struct InlineStartHang {
     pub(crate) child: AnyElement,
+    /// The shift of the last prepaint, for the placement that gives the box
+    /// to its scrollport's range after it (`scroll_extent::placed`).
+    pub(crate) shift: std::rc::Rc<std::cell::Cell<Pixels>>,
 }
 
 impl InlineStartHang {
     pub fn new(child: AnyElement) -> Self {
-        Self { child }
+        Self {
+            child,
+            shift: std::rc::Rc::default(),
+        }
+    }
+
+    /// The shift its prepaint gives the box along the line, read by the
+    /// placement after the box is prepainted.
+    pub fn shift(&self) -> std::rc::Rc<std::cell::Cell<Pixels>> {
+        std::rc::Rc::clone(&self.shift)
     }
 }
 
@@ -39,6 +51,7 @@ impl Wrap for InlineStartHang {
     fn prepaint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let child = &mut self.child;
         let shift = gpui::point(px(0.0) - bounds.size.width, px(0.0));
+        self.shift.set(shift.x);
         window.with_exact_element_offset(shift, |window| child.prepaint(window, cx));
     }
 }

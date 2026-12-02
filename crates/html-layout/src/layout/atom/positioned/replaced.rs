@@ -74,6 +74,7 @@ pub(super) fn replaced_abs_atom(
     if x_set != y_set && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
+            node: e.node_id,
             hole: None,
             next_line: None,
             fixed_axes: (x_set, y_set),
@@ -135,6 +136,7 @@ pub(super) fn replaced_abs_atom(
         };
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
+            node: e.node_id,
             fixed_axes: (true, true),
             rtl: inherited.wm().rtl(),
             vertical: inherited.wm().vertical(),

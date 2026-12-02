@@ -3,32 +3,17 @@
 //! концу, а геометрия обычного переполнения сохраняется. Не применяется к `fixed` без
 //! трансформированного предка и к абсолютам с другим содержащим блоком.
 
-use super::{
-    Frame,
-    exact_probe::{ShiftLink, StickyShift},
-};
+use super::Frame;
 use crate::hooks::{IntoHooked, Wrap};
 use crate::style::computed::{BoxStyle, Position};
 use gpui::{AnyElement, App, Bounds, Pixels, ScrollHandle, Window, point, px};
 pub struct Projection {
     handle: ScrollHandle,
     reverse: [bool; 2],
-    /// The shift this projection applies to its subtree (`ShiftLink`).
-    link: StickyShift,
+    /// The identity of the projection's scroll follower node.
+    token: std::rc::Rc<()>,
 }
-impl Projection {
-    /// The chain the projected subtree is built with (`ScrollContext::sticky`).
-    pub fn link(&self) -> &StickyShift {
-        &self.link
-    }
-}
-/// `outer` — the shift chain of the place where the projected box is built.
-pub fn projection(
-    frame: Option<&Frame>,
-    parent: u64,
-    c: Option<&BoxStyle>,
-    outer: Option<&StickyShift>,
-) -> Option<Projection> {
+pub fn projection(frame: Option<&Frame>, parent: u64, c: Option<&BoxStyle>) -> Option<Projection> {
     let frame = frame?;
     if frame.root.get() != Some(parent) || frame.reverse.get() == [false; 2] {
         return None;
@@ -45,7 +30,7 @@ pub fn projection(
     Some(Projection {
         handle,
         reverse: frame.reverse.get(),
-        link: ShiftLink::inside(outer),
+        token: std::rc::Rc::new(()),
     })
 }
 pub fn project(child: AnyElement, projection: Option<Projection>) -> AnyElement {
@@ -85,21 +70,17 @@ impl Wrap for Projected {
                 if reverse[1] { -delta.y * 2.0 } else { px(0.) },
             )
         });
-        let id = gpui::ScrollNodeId::of_token(&self.projection.link);
-        self.projection.link.applied(shift, || {
-            window.with_scroll_follower_prepaint(
-                id,
-                Some(&self.projection.handle),
-                along,
-                |window| {
-                    window.with_exact_element_offset(shift, |window| child.prepaint(window, cx))
-                },
-            )
+        let id = gpui::ScrollNodeId::of_token(&self.projection.token);
+        window.with_scroll_follower_prepaint(id, Some(&self.projection.handle), along, |window| {
+            // The boxes placed in it give their range unshifted (`placed`).
+            super::placed::shifted(shift, window, |window| {
+                window.with_exact_element_offset(shift, |window| child.prepaint(window, cx))
+            })
         });
     }
 
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let id = gpui::ScrollNodeId::of_token(&self.projection.link);
+        let id = gpui::ScrollNodeId::of_token(&self.projection.token);
         window.with_scroll_node_paint(id, |window| self.child.paint(window, cx));
     }
 }
@@ -108,13 +89,10 @@ impl Wrap for Projected {
 mod tests {
     use super::*;
     use crate::style::computed::Computed;
-    use crate::style::computed::Overflow;
     use crate::{
-        dom::Node,
         interactive::scroll_extent::{Frame, classic},
         layout::table::anon::anon_element,
     };
-    use gpui::size;
     #[test]
     fn negative_origin_projection_stays_inside_its_containing_scrollport() {
         let doc = crate::document::state::DocState::new(crate::style::css::Media::default());
@@ -161,10 +139,10 @@ mod tests {
                 },
                 vcx,
             );
-            assert!(projection(Some(&frame), 7, Some(&absolute), None).is_some());
+            assert!(projection(Some(&frame), 7, Some(&absolute)).is_some());
             let mut owner = absolute;
             owner.reset_context.scroller = true;
-            assert!(projection(Some(&frame), 7, Some(&owner), None).is_none());
+            assert!(projection(Some(&frame), 7, Some(&owner)).is_none());
             let fixed = crate::style::cascade::inherit::inherit(
                 &parent,
                 &Computed {
@@ -178,59 +156,8 @@ mod tests {
                 },
                 vcx,
             );
-            assert!(projection(Some(&frame), 7, Some(&fixed), None).is_none());
-            assert!(projection(Some(&frame), 8, None, None).is_none());
-        }
-    }
-    #[test]
-    fn ancestor_projection_does_not_create_overflow_in_a_nested_scrollport() {
-        let doc = crate::document::state::DocState::new(crate::style::css::Media::default());
-        let vcx = doc.values();
-        let mut child = anon_element("div", vec![]);
-        child.node_id = 8;
-        let mut root = anon_element("div", vec![Node::Element(child)]);
-        root.node_id = 7;
-        let frame = Frame::default();
-        let handle = ScrollHandle::default();
-        let c = {
-            let mut with_inherited = BoxStyle::from(Computed {
-                reset_box_layout: crate::style::computed::StyleGroup::new(
-                    crate::style::computed::ResetBoxLayout {
-                        overflow_x: Some(Overflow::Scroll),
-                        overflow_y: Some(Overflow::Scroll),
-                        ..Default::default()
-                    },
-                ),
-                ..Computed::default()
-            });
-            with_inherited.self_node = 7;
-            with_inherited.inh.writing.rtl = Some(true);
-            with_inherited
-        };
-        {
-            frame.begin(Some(&root));
-            classic::model(Some(&frame), &root, &c);
-            frame.marker.push(());
-            // Original root x=80, child x=110; the ancestor adds 40px.
-            let link = ShiftLink::inside(None);
-            link.applied(point(px(40.0), px(0.0)), || {
-                frame.record_border_box(
-                    8,
-                    &Computed::default(),
-                    Bounds::new(point(px(150.0), px(0.0)), size(px(20.0), px(20.0))),
-                    Some(&link),
-                );
-                frame.settle(
-                    &root,
-                    &c,
-                    &handle,
-                    Bounds::new(point(px(120.0), px(0.0)), size(px(50.0), px(50.0))),
-                    Some(&link),
-                    vcx,
-                );
-            });
-            assert_eq!(frame.range(), [0.0; 2]);
-            assert_eq!(frame.bars(), [false; 2]);
+            assert!(projection(Some(&frame), 7, Some(&fixed)).is_none());
+            assert!(projection(Some(&frame), 8, None).is_none());
         }
     }
 }

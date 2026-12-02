@@ -129,6 +129,8 @@ mod band_value_tests;
 mod far_edit_tests;
 #[cfg(test)]
 mod far_subtree_tests;
+#[cfg(test)]
+mod nested_scroll_limit_tests;
 mod record;
 pub(crate) use record::frame_miss_code;
 mod builder;

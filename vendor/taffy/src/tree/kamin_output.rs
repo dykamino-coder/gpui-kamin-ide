@@ -43,6 +43,46 @@ pub(super) fn adapt(mut output: LayoutOutput, style: &Style) -> LayoutOutput {
     output
 }
 
+/// KaminIDE patch: the scrollable overflow a box that clips shows its ancestors, clipped at
+/// its overflow clip edge on each axis it clips (`Overflow::Clip`, or both under paint
+/// containment): its padding box, grown by `overflow_clip_margin` when it clips both axes
+/// (CSS Overflow 3 §3.2; Blink
+/// `ScrollableOverflowCalculator::ScrollableOverflowForPropagation`). `border` resolves the
+/// box's border, only for a box that clips; the rectangle is relative to its padding box. The
+/// ancestors then take it as it is (`compute_scrollable_overflow_contribution`).
+/// Out of line and in place: it runs in every node's layout frame, and the recursion of deep
+/// documents keeps that frame small.
+#[cfg(feature = "content_size")]
+#[inline(never)]
+pub(super) fn clip_overflow(
+    output: &mut LayoutOutput,
+    style: &Style,
+    border: impl FnOnce() -> crate::geometry::Rect<f32>,
+) {
+    use crate::style::{Contain, Overflow};
+    // A scroll container keeps its overflow: it is its scroll range, and its ancestors take
+    // its border box alone.
+    if style.overflow.x.is_scroll_container() || style.overflow.y.is_scroll_container() {
+        return;
+    }
+    let paint = style.contain.contains(Contain::PAINT);
+    let clips = (paint || style.overflow.x == Overflow::Clip, paint || style.overflow.y == Overflow::Clip);
+    if !clips.0 && !clips.1 {
+        return;
+    }
+    let margin = if clips.0 && clips.1 { style.overflow_clip_margin } else { crate::geometry::Rect::ZERO };
+    let padding_box = output.size - border().sum_axes();
+    let rect = &mut output.scrollable_overflow_rect;
+    if clips.0 {
+        rect.left = rect.left.max(-margin.left);
+        rect.right = rect.right.min(padding_box.width + margin.right).max(rect.left);
+    }
+    if clips.1 {
+        rect.top = rect.top.max(-margin.top);
+        rect.bottom = rect.bottom.min(padding_box.height + margin.bottom).max(rect.top);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +190,38 @@ mod tests {
         let result = adapt(measured(), &style);
         assert_eq!(result.baselines, Baselines::NONE);
         assert_eq!(result.baselines_x, Baselines::NONE);
+    }
+
+    /// A 40x50 box with a 2px border whose content overflows 100px past each side.
+    #[cfg(feature = "content_size")]
+    fn clipped(style: &Style) -> crate::geometry::Rect<f32> {
+        use crate::geometry::Rect;
+        let mut output = measured();
+        output.scrollable_overflow_rect = Rect { left: -100.0, right: 136.0, top: -100.0, bottom: 146.0 };
+        let border = Rect { left: 2.0, right: 2.0, top: 2.0, bottom: 2.0 };
+        clip_overflow(&mut output, style, || border);
+        output.scrollable_overflow_rect
+    }
+
+    #[test]
+    #[cfg(feature = "content_size")]
+    fn a_box_that_clips_shows_its_overflow_up_to_its_overflow_clip_edge() {
+        use crate::geometry::{Point, Rect};
+        use crate::style::Overflow;
+        let margin = Rect { left: 1.0, right: 2.0, top: 3.0, bottom: 4.0 };
+        let clip = Point { x: Overflow::Clip, y: Overflow::Clip };
+        let both = Style { overflow: clip, overflow_clip_margin: margin, ..Style::DEFAULT };
+        assert_eq!(clipped(&both), Rect { left: -1.0, right: 38.0, top: -3.0, bottom: 50.0 });
+        // Paint containment clips both axes, as `overflow: clip` does.
+        let paint = Style { contain: Contain::PAINT, overflow_clip_margin: margin, ..Style::DEFAULT };
+        assert_eq!(clipped(&paint), clipped(&both));
+        // One clipped axis: no clip margin, the other axis keeps its overflow.
+        let x = Style { overflow: Point { x: Overflow::Clip, y: Overflow::Visible }, ..Style::DEFAULT };
+        assert_eq!(clipped(&x), Rect { left: 0.0, right: 36.0, top: -100.0, bottom: 146.0 });
+        // A scroll container keeps its overflow: it is its scroll range.
+        let scroll = Style { overflow: Point { x: Overflow::Scroll, y: Overflow::Scroll }, ..paint };
+        assert_eq!(clipped(&scroll), clipped(&Style::DEFAULT));
+        assert_eq!(clipped(&Style::DEFAULT).right, 136.0);
     }
 
     #[test]

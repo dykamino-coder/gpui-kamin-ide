@@ -114,8 +114,73 @@ impl VerticalText {
                 gpui::AbsoluteLength::Pixels(self.natural.width),
             ));
         }
-        let id = window.request_layout(style, [], cx);
+        // The flat content's scrollable overflow (CSS Overflow 3 §2.2), from
+        // the layout of its own root, is this box's, turned the quarter turn
+        // paint gives it (`painting`): a leaf of the parent's tree reports it
+        // as its measured overflow, so the range reaches what the turned line
+        // holds (an atom's own overflow, a line longer than the box). The
+        // content laid out here is a free max-content measure, not the line
+        // length layout decides: like the claimed width, the overflow is the
+        // fact of the prepaint layout at that length (`record_overflow`),
+        // the free measure only until it is known.
+        let recorded = self.key.and_then(|k| {
+            self.doc
+                .as_ref()
+                .and_then(|d| d.paragraph.vertical.overflow(k))
+        });
+        let flat = recorded.or_else(|| {
+            self.root
+                .get()
+                .map(|root| window.layout_overflow_contribution(root))
+        });
+        self.flat_overflow = flat;
+        // A clockwise turn hangs the flat content from the box's right edge,
+        // at the claimed width: Taffy lays a leaf out with no known size, so
+        // the measure cannot read it (a turn about the box's left edge at
+        // zero width reached one line thickness too far). A counter-clockwise
+        // turn hangs it from the bottom edge, at a length the parent decides
+        // after this measure; that line reports no overflow of its own.
+        let turn = (!self.ccw).then_some(claim);
+        let id =
+            window.request_measured_layout_with_physical_baselines(style, move |known, _, _, _| {
+                let boxed = gpui::size(
+                    known.width.unwrap_or_default(),
+                    known.height.unwrap_or_default(),
+                );
+                gpui::MeasuredContent {
+                    overflow: flat.zip(turn).map(|(r, width)| turned(r, width)),
+                    ..gpui::MeasuredContent::new(boxed)
+                }
+            });
         self.layout_id = Some(id);
         id
+    }
+}
+
+/// `flat`, a rectangle of the flat (pre-turn) content, in a box `width` wide
+/// that turns it clockwise (`vertical-*`, `sideways-rl`): the flat x runs
+/// down and the flat y leftward from the right edge (`painting`: rotation
+/// about the right edge).
+fn turned(flat: gpui::Bounds<gpui::Pixels>, width: gpui::Pixels) -> gpui::Bounds<gpui::Pixels> {
+    gpui::Bounds::from_corners(
+        gpui::point(width - flat.bottom(), flat.left()),
+        gpui::point(width - flat.top(), flat.right()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::turned;
+    use gpui::{Bounds, point, px};
+
+    /// A 500px tall flat box (an atom's own overflow across the line) in a
+    /// 40px wide turned box reaches 460px left of the box; the flat 0..30
+    /// along the line runs down from the top.
+    #[test]
+    fn the_flat_overflow_takes_the_quarter_turn_of_paint() {
+        let flat = Bounds::from_corners(point(px(0.), px(0.)), point(px(30.), px(500.)));
+        let cw = turned(flat, px(40.));
+        assert_eq!((cw.left(), cw.right()), (px(-460.), px(40.)));
+        assert_eq!((cw.top(), cw.bottom()), (px(0.), px(30.)));
     }
 }

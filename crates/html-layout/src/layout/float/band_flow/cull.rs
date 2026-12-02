@@ -5,10 +5,10 @@
 //! The plan already holds every kid's place, size and layout overflow
 //! (`Slot`), and the host's size comes from the plan, so a kid takes no part
 //! in the host's layout after the plan: its holder is absolute. A kid whose
-//! boxes and layout overflow lie farther from the mask than the larger
-//! viewport side paints no pixel, the same distance the root flow and a
-//! paragraph cull by (`text::paragraph` `flat::cull`), which also covers ink
-//! beyond the layout boxes. Its holder is neither built nor laid out,
+//! boxes and layout overflow lie outside the window's cull rect paints no
+//! pixel: the window's one cull policy (`Window::cull_rect`), which a
+//! paragraph's lines are culled by too (`text::paragraph` `flat::cull`) and
+//! whose distance covers ink beyond the layout boxes. Its holder is neither built nor laid out,
 //! prepainted or painted; its rect is offered to the open ink sinks at paint
 //! (`Window::offer_ink`), so a record of the host measures it as painted ink.
 //! A kid with a box whose containing block lies outside it (`Kid::cull`) and
@@ -16,7 +16,7 @@
 //! Under a scroll node the mask is its interest rect: a scroll that would
 //! show a skipped kid leaves that rect and builds the host again.
 
-use gpui::{Bounds, Pixels, Point, Window, point, px, size};
+use gpui::{Bounds, Pixels, Point, Window};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -46,15 +46,11 @@ impl Cull {
         if admission || !window.retained_root_environment() || all {
             return None;
         }
-        let mask = window.content_mask().bounds;
-        let viewport = window.viewport_size();
-        let far = viewport.width.max(viewport.height) + px(1.);
+        // The window's one cull policy, in host-local coordinates.
+        let cull = window.cull_rect();
         let keep = Bounds {
-            origin: point(
-                mask.origin.x - far - origin.x,
-                mask.origin.y - far - origin.y,
-            ),
-            size: size(mask.size.width + far * 2., mask.size.height + far * 2.),
+            origin: cull.origin - origin,
+            size: cull.size,
         };
         Some(Self {
             keep,

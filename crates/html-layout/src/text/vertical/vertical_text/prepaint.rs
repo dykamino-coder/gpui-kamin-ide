@@ -41,11 +41,20 @@ impl VerticalText {
             {
                 let measures = &doc.paragraph.vertical;
                 let claimed = measures.get(k).unwrap_or(self.natural.height);
+                // The flat overflow at this length is the box's range fact
+                // for the next frame, as its width (`layout`).
+                let overflow = self
+                    .root
+                    .get()
+                    .map(|root| window.layout_overflow_contribution(root));
+                let overflow_changed = overflow.is_some_and(|o| {
+                    measures.record_overflow(k, o) && self.flat_overflow != Some(o)
+                });
                 // Раскладка этого кадра заявила другую ширину: кадр не готов,
                 // следующий соберётся с фактом (как у полосы прокрутки).
                 if measures.record(k, sized.height)
                     && self.inline_keyword.is_none()
-                    && claimed != sized.height
+                    && (claimed != sized.height || overflow_changed)
                 {
                     doc.values.defer_frame();
                     window.on_next_frame(|window, _| window.refresh());

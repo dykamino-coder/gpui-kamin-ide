@@ -91,7 +91,7 @@ impl BlockFlow {
     }
 
     /// KaminIDE patch: Project logical layout output back into physical coordinates.
-    pub(super) fn output(self, mut value: LayoutOutput) -> LayoutOutput {
+    pub(super) fn output(self, mut value: LayoutOutput, border: Rect<f32>) -> LayoutOutput {
         if !self.vertical {
             return value;
         }
@@ -118,13 +118,13 @@ impl BlockFlow {
         value.inline_block_last_y = None;
         #[cfg(feature = "content_size")]
         {
-            value.scrollable_overflow_rect = transpose_rect(value.scrollable_overflow_rect);
+            value.scrollable_overflow_rect = self.physical_overflow(value.scrollable_overflow_rect, value.size, border);
         }
         value
     }
 
     /// KaminIDE patch: Project physical child output into logical coordinates.
-    pub(super) fn logical_output(self, mut value: LayoutOutput) -> LayoutOutput {
+    pub(super) fn logical_output(self, mut value: LayoutOutput, border: Rect<f32>) -> LayoutOutput {
         if !self.vertical {
             return value;
         }
@@ -145,11 +145,12 @@ impl BlockFlow {
         value.baselines_x = value.baselines;
         value.baselines = x;
         value.inline_block_last_y = None;
-        value.size = self.size(value.size);
         #[cfg(feature = "content_size")]
         {
-            value.scrollable_overflow_rect = transpose_rect(value.scrollable_overflow_rect);
+            value.scrollable_overflow_rect =
+                self.logical_overflow(value.scrollable_overflow_rect, physical_size, border);
         }
+        value.size = self.size(value.size);
         value
     }
 
@@ -178,7 +179,8 @@ impl BlockFlow {
         value.margin = self.physical_edges(value.margin);
         #[cfg(feature = "content_size")]
         {
-            value.scrollable_overflow_rect = transpose_rect(value.scrollable_overflow_rect);
+            value.scrollable_overflow_rect =
+                self.physical_overflow(value.scrollable_overflow_rect, value.size, value.border);
         }
         value
     }
@@ -231,6 +233,34 @@ fn reflect(value: Baselines, extent: f32, reverse: bool) -> Baselines {
         }
     } else {
         value
+    }
+}
+
+#[cfg(feature = "content_size")]
+impl BlockFlow {
+    /// KaminIDE patch: the logical scrollable overflow `rect` of a box whose physical size is
+    /// `size` and physical border `border`, physical: the axes exchange, and a block axis that
+    /// runs right to left turns from block-start coordinates into physical ones within the
+    /// padding box (`scrollable_overflow`: every node's rectangle is physical).
+    fn physical_overflow(self, rect: Rect<f32>, size: Size<f32>, border: Rect<f32>) -> Rect<f32> {
+        let rect = transpose_rect(rect);
+        if !self.block_reverse {
+            return rect;
+        }
+        let width = size.width - border.left - border.right;
+        Rect { left: width - rect.right, right: width - rect.left, ..rect }
+    }
+
+    /// KaminIDE patch: the inverse of `physical_overflow`: a child's physical rectangle in the
+    /// logical frame of this flow.
+    fn logical_overflow(self, rect: Rect<f32>, size: Size<f32>, border: Rect<f32>) -> Rect<f32> {
+        let rect = if self.block_reverse {
+            let width = size.width - border.left - border.right;
+            Rect { left: width - rect.right, right: width - rect.left, ..rect }
+        } else {
+            rect
+        };
+        transpose_rect(rect)
     }
 }
 

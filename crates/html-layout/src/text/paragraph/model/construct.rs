@@ -24,7 +24,6 @@ impl Paragraph {
             inline_measure: None,
             clamp_rows: Default::default(),
             measures: Default::default(),
-            scroll_owner: None,
             ruby_base_sink: None,
             ruby_layers: None,
             text,

@@ -4,6 +4,8 @@ use gpui::{Bounds, Pixels};
 
 #[derive(Clone, Copy, Default)]
 pub struct Spot {
+    /// Source DOM node; fragments are numbered by their receiving prepaint.
+    pub node: u64,
     pub normal_node: Option<crate::layout::fragment::geometry::Node>,
     pub hole: Option<Bounds<Pixels>>,
     /// Высота строки, если элемент блочный: его статическая позиция — начало
@@ -40,6 +42,9 @@ pub struct Spot {
     pub layout_only: bool,
     /// Static coordinates must leave any enclosing fragmentation contexts.
     pub viewport_static: bool,
+    /// The probe's hole was moved out of a fragmentation context in prepaint
+    /// (`static_coordinates::map`): layout coordinates are not where it paints.
+    pub fragmented: bool,
     /// A fixed box of the root scrollport's ICB layer that hangs on the
     /// viewport (`viewport_anchor`): the layer lays it out in a box of the
     /// scrollport's own size, so it adds nothing to the scroll range.
@@ -94,4 +99,7 @@ pub struct Spot {
     /// The line box `(top, height, start x)` of a probe that a text paragraph
     /// placed as an overlay in its line (`LineBoxSlot`).
     pub line_box: Option<(Pixels, Pixels, Pixels)>,
+    /// Where the probe's line lies in layout (`LineBox::set_normal`): a text paragraph's
+    /// published static-position rectangle is the box's static-position source.
+    pub(crate) line_source: Option<super::metrics::static_rect::LineGeometry>,
 }

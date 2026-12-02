@@ -1,10 +1,10 @@
 //! Keep normal-flow height separate from the scrollable overflow of floated children.
 
 use super::Slot;
-use gpui::{MeasuredContent, Pixels, Size, px, size};
+use gpui::{Bounds, MeasuredContent, Pixels, Point, point, px, size};
 use std::cell::Cell;
 
-type MeasuredExtent = (Option<bool>, bool, Size<Pixels>);
+type MeasuredExtent = (Option<bool>, bool, Bounds<Pixels>);
 
 #[derive(Clone, Debug, Default)]
 #[test_pub(item, fields(width, height, slots, measured_extent))]
@@ -56,12 +56,15 @@ impl Plan {
         let extent = match self.measured_extent.get() {
             Some((axis, up, extent)) if axis == vert && up == inline_up => extent,
             _ => {
-                let mut extent = measured.size;
+                let mut extent = Bounds::new(Point::default(), measured.size);
                 self.extend(&self.slots, vert, inline_up, &mut extent);
                 self.measured_extent.set(Some((vert, inline_up, extent)));
                 extent
             }
         };
+        // The union of every slot and its overflow, physical: a float may lie
+        // before the host's start edges too (a negative margin, the inline
+        // start of a right-to-left flow), the side a reversed axis scrolls to.
         measured.overflow = Some(extent);
         measured
     }
@@ -71,7 +74,7 @@ impl Plan {
         slots: &[Slot],
         vert: Option<bool>,
         inline_up: bool,
-        extent: &mut gpui::Size<gpui::Pixels>,
+        extent: &mut Bounds<Pixels>,
     ) {
         for slot in slots {
             // Slots, including nested slots, use host coordinates, as do paint holders.
@@ -89,13 +92,12 @@ impl Plan {
                     slot.i,
                 ),
             };
-            let overflow = slot.overflow;
+            let origin = point(px(left), px(top));
             if slot.h.is_some() {
-                extent.width = extent.width.max(px(left + width));
-                extent.height = extent.height.max(px(top + height));
+                *extent = extent.union(&Bounds::new(origin, size(px(width), px(height))));
             }
-            extent.width = extent.width.max(px(left) + overflow.right());
-            extent.height = extent.height.max(px(top) + overflow.bottom());
+            let overflow = slot.overflow;
+            *extent = extent.union(&Bounds::new(origin + overflow.origin, overflow.size));
             // Nest shares this BFC and cannot clip its children (band_nest_block).
             self.extend(&slot.kids, vert, inline_up, extent);
         }

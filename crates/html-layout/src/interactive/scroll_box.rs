@@ -36,15 +36,7 @@ pub fn scrollable(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Optio
         opts.cx.scroll.frame.as_ref(),
         inherited.self_node,
         Some(&scroll_style),
-        opts.cx.scroll.sticky.as_ref(),
     );
-    // Лента и её содержимое — внутри проекции (`ShiftLink`).
-    let projected_opts = scroll_projection
-        .as_ref()
-        .map(|p| opts.inner(|cx| cx.scroll.sticky = Some(p.link().clone())));
-    let opts = projected_opts.as_deref().unwrap_or(opts);
-    let area_sticky = opts.cx.scroll.sticky.clone();
-    let parent_frame = opts.cx.scroll.frame.clone();
     let freeze_scrollbars = opts.cx.deferred.freeze_scrollbars;
     let animation = opts.cx.doc().scrolling.clone();
     let mut node = e.clone();
@@ -202,9 +194,8 @@ pub fn scrollable(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Optio
         )
         .with_style(scroll_style, freeze_scrollbars)
         .with_animation(animation)
-        .with_tree(e, parent_frame.as_ref())
+        .with_tree(e)
         .with_root(root)
-        .with_sticky(area_sticky)
         .into_any_element(),
         scroll_projection,
     ))

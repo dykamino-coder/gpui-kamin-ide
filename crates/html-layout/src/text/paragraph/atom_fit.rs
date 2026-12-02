@@ -202,6 +202,8 @@ impl Paragraph {
                 b.h = h;
                 b.base = base;
                 b.drop = drop;
+                // Its reach came from the max-content layout, not this width.
+                b.reach = None;
             }
             let len = self.text[at..].chars().next().map_or(0, char::len_utf8);
             if let Some(span) = self

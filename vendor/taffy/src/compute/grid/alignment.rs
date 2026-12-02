@@ -14,7 +14,7 @@ use crate::util::sys::f32_max;
 use crate::util::{MaybeMath, MaybeResolve, ResolveOrZero};
 
 #[cfg(feature = "content_size")]
-use crate::compute::common::scrollable_overflow::compute_scrollable_overflow_contribution;
+use crate::compute::common::scrollable_overflow::contribution_from_origin;
 use crate::compute::common::sizing_keyword::{resolve_sizing_keyword, SizingKeywordResolution};
 use crate::{AbsoluteAxis, BoxSizing, Direction, LayoutGridContainer};
 
@@ -106,7 +106,9 @@ pub(super) fn align_and_position_item(
     // stacking (or grid) axis place static-position abspos children from the physical bottom
     // (css-grid-3 §grid-lanes: the static position is reversed with the content).
     y_direction: Direction,
-    container_border_box_width: f32,
+    container_border_box: Size<f32>,
+    // KaminIDE patch: the container's physical axes that run from their end (`scroll_reversed`).
+    scroll_reversed: Size<bool>,
     container_border: Rect<f32>,
     #[cfg(feature = "content_size")] container_is_scroll_container: bool,
     bubbled_candidates: &mut OofCandidates,
@@ -712,17 +714,15 @@ pub(super) fn align_and_position_item(
 
     #[cfg(feature = "content_size")]
     let contribution = {
-        // Contributions to the container's scrollable overflow rect are measured from the
-        // container's padding-box origin (mirrored for RTL), matching the scrollable overflow region.
-        let contribution_location = if direction.is_rtl() {
-            Point { x: container_border_box_width - (x + width) - container_border.right, y: y - container_border.top }
-        } else {
-            Point { x: x - container_border.left, y: y - container_border.top }
-        };
-        compute_scrollable_overflow_contribution(
-            contribution_location,
+        // Contributions to the container's scrollable overflow rect are measured from its
+        // scroll origin, the start edge of each axis (`contribution_from_origin`).
+        contribution_from_origin(
+            Point { x: x - container_border.left, y: y - container_border.top },
             Size { width, height },
+            border,
             layout_output.scrollable_overflow_rect,
+            container_border_box - container_border.sum_axes(),
+            scroll_reversed,
             overflow,
             contain,
             container_is_scroll_container,

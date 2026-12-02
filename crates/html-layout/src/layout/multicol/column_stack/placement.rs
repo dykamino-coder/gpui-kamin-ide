@@ -22,4 +22,31 @@ impl ColumnStack {
             (col, 0.0)
         }
     }
+
+    /// How far the fragments of `plan` reach from the stack's start, (inline,
+    /// block), in the stack's logical frame: each fragment stands where paint
+    /// places it (`place`: its column of the line, the line's offset), so the
+    /// overflow columns count (css-multicol-1 §8.2, «columns that overflow
+    /// the multi-column container in the inline direction»), and so does a
+    /// monolithic piece taller than its column along the block axis.
+    pub(crate) fn reach(&self, plan: &crate::layout::fragment::plan::Plan) -> (f32, f32) {
+        let step = self.col_w.get() + self.gap;
+        plan.into_iter().fold((0.0f32, 0.0f32), |(inline, block), f| {
+            let (column, line) = self.place(f.col);
+            (
+                inline.max(column as f32 * step + self.col_w.get()),
+                block.max(line + f.y + f.h),
+            )
+        })
+    }
+
+    /// The balanced height of `kids` and the inline reach of its columns,
+    /// without baselines (`Recipe::measure` for a stack measured whole).
+    pub(crate) fn balanced_extent(
+        &self,
+        kids: &[crate::layout::fragment::types::Kid],
+    ) -> crate::layout::multicol::spanner::RowExtent {
+        let (height, _, plan, _) = self.balance(kids);
+        (height, None, None, self.reach(&plan))
+    }
 }

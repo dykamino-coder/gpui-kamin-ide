@@ -65,8 +65,10 @@ impl Hooks for Transformed {
                 let origin = window.layout_origin_unrounded(*layout_id);
                 window.set_layout_placed_origin(*layout_id, origin + gpui::point(px(sx), px(sy)));
                 self.placed = true;
-                self.child
-                    .prepaint_at(gpui::point(px(0.0), px(0.0)), window, cx);
+                window.with_prepaint_visual_offset(gpui::point(px(sx), px(sy)), |window| {
+                    self.child
+                        .prepaint_at(gpui::point(px(0.0), px(0.0)), window, cx);
+                });
                 return;
             }
         }

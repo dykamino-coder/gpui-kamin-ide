@@ -213,7 +213,6 @@ mod hyphen_shape;
 mod overflow_marker;
 mod ruby_justification;
 mod ruby_overhang;
-mod scroll_overflow;
 mod selection_geometry;
 mod spacing;
 mod text_raster_origin;

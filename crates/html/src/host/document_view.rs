@@ -200,6 +200,8 @@ mod bar_wheel_tests;
 #[cfg(test)]
 mod embedding_tests;
 #[cfg(test)]
+mod far_cull_tests;
+#[cfg(test)]
 mod fixed_hoisted_tests;
 #[cfg(test)]
 mod fixed_tests;
@@ -211,11 +213,25 @@ mod host_frame_tests;
 #[cfg(feature = "why-profiler")]
 mod journal_tests;
 #[cfg(test)]
+mod line_range_tests;
+#[cfg(test)]
 mod nested_scroll_tests;
 #[cfg(test)]
 mod paint_compare;
 #[cfg(test)]
 mod resize_tests;
+#[cfg(test)]
+mod scroll_axes_tests;
+#[cfg(test)]
+mod scroll_border_tests;
+#[cfg(test)]
+mod scroll_placed_box_tests;
+#[cfg(test)]
+mod scroll_placed_tests;
+#[cfg(test)]
+mod static_source_tests;
+#[cfg(test)]
+mod scroll_reach_tests;
 #[cfg(test)]
 mod scroll_record_tests;
 #[cfg(test)]

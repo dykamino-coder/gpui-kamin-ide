@@ -39,6 +39,9 @@ ttf-parser = "0.25.1"
 # Распаковка шрифтов в упаковках `woff` и `woff2` (правило `@font-face`).
 wuff = { version = "0.2.8", features = ["z", "brotli"] }
 gpui.workspace = true
+# The scroll overflow rule of layout's producers, for boxes placed after layout
+# (`interactive::scroll_extent::placed`); the same crate GPUI lays out with.
+taffy = "0.14.0"
 html5ever = { path = "../../vendor/html5ever" }
 markup5ever_rcdom = { path = "../../vendor/markup5ever_rcdom" }
 # Точки возможного разрыва строки по UAX-14 — для своей строчной раскладки.
@@ -57,7 +60,6 @@ image = { version = "0.25", default-features = false, features = [
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
-taffy = "0.14.0"
 
 [dev-dependencies.kamin-style]
 path = "../html-style"

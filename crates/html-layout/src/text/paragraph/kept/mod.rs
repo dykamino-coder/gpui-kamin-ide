@@ -218,7 +218,6 @@ impl Paragraph {
         let mut kept = std::mem::replace(self, Paragraph::empty());
         kept.atoms = Vec::new();
         kept.anchor_values = None;
-        kept.scroll_owner = None;
         kept.paint_context = Default::default();
         kept.lines = Vec::new();
         slot.0.set(Some(Box::new(kept)));

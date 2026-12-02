@@ -42,7 +42,6 @@ impl Paragraph {
             kept: Default::default(),
             fragments: None,
             pointer_targets: None,
-            scroll_owner: None,
             plaintext: self.plaintext,
             lines_reversed: self.lines_reversed,
             flow: self.flow.clone(),

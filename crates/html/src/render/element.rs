@@ -79,13 +79,7 @@ async fn element_inner(
         opts.cx.scroll.frame.as_ref(),
         inherited.self_node,
         Some(&merged),
-        opts.cx.scroll.sticky.as_ref(),
     );
-    // Проецируемое поддерево строится в цепочке сдвига проекции (`ShiftLink`).
-    let projected_opts = scroll_projection
-        .as_ref()
-        .map(|p| opts.inner(|cx| cx.scroll.sticky = Some(p.link().clone())));
-    let opts = projected_opts.as_deref().unwrap_or(opts);
     let geometry = crate::layout::positioned::containing_block::metrics::record::capture(
         e.node_id, &merged, opts,
     );

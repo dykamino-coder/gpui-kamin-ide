@@ -93,7 +93,7 @@ mod scroll_nodes;
 mod scroll_replay; mod scroll_refusal; mod scroll_still;
 // KaminIDE patch: subtrees far from the window are not drawn.
 mod far_subtree;
-pub use far_subtree::take_far_env_refusals;
+pub use far_subtree::{cull_distance_for, grown_by, take_far_env_refusals};
 pub use scroll_nodes::{ScrollMotion, ScrollNodeId, ScrollSegment};
 pub use scroll_replay::ScrollReplay; pub use scroll_refusal::ScrollRefusal;
 pub(crate) use retained::{ink_add, reset_ink_scopes, scoped_ink};
@@ -122,6 +122,8 @@ pub use paint_scope::{PaintError, PaintPassId, PaintScopeId};
 pub use paint_snapshot::{PaintCtx, PaintState, RasterCaptures, RasterPaintCtx};
 pub use raster_frame::RasterFrame;
 mod line_baselines;
+mod prepaint_receiver;
+mod static_source;
 mod text_rendering;
 mod plane3d;
 mod render_context;
@@ -1139,6 +1141,8 @@ pub(crate) struct Frame {
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     /// KaminIDE patch: scroll containers prepainted in this frame (`scroll_nodes`).
     pub(crate) scroll_nodes: Vec<scroll_nodes::ScrollNodeRecord>,
+    // KaminIDE patch: host metadata replays with the prepaint that produced it.
+    pub(crate) prepaint_effects: Vec<prepaint_receiver::Effect>,
     /// KaminIDE patch: the scroll nodes open while prepainting.
     pub(crate) scroll_node_stack: Vec<u32>,
     /// KaminIDE patch: paint pairing of scroll nodes (scroll_nodes::PaintPairing).
@@ -1174,6 +1178,7 @@ pub(crate) struct PrepaintStateIndex {
     accessed_element_states_index: usize,
     /// KaminIDE patch: scroll nodes prepainted so far (`scroll_nodes`).
     scroll_nodes_index: usize,
+    prepaint_effects_index: usize,
     line_layout_index: LineLayoutIndex,
 }
 
@@ -1204,7 +1209,7 @@ pub(crate) fn pack_index(index: usize) -> u32 {
 /// KaminIDE patch: `PrepaintStateIndex` in 32-bit words: a retained range
 /// (`RetainedPrepaint`) is kept per recorded subtree.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct PackedPrepaintIndex([u32; 6], [u32; 5]);
+pub(crate) struct PackedPrepaintIndex([u32; 7], [u32; 5]);
 
 impl PrepaintStateIndex {
     pub(crate) fn pack(&self) -> PackedPrepaintIndex {
@@ -1216,6 +1221,7 @@ impl PrepaintStateIndex {
                 self.dispatch_tree_index,
                 self.accessed_element_states_index,
                 self.scroll_nodes_index,
+                self.prepaint_effects_index,
             ]
             .map(pack_index),
             self.line_layout_index.pack(),
@@ -1225,7 +1231,7 @@ impl PrepaintStateIndex {
 
 impl PackedPrepaintIndex {
     pub(crate) fn unpack(&self) -> PrepaintStateIndex {
-        let [hitboxes_index, tooltips_index, deferred_draws_index, dispatch_tree_index, accessed_element_states_index, scroll_nodes_index] =
+        let [hitboxes_index, tooltips_index, deferred_draws_index, dispatch_tree_index, accessed_element_states_index, scroll_nodes_index, prepaint_effects_index] =
             self.0.map(|w| w as usize);
         PrepaintStateIndex {
             hitboxes_index,
@@ -1234,6 +1240,7 @@ impl PackedPrepaintIndex {
             dispatch_tree_index,
             accessed_element_states_index,
             scroll_nodes_index,
+            prepaint_effects_index,
             line_layout_index: LineLayoutIndex::unpack(self.1),
         }
     }
@@ -1319,6 +1326,7 @@ impl Frame {
             hitbox_entry_scopes: FxHashMap::default(),
             window_control_hitboxes: Vec::new(),
             scroll_nodes: Vec::new(),
+            prepaint_effects: Vec::new(),
             scroll_node_stack: Vec::new(),
             scroll_paint: Default::default(),
             scroll_hitboxes: Vec::new(),
@@ -1358,6 +1366,7 @@ impl Frame {
         self.hitbox_entry_scopes.clear();
         self.window_control_hitboxes.clear();
         self.scroll_nodes.clear();
+        self.prepaint_effects.clear();
         self.scroll_node_stack.clear();
         self.scroll_paint.clear();
         self.scroll_hitboxes.clear();
@@ -1489,6 +1498,9 @@ pub struct Window {
     paint_scope: PaintScopeId,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
+    /// KaminIDE patch: the receivers a host opens around a prepaint range
+    /// ([`Window::with_prepaint_receiver`]), innermost last.
+    pub(crate) prepaint_receivers: Vec<Rc<dyn Any>>,
     /// KaminIDE patch: nesting depth of [`Window::with_exact_element_offset`];
     /// while non-zero, `layout_bounds` adds the element offset unsnapped.
     pub(crate) exact_element_offset_depth: u32,
@@ -2515,6 +2527,7 @@ impl Window {
             paint_scope: PaintScopeId::default(),
             rendered_entity_stack: Vec::new(),
             element_offset_stack: Vec::new(),
+            prepaint_receivers: Vec::new(),
             exact_element_offset_depth: 0,
             raster_frame: RasterFrame::default(),
             transformation_stack: Vec::new(),
@@ -4695,12 +4708,21 @@ impl Window {
             dispatch_tree_index: self.next_frame.dispatch_tree.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             scroll_nodes_index: self.next_frame.scroll_nodes.len(),
+            prepaint_effects_index: self.next_frame.prepaint_effects.len(),
             line_layout_index: self.text_system.layout_index(),
         }
     }
 
     pub(crate) fn reuse_prepaint(&mut self, range: Range<PrepaintStateIndex>) {
         let landing = self.prepaint_index();
+        // KaminIDE patch: metadata is output of this range, including receiver
+        // resets inside a cached nested scrollport. Replay in traversal order.
+        let effects = self.rendered_frame.prepaint_effects
+            [range.start.prepaint_effects_index..range.end.prepaint_effects_index]
+            .iter().map(|effect| effect.apply.clone()).collect::<Vec<_>>();
+        for effect in effects {
+            self.record_prepaint_effect(effect);
+        }
         // KaminIDE patch: the scroll nodes prepainted in the range, and where
         // they land (deferred draws keep their owner node, `scroll_deferred`).
         let owners = scroll_deferred::OwnerMap::new(&range, self);
@@ -5236,6 +5258,9 @@ impl Window {
         let index = self.prepaint_index();
         let result = f(self);
         if result.is_err() {
+            for effect in self.next_frame.prepaint_effects.drain(index.prepaint_effects_index..).rev() {
+                (effect.undo)();
+            }
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame.hitbox_entry_scopes.retain(|entry, _| *entry < index.hitboxes_index);
             self.next_frame
@@ -7045,6 +7070,17 @@ impl Window {
             .as_ref()
             .unwrap()
             .layout_content_size_unrounded(layout_id, scale_factor)
+    }
+
+    /// KaminIDE patch: the scrollable overflow rectangle of a node from its
+    /// last layout, unrounded, relative to its padding box origin (see
+    /// `TaffyLayoutEngine::scrollable_overflow`): a scroll container's range
+    /// comes from layout, not from probes of its descendants.
+    pub fn layout_scrollable_overflow(&self, layout_id: LayoutId) -> Option<Bounds<Pixels>> {
+        let scale_factor = self.scale_factor();
+        self.layout_engine
+            .as_ref()
+            .map(|engine| engine.scrollable_overflow(layout_id, scale_factor))
     }
 
     /// KaminIDE patch: начало узла в окне без округления к физической точке

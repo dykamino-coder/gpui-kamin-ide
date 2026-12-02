@@ -15,23 +15,23 @@ pub(super) fn own_text(text: String, shared: Option<SharedString>) -> SharedStri
     }
 }
 
-/// The paragraph with its scroll owner and projection of this frame.
+/// The paragraph with its projection in this frame.
 pub(crate) fn finish(para: Paragraph, inherited: &BoxStyle, opts: &RenderOpts) -> AnyElement {
+    projected(para.into_any_element(), inherited, opts)
+}
+
+/// `el`, the inline content of the box `inherited` (a paragraph, a plain
+/// text block or a row of words and atoms), with the projection every child
+/// of a scroller whose axis runs from its end gets (`scroll_extent::project`):
+/// whichever route built the lines, they scroll the way the scroller's
+/// other children do.
+pub(crate) fn projected(el: AnyElement, inherited: &BoxStyle, opts: &RenderOpts) -> AnyElement {
     let projection = crate::interactive::scroll_extent::projection(
         opts.cx.scroll.frame.as_ref(),
         inherited.self_node,
         None,
-        opts.cx.scroll.sticky.as_ref(),
     );
-    let sticky = projection
-        .as_ref()
-        .map(|p| p.link().clone())
-        .or_else(|| opts.cx.scroll.sticky.clone());
-    crate::interactive::scroll_extent::project(
-        para.scroll_owner(inherited.self_node, sticky, opts.cx.scroll.frame.clone())
-            .into_any_element(),
-        projection,
-    )
+    crate::interactive::scroll_extent::project(el, projection)
 }
 
 /// The element of atom `e` of a kept paragraph, built as the paragraph's

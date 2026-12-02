@@ -22,6 +22,9 @@ use std::collections::HashMap;
 #[test_pub]
 pub(crate) struct VerticalMeasures {
     sizes: RefCell<HashMap<u64, Pixels>>,
+    /// The flat content's scrollable overflow at the prepaint length, kept
+    /// with its size for the next frame (`VerticalText` layout).
+    overflows: RefCell<HashMap<u64, gpui::Bounds<Pixels>>>,
     occurrences: RefCell<HashMap<u64, u64>>,
 }
 
@@ -49,6 +52,21 @@ impl VerticalMeasures {
             return false;
         }
         sizes.insert(key, size);
+        true
+    }
+
+    pub(crate) fn overflow(&self, key: u64) -> Option<gpui::Bounds<Pixels>> {
+        self.overflows.borrow().get(&key).copied()
+    }
+
+    /// Keep the flat overflow at the size `record` kept; the same store
+    /// limit holds.
+    pub(crate) fn record_overflow(&self, key: u64, overflow: gpui::Bounds<Pixels>) -> bool {
+        let mut overflows = self.overflows.borrow_mut();
+        if overflows.len() >= 256 && !overflows.contains_key(&key) {
+            return false;
+        }
+        overflows.insert(key, overflow);
         true
     }
 }

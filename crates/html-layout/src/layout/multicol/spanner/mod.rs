@@ -11,6 +11,7 @@ mod element;
 mod fragment;
 pub use element::{Adopt, SpannerFlow, SpannerPass};
 mod rows;
+pub(crate) use rows::RowExtent;
 pub use rows::{RowMeasures, RowSlot};
 mod parent;
 pub use parent::SpannerMetrics;

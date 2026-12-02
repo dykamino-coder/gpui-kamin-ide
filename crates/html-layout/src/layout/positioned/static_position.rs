@@ -89,6 +89,17 @@ pub fn cb_padding_shifts_replaced(e: &Element, inherited: &Computed) -> bool {
 /// него в обычном потоке. Как только задан хотя бы один край, отсчёт идёт от
 /// содержащего блока, и пустышка в строке уже не нужна.
 pub fn at_static_position(c: &Computed) -> bool {
+    at_static_position_as(c, crate::style::computed::Position::Absolute)
+}
+
+/// A `position: fixed` box with no inset whose containing block is its parent (a
+/// transformed or contained box, css-transforms-1 §transform-rendering): at its static
+/// position exactly like an absolute box of a positioned parent (CSS 2.1 §10.3.7).
+pub fn fixed_at_static_position(c: &Computed) -> bool {
+    at_static_position_as(c, crate::style::computed::Position::Fixed)
+}
+
+fn at_static_position_as(c: &Computed, position: crate::style::computed::Position) -> bool {
     // Доля считается от СОДЕРЖАЩЕГО БЛОКА, а пустышка нулевая: элемент с
     // `height: 100%` внутри неё схлопнулся бы в ноль. Такому оставляем прежнее
     // размещение — размер важнее точки отсчёта, его видно всегда.
@@ -104,9 +115,10 @@ pub fn at_static_position(c: &Computed) -> bool {
         || matches!(c.reset_box_layout.min_height, Some(Len::Pct(_)))
         || matches!(c.reset_box_layout.max_width, Some(Len::Pct(_)))
         || matches!(c.reset_box_layout.max_height, Some(Len::Pct(_)));
-    // Только `absolute`: у `fixed` содержащий блок — окно, и слой ему строит
-    // сборщик дерева; пустышка в потоке ломала бы этот слой.
-    c.reset_positioned.position == Some(crate::style::computed::Position::Absolute)
+    // A `fixed` box whose containing block is the viewport is built by the tree builder's
+    // ICB layer; an in-flow placeholder would break that layer, so only
+    // `fixed_at_static_position` takes it, when the containing block is the parent.
+    c.reset_positioned.position == Some(position)
         && !relative_size
         && !edge_set(c.reset_positioned.inset.top)
         && !edge_set(c.reset_positioned.inset.right)

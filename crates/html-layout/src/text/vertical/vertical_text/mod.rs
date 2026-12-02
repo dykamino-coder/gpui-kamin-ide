@@ -27,6 +27,12 @@ pub struct VerticalText {
     /// pre-turn block-axis phase that keeps pixel snapping physical.
     pub(crate) turn: Option<(Pixels, Pixels)>,
     pub(crate) child: AnyElement,
+    /// The layout root of the flat content (`LayoutTap` around `child`):
+    /// its scrollable overflow, turned, is this box's (`layout`).
+    pub(crate) root: std::rc::Rc<std::cell::Cell<Option<LayoutId>>>,
+    /// The flat overflow this frame's layout reported (`layout`); prepaint
+    /// compares it with the fact at the decided length.
+    pub(crate) flat_overflow: Option<Bounds<Pixels>>,
     /// Естественный размер содержимого до поворота.
     pub(crate) natural: gpui::Size<Pixels>,
     /// Потолок заявляемой высоты (см. `claiming_height`).

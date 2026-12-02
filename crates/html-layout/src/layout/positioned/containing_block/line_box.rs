@@ -5,10 +5,36 @@ use gpui::Pixels;
 /// Each probe receives its paragraph's current line rather than a global slot.
 pub type LineBoxSlot = std::rc::Rc<LineBox>;
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default)]
 pub struct LineBox {
     paint: std::cell::Cell<Option<(Pixels, Pixels, Pixels)>>,
     pub(crate) normal: std::cell::Cell<Option<super::metrics::static_rect::LineGeometry>>,
+    /// The probe's spot, which takes the line geometry as its static-position source.
+    spot: std::cell::RefCell<Option<std::rc::Weak<std::cell::Cell<super::Spot>>>>,
+}
+
+impl PartialEq for LineBox {
+    fn eq(&self, other: &Self) -> bool {
+        self.paint == other.paint && self.normal == other.normal
+    }
+}
+
+impl LineBox {
+    /// The probe of this line box hands its spot the geometry its line publishes.
+    pub(crate) fn link(&self, spot: &super::SpotCell) {
+        *self.spot.borrow_mut() = Some(std::rc::Rc::downgrade(spot));
+    }
+
+    /// Publishes where the probe's line is in layout, to the metrics recorder and to the spot
+    /// (`Spot::line_source`).
+    pub(crate) fn set_normal(&self, geometry: super::metrics::static_rect::LineGeometry) {
+        self.normal.set(Some(geometry));
+        if let Some(spot) = self.spot.borrow().as_ref().and_then(std::rc::Weak::upgrade) {
+            let mut now = spot.get();
+            now.line_source = Some(geometry);
+            spot.set(now);
+        }
+    }
 }
 
 impl std::ops::Deref for LineBox {

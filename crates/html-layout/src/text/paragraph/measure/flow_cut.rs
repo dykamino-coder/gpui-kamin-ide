@@ -114,6 +114,7 @@ mod tests {
             over: 0.,
             under: 0.,
             shift: 0.,
+            reach: None,
         });
         p.flow = std::sync::Arc::new((
             vec![FloatShape::Band {

@@ -53,33 +53,26 @@ pub(super) fn defer(
     };
     let anchor = anchor_of(fixed && to_icb, &opts.cx.position.state);
     let spot: SpotCell = Default::default();
-    spot.set(Spot {
-        fixed_axes: axes,
-        preserve_cb_geometry: !to_icb,
-        viewport_static: to_icb,
-        viewport_fixed: anchor.is_some(),
-        free_margin: (
-            if axes.0 {
-                0.
-            } else {
-                margin(e.style.used().reset_box_layout.margin.left)
-            },
-            if axes.1 {
-                0.
-            } else {
-                margin(e.style.used().reset_box_layout.margin.top)
-            },
-        ),
-        replaced: matches!(
+    spot.set({
+        let mut s = Spot::default();
+        s.node = e.node_id;
+        s.fixed_axes = axes;
+        s.preserve_cb_geometry = !to_icb;
+        s.viewport_static = to_icb;
+        s.viewport_fixed = anchor.is_some();
+        let free = |set: bool, m| if set { 0. } else { margin(m) };
+        let used_margin = e.style.used().reset_box_layout.margin;
+        s.free_margin = (free(axes.0, used_margin.left), free(axes.1, used_margin.top));
+        s.replaced = matches!(
             e.tag.as_str(),
             "img" | "iframe" | "video" | "canvas" | "object" | "embed" | "svg"
-        ),
-        rtl: inherited.wm().rtl(),
-        vertical: inherited.wm().vertical(),
-        vertical_rl: inherited.wm().block_rl(),
-        own_vertical: e.style.used().wm().vertical(),
-        self_align: crate::layout::positioned::static_position::static_self_align(e, inherited),
-        ..Default::default()
+        );
+        s.rtl = inherited.wm().rtl();
+        s.vertical = inherited.wm().vertical();
+        s.vertical_rl = inherited.wm().block_rl();
+        s.own_vertical = e.style.used().wm().vertical();
+        s.self_align = crate::layout::positioned::static_position::static_self_align(e, inherited);
+        s
     });
     let identities = opts.cx.retain_oof_identities(e, paint_key);
     let retained = opts.cx.position.state.retain();

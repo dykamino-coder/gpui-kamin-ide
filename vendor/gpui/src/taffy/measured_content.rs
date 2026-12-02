@@ -43,9 +43,10 @@ pub struct MeasuredContent {
     pub lines_y: Option<Vec<Pixels>>,
     /// Every vertical-text line offset in content order, using the selected X origin.
     pub lines_x: Option<Vec<Pixels>>,
-    /// KaminIDE patch: the content's extent from the content start where it overflows
-    /// `size` (lines or floated descendants), for the scrollable overflow only.
-    pub overflow: Option<Size<Pixels>>,
+    /// KaminIDE patch: the content's scrollable overflow where it leaves `size` (its line
+    /// boxes, its floated descendants), in the content coordinates of Taffy's scrollable
+    /// overflow rectangles (physical, as the leaf is placed); it may begin before zero.
+    pub overflow: Option<Bounds<Pixels>>,
     /// KaminIDE patch: the line fit of a paragraph, kept with the performed
     /// layout (`TaffyLayoutEngine::subtree_line_fits`).
     pub line_fit: Option<LineFit>,
@@ -71,9 +72,11 @@ impl MeasuredContent {
             baseline_x: self.first_x.map(|value| f32::from(value) * scale),
             last_baseline_x: self.last_x.map(|value| f32::from(value) * scale),
             baseline_x_from_right: self.x_from_right,
-            overflow: self.overflow.map(|o| taffy::Size {
-                width: f32::from(o.width) * scale,
-                height: f32::from(o.height) * scale,
+            overflow: self.overflow.map(|o| taffy::Rect {
+                left: f32::from(o.left()) * scale,
+                right: f32::from(o.right()) * scale,
+                top: f32::from(o.top()) * scale,
+                bottom: f32::from(o.bottom()) * scale,
             }),
         }
     }

@@ -2179,12 +2179,9 @@ impl Element for Div {
             let mut state = scroll_handle.0.borrow_mut();
             state.child_bounds = Vec::with_capacity(request_layout.child_layout_ids.len());
             for child_layout_id in &request_layout.child_layout_ids {
-                let child_bounds = window.layout_bounds(*child_layout_id);
-                child_min = child_min.min(&child_bounds.origin);
-                child_max = child_max.max(&child_bounds.bottom_right());
-                state.child_bounds.push(child_bounds);
+                state.child_bounds.push(window.layout_bounds(*child_layout_id));
             }
-            (child_max - child_min).into()
+            content_of(&state.child_bounds, state.host_range)
         } else {
             for child_layout_id in &request_layout.child_layout_ids {
                 let child_bounds = window.layout_bounds(*child_layout_id);
@@ -2930,6 +2927,7 @@ impl Interactivity {
             }
 
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
+                scroll_handle_state.range_pending = host_range;
                 scroll_handle_state.max_offset = scroll_max;
                 scroll_handle_state.padding = padding_size;
                 scroll_handle_state.bounds = bounds;
@@ -4767,6 +4765,26 @@ struct ScrollHandleState {
     // KaminIDE patch: its host measures the range after the prepaint
     // (`measure_range_after_prepaint`).
     host_range: bool,
+    // KaminIDE patch: the last prepaint kept an offset for a range its host
+    // has not measured yet (`resize_item` or `clamp_to_range` measure it).
+    range_pending: bool,
+}
+
+/// KaminIDE patch: the scrolled content of children placed at `items`: their
+/// union, or, when a host measures the range (`measure_range_after_prepaint`),
+/// child zero alone, the proxy the host sizes to the content its layout
+/// measured. The other children lie in that content: their union with the
+/// proxy at the padding box origin would count the start padding again.
+fn content_of(items: &[Bounds<Pixels>], host_range: bool) -> Size<Pixels> {
+    if host_range && let Some(proxy) = items.first() {
+        return proxy.size;
+    }
+    let (mut min, mut max) = (point(Pixels::MAX, Pixels::MAX), Point::default());
+    for item in items {
+        min = min.min(&item.origin);
+        max = max.max(&item.bottom_right());
+    }
+    (max - min).into()
 }
 
 /// KaminIDE patch: `offset` inside the scroll range up to `max`.
@@ -4888,16 +4906,12 @@ impl ScrollHandle {
         if state.scroll_to_bottom || index >= state.child_bounds.len() {
             return false;
         }
+        state.range_pending = false;
         let mut items = state.child_bounds.clone();
         items[index].size = size;
         // As the prepaint measures the content (`Div::prepaint`).
-        let (mut min, mut max) = (point(Pixels::MAX, Pixels::MAX), Point::default());
-        for item in &items {
-            min = min.min(&item.origin);
-            max = max.max(&item.bottom_right());
-        }
         let round = |pixels: Pixels| (pixels * 100.0).round() / 100.0;
-        let content: Size<Pixels> = (max - min).into();
+        let content = content_of(&items, state.host_range);
         let range = Point::from(content + state.padding - state.bounds.size)
             .map(round)
             .max(&Default::default());
@@ -4918,8 +4932,9 @@ impl ScrollHandle {
     }
 
     /// KaminIDE patch: the host of this scroller measures its range only
-    /// after the prepaint (`host`): a proxy child sized from what the content
-    /// measured before (`resize_item`). Its prepaint then keeps the offset
+    /// after the prepaint (`host`): child zero is a proxy sized from what the
+    /// content measured before (`resize_item`), and it alone is the scrolled
+    /// content (`content_of`). Its prepaint then keeps the offset
     /// asked for instead of clamping it to a range not measured yet, as CSSOM
     /// View clamps a scroll position to the scrolling area layout gives (a
     /// document opened at a restored or fragment offset shows there at once),
@@ -4933,6 +4948,7 @@ impl ScrollHandle {
     /// content there).
     #[track_caller]
     pub fn clamp_to_range(&self) -> bool {
+        self.0.borrow_mut().range_pending = false;
         let state = self.0.borrow();
         let (read, max) = (*state.offset.borrow(), state.max_offset);
         let now = clamped_offset(read, max);
@@ -4942,6 +4958,17 @@ impl ScrollHandle {
         *state.offset.borrow_mut() = now;
         note_clamped(Some(crate::ScrollNodeId::of(self)), read, now, || format!("range {max:?}"));
         true
+    }
+
+    /// KaminIDE patch: `clamp_to_range` for a reader of the offset between
+    /// a prepaint and its host's measure (a scroll follower, a replay): a
+    /// range not measured yet (`measure_range_after_prepaint`) clamps nothing,
+    /// so a document opened at an offset keeps it until its range is known.
+    pub(crate) fn clamp_to_measured_range(&self) -> bool {
+        if self.0.borrow().range_pending {
+            return false;
+        }
+        self.clamp_to_range()
     }
 
     /// Get the top child that's scrolled into view.

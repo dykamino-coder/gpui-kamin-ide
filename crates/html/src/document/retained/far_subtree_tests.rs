@@ -144,3 +144,29 @@ fn a_fractional_shift_skips_far_subtrees_as_a_full_build(cx: &mut TestAppContext
     ];
     compare(cx, &page, &ops, 100);
 }
+
+/// Rows that are scroll containers of their own: far from the window they
+/// are skipped too (their range comes from layout), and a row scrolled
+/// before keeps its offset when it comes back.
+#[gpui::test]
+fn far_scroll_containers_are_skipped_and_keep_their_offsets(cx: &mut TestAppContext) {
+    let text = "alpha beta gamma delta ".repeat(12);
+    let rows: String = (0..300)
+        .map(|i| {
+            format!(
+                "<div class='r' style='height:30px;overflow:auto'>\
+                 <p style='margin:0;white-space:nowrap;background:#eee'>{i} {text}</p></div>"
+            )
+        })
+        .collect();
+    let page =
+        format!("<style>.r:hover{{background:#ddd}}</style><body style='margin:0'>{rows}</body>");
+    use Op::{Scroll, Width};
+    let ops = [
+        Scroll(-200., 0.),
+        Scroll(0., -3000.),
+        Width(401.),
+        Scroll(0., 3000.),
+    ];
+    compare(cx, &page, &ops, 100);
+}
