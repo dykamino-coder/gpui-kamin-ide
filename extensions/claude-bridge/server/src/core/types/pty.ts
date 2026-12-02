@@ -119,6 +119,10 @@ export interface PtySession {
    *  (session-io.ts writeInputToSession): a driver whose engine reports no
    *  end for an interrupted turn ends it on its next idle state. */
   onUserInterrupt?: () => void
+  /** The driver's word that a menu, panel or picker of the CLI has the keys:
+   *  an arrow typed in the console moves its selection and recalls no draft
+   *  into the prompt (session-input-coordinator.ts). */
+  arrowsNavigate?: () => boolean
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else

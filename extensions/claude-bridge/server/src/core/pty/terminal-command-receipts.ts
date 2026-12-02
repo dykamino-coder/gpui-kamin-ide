@@ -93,12 +93,37 @@ export function settleTerminalCommand(session: PtySession, source: unknown, conv
     committed: true,
     createdAt: item!.createdAt,
   }
+  remember(session, receipt)
+  return true
+}
+
+/** The CLI declined the oldest pending command of this kind (agy: "Nothing to
+ *  compact yet"): its receipt closes with the reason, and a later completion
+ *  of the same kind is not taken for it. True when one was pending. */
+export function refuseTerminalCommand(session: PtySession, source: SessionStartSource, reason: string): boolean {
+  const list = pending.get(session)
+  const index = list?.findIndex((item) => item.source === source) ?? -1
+  if (index < 0) return false
+  const [item] = list!.splice(index, 1)
+  remember(session, {
+    type: 'session:submission',
+    sessionId: session.id,
+    id: item!.id,
+    text: item!.text,
+    state: 'cancelled',
+    cancelable: false,
+    warning: reason,
+    createdAt: item!.createdAt,
+  })
+  return true
+}
+
+function remember(session: PtySession, receipt: Record<string, unknown>): void {
   const done = settled.get(session) ?? []
   done.push(receipt)
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
   sendToClient(session.ws, receipt)
-  return true
 }
 
 /** Reattach: a client that missed a completion still learns it. */

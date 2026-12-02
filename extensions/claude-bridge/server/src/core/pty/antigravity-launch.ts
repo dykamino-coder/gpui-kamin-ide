@@ -41,7 +41,7 @@ import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { autoCompactThreshold } from './auto-compact'
-import { driverSettles, settleTerminalCommand } from './terminal-command-receipts'
+import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 import { PromptFooter } from './prompt-footer'
 import { bridgeToolName } from './antigravity-steps'
 import {
@@ -52,7 +52,7 @@ import {
   prepareAntigravityHome,
   writeAntigravitySessionSettings,
 } from './antigravity-home'
-import { AGY_KEYS_ELSEWHERE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { prepareAtFirstPrompt } from './session-input-coordinator'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
@@ -78,6 +78,8 @@ const AGY_AUTO_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
 const agyModelWindows = new Map<string, number>()
 /** The title of agy 1.5.20's /rewind picker (live 02.12). */
 const AGY_REWIND_PICKER = 'Rewind Conversation'
+/** agy 1.5.20's answer to /compact with nothing to compact (live 02.12). */
+const AGY_NOTHING_TO_COMPACT = 'Nothing to compact yet'
 /** A queued message while agy's console shows anything but its prompt. */
 const AGY_PROMPT_AWAY =
   "Waiting for Antigravity's prompt: its console shows a picker, panel or menu. Close it (Esc in the console) to send this message."
@@ -752,7 +754,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // (live turn 12). The message goes on when agy's prompt footer is back.
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
-  const promptFooter = new PromptFooter(AGY_PROMPT_READY, AGY_KEYS_ELSEWHERE)
+  const promptFooter = new PromptFooter(AGY_PROMPT_READY, AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE)
   // The next time agy's screen shows `text` (styles stripped: agy colors parts
   // of a line), or false after `ms` or once `signal` aborts.
   const nextOutput = (text: string, ms: number, signal?: AbortSignal) =>
@@ -973,6 +975,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       promptWait: (since) => (promptFooter.ready(since) ? undefined : AGY_PROMPT_AWAY),
     })
     driverSettles(session, { rewind: 'rewind' })
+    session.arrowsNavigate = () => promptFooter.arrowsNavigate()
     control.parser.report = questionBeforePrompt
     host.register(session)
     // A chat that names its model at launch shows its limits at once.
@@ -1014,6 +1017,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           session
         )
           settleTerminalCommand(session, 'rewind', nativeId)
+    })()
+    // agy declines /compact of a conversation with nothing to compact (live
+    // 02.12: "Nothing to compact yet.", no compaction step): the command's
+    // receipt closes with that reason, and the next compaction is not its.
+    void (async () => {
+      while (!cliLife.signal.aborted)
+        if ((await nextOutput(AGY_NOTHING_TO_COMPACT, REWIND_WATCH_MS, cliLife.signal)) && session)
+          refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`)
     })()
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)

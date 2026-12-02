@@ -230,7 +230,8 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
   cancelMaintenanceTimer(state)
   session.pty.write(data)
   state.lastRawInputAt = Date.now()
-  updateRawInputState(state, data)
+  // Up recalls history into the prompt only when the prompt has the keys.
+  updateRawInputState(state, session.arrowsNavigate?.() ? data.replace(/\x1b(?:\[|O)[AB]/g, '') : data)
   schedulePendingMaintenance(session, state, 'raw-input-cleared')
 }
 

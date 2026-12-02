@@ -433,6 +433,11 @@ async function turn(text) {
     )
     return
   }
+  if (text === '/compact' && !userSteps.length) {
+    // As agy 1.5.20 live (02.12): no turn, no step, only its line.
+    process.stdout.write(`\r\nNothing to compact yet.\r\n${PROMPT}`)
+    return
+  }
   if (text === '/auth') {
     // Сначала ссылка в консоли (худший порядок для Bridge), затем состояние.
     process.stdout.write('\r\nSign in on another device: https://accounts.google.com/fake-bridge-login\r\nPaste code: ')

@@ -16,11 +16,14 @@ export class PromptFooter {
   private carry = ''
   private shown = false
   private shownAt = 0
+  private navigating = false
 
   constructor(
     private readonly prompt: string,
     /** A hint of anything else that takes the keys (global flag not needed). */
     private readonly elsewhere: RegExp,
+    /** Those of a menu, panel or picker, where arrows move a selection. */
+    private readonly navigation?: RegExp,
   ) {}
 
   output(data: string): void {
@@ -29,7 +32,11 @@ export class PromptFooter {
     this.carry = (this.carry + data).slice(-CARRY)
     const prompt = text.lastIndexOf(this.prompt)
     let other = -1
-    for (const match of text.matchAll(new RegExp(this.elsewhere.source, 'g'))) other = match.index
+    let hint = ''
+    for (const match of text.matchAll(new RegExp(this.elsewhere.source, 'g'))) {
+      other = match.index
+      hint = match[0]
+    }
     // Only a hint this chunk completed is news; the carried part was counted.
     const newPrompt = prompt >= 0 && prompt + this.prompt.length > before ? prompt : -1
     const newOther = other >= 0 && other + 1 > before ? other : -1
@@ -37,7 +44,17 @@ export class PromptFooter {
     if (newPrompt > newOther) {
       this.shown = true
       this.shownAt = Date.now()
-    } else this.shown = false
+      this.navigating = false
+    } else {
+      this.shown = false
+      this.navigating = !!this.navigation?.test(hint)
+    }
+  }
+
+  /** A menu, panel or picker has the keys: arrows move its selection, not
+   *  the prompt's history. */
+  arrowsNavigate(): boolean {
+    return this.navigating
   }
 
   /** The prompt hint is on screen, came back after `since` and has settled. */
