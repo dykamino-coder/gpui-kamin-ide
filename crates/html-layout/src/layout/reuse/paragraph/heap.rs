@@ -7,9 +7,16 @@
 use super::{ParaRecord, Records};
 use std::rc::Rc;
 
+impl super::super::Store {
+    /// Kept paragraphs and their decoration sources in the memory report.
+    pub fn paragraph_heap_report(&self, ops: &mut kamin_heap::Ops) {
+        self.paragraphs.heap_report(ops);
+    }
+}
+
 impl Records {
     /// The heap blocks of the kept paragraph records.
-    pub(crate) fn heap_report(&self, ops: &mut kamin_heap::Ops) {
+    fn heap_report(&self, ops: &mut kamin_heap::Ops) {
         let map = self.map.take();
         let index = self.by_node.take();
         ops.at("layout/paragraph-records", |ops| {

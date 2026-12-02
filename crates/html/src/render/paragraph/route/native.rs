@@ -82,146 +82,144 @@ pub(crate) fn native_paragraph(
     .measure_context(&opts.cx)
     .ruby_context(&opts.cx);
     // Only a paragraph a record will keep keeps its decoration source.
-    let kept_decor = keep.as_ref().and_then(|k| k.decor_base(&opts.text));
-    let para = paragraph_spans(
-        para, inherited, opts, &pieces, &edges, biggest, line, kept_decor,
-    )
-    .edge_spans(edges)
-    .line_boxes(
-        boxes.as_ref().map(|b| b.0.clone()).unwrap_or_default(),
-        // A turned central line aligns its runs to the root inline box
-        // (`Paragraph::shared_base`), so it needs the strut font as well.
-        (boxes.is_some() || rotated_central(inherited)).then(|| {
-            (
-                inline::strut_font(
-                    inherited,
-                    &opts.text,
-                    opts.cx.vcx(),
-                    opts.cx.layout().run_faces.active(),
-                ),
-                gpui::px(own_size(inherited, opts)),
-            )
-        }),
-    )
-    .rel_spans(rotate_rel_spans(inline::rel_spans(&pieces), inherited))
-    .ruby_justify(
-        inherited.inh.text_flow.ruby_justify == Some(true),
-        inherited.tree.ruby_unit,
-        inherited.turned_line(),
-        line_atoms.iter().any(|atom| !atom.3.is_empty()),
-    )
-    .justify_chars(inherited.inh.text_flow.justify_chars.unwrap_or(1))
-    .align_last(super::alignment::last(inherited, opts))
-    .letter_spacing(gpui::px(metrics::spacing_px(
-        inherited.inh.text_flow.letter_spacing,
-        &family,
-        biggest,
-        opts.cx.vcx(),
-    )))
-    .word_spacing(gpui::px(metrics::spacing_px(
-        inherited.inh.text_flow.word_spacing,
-        &family,
-        biggest,
-        opts.cx.vcx(),
-    )))
-    .hanging(inherited.inh.text_flow.hanging)
-    .indent(indent)
-    .spacers(inline::spacers(&pieces))
-    .spacer_edges(inline::spacer_edges(&pieces))
-    .box_extents(inline::box_extents(&pieces))
-    .fragments_to(crate::layout::reuse::fragment_target(opts, flow))
-    .pointer_targets(Some(crate::text::paragraph::PointerTargets {
-        spans: inline::pointer_spans(&pieces, |style| super::super::cursor::of_text(style)),
-    }))
-    .flow_shapes(
-        inherited
-            .reset_shapes
-            .flow_shapes
-            .clone()
-            .unwrap_or_else(|| std::sync::Arc::new((Vec::new(), Vec::new()))),
-    )
-    // Счётный режим (`line-clamp: <N>`) берёт предел из стиля;
-    // авто-режим — из бюджета, посчитанного по точке среза.
-    .line_clamp(clamp_budget.or_else(|| {
-        (opts.cx.clamp.input.is_none()
-            && !crate::text::clamp::clamp_context(&opts.cx).is_some_and(|(_, skip)| skip)
-            && opts.cx.clamp.atom_depth == 0)
-            .then(|| {
-                inherited
-                    .clamp_applies(inherited.tree.line_clamp)
-                    .map(|n| n as usize)
-            })
-            .flatten()
-    }))
-    .clamp_marked(clamp_budget.is_some())
-    .text_ellipsis(
-        inherited.reset_text_box.ellipsis == Some(true)
-            && inherited
-                .reset_box_layout
-                .overflow_x
-                .is_some_and(|o| o != crate::style::computed::Overflow::Visible),
-    )
-    .overflow_marker(
-        inherited.reset_text_box.overflow_marker.clone(),
-        Some(measure_font(inherited, opts)),
-        Some(gpui::px(own_size(inherited, opts))),
-    )
-    .clamp_mark(inherited.used_block_ellipsis())
-    .clamp_tag(clamp_tag)
-    // Знак обрыва — анонимный строчный ребёнок блока: и
-    // `visibility` у него блочная (css-overflow-3 §text-overflow,
-    // css-overflow-4 §block-ellipsis): у скрытого блока знака не
-    // видно, даже если кусок у среза `visible`
-    // (`text-overflow-ellipsis-002`, `webkit-line-clamp-035`).
-    .marker_color(Some(if inherited.inh.ui.hidden == Some(true) {
-        gpui::transparent_black()
-    } else {
-        inherited
-            .ink()
-            .map(crate::style::values::value::Color::to_hsla)
-            .unwrap_or_else(gpui::black)
-    }))
-    .text_fit(crate::render::paragraph::paragraph_style(inherited).text_fit)
-    .fit_parts(
-        // Масштабируемы только интервалы в ДОЛЯХ кегля; `px` и `em`
-        // (от вычисленного кегля) подбор не трогает.
-        [
+    let decor = keep.as_ref().and_then(|k| k.decor_base(&opts.text));
+    let para = paragraph_spans(para, inherited, opts, &pieces, &edges, biggest, line, decor)
+        .edge_spans(edges)
+        .line_boxes(
+            boxes.as_ref().map(|b| b.0.clone()).unwrap_or_default(),
+            // A turned central line aligns its runs to the root inline box
+            // (`Paragraph::shared_base`), so it needs the strut font as well.
+            (boxes.is_some() || rotated_central(inherited)).then(|| {
+                (
+                    inline::strut_font(
+                        inherited,
+                        &opts.text,
+                        opts.cx.vcx(),
+                        opts.cx.layout().run_faces.active(),
+                    ),
+                    gpui::px(own_size(inherited, opts)),
+                )
+            }),
+        )
+        .rel_spans(rotate_rel_spans(inline::rel_spans(&pieces), inherited))
+        .ruby_justify(
+            inherited.inh.text_flow.ruby_justify == Some(true),
+            inherited.tree.ruby_unit,
+            inherited.turned_line(),
+            line_atoms.iter().any(|atom| !atom.3.is_empty()),
+        )
+        .justify_chars(inherited.inh.text_flow.justify_chars.unwrap_or(1))
+        .align_last(super::alignment::last(inherited, opts))
+        .letter_spacing(gpui::px(metrics::spacing_px(
             inherited.inh.text_flow.letter_spacing,
+            &family,
+            biggest,
+            opts.cx.vcx(),
+        )))
+        .word_spacing(gpui::px(metrics::spacing_px(
             inherited.inh.text_flow.word_spacing,
-        ]
-        .iter()
-        .all(|l| matches!(l, None | Some(Len::Pct(_)))),
-        matches!(
-            inherited.inh.font.line_height,
-            Some(Len::Px(_)) | Some(Len::Em(_)) | Some(Len::Ex(_)) | Some(Len::Ch(_))
-        ),
-    )
-    .hyphen_limit_lines(inherited.inh.text_flow.hyphen_limit_lines)
-    .hyphen_char(
-        crate::render::paragraph::paragraph_style(inherited)
-            .hyphen_char
-            .clone(),
-    )
-    .tab_stops(inline::tab_stops(
-        &pieces,
-        inherited,
-        &opts.text,
-        opts.cx.text_fonts(),
-        opts.cx.vcx(),
-    ))
-    .overlays(inline::overlays(pieces))
-    .atoms(line_atoms)
-    // Срез строки — только у абзаца, держащего первую/последнюю строку
-    // срезающего контейнера (`text::line_trim`).
-    .ruby_trim(
-        crate::text::line_trim::para(opts.cx.inline.trim_para, inherited.self_node).unwrap_or(
-            crate::text::line_trim::Trim {
-                start: inherited.reset_text_box.text_box_trim_start,
-                end: inherited.reset_text_box.text_box_trim_end,
-                over: 0.0,
-            },
-        ),
-    );
+            &family,
+            biggest,
+            opts.cx.vcx(),
+        )))
+        .hanging(inherited.inh.text_flow.hanging)
+        .indent(indent)
+        .spacers(inline::spacers(&pieces))
+        .spacer_edges(inline::spacer_edges(&pieces))
+        .box_extents(inline::box_extents(&pieces))
+        .fragments_to(crate::layout::reuse::fragment_target(opts, flow))
+        .pointer_targets(Some(crate::text::paragraph::PointerTargets {
+            spans: inline::pointer_spans(&pieces, |style| super::super::cursor::of_text(style)),
+        }))
+        .flow_shapes(
+            inherited
+                .reset_shapes
+                .flow_shapes
+                .clone()
+                .unwrap_or_else(|| std::sync::Arc::new((Vec::new(), Vec::new()))),
+        )
+        // Счётный режим (`line-clamp: <N>`) берёт предел из стиля;
+        // авто-режим — из бюджета, посчитанного по точке среза.
+        .line_clamp(clamp_budget.or_else(|| {
+            (opts.cx.clamp.input.is_none()
+                && !crate::text::clamp::clamp_context(&opts.cx).is_some_and(|(_, skip)| skip)
+                && opts.cx.clamp.atom_depth == 0)
+                .then(|| {
+                    inherited
+                        .clamp_applies(inherited.tree.line_clamp)
+                        .map(|n| n as usize)
+                })
+                .flatten()
+        }))
+        .clamp_marked(clamp_budget.is_some())
+        .text_ellipsis(
+            inherited.reset_text_box.ellipsis == Some(true)
+                && inherited
+                    .reset_box_layout
+                    .overflow_x
+                    .is_some_and(|o| o != crate::style::computed::Overflow::Visible),
+        )
+        .overflow_marker(
+            inherited.reset_text_box.overflow_marker.clone(),
+            Some(measure_font(inherited, opts)),
+            Some(gpui::px(own_size(inherited, opts))),
+        )
+        .clamp_mark(inherited.used_block_ellipsis())
+        .clamp_tag(clamp_tag)
+        // Знак обрыва — анонимный строчный ребёнок блока: и
+        // `visibility` у него блочная (css-overflow-3 §text-overflow,
+        // css-overflow-4 §block-ellipsis): у скрытого блока знака не
+        // видно, даже если кусок у среза `visible`
+        // (`text-overflow-ellipsis-002`, `webkit-line-clamp-035`).
+        .marker_color(Some(if inherited.inh.ui.hidden == Some(true) {
+            gpui::transparent_black()
+        } else {
+            inherited
+                .ink()
+                .map(crate::style::values::value::Color::to_hsla)
+                .unwrap_or_else(gpui::black)
+        }))
+        .text_fit(crate::render::paragraph::paragraph_style(inherited).text_fit)
+        .fit_parts(
+            // Масштабируемы только интервалы в ДОЛЯХ кегля; `px` и `em`
+            // (от вычисленного кегля) подбор не трогает.
+            [
+                inherited.inh.text_flow.letter_spacing,
+                inherited.inh.text_flow.word_spacing,
+            ]
+            .iter()
+            .all(|l| matches!(l, None | Some(Len::Pct(_)))),
+            matches!(
+                inherited.inh.font.line_height,
+                Some(Len::Px(_)) | Some(Len::Em(_)) | Some(Len::Ex(_)) | Some(Len::Ch(_))
+            ),
+        )
+        .hyphen_limit_lines(inherited.inh.text_flow.hyphen_limit_lines)
+        .hyphen_char(
+            crate::render::paragraph::paragraph_style(inherited)
+                .hyphen_char
+                .clone(),
+        )
+        .tab_stops(inline::tab_stops(
+            &pieces,
+            inherited,
+            &opts.text,
+            opts.cx.text_fonts(),
+            opts.cx.vcx(),
+        ))
+        .overlays(inline::overlays(pieces))
+        .atoms(line_atoms)
+        // Срез строки — только у абзаца, держащего первую/последнюю строку
+        // срезающего контейнера (`text::line_trim`).
+        .ruby_trim(
+            crate::text::line_trim::para(opts.cx.inline.trim_para, inherited.self_node).unwrap_or(
+                crate::text::line_trim::Trim {
+                    start: inherited.reset_text_box.text_box_trim_start,
+                    end: inherited.reset_text_box.text_box_trim_end,
+                    over: 0.0,
+                },
+            ),
+        );
     let para = para.fragment_flow(
         opts.frag.watch.as_ref().map(|w| w.flow.clone()),
         crate::layout::fragment::types::StackAxis::of(inherited.wm()),

@@ -110,6 +110,21 @@ pub(crate) struct DecorHost {
 static PAINTS: AtomicU32 = AtomicU32::new(0);
 
 impl Paragraph {
+    /// The decorated runs of `pieces`, those of element `owner`; `kept`: the
+    /// shared base style when a record will keep the paragraph.
+    pub fn decorations(
+        mut self,
+        pieces: &[crate::text::inline::Piece],
+        base: &gpui::TextStyle,
+        owner: u64,
+        kept: Option<Rc<gpui::TextStyle>>,
+        vcx: crate::values::ValueCx<'_>,
+    ) -> Self {
+        self.invalidate_prepared();
+        self.decor_spans = self.decor_host.keep(pieces, base, owner, kept, vcx);
+        self
+    }
+
     /// The places of this paint.
     pub(super) fn places(&self) -> Option<&PaintPlaces> {
         self.decor_host.source.as_ref().map(|s| &s.paint)

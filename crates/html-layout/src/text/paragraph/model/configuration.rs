@@ -47,24 +47,6 @@ impl Paragraph {
 }
 
 impl Paragraph {
-    /// The decorated runs of `pieces`, those of element `owner`; `kept`: the
-    /// shared base style when a record will keep the paragraph
-    /// (`decor::host`).
-    pub fn decorations(
-        mut self,
-        pieces: &[crate::text::inline::Piece],
-        base: &gpui::TextStyle,
-        owner: u64,
-        kept: Option<std::rc::Rc<gpui::TextStyle>>,
-        vcx: crate::values::ValueCx<'_>,
-    ) -> Self {
-        self.invalidate_prepared();
-        self.decor_spans = self.decor_host.keep(pieces, base, owner, kept, vcx);
-        self
-    }
-}
-
-impl Paragraph {
     /// Куски со знаком акцента (см. поле `emph_spans`).
     pub fn emph_spans(mut self, spans: Vec<EmphSpan>) -> Self {
         self.invalidate_prepared();

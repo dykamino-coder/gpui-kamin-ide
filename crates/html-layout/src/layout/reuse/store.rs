@@ -93,12 +93,6 @@ impl Store {
         self.epoch.get()
     }
 
-    /// Kept paragraphs and their decoration sources in the memory report.
-    #[cfg(feature = "heap-report")]
-    pub fn paragraph_heap_report(&self, ops: &mut kamin_heap::Ops) {
-        self.paragraphs.heap_report(ops);
-    }
-
     pub fn draw(&self, continued: bool) -> u64 {
         let epoch = self.epoch.get() + if continued { 1 } else { 2 };
         self.epoch.set(epoch);

@@ -3,14 +3,14 @@
 mod autospace;
 mod bidi_spacing;
 pub(crate) mod decor;
+mod piece_style;
 mod position;
 mod spacing;
 pub use crate::text::inline::spans::autospace::autospace_spans;
 pub(super) use crate::text::inline::spans::autospace::ideographic;
 pub use crate::text::inline::spans::bidi_spacing::{bidi_letter_spans, block_letter_spacing};
-pub(crate) use crate::text::inline::spans::decor::{
-    DecorPiece, PieceStyle, decor_pieces, decor_spans,
-};
+pub(crate) use crate::text::inline::spans::decor::{DecorPiece, decor_pieces, decor_spans};
+pub(crate) use crate::text::inline::spans::piece_style::PieceStyle;
 pub use crate::text::inline::spans::position::rel_spans;
 pub use crate::text::inline::spans::position::shift_spans;
 pub use crate::text::inline::spans::spacing::letter_spans;
