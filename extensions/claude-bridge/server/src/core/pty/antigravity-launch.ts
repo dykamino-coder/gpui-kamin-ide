@@ -1144,7 +1144,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       void Promise.all([loadAntigravityDefaultModel(), loadAntigravityModels().catch(() => null)])
         .then(([id]) => defaultModel(id, false))
         .catch(() => diagnostic('default model unavailable'))
-    timer = setInterval(drain, 100)
+    // Some real starts reach the editable footer without an idle Status hook.
+    // Bootstrap preparation from that settled prompt once; later turns still
+    // use their native state signals, never a stale footer from an earlier turn.
+    let initialPromptObserved = false
+    timer = setInterval(() => {
+      drain()
+      if (!initialPromptObserved && promptFooter.ready(0)) {
+        initialPromptObserved = true
+        started()
+        control?.nativeStatus('idle')
+      }
+    }, 100)
     timer.unref()
     return session
   } catch (error) {

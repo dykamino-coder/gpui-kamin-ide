@@ -343,20 +343,22 @@ const contextWindow = () =>
       }
     : {}
 const status = (agent_state) =>
-  command(settings.statusLine.command, {
-    conversation_id: id,
-    transcript_path: reported,
-    agent_state,
-    ...cost(),
-    ...contextWindow(),
-    model: ranTurn ? { id: model, display_name: model, effort: null } : null,
-    // Invented buckets in agy's StatusLineData.quota shape; one disabled.
-    quota: {
-      'gemini-weekly': { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
-      'gemini-5h': { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
-      fake_pool_off: { remaining_fraction: 1, disabled: true },
-    },
-  })
+  process.env.FAKE_AGY_NO_INITIAL_STATUS === '1' && !ranTurn
+    ? Promise.resolve()
+    : command(settings.statusLine.command, {
+        conversation_id: id,
+        transcript_path: reported,
+        agent_state,
+        ...cost(),
+        ...contextWindow(),
+        model: ranTurn ? { id: model, display_name: model, effort: null } : null,
+        // Invented buckets in agy's StatusLineData.quota shape; one disabled.
+        quota: {
+           'gemini-weekly': { remaining_fraction: 0.75, reset_in_seconds: 3600, disabled: false },
+           'gemini-5h': { remaining_fraction: 0.5, reset_in_seconds: 600, disabled: false },
+          fake_pool_off: { remaining_fraction: 1, disabled: true },
+        },
+      })
 let stepIndex = fs.existsSync(transcript) ? fs.readFileSync(transcript, 'utf8').split('\n').filter(Boolean).length : 0
 // Одна строка — один завершённый шаг: {step_index, source, type, status, created_at, ...}.
 const step = (type, source, extra = {}) =>

@@ -125,6 +125,9 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
 }
 
 function initialize(db: Database.Database, id: string): void {
+  // agy 1.5.20 silently excludes version-0 databases from --conversation.
+  // Its native SQLite store uses version 1, including for imported steps.
+  db.pragma('user_version = 1')
   // The CLI's actual SQLite tables, not a replacement serialization format.
   db.exec(`CREATE TABLE trajectory_meta (trajectory_id text PRIMARY KEY,cascade_id text,trajectory_type integer,source integer);
     CREATE TABLE steps (idx integer PRIMARY KEY,step_type integer NOT NULL DEFAULT 0,status integer NOT NULL DEFAULT 0,has_subtrajectory numeric NOT NULL DEFAULT false,metadata blob,error_details blob,permissions blob,task_details blob,render_info blob,step_payload blob,step_format integer NOT NULL DEFAULT 0);
