@@ -263,7 +263,11 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // A typed `/effort <level>` is the selector's live change (typed-effort.ts);
   // a live `/effort` since the last message adds the current level (effort-note.ts).
   applyTypedEffort(session, text, (msg) => sendToClient(session.ws, msg))
-  const handoff = session.conversation ? takeTurnContext(session.conversation) : null
+  // A slash command goes to the CLI, not to the model: with the block after it
+  // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
+  // 02.12) or command arguments, so the history waits for the next message.
+  const command = !session.agentInput && TERMINAL_COMMAND.test(text)
+  const handoff = session.conversation && !command ? takeTurnContext(session.conversation) : null
   const effortNote = takeEffortNote(session, text)
   const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
   if (context) {
@@ -281,6 +285,9 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   }
   deliverText(session, { engine: text, user: text }, submissionId)
 }
+
+/** A slash command line the CLI runs itself (`/compact`, `/plugin:skill args`). */
+const TERMINAL_COMMAND = /^\s*\/[A-Za-z][\w:-]*(?:\s|$)/
 
 /** A joining Claude session's first turn waits at most this long for the prompt. */
 const FIRST_TURN_PROMPT_WAIT_MS = 10_000
