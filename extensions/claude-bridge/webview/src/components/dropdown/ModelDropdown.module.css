@@ -62,9 +62,9 @@
 }
 
 /* Second level beside the menu (SubmenuPanel places it on screen). */
+/* One width for every submenu: they open on the same side and line up. */
 .submenu {
-  min-width: 260px;
-  max-width: min(360px, calc(100vw - 8px));
+  width: min(320px, calc(100vw - 8px));
 }
 
 /* Second level in place, under its row, on a narrow screen. */

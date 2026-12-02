@@ -28,7 +28,8 @@ export function SubmenuPanel({ open, inline, label, children }: Props): JSX.Elem
     const panel = ref.current
     if (!open || inline || !panel) return
     const row = panel.previousElementSibling as HTMLElement | null
-    const menu = panel.closest('.perm-menu') as HTMLElement | null
+    // The first-level menu: the panel is a `.perm-menu` itself, so look above it.
+    const menu = panel.parentElement?.closest('.perm-menu') as HTMLElement | null
     if (!row || !menu) return
     function place(): void {
       const rowRect = row!.getBoundingClientRect()

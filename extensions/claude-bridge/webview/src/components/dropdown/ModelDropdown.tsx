@@ -263,7 +263,8 @@ function EngineRow({ id, icon, name, detail, current, expanded, inline, separate
         aria-expanded={expanded ? 'true' : 'false'}
         tabIndex={-1}
         data-menu-row={id}
-        onMouseEnter={inline ? undefined : onExpand}
+        // Hover opens the submenu and takes the focus, so one row is current.
+        onMouseEnter={inline ? undefined : (event: MouseEvent) => { onExpand(); (event.currentTarget as HTMLElement).focus() }}
         onClick={onToggle}
       >
         <span class="perm-option-icon"><i class={`fas ${icon}`} /></span>
