@@ -98,7 +98,8 @@ describe('jsonl sweeper — streamed, bounded, durable', { timeout: 120_000 }, (
       before.size,
       new Date().toISOString(),
     ])
-    expect((await sweeper.sweepOneByPath(p)).inserted).toBe(0)
+    // A legacy cursor replays the derived projection once; the source is untouched.
+    expect((await sweeper.sweepOneByPath(p)).inserted).toBe(1)
     const stamp = (
       await db.runAndReadAll('SELECT last_mtime, file_identity FROM jsonl_offsets WHERE file_path = ?', [p])
     ).getRowObjects()[0]!

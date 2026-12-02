@@ -1,15 +1,12 @@
-// Costs an engine reports itself for its conversations: `system/engine_cost`
-// lines (shared/engine-accounting.ts; agy's status-line estimate), one row per
-// line, so a conversation's rows add up to the engine's own total. The sweeper
-// writes them in the same transaction as the line's other rows. Owner and
-// soft-delete come from session_tokens at read time, like every other
-// dashboard figure. The rollup is not involved: these rows are few (one per
-// turn that changed the figure), and which table rows they replace is decided
-// per (session, engine) when reading (dashboard/controllers/engine-spend.ts).
+// Derived increments of engine-reported conversation totals. Allocations tie
+// each report to the usage it covers and that usage's request date. The sweeper
+// commits costs, coverage and its checkpoint together; replay never edits JSONL.
+// Owner and soft-delete come from session_tokens at read time.
 
 import type { DuckDBConnection } from '@duckdb/node-api'
 import type { EngineFilter } from '../engine-filter'
 import { rollupSource } from './rollup'
+import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
 import type { SpendRow } from '../../dashboard/controllers/engine-spend'
 
 export async function initEngineCostSchema(db: DuckDBConnection): Promise<void> {
@@ -18,6 +15,12 @@ export async function initEngineCostSchema(db: DuckDBConnection): Promise<void> 
     engine TEXT NOT NULL, cost_usd DOUBLE NOT NULL, estimated BOOLEAN NOT NULL
   )`)
   await db.run(`CREATE INDEX IF NOT EXISTS idx_engine_costs_session ON engine_costs(session_id)`)
+  await db.run(`CREATE TABLE IF NOT EXISTS engine_cost_allocations (
+    cost_uuid TEXT NOT NULL, usage_uuid TEXT NOT NULL, session_id TEXT NOT NULL,
+    timestamp TEXT NOT NULL, engine TEXT NOT NULL, cost_usd DOUBLE NOT NULL, estimated BOOLEAN NOT NULL,
+    PRIMARY KEY (cost_uuid, usage_uuid)
+  )`)
+  await db.run(`CREATE INDEX IF NOT EXISTS idx_engine_cost_usage ON engine_cost_allocations(usage_uuid)`)
 }
 
 /** Row: [uuid, session_id, timestamp, engine, cost_usd, estimated]. A line is
@@ -25,13 +28,19 @@ export async function initEngineCostSchema(db: DuckDBConnection): Promise<void> 
 export const insertEngineCostsSql = (rows: number): string => `
   INSERT INTO engine_costs (uuid, session_id, timestamp, engine, cost_usd, estimated)
   VALUES ${Array.from({ length: rows }, () => '(?, ?, ?, ?, ?, ?)').join(', ')}
-  ON CONFLICT (uuid) DO NOTHING
+  ON CONFLICT (uuid) DO UPDATE SET cost_usd = excluded.cost_usd, estimated = excluded.estimated
+`
+
+export const insertCostAllocationsSql = (rows: number): string => `
+  INSERT INTO engine_cost_allocations VALUES ${Array.from({ length: rows }, () => '(?, ?, ?, ?, ?, ?, ?)').join(', ')}
+  ON CONFLICT (cost_uuid, usage_uuid) DO UPDATE SET cost_usd = excluded.cost_usd,
+    timestamp = excluded.timestamp, estimated = excluded.estimated
 `
 
 const n = (v: unknown): number => Number(v ?? 0)
 const owned = `JOIN session_tokens st ON st.session_id = c.session_id AND st.deleted = 0 AND COALESCE(st.user_name, '') != ''`
-// The (session, engine) pairs whose cost the engine reported.
-const reportedPairs = `(SELECT DISTINCT session_id, engine FROM engine_costs)`
+// Exact usage records priced by an engine report, including a zero report.
+const coveredUsage = `(SELECT DISTINCT usage_uuid FROM engine_cost_allocations WHERE usage_uuid != '')`
 
 async function rows(db: DuckDBConnection, sql: string, params: unknown[]): Promise<Record<string, unknown>[]> {
   return (await db.runAndReadAll(sql, params as never[])).getRowObjects()
@@ -51,15 +60,20 @@ export async function reportedCosts(
   by: 'user' | 'hour',
   engine: EngineFilter = null,
   since: string | null = null,
+  until: string | null = null,
 ): Promise<ReportedCost[]> {
-  const key = by === 'user' ? 'st.user_name' : `strftime(date_trunc('hour', c.timestamp::TIMESTAMP), '%Y-%m-%dT%H')`
+  const key =
+    by === 'user'
+      ? 'st.user_name'
+      : `strftime(time_bucket(INTERVAL '15 minutes', c.timestamp::TIMESTAMP), '%Y-%m-%dT%H:%M')`
   const raw = await rows(
     db,
     `SELECT ${key} AS k, c.engine, SUM(c.cost_usd) AS usd, BOOL_OR(c.estimated) AS est
-     FROM engine_costs c ${owned}
+     FROM engine_cost_allocations c ${owned}
      WHERE (?::TEXT IS NULL OR c.engine = ?) AND (?::TEXT IS NULL OR c.timestamp::TIMESTAMP >= ?::TIMESTAMP)
+       AND (?::TEXT IS NULL OR c.timestamp::TIMESTAMP < ?::TIMESTAMP)
      GROUP BY ALL`,
-    [engine, engine, since, since],
+    [engine, engine, since, since, until, until],
   )
   return raw.map((r) => ({ key: String(r.k), engine: String(r.engine), usd: n(r.usd), estimated: Boolean(r.est) }))
 }
@@ -95,11 +109,15 @@ function spendRows(raw: Record<string, unknown>[]): KeyedSpendRow[] {
 export async function reportedSessionRows(db: DuckDBConnection, engine: EngineFilter = null): Promise<KeyedSpendRow[]> {
   const raw = await rows(
     db,
-    `SELECT r.u AS k, COALESCE(r.model, '') AS model, r.engine, r.long_prompt, r.long_context, TRUE AS reported, ${TOKENS}
-     FROM ${rollupSource(engine)} r JOIN ${reportedPairs} p ON p.session_id = r.session_id AND p.engine = r.engine
-     WHERE r.u IS NOT NULL AND r.u != '' AND r.assistant_msgs > 0 AND COALESCE(r.model, '') != ''
+    `SELECT st.user_name AS k, COALESCE(r.model, '') AS model, r.engine,
+       (r.type = 'assistant' AND ${context} > 100000) AS long_prompt,
+       (r.type = 'assistant' AND ${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
+       TRUE AS reported, ${TOKENS}
+     FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
+     JOIN session_tokens st ON st.session_id = r.session_id AND st.deleted = 0
+     WHERE COALESCE(st.user_name, '') != '' AND (?::TEXT IS NULL OR r.engine = ?)
      GROUP BY ALL`,
-    [],
+    [engine, engine],
   )
   return spendRows(raw)
 }
@@ -110,16 +128,30 @@ export async function hourlySpendRows(
   db: DuckDBConnection,
   since: string,
   engine: EngineFilter = null,
+  until: string | null = null,
 ): Promise<KeyedSpendRow[]> {
   const raw = await rows(
     db,
-    `SELECT strftime(date_trunc('hour', r.bucket), '%Y-%m-%dT%H') AS k, COALESCE(r.model, '') AS model, r.engine,
-       r.long_prompt, r.long_context, p.session_id IS NOT NULL AS reported, ${TOKENS}
-     FROM ${rollupSource(engine)} r LEFT JOIN ${reportedPairs} p ON p.session_id = r.session_id AND p.engine = r.engine
-     WHERE r.u IS NOT NULL AND r.u != '' AND r.assistant_msgs > 0 AND COALESCE(r.model, '') != ''
-       AND r.bucket >= ?::TIMESTAMP
+    `SELECT strftime(time_bucket(INTERVAL '15 minutes', r.bucket), '%Y-%m-%dT%H:%M') AS k, COALESCE(r.model, '') AS model, r.engine,
+       r.long_prompt, r.long_context, FALSE AS reported, ${TOKENS}
+     FROM ${rollupSource(engine)} r
+     WHERE COALESCE(r.u, '') != '' AND r.bucket >= ?::TIMESTAMP
+       AND (?::TEXT IS NULL OR r.bucket < ?::TIMESTAMP)
+     GROUP BY ALL
+     UNION ALL
+     SELECT strftime(time_bucket(INTERVAL '15 minutes', r.timestamp::TIMESTAMP), '%Y-%m-%dT%H:%M') AS k,
+       COALESCE(r.model, '') AS model, r.engine,
+       (r.type = 'assistant' AND ${context} > 100000) AS long_prompt,
+       (r.type = 'assistant' AND ${context} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
+       FALSE AS reported, ${TOKENS.replaceAll('SUM(', '-SUM(')}
+     FROM jsonl_accounting_events r JOIN ${coveredUsage} p ON p.usage_uuid = r.uuid
+     JOIN session_tokens st ON st.session_id = r.session_id AND st.deleted = 0
+     WHERE COALESCE(st.user_name, '') != '' AND (?::TEXT IS NULL OR r.engine = ?)
+       AND r.timestamp::TIMESTAMP >= ?::TIMESTAMP AND (?::TEXT IS NULL OR r.timestamp::TIMESTAMP < ?::TIMESTAMP)
      GROUP BY ALL`,
-    [since],
+    [since, until, until, engine, engine, since, until, until],
   )
   return spendRows(raw)
 }
+
+const context = '(COALESCE(r.input_tokens,0) + COALESCE(r.cache_read_tokens,0) + COALESCE(r.cache_write_tokens,0))'

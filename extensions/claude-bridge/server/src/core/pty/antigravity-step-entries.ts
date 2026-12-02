@@ -109,7 +109,13 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
     // Native response and CHECKPOINT usage; bookkeeping never becomes a parent.
     if (usage.input_tokens + usage.cache_read_input_tokens + usage.output_tokens > 0)
       write(
-        { ...base(id(':usage'), 'system'), subtype: ENGINE_USAGE_SUBTYPE, ...(model ? { model } : {}), usage },
+        {
+          ...base(id(':usage'), 'system'),
+          subtype: ENGINE_USAGE_SUBTYPE,
+          usageKind: kind === 'compact' ? 'service' : 'response',
+          ...(model ? { model } : {}),
+          usage,
+        },
         false,
       )
   }

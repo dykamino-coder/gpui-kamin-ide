@@ -1033,7 +1033,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
   }, 60000)
 
-  it('writes the cost agy reports for the conversation as bookkeeping lines of each increase', async () => {
+  it('writes the cumulative cost agy reports and derives each increase once', async () => {
     vi.stubEnv('FAKE_AGY_COST', '1')
     const cli = await start()
     for (const text of ['first text', 'second text']) {
@@ -1045,8 +1045,9 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         .toBe(`Fake response: ${text}`)
     }
     const costs = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_cost')
-    // Each turn's status lines repeat the running total: one line per increase.
-    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.0125])
+    // Keep the native running total; readers derive increments per conversation.
+    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.025])
+    expect(costs().every((row) => row.costMode === 'cumulative')).toBe(true)
     const { accumulateJsonlStats, resetJsonlStats } = await import('./session-jsonl-stats')
     resetJsonlStats(cli.session)
     for (const row of rows(cli.projection())) accumulateJsonlStats(cli.session, row)
@@ -1979,6 +1980,40 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     }
   }, 40000)
 
+  it('closes a long compact refusal before the next successful receipt (rev59-3)', async () => {
+    vi.stubEnv('FAKE_AGY_LONG_REFUSAL', '1')
+    const cli = await start()
+    const { trackTerminalCommand } = await import('./terminal-command-receipts')
+    trackTerminalCommand(cli.session, 'empty', '/compact', 1)
+    cli.session.pty.write('/compact\r')
+    const receipt = (id: string) => cli.messages.find((m) => m.type === 'session:submission' && m.id === id)
+    await expect.poll(() => receipt('empty'), { timeout: 15000 }).toMatchObject({ state: 'cancelled' })
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    trackTerminalCommand(cli.session, 'success', '/compact', 2)
+    cli.session.pty.write('/compact\r')
+    await expect.poll(() => receipt('success'), { timeout: 15000 }).toMatchObject({ committed: true })
+  }, 40000)
+
+  it('does not attribute an old refusal repaint to a successful compact (rev59-3)', async () => {
+    vi.stubEnv('FAKE_AGY_REFUSAL_REPAINT', '1')
+    const cli = await start()
+    const { trackTerminalCommand } = await import('./terminal-command-receipts')
+    trackTerminalCommand(cli.session, 'empty', '/compact', 1)
+    cli.session.pty.write('/compact\r')
+    const receipts = () => cli.messages.filter((m) => m.type === 'session:submission')
+    await expect
+      .poll(() => receipts(), { timeout: 15000 })
+      .toContainEqual(expect.objectContaining({ id: 'empty', state: 'cancelled' }))
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    trackTerminalCommand(cli.session, 'success', '/compact', 2)
+    cli.session.pty.write('/compact\r')
+    await expect
+      .poll(() => receipts().find((m) => m.id === 'success'), { timeout: 15000 })
+      .toMatchObject({ committed: true })
+  }, 40000)
+
   it('accounts for the tokens of the native compaction step without inventing its model', async () => {
     const cli = await start()
     cli.session.pty.write('hello\r')
@@ -1990,6 +2025,7 @@ describe('Antigravity permission modes, launch flags and native data', () => {
         .at(-1)
     await expect.poll(compactUsage, { timeout: 15000 }).toMatchObject({
       engine: 'antigravity',
+      usageKind: 'service',
       usage: { input_tokens: 3616, cache_read_input_tokens: 21378, output_tokens: 635 },
     })
     expect(compactUsage().model).toBeUndefined()

@@ -38,7 +38,7 @@ import { debugLog, infoLog, warnLog } from '../../logging'
 import type { EngineFilter } from '../engine-filter'
 
 /** Bump to rebuild the rollup when its definition changes. */
-export const ROLLUP_VERSION = '5'
+export const ROLLUP_VERSION = '6'
 const BUILD_CHUNKS = 32
 /** Sessions per drain transaction (one write turn; ~5 s for 256 sessions on a 10 GB
  *  database, well under the write-lock head timeout; smaller batches cost more in total). */
@@ -108,11 +108,11 @@ export function rollupSelect(filter = 'TRUE', indexed?: IndexedFilter): string {
       COUNT(*) AS events,
       SUM(CASE WHEN e.type = 'user' THEN 1 ELSE 0 END) AS user_msgs,
       SUM(CASE WHEN e.type = 'assistant' THEN 1 ELSE 0 END) AS assistant_msgs,
-      SUM(CASE WHEN e.type = 'assistant' THEN COALESCE(e.input_tokens,0) ELSE 0 END) AS input_tokens,
-      SUM(CASE WHEN e.type = 'assistant' THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS output_tokens,
-      SUM(CASE WHEN e.type = 'assistant' THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read_tokens,
-      SUM(CASE WHEN e.type = 'assistant' THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_write_tokens,
-      SUM(CASE WHEN e.type = 'assistant' THEN COALESCE(e.cache_write_1h_tokens,0) ELSE 0 END) AS cache_write_1h_tokens,
+      SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.input_tokens,0) ELSE 0 END) AS input_tokens,
+      SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS output_tokens,
+      SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read_tokens,
+      SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_write_tokens,
+      SUM(CASE WHEN e.type IN ('assistant', 'service') THEN COALESCE(e.cache_write_1h_tokens,0) ELSE 0 END) AS cache_write_1h_tokens,
       MIN(e.timestamp) AS first_ts,
       MAX(e.timestamp) AS last_ts,
       arg_max(${ctx}, {'t': e.timestamp, 'u': e.uuid}) FILTER (WHERE ${topLevelAssistant}) AS last_ctx,

@@ -43,6 +43,7 @@ import { AntigravityTranscript } from './antigravity-transcript'
 import { antigravityTitle } from './antigravity-title'
 import { autoCompactThreshold } from './auto-compact'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
+import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
 import { bridgeToolName } from './antigravity-steps'
 import {
@@ -645,6 +646,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       if (value.disabled === true) quotaResets.delete(id)
       else if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 && seconds < 366 * 86400)
         quotaResets.set(id, new Date(Date.now() + seconds * 1000).toISOString())
+      else quotaResets.delete(id)
     }
   }
   const learnShape = (status: Record<string, unknown>) => {
@@ -774,6 +776,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // The panel is closed only once it shows the loaded server: an Esc while it
   // still loads only cancels that step, the panel stays and takes the message
   // (live turn 12). The message goes on when agy's prompt footer is back.
+  const refusalScreen = new CommandRefusalScreen(AGY_NOTHING_TO_COMPACT, (id) => {
+    if (session) refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`, id)
+  })
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
   // A repaint request is a resize by one column and back: agy redraws its
@@ -786,8 +791,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       const pty = session?.pty
       if (!pty || session?.state !== 'running') return
       const { cols, rows } = pty
-      pty.resize(Math.max(2, cols - 1), rows)
-      setTimeout(() => session?.state === 'running' && pty.resize(cols, rows), 60).unref()
+      const temporaryCols = Math.max(2, cols - 1)
+      pty.resize(temporaryCols, rows)
+      setTimeout(() => {
+        if (session?.state === 'running' && pty.cols === temporaryCols && pty.rows === rows) pty.resize(cols, rows)
+      }, 60).unref()
     },
     assumed: ({ redrawn }) =>
       diagnostic('prompt footer not seen; quiet screen taken as the prompt', { redrawn: String(redrawn) }),
@@ -815,8 +823,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     })
   const outputArrived = (data: string) => {
     for (const waiter of [...outputWaiters]) {
-      waiter.tail = (waiter.tail + data).slice(-2048)
-      if (stripVTControlCharacters(waiter.tail).includes(waiter.text)) waiter.seen(true)
+      const combined = waiter.tail + data
+      if (stripVTControlCharacters(combined).includes(waiter.text)) waiter.seen(true)
+      else waiter.tail = combined.slice(-2048)
     }
   }
   // The CLI ended or the chat closed: nothing waits for agy's screen or its
@@ -895,6 +904,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (timer) clearInterval(timer)
     clearTimeout(authTimer)
     endWaits()
+    refusalScreen.dispose()
     cliLife.abort()
     drain()
     if (session) session.nativeHooks = undefined
@@ -1014,7 +1024,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return why && `Waiting for Antigravity: ${why}.`
       },
     })
-    driverSettles(session, { rewind: 'rewind' })
+    driverSettles(session, { rewind: 'rewind' }, (command) => {
+      if (command.source === 'compact') refusalScreen.delivered(command.id)
+    })
     session.arrowsNavigate = () => promptFooter.arrowsNavigate()
     control.parser.report = questionBeforePrompt
     host.register(session)
@@ -1039,6 +1051,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pty.onData((data) => {
       promptFooter.output(data)
       outputArrived(data)
+      refusalScreen.resize(pty.cols, pty.rows)
+      refusalScreen.output(data)
       authTail = (authTail + data).slice(-8192)
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''
@@ -1057,14 +1071,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           session
         )
           settleTerminalCommand(session, 'rewind', nativeId)
-    })()
-    // agy declines /compact of a conversation with nothing to compact (live
-    // 02.12: "Nothing to compact yet.", no compaction step): the command's
-    // receipt closes with that reason, and the next compaction is not its.
-    void (async () => {
-      while (!cliLife.signal.aborted)
-        if ((await nextOutput(AGY_NOTHING_TO_COMPACT, REWIND_WATCH_MS, cliLife.signal)) && session)
-          refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`)
     })()
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)

@@ -69,15 +69,16 @@ async function rawUserTotals() {
 
 async function rawCost() {
   return num(
-    await all(`SELECT st.user_name AS user_name, e.model AS model, e.engine AS engine,
+    await all(`SELECT st.user_name AS user_name, COALESCE(e.model, '') AS model, e.engine AS engine,
       (${TOKEN_SUM} > 100000) AS long_prompt,
       (${TOKEN_SUM} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
       SUM(COALESCE(e.input_tokens,0)) AS input_tokens, SUM(COALESCE(e.output_tokens,0)) AS output_tokens,
       SUM(COALESCE(e.cache_read_tokens,0)) AS cache_read_tokens, SUM(COALESCE(e.cache_write_tokens,0)) AS cache_write_tokens,
       SUM(COALESCE(e.cache_write_1h_tokens,0)) AS cache_write_1h_tokens
-      ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type = 'assistant'
-        AND e.model IS NOT NULL AND e.model != ''
-      GROUP BY 1, 2, 3, 4, 5 ORDER BY user_name, model, long_prompt, engine, long_context`),
+      ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type IN ('assistant', 'service')
+      GROUP BY 1, 2, 3, 4, 5
+      HAVING SUM(COALESCE(e.input_tokens,0) + COALESCE(e.output_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0)) > 0
+      ORDER BY user_name, model, long_prompt, engine, long_context`),
   )
 }
 

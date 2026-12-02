@@ -25,10 +25,11 @@ export interface CostSeries {
   ready: boolean
   /** Percent of the one-time statistics build while it runs. */
   building?: number
-  /** Start of the period (UTC, hour-aligned ISO). */
+  /** User-local calendar boundaries, expressed as UTC ISO timestamps. */
   since: string
+  until?: string
   /** Each engine's spend over the period. */
   engines: Record<string, EngineSpend>
-  /** Each engine's amount per UTC hour (`YYYY-MM-DDTHH`), hours with spend only. */
+  /** UTC quarter-hour buckets (`YYYY-MM-DDTHH:mm`), buckets with spend only. */
   hours: Array<{ hour: string; engine: string; usd: number }>
 }

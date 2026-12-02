@@ -441,7 +441,9 @@ async function turn(text) {
   }
   if (text === '/compact' && !userSteps.length) {
     // As agy 1.5.20 live (02.12): no turn, no step, only its line.
-    process.stdout.write(`\r\nNothing to compact yet.\r\n${PROMPT}`)
+    process.stdout.write(
+      `\r\nNothing to compact yet.\r\n${process.env.FAKE_AGY_LONG_REFUSAL ? 'footer '.repeat(500) : ''}${PROMPT}`,
+    )
     return
   }
   if (text === '/auth') {
@@ -504,6 +506,10 @@ async function turn(text) {
   userSteps.push({ index: stepIndex, text })
   step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
   if (text === '/compact') {
+    if (process.env.FAKE_AGY_REFUSAL_REPAINT) {
+      process.stdout.write(`\x1b[2J\x1b[HNothing to compact yet.\r\n${PROMPT}`)
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
     // As agy 1.5.20 live (02.12): the same conversation, its request row, then a
     // compaction step with the summary it continues from.
     step('CHECKPOINT', 'SYSTEM', {

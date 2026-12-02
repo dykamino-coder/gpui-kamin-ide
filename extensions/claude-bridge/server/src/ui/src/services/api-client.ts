@@ -172,7 +172,9 @@ export const api = {
     return { list: (await res.json()) as UserSummary[], building: pct == null ? null : Number(pct) }
   },
   getCosts: (days: number, engine: string = 'all') =>
-    fetchJson<CostSeries>(`/api/dashboard/costs?days=${days}${engine === 'all' ? '' : `&engine=${engine}`}`),
+    fetchJson<CostSeries>(
+      `/api/dashboard/costs?days=${days}&timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}${engine === 'all' ? '' : `&engine=${engine}`}`,
+    ),
   getUserRequests: (userName: string, limit = 50) =>
     fetchJson<RequestLogEntry[]>(`/api/dashboard/users/${encodeURIComponent(userName)}/requests?limit=${limit}`),
 

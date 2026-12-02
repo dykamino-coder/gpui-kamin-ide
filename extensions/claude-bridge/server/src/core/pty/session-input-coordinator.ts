@@ -1,4 +1,5 @@
 import type { PtySession } from './types'
+import type { PrepareSubmission } from './cli-submissions'
 import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
 
@@ -20,6 +21,7 @@ interface QueuedSubmission {
   /** A user message's outcome: true once Enter reached the CLI, false when it
    *  was dropped before that (Ctrl+C, a failed preparation, teardown). */
   written?: (sent: boolean) => void
+  prepare?: PrepareSubmission
 }
 
 /** Drops queued messages, telling each sender it was not sent. */
@@ -283,6 +285,20 @@ function finishSubmission(
 function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
   if (session.state !== 'running') return
   cancelMaintenanceTimer(state)
+  if (queued.prepare) {
+    const prepared = queued.prepare()
+    if (Buffer.byteLength(prepared.text) > 131_072) {
+      queued.written?.(false)
+      return
+    }
+    queued.text = prepared.text
+    const written = queued.written
+    queued.written = (sent) => {
+      if (sent) prepared.accepted()
+      written?.(sent)
+    }
+    queued.prepare = undefined
+  }
 
   const active: ActiveSubmission = {
     ...queued,
@@ -328,6 +344,9 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
           session.pty.write('\r')
           state.promptReady = false
           submitted = true
+          const written = active.written
+          active.written = undefined
+          written?.(true)
           if (active.kind === 'maintenance') {
             recordSkillsMaintenance(
               active.telemetry,
@@ -400,11 +419,16 @@ export function writeCoordinatedInput(session: PtySession, data: string): void {
   }
 }
 
-export function submitCoordinatedText(session: PtySession, text: string, written?: (sent: boolean) => void): void {
+export function submitCoordinatedText(
+  session: PtySession,
+  text: string,
+  written?: (sent: boolean) => void,
+  prepare?: PrepareSubmission,
+): void {
   if (session.state !== 'running') return written?.(false)
   const state = inputState(session)
   cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text, written }
+  const queued: QueuedSubmission = { kind: 'user', text, written, prepare }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
   if (!state.promptObserved || state.active || state.preparation) {

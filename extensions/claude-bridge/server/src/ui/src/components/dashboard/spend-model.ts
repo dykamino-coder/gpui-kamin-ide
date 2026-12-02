@@ -53,7 +53,9 @@ export function spendCards(
 ): SpendCardData[] {
   const spent = series?.engines ?? {}
   const shown = engines.filter(
-    (e) => (filter === 'all' || e.id === filter) && (e.enabled || (spent[e.id]?.usd ?? 0) > 0),
+    (e) =>
+      (filter === 'all' || e.id === filter) &&
+      (e.enabled || (spent[e.id]?.usd ?? 0) > 0 || (spent[e.id]?.unpricedTokens ?? 0) > 0),
   )
   const total = shown.reduce((sum, e) => sum + (spent[e.id]?.usd ?? 0), 0)
   return shown.map((e) => {
@@ -80,7 +82,7 @@ export function spendDays(
   const out: SpendDay[] = []
   const byKey = new Map<string, Map<string, number>>()
   for (const h of series?.hours ?? []) {
-    const key = localDayKey(new Date(`${h.hour}:00:00Z`))
+    const key = localDayKey(new Date(`${h.hour}${h.hour.length === 13 ? ':00:00' : ':00'}Z`))
     const day = byKey.get(key) ?? new Map<string, number>()
     byKey.set(key, day)
     day.set(h.engine, (day.get(h.engine) ?? 0) + h.usd)
@@ -89,8 +91,9 @@ export function spendDays(
     const i = engineOrder.indexOf(engine)
     return i < 0 ? engineOrder.length : i
   }
+  const lastDay = series?.until ? new Date(Date.parse(series.until) - 1) : now
   for (let i = days - 1; i >= 0; i--) {
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)
+    const date = new Date(lastDay.getFullYear(), lastDay.getMonth(), lastDay.getDate() - i)
     const key = localDayKey(date)
     const parts = [...(byKey.get(key) ?? [])]
       .map(([engine, usd]) => ({ engine, usd }))

@@ -4,16 +4,15 @@
 // which price applies is the engine registry's table (EngineDescriptor.pricing),
 // never the engine's name.
 //
-// Two sources per (session, engine):
+// Two sources, joined by the usage records each native report covers:
 //  - the price table: tokens of the rollup at the table's list prices (Anthropic
 //    with its long-prompt and 1-hour cache rates); a model without a published
 //    price keeps its tokens, never a guess;
 //  - the engine's own figure: `system/engine_cost` lines (agy's status line
-//    estimate), stored in `engine_costs`. Where an engine reported its cost for
-//    a session, that figure replaces the table's for the session, as the chat's
-//    cost chip does (webview utils/session-cost.ts): the engine priced every
-//    request itself. Callers subtract the table rows of such sessions (sign -1)
-//    and add the reported amount.
+//    estimate), stored in `engine_costs`. Allocations retain each covered
+//    request's timestamp. Only those requests replace table-priced usage;
+//    uncovered requests still use the registry's prices or remain unpriced.
+//    Chat counters and the dashboard fold the same conversation observations.
 // ============================================================================
 
 import {
@@ -90,6 +89,7 @@ export function pricingOf(engine: string): PricingTable {
 
 /** USD of a row under `table`, or null when the table has no price for its model. */
 export function tableCost(table: PricingTable, r: SpendRow): number | null {
+  if (!r.model) return null
   const t = {
     input: Number(r.input_tokens ?? 0),
     output: Number(r.output_tokens ?? 0),

@@ -100,7 +100,8 @@ export async function userCostRows(db: DuckDBConnection, engine: EngineFilter = 
     db,
     `SELECT u AS user_name, model, engine, long_prompt, long_context, input_tokens, output_tokens, cache_read_tokens,
       cache_write_tokens, cache_write_1h_tokens
-    FROM ${derivedSource('stats_user_model', engine)} WHERE u != '' AND assistant_msgs > 0 AND model != ''`,
+    FROM ${derivedSource('stats_user_model', engine)} WHERE u != ''
+      AND input_tokens + output_tokens + cache_read_tokens + cache_write_tokens > 0`,
   )
   return raw.map((r) => ({
     user_name: String(r.user_name),

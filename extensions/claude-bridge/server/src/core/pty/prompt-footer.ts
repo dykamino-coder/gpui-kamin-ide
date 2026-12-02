@@ -57,14 +57,18 @@ export class PromptFooter {
     const prompt = text.lastIndexOf(this.options.prompt)
     let other = -1
     let hint = ''
+    let navigation = ''
     for (const match of text.matchAll(new RegExp(this.options.elsewhere.source, 'g'))) {
+      if (match.index + match[0].length <= before) continue
       other = match.index
       hint = match[0]
+      if (this.options.navigation?.test(hint)) navigation = hint
     }
     // Only a hint this chunk completed is news; the carried part was counted.
     const newPrompt = prompt >= 0 && prompt + this.options.prompt.length > before ? prompt : -1
-    const newOther = other >= 0 && other + 1 > before ? other : -1
+    const newOther = other
     if (newPrompt < 0 && newOther < 0) return
+    this.assumedFor = -1
     if (newPrompt > newOther) {
       this.shown = true
       this.shownAt = Date.now()
@@ -72,8 +76,8 @@ export class PromptFooter {
       this.hint = ''
     } else {
       this.shown = false
-      this.hint = hint
-      this.navigating = !!this.options.navigation?.test(hint)
+      this.hint = navigation || hint
+      this.navigating = !!navigation || this.navigating
     }
   }
 
@@ -98,6 +102,9 @@ export class PromptFooter {
       // Ask for the footer again; its answer is read like any other output.
       this.redrawnFor = since
       this.redrawnAt = now
+      this.hint = ''
+      this.navigating = false
+      this.carry = ''
       this.options.redraw?.()
     } else if (quiet && !this.hint && now - this.redrawnAt >= PROMPT_QUIET_MS) {
       // Nothing but the prompt could have the keys: the screen is quiet and

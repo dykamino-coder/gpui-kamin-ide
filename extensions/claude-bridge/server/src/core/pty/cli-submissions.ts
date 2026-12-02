@@ -5,8 +5,10 @@ import { sendToClient } from './session-io'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
 import { trackTerminalCommand, untrackTerminalCommand } from './terminal-command-receipts'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 
 type State = 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'
+export type PrepareSubmission = () => { text: string; accepted: () => void }
 interface Submission {
   id: string
   /** What the CLI gets and stores in its prompt row (may carry a context block). */
@@ -23,6 +25,8 @@ interface Submission {
   createdAt: number
   /** Server time the mod reported the CLI accepted an idle submit. */
   acceptedAt?: number
+  prepare?: PrepareSubmission
+  accepted?: () => void
 }
 
 /** A submission an engine switch takes from the leaving CLI. */
@@ -74,7 +78,7 @@ const PROMPT_NOTICE_MS = 1500
 /** A turn status this long past the prompt's return is reported stuck. */
 const STUCK_TURN_MS = 30_000
 /** A slash command, not a path line such as `/home/me/shot.png`. */
-const SLASH_COMMAND = /^\s*\/[A-Za-z][\w-]*(?:\s|$)/
+const SLASH_COMMAND = TERMINAL_COMMAND
 
 export class CliSubmissions {
   capable = true
@@ -224,7 +228,7 @@ export class CliSubmissions {
     return out
   }
 
-  submit(id: string, text: string, userText = text): boolean {
+  submit(id: string, text: string, userText = text, prepare?: PrepareSubmission): boolean {
     if (!id || id.length > 128) return false
     const existing = this.items.get(id)
     if (existing) {
@@ -252,7 +256,7 @@ export class CliSubmissions {
       }
       if (this.items.size >= 256) return refuse('Not sent: too many messages wait for their receipts.')
     }
-    const item: Submission = { id, text, userText, state: 'queued', createdAt: Date.now() }
+    const item: Submission = { id, text, userText, prepare, state: 'queued', createdAt: Date.now() }
     this.items.set(id, item)
     this.emit(item)
     this.drain()
@@ -309,7 +313,10 @@ export class CliSubmissions {
     item.warning = 'Bridge mod unavailable; using native terminal delivery.'
     this.emit(item)
     this.dispatching = undefined
-    submitCoordinatedText(this.session, item.text)
+    submitCoordinatedText(this.session, item.text, (sent) => {
+      if (sent) item.accepted?.()
+      else this.dropped(item)
+    })
   }
 
   private drain(): void {
@@ -375,6 +382,19 @@ export class CliSubmissions {
       wait('Waiting for the CLI to finish interrupting the current turn.')
       return
     }
+    if (item.prepare) {
+      const prepared = item.prepare()
+      if (Buffer.byteLength(prepared.text) > 131_072) {
+        item.state = 'cancelled'
+        item.rejected = true
+        item.warning = 'Not sent: the message with its history is too long for the terminal.'
+        this.emit(item)
+        return
+      }
+      item.text = prepared.text
+      item.accepted = prepared.accepted
+      item.prepare = undefined
+    }
     if (!this.capable || !this.mod.healthy()) {
       this.fallback(item)
       return
@@ -388,9 +408,10 @@ export class CliSubmissions {
     this.emit(item)
     if (!this.busy()) {
       this.handOffAt = Date.now()
-      if (command) trackTerminalCommand(this.session, item.id, item.userText, item.createdAt)
-      else this.handedOff(item)
+      if (!command) this.handedOff(item)
       const accepted = () => {
+        item.accepted?.()
+        if (command) trackTerminalCommand(this.session, item.id, item.userText, item.createdAt)
         item.acceptedAt = Date.now()
         if (command && this.dispatching === item.id) this.dispatching = undefined
       }
@@ -426,7 +447,9 @@ export class CliSubmissions {
           item.state = 'native'
           this.emit(item)
           this.handedOff(item)
-          submitCoordinatedText(this.session, item.text)
+          submitCoordinatedText(this.session, item.text, (sent) => {
+            if (sent) item.accepted?.()
+          })
           this.dispatching = undefined
         },
         () => this.fallback(item),

@@ -10,7 +10,7 @@ import { sendToClient } from './session-io'
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
 
-interface PendingCommand {
+export interface PendingCommand {
   id: string
   text: string
   source: SessionStartSource
@@ -34,11 +34,17 @@ const MAX_SETTLED = 32
 const pending = new WeakMap<PtySession, PendingCommand[]>()
 const settled = new WeakMap<PtySession, Record<string, unknown>[]>()
 /** Commands a session's driver settles itself beyond the shared table. */
+const delivered = new WeakMap<PtySession, (command: PendingCommand) => void>()
 const driverCommands = new WeakMap<PtySession, Record<string, SessionStartSource>>()
 
 /** A driver that reports when its CLI ran these commands (agy: /rewind's picker closed). */
-export function driverSettles(session: PtySession, commands: Record<string, SessionStartSource>): void {
+export function driverSettles(
+  session: PtySession,
+  commands: Record<string, SessionStartSource>,
+  onDelivered?: (command: PendingCommand) => void,
+): void {
   driverCommands.set(session, commands)
+  if (onDelivered) delivered.set(session, onDelivered)
 }
 
 /** Which SessionStart source completes this command text, if any. */
@@ -65,6 +71,7 @@ export function trackTerminalCommand(session: PtySession, id: string, text: stri
   list.push({ id, text, createdAt, ...command })
   if (list.length > MAX_PENDING) list.shift()
   pending.set(session, list)
+  delivered.get(session)?.(list[list.length - 1]!)
 }
 
 /** The command never reached the CLI (its delivery was dropped). */
@@ -100,9 +107,15 @@ export function settleTerminalCommand(session: PtySession, source: unknown, conv
 /** The CLI declined the oldest pending command of this kind (agy: "Nothing to
  *  compact yet"): its receipt closes with the reason, and a later completion
  *  of the same kind is not taken for it. True when one was pending. */
-export function refuseTerminalCommand(session: PtySession, source: SessionStartSource, reason: string): boolean {
+export function refuseTerminalCommand(
+  session: PtySession,
+  source: SessionStartSource,
+  reason: string,
+  commandId?: string,
+): boolean {
   const list = pending.get(session)
-  const index = list?.findIndex((item) => item.source === source) ?? -1
+  const index =
+    list?.findIndex((item) => item.source === source && (commandId === undefined || item.id === commandId)) ?? -1
   if (index < 0) return false
   const [item] = list!.splice(index, 1)
   remember(session, {

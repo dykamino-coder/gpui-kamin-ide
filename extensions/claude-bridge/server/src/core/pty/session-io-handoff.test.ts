@@ -13,10 +13,15 @@ vi.mock('../conversation/conversation', async (actual) => ({
     pending.context = null
     return text
   },
+  peekTurnContext: () => pending.context,
+  acknowledgeTurnContext: (_ref: unknown, text: string) => {
+    if (pending.context === text) pending.context = null
+  },
 }))
 
 import { submitTextToSession } from './session-io'
 import { setSessionPromptReady } from './session-input-coordinator'
+import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from './types'
 
 function fakeSession() {
@@ -35,6 +40,7 @@ function fakeSession() {
   const session = {
     id: 's',
     state: 'running',
+    ws: { readyState: 3 },
     pty,
     lastActivityAt: new Date(),
     conversation: { id: 'c', dir: '/nonexistent' },
@@ -60,6 +66,21 @@ afterEach(() => {
 })
 
 describe('the history block of a joining engine', () => {
+  it('rev59-4: a cancelled queued turn leaves history for the next delivered message', () => {
+    const f = fakeSession()
+    pending.context = '<conversation-history>User: earlier</conversation-history>'
+    const control = new SessionCliControl(f.session, undefined, undefined, { holdQueue: true })
+    setSessionPromptReady(f.session, true)
+    control.nativeStatus('working')
+    submitTextToSession(f.session, 'cancel me', 'first')
+    control.action('first', 'cancel')
+    expect(pending.context).toContain('earlier')
+    control.nativeStatus('idle')
+    submitTextToSession(f.session, 'deliver me', 'second')
+    vi.advanceTimersByTime(3000)
+    expect(f.delivered()).toContain('earlier')
+    expect(pending.context).toBeNull()
+  })
   it('waits past a slash command for the first real message', () => {
     const f = fakeSession()
     pending.context = '<conversation-history>\nUser: earlier\n</conversation-history>'

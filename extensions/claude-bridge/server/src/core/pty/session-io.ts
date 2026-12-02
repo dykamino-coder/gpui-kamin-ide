@@ -16,7 +16,9 @@ import {
 import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
 import { trackTerminalCommand } from './terminal-command-receipts'
-import { takeTurnContext } from '../conversation/conversation'
+import { acknowledgeTurnContext, peekTurnContext } from '../conversation/conversation'
+import type { PrepareSubmission } from './cli-submissions'
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock } from '../engine/handoff'
 import { takeEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
@@ -303,44 +305,51 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   // the CLI reads a prompt (agy answered "/compact" + history as a turn, live
   // 02.12) or command arguments, so the history waits for the next message.
   const command = !session.agentInput && TERMINAL_COMMAND.test(text)
-  const handoff = session.conversation && !command ? takeTurnContext(session.conversation) : null
-  const effortNote = takeEffortNote(session, text)
-  const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
-  if (context) {
-    const engineText = withContextBlock(text, context)
+  const prepare: PrepareSubmission = () => {
+    const ref = session.conversation
+    const handoff = ref && !command ? peekTurnContext(ref) : null
+    const effortNote = takeEffortNote(session, text)
+    const context = handoff && effortNote ? withContextBlock(handoff, effortNote) : (handoff ?? effortNote)
+    return {
+      text: context ? withContextBlock(text, context) : text,
+      accepted: () => {
+        if (ref && handoff) acknowledgeTurnContext(ref, handoff)
+      },
+    }
+  }
+  if (session.conversation && !command && peekTurnContext(session.conversation)) {
     // A multi-line paste needs the CLI's prompt up (see whenPromptReady).
-    if (!session.agentInput && !getSessionInputSnapshot(session).promptReady) {
+    if (!session.agentInput && !sessionCliControl(session) && !getSessionInputSnapshot(session).promptReady) {
       const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS).then(() => {
         firstTurnGates.delete(session)
-        deliverText(session, { engine: engineText, user: text }, submissionId)
+        deliverText(session, text, submissionId, prepare)
       })
       firstTurnGates.set(session, ready)
       return
     }
-    return deliverText(session, { engine: engineText, user: text }, submissionId)
+    return deliverText(session, text, submissionId, prepare)
   }
-  deliverText(session, { engine: text, user: text }, submissionId)
+  deliverText(session, text, submissionId, prepare)
 }
-
-/** A slash command line the CLI runs itself (`/compact`, `/plugin:skill args`). */
-const TERMINAL_COMMAND = /^\s*\/[A-Za-z][\w:-]*(?:\s|$)/
 
 /** A joining Claude session's first turn waits at most this long for the prompt. */
 const FIRST_TURN_PROMPT_WAIT_MS = 10_000
 const firstTurnGates = new WeakMap<PtySession, Promise<void>>()
 
-/** One user message: what the engine reads (with any hidden context block)
- *  and what the user wrote (the receipt text and terminal-routing decision). */
-interface SubmittedText {
-  engine: string
-  user: string
-}
-
-function deliverText(session: PtySession, text: SubmittedText, submissionId?: string): void {
-  // The context block was already taken; a stopped session only reports.
-  if (session.state !== 'running') return submitTextToSession(session, text.user, submissionId)
-  if (session.agentInput) return session.agentInput.submit(text.engine, submissionId, text.user)
-  if (sessionCliControl(session)?.submit(text.engine, submissionId, text.user)) return
+function deliverText(
+  session: PtySession,
+  text: string,
+  submissionId: string | undefined,
+  prepare: PrepareSubmission,
+): void {
+  if (session.state !== 'running') return submitTextToSession(session, text, submissionId)
+  if (session.agentInput) {
+    const prepared = prepare()
+    session.agentInput.submit(prepared.text, submissionId, text)
+    prepared.accepted()
+    return
+  }
+  if (sessionCliControl(session)?.submit(text, submissionId, text, prepare)) return
   // A command, mention or attachment path goes through the terminal by design;
   // the client warns only when delivery fell back for another reason.
   if (submissionId) {
@@ -349,15 +358,21 @@ function deliverText(session: PtySession, text: SubmittedText, submissionId?: st
       type: 'session:submission',
       sessionId: session.id,
       id: submissionId,
-      text: text.user,
+      text,
       state: 'fallback',
       cancelable: false,
-      ...(needsTerminalDelivery(text.user) ? {} : { warning: 'Using native terminal delivery for this message.' }),
+      ...(needsTerminalDelivery(text) ? {} : { warning: 'Using native terminal delivery for this message.' }),
       createdAt,
     })
-    trackTerminalCommand(session, submissionId, text.user, createdAt)
   }
-  submitCoordinatedText(session, text.engine)
+  submitCoordinatedText(
+    session,
+    text,
+    (sent) => {
+      if (sent && submissionId) trackTerminalCommand(session, submissionId, text, Date.now())
+    },
+    prepare,
+  )
 }
 
 /**

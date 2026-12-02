@@ -26,6 +26,38 @@ const codexUsage = (uuid: string, input: number, cached: number, output: number)
   }) as unknown as JsonlEntry
 
 describe('live session counters of a mixed Claude + codex chat', () => {
+  it('rev59-8 counts a cumulative maximum per conversation, including a new conversation after clear', () => {
+    const s = {} as PtySession
+    resetJsonlStats(s)
+    const values = [0, 0.1, 0, 0.1, 0.04]
+    for (const [n, costUsd] of values.entries()) {
+      accumulateJsonlStats(s, {
+        type: 'system',
+        subtype: 'engine_cost',
+        uuid: `cost-${n}`,
+        sessionId: n === 4 ? 'new-conversation' : 'old-conversation',
+        engine: 'antigravity',
+        costMode: 'cumulative',
+        costUsd,
+      } as unknown as JsonlEntry)
+    }
+    expect(s.engineCosts?.antigravity?.usd).toBeCloseTo(0.14, 9)
+  })
+
+  it('rev59-10 records compression usage without an assistant response or replacing native context', () => {
+    const s = {} as PtySession
+    resetJsonlStats(s)
+    for (const e of [
+      codexUsage('answer', 300, 1700, 40),
+      { type: 'system', subtype: 'engine_context', engine: 'codex', contextTokens: 1500 },
+      { ...codexUsage('checkpoint', 9000, 2000, 100), usageKind: 'service' },
+    ])
+      accumulateJsonlStats(s, e as JsonlEntry)
+    expect(s.assistantMessages).toBe(1)
+    expect(s.contextTokens).toBe(1500)
+    expect(s.totalTokens).toBe(13_140)
+  })
+
   it('counts each codex usage line as one response and ignores its item lines', () => {
     const s = {} as PtySession
     resetJsonlStats(s)

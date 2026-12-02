@@ -70,7 +70,7 @@ describe('interactive CLI control', () => {
     const f = fixture()
     const text = 'hello\n```json editor-context\n{"openedFile":"/a.ts","textInSelectedRange":"世界"}\n```'
     submitTextToSession(f.session, text)
-    expect(f.mod.submit).toHaveBeenCalledWith(text, expect.any(Function))
+    expect(f.mod.submit).toHaveBeenCalledWith(text, expect.any(Function), undefined, expect.any(Function))
     expect(f.write).not.toHaveBeenCalled()
     f.mod.onTurn('turn-a')
     writeInputToSession(f.session, '\x03')

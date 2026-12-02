@@ -620,14 +620,25 @@ export async function deliverOpened(
 /** Hidden context for the active segment's next user turn (the history a new
  *  native session starts with). Taken once; null when there is none. */
 export function takeTurnContext(ref: ConversationRef): string | null {
+  const text = peekTurnContext(ref)
+  if (text) acknowledgeTurnContext(ref, text)
+  return text
+}
+
+/** Read without consuming: a queued or refused message has not used history. */
+export function peekTurnContext(ref: ConversationRef): string | null {
   const manifest = loadManifest(ref.dir)
-  if (!manifest) return null
+  return manifest ? (activeSegment(manifest).pendingContext ?? null) : null
+}
+
+/** Commit only the context actually delivered, never a newer handoff. */
+export function acknowledgeTurnContext(ref: ConversationRef, text: string): void {
+  const manifest = loadManifest(ref.dir)
+  if (!manifest) return
   const segment = activeSegment(manifest)
-  if (!segment.pendingContext) return null
-  const text = segment.pendingContext
+  if (segment.pendingContext !== text) return
   segment.pendingContext = null
   saveManifest(manifest)
-  return text
 }
 
 /** Where the running segment's sub-agent transcripts are. */

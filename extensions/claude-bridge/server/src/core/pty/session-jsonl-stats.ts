@@ -7,13 +7,8 @@
 
 import type { PtySession } from './types'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import {
-  engineContextOf,
-  engineCostOf,
-  lineEngine,
-  isEngineUsageLine,
-  isUsagelessItemLine,
-} from '../../shared/engine-accounting'
+import { engineContextOf, isServiceUsage, isEngineUsageLine, isUsagelessItemLine } from '../../shared/engine-accounting'
+import { EngineCostProjection, type CostLine } from '../../shared/engine-cost-projection'
 
 interface Usage {
   input_tokens?: number
@@ -28,6 +23,7 @@ interface Usage {
 // without this we'd count each split as its own message and sum its usage
 // multiple times. WeakMap so a destroyed session's entry is GC'd automatically.
 const lastAsstMsgId = new WeakMap<PtySession, string>()
+const costProjections = new WeakMap<PtySession, EngineCostProjection>()
 
 /** Reset the live counters — called when the watcher begins a full replay. */
 export function resetJsonlStats(session: PtySession): void {
@@ -37,19 +33,22 @@ export function resetJsonlStats(session: PtySession): void {
   session.totalTokens = 0
   session.engineCosts = {}
   lastAsstMsgId.delete(session)
+  costProjections.set(session, new EngineCostProjection())
 }
 
 /** Fold one parsed JSONL entry into the session's live counters. Fired for
  *  every entry the watcher parses (both the initial replay and live tail). */
 export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): void {
+  let projection = costProjections.get(session)
+  if (!projection) costProjections.set(session, (projection = new EngineCostProjection()))
+  const observation = projection.accept(entry as CostLine)
   const context = engineContextOf(entry)
   if (context !== null) {
     session.contextTokens = context
     return
   }
-  const cost = engineCostOf(entry)
-  if (cost !== null) {
-    const engine = lineEngine(entry)
+  if (observation) {
+    const { engine, usd: cost } = observation
     const costs = (session.engineCosts ??= {})
     const previous = Object.hasOwn(costs, engine) ? costs[engine] : undefined
     Object.defineProperty(costs, engine, {
@@ -58,7 +57,7 @@ export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): vo
       writable: true,
       value: {
         usd: (previous?.usd ?? 0) + cost,
-        estimated: Boolean(previous?.estimated || (entry as { estimated?: boolean }).estimated),
+        estimated: Boolean(previous?.estimated || observation.estimated),
       },
     })
     return
@@ -68,8 +67,10 @@ export function accumulateJsonlStats(session: PtySession, entry: JsonlEntry): vo
   if (isEngineUsageLine(entry)) {
     const u = (entry as { usage?: Usage }).usage ?? {}
     const input = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
-    session.contextTokens = input
-    session.assistantMessages++
+    if (!isServiceUsage(entry)) {
+      session.contextTokens = input
+      session.assistantMessages++
+    }
     session.totalTokens += input + (u.output_tokens ?? 0)
     return
   }

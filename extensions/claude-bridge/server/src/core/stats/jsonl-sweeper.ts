@@ -45,13 +45,15 @@ import { markDirtySql, scheduleRollupDrain } from './database/rollup'
 import { debugLog, warnLog } from '../logging'
 import { readJsonlLines } from '../pty/jsonl-lines'
 import {
-  engineCostOf,
+  engineContextOf,
   isBridgeRecord,
   isEngineUsageLine,
+  isServiceUsage,
   isUsagelessItemLine,
   lineEngine,
 } from '../../shared/engine-accounting'
-import { insertEngineCostsSql } from './database/engine-costs'
+import { insertEngineCostsSql, insertCostAllocationsSql } from './database/engine-costs'
+import { EngineCostProjection, costAllocations, type CostState } from '../../shared/engine-cost-projection'
 import { rescanCodexTranscriptsOnce } from './codex-rescan'
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
@@ -64,6 +66,7 @@ const SWEEP_BATCH_BYTES = 8 * 1024 * 1024
 // Each complete-line turn then gives other files a turn and pauses.
 export const SWEEP_SLICE_BYTES = SWEEP_BATCH_BYTES
 const SWEEP_PAUSE_MS = 100
+const PROJECTION_VERSION = 1
 const unchanged = new Map<string, { signature: string; attribution: string; checkedAt: number }>()
 const UNCHANGED_LIMIT = 2048
 
@@ -97,9 +100,11 @@ const insertEventsSql = (rows: number): string => `
   VALUES ${Array.from({ length: rows }, () => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}
   ON CONFLICT (uuid) DO UPDATE SET
     cache_write_1h_tokens = GREATEST(jsonl_events.cache_write_1h_tokens, excluded.cache_write_1h_tokens),
-    engine = COALESCE(jsonl_events.engine, excluded.engine)
+    engine = COALESCE(jsonl_events.engine, excluded.engine),
+    type = excluded.type
   WHERE excluded.cache_write_1h_tokens > jsonl_events.cache_write_1h_tokens
     OR (jsonl_events.engine IS NULL AND excluded.engine = 'codex')
+    OR jsonl_events.type IS DISTINCT FROM excluded.type
 `
 
 // Before engines were recorded, every codex item line became a zero-token
@@ -111,18 +116,22 @@ const deletePhantomItemsSql = (rows: number): string => `
 `
 
 const SQL_GET_OFFSET = `
-  SELECT last_offset, last_size, last_mtime, file_identity FROM jsonl_offsets WHERE file_path = ?
+  SELECT last_offset, last_size, last_mtime, file_identity, projection_version, projection_state
+  FROM jsonl_offsets WHERE file_path = ?
 `
 
 const SQL_UPSERT_OFFSET = `
-  INSERT INTO jsonl_offsets (file_path, last_offset, last_size, last_scanned_at, last_mtime, file_identity)
-  VALUES (?, ?, ?, ?, ?, ?)
+  INSERT INTO jsonl_offsets (file_path, last_offset, last_size, last_scanned_at, last_mtime, file_identity,
+    projection_version, projection_state)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (file_path) DO UPDATE SET
     last_offset = excluded.last_offset,
     last_size = excluded.last_size,
     last_scanned_at = excluded.last_scanned_at,
     last_mtime = excluded.last_mtime,
-    file_identity = excluded.file_identity
+    file_identity = excluded.file_identity,
+    projection_version = excluded.projection_version,
+    projection_state = excluded.projection_state
 `
 
 // Backfill model for user rows from the next assistant in the same session.
@@ -359,7 +368,16 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       }
     })
   const saveOffset = (offset: number) =>
-    write(SQL_UPSERT_OFFSET, [filePath, offset, size, new Date().toISOString(), stat.mtimeMs, identity])
+    db.run(SQL_UPSERT_OFFSET, [
+      filePath,
+      offset,
+      size,
+      new Date().toISOString(),
+      stat.mtimeMs,
+      identity,
+      PROJECTION_VERSION,
+      JSON.stringify(projection.state),
+    ])
   const remember = () => {
     unchanged.delete(filePath)
     unchanged.set(filePath, { signature, attribution, checkedAt: Date.now() })
@@ -371,6 +389,8 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     last_size: bigint | number
     last_mtime: number | null
     file_identity: string | null
+    projection_version: number | null
+    projection_state: string | null
   }>
   const offsetRow = offsetRows[0]
   let startByte = offsetRow ? Number(offsetRow.last_offset ?? 0) : 0
@@ -381,10 +401,13 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       (offsetRow.last_mtime != null &&
         Number(offsetRow.last_mtime) !== stat.mtimeMs &&
         Number(offsetRow.last_size) === size))
-  if (rewritten) {
+  if (rewritten || Number(offsetRow?.projection_version) !== PROJECTION_VERSION) {
     // File shrank — most likely truncate / external rewrite. Re-scan.
     startByte = 0
   }
+  const projection = new EngineCostProjection(
+    startByte && offsetRow?.projection_state ? (JSON.parse(offsetRow.projection_state) as CostState) : undefined,
+  )
   const sessionId = path.basename(filePath, '.jsonl')
 
   // Resolve token attribution from (a) existing session_tokens row, or
@@ -422,7 +445,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           new Date().toISOString(),
         ])
         const dirty = markDirtySql([sessionId])
-        await db.run(dirty.sql, dirty.params)
+        if (dirty.params.length) await db.run(dirty.sql, dirty.params)
       })
     } else if (!tokenRow.token_id || tokenRow.token_id.length === 0) {
       // Heal the legacy '' rows that the old backfill produced.
@@ -447,7 +470,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       offsetRow.file_identity !== identity ||
       offsetRow.last_mtime !== stat.mtimeMs
     ) {
-      await saveOffset(size)
+      await withStatsWrite(() => saveOffset(size))
     }
     remember()
     return { inserted: 0 }
@@ -464,13 +487,14 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   // INSERT … ON CONFLICT DO NOTHING so the 500-row buffer is one unit.
   // (Appender API would be faster but bypasses ON CONFLICT — see header
   // comment for tradeoff. Idempotency wins for the incremental path.)
-  async function insertMany(buffered: unknown[][]): Promise<void> {
+  async function insertMany(buffered: unknown[][], upTo: number): Promise<void> {
     const rows = dedupeByUuid(buffered)
     const stale = phantoms
     phantoms = []
     const costs = dedupeByUuid(costBuffer)
     costBuffer = []
-    if (rows.length === 0 && stale.length === 0 && costs.length === 0) return
+    const allocations = allocationBuffer
+    allocationBuffer = []
     await withStatsWrite(async () => {
       await db.run('BEGIN')
       try {
@@ -489,6 +513,10 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           const chunk = costs.slice(i, i + INSERT_CHUNK_ROWS)
           await db.run(insertEngineCostsSql(chunk.length), chunk.flat() as any[])
         }
+        for (let i = 0; i < allocations.length; i += INSERT_CHUNK_ROWS) {
+          const chunk = allocations.slice(i, i + INSERT_CHUNK_ROWS)
+          await db.run(insertCostAllocationsSql(chunk.length), chunk.flat() as any[])
+        }
         // Same transaction: the rollup can never miss a committed batch. An
         // engine's cost line marks its session too: readers cached by the
         // rollup revision then see it.
@@ -496,7 +524,11 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
           ...rows.map((r) => r[1] as string),
           ...(stale.length || costs.length ? [sessionId] : []),
         ])
-        await db.run(dirty.sql, dirty.params)
+        if (dirty.params.length) await db.run(dirty.sql, dirty.params)
+        if (!info.isSubagent) await persistMeta()
+        // The projection state and its cursor commit with exactly these rows.
+        // A crash resumes before or after the batch, never in its middle.
+        await saveOffset(upTo)
         await db.run('COMMIT')
       } catch (err) {
         try {
@@ -547,6 +579,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   let buffer: unknown[][] = []
   // An engine's own cost lines (engine-costs.ts), committed with the rows.
   let costBuffer: unknown[][] = []
+  let allocationBuffer: unknown[][] = []
   // Uuids of the records Bridge wrote into this Claude transcript.
   const bridgeRecords = new Set<string>()
   // Durable cursor: the byte just past the last line whose rows (and the
@@ -555,19 +588,15 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
   let consumed = startByte
   let lastCheckpoint = startByte
   const checkpoint = async (upTo: number): Promise<void> => {
-    if (buffer.length > 0 || phantoms.length > 0 || costBuffer.length > 0) {
-      await insertMany(buffer)
-      inserted += buffer.length
-      buffer = []
-    }
     if (upTo === lastCheckpoint) return
-    if (!info.isSubagent) await persistMeta()
-    await saveOffset(upTo)
+    await insertMany(buffer, upTo)
+    inserted += buffer.length
+    buffer = []
     lastCheckpoint = upTo
   }
   const persistMeta = async (): Promise<void> => {
     const conversationContext = metaPeakInSegment + metaPreBoundarySnapshots.reduce((a, b) => a + b, 0)
-    await write(SQL_UPDATE_SESSION_META, [
+    await db.run(SQL_UPDATE_SESSION_META, [
       metaTitleChanged ? metaTitle : null,
       metaPeakInSegment,
       metaCompactBoundaries,
@@ -626,17 +655,33 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       continue
     }
     const engine = lineEngine(e)
-    // An engine's own cost increase (agy): its own table, not an event row.
-    const ownCost = engineCostOf(e)
-    if (ownCost !== null) {
-      if (typeof e.uuid === 'string' && typeof e.timestamp === 'string' && isValidIso(e.timestamp))
-        costBuffer.push([e.uuid, sessionId, e.timestamp, engine, ownCost, e.estimated === true])
+    const ownCost = projection.accept(e)
+    if (ownCost) {
+      if (isValidIso(ownCost.timestamp)) {
+        costBuffer.push([ownCost.uuid, sessionId, ownCost.timestamp, engine, ownCost.usd, ownCost.estimated])
+        for (const allocation of costAllocations(ownCost)) {
+          allocationBuffer.push([
+            ownCost.uuid,
+            allocation.uuid,
+            sessionId,
+            allocation.timestamp,
+            engine,
+            allocation.usd,
+            ownCost.estimated,
+          ])
+        }
+      }
+      continue
+    }
+    const nativeContext = engineContextOf(e)
+    if (nativeContext !== null) {
+      metaPeakInSegment = nativeContext
       continue
     }
     // A codex response's tokens: the one row that bills it (engine-accounting.ts).
     const usageLine = isEngineUsageLine(e)
-    const type = usageLine ? 'assistant' : e.type
-    if (type !== 'user' && type !== 'assistant') continue
+    const type = usageLine ? (isServiceUsage(e) ? 'service' : 'assistant') : e.type
+    if (type !== 'user' && type !== 'assistant' && type !== 'service') continue
     const uuid = e.uuid
     if (typeof uuid !== 'string') continue
     // Another engine's turns Bridge gave a Claude session: counted where they
@@ -737,7 +782,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       // Track peak effective input (input + cache_read + cache_write)
       // within the current segment. <synthetic> rows would tank the peak
       // (zero-token usage stubs) — skip them.
-      if (model !== '<synthetic>') {
+      if (model !== '<synthetic>' && !isServiceUsage(e)) {
         const eff = inT + cacheR + cacheW
         if (eff > metaPeakInSegment) metaPeakInSegment = eff
       }
@@ -745,7 +790,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
         uuid,
         sessionId,
         tsStr,
-        'assistant',
+        type,
         model || null,
         inT,
         outT,
@@ -758,11 +803,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       ])
     }
   }
-  if (buffer.length > 0 || phantoms.length > 0 || costBuffer.length > 0) {
-    await insertMany(buffer)
-    inserted += buffer.length
-    buffer = []
-  }
+  await checkpoint(consumed)
 
   // Backfill once the current snapshot is caught up, rather than repeating
   // the next-assistant lookup over the growing session after every slice.
@@ -789,9 +830,6 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
 
   // Persist accumulated session metadata (only for non-subagent files —
   // subagents share parent's title etc).
-  if (!info.isSubagent) await persistMeta()
-
-  await saveOffset(consumed)
   scheduleRollupDrain()
   if (consumed >= size) remember()
   return { inserted, pending: consumed < size && consumed > startByte }
@@ -876,8 +914,9 @@ export async function sweepOneByPath(
   filePath: string,
   isSubagent = false,
   parentSessionId: string | null = null,
+  maxBytes = SWEEP_SLICE_BYTES,
 ): Promise<SweepResult> {
-  return processOneFile({ path: filePath, isSubagent, parentSessionId }, SWEEP_SLICE_BYTES).catch((err) => {
+  return processOneFile({ path: filePath, isSubagent, parentSessionId }, maxBytes).catch((err) => {
     warnLog('sweepOneByPath failed', { filePath, error: String(err) })
     return { inserted: 0 }
   })

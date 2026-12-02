@@ -74,11 +74,11 @@ test('real host restores open conversations, titles and active selection from di
   let view = await boot()
   const first = '00000000-0000-4000-8000-000000000001'
   const second = '00000000-0000-4000-8000-000000000002'
-  const firstTab = await view.invoke('session:resume', { cwd: root, conversationId: first, engine: 'antigravity', model: 'fake-google-model' })
+  const firstTab = await view.invoke('session:resume', { cwd: root, conversationId: first, engine: 'antigravity', model: 'fake-google-model', effort: 'high' })
   await waitFrame(view.frames, view.events, f => f.channel === 'connection-state-changed' && f.args[0] === firstTab && f.args[1].status === 'connected' && f.args[1].sessionId === first)
   sockets.get(first)!.send(JSON.stringify({ type: 'session:title', title: 'Named persistent conversation' }))
   await waitFrame(view.frames, view.events, f => f.channel === 'tab:list-changed' && f.args[0].some((t: any) => t.sessionTitle === 'Named persistent conversation'))
-  const emptyTab = await view.invoke('tab:create', { cwd: root }) // No session:created from this fixture.
+  const emptyTab = await view.invoke('tab:create', { cwd: root, engine: 'antigravity', effort: 'low' }) // No session:created from this fixture.
   const refused = 'one\ntwo\nthree\nfour'
   view.send('pty-submit-text', emptyTab, refused, 'offline-identity')
   await waitFrame(view.frames, view.events, f => f.channel === 'session:submission' &&
@@ -109,6 +109,16 @@ test('real host restores open conversations, titles and active selection from di
   assert.equal(restored.find((tab: any) => tab.id === firstTab).engine, 'antigravity')
   assert.equal(upstreamFrames.filter(f => f.type === 'session:resume' && f.conversationId === first).at(-1).engine, 'antigravity')
   assert.equal(restored.find((tab: any) => tab.id === firstTab).model, 'fake-google-model')
+  assert.equal(restored.find((tab: any) => tab.id === firstTab).effort, 'high')
+  assert.equal(upstreamFrames.filter(f => f.type === 'session:resume' && f.conversationId === first).at(-1).effort, 'high')
+  assert.equal(restored.find((tab: any) => tab.id === emptyTab).effort, 'low')
+  const createCount = upstreamFrames.filter(f => f.type === 'session:create').length
+  view.send('tab:switch', emptyTab)
+  await waitFrame(upstreamFrames, upstreamEvents, f => f.type === 'session:create' &&
+    upstreamFrames.filter(frame => frame.type === 'session:create').length > createCount)
+  assert.equal(upstreamFrames.filter(f => f.type === 'session:create').at(-1).effort, 'low',
+    'A restored tab without a conversation must deliver its saved effort to the CLI launch')
+  view.send('tab:switch', firstTab)
   const active = restored.find((tab: any) => tab.conversationId === first)
   view.send('workspace:sync')
   await waitFrame(view.frames, view.events, f => f.channel === 'workspace:snapshot-end')

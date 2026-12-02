@@ -654,6 +654,7 @@ export class ConnectionManager {
     if (this.conversationId && !this.pendingNewConversation) {
       this.sendRaw({
         type: 'session:resume',
+        ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
         ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
         noSpawnOnNotFound: true,
         token: this.config.token,
@@ -675,6 +676,7 @@ export class ConnectionManager {
       if (this.chosenModel) this.pendingModel = this.chosenModel
       this.sendRaw({
         type: 'session:create',
+        ...(this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {}),
         ...(this.prepareHookSnapshot ? { codexHookProtocol: 1 as const, hookSyncFailed: this.hookSyncFailed } : {}),
         token: this.config.token,
         cwd: this.config.cwd,

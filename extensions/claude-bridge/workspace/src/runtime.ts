@@ -98,7 +98,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       if (engine !== undefined && !isAgentEngine(engine)) throw new Error('Unavailable session engine')
       const connection = { ...config.get(), cwd: projectDirectory(root, tab.cwd),
         ...(engine ? { engine } : {}),
-        ...(tab.model ? { model: tab.model } : {}) }
+        ...(tab.model ? { model: tab.model } : {}),
+        ...(tab.effort ? { effort: tab.effort } : {}) }
       const creation = { background: true, restored: tab, workspacePermission: tab.workspacePermission }
       if (tab.conversationId) manager.resumeSession({ ...connection, conversationId: tab.conversationId,
         sessionLabel: tab.sessionTitle }, creation)

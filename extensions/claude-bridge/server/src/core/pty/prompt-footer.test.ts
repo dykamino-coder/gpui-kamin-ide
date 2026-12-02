@@ -6,6 +6,26 @@ const footer = (extra: Partial<PromptFooterOptions> = {}) =>
   new PromptFooter({ prompt: AGY_PROMPT_READY, elsewhere: AGY_KEYS_ELSEWHERE, navigation: AGY_KEYS_NAVIGATE, ...extra })
 
 describe("agy's prompt footer", () => {
+  it('rev59-1: revokes quiet readiness for a navigation hint completed across chunks', () => {
+    vi.useFakeTimers({ now: 1000 })
+    const f = footer()
+    f.wait(1000)
+    vi.advanceTimersByTime(PROMPT_QUIET_MS)
+    f.wait(1000)
+    vi.advanceTimersByTime(PROMPT_QUIET_MS)
+    expect(f.wait(1000)).toBeUndefined()
+    f.output('↑/↓ Navi')
+    f.output('gate')
+    expect(f.wait(1000)).toMatch(/menu, panel or picker/)
+  })
+
+  it('rev59-2: keeps navigation ownership when cancel is the last hint of the same menu', () => {
+    const f = footer()
+    f.output('↑/↓ Navigate · enter Select\r\nesc to cancel')
+    expect(f.arrowsNavigate()).toBe(true)
+    f.output('? for shortcuts')
+    expect(f.arrowsNavigate()).toBe(false)
+  })
   afterEach(() => {
     vi.useRealTimers()
   })

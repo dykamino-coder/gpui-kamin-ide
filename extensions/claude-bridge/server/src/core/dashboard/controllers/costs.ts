@@ -1,9 +1,9 @@
 // ============================================================================
 // GET /api/dashboard/costs — what every engine cost over the last N days: the
-// period's total per engine and its amount per UTC hour (the client groups
-// hours by the viewer's local day). Same rules as the users list
-// (engine-spend.ts): the registry's price table, replaced per (session,
-// engine) by the engine's own reported figure where it sent one. Admin only:
+// period's total per engine and its amount per UTC quarter hour (the client
+// groups these by the viewer's local day). Cards and bars share the viewer's
+// calendar window. The registry prices uncovered usage; native reports replace
+// only their covered requests, as in the users list (engine-spend.ts). Admin only:
 // it sums every user.
 // ============================================================================
 
@@ -15,28 +15,29 @@ import { parseEngineFilter, type EngineFilter } from '../../stats/engine-filter'
 import { denyApiToken } from '../authz'
 import type { CostSeries } from '../../../shared/engine-spend'
 import { addReported, addTableRow, SpendBook, spendSummary } from './engine-spend'
+import { costWindow, costTimezone } from '../../../shared/cost-window'
 
 const TOTAL = '*'
 export const MAX_COST_DAYS = 400
 
 const cache = createRevisionCache<CostSeries>({ max: 8, maxStaleMs: 60_000 })
 
-/** Hour-aligned start of the last `days` days. */
-function periodStart(days: number, now: number): Date {
-  return new Date(Math.floor((now - days * 86_400_000) / 3_600_000) * 3_600_000)
-}
-
-export async function costSeries(days: number, engine: EngineFilter, now = Date.now()): Promise<CostSeries> {
+export async function costSeries(
+  days: number,
+  engine: EngineFilter,
+  now = Date.now(),
+  timezone = 'UTC',
+): Promise<CostSeries> {
   const db = await getDb()
-  const since = periodStart(days, now)
+  const { since, until } = costWindow(days, now, timezone)
   const book = new SpendBook()
-  for (const r of await hourlySpendRows(db, since.toISOString().slice(0, 19).replace('T', ' '), engine)) {
-    // A session the engine priced itself counts at its own figure only.
+  for (const r of await hourlySpendRows(db, since.toISOString(), engine, until.toISOString())) {
+    // Covered requests count at their allocated native figure only.
     if (r.reported) continue
     addTableRow(book.at(r.key, r.engine), r)
     addTableRow(book.at(TOTAL, r.engine), r)
   }
-  for (const r of await reportedCosts(db, 'hour', engine, since.toISOString())) {
+  for (const r of await reportedCosts(db, 'hour', engine, since.toISOString(), until.toISOString())) {
     addReported(book.at(r.key, r.engine), r.usd, r.estimated)
     addReported(book.at(TOTAL, r.engine), r.usd, r.estimated)
   }
@@ -49,7 +50,7 @@ export async function costSeries(days: number, engine: EngineFilter, now = Date.
     }
   }
   hours.sort((a, b) => a.hour.localeCompare(b.hour) || a.engine.localeCompare(b.engine))
-  return { ready: true, since: since.toISOString(), engines: book.summaries(TOTAL), hours }
+  return { ready: true, since: since.toISOString(), until: until.toISOString(), engines: book.summaries(TOTAL), hours }
 }
 
 export function parseDays(value: string | undefined): number {
@@ -63,19 +64,20 @@ export function registerCostRoutes(api: Hono): void {
     if (denied) return denied
     const days = parseDays(c.req.query('days'))
     const engine = parseEngineFilter(c.req.query('engine'))
+    const timezone = costTimezone(c.req.query('timezone'))
     const { rollupRevision, rollupBuildStatus } = await import('../../stats/database/rollup')
     const build = rollupBuildStatus()
     if (!build.ready) {
       const empty: CostSeries = {
         ready: false,
         building: build.pct,
-        since: periodStart(days, Date.now()).toISOString(),
+        since: costWindow(days, Date.now(), timezone).since.toISOString(),
         engines: {},
         hours: [],
       }
       return c.json(empty)
     }
-    const key = `${days}|${engine ?? 'all'}`
-    return c.json((await cache.get(key, rollupRevision(), () => costSeries(days, engine))).data)
+    const key = `${days}|${engine ?? 'all'}|${timezone}|${costWindow(days, Date.now(), timezone).since.toISOString()}`
+    return c.json((await cache.get(key, rollupRevision(), () => costSeries(days, engine, Date.now(), timezone))).data)
   })
 }

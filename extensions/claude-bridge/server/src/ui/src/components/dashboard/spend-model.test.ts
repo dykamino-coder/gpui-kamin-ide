@@ -92,6 +92,17 @@ it('keeps a chat-sized amount readable and the axis round', () => {
   expect(usdTicks(0)).toEqual([0, 0.01])
 })
 
+it('rev59-12 retains an engine with unpriced tokens after it is disabled', () => {
+  const disabled = engines.map((e) => ({ ...e, enabled: false }))
+  const series: CostSeries = {
+    ready: true,
+    since: '',
+    hours: [],
+    engines: { antigravity: spend({ unpricedTokens: 1234 }) },
+  }
+  expect(spendCards(series, disabled, 'all').map((c) => c.id)).toEqual(['antigravity'])
+})
+
 it('lists one cost line per engine with spend, the reported figure explained', () => {
   const u = {
     userName: 'alice',

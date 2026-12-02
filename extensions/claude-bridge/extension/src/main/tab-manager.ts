@@ -120,7 +120,7 @@ export class TabManager {
       folderName,
       createdAt: opts.restored?.createdAt ?? new Date().toISOString(),
       model: config.model,
-      effort: opts.restored?.effort,
+      effort: opts.restored?.effort ?? config.effort,
     }
 
     this.tabs.set(tabId, tab)
@@ -409,7 +409,7 @@ export class TabManager {
       conversationId: config.conversationId,
       sessionTitle: config.sessionLabel,
       model: config.model,
-      effort: opts.restored?.effort,
+      effort: opts.restored?.effort ?? config.effort,
     }
 
     this.tabs.set(tabId, tab)

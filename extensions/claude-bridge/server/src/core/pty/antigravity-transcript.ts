@@ -27,8 +27,10 @@ type Cursor = {
   gaps?: number[]
   /** The conversation's total cost agy reported last (Status `cost.total_usd`). */
   costUsd?: number
+  costInput?: number
   /** The context tokens agy counted last (Status `context_window`: used_percentage × context_window_size). */
   contextTokens?: number
+  contextInput?: number
   title?: string
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
@@ -215,19 +217,17 @@ export class AntigravityTranscript {
     this.saveCursor()
   }
 
-  /** agy's own running total of the conversation's cost: its increase since the
-   *  last report becomes one bookkeeping line (not a parent of the conversation).
-   *  A smaller total (a new count) only moves the baseline. */
+  /** Preserve native observations; all consumers fold the same conversation
+   * maximum. A transient lower reading cannot reset a conversation's total. */
   cost(totalUsd: number, estimated: boolean): void {
     if (!Number.isFinite(totalUsd) || totalUsd < 0) return
     this.drain()
     const saved = this.cursor.costUsd
-    const last = typeof saved === 'number' && Number.isFinite(saved) && saved >= 0 ? saved : 0
-    const delta = Math.round((totalUsd - last) * 1e9) / 1e9
-    if (delta === 0) return
+    if (saved === totalUsd && this.cursor.costInput === this.cursor.input) return
     this.cursor.costUsd = totalUsd
-    if (delta > 0) {
-      const uuid = createHash('sha256').update(`${this.nativeId}:cost:${totalUsd}`).digest('hex')
+    this.cursor.costInput = this.cursor.input
+    {
+      const uuid = createHash('sha256').update(`${this.nativeId}:cost:${this.cursor.output}:${totalUsd}`).digest('hex')
       const entry = {
         type: 'system',
         subtype: ENGINE_COST_SUBTYPE,
@@ -236,7 +236,8 @@ export class AntigravityTranscript {
         sessionId: this.nativeId,
         engine: 'antigravity',
         timestamp: new Date().toISOString(),
-        costUsd: delta,
+        costUsd: totalUsd,
+        costMode: 'cumulative',
         ...(estimated ? { estimated: true } : {}),
       }
       const encoded = `${JSON.stringify(entry)}\n`
@@ -253,8 +254,9 @@ export class AntigravityTranscript {
   context(tokens: number): void {
     if (!Number.isSafeInteger(tokens) || tokens <= 0) return
     this.drain()
-    if (this.cursor.contextTokens === tokens) return
+    if (this.cursor.contextTokens === tokens && this.cursor.contextInput === this.cursor.input) return
     this.cursor.contextTokens = tokens
+    this.cursor.contextInput = this.cursor.input
     const uuid = createHash('sha256').update(`${this.nativeId}:context:${this.cursor.output}:${tokens}`).digest('hex')
     const entry = {
       type: 'system',

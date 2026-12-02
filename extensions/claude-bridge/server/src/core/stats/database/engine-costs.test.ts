@@ -1,5 +1,5 @@
 import 'reflect-metadata'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -118,8 +118,146 @@ it('spreads the same spend over hours, with the period total per engine', async 
   const series = await json('/api/dashboard/costs?days=7')
   expect(series.ready).toBe(true)
   expect(series.engines.antigravity.usd).toBeCloseTo(0.75 + tableUsd, 9)
-  const hour = timestamp.slice(0, 13)
+  const hour = `${timestamp.slice(0, 14)}${String(Math.floor(new Date(timestamp).getUTCMinutes() / 15) * 15).padStart(2, '0')}`
   expect(series.hours).toEqual([{ hour, engine: 'antigravity', usd: expect.closeTo(0.75 + tableUsd, 9) }])
   const claudeOnly = await json('/api/dashboard/costs?days=7&engine=claude')
   expect(claudeOnly.engines).toEqual({})
+})
+
+it('rev59-6 rebuilds a legacy EOF projection in resumable batches without changing the journal', async () => {
+  const sweeper = await import('../jsonl-sweeper')
+  const path = transcript('upgrade', [
+    ...agyTurn('upgrade'),
+    { uuid: 'upgrade-c1', type: 'system', subtype: 'engine_cost', engine: 'antigravity', costUsd: 0.12 },
+    { uuid: 'upgrade-c2', type: 'system', subtype: 'engine_cost', engine: 'antigravity', costUsd: 0.03 },
+  ])
+  const bytes = readFileSync(path)
+  const stat = statSync(path)
+  await db.run(
+    `INSERT INTO jsonl_offsets (file_path, last_offset, last_size, last_mtime)
+    VALUES (?, ?, ?, ?)`,
+    [path, bytes.length, bytes.length, stat.mtimeMs],
+  )
+  const first = await sweeper.sweepOneByPath(path, undefined, undefined, 200)
+  expect(first.pending).toBe(true)
+  const checkpoint = (
+    await db.runAndReadAll(`SELECT last_offset, projection_state FROM jsonl_offsets WHERE file_path = ?`, [path])
+  ).getRowObjects()[0]!
+  expect(Number(checkpoint.last_offset)).toBeGreaterThan(0)
+  expect(Number(checkpoint.last_offset)).toBeLessThan(bytes.length)
+  expect(checkpoint.projection_state).toBeTruthy()
+  // Interrupt between slices and reopen the database. Neither a reader nor an
+  // in-memory cursor survives; the committed projection must be sufficient.
+  await lc.closeDb()
+  await lc.initStatsDb()
+  db = await lc.getDb()
+  // Also fail the next checkpoint before COMMIT: its rows and cursor must roll
+  // back together, so retrying cannot lose or double-count a cost.
+  const interrupted = new Proxy(db, {
+    get(target, key) {
+      if (key === 'run')
+        return (sql: string, ...args: any[]) => {
+          if (sql.includes('INSERT INTO jsonl_offsets')) throw new Error('interrupted checkpoint')
+          return target.run(sql, ...args)
+        }
+      const value = Reflect.get(target, key)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const getDb = vi.spyOn(lc, 'getDb').mockResolvedValue(interrupted)
+  try {
+    await sweeper.sweepOneByPath(path, undefined, undefined, 200)
+  } finally {
+    getDb.mockRestore()
+  }
+  const failed = (
+    await db.runAndReadAll(`SELECT last_offset FROM jsonl_offsets WHERE file_path = ?`, [path])
+  ).getRowObjects()[0]!
+  expect(Number(failed.last_offset)).toBe(Number(checkpoint.last_offset))
+  for (let n = 0; n < 20; n++) {
+    const result = await sweeper.sweepOneByPath(path, undefined, undefined, 200)
+    if (!result.pending) break
+  }
+  expect(readFileSync(path)).toEqual(bytes)
+  appendFileSync(
+    path,
+    JSON.stringify({
+      sessionId: 'upgrade',
+      timestamp,
+      uuid: 'upgrade-c3',
+      type: 'system',
+      subtype: 'engine_cost',
+      engine: 'antigravity',
+      costUsd: 0.02,
+    }) + '\n',
+  )
+  await sweeper.sweepOneByPath(path)
+  await sweeper.sweepOneByPath(path)
+  const rows = (
+    await db.runAndReadAll(`SELECT SUM(cost_usd) AS usd, COUNT(*) AS n FROM engine_costs WHERE session_id = 'upgrade'`)
+  ).getRowObjects()[0]!
+  expect(Number(rows.n)).toBe(3)
+  expect(Number(rows.usd)).toBeCloseTo(0.17, 9)
+})
+
+it('rev59-7 covers usage events rather than hiding later days of the session', async () => {
+  const sweeper = await import('../jsonl-sweeper')
+  await db.run(
+    `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
+    VALUES ('coverage', 'token', 'coverage-owner', ?, 0)`,
+    [timestamp],
+  )
+  const path = transcript('coverage', [
+    { ...agyTurn('coverage')[1], timestamp: '2026-12-01T12:00:00Z' },
+    {
+      uuid: 'coverage-cost',
+      type: 'system',
+      subtype: 'engine_cost',
+      engine: 'antigravity',
+      costUsd: 1,
+      timestamp: '2026-12-02T01:00:00Z',
+    },
+    { ...agyTurn('coverage')[1], uuid: 'coverage-later', timestamp: '2026-12-02T12:00:00Z' },
+  ])
+  await sweeper.sweepOneByPath(path)
+  await rollup.drainRollup(async () => db)
+  const { costSeries } = await import('../../dashboard/controllers/costs')
+  const first = await costSeries(1, 'antigravity', Date.parse('2026-12-01T18:00:00Z'))
+  const second = await costSeries(1, 'antigravity', Date.parse('2026-12-02T18:00:00Z'))
+  expect(first.hours.find((h) => h.hour === '2026-12-01T12:00')?.usd).toBeCloseTo(1, 9)
+  expect(second.hours.find((h) => h.hour === '2026-12-02T12:00')?.usd).toBeCloseTo(tableUsd, 9)
+})
+
+it('rev59-9 uses the viewer calendar for both the period and its buckets', async () => {
+  const { costSeries } = await import('../../dashboard/controllers/costs')
+  const series = await costSeries(7, null, Date.parse('2026-12-02T07:00:00Z'), 'Asia/Tashkent')
+  expect(series.since).toBe('2026-11-25T19:00:00.000Z')
+  expect(series.until).toBe('2026-12-02T19:00:00.000Z')
+  const dst = await costSeries(2, null, Date.parse('2026-11-01T18:00:00Z'), 'America/New_York')
+  expect(dst.since).toBe('2026-10-31T04:00:00.000Z')
+  expect(dst.until).toBe('2026-11-02T05:00:00.000Z')
+})
+
+it('rev59-12 keeps model-less service tokens in the user cost projection', async () => {
+  const sweeper = await import('../jsonl-sweeper')
+  await db.run(
+    `INSERT INTO session_tokens (session_id, token_id, user_name, created_at, deleted)
+    VALUES ('unknown-model', 'token', 'unknown-owner', ?, 0)`,
+    [timestamp],
+  )
+  await sweeper.sweepOneByPath(
+    transcript('unknown-model', [
+      {
+        uuid: 'unknown-usage',
+        type: 'system',
+        subtype: 'api_usage',
+        engine: 'antigravity',
+        usageKind: 'service',
+        usage,
+      },
+    ]),
+  )
+  await rollup.drainRollup(async () => db)
+  const users = await json('/api/dashboard/users?engine=antigravity')
+  expect(users.find((u: any) => u.userName === 'unknown-owner').costs.antigravity.unpricedTokens).toBe(21_000)
 })

@@ -393,4 +393,36 @@ describe('engine price tables from the registry in the cost chip', () => {
     expect(bad.used).toBe(22_477)
     expect(live.engineCosts).toEqual(computeContextStats([turn] as any, true, null, session)!.engineCosts)
   })
+
+  it('rev59-7/8 keeps cumulative conversation totals across compacts and starts a new total after clear', () => {
+    const own = (uuid: string, conversationId: string, costUsd: number) => ({
+      type: 'system', subtype: 'engine_cost', engine: 'antigravity', uuid, conversationId, costUsd, costMode: 'cumulative',
+    })
+    const rows = [
+      { ...agyUsage('u1', 'gemini-4-carbon', 1000, 0, 0), conversationId: 'before-clear' },
+      own('c1', 'before-clear', 0.1), own('c2', 'before-clear', 0), own('c3', 'before-clear', 0.1),
+      { type: 'system', subtype: 'compact_boundary' },
+      { ...agyUsage('u2', 'gemini-4-carbon', 200, 0, 0), conversationId: 'after-clear' },
+      own('c4', 'after-clear', 0), own('c5', 'after-clear', 0.04),
+      // This later request is not covered by a native report.
+      { ...agyUsage('u3', 'unknown-model', 300, 0, 0), conversationId: 'after-clear' },
+    ]
+    for (const segment of [rows.slice(0, 4), rows.slice(5)]) {
+      const stats = computeContextStats(segment as any, true, null, null, undefined, rows as any)!
+      expect(stats.engineCosts[0]!.usd).toBeCloseTo(0.14, 9)
+      expect(stats.engineCosts[0]!.unpricedTokens).toBe(300)
+    }
+  })
+
+  it('rev59-10 keeps service usage in cost without replacing post-compact native context', () => {
+    const rows = [
+      agyUsage('response', 'gemini-4-carbon', 1000, 0, 50),
+      { type: 'system', subtype: 'compact_boundary' },
+      { ...agyUsage('checkpoint', '', 7000, 0, 50), usageKind: 'service' },
+      { type: 'system', subtype: 'engine_context', engine: 'antigravity', contextTokens: 400 },
+    ]
+    expect(computeContextStats(rows as any, true, null)).toMatchObject({
+      used: 400, freshness: 'usage', engineCosts: [{ unpricedTokens: 7050 }],
+    })
+  })
 })

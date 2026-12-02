@@ -46677,6 +46677,7 @@ var ConnectionManager = class _ConnectionManager {
     if (this.conversationId && !this.pendingNewConversation) {
       this.sendRaw({
         type: "session:resume",
+        ...this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {},
         ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
         noSpawnOnNotFound: true,
         token: this.config.token,
@@ -46697,6 +46698,7 @@ var ConnectionManager = class _ConnectionManager {
       if (this.chosenModel) this.pendingModel = this.chosenModel;
       this.sendRaw({
         type: "session:create",
+        ...this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {},
         ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
         token: this.config.token,
         cwd: this.config.cwd,
@@ -48187,7 +48189,7 @@ var TabManager = class {
       folderName,
       createdAt: opts.restored?.createdAt ?? (/* @__PURE__ */ new Date()).toISOString(),
       model: config.model,
-      effort: opts.restored?.effort
+      effort: opts.restored?.effort ?? config.effort
     };
     this.tabs.set(tabId, tab);
     if (!opts.background) this.pendingConnect.add(tabId);
@@ -48418,7 +48420,7 @@ var TabManager = class {
       conversationId: config.conversationId,
       sessionTitle: config.sessionLabel,
       model: config.model,
-      effort: opts.restored?.effort
+      effort: opts.restored?.effort ?? config.effort
     };
     this.tabs.set(tabId, tab);
     if (!opts.background) this.pendingConnect.add(tabId);

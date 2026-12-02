@@ -54,6 +54,18 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('rev59-5: a namespaced slash command never waits for a model prompt receipt', () => {
+    const f = fixture(false)
+    Object.assign(f.mod, { holdsWhileBusy: true })
+    f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+      accepted?.()
+      return true
+    })
+    f.queue.submit('command', '/plugin:skill argument')
+    expect(f.frames.filter((frame) => frame.id === 'command').at(-1)?.state).toBe('fallback')
+    vi.advanceTimersByTime(6000)
+    expect(f.frames.filter((frame) => frame.id === 'command').some((frame) => frame.state === 'uncertain')).toBe(false)
+  })
   it('REAL119: hands the CLI the text with hidden history, receipts keep what the user wrote', () => {
     const user = 'what did we decide?'
     const engine = `${user}\n\n<bridge-context>\n<conversation-history>\nUser: x\n</conversation-history>\n</bridge-context>`
@@ -62,7 +74,7 @@ describe('hybrid message receipts', () => {
       f.queue.submit('handoff', engine, user)
       if (busy) f.armed[0]!()
       else expect(f.mod.submit).toHaveBeenCalledWith(engine, expect.any(Function), 'handoff', expect.any(Function))
-      if (busy) expect(deliver).toHaveBeenCalledWith(expect.anything(), engine)
+      if (busy) expect(deliver).toHaveBeenCalledWith(expect.anything(), engine, expect.any(Function))
       // The CLI stores the text it got: that row is still the read receipt.
       f.queue.transcript([prompt(engine, 'uuid-handoff')])
       expect(f.frames.filter((frame) => frame.id === 'handoff').map((frame) => frame.state)).toContain('read')
@@ -191,7 +203,7 @@ describe('hybrid message receipts', () => {
     f.armed[0]!()
     f.queue.action('waiting', 'push')
     f.queue.submit('waiting', 'send now')
-    expect(deliver).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'send now')
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'send now', expect.any(Function))
   })
   it('explains a missing confirmation instead of leaving later items silently queued', () => {
     const f = fixture(false)
