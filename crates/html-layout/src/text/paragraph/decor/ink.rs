@@ -40,7 +40,7 @@ impl Paragraph {
     /// Paint the patterned lines merged so far (end of a painted line).
     pub(crate) fn flush_decor(&self, window: &mut Window) {
         let scale = window.scale_factor();
-        let pending = std::mem::take(&mut *self.decor_pending.borrow_mut());
+        let pending = self.decor_host.pending.take();
         for line in pending {
             line.paint(scale, window);
         }

@@ -43,6 +43,7 @@ fn edit_refused(
     body: &str,
     class: &str,
 ) -> (bool, Vec<String>, Vec<String>, String, usize) {
+    let (_reader, _sub) = crate::why::test_reader();
     let at = |class: &str| page(css, body, class);
     let (view, vcx) = settled(cx, &at(""), &at("x"));
     update(&view, vcx, &at(""));
@@ -58,7 +59,7 @@ fn edit_refused(
         n
     });
     frame(vcx);
-    let refused = delta(&counts);
+    let refused = format!("{} {:?}", delta(&counts), crate::why::take().journal);
     let kept = frames(&view, vcx) == (before.0, before.1 + 1);
     let edited = quads(vcx);
     let (_, fresh) = open(cx, &at(class));
@@ -68,8 +69,8 @@ fn edit_refused(
 
 #[gpui::test]
 fn a_band_appears_in_every_piece_of_a_wrapped_box(cx: &mut TestAppContext) {
-    let (kept, edited, fresh) = edit(cx, "#s.b{background:#0af}", WRAPPED, "b");
-    assert!(kept, "the frame was not kept");
+    let (kept, edited, fresh, why, _) = edit_refused(cx, "#s.b{background:#0af}", WRAPPED, "b");
+    assert!(kept, "the frame was not kept: {why}");
     assert_eq!(edited, fresh, "the kept frame differs from a fresh one");
 }
 

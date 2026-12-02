@@ -42,6 +42,8 @@ mod content_replay_tests;
 mod content_resize_tests;
 mod counters;
 #[cfg(test)]
+mod decor_repaint_tests;
+#[cfg(test)]
 mod hover_repaint_tests;
 #[cfg(test)]
 mod hover_replay_tests;
@@ -53,6 +55,7 @@ mod painted_rects;
 mod pointer_axes_tests;
 #[cfg(test)]
 mod pointer_target_tests;
+mod run_usage;
 #[cfg(test)]
 mod scrollbar_track_tests;
 mod snapshot;
@@ -233,17 +236,15 @@ impl Document {
         self.retained.unsettled.get().map(record::FrameMiss::code)
     }
 }
-
-#[cfg(test)]
-mod extent_settle_tests;
-#[cfg(test)]
-mod moved_glyph_tests;
-#[cfg(test)]
-mod scroll_open_tests;
-
 #[cfg(test)]
 mod deferred_group_tests;
 #[cfg(test)]
+mod extent_settle_tests;
+#[cfg(test)]
 mod lifted_tests;
 #[cfg(test)]
+mod moved_glyph_tests;
+#[cfg(test)]
 mod outline_scroll_tests;
+#[cfg(test)]
+mod scroll_open_tests;

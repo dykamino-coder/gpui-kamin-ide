@@ -89,10 +89,39 @@ impl Builder {
                 .queue_repaints(self.store.due_repaints(&layer, shown));
         }
         let ids = self.store.take_repaints();
-        if ids.is_empty() {
+        let decor = self.store.take_decor_repaints();
+        if ids.is_empty() && decor.is_empty() {
             return true;
         }
         let mut moved = false;
+        // Kept paragraphs whose decorations a restyle changed: their
+        // decoration runs on the changed lines (`layer_write::decor`).
+        // No layer holding the paragraph's runs is refused too: a layer can
+        // hold its text without them (an open question, see the journal).
+        for repaint in &decor {
+            let painted = match self.store.host_layer(repaint.owner()) {
+                Ok(Some(layer)) => repaint.paint(&layer, window, cx),
+                Ok(None) => Err("no layer holds its runs"),
+                Err(why) => Err(why),
+            };
+            match painted {
+                Ok(shifted) => moved |= shifted,
+                Err(why) => {
+                    crate::paint_path::refuse_with(&crate::paint_path::REFUSED_BY_LAYER, || {
+                        // What refused the box a run of the layer, if traced.
+                        let run = self
+                            .store
+                            .scene_layer()
+                            .and_then(|l| l.no_run(repaint.owner()));
+                        format!(
+                            "decoration runs of box {}: {why} ({run:?})",
+                            repaint.owner()
+                        )
+                    });
+                    return false;
+                }
+            }
+        }
         let mut last = None;
         for (path, id) in &ids {
             let Some(layer) = self.store.owner_layer(*id) else {
@@ -178,6 +207,7 @@ impl Builder {
         f: impl FnOnce(&mut Window),
     ) -> (gpui::RetainedPaint, Option<gpui::RetainedPaint>) {
         self.store.take_repaints();
+        self.store.take_decor_repaints();
         self.store.record_layered(window, true, f)
     }
 

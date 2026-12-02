@@ -85,6 +85,7 @@ pub(super) const SOURCES: &[&str] = &[
     include_str!("../../../../html-style/src/style/cascade/inherit.rs"),
     include_str!("../../../../html-layout/src/text/inline/hyphenate.rs"),
     include_str!("../../../../html-layout/src/text/inline/spans/mod.rs"),
+    include_str!("../../../../html-layout/src/text/inline/spans/decor.rs"),
     include_str!("../../../../html-layout/src/text/inline/spans/autospace.rs"),
     include_str!("../../../../html-layout/src/text/inline/spans/spacing.rs"),
     include_str!("../../../../html-layout/src/text/inline/spans/position.rs"),

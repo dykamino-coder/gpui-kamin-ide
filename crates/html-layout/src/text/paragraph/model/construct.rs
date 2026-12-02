@@ -78,7 +78,7 @@ impl Paragraph {
             ruby_trim: Default::default(),
             emph_spans: Vec::new(),
             decor_spans: Vec::new(),
-            decor_pending: Default::default(),
+            decor_host: Default::default(),
             box_spans: Vec::new(),
             strut_run: None,
             strut_box: (0.0, 0.0),

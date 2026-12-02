@@ -14,9 +14,14 @@
 //! is built and recorded again. The input from outside the nodes is compared
 //! as a whole (`ParaKey`).
 
+mod decor;
+#[cfg(feature = "heap-report")]
+mod heap;
 mod key;
+mod node_index;
 mod plan;
 mod resume;
+pub use decor::{DecorRepaint, DecorRestyle};
 #[cfg(test)]
 mod tests;
 
@@ -56,6 +61,11 @@ pub(crate) struct KeepStats {
 #[test_pub]
 pub(crate) struct Records {
     map: Cell<HashMap<u64, Rc<ParaRecord>>>,
+    /// The record keeping the decorated text of each inline element
+    /// (`decor`): a node of several records names none.
+    by_node: Cell<node_index::NodeIndex>,
+    /// The base text style the kept decorations share (`decor_base`).
+    decor_base: Cell<Option<Rc<gpui::TextStyle>>>,
     /// `Store::epoch` of the last pruning.
     pruned: Cell<u64>,
     stats: Cell<KeepStats>,
@@ -71,6 +81,7 @@ impl Records {
     /// No record holds (`Store::reset_replays`).
     pub(super) fn reset(&self) {
         self.map.take();
+        self.by_node.take();
     }
 
     fn with<R>(&self, f: impl FnOnce(&mut HashMap<u64, Rc<ParaRecord>>) -> R) -> R {
@@ -99,18 +110,31 @@ impl Records {
     fn prune(&self, epoch: u64) {
         if self.pruned.replace(epoch) != epoch {
             let live = |r: &Rc<ParaRecord>| r.seen.get().saturating_add(2) >= epoch;
-            self.with(|map| map.retain(|_, r| live(r)));
+            let mut index = self.by_node.take();
+            self.with(|map| {
+                map.retain(|id, r| {
+                    if live(r) {
+                        return true;
+                    }
+                    index.remove(*id, &r.nodes);
+                    false
+                });
+            });
+            self.by_node.set(index);
         }
     }
 }
 
 struct ParaRecord {
+    /// Nodes whose memberships must be removed with the replaced or deleted record.
+    nodes: Box<[u64]>,
     key: ParaKey,
     owner: BoxId,
     /// `BoxTree::clock` of the build.
     at: u32,
     counters: (Counters, Counters),
     flow_text: bool,
+    reusable: bool,
     slot: Rc<KeptSlot>,
     /// `Store::epoch` of the last build that took or made it.
     seen: Cell<u64>,
@@ -150,9 +174,9 @@ pub fn start(
         _ if !plain => Err(Refusal::Context),
         (None, _) => Err(Refusal::NoBox),
         (Some(_), Err(why)) => Err(why),
-        (Some(owner), Ok(())) => Ok(owner),
+        (Some(owner), Ok(reusable)) => Ok((owner, reusable)),
     };
-    let (owner, at) = match why {
+    let ((owner, at), reusable) = match why {
         Ok(owner) => owner,
         Err(why) => {
             if why == Refusal::NoBox {
@@ -170,7 +194,9 @@ pub fn start(
         node => key::id(node, nodes),
     };
     let start = Counters::read(&opts.cx);
-    if let Some(para) = resume::resume(&flow, id, (nodes, inherited, opts), start, builder) {
+    if reusable
+        && let Some(para) = resume::resume(&flow, id, (nodes, inherited, opts), start, builder)
+    {
         records.count(|s| s.resumed += 1);
         crate::work::add!(ParagraphsResumed, 1);
         return Ok(para);
@@ -191,6 +217,7 @@ pub fn start(
         owner,
         at,
         start,
+        reusable,
         keys: Cell::new(Vec::new()),
         refusal: Cell::new(None),
         widths: plan::Widths::track(opts),

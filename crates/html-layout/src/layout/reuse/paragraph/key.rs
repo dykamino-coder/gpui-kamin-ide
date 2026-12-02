@@ -123,11 +123,10 @@ pub(super) fn id(self_node: u64, nodes: &[Node]) -> u64 {
     h.finish()
 }
 
-/// The build context holds nothing that a later frame would not give the
-/// paragraph again: no fragmentation, line clamp, ruby, line trim, deferred
-/// out-of-flow boxes or measure of an enclosing inline or clamp.
-/// The first condition that fails names the refusal (`super::Refusal`).
-pub(super) fn plain(inherited: &BoxStyle, opts: &RenderOpts) -> Result<(), super::Refusal> {
+/// Whether a record may resume layout (`true`) or only repaint its last
+/// lines (`false`, fragmentation). All other frame-dependent contexts are
+/// refused: line clamp, ruby, trim, deferred out-of-flow and inline measure.
+pub(super) fn plain(inherited: &BoxStyle, opts: &RenderOpts) -> Result<bool, super::Refusal> {
     use super::Refusal;
     let cx = &opts.cx;
     // Without a clamp container above (`clamp_context`) the build reads no clamp state; the
@@ -139,15 +138,12 @@ pub(super) fn plain(inherited: &BoxStyle, opts: &RenderOpts) -> Result<(), super
         && crate::text::line_trim::para(cx.inline.trim_para, inherited.self_node)
             .is_none_or(|t| t == crate::text::line_trim::Trim::default());
     match () {
-        _ if cx.fragmentation.lines.is_some() || opts.frag.watch.is_some() => {
-            Err(Refusal::Fragmented)
-        }
         _ if !clamp => Err(Refusal::Clamp),
         _ if cx.ruby.base.is_some() || cx.ruby.layers.is_some() => Err(Refusal::Ruby),
         _ if !trim => Err(Refusal::Trim),
         _ if cx.inline.inline_measure.is_some() => Err(Refusal::InlineMeasure),
         _ if cx.position.oof_identities.is_some() => Err(Refusal::OutOfFlow),
-        _ => Ok(()),
+        _ => Ok(cx.fragmentation.lines.is_none() && opts.frag.watch.is_none()),
     }
 }
 
