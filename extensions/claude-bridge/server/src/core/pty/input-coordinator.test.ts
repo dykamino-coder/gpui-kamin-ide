@@ -66,6 +66,36 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each([
+    ['Esc then delayed Ctrl+U', '\x1b', 1500, '\x15', false],
+    ['Esc then Ctrl+U', '\x1b', 0, '\x15', false],
+    ['Esc then Ctrl+C', '\x1b', 0, '\x03', false],
+    ['Esc Esc then Ctrl+U', '\x1b\x1b', 0, '\x15', false],
+    ['Esc then text', '\x1b', 0, 'text', true],
+    ['expired CSI then text', '\x1b[', 1500, 'A', true],
+  ] as const)('%s does not swallow an edit control or ordinary text', (_name, prefix, pause, next, dirty) => {
+    const f = fakePty()
+    if (!dirty) writeInputToSession(f.session, 'draft')
+    writeInputToSession(f.session, prefix)
+    vi.advanceTimersByTime(pause)
+    writeInputToSession(f.session, next)
+    expect(getSessionInputSnapshot(f.session).rawInputDirty).toBe(dirty)
+  })
+
+  it('teardown refuses active and queued sends exactly once without writing again', () => {
+    const f = fakePty()
+    const active = vi.fn()
+    const queued = vi.fn()
+    submitCoordinatedText(f.session, 'active', active)
+    submitCoordinatedText(f.session, 'queued', queued)
+    const before = [...f.writes]
+    clearSessionInputState(f.session)
+    clearSessionInputState(f.session)
+    vi.advanceTimersByTime(5000)
+    expect(active).toHaveBeenCalledExactlyOnceWith(false)
+    expect(queued).toHaveBeenCalledExactlyOnceWith(false)
+    expect(f.writes).toEqual(before)
+  })
   it('rejects an oversized prepared B and wakes C after A releases the prompt', () => {
     const f = fakePty()
     const accepted = vi.fn()

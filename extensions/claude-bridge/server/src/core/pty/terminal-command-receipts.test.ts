@@ -1,4 +1,7 @@
+import 'reflect-metadata'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { engineDrivers } from './engine-drivers'
+import { attachClaudeCommandReceipts } from './claude-launch'
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 vi.mock('./session-io', () => ({
@@ -10,10 +13,13 @@ import {
   driverSettles,
   hasPendingTerminalCommand,
   replayTerminalCommandReceipts,
+  refuseTerminalCommand,
   untrackTerminalCommand,
   sessionStartCommand,
   settleTerminalCommand,
   trackTerminalCommand,
+  terminalCommandPromptReady,
+  closeTerminalCommands,
 } from './terminal-command-receipts'
 
 const A = '0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
@@ -59,16 +65,117 @@ describe('terminal command receipts', () => {
     expect(sent).toHaveLength(1)
   })
 
-  it('settles two identical resumes one SessionStart at a time, oldest first', () => {
+  it('settles the newest matching delivery before the event, not an older refusal', () => {
     const s = session()
     trackTerminalCommand(s, 'clear', '/clear', 1)
     trackTerminalCommand(s, 'r1', `/resume ${A}`, 2)
     trackTerminalCommand(s, 'r2', `/resume ${A}`, 3)
     settleTerminalCommand(s, 'resume', A)
-    expect(settledIds()).toEqual(['r1'])
+    expect(settledIds()).toEqual(['r2'])
     settleTerminalCommand(s, 'clear', B)
     settleTerminalCommand(s, 'resume', A)
-    expect(settledIds()).toEqual(['r1', 'clear', 'r2'])
+    expect(settledIds()).toEqual(['r2', 'clear', 'r1'])
+  })
+
+  it.each(
+    engineDrivers().flatMap((driver) =>
+      ['resume', 'continue', 'clear', 'reset', 'new', 'compact', 'rewind', 'constructor', 'toString', 'unknown'].map(
+        (command) => [driver, command] as const,
+      ),
+    ),
+  )('%s declares the completion source for /%s or creates no expectation', (driver, command) => {
+    const s = session()
+    s.engine = driver.id
+    driverSettles(s)
+    trackTerminalCommand(s, 'test', `/${command}`, 1)
+    const declared = Object.hasOwn(driver.terminalCommands ?? {}, command.toLowerCase())
+    expect(!!sessionStartCommand(`/${command}`, s)).toBe(declared)
+    expect(hasPendingTerminalCommand(s)).toBe(declared)
+  })
+
+  it('a refused compact and a successful compact receive their own outcome once', () => {
+    const s = session()
+    trackTerminalCommand(s, 'empty', '/compact', 1)
+    expect(refuseTerminalCommand(s, 'compact', 'Not enough messages to compact.')).toBe(true)
+    trackTerminalCommand(s, 'full', '/compact', 2)
+    expect(settleTerminalCommand(s, 'compact', A)).toBe(true)
+    expect(settleTerminalCommand(s, 'compact', A)).toBe(false)
+    expect(sent).toEqual([
+      expect.objectContaining({ id: 'empty', rejected: true }),
+      expect.objectContaining({ id: 'full', committed: true }),
+    ])
+  })
+
+  it('Claude PTY refusal closes its delivery before the next successful compact', async () => {
+    const s = session()
+    let output: (data: string) => void = () => {}
+    let exit: () => void = () => {}
+    s.pty = {
+      cols: 120,
+      rows: 40,
+      onData: (cb: typeof output) => {
+        output = cb
+        return { dispose() {} }
+      },
+      onExit: (cb: typeof exit) => {
+        exit = cb
+        return { dispose() {} }
+      },
+    } as any
+    attachClaudeCommandReceipts(s)
+    try {
+      trackTerminalCommand(s, 'empty', '/compact', 1)
+      // Native Claude paint: NBSP after the gutter and a split cursor footer.
+      output('\x1b[H\x1b[38;5;246m  ⎿  \x1b[39mNot enough messages to compact.\x1b[K\r\n')
+      output('\x1b[40;1H\x1b[37;')
+      output('3H')
+      await expect.poll(() => sent).toEqual([expect.objectContaining({ id: 'empty', rejected: true })])
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      trackTerminalCommand(s, 'full', '/compact', 2)
+      // Readiness may precede the asynchronous SessionStart hook on success.
+      terminalCommandPromptReady(s)
+      expect(settleTerminalCommand(s, 'compact', A)).toBe(true)
+      expect(sent).toEqual([
+        expect.objectContaining({ id: 'empty', rejected: true }),
+        expect.objectContaining({ id: 'full', committed: true }),
+      ])
+    } finally {
+      exit()
+    }
+  })
+
+  it('a command without a refusal notification closes on a fresh ready prompt', () => {
+    const s = session()
+    driverSettles(s)
+    trackTerminalCommand(s, 'picker', '/resume', 1)
+    terminalCommandPromptReady(s)
+    terminalCommandPromptReady(s)
+    expect(hasPendingTerminalCommand(s)).toBe(false)
+    expect(sent).toEqual([expect.objectContaining({ id: 'picker', rejected: true })])
+  })
+
+  it('never applies an event to a delivery sent after that event', () => {
+    const s = session()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100)
+    try {
+      trackTerminalCommand(s, 'before', '/compact', 1)
+      clock.mockReturnValue(300)
+      trackTerminalCommand(s, 'after', '/compact', 2)
+      expect(settleTerminalCommand(s, 'compact', A, 200)).toBe(true)
+      expect(settledIds()).toEqual(['before'])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('PTY loss rejects remaining command waits once', () => {
+    const s = session()
+    driverSettles(s)
+    trackTerminalCommand(s, 'pending', '/compact', 1)
+    closeTerminalCommands(s)
+    closeTerminalCommands(s)
+    expect(hasPendingTerminalCommand(s)).toBe(false)
+    expect(sent).toEqual([expect.objectContaining({ id: 'pending', rejected: true, warning: expect.any(String) })])
   })
 
   it('ignores ordinary messages and replays completions on reattach', () => {
@@ -89,7 +196,7 @@ describe('terminal command receipts', () => {
     trackTerminalCommand(native, 'empty', '/compact', 1)
     expect(hasPendingTerminalCommand(native)).toBe(false)
     const observed = session()
-    driverSettles(observed, { rewind: 'rewind' })
+    driverSettles(observed)
     trackTerminalCommand(observed, 'compact', '/compact', 1)
     expect(hasPendingTerminalCommand(observed)).toBe(true)
     settleTerminalCommand(observed, 'compact', A)
@@ -100,7 +207,8 @@ describe('terminal command receipts', () => {
     const claude = session()
     expect(sessionStartCommand('/rewind', claude)).toBeUndefined()
     const agy = session()
-    driverSettles(agy, { rewind: 'rewind' })
+    agy.engine = 'antigravity'
+    driverSettles(agy)
     trackTerminalCommand(agy, 'rw', '/rewind', 1)
     trackTerminalCommand(agy, 'gone', '/rewind', 2)
     untrackTerminalCommand(agy, 'gone')

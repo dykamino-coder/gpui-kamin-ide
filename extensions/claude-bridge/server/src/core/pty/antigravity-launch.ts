@@ -182,6 +182,7 @@ const AGY_TOOLS_LATER =
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
+  terminalCommands: { clear: 'clear', reset: 'clear', new: 'clear', compact: 'compact', rewind: 'rewind' },
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
@@ -1074,7 +1075,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return why && `Waiting for Antigravity: ${why}.`
       },
     })
-    driverSettles(session, { rewind: 'rewind' }, (command) => {
+    driverSettles(session, (command) => {
       if (command.source === 'compact') refusalScreen.delivered(command.id)
     })
     session.arrowsNavigate = () => promptFooter.arrowsNavigate()

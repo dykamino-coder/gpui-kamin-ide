@@ -55,12 +55,33 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(['mod', 'fallback', 'arm'] as const)('PTY loss closes active and queued %s deliveries once', (route) => {
+    const f = fixture(route === 'arm')
+    if (route === 'fallback')
+      f.mod.submit = vi.fn((_text, fallback) => {
+        fallback()
+        return false
+      })
+    deliver.mockImplementation(() => {})
+    f.queue.submit('active', 'active')
+    f.queue.submit('queued', 'queued')
+    const writes = vi.mocked(f.mod.submit).mock.calls.length
+    f.queue.close()
+    f.queue.close()
+    f.armed.forEach((accepted) => accepted())
+    vi.advanceTimersByTime(1000)
+    for (const id of ['active', 'queued'])
+      expect(f.frames.filter((frame) => frame.id === id && (frame.committed || frame.rejected))).toEqual([
+        expect.objectContaining({ rejected: true, warning: expect.any(String) }),
+      ])
+    expect(f.mod.submit).toHaveBeenCalledTimes(writes)
+  })
   it.each(['mod', 'fallback', 'arm'] as const)(
     'rev59-3: %s has one outcome, keeps command ownership and wakes the next item',
     (route) => {
       for (const outcome of ['accepted', 'dropped', 'refused'] as const) {
         const f = fixture(route === 'arm')
-        driverSettles(f.session, { 'plugin:compact': 'compact' })
+        driverSettles(f.session)
         const consumed = vi.fn()
         if (route === 'mod')
           f.mod.submit = vi.fn((_text, _fallback, _id, accepted, dropped) => {
@@ -74,12 +95,12 @@ describe('hybrid message receipts', () => {
             return false
           })
         if (route !== 'mod') deliver.mockImplementation((_session, _text, written) => written?.(outcome !== 'dropped'))
-        f.queue.submit('first', '/plugin:compact', '/plugin:compact', () => ({
-          text: '/plugin:compact',
+        f.queue.submit('first', '/compact', '/compact', () => ({
+          text: '/compact',
           accepted: consumed,
         }))
         if (route === 'arm') f.armed[0]!()
-        f.queue.submit('next', '/plugin:compact')
+        f.queue.submit('next', '/compact')
         if (outcome !== 'dropped') {
           vi.advanceTimersByTime(200)
           expect(f.frames.filter((frame) => frame.id === 'next' && frame.state !== 'queued')).toHaveLength(0)

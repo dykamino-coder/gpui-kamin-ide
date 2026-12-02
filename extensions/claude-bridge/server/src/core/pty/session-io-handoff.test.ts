@@ -19,8 +19,8 @@ vi.mock('../conversation/conversation', async (actual) => ({
   },
 }))
 
-import { submitTextToSession } from './session-io'
-import { setSessionPromptReady } from './session-input-coordinator'
+import { closeTerminalQueue, submitTextToSession } from './session-io'
+import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from './types'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
@@ -67,6 +67,43 @@ afterEach(() => {
 })
 
 describe('the history block of a joining engine', () => {
+  it.each(['resume', 'continue', 'constructor'])(
+    'agy /%s releases the following question without a completion source',
+    (command) => {
+      const f = fakeSession()
+      f.session.engine = 'antigravity'
+      const frames: any[] = []
+      f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
+      driverSettles(f.session)
+      setSessionPromptReady(f.session, true)
+      submitTextToSession(f.session, `/${command}`, 'command')
+      submitTextToSession(f.session, 'next question', 'next')
+      vi.advanceTimersByTime(6000)
+      expect(f.delivered()).toBe('next question')
+      for (const id of ['command', 'next'])
+        expect(frames.filter((frame) => frame.id === id && frame.committed)).toHaveLength(1)
+    },
+  )
+
+  it('PTY loss rejects the active direct delivery and every queued delivery once', () => {
+    const f = fakeSession()
+    const frames: any[] = []
+    f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
+    setSessionPromptReady(f.session, false)
+    submitTextToSession(f.session, 'active', 'active')
+    submitTextToSession(f.session, 'queued', 'queued')
+    closeTerminalQueue(f.session)
+    clearSessionInputState(f.session)
+    closeTerminalQueue(f.session)
+    clearSessionInputState(f.session)
+    vi.advanceTimersByTime(6000)
+    for (const id of ['active', 'queued'])
+      expect(frames.filter((frame) => frame.id === id && (frame.committed || frame.rejected))).toEqual([
+        expect.objectContaining({ rejected: true, warning: expect.any(String) }),
+      ])
+    expect(f.delivered()).toBe('')
+  })
+
   it('rev59-4: agent commands and rejected turns keep history until asynchronous acceptance', () => {
     const f = fakeSession()
     pending.context = 'retained history'
@@ -90,7 +127,7 @@ describe('the history block of a joining engine', () => {
       const f = fakeSession()
       const frames: any[] = []
       f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
-      driverSettles(f.session, { 'plugin:compact': 'compact' })
+      driverSettles(f.session)
       const write = f.session.pty.write.bind(f.session.pty)
       let failed = false
       f.session.pty.write = (data) => {
@@ -101,11 +138,11 @@ describe('the history block of a joining engine', () => {
         write(data)
       }
       setSessionPromptReady(f.session, true)
-      submitTextToSession(f.session, '/plugin:compact', 'first')
+      submitTextToSession(f.session, '/compact', 'first')
       submitTextToSession(f.session, 'next', 'next')
       vi.advanceTimersByTime(3000)
       if (outcome !== 'write-failed') {
-        expect(f.delivered()).toBe('/plugin:compact')
+        expect(f.delivered()).toBe('/compact')
         if (outcome === 'accepted') expect(settleTerminalCommand(f.session, 'compact', '')).toBe(true)
         else expect(refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')).toBe(true)
         expect(settleTerminalCommand(f.session, 'compact', '')).toBe(false)

@@ -347,13 +347,21 @@ const firstTurnGates = new WeakMap<PtySession, Promise<void>>()
 // Commands share one completion observer, including sessions without a mod.
 const terminalQueues = new WeakMap<
   PtySession,
-  { tasks: Array<{ run: () => void; cancel: () => void }>; active: boolean }
+  { tasks: Array<{ run: () => void; cancel: () => void }>; active: boolean; closed: boolean }
 >()
+/** Stop the outer queue before coordinator callbacks can wake its next item. */
+export function closeTerminalQueue(session: PtySession): void {
+  const queue = terminalQueues.get(session)
+  if (!queue || queue.closed) return
+  queue.closed = true
+  for (const task of queue.tasks.splice(0)) task.cancel()
+}
 function enqueueTerminal(session: PtySession, task: (done: () => void) => void, cancel: () => void): void {
   let queue = terminalQueues.get(session)
-  if (!queue) terminalQueues.set(session, (queue = { tasks: [], active: false }))
+  if (!queue) terminalQueues.set(session, (queue = { tasks: [], active: false, closed: false }))
+  if (queue.closed) return cancel()
   const pump = () => {
-    if (queue.active || !queue.tasks.length) return
+    if (queue.closed || queue.active || !queue.tasks.length) return
     if (session.state === 'running' && hasPendingTerminalCommand(session)) {
       setTimeout(pump, 100).unref?.()
       return

@@ -190,7 +190,23 @@ export function isTerminalResponseInput(data: string): boolean {
 }
 
 function updateRawInputState(state: SessionInputState, data: string, navigating = false): void {
+  if (Date.now() - state.lastRawInputAt > 1000) {
+    state.rawEscape = ''
+    state.rawControlString = false
+  }
   for (const ch of data) {
+    // Edit controls always belong to the composer, even after an incomplete escape.
+    if (ch === '\x15' || ch === '\x03') {
+      state.rawEscape = ''
+      state.rawControlString = false
+      state.rawPasteMode = false
+      state.rawInputDirty = false
+      continue
+    }
+    if (state.rawEscape && !state.rawControlString) {
+      const continues = state.rawEscape === '\x1b' ? '[O]'.includes(ch) : ch >= ' ' && ch <= '~'
+      if (!continues || state.rawEscape.length > 64) state.rawEscape = ''
+    }
     if (state.rawControlString) {
       if (ch === '\x07' || (state.rawEscape === '\x1b' && ch === '\\')) {
         state.rawControlString = false
@@ -249,9 +265,9 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
   if (session.state !== 'running') return
   cancelMaintenanceTimer(state)
   session.pty.write(data)
-  state.lastRawInputAt = Date.now()
   // Up recalls history into the prompt only when the prompt has the keys.
   updateRawInputState(state, data, session.arrowsNavigate?.())
+  state.lastRawInputAt = Date.now()
   schedulePendingMaintenance(session, state, 'raw-input-cleared')
 }
 
@@ -638,7 +654,11 @@ export function clearSessionInputState(session: PtySession): void {
   cancelMaintenanceTimer(state)
   state.preparing?.ended.abort()
   state.preparation = null
-  if (state.active) disposeActiveTimers(state.active)
+  const active = state.active
+  state.active = null
+  const queued = state.queue.splice(0)
+  state.bufferedRawInput = []
+  if (active) disposeActiveTimers(active)
   for (const pending of state.pendingMaintenance.values()) {
     pending.dispose?.()
     recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {
@@ -646,4 +666,6 @@ export function clearSessionInputState(session: PtySession): void {
     })
   }
   sessionInputStates.delete(session)
+  active?.written?.(false)
+  for (const item of queued) item.written?.(false)
 }

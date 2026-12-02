@@ -111,7 +111,7 @@ export class CliSubmissions {
   ) {
     this.timer = setInterval(() => {
       if (session.state !== 'running') {
-        clearInterval(this.timer)
+        this.close()
         return
       }
       this.drain()
@@ -154,6 +154,24 @@ export class CliSubmissions {
 
   replay(): void {
     for (const item of this.items.values()) this.emit(item)
+  }
+
+  /** PTY loss has a final outcome too; late transport callbacks become inert. */
+  close(): void {
+    clearInterval(this.timer)
+    this.capable = false
+    if (this.retired) return
+    for (const item of this.items.values()) {
+      if (item.committed || item.rejected || ['read', 'cancelled'].includes(item.state)) continue
+      untrackTerminalCommand(this.session, item.id)
+      item.state = 'cancelled'
+      item.rejected = true
+      item.warning = 'Session ended before delivery was confirmed.'
+      this.emit(item)
+    }
+    this.retired = true
+    this.dispatching = undefined
+    this.awaiting = []
   }
 
   /** The text is now the CLI's: its next stored prompt row with that text is its receipt. */

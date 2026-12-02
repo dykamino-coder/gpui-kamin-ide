@@ -7,6 +7,7 @@
 import type { PtySession } from './types'
 import { sendToClient } from './session-io'
 import { parseTerminalCommand } from '../../shared/terminal-command'
+import { engineDriver } from './engine-drivers'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
@@ -18,33 +19,22 @@ export interface PendingCommand {
   /** Conversation the command asked for; undefined accepts any (picker, search). */
   target?: string
   createdAt: number
+  deliveredAt: number
 }
 
-const COMMANDS: Record<string, SessionStartSource> = {
-  resume: 'resume',
-  continue: 'resume',
-  clear: 'clear',
-  reset: 'clear',
-  new: 'clear',
-  compact: 'compact',
-}
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_PENDING = 32
 const MAX_SETTLED = 32
 
 const pending = new WeakMap<PtySession, PendingCommand[]>()
 const settled = new WeakMap<PtySession, Record<string, unknown>[]>()
-/** Commands a session's driver settles itself beyond the shared table. */
+/** A session observer serializes delivery until its completion/refusal arrives. */
 const delivered = new WeakMap<PtySession, (command: PendingCommand) => void>()
-const driverCommands = new WeakMap<PtySession, Record<string, SessionStartSource>>()
+const observers = new WeakSet<PtySession>()
 
 /** A driver that reports when its CLI ran these commands (agy: /rewind's picker closed). */
-export function driverSettles(
-  session: PtySession,
-  commands: Record<string, SessionStartSource>,
-  onDelivered?: (command: PendingCommand) => void,
-): void {
-  driverCommands.set(session, commands)
+export function driverSettles(session: PtySession, onDelivered?: (command: PendingCommand) => void): void {
+  observers.add(session)
   if (onDelivered) delivered.set(session, onDelivered)
 }
 
@@ -55,8 +45,9 @@ export function sessionStartCommand(
 ): { source: SessionStartSource; target?: string } | undefined {
   const match = parseTerminalCommand(text)
   const name = match?.name ?? ''
-  const source = match && (COMMANDS[name] ?? (session && driverCommands.get(session)?.[name]))
-  if (!source) return undefined
+  const commands = engineDriver(session?.engine ?? 'claude').terminalCommands
+  const source = match && commands && Object.hasOwn(commands, name) ? commands[name] : undefined
+  if (!match || !source) return undefined
   // The CLI reads the command line only; a context block may follow it.
   const arg = match.argument
   // A resume by title or search term cannot be checked against the id.
@@ -69,7 +60,7 @@ export function trackTerminalCommand(session: PtySession, id: string, text: stri
   if (!command) return
   const list = pending.get(session) ?? []
   if (list.some((item) => item.id === id)) return
-  list.push({ id, text, createdAt, ...command })
+  list.push({ id, text, createdAt, deliveredAt: Date.now(), ...command })
   if (list.length > MAX_PENDING) list.shift()
   pending.set(session, list)
   delivered.get(session)?.(list[list.length - 1]!)
@@ -84,16 +75,27 @@ export function untrackTerminalCommand(session: PtySession, id: string): void {
 
 /** Only one command may own the driver's completion/refusal observer. */
 export function hasPendingTerminalCommand(session: PtySession): boolean {
-  return driverCommands.has(session) && !!pending.get(session)?.length
+  return observers.has(session) && !!pending.get(session)?.length
 }
 
-/** SessionStart from this session's CLI: settle the oldest command it completes.
+/** SessionStart from this session's CLI: settle the newest preceding matching delivery.
  *  True when one was settled. */
-export function settleTerminalCommand(session: PtySession, source: unknown, conversationId: unknown): boolean {
+export function settleTerminalCommand(
+  session: PtySession,
+  source: unknown,
+  conversationId: unknown,
+  eventAt = Date.now(),
+): boolean {
   const list = pending.get(session)
   if (!list?.length || typeof source !== 'string') return false
   const id = typeof conversationId === 'string' ? conversationId.toLowerCase() : ''
-  const index = list.findIndex((item) => item.source === source && (item.target === undefined || item.target === id))
+  const itemToSettle = [...list]
+    .reverse()
+    .find(
+      (item) =>
+        item.deliveredAt <= eventAt && item.source === source && (item.target === undefined || item.target === id),
+    )
+  const index = itemToSettle ? list.indexOf(itemToSettle) : -1
   if (index < 0) return false
   const [item] = list.splice(index, 1)
   const receipt = {
@@ -144,6 +146,27 @@ function remember(session: PtySession, receipt: Record<string, unknown>): void {
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
   sendToClient(session.ws, receipt)
+}
+
+/** Only fresh CLI reports call this; replaying a cached status must not reject. */
+export function terminalCommandPromptReady(session: PtySession): void {
+  const sources = engineDriver(session.engine ?? 'claude').terminalCommandPromptFallback ?? []
+  for (const item of [...(pending.get(session) ?? [])]) {
+    if (sources.includes(item.source))
+      refuseTerminalCommand(
+        session,
+        item.source,
+        'The CLI returned to its prompt without completing this command.',
+        item.id,
+      )
+  }
+}
+
+export function closeTerminalCommands(session: PtySession): void {
+  for (const item of [...(pending.get(session) ?? [])])
+    refuseTerminalCommand(session, item.source, 'Session ended before this command completed.', item.id)
+  delivered.delete(session)
+  observers.delete(session)
 }
 
 /** Reattach: a client that missed a completion still learns it. */

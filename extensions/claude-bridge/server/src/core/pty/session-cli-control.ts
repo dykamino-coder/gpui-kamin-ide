@@ -10,7 +10,7 @@ import {
 } from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
 import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
-import { replayTerminalCommandReceipts } from './terminal-command-receipts'
+import { replayTerminalCommandReceipts, terminalCommandPromptReady } from './terminal-command-receipts'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
@@ -129,6 +129,7 @@ export class SessionCliControl {
   }
 
   private onProgramStatus(state: ProgramStatus): void {
+    if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
     // Pair a main PTY working/done cycle with the mod turn that was active
     // when it started. A delayed done cannot release a newer mod turn.
     if (state === 'working' && this.oscWorkingTurnId === null) {
@@ -267,6 +268,11 @@ export class SessionCliControl {
   /** Engine switch: see CliSubmissions.retire. */
   retire(): { moved: CarriedSubmission[]; returned: CarriedSubmission[] } {
     return this.submissions?.retire() ?? { moved: [], returned: [] }
+  }
+
+  close(): void {
+    this.submissions?.close()
+    controls.delete(this.session)
   }
 
   /** `text` goes to the CLI; `userText` is what the user wrote (receipts,
