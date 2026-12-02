@@ -220,18 +220,21 @@ impl Store {
 /// prepaint of a probe or of a discarded engine, and a box with no node
 /// (`0`, synthetic) names nothing.
 pub(crate) fn far_paint(id: u64) -> gpui::FarPaint {
-    Box::new(move |window| {
-        if let Some(far) = window.render_context::<FarSkipped>()
-            && id != 0
-        {
-            let mut skipped = far.0.take();
-            skipped.insert(id);
-            far.0.replace(skipped);
-        }
-    })
+    Box::new(move |window| FarSkipped::mark(window, [id]))
 }
 
 /// The boxes whose subtrees the layer's frame skipped far from the window,
-/// named by its paint (`Store::paint_layered`, `far_paint`).
+/// named by its paint (`Store::paint_layered`, `far_paint`, band culling).
 #[derive(Default)]
 pub(crate) struct FarSkipped(RefCell<HashSet<u64>>);
+
+impl FarSkipped {
+    /// Register only subtrees omitted by the actual paint, never a probe.
+    pub(crate) fn mark(window: &gpui::Window, ids: impl IntoIterator<Item = u64>) {
+        if let Some(far) = window.render_context::<Self>() {
+            far.0
+                .borrow_mut()
+                .extend(ids.into_iter().filter(|&id| id != 0));
+        }
+    }
+}
