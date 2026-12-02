@@ -130,11 +130,17 @@ pub(crate) struct ScrollBook {
     pub(crate) open_curve: crate::CornerClip,
     /// KaminIDE patch: of `run_node`: the chain curve the run's recording landed under.
     pub(crate) run_curve: crate::CornerClip,
-    /// KaminIDE patch: while a paint record lands (`Window::with_copies_marked`):
-    /// the rounded clip of the boxes around it at the open node's level. A
-    /// record holds the curves of its own boxes only (`Window::record_scene`);
-    /// each copy is drawn within this one where it lands, as within the mask.
-    pub(crate) place_curve: crate::CornerClip,
+    /// KaminIDE patch: while paint lands here from elsewhere (a paint record,
+    /// `Window::with_copies_marked`; a retained subtree copied moved or under
+    /// a changed clip): the rounded clip of the boxes around where it was
+    /// drawn and where it lands, at the open node's level. Every copied
+    /// primitive is drawn through the curve of where it lands (`Scene::landing`).
+    pub(crate) place: crate::scene::CurvePlace,
+    /// KaminIDE patch: how many own curves were fused with the curve of
+    /// their place so far (`Window::enter_corner_clip`, `CurvePlace::landed`):
+    /// a retained subtree whose paint fused one cannot be landed elsewhere
+    /// (`RetainedPaint::bound`). Never reset: compared across a paint.
+    pub(crate) fused: u32,
     /// Of a paint record's scene: the pivots of the unmarked primitives it
     /// holds (painted under the nodes open before it began), by command, so
     /// a copy marked where it lands keeps them (`copying`).
@@ -153,7 +159,7 @@ impl ScrollBook {
         self.relayed.clear();
         self.has_nodes = false;
         (self.pivot, self.unpivoted, self.curve) = (None, false, None);
-        (self.open_curve, self.run_curve, self.place_curve) = Default::default();
+        (self.open_curve, self.run_curve, self.place) = Default::default();
         self.pivots.clear();
         self.copying = None;
     }

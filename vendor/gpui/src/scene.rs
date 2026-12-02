@@ -16,6 +16,7 @@ pub use damage::{DAMAGE_TILE, FrameShift, SHIFT_KIND_NAMES, SHIFT_KINDS, SHIFT_R
 mod vector_transform;
 mod corner_clip;
 pub use corner_clip::CornerClip;
+pub(crate) use corner_clip::CurvePlace;
 mod projected;
 pub use projected::homography_image;
 pub(crate) mod affine_transform;
@@ -746,7 +747,8 @@ impl Scene {
     /// KaminIDE patch: `replay` of `range` of the rendered `prev_scene` moved
     /// by `offset` and clipped by `clip` (`Window::replay_retained_paint_moved`):
     /// commands are placed as `replay_placed` places a record's, and indexed
-    /// by a tree packed from their new places.
+    /// by a tree packed from their new places, each primitive drawn through
+    /// the rounded clip of where it lands (`curve`, `Scene::landing`).
     /// The range owns the hit entries between its edges `hits`.
     pub(crate) fn replay_moved(
         &mut self,
@@ -755,7 +757,9 @@ impl Scene {
         prev_scene: &Scene,
         offset: Point<ScaledPixels>,
         clip: Bounds<ScaledPixels>,
+        curve: CurvePlace,
     ) {
+        let outer = std::mem::replace(&mut self.scroll.place, curve);
         let place = hits::Place { offset, clip: Some(clip), ..self.hit_place() };
         self.hits.append_boxes(&prev_scene.hits, hits, self.paint_operations.len(), place);
         // KaminIDE patch: what a scroll node kept, with its own masks.
@@ -781,6 +785,7 @@ impl Scene {
                 self.replay_image_operation(operation, &prev_scene.book.images);
             }
         }
+        self.scroll.place = outer;
     }
     /// KaminIDE patch: `replay_record` of `scene.copy_record(offset, clip)`
     /// without the intermediate copy: every command is placed (moved by
@@ -939,18 +944,13 @@ impl Scene {
         // capacity for the next frame, so a reservation for every recorded
         // command would stay as dead capacity in both frames.
         for (index, operation) in operations.iter().enumerate() {
-            let mut operation = self.relabeled(operation);
+            let mut operation = operation.clone();
             // KaminIDE patch: the mark of a node the record opened inside itself.
             let carried = self.carried(index);
             let shown = place(&mut operation);
-            // KaminIDE patch: a record's copy is drawn within the rounded clip
-            // of the boxes around it where it lands (`ScrollBook::place_curve`).
-            if let PaintOperation::Primitive(primitive) = &mut operation
-                && !self.scroll.place_curve.is_none()
-                && let Some(slot) = primitive.corner_clip_mut()
-            {
-                *slot = slot.within(self.scroll.place_curve).0;
-            }
+            // KaminIDE patch: placed, it lands here (`Scene::landing`): drawn
+            // through the rounded clip of the place it lands in.
+            let mut operation = self.landing(operation);
             let carried = match carried {
                 Some(mark) => match self.carried_landing(&mut operation, mark, shown, index) {
                     Some(mark) => Some(mark),
@@ -1520,6 +1520,21 @@ impl Primitive {
 
     /// KaminIDE patch: the rounded clip it is drawn through (`CornerClip`);
     /// a surface (a backdrop or a group's result) has none.
+    /// KaminIDE patch: the rounded clip it is drawn through, if its kind has one.
+    pub(crate) fn corner_clip(&self) -> Option<&CornerClip> {
+        match self {
+            Primitive::Shadow(p) => Some(&p.corner_clip),
+            Primitive::Quad(p) => Some(&p.corner_clip),
+            Primitive::Gradient(p) => Some(&p.quad.corner_clip),
+            Primitive::Path(p) => Some(&p.corner_clip),
+            Primitive::Underline(p) => Some(&p.corner_clip),
+            Primitive::MonochromeSprite(p) => Some(&p.corner_clip),
+            Primitive::SubpixelSprite(p) => Some(&p.corner_clip),
+            Primitive::PolychromeSprite(p) => Some(&p.corner_clip),
+            Primitive::Surface(_) => None,
+        }
+    }
+
     pub(crate) fn corner_clip_mut(&mut self) -> Option<&mut CornerClip> {
         match self {
             Primitive::Shadow(p) => Some(&mut p.corner_clip),

@@ -15,6 +15,9 @@
 
 use crate::{Bounds, Point, ScaledPixels};
 
+mod place;
+pub(crate) use place::CurvePlace;
+
 /// A rounded clip rectangle in device pixels; an empty one clips nothing.
 /// The field order is the one of `struct CornerClip` in the shaders.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

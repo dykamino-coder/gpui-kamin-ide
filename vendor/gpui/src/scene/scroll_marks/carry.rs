@@ -119,8 +119,8 @@ impl Scene {
         let moved = |bounds: Bounds<ScaledPixels>| Bounds { origin: bounds.origin + offset, size: bounds.size };
         let own = clip.map_or(moved(mark.own), |clip| moved(mark.own).intersect(&clip));
         // Its own curve lands as the copy's (`Scene::replay_shifted` drew it within the place's).
-        let place = self.scroll.place_curve;
-        let curve = mark.curve.as_deref().map(|curve| shared_curve(curve.moved(offset).within(place).0));
+        let place = self.scroll.place;
+        let curve = mark.curve.as_deref().map(|curve| shared_curve(place.landed(curve.moved(offset)).0));
         let mut mark = ScrollMark { own, placed: moved(mark.placed), curve, ..mark };
         match operation {
             PaintOperation::Primitive(primitive) => {

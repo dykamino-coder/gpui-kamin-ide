@@ -190,7 +190,7 @@ impl Window {
         frame.scene.scroll.open_curve = frame.open_curve();
         // A record holds its own boxes' curves (`record_scene`): its copies
         // are drawn within the curve of the boxes around where they land.
-        frame.scene.scroll.place_curve = place;
+        frame.scene.scroll.place = crate::scene::CurvePlace { old: Default::default(), new: place };
         // KaminIDE patch: copied hit entries land under the node too (`hits`).
         frame.scene.hits.landing = open.map(|index| {
             let node = &frame.scroll_nodes[index as usize];
@@ -199,7 +199,7 @@ impl Window {
         let result = f(self);
         let frame = &mut self.next_frame;
         frame.scene.scroll.open = None;
-        (frame.scene.scroll.open_curve, frame.scene.scroll.place_curve) = Default::default();
+        (frame.scene.scroll.open_curve, frame.scene.scroll.place) = Default::default();
         frame.scene.hits.landing = None;
         if std::mem::take(&mut frame.scene.scroll.lost) {
             if let Some(index) = open {

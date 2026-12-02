@@ -527,7 +527,7 @@ impl Window {
         self.replay_scenes_scrolled(scenes, range.start.hit_edge()..range.end.hit_edge(), plan);
         self.next_frame.scene.relabel = 0;
         self.allow_replayed(record);
-        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups)
+        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(groups).placed_as(record)
     }
 
     /// The scene commands `scenes` of the record's scene replayed with the

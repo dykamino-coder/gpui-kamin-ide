@@ -60,7 +60,9 @@ impl Window {
         offset: Point<ScaledPixels>,
         clip: crate::Bounds<ScaledPixels>,
     ) {
-        let copy = scene.copy_record(offset, Some(clip));
+        let mut copy = scene.copy_record(offset, Some(clip));
+        // Its groups' commands land with its own (`Scene::landing`).
+        self.next_frame.scene.land_group_curves(&mut copy);
         let base = self.next_frame.scene.groups.len() as u32;
         if let Some(runs) = scene.book.record_runs.as_deref().filter(|_| self.takes_record_runs()) {
             // Group ids name this scene's list: only a scene whose runs index

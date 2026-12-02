@@ -113,7 +113,7 @@ impl Window {
             window.content_mask_stack = vec![ContentMask { bounds: clip }];
             // KaminIDE patch: as with the mask, a record holds the rounded
             // clips of its own boxes only; the curve of the boxes around
-            // where it lands is the place's (`ScrollBook::place_curve`).
+            // where it lands is the place's (`ScrollBook::place`).
             window.corner_clip = None;
             if explicit_coordinates {
                 window.transformation_stack.clear();

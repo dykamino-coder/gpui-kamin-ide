@@ -4961,6 +4961,13 @@ impl Window {
         let Some(curve) = self.rounded_overflow_corner_clip(style, bounds, rect) else {
             return false;
         };
+        // A box whose curve its place's swallowed: what it paints carries the
+        // place's curve alone, which a landing elsewhere cannot tell from no
+        // curve of its own (`ScrollBook::fused`).
+        if self.corner_clip.is_some_and(|(outer, _)| outer == curve.0) {
+            let scene = &mut self.next_frame.scene.scroll;
+            scene.fused = scene.fused.wrapping_add(1);
+        }
         let outer = self.corner_clip.replace(curve);
         self.corner_clips_outer.push(outer);
         true

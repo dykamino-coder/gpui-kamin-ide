@@ -41,6 +41,7 @@ fn shifted(group: u32, delta: i32) -> u32 {
 
 impl Scene {
     /// `operation` with its labels renumbered by `self.relabel`.
+    #[cfg(test)]
     pub(super) fn relabeled(&self, operation: &PaintOperation) -> PaintOperation {
         self.relabel_owned(operation.clone())
     }

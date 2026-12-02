@@ -307,33 +307,4 @@ fn a_curve_two_nodes_out_stays_and_the_own_curve_moves_within_it(cx: &mut TestAp
         .unwrap();
 }
 
-/// A paint record holds its own boxes' curves; where it lands, moved, it is
-/// drawn within the curve of the rounded box around it there, which does
-/// not move with it (review: the record kept the corners of where it was
-/// recorded).
-#[crate::test]
-fn a_landed_record_takes_the_curve_of_its_place(cx: &mut TestAppContext) {
-    let window = cx.add_window(|_, _| Empty);
-    window
-        .update(cx, |_, window, _| {
-            window.invalidator.set_phase(DrawPhase::Paint);
-            let scale = window.scale_factor();
-            // The record: a quad at the top, painted with no curve around it.
-            let mut record = crate::scene::Scene::default();
-            let content_mask = crate::ContentMask { bounds: rect(0., 0., 400., 400.) }.scale(scale);
-            record.insert_primitive(Quad { bounds: rect(4., 2., 10., 10.).scale(scale), content_mask, ..Default::default() });
-            record.finish();
-            let style = rounded(Overflow::Hidden);
-            window.with_child_style(&style, rect(0., 0., 100., 100.), |window| {
-                window.with_copies_marked(|window| {
-                    let offset = point(px(0.), px(50.)).scale(scale);
-                    window.next_frame.scene.replay_placed(&record, offset, None);
-                });
-            });
-            let curves = curves(window);
-            assert_eq!(curves.len(), 1);
-            assert_eq!(curves[0].bounds, rect(4., 2., 96., 98.).scale(scale), "the place's curve, not moved by the copy");
-            assert_eq!(curves[0].radii_x, [6., 10., 10., 6.].map(|r| r * scale));
-        })
-        .unwrap();
-}
+// A paint record landing in a rounded box: `paint_record::corner_clip_tests`.

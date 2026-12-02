@@ -73,6 +73,43 @@ fn contents_under_a_rounded_clip_replay_moved(cx: &mut TestAppContext) {
     );
 }
 
+/// Plain blocks with a background under a rounded clip: the blocks moved
+/// inside it are drawn through its curve where it is, not carried with
+/// them from where they were (review rev44 Р1), and still replay.
+#[gpui::test]
+fn plain_blocks_under_a_rounded_clip_replay_moved_with_its_curve(cx: &mut TestAppContext) {
+    let wrap = "overflow:hidden;border-radius:12px;border:3px solid #a00";
+    let replays = grow_and_compare(cx, wrap, "background:#9cf");
+    assert!(
+        replays >= 7,
+        "plain blocks under a rounded clip replayed: {replays}"
+    );
+}
+
+/// The rounded clip's radius changes while the blocks inside stay: their
+/// copies are drawn through the new curve, as a fresh build draws them.
+#[gpui::test]
+fn contents_under_a_changed_rounded_clip_match_a_fresh_build(cx: &mut TestAppContext) {
+    let page = |r: u32| {
+        clipped(
+            Some(8),
+            &format!("overflow:hidden;border-radius:{r}px;border:3px solid #a00"),
+            "background:#9cf",
+        )
+    };
+    let (view, vcx) = open(cx, &page(12));
+    frame(vcx);
+    update(&view, vcx, &page(40));
+    let after = scene(vcx);
+    let (_, fresh) = open(cx, &page(40));
+    frame(fresh);
+    assert_eq!(
+        after,
+        scene(fresh),
+        "a copy under a changed curve differs from a fresh build"
+    );
+}
+
 /// A short clip cuts the last blocks: the cut ones are built, the frame
 /// still equals a fresh one.
 #[gpui::test]

@@ -82,7 +82,7 @@ impl Window {
         }
         self.allow_replayed(record);
         let made = base..self.next_frame.scene.groups.len();
-        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(made)
+        RetainedPaint::of(start..self.paint_index(), true, record.allowed).grouped(made).placed_as(record)
     }
 
     /// Hand the box runs painted in group `index` (nested groups' runs
