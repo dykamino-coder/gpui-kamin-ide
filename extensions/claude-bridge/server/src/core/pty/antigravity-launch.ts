@@ -331,7 +331,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         const reason = payload.terminationReason
         // Which ends agy reports, as categories only (live: none after a Ctrl+C).
         diagnostic('stop hook', {
-          reason: typeof reason === 'string' ? reason.slice(0, 40) : typeof reason,
+          termination: typeof reason === 'string' ? reason.slice(0, 40) : typeof reason,
           fullyIdle: String(payload.fullyIdle === true),
           inTurn: String(inTurn),
         })
