@@ -48,15 +48,22 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                 }
             });
             let v = view;
-            window.on_mouse_event(move |e: &ScrollWheelEvent, phase, _, cx| {
+            window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
                     let delta = match e.delta {
                         ScrollDelta::Pixels(p) => json!({"px": [f32::from(p.x), f32::from(p.y)]}),
                         ScrollDelta::Lines(l) => json!({"lines": [l.x, l.y]}),
                     };
                     let at = [f32::from(e.position.x), f32::from(e.position.y)];
-                    let _ = v.update(cx, |b, _| {
-                        b.record(|r, now| r.action("wheel", now, json!({"at": at, "delta": delta})))
+                    let _ = v.update(cx, |b, cx| {
+                        let target = b.pointed(e.position, window, cx).as_ref().map(element);
+                        b.record(|r, now| {
+                            r.action(
+                                "wheel",
+                                now,
+                                json!({"at": at, "delta": delta, "target": target}),
+                            )
+                        })
                     });
                 }
             });
@@ -80,7 +87,7 @@ impl crate::hud::Hud {
     /// actions; its last part.
     pub fn stop_record(&mut self) -> Option<std::path::PathBuf> {
         let r = self.recorder.as_mut()?;
-        r.frames(self.frames.drain(true), &std::mem::take(&mut self.panel));
+        r.last_frames(self.frames.drain(true), &std::mem::take(&mut self.panel));
         let path = self.recorder.take().map(Recorder::stop);
         self.watch();
         path

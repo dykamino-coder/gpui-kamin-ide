@@ -45,6 +45,12 @@ fn phases(draws: &[&Draw]) -> Option<[Duration; 6]> {
 }
 
 impl Recorder {
+    /// Preserve the final sample even when the writer's queue is full.
+    pub fn last_frames(&mut self, sample: Sample, panel: &[(Instant, Instant)]) {
+        self.writer.wait_for_room();
+        self.frames(sample, panel);
+    }
+
     /// Write a panel sample: its frames, the draws that did work, the
     /// actions whose frame is now known, and what the journals dropped.
     /// `panel`: spans in which the panel's own tick invalidated the window.
@@ -67,6 +73,8 @@ impl Recorder {
         for d in draws.iter().filter(|d| d.records != [0; 4]) {
             self.line(self.rebuild_line(d));
         }
+        // Frame attribution must see all pending actions before answer removes
+        // them; reversing this order loses invalidated_by.actions in the file.
         self.answer(&s.inputs, &frames, false);
         self.inputs = s.inputs;
         if s.skipped > 0 || s.lost > 0 || more > 0 {
@@ -122,7 +130,9 @@ impl Recorder {
             .count();
         let ticks = panel.iter().filter(|span| overlaps(**span)).count();
         let first_known = (panel.iter().any(|span| within(dirty, *span)))
-            || inputs.iter().any(|i| within(dirty, (i.start, i.end)));
+            || inputs
+                .iter()
+                .any(|i| i.invalidated && within(dirty, (i.start, i.end)));
         let mut by = Vec::new();
         if input > 0 {
             by.push(json!({"by": "input", "inputs": input, "actions": actions}));

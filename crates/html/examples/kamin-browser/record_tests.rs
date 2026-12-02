@@ -105,6 +105,7 @@ fn a_session_records_actions_with_their_element_and_the_engine_answer(cx: &mut T
     let press = action("press").unwrap_or_else(|| panic!("a press: {text}"));
     assert_eq!(press["target"]["tag"], "a", "{text}");
     let wheel = action("wheel").unwrap_or_else(|| panic!("a wheel: {text}"));
+    assert_eq!(wheel["target"]["id"], "l", "{text}");
     assert!(action("release").is_some(), "{text}");
     // Draws from before the session are not its own.
     assert!(kind("rebuild").count() > 0, "{text}");

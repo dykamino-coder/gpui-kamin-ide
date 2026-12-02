@@ -85,3 +85,33 @@ fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_ha
         assert_eq!(response["phases_from_t"], f["phases_from_t"], "{a}");
     }
 }
+
+#[test]
+fn a_dispatch_that_did_not_invalidate_cannot_hide_an_unknown_first_invalidation() {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut r = Recorder::create(temp("unmarked-input"), 1, json!({}), LIMIT, never).unwrap();
+    let at = Instant::now();
+    let input = Input {
+        start: at,
+        end: at + Duration::from_millis(2),
+        invalidated: false,
+    };
+    let row = Row {
+        draw_start: input.end,
+        draw_end: input.end,
+        dirty_at: Some(at + Duration::from_millis(1)),
+        present_start: input.end,
+        end: input.end,
+    };
+    r.frames(
+        Sample {
+            rows: vec![row],
+            inputs: vec![input],
+            ..Default::default()
+        },
+        &[],
+    );
+    let l = lines(&r.stop());
+    let frame = l.iter().find(|l| l["kind"] == "frame").unwrap();
+    assert_eq!(frame["invalidated_by"], json!([{"by": "other"}]));
+}

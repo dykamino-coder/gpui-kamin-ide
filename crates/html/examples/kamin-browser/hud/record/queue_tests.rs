@@ -1,5 +1,5 @@
 //! The bounded channel to the writer: where lost lines are marked, their
-//! numbers, the panel's count, and the last actions of a stop that wait.
+//! numbers, the panel's count, and the last actions and frames of a stop that wait.
 
 use super::tests::{kinds, lines, never, temp};
 use super::*;
@@ -84,4 +84,33 @@ fn a_stop_while_the_disk_is_behind_writes_its_last_actions() {
     );
     assert_eq!(l[4]["key"], "c");
     assert_eq!(l[5]["queue_dropped"], 0);
+}
+
+#[test]
+fn a_stop_while_the_disk_is_behind_writes_its_last_frame() {
+    let _one = tests::JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let path = temp("stop-frame-full");
+    let started = Instant::now();
+    let (mut w, parts, rx) =
+        writer::Writer::open(path.clone(), json!({"kind": "header"}), LIMIT, started, 1).unwrap();
+    w.spawn_late(parts, rx, Duration::from_millis(300));
+    let mut r = Recorder::with_writer(w, path, started, never);
+    r.load(json!({}));
+    let at = Instant::now();
+    r.last_frames(
+        sample::Sample {
+            rows: vec![sample::Row {
+                draw_start: at,
+                draw_end: at,
+                dirty_at: Some(at),
+                present_start: at,
+                end: at,
+            }],
+            ..Default::default()
+        },
+        &[],
+    );
+    let l = lines(&r.stop());
+    assert_eq!(kinds(&l), ["header", "load", "frame", "end"], "{l:#?}");
+    assert_eq!(l[3]["queue_dropped"], 0);
 }
