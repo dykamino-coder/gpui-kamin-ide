@@ -3,6 +3,8 @@ import { CliSubmissions } from './cli-submissions'
 import type { SubmissionTransport } from './cli-submissions'
 import type { PtySession } from './types'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
+import { closeTerminalCommands } from './terminal-command-receipts'
+import { engineDrivers } from './engine-drivers'
 
 const input = vi.hoisted(() => ({
   rawInputDirty: false,
@@ -55,6 +57,43 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(
+    engineDrivers().flatMap((driver) =>
+      Object.entries(driver.terminalCommands ?? {}).flatMap(([command, source]) =>
+        (['mod', 'fallback', 'arm'] as const).flatMap((route) =>
+          (['committed', 'rejected', 'closed'] as const).map(
+            (outcome) => [driver.id, command, source, route, outcome] as const,
+          ),
+        ),
+      ),
+    ),
+  )('%s /%s (%s) via %s stays %s after PTY loss', (engine, command, source, route, outcome) => {
+    const f = fixture(route === 'arm')
+    f.session.engine = engine
+    driverSettles(f.session)
+    f.mod.submit = vi.fn((_text, fallback, _id, accepted) => {
+      if (route === 'fallback') fallback()
+      else accepted?.()
+      return true
+    })
+    f.queue.submit('command', `/${command}`)
+    if (route === 'arm') f.armed[0]!()
+    if (outcome === 'committed') expect(settleTerminalCommand(f.session, source, '')).toBe(true)
+    if (outcome === 'rejected') expect(refuseTerminalCommand(f.session, source, 'CLI refused')).toBe(true)
+    f.queue.close()
+    closeTerminalCommands(f.session)
+    // Exit cleanup and late transport callbacks must not produce another outcome.
+    f.queue.close()
+    vi.mocked(f.mod.submit).mock.calls[0]?.[3]?.()
+    f.armed.forEach((accepted) => accepted())
+    expect(settleTerminalCommand(f.session, source, '')).toBe(false)
+    expect(refuseTerminalCommand(f.session, source, 'Late refusal')).toBe(false)
+    const receipts = f.frames.filter((frame) => frame.id === 'command' && (frame.committed || frame.rejected))
+    expect(receipts).toEqual([
+      expect.objectContaining(outcome === 'committed' ? { committed: true } : { rejected: true }),
+    ])
+  })
+
   it.each(['mod', 'fallback', 'arm'] as const)('PTY loss closes active and queued %s deliveries once', (route) => {
     const f = fixture(route === 'arm')
     if (route === 'fallback')

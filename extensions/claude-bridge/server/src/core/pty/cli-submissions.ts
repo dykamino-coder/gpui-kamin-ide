@@ -4,6 +4,7 @@ import { getSessionInputSnapshot, isTerminalResponseInput, submitCoordinatedText
 import { sendToClient } from './session-io'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
 import {
+  closeTerminalCommands,
   hasPendingTerminalCommand,
   sessionStartCommand,
   trackTerminalCommand,
@@ -142,7 +143,13 @@ export class CliSubmissions {
     item: Submission,
     reason = 'Not sent: the turn was stopped before this message reached the CLI.',
   ): void {
-    if (this.items.get(item.id) !== item || !['sending', 'fallback'].includes(item.state)) return
+    if (
+      item.committed ||
+      item.rejected ||
+      this.items.get(item.id) !== item ||
+      !['sending', 'fallback'].includes(item.state)
+    )
+      return
     untrackTerminalCommand(this.session, item.id)
     this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
     if (this.dispatching === item.id) this.dispatching = undefined
@@ -161,6 +168,7 @@ export class CliSubmissions {
     clearInterval(this.timer)
     this.capable = false
     if (this.retired) return
+    closeTerminalCommands(this.session)
     for (const item of this.items.values()) {
       if (item.committed || item.rejected || ['read', 'cancelled'].includes(item.state)) continue
       untrackTerminalCommand(this.session, item.id)
@@ -338,7 +346,15 @@ export class CliSubmissions {
   }
 
   private fallback(item: Submission): void {
-    if (item.acceptedAt !== undefined || item.state === 'cancelled' || item.terminalStarted || this.retired) return
+    if (
+      item.committed ||
+      item.rejected ||
+      item.acceptedAt !== undefined ||
+      item.state === 'cancelled' ||
+      item.terminalStarted ||
+      this.retired
+    )
+      return
     item.terminalStarted = true
     item.state = 'fallback'
     item.warning = 'Bridge mod unavailable; using native terminal delivery.'
@@ -351,13 +367,27 @@ export class CliSubmissions {
   }
 
   private accepted(item: Submission, terminal = false): void {
-    if (item.acceptedAt !== undefined || item.state === 'cancelled' || this.retired) return
+    if (item.committed || item.rejected || item.acceptedAt !== undefined || item.state === 'cancelled' || this.retired)
+      return
     item.acceptedAt = Date.now()
     item.accepted?.()
     const command = SLASH_COMMAND.test(item.userText)
     if (command) {
-      trackTerminalCommand(this.session, item.id, item.userText, item.createdAt)
       item.state = 'fallback'
+      trackTerminalCommand(this.session, item.id, item.userText, item.createdAt, (outcome) => {
+        // The driver publishes the receipt after closing both owners of this ID.
+        if ('committed' in outcome) {
+          item.committed = true
+          item.warning = undefined
+        } else {
+          item.state = 'cancelled'
+          item.rejected = true
+          item.warning = outcome.warning
+        }
+        if (this.dispatching === item.id) this.dispatching = undefined
+        this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+      })
+      if (item.committed || item.rejected) return
       if (!sessionStartCommand(item.userText, this.session)) item.committed = true
       if (this.dispatching === item.id) this.dispatching = undefined
       this.emit(item)

@@ -11,6 +11,7 @@ import { engineDriver } from './engine-drivers'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
+export type TerminalCommandOutcome = { committed: true } | { rejected: true; warning: string }
 
 export interface PendingCommand {
   id: string
@@ -20,6 +21,8 @@ export interface PendingCommand {
   target?: string
   createdAt: number
   deliveredAt: number
+  /** Close the owning queue record before publishing the final receipt. */
+  onSettled?: (outcome: TerminalCommandOutcome) => void
 }
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -55,12 +58,18 @@ export function sessionStartCommand(
 }
 
 /** Remember a terminal-delivered command whose completion SessionStart reports. */
-export function trackTerminalCommand(session: PtySession, id: string, text: string, createdAt: number): void {
+export function trackTerminalCommand(
+  session: PtySession,
+  id: string,
+  text: string,
+  createdAt: number,
+  onSettled?: (outcome: TerminalCommandOutcome) => void,
+): void {
   const command = sessionStartCommand(text, session)
   if (!command) return
   const list = pending.get(session) ?? []
   if (list.some((item) => item.id === id)) return
-  list.push({ id, text, createdAt, deliveredAt: Date.now(), ...command })
+  list.push({ id, text, createdAt, deliveredAt: Date.now(), onSettled, ...command })
   if (list.length > MAX_PENDING) list.shift()
   pending.set(session, list)
   delivered.get(session)?.(list[list.length - 1]!)
@@ -97,18 +106,7 @@ export function settleTerminalCommand(
     )
   const index = itemToSettle ? list.indexOf(itemToSettle) : -1
   if (index < 0) return false
-  const [item] = list.splice(index, 1)
-  const receipt = {
-    type: 'session:submission',
-    sessionId: session.id,
-    id: item!.id,
-    text: item!.text,
-    state: 'fallback',
-    cancelable: false,
-    committed: true,
-    createdAt: item!.createdAt,
-  }
-  remember(session, receipt)
+  finish(session, list[index]!, { committed: true })
   return true
 }
 
@@ -125,19 +123,24 @@ export function refuseTerminalCommand(
   const index =
     list?.findIndex((item) => item.source === source && (commandId === undefined || item.id === commandId)) ?? -1
   if (index < 0) return false
-  const [item] = list!.splice(index, 1)
+  finish(session, list![index]!, { rejected: true, warning: reason })
+  return true
+}
+
+/** Queue ownership and receipt ownership end together, before any client callback. */
+function finish(session: PtySession, item: PendingCommand, outcome: TerminalCommandOutcome): void {
+  untrackTerminalCommand(session, item.id)
+  item.onSettled?.(outcome)
   remember(session, {
     type: 'session:submission',
     sessionId: session.id,
-    id: item!.id,
-    text: item!.text,
-    state: 'cancelled',
-    rejected: true,
+    id: item.id,
+    text: item.text,
+    state: 'committed' in outcome ? 'fallback' : 'cancelled',
     cancelable: false,
-    warning: reason,
-    createdAt: item!.createdAt,
+    ...outcome,
+    createdAt: item.createdAt,
   })
-  return true
 }
 
 function remember(session: PtySession, receipt: Record<string, unknown>): void {
