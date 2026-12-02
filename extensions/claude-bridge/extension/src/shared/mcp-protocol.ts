@@ -19,6 +19,7 @@ export type ClientMessage =
     }
   | { type: 'agent:set-default-engine'; engine: import('./types').AgentEngine }
   | { type: 'codex:models' }
+  | { type: 'engine:models'; engine: import('./types').AgentEngine; preferences?: true }
   | { type: 'session:input'; data: string }
   | { type: 'session:interrupt' }
   | { type: 'session:warm' }
@@ -69,7 +70,7 @@ export type ClientMessage =
   | { type: 'session:codex-collaboration'; sessionId: string; mode: 'default' | 'plan' }
   | { type: 'session:change-effort'; effort: string }
   | { type: 'session:change-model'; model: string }
-  | { type: 'session:switch-engine'; engine: 'claude' | 'codex'; model: string }
+  | { type: 'session:switch-engine'; engine: import('./types').AgentEngine; model: string }
   | { type: 'session:delete-data'; conversationId: string }
   | {
       type: 'hook:response'
@@ -113,6 +114,7 @@ export type ClientMessage =
 // Server → VSIX bridge host
 export type ServerMessage =
   | { type: 'session:claude-permissions'; sessionId: string; available: string[]; selected?: string; requested?: string; reason?: string }
+  | { type: 'session:delete-result'; conversationId: string; ok: boolean; error?: string }
   | { type: 'commands:request' }
   | {
       type: 'commands:snapshot'
@@ -144,6 +146,7 @@ export type ServerMessage =
     }
   | ({ type: 'agent:preferences' } & import('./types').AgentPreferencesPayload)
   | ({ type: 'codex:models' } & import('./types').CodexModelsPayload)
+  | ({ type: 'engine:models' } & import('./types').EngineModelsPayload)
   | ({ type: 'codex:auth'; sessionId?: string } & import('./types').CodexAccountInfo)
   | { type: 'session:output'; data: string }
   | { type: 'session:exit'; code: number; sessionId: string }
@@ -200,7 +203,7 @@ export type ServerMessage =
       effort?: string
       model?: string
       /** Set when the chat moved to another engine (session:switch-engine). */
-      engine?: 'claude' | 'codex'
+      engine?: import('./types').AgentEngine
       engineSwitch?: { prepareMs: number; startMs: number; contextBytes?: number }
     }
   /** The engine switch was refused; the chat keeps running as it was. */

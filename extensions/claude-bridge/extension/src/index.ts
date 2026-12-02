@@ -19,6 +19,7 @@ import { ipcMain } from "@kaminide/host-compat"
 import { relayToolUsage } from './tool-usage-relay'
 import { configureTransientNotice } from "./main/notifications/toast-window"
 import { sweepOutputDirectory } from "./main/mcp/tools/shell-output"
+import { isAgentEngine } from "./shared/types"
 
 const CHAT_VIEW_ID = "claudeBridgeChat"
 // Plan / Todos / Agents / Console are SEPARATE tools (own auxiliarybar container
@@ -147,8 +148,8 @@ export function activate(context: vscode.ExtensionContext): void {
     // executeCommand — e2e зовут их вместо эмуляции кликов).
     vscode.commands.registerCommand("claude-bridge.sendMessage", (text: unknown) =>
       typeof text === "string" && host.cmdSendMessage(text)),
-    vscode.commands.registerCommand("claude-bridge.changeModel", (model: unknown) =>
-      typeof model === "string" && host.cmdChangeModel(model)),
+    vscode.commands.registerCommand("claude-bridge.changeModel", (model: unknown, engine?: unknown) =>
+      typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : undefined)),
     vscode.commands.registerCommand("claude-bridge.changeEffort", (effort: unknown) =>
       typeof effort === "string" && host.cmdChangeEffort(effort)),
     vscode.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),

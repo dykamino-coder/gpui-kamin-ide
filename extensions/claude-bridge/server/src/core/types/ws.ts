@@ -268,10 +268,13 @@ export type ClientToServerMsg =
   | WsMsgHookResponse
   | WsMsgAgentSetDefaultEngine
   | WsMsgCodexModelsRequest
+  | WsMsgEngineModelsRequest
 
 /** Per-user "main agent": the engine new chats open with. Needs an authenticated socket.
  *  The server answers, and also pushes after every session:created, with
- *  `{ type: 'agent:preferences', defaultEngine, auth }`; clients send that engine
+ *  `{ type: 'agent:preferences', defaultEngine, auth, engines }` (`engines`:
+ *  the registered engines with what the chat client builds its menus from,
+ *  session-ws-agent.ts agentEngineInfos); clients send that engine
  *  explicitly in session:create. `auth` says which engines the server is signed
  *  in to (`{ claude: { loggedIn, reason }, codex: {...} }`, loggedIn null =
  *  unknown); it is pushed again on every sign-in or sign-out. A signed-out
@@ -286,6 +289,17 @@ export interface WsMsgCodexModelsRequest {
   type: 'codex:models'
   /** Bridge token; lets the selector ask before any session exists. */
   token?: string
+}
+
+/** An engine's models for the selector, from its driver (EngineDriver.listModels). */
+export interface WsMsgEngineModelsRequest {
+  type: 'engine:models'
+  engine: string
+  /** Bridge token; lets the selector ask before any session exists. */
+  token?: string
+  /** Also answer with a fresh agent:preferences (one request of a selector
+   *  opening carries it). */
+  preferences?: boolean
 }
 
 // -- Server → client host --
@@ -437,6 +451,8 @@ export type ServerToClientMsg =
       requested?: string
       reason?: string
     }
+  /** The outcome of session:delete-data; a failed deletion kept the data. */
+  | { type: 'session:delete-result'; conversationId: string; ok: boolean; error?: string }
   | { type: 'commands:request' }
   | { type: 'commands:snapshot'; snapshot: import('../../shared/commands').CommandSnapshot }
   | { type: 'commands:output'; id: string; output: string }

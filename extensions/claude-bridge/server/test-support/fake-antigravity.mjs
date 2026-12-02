@@ -38,7 +38,8 @@ if (args.join(' ') === '--output-format json -p /usage') {
     description,
     window,
     remaining_fraction,
-    reset_time: '2026-01-01T00:00:00Z',
+    // agy's format (live 1.5.21, 02.12): UTC "MM/DD/YYYY HH:MM:SS".
+    reset_time: '01/01/2099 05:00:00',
   })
   process.stdout.write(
     `${JSON.stringify({
@@ -52,9 +53,12 @@ if (args.join(' ') === '--output-format json -p /usage') {
           groups: [
             {
               name: 'Fake models',
+              // As agy's: the group's description lists the models it counts.
+              description: 'Models within this group: Fake Pro, Fake Flash, Fake Google Model',
               buckets: [
-                bucket('fake_weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
-                bucket('fake_5h', 'Fake hourly', '', '5h', 0.5),
+                // Ids as agy's Gemini group names them (gemini-5h, gemini-weekly).
+                bucket('gemini-weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
+                bucket('gemini-5h', 'Fake hourly', '', '5h', 0.5),
               ],
             },
           ],
@@ -412,7 +416,14 @@ async function turn(text) {
   connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
   ranTurn = true
-  step('USER_INPUT', 'USER_EXPLICIT', { content: text })
+  // As agy 1.5.21 live: under --mode plan each request is its /plan slash command.
+  // The request's metadata names the command a Slash Command, as agy's does.
+  const plan = args[args.indexOf('--mode') + 1] === 'plan' && args.includes('--mode')
+  const request = plan ? `/plan ${text}` : text
+  const metadata = plan
+    ? '\n<ADDITIONAL_METADATA>\n/plan is a [Slash Command]:\n<PLAN>Plan carefully.</PLAN>\n</ADDITIONAL_METADATA>'
+    : ''
+  step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
     step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })

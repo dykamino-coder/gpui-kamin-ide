@@ -4,7 +4,8 @@ import { Dropdown } from './Dropdown'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
 import { currentEffort } from '../../signals/ui'
-import { codexCatalog } from '../../signals/agent'
+import { engineCatalogs, engineInfo } from '../../signals/agent'
+import { entryOf, modelsOf } from '../../lib/model-options'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 
@@ -21,35 +22,37 @@ const EFFORT_OPTIONS = [
   { value: 'max', icon: 'fa-brain', name: 'Max', description: 'Maximum reasoning depth' },
 ] as const
 
-/** Shown when a ChatGPT chat runs on a level Bridge does not know: the
- *  app-server reported none and the catalog names no default for the model, so
- *  turns go without effort and the engine picks its own. */
+/** Shown when a chat of an engine that reports its level has not reported one
+ *  and its list names no default for the model: turns go without effort and
+ *  the engine picks its own. */
 const ENGINE_DEFAULT = { value: 'default', icon: 'fa-circle-half-stroke', name: 'Default', description: "The engine's own level" } as const
 
 interface EffortOption { value: string; icon: string; name: string; description: string }
 
-function codexOption(value: string): EffortOption {
+function levelOption(value: string): EffortOption {
   return EFFORT_OPTIONS.find(option => option.value === value)
     ?? { value, icon: 'fa-brain', name: value[0]!.toUpperCase() + value.slice(1), description: 'Model-supported reasoning effort' }
 }
 
-export function codexEffortOptions(levels: readonly string[] | undefined): readonly EffortOption[] {
+/** The levels an engine reports for a model (the standard ones but Max when it
+ *  reports none), each a known level's look or a plain one. */
+export function reportedEffortOptions(levels: readonly string[] | undefined): readonly EffortOption[] {
   if (!levels?.length) return EFFORT_OPTIONS.filter(option => option.value !== 'max')
-  return [...new Set(levels)].filter(value => /^[a-z0-9_-]{1,32}$/.test(value)).map(codexOption)
+  return [...new Set(levels)].filter(value => /^[a-z0-9_-]{1,32}$/.test(value)).map(levelOption)
 }
 
-/** The level the selector shows for a tab. A Claude chat without a level runs
- *  on `--effort high` (server session-env.ts), so High is its truth. A ChatGPT
- *  chat reports the level its turns are sent with (server session-codex.ts);
- *  until it does, or when it has none, the selector says Default instead of
- *  naming a level the engine does not run with (REAL-121). */
+/** The level the selector shows for a tab. An engine that reports its level
+ *  (registry `reportsEffort`) shows what its chat runs with; until it says, or
+ *  when it has none, the selector says Default instead of naming a level the
+ *  engine does not run with (REAL-121). An engine that does not report it runs
+ *  the user's pick, `--effort high` without one (server session-env.ts). */
 export function effortShown(
   tab: { engine?: string | null; effort?: string | null } | undefined,
   lastPicked: string | null | undefined,
 ): EffortOption {
-  const codex = tab?.engine === 'codex'
-  const effort = codex ? tab?.effort : (tab?.effort ?? lastPicked)
-  if (codex) return effort ? codexOption(effort) : ENGINE_DEFAULT
+  const own = engineInfo(tab?.engine).reportsEffort
+  const effort = own ? tab?.effort : (tab?.effort ?? lastPicked)
+  if (own) return effort ? levelOption(effort) : ENGINE_DEFAULT
   return EFFORT_OPTIONS.find(o => o.value === effort) ?? EFFORT_OPTIONS[2]
 }
 
@@ -60,14 +63,19 @@ export function EffortDropdown(): JSX.Element {
   const activeTab = tabId ? tabs.value.find(t => t.id === tabId) : undefined
   const current = effortShown(activeTab, currentEffort.value)
   const effort = current.value
-  const models = codexCatalog.value?.models
-  const model = activeTab?.model
-    ? models?.find(entry => entry.model === activeTab.model || entry.id === activeTab.model)
-    : models?.find(entry => entry.isDefault)
-  const options = activeTab?.engine === 'codex' ? codexEffortOptions(model?.reasoningEfforts) : EFFORT_OPTIONS
+  const info = engineInfo(activeTab?.engine)
+  // The levels of the chat's model as its engine lists them (for a family whose
+  // levels are variants, those variants); an engine that reports none for a
+  // listed model offers the standard ones.
+  const models = modelsOf(info.id, engineCatalogs.value[info.id]?.models)
+  const entry = activeTab?.model ? entryOf(activeTab.model, models) : models.find(m => m.isDefault)
+  // `efforts` (even empty): the levels are the entry's own variants, exactly.
+  const options = entry?.efforts ? entry.reasoningEfforts.map(levelOption)
+    : entry || info.reportsEffort ? reportedEffortOptions(entry?.reasoningEfforts)
+      : EFFORT_OPTIONS
 
   function handleSelect(value: string): void {
-    if (activeTab?.engine !== 'codex') currentEffort.value = value
+    if (!info.reportsEffort) currentEffort.value = value
     setOpen(false)
     if (!tabId) return
     if (value === 'default') return

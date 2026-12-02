@@ -179,6 +179,7 @@ export const SEND: Record<string, string> = {
   changeModel: 'change-model',
   // Agent engine: GPT list + ChatGPT state, the main agent, a chat on the other agent.
   requestCodexModels: 'codex:models',
+  requestEngineModels: 'engine:models',
   setDefaultEngine: 'agent:set-default-engine',
   newAgentSession: 'agent:new-session',
   openFolder: 'open-folder',
@@ -235,6 +236,7 @@ export const EVENT: Record<string, string> = {
   onSessionRestarted: 'session-restarted',
   onAgentPreferences: 'agent-preferences',
   onCodexModels: 'codex-models',
+  onEngineModels: 'engine-models',
   onCodexAuth: 'codex-auth',
   onConsoleReset: 'bridge:console-reset',
   onMcpTestLog: 'mcp:test-log',
