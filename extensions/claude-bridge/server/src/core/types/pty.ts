@@ -111,6 +111,14 @@ export interface PtySession {
    *  JSON (undefined: nothing). A throw answers HTTP 500, so the relay applies
    *  its per-event failure answer. */
   nativeHooks?: (event: string, payload: Record<string, unknown>) => object | undefined | Promise<object | undefined>
+  /** Set by an engine driver that takes the chat's permission mode as a launch
+   *  setting (SessionConfig.permissionMode): the modes the chat may pick. A
+   *  change restarts the engine with it (permission-modes.ts). */
+  permissionModes?: readonly string[]
+  /** Called when the user's Stop is about to reach the engine as Ctrl+C
+   *  (claude-turn.ts interruptClaudeTurn): a driver whose engine reports no
+   *  end for an interrupted turn ends it on its next idle state. */
+  onUserInterrupt?: () => void
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else
@@ -277,6 +285,9 @@ export interface SessionConfig {
   pristineClaudeId?: string
   /** Explicit, per-conversation selection accepted by Bridge for the native CLI launch. */
   claudePermissionMode?: import('../pty/claude-permissions').ClaudeMode
+  /** The chat's permission mode for an engine whose driver declares its modes
+   *  (PtySession.permissionModes); the driver turns it into launch flags. */
+  permissionMode?: string
   /** Working directory for Claude CLI */
   cwd?: string
   /** Initial terminal dimensions */

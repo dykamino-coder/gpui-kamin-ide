@@ -29,3 +29,12 @@ export function sessionToolCatalog(session: CatalogSource) {
 export function sessionOffersTool(session: PtySession, name: string): boolean {
   return sessionToolCatalog(session).tools.some((tool) => tool.name === name)
 }
+
+/** Whether the gateway's tool `name` only reads (its MCP `readOnlyHint`
+ *  annotation). A tool without the annotation, such as an external tool,
+ *  is treated as one that changes something. */
+export function sessionToolReadOnly(session: PtySession, name: string): boolean {
+  const tool = sessionToolCatalog(session).tools.find((t) => t.name === name) as
+    { annotations?: { readOnlyHint?: boolean } } | undefined
+  return tool?.annotations?.readOnlyHint === true
+}

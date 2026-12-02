@@ -197,7 +197,8 @@ export const session = z.object({
   id: str,
   userName: str,
   tokenId: str,
-  engine: z.enum(['claude', 'codex']),
+  // Every registered engine's chats are listed, an Antigravity one too.
+  engine: dashboardEngineId,
   cwd: str,
   state: str,
   createdAt: str,

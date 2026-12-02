@@ -537,6 +537,8 @@ interface StartOptions {
   effort?: string
   /** false: do not wait for the prompt (a CLI stopped before it). */
   prompt?: boolean
+  /** More of the chat's launch config (permission mode, extra flags). */
+  config?: Partial<EngineLaunch['config']>
 }
 
 /** The test server is Bridge on config.port: the real MCP gateway
@@ -606,6 +608,7 @@ async function start(options: StartOptions = {}) {
       ...(options.cwd ? { cwd: options.cwd } : {}),
       resumeConversationId: resume?.cliConversationId ?? undefined,
       deferTranscript: deferred,
+      ...options.config,
       carryRegistrations: {
         // Внешний инструмент клиента; Read — встроенный инструмент шлюза.
         registeredTools: [{ name: 'ClientLookup', description: 'Client lookup', inputSchema: { type: 'object' } }],
@@ -1191,31 +1194,51 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(chat(cli.projection()).filter((row) => row.level === 'error')).toHaveLength(1)
   }, 40000)
 
-  it('interrupts a running turn from the chat Stop path and keeps the CLI for the next turn', async () => {
+  it("does not end a turn whose output quotes agy's interrupt line", async () => {
     const cli = await start()
     const { sessionCliControl } = await import('./session-cli-control')
-    const { interruptClaudeTurn } = await import('./claude-turn')
-    const { writeInputToSession } = await import('./session-io')
-    cli.session.pty.write('slow\r')
-    await expect
-      .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
-      .toBe(true)
-    expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
-    interruptClaudeTurn(
-      cli.session.id,
-      () => cli.session,
-      (_id, data) => writeInputToSession(cli.session, data),
-    )
-    await expect
-      .poll(() => chat(cli.projection()).at(-1), { timeout: 15000 })
-      .toMatchObject({ type: 'system', level: 'info', content: 'Interrupted by user', interruptedByUser: true })
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
-    expect(cli.session.state).toBe('running')
-    cli.session.pty.write('after interrupt\r')
+    cli.session.pty.write('say-interrupted\r')
     await expect
       .poll(() => chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
-      .toBe('Fake response: after interrupt')
+      .toBe('Fake response: say-interrupted')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    expect(chat(cli.projection()).filter((row) => row.content === 'Interrupted by user')).toHaveLength(0)
   }, 40000)
+
+  // `idle`: agy 1.5.20 live (02.12) sends no Stop hook after Ctrl+C, only its
+  // idle status: Bridge's own Ctrl+C plus idle ends the turn. `hook`: Stop
+  // USER_CANCELED (docs/hooks).
+  it.each(['hook', 'idle'])(
+    'interrupts a running turn (%s end) and keeps the CLI for the next turn',
+    async (end) => {
+      if (end === 'idle') vi.stubEnv('FAKE_AGY_CANCEL', 'screen')
+      const cli = await start()
+      const { sessionCliControl } = await import('./session-cli-control')
+      const { interruptClaudeTurn } = await import('./claude-turn')
+      const { writeInputToSession } = await import('./session-io')
+      cli.session.pty.write('slow\r')
+      await expect
+        .poll(() => fs.existsSync(path.join(cli.session.settingsDir, 'fake-slow.running')), { timeout: 15000 })
+        .toBe(true)
+      expect(sessionCliControl(cli.session)?.liveWork()).toBe('turn')
+      interruptClaudeTurn(
+        cli.session.id,
+        () => cli.session,
+        (_id, data) => writeInputToSession(cli.session, data),
+      )
+      await expect
+        .poll(() => chat(cli.projection()).at(-1), { timeout: 15000 })
+        .toMatchObject({ type: 'system', level: 'info', content: 'Interrupted by user', interruptedByUser: true })
+      await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+      expect(cli.session.state).toBe('running')
+      cli.session.pty.write('after interrupt\r')
+      await expect
+        .poll(() => chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, { timeout: 15000 })
+        .toBe('Fake response: after interrupt')
+      expect(chat(cli.projection()).filter((row) => row.content === 'Interrupted by user')).toHaveLength(1)
+    },
+    40000,
+  )
 
   it('refuses a second server on the same Antigravity home and the operator home', async () => {
     const { prepareAntigravityHome, assertBridgeOwnedAntigravityHome } = await import('./antigravity-home')
@@ -1555,5 +1578,121 @@ describe('Antigravity model and effort through its driver', () => {
     expect(await run(['--model', 'fake-flash', '--effort', 'low'])).toContain(
       '--effort is not supported for model "fake-flash"',
     )
+  }, 40000)
+})
+
+describe('Antigravity permission modes, launch flags and native data', () => {
+  it('launches the picked mode as agy --mode, then the debug log and the session flags, and reports the modes', async () => {
+    vi.stubEnv('BRIDGE_CLI_DEBUG_LOG', '1')
+    const cli = await start({ config: { permissionMode: 'plan', extraArgs: ['--add-dir', '/fake/extra'] } })
+    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toEqual([
+      '--mode',
+      'plan',
+      '--model',
+      'fake-google-model',
+      '--log-file',
+      path.join(cli.session.settingsDir, 'cli-debug.log'),
+      '--add-dir',
+      '/fake/extra',
+    ])
+    const { AGY_PERMISSION_MODES } = await import('./antigravity-launch')
+    expect(cli.session.permissionModes).toEqual(AGY_PERMISSION_MODES)
+    const { publishClaudePermissions } = await import('./claude-permissions')
+    publishClaudePermissions(cli.session)
+    expect(cli.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
+      available: ['default', 'plan'],
+      selected: 'plan',
+      requested: 'plan',
+    })
+    const { engineModeChangeBlocker } = await import('./permission-modes')
+    expect(engineModeChangeBlocker(cli.session, 'bypassPermissions')).toBe('This engine has no such permission mode.')
+    // agy's accept-edits would change nothing for gateway tools: not offered.
+    expect(engineModeChangeBlocker(cli.session, 'acceptEdits')).toBe('This engine has no such permission mode.')
+    expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
+  }, 40000)
+
+  it('in plan runs only the gateway tools marked read-only: a write is refused, a read reaches the client', async () => {
+    const cli = await start({ config: { permissionMode: 'plan' } })
+    cli.session.pty.write('tool write\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool write')
+    expect(cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Write')).toBe(false)
+    cli.session.pty.write('tool read\r')
+    await expect
+      .poll(() => cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Read'), { timeout: 15000 })
+      .toBe(true)
+    const { sessionToolReadOnly } = await import('./mcp-session-catalog')
+    expect(sessionToolReadOnly(cli.session, 'Read')).toBe(true)
+    expect(sessionToolReadOnly(cli.session, 'Bash')).toBe(false)
+    // An external tool carries no read-only annotation: plan refuses it.
+    expect(sessionToolReadOnly(cli.session, 'ClientLookup')).toBe(false)
+  }, 40000)
+
+  it('in default passes a write to the client permission policy', async () => {
+    const cli = await start()
+    cli.session.pty.write('tool write\r')
+    await expect
+      .poll(() => cli.messages.some((m) => m.type === 'mcp:call' && m.toolName === 'Write'), { timeout: 15000 })
+      .toBe(true)
+  }, 40000)
+
+  it('runs agy own review by default and refuses a session flag that contradicts the picked mode', async () => {
+    const plain = await start()
+    const argv = JSON.parse(fs.readFileSync(path.join(plain.session.settingsDir, 'fake-args.json'), 'utf8'))
+    expect(argv).toEqual(['--model', 'fake-google-model'])
+    await expect(
+      start({
+        dir: path.join(root, 'conflict'),
+        config: { permissionMode: 'plan', extraArgs: ['--mode', 'auto'] },
+      }),
+    ).rejects.toThrow('Conflicting launch flags')
+  }, 40000)
+
+  it('keeps a mode picked before agy named the conversation for its cold resume', async () => {
+    const cli = await start({ config: { permissionMode: 'plan' } })
+    cli.session.pty.write('first text\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).toBeTruthy()
+    const { restoredClaudeMode } = await import('./permission-selections')
+    expect(
+      restoredClaudeMode(cli.session.tokenId, cli.session.cliConversationId!, cli.session.settingsDir, (id) => id),
+    ).toBe('plan')
+  }, 40000)
+
+  it('deletes a conversation this session directory ran from the shared home, and no other', async () => {
+    const cli = await start()
+    cli.session.pty.write('first text\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).toBeTruthy()
+    const id = cli.session.cliConversationId!
+    const app = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli')
+    await expect.poll(() => fs.existsSync(path.join(app, 'brain', id)), { timeout: 15000 }).toBe(true)
+    const { antigravityDriver } = await import('./antigravity-launch')
+    const other = '00000000-0000-4000-8000-000000000000'
+    fs.mkdirSync(path.join(app, 'brain', other), { recursive: true })
+    // Not this directory's conversation: nothing is run.
+    await antigravityDriver.forgetNative!(cli.session.settingsDir, other)
+    expect(fs.existsSync(path.join(app, 'brain', other))).toBe(true)
+    await expect.poll(() => fs.existsSync(`${cli.projection()}.steps`), { timeout: 15000 }).toBe(true)
+    await antigravityDriver.forgetNative!(cli.session.settingsDir, id)
+    expect(fs.existsSync(path.join(app, 'brain', id))).toBe(false)
+    expect(fs.existsSync(`${cli.projection()}.steps`)).toBe(false)
+    expect(fs.readFileSync(path.join(app, 'fake-cleaned.txt'), 'utf8')).toBe(`${id}\n`)
+    // Repeated (agy: "not found"): nothing left to delete, not a failure.
+    await antigravityDriver.forgetNative!(cli.session.settingsDir, id)
+  }, 40000)
+
+  it('fails the deletion when agy cannot delete the conversation, keeping its data', async () => {
+    const cli = await start()
+    cli.session.pty.write('first text\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).toBeTruthy()
+    const id = cli.session.cliConversationId!
+    const app = path.join(root, 'antigravity-home', '.gemini', 'antigravity-cli')
+    await expect.poll(() => fs.existsSync(path.join(app, 'conversations', `${id}.db`)), { timeout: 15000 }).toBe(true)
+    vi.stubEnv('FAKE_AGY_CLEAN_FAIL', '1')
+    const { antigravityDriver } = await import('./antigravity-launch')
+    await expect(antigravityDriver.forgetNative!(cli.session.settingsDir, id)).rejects.toThrow(
+      'Antigravity could not delete this conversation',
+    )
+    expect(fs.existsSync(path.join(app, 'conversations', `${id}.db`))).toBe(true)
+    expect(fs.existsSync(path.join(app, 'brain', id))).toBe(true)
   }, 40000)
 })

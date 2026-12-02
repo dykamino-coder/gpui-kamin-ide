@@ -2,9 +2,15 @@
 // from this terminal, and retain explicit launch choices across a cold resume.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
-import { getDataDir } from '../stats/database/lifecycle'
 import type { PtySession } from './types'
+import { isClaudeMode, retainModeSelection, selectableClaudeModes, type ClaudeMode } from './permission-selections'
+export {
+  forgetClaudeMode,
+  isClaudeMode,
+  restoredClaudeMode,
+  selectableClaudeModes,
+  type ClaudeMode,
+} from './permission-selections'
 import { getSessionInputSnapshot } from './session-input-coordinator'
 import { sessionCliControl } from './session-cli-control'
 import { hibernationBlocker } from './session-hibernation'
@@ -12,12 +18,8 @@ import { sendToClient } from './session-io'
 import { activeSegment, loadManifest } from '../conversation/manifest'
 import { nativeTranscriptPath, slugDirOf } from '../conversation/conversation'
 import type { HookInputPayload } from '../hooks/types'
+import { publishEngineModes } from './permission-modes'
 
-export const selectableClaudeModes = ['default', 'acceptEdits', 'plan'] as const
-export type ClaudeMode = (typeof selectableClaudeModes)[number]
-export function isClaudeMode(mode: unknown): mode is ClaudeMode {
-  return selectableClaudeModes.some((candidate) => candidate === mode)
-}
 const observed = new WeakMap<PtySession, { mode: string; id: string }>()
 // SessionStart is the native CLI's prompt-ready signal before a transcript exists.
 const pristineIds = new WeakMap<PtySession, string>()
@@ -28,6 +30,8 @@ export function observedClaudeMode(session: PtySession): string | undefined {
 }
 export function publishClaudePermissions(session: PtySession, reason?: string) {
   if (session.engine === 'codex') return
+  // An engine whose driver declares its modes reports them itself.
+  if (session.permissionModes) return publishEngineModes(session, session.permissionModes, reason)
   const selected = observedClaudeMode(session)
   const supported =
     selected !== undefined || pristineIds.has(session) || sessionCliControl(session)?.pinnedModReady() === true
@@ -69,69 +73,11 @@ export function observeClaudePermission(session: PtySession, payload: HookInputP
   observed.set(session, { mode, id: payload.session_id })
   publishClaudePermissions(session)
 }
-const digest = (value: string) => createHash('sha256').update(value).digest('hex')
-
-function ownerStore(owner: string) {
-  const file = path.join(getDataDir(), 'claude-permission-selections', digest(owner) + '.json')
-  let values: Record<string, { id: string; mode: ClaudeMode }>
-  try {
-    values = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    values = {}
-  }
-  if (!values || typeof values !== 'object' || Array.isArray(values))
-    throw new Error('The saved Claude permission choices are unreadable.')
-  return { file, values }
-}
-export function restoredClaudeMode(
-  owner: string,
-  id: string | undefined,
-  directory: string,
-  canonical: (id: string) => string,
-): ClaudeMode | undefined {
-  if (!id) return
-  const { values } = ownerStore(owner)
-  const keyed = values[digest(id)]
-  // An inline /resume can share a directory between distinct conversations.
-  // Only a confirmed compact chain lets the directory receipt identify its successor.
-  const key = Object.hasOwn(values, digest(id)) ? digest(id) : digest(directory)
-  if (!Object.hasOwn(values, key)) return
-  const entry = values[key]
-  if (!entry || typeof entry !== 'object') throw new Error('The saved Claude permission mode is unreadable.')
-  if (typeof entry.id !== 'string' || !isClaudeMode(entry.mode))
-    throw new Error('The saved Claude permission mode is unreadable.')
-  if (keyed || canonical(entry.id) === id) return entry.mode
-}
-
 export function retainClaudeMode(session: PtySession, mode: ClaudeMode, alias?: string): void {
-  const { file, values } = ownerStore(session.tokenId)
   const id = session.conversation?.id ?? session.cliConversationId ?? pristineIds.get(session)
   if (!id) throw new Error('Claude has not reported the conversation identity.')
   // One atomic write covers the current ID, compaction and multi-engine handoff.
-  for (const key of [session.settingsDir, session.cliConversationId, id, alias])
-    if (key) values[digest(key)] = { id, mode }
-  writeSelections(file, values)
-}
-
-function writeSelections(file: string, values: ReturnType<typeof ownerStore>['values']) {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = file + '.' + randomUUID() + '.tmp'
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(values), { mode: 0o600 })
-    fs.renameSync(tmp, file)
-  } finally {
-    fs.rmSync(tmp, { force: true })
-  }
-}
-
-export function forgetClaudeMode(owner: string, id: string): void {
-  const { file, values } = ownerStore(owner)
-  const group = values[digest(id)]?.id ?? id
-  const keys = Object.keys(values).filter((k) => k === digest(id) || values[k]?.id === group)
-  if (!keys.length) return
-  for (const key of keys) delete values[key]
-  writeSelections(file, values)
+  retainModeSelection(session.tokenId, id, mode, [session.settingsDir, session.cliConversationId ?? undefined, alias])
 }
 
 function currentSegment(session: PtySession) {
