@@ -6,13 +6,31 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { antigravityDriver } from './antigravity-launch'
 import type { LogItem } from '../conversation/unified-log'
-import { importedAntigravityStep } from './antigravity-journal'
+import { antigravityDatabase, hasAntigravitySteps, importedAntigravityStep } from './antigravity-journal'
 import { AntigravityTranscript } from './antigravity-transcript'
 
 let home = ''
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-native-'))
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', home)
+})
+
+it('does not resume a database named at startup before any step was written', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const file = antigravityDatabase(id)!
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, 'not a database')
+  expect(hasAntigravitySteps(id)).toBe(false)
+  fs.rmSync(file)
+  const db = new Database(file)
+  try {
+    db.exec('CREATE TABLE steps (idx integer PRIMARY KEY)')
+    expect(hasAntigravitySteps(id)).toBe(false)
+    db.exec('INSERT INTO steps VALUES (0)')
+    expect(hasAntigravitySteps(id)).toBe(true)
+  } finally {
+    db.close()
+  }
 })
 
 it('preserves native Bridge calls, complete results and image bytes; projections do not duplicate imports', async () => {
