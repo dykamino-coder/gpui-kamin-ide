@@ -232,9 +232,9 @@ impl FarSkipped {
     /// Register only subtrees omitted by the actual paint, never a probe.
     pub(crate) fn mark(window: &gpui::Window, ids: impl IntoIterator<Item = u64>) {
         if let Some(far) = window.render_context::<Self>() {
-            far.0
-                .borrow_mut()
-                .extend(ids.into_iter().filter(|&id| id != 0));
+            let mut skipped = far.0.take();
+            skipped.extend(ids.into_iter().filter(|&id| id != 0));
+            far.0.replace(skipped);
         }
     }
 }
