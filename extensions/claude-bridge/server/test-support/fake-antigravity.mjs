@@ -38,7 +38,8 @@ if (args.join(' ') === '--output-format json -p /usage') {
     description,
     window,
     remaining_fraction,
-    reset_time: '2026-01-01T00:00:00Z',
+    // agy's format (live 1.5.21, 02.12): UTC "MM/DD/YYYY HH:MM:SS".
+    reset_time: '01/01/2099 05:00:00',
   })
   process.stdout.write(
     `${JSON.stringify({
@@ -52,9 +53,12 @@ if (args.join(' ') === '--output-format json -p /usage') {
           groups: [
             {
               name: 'Fake models',
+              // As agy's: the group's description lists the models it counts.
+              description: 'Models within this group: Fake Pro, Fake Flash, Fake Google Model',
               buckets: [
-                bucket('fake_weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
-                bucket('fake_5h', 'Fake hourly', '', '5h', 0.5),
+                // Ids as agy's Gemini group names them (gemini-5h, gemini-weekly).
+                bucket('gemini-weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
+                bucket('gemini-5h', 'Fake hourly', '', '5h', 0.5),
               ],
             },
           ],
@@ -121,6 +125,27 @@ if (args[0] === 'models') {
   process.stdout.write(`Fetching available models...\n${CATALOG.map((row) => row.join('\t')).join('\n')}\n`)
   process.exit(0)
 }
+// `agy conversations clean --yes <id>...` as agy 1.5.21 live (02.12): only the
+// named database goes and brain/<id> stays; an unknown id deletes nothing and
+// fails `conversation "<id>" not found`; no id and no filter is refused.
+// FAKE_AGY_CLEAN_FAIL=1: the command fails for another reason.
+if (args[0] === 'conversations' && args[1] === 'clean') {
+  const appDir = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
+  if (!args.includes('--yes')) fail('confirmation required')
+  if (process.env.FAKE_AGY_CLEAN_FAIL === '1') fail('database is locked')
+  const ids = args.slice(2).filter((a) => !a.startsWith('-'))
+  if (!ids.length) fail('specify at least one filter (--older-than, --keep-recent, --min-size, or conversation IDs)')
+  for (const id of ids)
+    if (!fs.existsSync(path.join(appDir, 'conversations', `${id}.db`))) fail(`conversation "${id}" not found`)
+  for (const id of ids) {
+    fs.rmSync(path.join(appDir, 'conversations', `${id}.db`), { force: true })
+    fs.appendFileSync(path.join(appDir, 'fake-cleaned.txt'), `${id}\n`)
+  }
+  process.exit(0)
+}
+// agy 1.5.20: `--mode` takes accept-edits, auto or plan.
+if (args.includes('--mode') && !['accept-edits', 'auto', 'plan'].includes(value('--mode')))
+  fail(`invalid --mode ${value('--mode')}`)
 // Отказы настоящего agy 1.5.20 на флагах запуска (строки его ошибок).
 if (args.includes('--effort')) {
   const effort = value('--effort')
@@ -207,6 +232,9 @@ if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-se
 const transcript = path.join(app, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 fs.mkdirSync(path.dirname(transcript), { recursive: true })
+// agy keeps each conversation's database beside brain/ (clean deletes it).
+fs.mkdirSync(path.join(app, 'conversations'), { recursive: true })
+fs.writeFileSync(path.join(app, 'conversations', `${id}.db`), '', { flag: 'a' })
 // The transcript path the hooks and the status line report (test option). agy
 // 1.5.21 also keeps chunk files beside transcript.jsonl
 // (logs/chunks/transcript/00000000.jsonl); which path its payloads carry was not
@@ -388,7 +416,14 @@ async function turn(text) {
   connect().catch(() => {})
   await hook('PreInvocation', { invocationNum: 1, initialNumSteps: 0 })
   ranTurn = true
-  step('USER_INPUT', 'USER_EXPLICIT', { content: text })
+  // As agy 1.5.21 live: under --mode plan each request is its /plan slash command.
+  // The request's metadata names the command a Slash Command, as agy's does.
+  const plan = args[args.indexOf('--mode') + 1] === 'plan' && args.includes('--mode')
+  const request = plan ? `/plan ${text}` : text
+  const metadata = plan
+    ? '\n<ADDITIONAL_METADATA>\n/plan is a [Slash Command]:\n<PLAN>Plan carefully.</PLAN>\n</ADDITIONAL_METADATA>'
+    : ''
+  step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
   if (text.startsWith('fail')) {
     // docs/hooks: a system error ends the turn with terminationReason ERROR and `error`.
     step('ERROR_MESSAGE', 'SYSTEM', { status: 'ERROR', error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded' })
@@ -410,17 +445,29 @@ async function turn(text) {
     busy = false
     canceled = false
     await status('idle')
+    // FAKE_AGY_CANCEL=screen: as agy 1.5.20 live (02.12), only its own line and
+    // the prompt, no Stop hook.
+    if (process.env.FAKE_AGY_CANCEL === 'screen') {
+      process.stdout.write('\r\n  ⎿ Interrupted · What should Antigravity CLI do instead?\r\n' + PROMPT)
+      return
+    }
     await hook('Stop', { executionNum: 1, terminationReason: 'USER_CANCELED', fullyIdle: true })
     process.stdout.write('\r\nInterrupted\r\nagy> ')
     return
   }
-  const wanted = text === 'tool client' ? 'ClientLookup' : 'Read'
+  // The model's own text may quote agy's interrupt line: the turn goes on.
+  if (text === 'say-interrupted')
+    process.stdout.write('\r\n  ⎿ Interrupted · What should Antigravity CLI do instead?\r\n')
+  const wanted = text === 'tool client' ? 'ClientLookup' : text === 'tool write' ? 'Write' : 'Read'
   if (text.startsWith('tool ') && !tools.has(wanted)) {
     // The model has no declaration for the tool: it answers without calling it.
     respond({ content: `No Bridge MCP tools are available: ${text}` })
   } else if (text.startsWith('tool ') || text === 'native') {
     const tool = wanted
-    const input = { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
+    const input =
+      tool === 'Write'
+        ? { file_path: 'written.txt', content: 'fake write' }
+        : { path: text.endsWith('deny') ? 'denied.txt' : 'allowed.txt' }
     // A declared MCP tool is called by its name mcp_<server>_<tool> (agy's
     // format string mcp_%s_%s); run_command is a native tool.
     const [name, args] = text === 'native' ? ['run_command', { CommandLine: 'ls' }] : [`mcp_bridge_${tool}`, input]

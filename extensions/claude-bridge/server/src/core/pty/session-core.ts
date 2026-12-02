@@ -19,7 +19,13 @@ import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { transcriptEngine } from './transcript-engine'
 import { engineDriver, engineDrivers } from './engine-drivers'
 import { EngineResumeUnsupportedError } from './engine-driver'
-import { activeSegment, loadManifest, saveManifest, type ConversationManifest } from '../conversation/manifest'
+import {
+  activeSegment,
+  loadManifest,
+  manifestLayout,
+  saveManifest,
+  type ConversationManifest,
+} from '../conversation/manifest'
 import { nativeSerialized } from '../conversation/continuation'
 import {
   archiveConversation,
@@ -101,6 +107,11 @@ export async function createSession(
   config: SessionConfig = {},
   signal?: AbortSignal,
 ): Promise<PtySession> {
+  // Opening and deleting one conversation exclude each other for their whole
+  // duration (deleteSessionByConversationId awaits engines' native cleanup).
+  const opening = config.resumeConversationId ? conversationKey(tokenId, config.resumeConversationId) : undefined
+  if (opening && deletingConversations.has(opening)) throw new Error(CONVERSATION_BEING_DELETED)
+  if (opening) openingConversations.set(opening, (openingConversations.get(opening) ?? 0) + 1)
   // Over the running-CLI bound: the least recently used idle chat sleeps first.
   if (!config.isSubAgent) makeRoomForOneMore()
   const release = admission.reserve(tokenId)
@@ -123,8 +134,20 @@ export async function createSession(
     throw error
   } finally {
     release()
+    if (opening) {
+      const left = (openingConversations.get(opening) ?? 1) - 1
+      if (left > 0) openingConversations.set(opening, left)
+      else openingConversations.delete(opening)
+    }
   }
 }
+
+const CONVERSATION_BEING_DELETED = 'This conversation is being deleted.'
+const conversationKey = (tokenId: string, id: string) => `${tokenId}\0${id}`
+/** Conversations whose deletion runs, by token and id (logical and native). */
+const deletingConversations = new Set<string>()
+/** Conversations a createSession is opening (until it returns), with a count. */
+const openingConversations = new Map<string, number>()
 
 async function createAdmittedSession(
   ws: WS,
@@ -264,6 +287,9 @@ async function createAdmittedSession(
   if (config.resumeConversationId && driver.resume === 'unsupported') throw new EngineResumeUnsupportedError(engine)
   if (config.resumeConversationId && !manifest)
     await driver.prepareNativeResume?.(settingsDir, config.resumeConversationId)
+  // The id the chain led to may be one a deletion is removing.
+  if (config.resumeConversationId && deletingConversations.has(conversationKey(tokenId, config.resumeConversationId)))
+    throw new Error(CONVERSATION_BEING_DELETED)
 
   return driver.launch({
     ws,
@@ -1380,19 +1406,40 @@ export async function deleteSessionByConversationId(
   // A multi-engine conversation: every segment's directory, native transcript
   // and archive go too (only directories under this token's session root).
   const tokenRoots = tokenPaths.map((p) => path.resolve(p) + path.sep)
-  deleteConversationFiles(target.settingsDir, (dir) => {
-    const resolved = path.resolve(dir)
-    return tokenRoots.some((root) => resolved.startsWith(root)) && isPlainDirectory(resolved)
-  })
-  dropArchivedTranscript(conversationId)
-  forgetModelSelection(conversationId)
-  forgetEffortSelection(conversationId)
-  for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
-  fs.rmSync(target.settingsDir, { recursive: true, force: true })
-  // Do not follow a project-directory link even when an archive identified ownership.
-  if (isPlainDirectory(path.dirname(target.jsonlPath))) {
-    fs.rmSync(target.jsonlPath, { force: true })
-    forgetDigest(target.jsonlPath)
+  // What an engine keeps of these native conversations outside the session
+  // directories, while each directory still holds the driver's own record.
+  const natives = [
+    { dir: target.settingsDir, id: conversationId },
+    ...(manifestLayout(target.settingsDir)?.segments ?? []).flatMap((segment) =>
+      segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
+    ),
+  ].filter(({ dir }) => tokenRoots.some((root) => path.resolve(dir).startsWith(root)))
+  // From here until the files are gone no session may open this conversation
+  // (createSession checks the mark), and one being opened stops the deletion.
+  const keys = [...new Set([conversationId, ...natives.map(({ id }) => id)])].map((id) => conversationKey(tokenId, id))
+  if (keys.some((key) => openingConversations.has(key) || deletingConversations.has(key)))
+    throw new Error('Cannot delete a conversation while it is being opened or deleted')
+  for (const key of keys) deletingConversations.add(key)
+  try {
+    // A failed native cleanup fails the deletion before Bridge's own files go:
+    // the conversation stays whole and the deletion can be repeated.
+    for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
+    deleteConversationFiles(target.settingsDir, (dir) => {
+      const resolved = path.resolve(dir)
+      return tokenRoots.some((root) => resolved.startsWith(root)) && isPlainDirectory(resolved)
+    })
+    dropArchivedTranscript(conversationId)
+    forgetModelSelection(conversationId)
+    forgetEffortSelection(conversationId)
+    for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
+    fs.rmSync(target.settingsDir, { recursive: true, force: true })
+    // Do not follow a project-directory link even when an archive identified ownership.
+    if (isPlainDirectory(path.dirname(target.jsonlPath))) {
+      fs.rmSync(target.jsonlPath, { force: true })
+      forgetDigest(target.jsonlPath)
+    }
+  } finally {
+    for (const key of keys) deletingConversations.delete(key)
   }
 }
 

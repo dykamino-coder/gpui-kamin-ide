@@ -11,6 +11,7 @@ import { readConversation, readRaw } from './read'
 import { ScopeError, type CallerContext } from './scope'
 import { searchSessions } from './search'
 import type { ToolOutput } from './types'
+import { READ_ONLY } from '../pty/mcp-tools-defs'
 
 const ID = { type: 'string', description: 'session_id from project_sessions_list.' }
 const AGENT = {
@@ -46,7 +47,7 @@ const MAX_CHARS = { type: 'number', description: 'Output cap per call in charact
 const SCOPE_NOTE =
   'Read-only. Scope: only conversations of your own Bridge token AND your current project (the same client folder); other users and other projects are invisible. Credentials in the text are replaced by [REDACTED:kind].'
 
-export const PROJECT_SESSION_TOOLS = [
+const TOOLS = [
   {
     name: 'project_sessions_list',
     description: `Lists the conversations of this project, both engines (Claude and codex), newest activity first: session_id, title, engine and model (a chat that switched engines also lists its segments; engine/model is the one answering now), started_at, last_activity_at, size_bytes, lines, subagents, source (live, or archive for expired transcripts), live, attached and self (this conversation). Find an earlier or neighbouring chat here, then read it with project_session_brief or project_session_read. ${SCOPE_NOTE}`,
@@ -170,6 +171,9 @@ export const PROJECT_SESSION_TOOLS = [
     },
   },
 ] as const
+
+// Every project session tool only reads (SCOPE_NOTE): the gateway marks them so.
+export const PROJECT_SESSION_TOOLS = TOOLS.map((tool) => ({ ...tool, annotations: READ_ONLY }))
 
 export type ProjectSessionToolName = (typeof PROJECT_SESSION_TOOLS)[number]['name']
 

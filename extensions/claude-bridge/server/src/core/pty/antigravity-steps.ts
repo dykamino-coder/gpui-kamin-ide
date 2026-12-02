@@ -186,9 +186,16 @@ export const HIDDEN_STATUSES: ReadonlySet<string> = new Set(['CLEARED', 'INVALID
 
 /** The user's own text: agy wraps it in <USER_REQUEST> next to the local time
  *  and setting changes it adds for the model (live agy 1.5.20). */
-export function userRequest(content: string): string {
+export function userRequest(content: string, modeCommands: readonly string[] = []): string {
   const match = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(content)
-  return match?.[1] ?? content
+  const text = match?.[1] ?? content
+  // A mode's command agy put before the request (it runs plan mode as its own
+  // `/plan`): the step itself says so ("/plan is a [Slash Command]"), whatever
+  // mode the reading process was started in. Not the user's words.
+  const command = modeCommands.find(
+    (name) => text.startsWith(name + ' ') && content.includes(`${name} is a [Slash Command]`),
+  )
+  return command ? text.slice(command.length + 1) : text
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)

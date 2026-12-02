@@ -4,7 +4,7 @@
 // A session without a declaration (older clients) keeps the full list and the
 // legacy texts.
 import type { HostDeclaration } from '../types/pty'
-import { MCP_TOOLS } from './mcp-tools-defs'
+import { MCP_TOOLS, READ_ONLY } from './mcp-tools-defs'
 
 export type { HostDeclaration }
 
@@ -17,6 +17,7 @@ export const WORKSPACE_SKILLS_TOOL = {
   description:
     'List the model-invocable text skills of this client, project and its enabled plugins. Use Read on a returned file_path for the complete instructions.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: READ_ONLY,
 }
 
 export function hasWorkspaceSkills(engine?: string, host?: HostDeclaration): boolean {

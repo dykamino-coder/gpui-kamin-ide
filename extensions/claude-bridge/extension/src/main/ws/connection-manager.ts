@@ -3,8 +3,8 @@ import * as vscode from 'vscode'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
 import type { BrowserWindow } from '@kaminide/host-compat'
-import type { AgentEngine, ConnectionConfig, ConnectionRefusal, ConnectionState, PermissionDecision, SubmissionUpdate } from '../../shared/types'
-import { engineOfModelId } from '../../shared/types'
+import type { AgentEngine, AgentEngineInfo, ConnectionConfig, ConnectionRefusal, ConnectionState, PermissionDecision, SubmissionUpdate } from '../../shared/types'
+import { KNOWN_ENGINES, LEGACY_ENGINE } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
 import { PermissionManager } from '../mcp/permission-manager'
 import type { HostDeclaration } from '../mcp/host-declaration'
@@ -150,6 +150,11 @@ const parsedHostGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATIO
 const CONNECTION_AUTHORITY_GENERATION =
   Number.isSafeInteger(parsedHostGeneration) && parsedHostGeneration >= 0 ? parsedHostGeneration : 0
 let lastConnectionAuthoritySequence = 0
+
+/** The server's outcome of a conversation deletion. */
+export interface DeletionResult { ok: boolean; error?: string }
+/** An engine's own cleanup (agy's `conversations clean`) can take a while. */
+const DELETION_TIMEOUT_MS = 60_000
 
 export class ConnectionManager {
   private disposed = false
@@ -408,12 +413,15 @@ export class ConnectionManager {
   codexCollaboration: TabInfo['codexCollaboration']
 
   changeClaudePermissionMode(mode: string, sessionId: string): void {
-    if (this.state.status !== 'authenticated' || this.getEngine() !== 'claude' || !sessionId || sessionId !== this.getSessionId()) return
+    // Any engine whose server session publishes permission modes: only such a
+    // session has them (the engine's own are dropped on an engine change).
+    if (this.state.status !== 'authenticated' || !sessionId || sessionId !== this.getSessionId()) return
     if (this.claudePermissions?.available.includes(mode)) this.send({ type: 'session:change-claude-permission-mode', sessionId, mode })
   }
 
   changeCodexCollaboration(mode: string, sessionId: string): void {
-    if (this.getEngine() === 'codex' && sessionId === this.getSessionId() &&
+    // Only an engine with collaboration modes published them for this session.
+    if (sessionId === this.getSessionId() &&
         this.codexCollaboration && (mode === 'default' || (mode === 'plan' && this.codexCollaboration.available.includes(mode)))) {
       this.send({ type: 'session:codex-collaboration', mode, sessionId })
     }
@@ -1430,8 +1438,11 @@ export class ConnectionManager {
    *  other engine continues this chat on that engine (same tab, same
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
-  changeModel(model: string): void {
-    const engine = engineOfModelId(model)
+  changeModel(model: string, picked?: AgentEngine): void {
+    // The selector names the engine of the model it lists: one id can be
+    // offered by two engines (Antigravity lists Claude models too). Without
+    // it, the model stays on the chat's own engine.
+    const engine = picked ?? this.getEngine()
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model)
       return
@@ -1464,12 +1475,26 @@ export class ConnectionManager {
 
   /** The chat's agent: the tab's request until the server reports the real one. */
   getEngine(): AgentEngine {
-    return this.engine ?? 'claude'
+    return this.engine ?? LEGACY_ENGINE
+  }
+
+  /** The registered engines as the server last described them (agent:preferences). */
+  static engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
+
+  /** Where the chat's modes come from, by its engine's description. */
+  private engineModes(): AgentEngineInfo['modes'] {
+    const id = this.getEngine()
+    return (ConnectionManager.engines.find(info => info.id === id) ?? KNOWN_ENGINES.find(info => info.id === id))?.modes ?? 'session'
   }
 
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
   requestCodexModels(): void {
     this.send({ type: 'codex:models' })
+  }
+
+  /** An engine's model list from its server driver (reply: engine:models). */
+  requestEngineModels(engine: AgentEngine, preferences = false): void {
+    this.send({ type: 'engine:models', engine, ...(preferences ? { preferences: true } : {}) })
   }
 
   /** The user's main agent for new chats; the server stores it per token. */
@@ -1485,6 +1510,12 @@ export class ConnectionManager {
    *  signed out), the pick belongs to the requested engine and is dropped: a
    *  GPT model id must never reach a Claude session, nor the reverse. */
   private noteSessionEngine(engine: AgentEngine | undefined, model: string | undefined): void {
+    // Modes belong to the engine that published them: another engine
+    // publishes its own (or none).
+    if (engine && engine !== this.engine) {
+      this.claudePermissions = undefined
+      this.codexCollaboration = undefined
+    }
     if (engine) this.engine = engine
     const wanted = this.pendingModel
     this.pendingModel = null
@@ -1896,9 +1927,17 @@ export class ConnectionManager {
       notifySessionTitle: (t) => ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        if (id === undefined || (id === this.getSessionId() && this.getEngine() === 'claude')) this.claudePermissions = value
+        // Only an engine with session permission modes has them (an engine
+        // with collaboration modes reports those through noteCollaboration).
+        if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) this.claudePermissions = value
       },
       noteCollaboration: (value, id) => { if (!id || id === this.getSessionId()) this.codexCollaboration = value },
+      noteEngines: (engines) => { if (engines.length) ConnectionManager.engines = engines },
+      settleDeletion: (id, ok, error) => {
+        const settle = this.pendingDeletions.get(id)
+        this.pendingDeletions.delete(id)
+        settle?.(ok ? { ok } : { ok, error: error ?? 'The server could not delete this conversation.' })
+      },
       noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
       notifyAgentPreferences: (engine) => ConnectionManager.onAgentPreferences?.(this.tabId, engine),
@@ -1958,6 +1997,27 @@ export class ConnectionManager {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg))
     }
+  }
+
+  private pendingDeletions = new Map<string, (result: DeletionResult) => void>()
+
+  /** Deletes a conversation's server data and waits for the server's outcome
+   *  (session:delete-result). A server without the reply, or none at all
+   *  within the limit, is reported as unknown, never as success. */
+  deleteConversationData(conversationId: string, timeoutMs = DELETION_TIMEOUT_MS): Promise<DeletionResult> {
+    if (this.ws?.readyState !== WebSocket.OPEN || this.state.status !== 'authenticated')
+      return Promise.resolve({ ok: false, error: 'Bridge is not connected; the conversation was not deleted.' })
+    this.pendingDeletions.get(conversationId)?.({ ok: false, error: 'A newer deletion of this conversation replaced this one.' })
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.pendingDeletions.get(conversationId) !== finish) return
+        this.pendingDeletions.delete(conversationId)
+        resolve({ ok: false, error: 'The server did not confirm the deletion; check the conversation and try again.' })
+      }, timeoutMs)
+      const finish = (result: DeletionResult) => { clearTimeout(timer); resolve(result) }
+      this.pendingDeletions.set(conversationId, finish)
+      this.sendRaw({ type: 'session:delete-data', conversationId })
+    })
   }
 
   /** Send a raw JSON message (for server commands like session:delete-data) */

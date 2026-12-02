@@ -4,6 +4,7 @@ import { useTerminal } from '../../hooks/useTerminal'
 import { useTerminalResize } from '../../hooks/useTerminalResize'
 import styles from './TerminalPanel.module.css'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { engineInfo } from '../../signals/agent'
 import { snd, sub } from '../../lib/bridge-transport'
 import { isBrowserHost } from '../../lib/webview-api'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
@@ -22,13 +23,14 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
 
   const tab = tabs.value.find(item => item.id === tabId)
   const atSessionLimit = waitingForSessionSlot(tab)
-  const waitingForOutput = tab?.engine === 'codex' && tab.status === 'connected'
+  const waitingForOutput = engineInfo(tab?.engine).consoleWaitsForOutput && tab?.status === 'connected'
 
   useTerminalResize({ containerRef, terminalRef, fitAddonRef, tabId })
 
   useEffect(() => {
     // Only the standalone native Console hosts the explicit permission action.
-    if (!fill || !active || isBrowserHost() || tab?.engine !== 'claude' || !tab.sessionId || !terminalRef.current) return
+    // An engine whose console changes the mode (registry `consoleModeHint`).
+    if (!fill || !active || isBrowserHost() || !engineInfo(tab?.engine).consoleModeHint || !tab?.sessionId || !terminalRef.current) return
     const sessionId = tab.sessionId
     const current = (id: unknown, runtime: unknown) => {
       const live = tabs.value.find(t => t.id === id)

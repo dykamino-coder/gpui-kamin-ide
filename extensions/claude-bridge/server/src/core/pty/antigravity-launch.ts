@@ -11,15 +11,30 @@ import { warnLog } from '../logging'
 import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
-import { sessionOffersTool, sessionToolCatalog } from './mcp-session-catalog'
+import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
+import { forgetClaudeMode, isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
 import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
-import { AGY_EFFORTS, agyEffortOf, agyVariant, changeAntigravitySettings } from './antigravity-models'
+import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
+import {
+  AGY_EFFORTS,
+  agyEffortOf,
+  agyVariant,
+  changeAntigravitySettings,
+  listAntigravityModels,
+} from './antigravity-models'
 import {
   loadAntigravityDefaultModel,
   observeAntigravityDefaultModel,
   statusLineModel,
 } from './antigravity-default-model'
-import { antigravityProcess, cachedAntigravityModels, loadAntigravityModels } from './antigravity-catalog'
+import {
+  antigravityProcess,
+  cachedAntigravityModels,
+  loadAntigravityModels,
+  runAntigravityCommand,
+  type AgyModel,
+} from './antigravity-catalog'
+import { cliDebugLogPath } from './session-plugin-args'
 import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
@@ -53,6 +68,31 @@ const AGY_MCP_LOADED = `✓ ${AGY_MCP_SERVER}`
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
+/** The chat's permission modes and agy's launch flags for them (`agy --help`,
+ *  1.5.20: `--mode accept-edits|auto|plan`). agy's own tools are denied, so
+ *  its only tools are the Bridge gateway's and the mode is what the gateway's
+ *  PreToolUse gate does with them: `plan` runs only read-only tools (their
+ *  MCP readOnlyHint), `default` passes every tool to the client's permission
+ *  policy. agy's accept-edits would change nothing there — the client's
+ *  workspace policy already decides whether an edit asks — so it is not
+ *  offered as a mode of its own. */
+const AGY_MODE_FLAGS: Readonly<Record<string, readonly string[]>> = {
+  default: [],
+  plan: ['--mode', 'plan'],
+}
+/** What the gateway tells agy when plan mode refuses a tool. */
+const AGY_PLAN_REFUSAL =
+  'Plan mode: only read-only tools run. Describe the change as a plan instead; the user switches the mode to apply it.'
+export const AGY_PERMISSION_MODES: readonly string[] = Object.keys(AGY_MODE_FLAGS)
+/** agy runs a mode as its own slash command: under `--mode plan` it records
+ *  each request as "/plan <text>" (the request's metadata names "/plan" a
+ *  Slash Command; live 1.5.21, 02.12). The chat shows the user's own text:
+ *  the projection drops a mode command the step itself marks as one. */
+const AGY_MODE_COMMANDS: readonly string[] = ['/plan']
+/** After a turn the quota is read again at most this often (each read starts
+ *  agy's `/usage`, which runs no model turn); otherwise the 5-minute cache. */
+const USAGE_REFRESH_MS = 60_000
+let lastUsageReadAt = 0
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
 // Читается только журнал внутри этого каталога, с документированным суффиксом.
@@ -117,6 +157,7 @@ export const antigravityDriver: EngineDriver = {
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
+  listModels: listAntigravityModels,
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {
@@ -137,6 +178,37 @@ export const antigravityDriver: EngineDriver = {
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     if (!input || !fs.existsSync(input)) throw new Error('Antigravity native transcript is unavailable')
   },
+  // agy keeps a conversation in its shared home (brain/<id>, conversations/<id>.db,
+  // its summary row): its own `conversations clean <id> --yes` deletes them.
+  // Only a conversation this Bridge session directory ran (its pointer) is touched.
+  // Live, agy 1.5.21 with 19 conversations (02.12): `clean --yes <id>` deleted
+  // only conversations/<id>.db; an unknown id deleted nothing and exited 1 with
+  // `conversation "<id>" not found`; without an id or filter it refuses to run.
+  // Bridge always names one validated id. agy has no exit code or output
+  // format of its own for "not found", so the outcome is the fact on disk:
+  // the deletion succeeded once conversations/<id>.db is gone (already gone,
+  // e.g. a repeated deletion, needs no clean); a database still there fails it.
+  async forgetNative(dir, id) {
+    if (!validId(id) || !fs.existsSync(pointer(dir, id))) return
+    const { appDir } = prepareAntigravityHome()
+    const database = path.join(appDir, 'conversations', `${id}.db`)
+    let failure: unknown
+    if (fs.existsSync(database))
+      await runAntigravityCommand(['conversations', 'clean', '--yes', id]).catch((error: unknown) => {
+        failure = error
+      })
+    if (fs.existsSync(database)) {
+      const message = failure instanceof Error ? failure.message : 'the database is still there'
+      warnLog('Antigravity conversation not deleted from its home', { error: message.slice(0, 200) })
+      throw new Error('Antigravity could not delete this conversation from its home; try again.', { cause: failure })
+    }
+    // agy's clean deletes the database and leaves brain/<id> with the
+    // conversation's transcripts (seen live 02.12); Bridge's projection keeps
+    // its cursor and step digests beside the projected transcript.
+    fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
+    const projected = nativeTranscriptPath({ settingsDir: dir, nativeId: id })
+    if (projected) for (const side of ['.cursor', '.steps']) fs.rmSync(projected + side, { force: true })
+  },
   launch: launchAntigravity,
 }
 
@@ -152,6 +224,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
   let inTurn = false
+  /** Bridge sent the user's Stop (Ctrl+C) during the current turn. */
+  let interruptSent = false
   // An effort level picked for agy's default model before agy named it.
   let pendingEffort: string | undefined
   let committed = !config.deferTranscript
@@ -212,9 +286,25 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     )
     nativeId = id
     fs.writeFileSync(pointer(settingsDir, id), JSON.stringify({ path: input }), { mode: 0o600 })
-    transcript = new AntigravityTranscript(input, nativeTranscriptPath({ settingsDir, nativeId: id })!, id, diagnostic)
+    transcript = new AntigravityTranscript(
+      input,
+      nativeTranscriptPath({ settingsDir, nativeId: id })!,
+      id,
+      diagnostic,
+      AGY_MODE_COMMANDS,
+    )
     if (!session) throw new Error('Session not registered')
     session.cliConversationId = id
+    // A mode picked before agy named the conversation (a new chat, an engine
+    // switch, an empty chat started afresh) is kept for its cold resume too.
+    const mode = session.launchConfig?.permissionMode
+    if (mode && mode !== 'default' && isClaudeMode(mode)) {
+      try {
+        retainModeSelection(session.tokenId, session.conversation?.id ?? id, mode, [settingsDir, id])
+      } catch (error) {
+        diagnostic('permission mode not kept', { error: (error as Error).message.slice(0, 120) })
+      }
+    }
     watch()
     drain()
   }
@@ -244,6 +334,50 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       raw: `Stop ERROR: ${message}`,
     })
   }
+  // The chat's limits row: the quota windows of the shared account for the
+  // chat's model, as agy's own /usage reports them (antigravity-usage.ts).
+  const publishUsage = (afterTurn = false) => {
+    const fresh = afterTurn && Date.now() - lastUsageReadAt >= USAGE_REFRESH_MS
+    Promise.all([loadAntigravityUsage(fresh), loadAntigravityModels().catch(() => [] as AgyModel[])]).then(
+      ([, models]) => {
+        const read = lastAntigravityBuckets()
+        // Only a read that happened counts toward the next fresh one.
+        if (read) lastUsageReadAt = Math.max(lastUsageReadAt, Date.parse(read.at))
+        if (!session || session.state !== 'running' || !read) return
+        // agy's name of the chat's model family (`Gemini 4 Neon (High)` → `Gemini 4 Neon`).
+        const name = models.find((m) => m.id === session!.model)?.name.replace(/\s*\([^()]*\)\s*$/, '')
+        const windows = agyUsageWindows(read.buckets, name)
+        if (!windows.length) return
+        sendToClient(session.ws, {
+          type: 'session:usage',
+          sessionId: session.id,
+          usage: {
+            windows,
+            contextPercent: null,
+            contextWindowSize: null,
+            autoCompactAt: null,
+            model: session.model ?? null,
+            effort: session.effort ?? null,
+            observedAt: new Date().toISOString(),
+            limitsObservedAt: read.at,
+            engine: 'antigravity',
+          },
+        })
+      },
+      () => {},
+    )
+  }
+  // The user's Ctrl+C ended the turn: from agy's Stop USER_CANCELED (docs/hooks)
+  // or, as agy 1.5.20 sends none, its idle state after Bridge's Ctrl+C. Once per turn.
+  const interrupted = () => {
+    interruptSent = false
+    if (!inTurn) return
+    drain()
+    noteTurn('canceled', 'info', 'Interrupted by user', true)
+    inTurn = false
+    control?.nativeStatus('done')
+    applyPendingEffort()
+  }
   // Адаптер событий agy для общего маршрута хуков Bridge (hooks/routes.ts).
   // Ответ — stdout хука; undefined — ничего (не блокирует Stop и прочие).
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
@@ -262,17 +396,21 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         // существующим mcp:call → mcp:response/mcp:denied, без второго диалога.
         // Тот же каталог, что отдаёт tools/list шлюза: встроенные, серверные и внешние.
         const tool = bridgeToolName(payload.toolCall, AGY_MCP_SERVER)
-        const allowed = tool !== undefined && sessionOffersTool(session, tool)
-        return {
-          decision: allowed ? 'auto_approve' : 'deny',
-          reason: allowed ? 'Bridge client permission gateway' : 'Only Bridge MCP gateway tools are permitted',
+        if (tool === undefined || !sessionOffersTool(session, tool))
+          return { decision: 'deny', reason: 'Only Bridge MCP gateway tools are permitted' }
+        // The chat's mode is enforced here: agy has no other tools to restrict.
+        if (session.launchConfig?.permissionMode === 'plan' && !sessionToolReadOnly(session, tool)) {
+          diagnostic('plan mode refused a tool')
+          return { decision: 'deny', reason: AGY_PLAN_REFUSAL }
         }
+        return { decision: 'auto_approve', reason: 'Bridge client permission gateway' }
       }
       case 'PreInvocation':
         // The first model call of a turn: its error and interruption are not shown yet.
         if (!inTurn) {
           drain()
           if (!failed) transcript?.turnStarted()
+          interruptSent = false
         }
         inTurn = true
         control?.nativeStatus('working')
@@ -282,14 +420,24 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         // docs/hooks: terminationReason ERROR (с полем error) и USER_CANCELED
         // завершают ход независимо от fullyIdle; остальные — по fullyIdle.
         const reason = payload.terminationReason
+        // Which ends agy reports, as categories only (live: none after a Ctrl+C).
+        diagnostic('stop hook', {
+          termination: typeof reason === 'string' ? reason.slice(0, 40) : typeof reason,
+          fullyIdle: String(payload.fullyIdle === true),
+          inTurn: String(inTurn),
+        })
+        if (reason === 'USER_CANCELED') {
+          interrupted()
+          return undefined
+        }
         if (reason === 'ERROR') turnFailed(payload.error)
-        else if (reason === 'USER_CANCELED') noteTurn('canceled', 'info', 'Interrupted by user', true)
-        if (payload.fullyIdle === true || reason === 'ERROR' || reason === 'USER_CANCELED') {
+        if (payload.fullyIdle === true || reason === 'ERROR') {
           inTurn = false
           control?.nativeStatus(reason === 'ERROR' ? 'error' : 'done')
           applyPendingEffort()
           // Завершённый ход — доказательство входа общего аккаунта.
-          if (reason !== 'ERROR' && reason !== 'USER_CANCELED') observeAntigravitySignIn(true)
+          if (reason !== 'ERROR') observeAntigravitySignIn(true)
+          publishUsage(true)
         }
         return undefined
       }
@@ -302,6 +450,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         else if (!inTurn && state === 'idle') control?.nativeStatus('idle')
         else if (state === 'working' || state === 'tool_use' || state === 'reviewing') control?.nativeStatus('working')
         drain()
+        if (interruptSent && state === 'idle') interrupted()
         return undefined
       }
       default:
@@ -446,6 +595,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       inPlace: true,
     })
     applyPendingEffort()
+    publishUsage()
   }
   // A level picked before agy named its default model: agy switches the
   // variant in place with `/effort` (agy ≥ 1.1.5) between turns; a model
@@ -664,15 +814,54 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (config.model) config.effort = agyEffortOf(config.model)?.level || undefined
     else if (!(AGY_EFFORTS as readonly (string | undefined)[]).includes(config.effort)) config.effort = undefined
     pendingEffort = config.model ? undefined : config.effort
-    const args: string[] = ['--settings', sessionSettings]
+    // A resumed conversation runs the permission mode last picked in it.
+    if (!config.permissionMode && config.resumeConversationId) {
+      const restored = restoredClaudeMode(
+        launch.tokenId,
+        config.resumeConversationId,
+        settingsDir,
+        host.followCompactLinks,
+      )
+      // A pick agy no longer offers (acceptEdits, kept by an older build)
+      // resumes in default instead of failing the chat.
+      // The stale pick is dropped, so the next resume neither warns again nor
+      // shows it: the chat runs, and reports, default.
+      if (restored && !Object.hasOwn(AGY_MODE_FLAGS, restored)) {
+        warnLog('Antigravity resumes a stored mode it does not offer in default', { mode: restored.slice(0, 32) })
+        try {
+          forgetClaudeMode(launch.tokenId, config.resumeConversationId)
+        } catch {
+          /* unreadable store: the warning repeats on the next resume */
+        }
+      } else config.permissionMode = restored
+    }
+    if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))
+      throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)
+    const modeFlags = AGY_MODE_FLAGS[config.permissionMode ?? 'default'] ?? []
+    // The session's own flags (SessionConfig.extraArgs) go last, as Claude's; a
+    // mode of their own would contradict the chat's pick.
+    const extra = config.extraArgs ?? []
+    if (config.permissionMode && extra.some((arg) => /^--(mode|dangerously-skip-permissions)(=|$)/.test(arg)))
+      throw new Error('Conflicting launch flags for the selected Antigravity permission mode.')
+    const args: string[] = ['--settings', sessionSettings, ...modeFlags]
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
+    // Opt-in per-chat CLI log, as Claude's --debug-file (BRIDGE_CLI_DEBUG_LOG):
+    // agy otherwise logs every chat of the shared home into its own log directory.
+    if (process.env.BRIDGE_CLI_DEBUG_LOG) args.push('--log-file', cliDebugLogPath(settingsDir))
+    args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     pty.onExit(stop)
-    session = { ...interactiveSession(launch, pty, mcpToken, mcpEndpoint), nativeHooks }
+    session = {
+      ...interactiveSession(launch, pty, mcpToken, mcpEndpoint),
+      nativeHooks,
+      permissionModes: AGY_PERMISSION_MODES,
+    }
     control = new SessionCliControl(session)
     control.parser.report = questionBeforePrompt
     host.register(session)
+    // A chat that names its model at launch shows its limits at once.
+    if (session.model) publishUsage()
     if (!committed)
       session.attachTranscript = () => {
         committed = true
@@ -682,6 +871,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Запрос входа: ссылку не извлекаем и не передаём. Признак — домен Google
     // в выводе. Слушатель стоит ДО пересылки вывода клиенту: на признаке
     // пересылка закрывается раньше, чем этот фрагмент консоли уйдёт в чат.
+    // agy 1.5.20 sends no Stop after Ctrl+C (live 02.12): the Stop Bridge sent
+    // ends the turn at agy's next idle state (Status hook).
+    session.onUserInterrupt = () => {
+      if (inTurn) interruptSent = true
+    }
     let authTail = ''
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)
     pty.onData((data) => {

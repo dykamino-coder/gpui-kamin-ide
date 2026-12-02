@@ -1,4 +1,4 @@
-/* Group headings and status lines between the model options (Claude / ChatGPT / main agent). */
+/* Group headings and status lines of the selector menus. */
 .groupLabel {
   padding: 6px 12px 2px;
   font-size: var(--fs-10);
@@ -29,4 +29,63 @@
   color: var(--accent-blue);
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* First level of the model selector: one row per engine. */
+.engineRow {
+  align-items: center;
+}
+
+.engineRowOpen {
+  background: var(--bg-surface);
+}
+
+/* The heading above the main-agent row: a clear break from the engines. */
+.settingsLabel {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bg-overlay);
+}
+
+/* Once per submenu: what a pick there does to the chat. */
+.submenuNote {
+  padding: 6px 12px;
+  font-size: var(--fs-10);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--bg-mantle);
+}
+
+/* The chat's model, on the row of the chat's engine. */
+.current {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+.chevron {
+  width: 12px;
+  text-align: center;
+  font-size: var(--fs-xxs);
+  color: var(--text-muted);
+}
+
+/* Second level beside the menu (SubmenuPanel places it on screen). */
+/* One width for every submenu: they open on the same side and line up. */
+.submenu {
+  width: min(320px, calc(100vw - 8px));
+}
+
+/* Second level in place, under its row, on a narrow screen. */
+.submenuInline {
+  border-left: 2px solid var(--accent-primary);
+  margin-left: 12px;
+  background: var(--bg-primary);
+}
+
+.submenu[hidden],
+.submenuInline[hidden] {
+  display: none;
 }

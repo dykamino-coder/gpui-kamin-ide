@@ -15,7 +15,11 @@ export function DropdownOption({ icon, iconColor, name, description, selected, d
   return (
     <div
       class={disabled ? 'perm-option perm-option-disabled' : 'perm-option'}
+      role="menuitemradio"
+      aria-checked={selected ? 'true' : 'false'}
       aria-disabled={disabled ? 'true' : undefined}
+      tabIndex={-1}
+      data-menu-item=""
       onClick={disabled ? undefined : onClick}
     >
       <span class="perm-option-icon" style={iconColor ? { color: iconColor } : undefined}>

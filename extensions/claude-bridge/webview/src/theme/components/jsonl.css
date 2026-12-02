@@ -244,29 +244,39 @@
   color: var(--text-secondary); margin: 8px 0;
 }
 
-/* Thinking reads as ordinary message text (.block-text inside); only the
- * left rule and the lightbulb in the gutter set it apart from the answer. */
+/* Thinking is folded by default: a quiet row (brain mark, "thought N s",
+ * chevron) that unfolds the text; the left rule sets it apart from the answer. */
 .block-thinking {
-  display: flex; align-items: flex-start; gap: 8px;
   margin: 4px 0; padding-left: 10px;
   border-left: 4px solid var(--bg-overlay);
 }
 .block-thinking .thinking-mark {
-  flex: none; padding-top: 6px;
-  font-size: var(--fs-sm); color: var(--accent-yellow);
-  line-height: calc(var(--fs-md) * var(--lh-relaxed));
+  flex: none; font-size: var(--fs-sm); color: var(--accent-mauve, var(--accent-yellow));
 }
+.block-thinking .thinking-summary,
+.block-thinking.thinking-hidden {
+  display: flex; align-items: center; gap: 8px;
+  min-height: calc(var(--fs-md) * var(--lh-relaxed));
+}
+.block-thinking .thinking-summary {
+  list-style: none; cursor: pointer; user-select: none;
+  width: fit-content; padding: 2px 6px 2px 0; border-radius: var(--radius-sm);
+}
+.block-thinking .thinking-summary::-webkit-details-marker { display: none; }
+.block-thinking .thinking-summary:hover .thinking-note { color: var(--text-secondary, var(--text-primary)); }
+.block-thinking .thinking-summary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+.block-thinking .thinking-chevron {
+  font-size: 10px; color: var(--text-muted);
+  transition: transform 0.12s ease;
+}
+.block-thinking[open] .thinking-chevron { transform: rotate(90deg); }
 .block-thinking .block-text {
-  flex: 1; min-width: 0; padding-bottom: 6px;
+  min-width: 0; padding: 2px 0 6px;
   overflow-wrap: anywhere;
 }
-/* Thinking the API returned as a signature only: one quiet line, no text. */
-.block-thinking.thinking-hidden { align-items: center; }
-.block-thinking.thinking-hidden .thinking-mark { padding-top: 0; line-height: inherit; }
 .block-thinking .thinking-note {
   font-size: var(--fs-sm); color: var(--text-muted); font-style: italic;
 }
-
 .block-tool-use {
   margin: 6px 12px; border: 1px solid var(--bg-surface);
   border-radius: var(--radius-sm); overflow: hidden;

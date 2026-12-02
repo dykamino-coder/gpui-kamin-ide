@@ -12,6 +12,7 @@ import {
   publishClaudePermissions,
   retainClaudeMode,
 } from './claude-permissions'
+import { engineModeChangeBlocker, retainEngineMode, selectedEngineMode } from './permission-modes'
 import {
   acceptCommandReport,
   runningShellCount,
@@ -150,6 +151,7 @@ type SleepingChat = Pick<
   | 'tokenId'
   | 'cliConversationId'
   | 'settingsDir'
+  | 'engine'
   | 'effort'
   | 'model'
   | 'streamProtocol'
@@ -169,6 +171,7 @@ function sleepingChat(s: PtySession): SleepingChat {
     tokenId: s.tokenId,
     cliConversationId: s.cliConversationId,
     settingsDir: s.settingsDir,
+    engine: s.engine,
     effort: s.effort,
     model: s.model,
     streamProtocol: s.streamProtocol,
@@ -232,6 +235,7 @@ export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' |
       return 'ignore'
     case 'agent:set-default-engine':
     case 'codex:models':
+    case 'engine:models':
     case 'session:delete-data':
       return 'pass'
     default:
@@ -440,8 +444,19 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           const identity = old.cliConversationId ?? launch.pristineClaudeId
           if (identity && findSessionByConversation(old.tokenId, identity))
             throw new Error('chat already running elsewhere')
+          // A conversation the engine never wrote (an empty chat whose id agy
+          // names at start) cannot be continued: it starts afresh, as a restart does.
+          const nativeId =
+            old.cliConversationId &&
+            (old.conversation ||
+              engineDriver(engineOrLegacy(old.engine)).hasNativeConversation?.(
+                old.settingsDir,
+                old.cliConversationId,
+              ) !== false)
+              ? old.cliConversationId
+              : undefined
           const resumeId =
-            old.cliConversationId ??
+            nativeId ??
             (launch.pristineClaudeId && flushedPristineTranscript(old.settingsDir, launch.pristineClaudeId)
               ? launch.pristineClaudeId
               : undefined)
@@ -561,6 +576,34 @@ export function attachSessionWebSocket(_server: HttpServer): void {
             available: [],
             reason: 'The selected chat is not available for a mode change.',
           })
+          return
+        }
+        // An engine whose driver declares its modes: a launch setting, applied
+        // by restarting it on its conversation (permission-modes.ts).
+        if (session.permissionModes) {
+          const mode = typeof msg.mode === 'string' ? msg.mode : ''
+          const reason = engineModeChangeBlocker(session, mode)
+          if (reason) {
+            publishClaudePermissions(session, reason)
+            return
+          }
+          if (selectedEngineMode(session) === mode) {
+            publishClaudePermissions(session)
+            return
+          }
+          try {
+            retainEngineMode(session, mode)
+          } catch {
+            publishClaudePermissions(session, 'The mode could not be saved.')
+            return
+          }
+          session.launchConfig = { ...session.launchConfig, permissionMode: mode }
+          publishClaudePermissions(session)
+          if (!hibernate()) {
+            publishClaudePermissions(session, 'The chat changed before it could restart.')
+            return
+          }
+          await wake(true)
           return
         }
         if (!isClaudeMode(msg.mode)) {
@@ -765,7 +808,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         }
 
         case 'agent:set-default-engine':
-        case 'codex:models': {
+        case 'codex:models':
+        case 'engine:models': {
           await handleAgentWsMessage(ws, msg, authenticatedTokenId)
           break
         }
@@ -1439,11 +1483,16 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           }
           const convId = msg.conversationId
           if (convId) {
+            // The client learns the outcome: a failed deletion keeps the data
+            // and the chat (session:delete-result).
             try {
               await deleteSessionByConversationId(convId, authenticatedUser, authenticatedTokenId)
               debugLog('Session data deleted', { conversationId: convId })
+              sendToClient(ws, { type: 'session:delete-result', conversationId: convId, ok: true })
             } catch (err) {
               warnLog('Failed to delete session data', { conversationId: convId, error: String(err) })
+              const error = err instanceof Error ? err.message : String(err)
+              sendToClient(ws, { type: 'session:delete-result', conversationId: convId, ok: false, error })
             }
           }
           break

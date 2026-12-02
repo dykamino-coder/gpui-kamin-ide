@@ -29,3 +29,22 @@ export function sessionToolCatalog(session: CatalogSource) {
 export function sessionOffersTool(session: PtySession, name: string): boolean {
   return sessionToolCatalog(session).tools.some((tool) => tool.name === name)
 }
+
+/** A catalog tool as tools/list announces it. The read-only mark stays a
+ *  property of the gateway (sessionToolReadOnly): announced, it would change
+ *  how Claude and Codex schedule and approve these tools. */
+export function advertisedTool<T extends object>(tool: T): T {
+  const { annotations, ...rest } = tool as T & { annotations?: Record<string, unknown> }
+  if (!annotations) return tool
+  const { readOnlyHint: _internal, ...kept } = annotations
+  return (Object.keys(kept).length ? { ...rest, annotations: kept } : rest) as T
+}
+
+/** Whether the gateway's tool `name` only reads (its `readOnlyHint` mark,
+ *  kept inside the gateway). A tool without the mark, such as an external
+ *  tool, is treated as one that changes something. */
+export function sessionToolReadOnly(session: PtySession, name: string): boolean {
+  const tool = sessionToolCatalog(session).tools.find((t) => t.name === name) as
+    { annotations?: { readOnlyHint?: boolean } } | undefined
+  return tool?.annotations?.readOnlyHint === true
+}

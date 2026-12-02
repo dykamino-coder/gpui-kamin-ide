@@ -1,182 +1,300 @@
-import type { JSX } from 'preact'
+import type { ComponentChildren, JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Dropdown } from './Dropdown'
 import { DropdownTrigger } from './DropdownTrigger'
 import { DropdownOption } from './DropdownOption'
+import { MenuKeys } from './MenuKeys'
+import { SubmenuPanel, submenuInline } from './SubmenuPanel'
 import styles from './ModelDropdown.module.css'
-import { currentModel, DEFAULT_MODEL_ID } from '../../signals/ui'
+import { currentModel } from '../../signals/ui'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
-import { codexCatalog, codexCatalogLoading, dashboardUrl, defaultEngine, engineAuth, engineBlock, NO_ENGINE_NOTICE } from '../../signals/agent'
 import {
-  MODEL_OPTIONS,
-  engineOfModel,
-  gptModelOptions,
+  catalogRequest,
+  catalogsLoading,
+  dashboardUrl,
+  defaultEngine,
+  engineAuth,
+  engineBlock,
+  engineCatalogs,
+  engineInfo,
+  noEngineNotice,
+  offeredEngines,
+  requestingCatalog,
+  serverListsEngines,
+} from '../../signals/agent'
+import {
+  DEFAULT_MODEL_ID,
+  entryOf,
+  modelOptions,
+  modelsOf,
+  pickedModel,
   planModelSelection,
-  selectedGptOption,
-  selectedModelOption,
+  selectedOption,
   type ModelEngine,
 } from '../../lib/model-options'
+import { LEGACY_ENGINE, type AgentEngineInfo } from '../../../shared/types'
 
-const ENGINE_LABEL: Record<ModelEngine, string> = { claude: 'Claude', codex: 'ChatGPT' }
+/** The submenu key of the main-agent row (engine rows use the engine id). */
+const MAIN_AGENT = 'main-agent'
 
+/** The model selector, two levels deep: one row per engine of the server's
+ *  registry (its icon, name, the chat's model when the chat runs it, and why
+ *  it cannot run when it cannot), each opening a submenu with that engine's
+ *  models; a last row sets the main agent for new chats. Built from the
+ *  registry and each engine's list (engine:models), never from engine names. */
 export function ModelDropdown(): JSX.Element {
   const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState<string | null>(null)
   const bridge = useBridge()
   const tabId = activeTabId.value
   const activeTab = tabId ? tabs.value.find(t => t.id === tabId) : undefined
-  const tabEngine: ModelEngine | null = activeTab ? (activeTab.engine ?? 'claude') : null
-  const gpt = gptModelOptions(codexCatalog.value?.models ?? [])
-  // An engine the server cannot run (signed out, or no codex) stays visible but
-  // inert, with the reason; null = it runs (or the server has not said yet).
-  const blocked: Record<ModelEngine, string | null> = {
-    claude: engineBlock('claude', engineAuth.value, codexCatalog.value),
-    codex: engineBlock('codex', engineAuth.value, codexCatalog.value),
-  }
-  const noEngine = blocked.claude !== null && blocked.codex !== null
-  const notice = blocked.codex ?? codexCatalog.value?.error?.message ?? null
+  const tabEngine: ModelEngine | null = activeTab ? (activeTab.engine ?? LEGACY_ENGINE) : null
+  const shownEngine = tabEngine ?? LEGACY_ENGINE
+  const engines = offeredEngines.value
+  const catalogs = engineCatalogs.value
+  const models = (engine: ModelEngine) => modelsOf(engine, catalogs[engine]?.models)
+  // An engine the server cannot run (signed out, not installed) stays visible
+  // but inert, with the reason; null = it runs (or the server has not said yet).
+  const blocked = (engine: ModelEngine): string | null => engineBlock(engine, engineAuth.value, catalogs[engine])
+  const noEngine = engines.length > 0 && engines.every(info => blocked(info.id) !== null)
 
   // Per-tab model wins — the session's own history (JSONL → lastModel →
-  // tab.model) is authoritative. For fresh sessions with no prior model, the
-  // default is DEFAULT_MODEL_ID regardless of what the user last picked in a
-  // different tab. `currentModel.value` is only consulted when there is no
-  // active tab at all (e.g. landing screen). A GPT chat shows its GPT model.
-  const model = activeTab ? (activeTab.model || (tabEngine === 'codex' ? '' : DEFAULT_MODEL_ID)) : currentModel.value
-  const current = tabEngine === 'codex' ? selectedGptOption(model, gpt) : selectedModelOption(model)
-  const listed = tabEngine === 'codex' ? gpt : MODEL_OPTIONS
-  const isOutsidePicker = !listed.some(option => option.value === current.value)
+  // tab.model) is authoritative. A fresh chat without one shows its engine's
+  // default; `currentModel` is only consulted when there is no active tab.
+  const shownModels = models(shownEngine)
+  const model = activeTab
+    ? (activeTab.model || shownModels.find(m => m.isDefault)?.model || (shownEngine === LEGACY_ENGINE ? DEFAULT_MODEL_ID : ''))
+    : currentModel.value
+  const current = selectedOption(model, shownModels, engineInfo(shownEngine, engines))
+  const currentEntry = model ? entryOf(model, shownModels) : undefined
 
-  // Load the GPT list before the user can pick from it: ask once the active
-  // chat is connected (the request rides its socket), then keep the reply —
-  // opening the menu refreshes it but already shows the cached list.
+  // Load the engines' lists before the user can pick from them: ask once the
+  // active chat is connected (the request rides its socket), then keep the
+  // reply — opening the menu refreshes them but already shows the cached ones.
   const tabConnected = activeTab?.status === 'connected'
+  // A server without engine:models (no registry in agent:preferences) gets
+  // only the list request it knows; an engine it has no list for is not asked.
+  const listsEngines = serverListsEngines.value
+  function ask(id: ModelEngine, preferences: boolean): boolean {
+    if (!tabId) return false
+    const request = catalogRequest(id)
+    if (!request) return false
+    requestingCatalog(id)
+    if (request === 'codex:models') bridge.requestCodexModels?.(tabId)
+    else bridge.requestEngineModels?.(tabId, id, preferences)
+    return true
+  }
   useEffect(() => {
-    if (!tabId || !tabConnected || codexCatalog.peek()) return
-    codexCatalogLoading.value = true
-    bridge.requestCodexModels(tabId)
-  }, [tabId, tabConnected])
+    // The server's age arrives with its first agent:preferences: ask after it.
+    if (!tabId || !tabConnected || listsEngines === null) return
+    for (const info of engines) {
+      if (engineCatalogs.peek()[info.id] || catalogsLoading.peek().has(info.id)) continue
+      ask(info.id, false)
+    }
+  }, [tabId, tabConnected, listsEngines, engines.map(info => info.id).join()])
 
   function toggle(): void {
     const next = !open
     setOpen(next)
-    // Fresh GPT list + account state every time the menu opens.
+    setExpanded(null)
+    // Fresh lists every time the menu opens, and one fresh sign-in state.
     if (next && tabId) {
-      codexCatalogLoading.value = true
-      bridge.requestCodexModels(tabId)
+      let preferences = true
+      for (const info of engines) if (ask(info.id, preferences)) preferences = false
     }
   }
 
-  function handleSelect(value: string): void {
+  function close(): void {
     setOpen(false)
-    if (blocked[engineOfModel(value)]) return
-    const plan = planModelSelection(tabEngine, value)
+    setExpanded(null)
+  }
+
+  function handleSelect(value: string, engine: ModelEngine): void {
+    close()
+    if (blocked(engine)) return
+    const entry = entryOf(value, models(engine))
+    // The chat's level goes with it when the new model has it.
+    const picked = entry ? pickedModel(entry, activeTab?.effort) : value
+    const plan = planModelSelection(tabEngine, picked, engine)
     if (plan.kind === 'remember') {
-      currentModel.value = value
+      currentModel.value = picked
       return
     }
     if (plan.kind === 'new-chat') {
       bridge.newAgentSession(plan.engine, plan.model)
       return
     }
+    // The chat's own family again: its variant is the Effort menu's.
+    if (plan.kind === 'change' && entry && entry === currentEntry) return
     // 'switch': the same chat continues on the other agent (the connection
-    // routes a model of the other engine to an engine switch).
-    if (plan.kind === 'change') currentModel.value = value
-    if (tabId) bridge.changeModel(tabId, value)
+    // routes a model of another engine to an engine switch).
+    if (plan.kind === 'change') currentModel.value = picked
+    if (tabId) bridge.changeModel(tabId, picked, engine)
   }
 
   function openDashboard(): void {
-    setOpen(false)
+    close()
     void bridge.getConfig()
       .then(cfg => { if (cfg?.serverUrl) return bridge.openExternal(dashboardUrl(cfg.serverUrl)) })
       .catch(() => { /* no server configured: nothing to open */ })
   }
 
-  function mainAgentDescription(engine: ModelEngine): string {
-    const reason = blocked[engine]
-    if (!reason) return engine === 'claude' ? 'New chats run Claude Code' : 'New chats run ChatGPT through Codex'
-    const other: ModelEngine = engine === 'claude' ? 'codex' : 'claude'
-    // Already the main agent: new chats open on the signed-in engine instead.
-    if (defaultEngine.value === engine && !blocked[other]) return `${reason} New chats open on ${ENGINE_LABEL[other]}.`
+  function mainAgentDescription(info: AgentEngineInfo): string {
+    const reason = blocked(info.id)
+    if (!reason) return info.newChats
+    const other = engines.find(e => e.id !== info.id && !blocked(e.id))
+    // Already the main agent: new chats open on a signed-in engine instead.
+    if (defaultEngine.value === info.id && other) return `${reason} New chats open on ${other.name}.`
     return reason
   }
 
   function handleMainAgent(engine: ModelEngine): void {
-    if (blocked[engine]) return
+    close()
+    if (blocked(engine)) return
     defaultEngine.value = engine
     bridge.setDefaultEngine(tabId ?? '', engine)
   }
 
-  const isSelected = (value: string): boolean => (model || current.value) === value
+  // What a pick in an engine's submenu does when it is not the chat's own
+  // engine: said once, at the top of the submenu, not under every model.
+  const pickNote = (info: AgentEngineInfo): string | null =>
+    tabEngine === null ? (info.id === LEGACY_ENGINE ? null : `A pick opens a new ${info.name} chat.`)
+      : tabEngine !== info.id ? `A pick continues this chat on ${info.name}.`
+        : null
+
+  const inline = submenuInline()
+  const toggleRow = (key: string) => setExpanded(expanded === key ? null : key)
 
   return (
     <Dropdown
       open={open}
       onToggle={toggle}
       align="right"
-      trigger={
-        <DropdownTrigger
-          icon={current.icon}
-          label={current.name}
-          open={open}
-        />
-      }
+      trigger={<DropdownTrigger icon={current.icon} label={current.name} open={open} />}
     >
-      {isOutsidePicker && (
-        <DropdownOption
-          icon={current.icon}
-          name={current.name}
-          description={current.description}
-          selected
-          onClick={() => setOpen(false)}
-        />
-      )}
-      {noEngine && (
-        <div class={styles.notice} role="status">
-          {NO_ENGINE_NOTICE}{' '}
-          <button type="button" class={styles.noticeLink} onClick={openDashboard}>Open the Bridge dashboard</button>
-        </div>
-      )}
-      <div class={styles.groupLabel}>Claude</div>
-      {blocked.claude && !noEngine && <div class={styles.notice} role="status">{blocked.claude}</div>}
-      {MODEL_OPTIONS.map(opt => (
-        <DropdownOption
-          key={opt.value}
-          icon={opt.icon}
-          name={opt.name}
-          description={tabEngine === 'codex' ? 'Continues this chat on Claude' : opt.description}
-          selected={tabEngine !== 'codex' && isSelected(opt.value)}
-          disabled={blocked.claude !== null}
-          onClick={() => handleSelect(opt.value)}
-        />
-      ))}
-      <div class={styles.groupLabel}>ChatGPT</div>
-      {notice && !noEngine && <div class={styles.notice} role="status">{notice}</div>}
-      {gpt.length === 0 && !notice && (
-        <div class={styles.notice}>{codexCatalogLoading.value ? 'Loading GPT models…' : 'No GPT models reported by the server.'}</div>
-      )}
-      {gpt.map(opt => (
-        <DropdownOption
-          key={opt.value}
-          icon={opt.icon}
-          name={opt.name}
-          description={tabEngine === 'claude' ? 'Continues this chat on ChatGPT' : tabEngine === null ? 'Opens a new ChatGPT chat' : opt.description}
-          selected={tabEngine === 'codex' && isSelected(opt.value)}
-          disabled={blocked.codex !== null}
-          onClick={() => handleSelect(opt.value)}
-        />
-      ))}
-      <div class={styles.groupLabel}>Main agent for new chats</div>
-      {(['claude', 'codex'] as const).map(engine => (
-        <DropdownOption
-          key={engine}
-          icon={engine === 'claude' ? 'fa-gem' : 'fa-robot'}
-          name={ENGINE_LABEL[engine]}
-          description={mainAgentDescription(engine)}
-          selected={defaultEngine.value === engine}
-          disabled={blocked[engine] !== null && defaultEngine.value !== engine}
-          onClick={() => handleMainAgent(engine)}
-        />
-      ))}
+      <MenuKeys open={open} onExpand={setExpanded}>
+        {noEngine && (
+          <div class={styles.notice} role="status">
+            {noEngineNotice(engines.map(info => info.name))}{' '}
+            <button type="button" class={styles.noticeLink} onClick={openDashboard}>Open the Bridge dashboard</button>
+          </div>
+        )}
+        {engines.map(info => {
+          const reason = noEngine ? null : (blocked(info.id) ?? catalogs[info.id]?.error ?? null)
+          const options = modelOptions(models(info.id), info)
+          const isTabEngine = info.id === shownEngine
+          // A chat on a model its engine does not list still shows it, checked.
+          const outside = isTabEngine && model && !options.some(option => option.value === current.value)
+          const empty = options.length === 0 && !reason
+            ? (catalogsLoading.value.has(info.id) || (!catalogs[info.id] && catalogRequest(info.id) !== null)
+              ? `Loading ${info.name} models…`
+              : `No ${info.name} models reported by the server.`)
+            : null
+          return (
+            <EngineRow
+              key={info.id}
+              id={info.id}
+              icon={info.icon}
+              name={info.name}
+              detail={reason}
+              current={isTabEngine ? current.name : null}
+              expanded={expanded === info.id}
+              inline={inline}
+              onExpand={() => setExpanded(info.id)}
+              onToggle={() => toggleRow(info.id)}
+            >
+              {options.length > 0 && !reason && pickNote(info) && <div class={styles.submenuNote}>{pickNote(info)}</div>}
+              {outside && (
+                <DropdownOption icon={current.icon} name={current.name} description={current.description} selected onClick={close} />
+              )}
+              {empty && <div class={styles.notice}>{empty}</div>}
+              {options.map(option => (
+                <DropdownOption
+                  key={`${info.id}:${option.value}`}
+                  icon={option.icon}
+                  name={option.name}
+                  description={option.description}
+                  selected={isTabEngine && option.value === current.value}
+                  disabled={blocked(info.id) !== null}
+                  onClick={() => handleSelect(option.value, info.id)}
+                />
+              ))}
+            </EngineRow>
+          )
+        })}
+        {/* A setting, not an engine: set apart under its own heading. */}
+        <div class={`${styles.groupLabel} ${styles.settingsLabel}`}>Settings</div>
+        <EngineRow
+          id={MAIN_AGENT}
+          icon="fa-house"
+          name="Main agent for new chats"
+          detail={null}
+          current={engineInfo(defaultEngine.value, engines).name}
+          expanded={expanded === MAIN_AGENT}
+          inline={inline}
+          onExpand={() => setExpanded(MAIN_AGENT)}
+          onToggle={() => toggleRow(MAIN_AGENT)}
+        >
+          {engines.map(info => (
+            <DropdownOption
+              key={info.id}
+              icon={info.icon}
+              name={info.name}
+              description={mainAgentDescription(info)}
+              selected={defaultEngine.value === info.id}
+              disabled={blocked(info.id) !== null && defaultEngine.value !== info.id}
+              onClick={() => handleMainAgent(info.id)}
+            />
+          ))}
+        </EngineRow>
+      </MenuKeys>
     </Dropdown>
+  )
+}
+
+interface EngineRowProps {
+  id: string
+  icon: string
+  name: string
+  /** Why the engine cannot run, under its name. */
+  detail: string | null
+  /** The chat's model, right-aligned, on the row of the chat's engine. */
+  current: string | null
+  expanded: boolean
+  inline: boolean
+  onExpand: () => void
+  onToggle: () => void
+  children: ComponentChildren
+}
+
+/** A first-level row and its submenu. Hover opens the submenu beside the menu,
+ *  a click or Enter / → opens it (in place on a narrow screen). */
+function EngineRow({ id, icon, name, detail, current, expanded, inline, onExpand, onToggle, children }: EngineRowProps): JSX.Element {
+  return (
+    <>
+      <div
+        class={`perm-option ${styles.engineRow}${expanded ? ` ${styles.engineRowOpen}` : ''}`}
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={expanded ? 'true' : 'false'}
+        tabIndex={-1}
+        data-menu-row={id}
+        // Hover opens the submenu and takes the focus, so one row is current.
+        onMouseEnter={inline ? undefined : (event: MouseEvent) => { onExpand(); (event.currentTarget as HTMLElement).focus() }}
+        onClick={onToggle}
+      >
+        <span class="perm-option-icon"><i class={`fas ${icon}`} /></span>
+        <div class="perm-option-info">
+          <div class="perm-option-name">{name}</div>
+          {detail && <div class="perm-option-desc">{detail}</div>}
+        </div>
+        {current && <span class={styles.current}>{current}</span>}
+        <i class={`fas ${inline ? (expanded ? 'fa-chevron-down' : 'fa-chevron-right') : 'fa-chevron-right'} ${styles.chevron}`} />
+      </div>
+      <SubmenuPanel open={expanded} inline={inline} label={name}>
+        {children}
+      </SubmenuPanel>
+    </>
   )
 }

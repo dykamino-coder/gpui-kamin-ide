@@ -173,6 +173,9 @@ export function writeInputToSession(session: PtySession, data: string): boolean 
   if (session.agentInput) return session.agentInput.input(data)
   if (data === '\x03' && sessionCliControl(session)?.interrupt()) return true
   sessionCliControl(session)?.rawInput(data)
+  // Every Ctrl+C that reaches the CLI (Stop, Esc, the host's interrupt
+  // command, a key typed in the native console) is the user's interrupt.
+  if (data.includes('\x03')) session.onUserInterrupt?.()
   writeCoordinatedInput(session, data)
 
   // Ctrl+C (\x03) is the user's interrupt (Stop button / Esc → sendInput). The

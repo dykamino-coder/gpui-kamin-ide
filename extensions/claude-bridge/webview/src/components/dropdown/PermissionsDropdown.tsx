@@ -7,18 +7,34 @@ import { DropdownOption } from './DropdownOption'
 import { useBridge } from '../../hooks/useBridge'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
-const CLAUDE_MODES: Record<string, string> = {
+import { engineInfo } from '../../signals/agent'
+const SESSION_MODES: Record<string, string> = {
   default: 'Manual', manual: 'Manual', acceptEdits: 'Accept edits', plan: 'Plan', auto: 'Auto', dontAsk: "Don’t ask", bypassPermissions: 'Bypass permissions',
 }
 
-function lastClaudeMode(tabId: string, conversation?: string): string | undefined {
+/** What each permission mode does, the same for every engine that offers it. */
+const MODE_DESCRIPTIONS: Record<string, string> = {
+  default: 'Asks before edits, commands and other tools that need approval.',
+  manual: 'Asks before edits, commands and other tools that need approval.',
+  acceptEdits: 'Applies file edits without asking; still asks before commands.',
+  plan: 'Reads and plans only: no edits, no commands.',
+  auto: 'Decides per action whether to ask (the engine’s auto mode).',
+  dontAsk: 'Never asks: denies any tool that would need approval.',
+  bypassPermissions: 'Runs every tool without asking.',
+}
+/** A change applies when the chat is idle: its session resumes in the mode. */
+const IDLE_NOTE = ' Applies at the next idle prompt.'
+
+/** The last permission mode the chat's history reports for its session. */
+function lastReportedMode(tabId: string, engine: string, conversation?: string): string | undefined {
   const entries = jsonlEntriesByTab.value.get(tabId)
   if (!entries || !conversation) return
   for (let i = entries.length - 1; i >= 0; i--) {
     const row = entries[i] as { type?: string; mode?: string; permissionMode?: string; engine?: string; sessionId?: string; isSidechain?: boolean } | undefined
-    if (!row || row.engine === 'codex' || row.isSidechain || row.sessionId !== conversation) continue
+    // Rows of another engine (a switched chat) report that engine's modes.
+    if (!row || (row.engine !== undefined && row.engine !== engine) || row.isSidechain || row.sessionId !== conversation) continue
     const mode = row.permissionMode ?? (row.type === 'permission-mode' || row.type === 'mode' ? row.mode : undefined)
-    if (mode && Object.hasOwn(CLAUDE_MODES, mode)) return CLAUDE_MODES[mode]
+    if (mode && Object.hasOwn(SESSION_MODES, mode)) return SESSION_MODES[mode]
   }
 }
 
@@ -27,22 +43,27 @@ export function PermissionsDropdown(): JSX.Element {
   const bridge = useBridge()
   const tabId = activeTabId.value
   const tab = tabs.value.find(t => t.id === tabId)
-  const codex = tab?.engine === 'codex'
+  const info = engineInfo(tab?.engine)
+  // An engine with collaboration modes (registry `modes`) instead of the
+  // permission modes a server session publishes.
+  const collab = info.modes === 'collaboration'
   const target = tab ? JSON.stringify([tab.id, tab.engine, tab.sessionId]) : null
   const open = target !== null && openedFor === target
   const collaboration = tab?.codexCollaboration
-  const native = !codex && tab?.status === 'connected' ? tab.claudePermissions : undefined
-  const selected = native?.selected && Object.hasOwn(CLAUDE_MODES, native.selected) ? native.selected : undefined
-  const claude = selected ? CLAUDE_MODES[selected] : !native && tab && !codex ? lastClaudeMode(tab.id, tab.conversationId) : undefined
-  const label = codex
-    ? (collaboration?.selected === 'plan' ? 'Codex · Plan' : collaboration?.selected === 'default' ? 'Codex · Default' : 'Codex mode')
-    : (claude ?? 'Claude permissions')
+  const name = info.name
+  const native = !collab && tab?.status === 'connected' ? tab.claudePermissions : undefined
+  const selected = native?.selected && Object.hasOwn(SESSION_MODES, native.selected) ? native.selected : undefined
+  // Before the session publishes its modes, the last one its history reports.
+  const shownMode = selected ? SESSION_MODES[selected] : !native && tab && !collab ? lastReportedMode(tab.id, info.id, tab.conversationId) : undefined
+  const label = collab
+    ? (collaboration?.selected === 'plan' ? `${info.cliName} · Plan` : collaboration?.selected === 'default' ? `${info.cliName} · Default` : `${info.cliName} mode`)
+    : (shownMode ?? `${name} permissions`)
   const close = () => setOpenedFor(null)
   return (
     <Dropdown open={open} onToggle={() => setOpenedFor(open ? null : target)} align="left"
-      trigger={<DropdownTrigger icon={codex ? 'fa-robot' : 'fa-shield-halved'} label={label} open={open} />}>
-      {codex ? <>
-        <div class={styles.groupLabel}>Codex · read-only server sandbox</div>
+      trigger={<DropdownTrigger icon={collab ? info.icon : 'fa-shield-halved'} label={label} open={open} />}>
+      {collab ? <>
+        <div class={styles.groupLabel}>{info.cliName} · read-only server sandbox</div>
         {collaboration?.selected === 'plan' && !collaboration.available.includes('default') &&
           <DropdownOption icon="fa-comment" name="Reset to engine default"
             description="Clear the saved Plan override for the next turn." selected={false}
@@ -56,24 +77,24 @@ export function PermissionsDropdown(): JSX.Element {
             onClick={() => { close(); if (tab?.sessionId) bridge.changeCodexCollaboration(tab.id, tab.sessionId, mode) }} />
         )}
       </> : <>
-        <div class={styles.groupLabel}>Claude Code permission mode</div>
-        {claude && !native?.available.some(mode => CLAUDE_MODES[mode] === claude) &&
-          <DropdownOption icon="fa-shield-halved" name={claude}
-            description="Reported by Claude Code. Use the native Console for this mode."
+        <div class={styles.groupLabel}>{info.cliName} permission mode</div>
+        {shownMode && !native?.available.some(mode => SESSION_MODES[mode] === shownMode) &&
+          <DropdownOption icon="fa-shield-halved" name={shownMode}
+            description={`Reported by ${info.cliName}. Use the native Console for this mode.`}
             selected disabled onClick={close} />}
-        {native?.available.filter(mode => Object.hasOwn(CLAUDE_MODES, mode)).map(mode =>
-          <DropdownOption key={mode} icon="fa-shield-halved" name={CLAUDE_MODES[mode]!}
-            description="Resume this idle Claude session with the selected permission mode."
+        {native?.available.filter(mode => Object.hasOwn(SESSION_MODES, mode)).map(mode =>
+          <DropdownOption key={mode} icon={mode === 'plan' ? 'fa-clipboard-list' : 'fa-shield-halved'} name={SESSION_MODES[mode]!}
+            description={(MODE_DESCRIPTIONS[mode] ?? `${name} permission mode.`) + IDLE_NOTE}
             selected={selected === mode} disabled={!tab?.sessionId || selected === mode}
             onClick={() => { close(); if (tab?.sessionId) bridge.changeClaudePermissionMode(tab.id, tab.sessionId, mode) }} />
         )}
-        {native?.requested && native.requested !== selected && Object.hasOwn(CLAUDE_MODES, native.requested) &&
-          <div class={styles.notice}>Requested {CLAUDE_MODES[native.requested]}</div>}
+        {native?.requested && native.requested !== selected && Object.hasOwn(SESSION_MODES, native.requested) &&
+          <div class={styles.notice}>Requested {SESSION_MODES[native.requested]}</div>}
         {native?.reason && <div class={styles.notice}>{native.reason}</div>}
-        <DropdownOption icon="fa-terminal" name="Change mode in Console"
-          description={(claude ? `Last reported: ${claude}. ` : '') + 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.'}
+        {info.consoleModeHint && <DropdownOption icon="fa-terminal" name="Change mode in Console"
+          description={(shownMode ? `Last reported: ${shownMode}. ` : '') + info.consoleModeHint}
           selected={false} disabled={!tab || tab.status !== 'connected'}
-          onClick={() => { close(); if (tab) bridge.openPermissionConsole(tab.id) }} />
+          onClick={() => { close(); if (tab) bridge.openPermissionConsole(tab.id) }} />}
       </>}
     </Dropdown>
   )

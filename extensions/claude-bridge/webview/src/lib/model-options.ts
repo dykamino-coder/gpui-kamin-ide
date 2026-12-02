@@ -1,10 +1,13 @@
-// Models offered for new selections. A resumed session can still use a model
-// absent from this list; never label it as the default or change it implicitly.
+// The selector's model entries, for any engine: each engine's list comes from
+// its server driver (engine:models). An entry may stand for a model family
+// whose reasoning levels are variants of its id (`efforts`): a chat on any
+// variant shows the family as selected, and the Effort menu switches variants.
 //
-// Superseded versions are not offered: Opus 5.5, Sonnet 5.5 and Fable 5.2
-// replace Opus 5, Sonnet 5 and Fable 5.1 outright, so listing both only asks the user to pick between a
-// model and its own older build. Sessions already running on a removed model
-// keep it — `selectedModelOption` renders any unknown id as-is.
+// A resumed session can still use a model absent from its engine's list;
+// it is shown as it is and never changed implicitly.
+import { LEGACY_ENGINE, type AgentEngine, type AgentEngineInfo, type CodexModelInfo } from '../../shared/types'
+
+/** The model of a chat on the legacy engine that names none. */
 export const DEFAULT_MODEL_ID = 'claude-opus-5-5'
 
 export interface ModelOption {
@@ -14,54 +17,81 @@ export interface ModelOption {
   description: string
 }
 
-export const MODEL_OPTIONS: readonly ModelOption[] = [
-  { value: 'claude-opus-5-5', icon: 'fa-gem', name: 'Opus 5.5', description: 'Default for new sessions, 1M-token context' },
-  { value: 'claude-sonnet-5-5', icon: 'fa-feather', name: 'Sonnet 5.5', description: 'Latest Sonnet, 1M-token context' },
-  { value: 'claude-haiku-5-5', icon: 'fa-bolt', name: 'Haiku 5.5', description: 'Fastest, 1M-token context' },
-  { value: 'claude-fable-5-2', icon: 'fa-book-open', name: 'Fable 5.2', description: 'Complex, long-running work, 1M-token context; access depends on account' },
-]
+export type ModelEngine = AgentEngine
 
-export function selectedModelOption(modelId: string | null | undefined): ModelOption {
-  const id = modelId || DEFAULT_MODEL_ID
-  return MODEL_OPTIONS.find(option => option.value === id) ?? {
-    value: id,
-    icon: 'fa-circle-question',
-    name: id,
-    description: 'Current session model; select another model to change it',
+/** The legacy engine's list until its server lists it (no chat connected yet:
+ *  the pick is remembered for the next chat). */
+export const FALLBACK_MODELS: readonly CodexModelInfo[] = [
+  ['claude-opus-5-5', 'Opus 5.5', 'fa-gem', 'Default for new sessions, 1M-token context'],
+  ['claude-sonnet-5-5', 'Sonnet 5.5', 'fa-feather', 'Latest Sonnet, 1M-token context'],
+  ['claude-haiku-5-5', 'Haiku 5.5', 'fa-bolt', 'Fastest, 1M-token context'],
+  ['claude-fable-5-2', 'Fable 5.2', 'fa-book-open', 'Complex, long-running work, 1M-token context; access depends on account'],
+].map(([id, displayName, icon, description]) => ({
+  id: id!,
+  model: id!,
+  displayName: displayName!,
+  description: description!,
+  icon,
+  isDefault: id === DEFAULT_MODEL_ID,
+  defaultReasoningEffort: 'high',
+  reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+}))
+
+/** The list of `engine`: its server's reply, else the legacy fallback. */
+export function modelsOf(engine: AgentEngine, listed: readonly CodexModelInfo[] | undefined): readonly CodexModelInfo[] {
+  return listed ?? (engine === LEGACY_ENGINE ? FALLBACK_MODELS : [])
+}
+
+/** The entry `modelId` belongs to: the entry itself or one of its variants. */
+export function entryOf(modelId: string, models: readonly CodexModelInfo[]): CodexModelInfo | undefined {
+  return models.find(m => m.model === modelId || m.id === modelId) ??
+    models.find(m => !!m.efforts && Object.values(m.efforts).includes(modelId))
+}
+
+/** Level names as the Effort menu shows them. */
+const LEVEL_NAMES: Record<string, string> = { xhigh: 'Extra high' }
+
+/** What a model entry says about the model: its own description, else what is
+ *  known of it (the engine's default, its reasoning levels). */
+function modelDescription(entry: CodexModelInfo, engine: AgentEngineInfo): string {
+  if (entry.description) return entry.description
+  const levels = (entry.reasoningEfforts ?? []).map(level => LEVEL_NAMES[level] ?? level[0]!.toUpperCase() + level.slice(1))
+  const parts = [
+    ...(entry.isDefault ? [`Default ${engine.name} model`] : []),
+    ...(levels.length ? [`${levels.join(', ')} effort`] : []),
+  ]
+  return parts.join(' · ') || `${engine.name} model`
+}
+
+export function modelOption(entry: CodexModelInfo, engine: AgentEngineInfo): ModelOption {
+  return {
+    value: entry.model,
+    icon: entry.icon ?? engine.icon,
+    name: entry.displayName || entry.model,
+    description: modelDescription(entry, engine),
   }
 }
 
-// ─── GPT (ChatGPT through Codex CLI) ─────────────────────────────────────────
-// Picking a model of the chat's agent changes the model in place; a model of
-// the other agent continues the same chat on that agent (the server hands it
-// the conversation so far).
-
-export type ModelEngine = 'claude' | 'codex'
-
-/** Same shape as the server's codex `model/list` entry (subset used here). */
-export interface GptModel {
-  model: string
-  displayName: string
-  description: string
-  isDefault: boolean
+export function modelOptions(models: readonly CodexModelInfo[], engine: AgentEngineInfo): ModelOption[] {
+  return models.filter(m => typeof m.model === 'string' && m.model).map(m => modelOption(m, engine))
 }
 
-export const GPT_ICON = 'fa-robot'
-
-export function gptModelOptions(models: readonly GptModel[]): ModelOption[] {
-  return models
-    .filter(m => typeof m.model === 'string' && m.model)
-    .map(m => ({
-      value: m.model,
-      icon: GPT_ICON,
-      name: m.displayName || m.model,
-      description: m.description || (m.isDefault ? 'Default ChatGPT model' : 'ChatGPT model'),
-    }))
+/** The selected entry of a chat: its model's entry, or the id as it is. */
+export function selectedOption(modelId: string | null | undefined, models: readonly CodexModelInfo[], engine: AgentEngineInfo): ModelOption {
+  const entry = modelId ? entryOf(modelId, models) : undefined
+  if (entry) return modelOption(entry, engine)
+  return {
+    value: modelId || '',
+    icon: modelId ? 'fa-circle-question' : engine.icon,
+    name: modelId || engine.name,
+    description: modelId ? 'Current session model; select another model to change it' : `${engine.name} default model`,
+  }
 }
 
-/** A Claude model id is the only thing that marks a model as Claude's. */
-export function engineOfModel(modelId: string): ModelEngine {
-  return /^claude/i.test(modelId) ? 'claude' : 'codex'
+/** The model a pick of `entry` sends: the variant at the chat's `level` when
+ *  the entry has one, so a change of model keeps the level. */
+export function pickedModel(entry: CodexModelInfo, level: string | null | undefined): string {
+  return (level && entry.efforts?.[level]) || entry.model
 }
 
 export type ModelSelection =
@@ -70,21 +100,10 @@ export type ModelSelection =
   | { kind: 'new-chat'; engine: ModelEngine; model: string }
   | { kind: 'remember'; model: string }
 
-/** What picking `model` does in a tab running `tabEngine` (no tab → remember
- *  the Claude pick for the next chat; a GPT pick still opens a GPT chat). */
-export function planModelSelection(tabEngine: ModelEngine | null, model: string): ModelSelection {
-  const engine = engineOfModel(model)
-  if (tabEngine === null) return engine === 'claude' ? { kind: 'remember', model } : { kind: 'new-chat', engine, model }
+/** What picking `model` of `engine`'s group does in a tab running `tabEngine`
+ *  (no tab → remember a pick of the legacy engine for the next chat; a pick of
+ *  another engine opens a chat on it). */
+export function planModelSelection(tabEngine: ModelEngine | null, model: string, engine: ModelEngine): ModelSelection {
+  if (tabEngine === null) return engine === LEGACY_ENGINE ? { kind: 'remember', model } : { kind: 'new-chat', engine, model }
   return engine === tabEngine ? { kind: 'change', model } : { kind: 'switch', engine, model }
-}
-
-/** The selected entry of a codex chat: its GPT model, or the id as-is. */
-export function selectedGptOption(modelId: string | null | undefined, gpt: readonly ModelOption[]): ModelOption {
-  const found = modelId ? gpt.find(option => option.value === modelId) : undefined
-  return found ?? {
-    value: modelId || '',
-    icon: GPT_ICON,
-    name: modelId || 'ChatGPT',
-    description: modelId ? 'Current GPT model' : 'ChatGPT default model',
-  }
 }

@@ -12,11 +12,32 @@ import { classifyCodexError } from '../codex/codex-errors'
 import { codexRuntime, type CodexRuntime } from '../codex/codex-runtime'
 import { getDefaultEngine, setDefaultEngine } from '../engine/agent-preferences'
 import { engineAuthState, mainAgentRefusal, type ClaudeAuthMonitor, type EngineAuthState } from '../engine/engine-auth'
-import { isAgentEngineId } from '../engine/engines'
+import { AGENT_ENGINES, engineDescriptor, isAgentEngineId, type EngineChatTraits } from '../engine/engines'
 import { sendToClient } from './session-io'
 
 export type AgentWsMessage =
-  { type: 'agent:set-default-engine'; engine: unknown } | { type: 'codex:models'; token?: string }
+  | { type: 'agent:set-default-engine'; engine: unknown }
+  | { type: 'codex:models'; token?: string }
+  | { type: 'engine:models'; engine: unknown; token?: string; preferences?: boolean }
+
+/** The model list of an engine whose driver lists its models (EngineDriver.listModels). */
+async function sendEngineModels(ws: WS, engine: unknown): Promise<void> {
+  if (!isAgentEngineId(engine)) {
+    sendToClient(ws, { type: 'engine:models', engine: null, models: [], error: 'Unknown engine' })
+    return
+  }
+  const driver = (await import('./engine-drivers')).engineDriver(engine)
+  if (!driver.modelCatalog && !driver.listModels) {
+    sendToClient(ws, { type: 'engine:models', engine, models: [], error: 'This engine has no model list' })
+    return
+  }
+  try {
+    const catalog = driver.modelCatalog ? await driver.modelCatalog() : { models: await driver.listModels!() }
+    sendToClient(ws, { type: 'engine:models', engine, ...catalog })
+  } catch (error) {
+    sendToClient(ws, { type: 'engine:models', engine, models: [], error: (error as Error).message.slice(0, 200) })
+  }
+}
 
 export interface AgentWsDeps {
   runtime?: () => CodexRuntime
@@ -61,7 +82,16 @@ export async function handleAgentWsMessage(
     tokenId = (await (deps.resolveToken ?? resolveToken)(msg.token))?.tokenId ?? null
   }
   if (!tokenId) {
-    sendToClient(ws, { type: 'codex:models', models: [], error: { kind: 'other', message: 'Invalid token' } })
+    if (msg.type === 'engine:models')
+      sendToClient(ws, { type: 'engine:models', engine: null, models: [], error: 'Invalid token' })
+    else sendToClient(ws, { type: 'codex:models', models: [], error: { kind: 'other', message: 'Invalid token' } })
+    return
+  }
+  if (msg.type === 'engine:models') {
+    await sendEngineModels(ws, msg.engine)
+    // The selector asks every engine at once and marks one request: a single
+    // fresh sign-in state per opening, not one per engine.
+    if (msg.preferences) await sendAgentPreferences(ws, tokenId, deps, {}, true)
     return
   }
   const runtime = (deps.runtime ?? codexRuntime)()
@@ -87,12 +117,26 @@ export async function agentPreferencesPayload(
   tokenId: string,
   deps: AgentWsDeps = {},
   probe = false,
-): Promise<{ defaultEngine: AgentEngineId; auth: EngineAuthState }> {
+): Promise<{ defaultEngine: AgentEngineId; auth: EngineAuthState; engines: AgentEngineInfo[] }> {
   const [defaultEngine, auth] = await Promise.all([
     (deps.getDefaultEngine ?? getDefaultEngine)(tokenId),
     engineAuthState(authDeps(deps), probe),
   ])
-  return { defaultEngine, auth }
+  return { defaultEngine, auth, engines: agentEngineInfos() }
+}
+
+/** The registered engines as the chat client builds its menus from them, in
+ *  registry order. */
+export interface AgentEngineInfo extends EngineChatTraits {
+  id: AgentEngineId
+  name: string
+}
+
+export function agentEngineInfos(): AgentEngineInfo[] {
+  return AGENT_ENGINES.map((id) => {
+    const descriptor = engineDescriptor(id)
+    return { id, name: descriptor.displayName, ...descriptor.chat }
+  })
 }
 
 /** Tells the client the user's main agent and the engines' sign-in state. */
@@ -122,7 +166,8 @@ export async function broadcastAgentPreferences(
   await Promise.all(
     [...sockets].map(async ([tokenId, set]) => {
       const defaultEngine = await (deps.getDefaultEngine ?? getDefaultEngine)(tokenId).catch(() => 'claude' as const)
-      for (const ws of set) sendToClient(ws, { type: 'agent:preferences', defaultEngine, auth })
+      for (const ws of set)
+        sendToClient(ws, { type: 'agent:preferences', defaultEngine, auth, engines: agentEngineInfos() })
     }),
   )
 }

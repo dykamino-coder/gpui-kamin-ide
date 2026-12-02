@@ -112,8 +112,13 @@ export const antigravityCardDriver: EngineAdminDriver = {
     }
     const defaultModel = defaults.antigravityDefaultModel()?.id
     const quota = usage.lastAntigravityUsage()
+    // Models as the chat's selector counts them: one per family, its effort
+    // variants being levels of it (antigravity-models.ts).
+    const families = models
+      ? (await import('../pty/antigravity-models')).agyModelEntries(models, undefined).length
+      : undefined
     return {
-      ...(models ? { models: models.length } : {}),
+      ...(families !== undefined ? { models: families } : {}),
       ...(defaultModel ? { defaultModel } : {}),
       ...(quota ? { quotas: quota.buckets, quotasAt: quota.at } : {}),
       network: await network(),
