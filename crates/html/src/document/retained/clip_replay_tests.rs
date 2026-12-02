@@ -75,7 +75,7 @@ fn contents_under_a_rounded_clip_replay_moved(cx: &mut TestAppContext) {
 
 /// Plain blocks with a background under a rounded clip: the blocks moved
 /// inside it are drawn through its curve where it is, not carried with
-/// them from where they were (review rev44 Р1), and still replay.
+/// them from where they were, and still replay.
 #[gpui::test]
 fn plain_blocks_under_a_rounded_clip_replay_moved_with_its_curve(cx: &mut TestAppContext) {
     let wrap = "overflow:hidden;border-radius:12px;border:3px solid #a00";

@@ -82,7 +82,7 @@ fn land(window: &mut Window, cx: &mut App, landing: Landing) -> (CornerClip, Cor
     (landed, fresh)
 }
 
-/// Review rev44 Р3 (Б1): a record painted inside nested rounded boxes holds
+/// A record painted inside nested rounded boxes holds
 /// none of their curves (`record_scene`); its copy, moved, is drawn through
 /// the curve of where it lands, which a fresh paint there carries too.
 #[crate::test]
@@ -94,7 +94,7 @@ fn a_record_lands_with_the_curve_of_its_place(cx: &mut TestAppContext) {
     }).unwrap();
 }
 
-/// Review rev44 Р2: the same where the copy cannot be shifted as a whole
+/// The same where the copy cannot be shifted as a whole
 /// (a layer open where it lands) and where it holds a composition group:
 /// every landing path draws it through the curve of its place.
 #[crate::test]
@@ -112,7 +112,7 @@ fn a_record_copied_under_a_layer_or_with_a_group_lands_with_the_curve_of_its_pla
     assert!(wrong.is_empty(), "copies without the curve of their place: {wrong:#?}");
 }
 
-/// Review rev44 Р1: a retained subtree painted inside a rounded box, moved
+/// A retained subtree painted inside a rounded box, moved
 /// inside it by a replay, is drawn through the box's curve where the box
 /// is, not where the subtree was; a curve of its own moves with it.
 #[crate::test]
