@@ -172,16 +172,13 @@ fn a_frame_from_recorded_geometry_draws_the_sequence_of_a_fresh_layout(cx: &mut 
     let again = paint_at(cx, &html, 700., None);
     let cold = paint_at(cx, &html, 700., Some(SolvedMode::Serve(record.clone())));
     let cold_misses = gpui::take_solved_misses();
-    eprintln!(
-        "record {record:?}: {} B tables, {} B per node entry; recorded {:?}; fresh {:?}; \
-         warm served {:?}; cold served {:?}; primitives {}; misses warm {warm_misses:#?} cold {cold_misses:#?}",
-        record.table_bytes(),
-        SolvedLayout::NODE_ENTRY_BYTES,
-        recorded.work,
-        fresh.work,
-        warm.work,
-        cold.work,
-        fresh.sequence.len(),
+    assert!(
+        warm_misses.is_empty(),
+        "the warm served frame asked for nothing outside the record: {warm_misses:#?}"
+    );
+    assert!(
+        cold_misses.is_empty(),
+        "the cold served frame asked for nothing outside the record: {cold_misses:#?}"
     );
     assert!(
         recorded.work.measures_performed > 0,
