@@ -119,6 +119,70 @@ const stepLine = (type: string, extra: Record<string, unknown> = {}) =>
     ...extra,
   }) + '\n'
 
+describe('Antigravity quota in the chat limits row', () => {
+  // The shape agy 1.5.21 answered live (02.12); the numbers are invented.
+  const answer = JSON.stringify({
+    command: {
+      data: {
+        groups: [
+          {
+            name: 'Gemini Models',
+            buckets: [
+              {
+                id: 'gemini-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: 0.9,
+                reset_time: '12/08/2026 07:19:28',
+              },
+              {
+                id: 'gemini-5h',
+                name: 'Five Hour Limit Remaining',
+                window: '5h',
+                remaining_fraction: 0.25,
+                reset_time: '12/02/2026 12:00:46',
+              },
+            ],
+          },
+          {
+            name: 'Claude and GPT models',
+            buckets: [
+              {
+                id: '3p-weekly',
+                name: 'Weekly Limit Remaining',
+                window: 'weekly',
+                remaining_fraction: 1,
+                reset_time: '01/01/1970 00:00:00',
+              },
+              {
+                id: '3p-5h',
+                name: 'Five Hour Limit Remaining',
+                window: '5h',
+                remaining_fraction: 1,
+                reset_time: '01/01/1970 00:00:00',
+              },
+            ],
+          },
+        ],
+      },
+    },
+  })
+
+  it("shows the windows of the chat model's group as the 5h and 7d limits", async () => {
+    const { agyUsageWindows, parseAgyBuckets } = await import('./antigravity-usage')
+    const buckets = parseAgyBuckets(answer)
+    expect(agyUsageWindows(buckets, 'gemini-4-carbon-medium')).toEqual([
+      { id: 'seven_day', label: 'Gemini Models weekly', percent: 10, resetsAt: '2026-12-08T07:19:28.000Z' },
+      { id: 'five_hour', label: 'Gemini Models 5h', percent: 75, resetsAt: '2026-12-02T12:00:46.000Z' },
+    ])
+    // agy also runs Claude and GPT models: their own buckets; a window not started has no reset.
+    expect(agyUsageWindows(buckets, 'claude-opus-5-5-high')).toEqual([
+      { id: 'seven_day', label: 'Claude and GPT models weekly', percent: 0, resetsAt: null },
+      { id: 'five_hour', label: 'Claude and GPT models 5h', percent: 0, resetsAt: null },
+    ])
+  })
+})
+
 describe('Antigravity transcript projection', () => {
   const project = (lines: string) => {
     const input = path.join(root, 'transcript.jsonl'),
@@ -1675,6 +1739,26 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     // agy's accept-edits would change nothing for gateway tools: not offered.
     expect(engineModeChangeBlocker(cli.session, 'acceptEdits')).toBe('This engine has no such permission mode.')
     expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
+  }, 40000)
+
+  it("publishes the account's quota windows to the chat's limits row, at start and after a turn", async () => {
+    const cli = await start()
+    const usages = () => cli.messages.filter((m) => m.type === 'session:usage')
+    await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(0)
+    expect(usages()[0]).toMatchObject({
+      sessionId: cli.session.id,
+      usage: {
+        engine: 'antigravity',
+        model: 'fake-google-model',
+        windows: [
+          { id: 'seven_day', percent: 25, resetsAt: '2099-01-01T05:00:00.000Z' },
+          { id: 'five_hour', percent: 50, resetsAt: '2099-01-01T05:00:00.000Z' },
+        ],
+      },
+    })
+    const before = usages().length
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(before)
   }, 40000)
 
   it('resumes in default a conversation whose stored mode agy does not offer', async () => {

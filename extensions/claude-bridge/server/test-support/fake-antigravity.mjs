@@ -38,7 +38,8 @@ if (args.join(' ') === '--output-format json -p /usage') {
     description,
     window,
     remaining_fraction,
-    reset_time: '2026-01-01T00:00:00Z',
+    // agy's format (live 1.5.21, 02.12): UTC "MM/DD/YYYY HH:MM:SS".
+    reset_time: '01/01/2099 05:00:00',
   })
   process.stdout.write(
     `${JSON.stringify({
@@ -53,8 +54,9 @@ if (args.join(' ') === '--output-format json -p /usage') {
             {
               name: 'Fake models',
               buckets: [
-                bucket('fake_weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
-                bucket('fake_5h', 'Fake hourly', '', '5h', 0.5),
+                // Ids as agy's Gemini group names them (gemini-5h, gemini-weekly).
+                bucket('gemini-weekly', 'Fake weekly', 'Fake weekly limit', 'weekly', 0.75),
+                bucket('gemini-5h', 'Fake hourly', '', '5h', 0.5),
               ],
             },
           ],

@@ -14,6 +14,7 @@ import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
 import { isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
 import { attachOutputDebounce, sendToClient, writeInputToSession } from './session-io'
+import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
 import {
   AGY_EFFORTS,
   agyEffortOf,
@@ -86,6 +87,10 @@ export const AGY_PERMISSION_MODES: readonly string[] = Object.keys(AGY_MODE_FLAG
  *  each request as "/plan <text>" (the request's metadata names "/plan" a
  *  Slash Command; live 1.5.21, 02.12). The chat shows the user's own text. */
 const AGY_MODE_COMMANDS: Readonly<Record<string, string>> = { plan: '/plan' }
+/** After a turn the quota is read again at most this often (each read starts
+ *  agy's `/usage`, which runs no model turn); otherwise the 5-minute cache. */
+const USAGE_REFRESH_MS = 60_000
+let lastUsageReadAt = 0
 
 // app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
 // Читается только журнал внутри этого каталога, с документированным суффиксом.
@@ -327,6 +332,36 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       raw: `Stop ERROR: ${message}`,
     })
   }
+  // The chat's limits row: the quota windows of the shared account for the
+  // chat's model, as agy's own /usage reports them (antigravity-usage.ts).
+  const publishUsage = (afterTurn = false) => {
+    const fresh = afterTurn && Date.now() - lastUsageReadAt >= USAGE_REFRESH_MS
+    if (fresh) lastUsageReadAt = Date.now()
+    loadAntigravityUsage(fresh).then(
+      () => {
+        const read = lastAntigravityBuckets()
+        if (!session || session.state !== 'running' || !read) return
+        const windows = agyUsageWindows(read.buckets, session.model)
+        if (!windows.length) return
+        sendToClient(session.ws, {
+          type: 'session:usage',
+          sessionId: session.id,
+          usage: {
+            windows,
+            contextPercent: null,
+            contextWindowSize: null,
+            autoCompactAt: null,
+            model: session.model ?? null,
+            effort: session.effort ?? null,
+            observedAt: new Date().toISOString(),
+            limitsObservedAt: read.at,
+            engine: 'antigravity',
+          },
+        })
+      },
+      () => {},
+    )
+  }
   // The user's Ctrl+C ended the turn: from agy's Stop USER_CANCELED (docs/hooks)
   // or, as agy 1.5.20 sends none, its idle state after Bridge's Ctrl+C. Once per turn.
   const interrupted = () => {
@@ -397,6 +432,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           applyPendingEffort()
           // Завершённый ход — доказательство входа общего аккаунта.
           if (reason !== 'ERROR') observeAntigravitySignIn(true)
+          publishUsage(true)
         }
         return undefined
       }
@@ -554,6 +590,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       inPlace: true,
     })
     applyPendingEffort()
+    publishUsage()
   }
   // A level picked before agy named its default model: agy switches the
   // variant in place with `/effort` (agy ≥ 1.1.5) between turns; a model
@@ -811,6 +848,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     control = new SessionCliControl(session)
     control.parser.report = questionBeforePrompt
     host.register(session)
+    // A chat that names its model at launch shows its limits at once.
+    if (session.model) publishUsage()
     if (!committed)
       session.attachTranscript = () => {
         committed = true
