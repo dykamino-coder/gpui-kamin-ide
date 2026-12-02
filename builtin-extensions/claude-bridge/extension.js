@@ -44167,8 +44167,9 @@ function appendStreamingText(entry, delta) {
 }
 
 // src/shared/types.ts
+var AGENT_ENGINES = ["claude", "codex", "antigravity"];
 function isAgentEngine(value) {
-  return value === "claude" || value === "codex";
+  return AGENT_ENGINES.includes(value);
 }
 var CLAUDE_ALIASES = /* @__PURE__ */ new Set(["default", "opus", "sonnet", "haiku", "fable", "opusplan"]);
 function engineOfModelId(model) {
@@ -45860,6 +45861,15 @@ function handleServerMessage(msg, ctx) {
       ctx.window.webContents.send("codex-models", ctx.tabId, { ...data, models: Array.isArray(data.models) ? data.models : [] });
       break;
     }
+    case "engine:models": {
+      const { type: _type, ...data } = msg;
+      ctx.window.webContents.send("engine-models", ctx.tabId, {
+        ...data,
+        engine: isAgentEngine(data.engine) ? data.engine : null,
+        models: Array.isArray(data.models) ? data.models : []
+      });
+      break;
+    }
     case "codex:auth": {
       const { type: _type, sessionId: _sessionId, ...data } = msg;
       ctx.window.webContents.send("codex-auth", ctx.tabId, data);
@@ -46466,7 +46476,7 @@ var ConnectionManager = class _ConnectionManager {
   claudePermissions;
   codexCollaboration;
   changeClaudePermissionMode(mode, sessionId) {
-    if (this.state.status !== "authenticated" || this.getEngine() !== "claude" || !sessionId || sessionId !== this.getSessionId()) return;
+    if (this.state.status !== "authenticated" || this.getEngine() === "codex" || !sessionId || sessionId !== this.getSessionId()) return;
     if (this.claudePermissions?.available.includes(mode)) this.send({ type: "session:change-claude-permission-mode", sessionId, mode });
   }
   changeCodexCollaboration(mode, sessionId) {
@@ -47250,8 +47260,8 @@ var ConnectionManager = class _ConnectionManager {
    *  other engine continues this chat on that engine (same tab, same
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
-  changeModel(model) {
-    const engine = engineOfModelId(model);
+  changeModel(model, picked) {
+    const engine = picked ?? (this.getEngine() === "antigravity" ? "antigravity" : engineOfModelId(model));
     if (engine !== this.getEngine()) {
       this.switchEngine(engine, model);
       return;
@@ -47283,6 +47293,10 @@ var ConnectionManager = class _ConnectionManager {
   /** GPT model list + ChatGPT account state for the selector (reply: codex:models). */
   requestCodexModels() {
     this.send({ type: "codex:models" });
+  }
+  /** An engine's model list from its server driver (reply: engine:models). */
+  requestEngineModels(engine) {
+    this.send({ type: "engine:models", engine });
   }
   /** The user's main agent for new chats; the server stores it per token. */
   setDefaultEngine(engine) {
@@ -47639,7 +47653,7 @@ var ConnectionManager = class _ConnectionManager {
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        if (id === void 0 || id === this.getSessionId() && this.getEngine() === "claude") this.claudePermissions = value;
+        if (id === void 0 || id === this.getSessionId() && this.getEngine() !== "codex") this.claudePermissions = value;
       },
       noteCollaboration: (value, id) => {
         if (!id || id === this.getSessionId()) this.codexCollaboration = value;
@@ -48835,9 +48849,12 @@ function registerSessionsIPC(ctx) {
     const conn = tm()?.getConnection(tabId);
     if (conn) conn.changeEffort(effort);
   });
-  ipcMain.on("change-model", (_event, tabId, model) => {
+  ipcMain.on("change-model", (_event, tabId, model, engine) => {
     const conn = tm()?.getConnection(tabId);
-    if (conn) conn.changeModel(model);
+    if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0);
+  });
+  ipcMain.on("engine:models", (_event, tabId, engine) => {
+    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine);
   });
   const prevAgentPreferences = ConnectionManager.onAgentPreferences;
   ConnectionManager.onAgentPreferences = (tabId, engine) => {
@@ -56343,10 +56360,10 @@ var BridgeHost = class {
     this.tabManager.submitText(tabId, "/rename");
     return true;
   }
-  cmdChangeModel(model) {
+  cmdChangeModel(model, engine) {
     const a = this.activeConn();
     if (!a?.conn) return false;
-    a.conn.changeModel(model);
+    a.conn.changeModel(model, engine);
     return true;
   }
   cmdChangeEffort(effort) {
@@ -57333,7 +57350,7 @@ function activate(context) {
     // Системные команды (правило тестируемости: ВСЁ системное доступно через
     // executeCommand — e2e зовут их вместо эмуляции кликов).
     vscode9.commands.registerCommand("claude-bridge.sendMessage", (text) => typeof text === "string" && host.cmdSendMessage(text)),
-    vscode9.commands.registerCommand("claude-bridge.changeModel", (model) => typeof model === "string" && host.cmdChangeModel(model)),
+    vscode9.commands.registerCommand("claude-bridge.changeModel", (model, engine) => typeof model === "string" && host.cmdChangeModel(model, isAgentEngine(engine) ? engine : void 0)),
     vscode9.commands.registerCommand("claude-bridge.changeEffort", (effort) => typeof effort === "string" && host.cmdChangeEffort(effort)),
     vscode9.commands.registerCommand("claude-bridge.interrupt", () => host.cmdInterrupt()),
     vscode9.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
