@@ -247,6 +247,7 @@ export type ClientToServerMsg =
   /** The user started typing in a chat reported `hibernation: 'asleep'`:
    *  start its CLI now (behind wakes that already carry a message). */
   | { type: 'session:warm' }
+  | { type: 'session:conversation-id-ack'; sessionId: string; conversationId: string; revision: number }
   | WsMsgSessionSubmitText
   | WsMsgSessionResize
   | WsMsgMcpResponse

@@ -23,6 +23,7 @@ export type ClientMessage =
   | { type: 'session:input'; data: string }
   | { type: 'session:interrupt' }
   | { type: 'session:warm' }
+  | { type: 'session:conversation-id-ack'; sessionId: string; conversationId: string; revision: number }
   | { type: 'session:submitText'; data: string; submissionId?: string }
   | {
       type: 'session:submission-action'
@@ -230,6 +231,7 @@ export type ServerMessage =
       type: 'session:conversation-id'
       sessionId: string
       conversationId: string
+      revision?: number
     }
   | {
       type: 'session:activity'

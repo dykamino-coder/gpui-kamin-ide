@@ -55,6 +55,7 @@ import {
 } from './antigravity-home'
 import { AGY_KEYS_ELSEWHERE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
 import { prepareAtFirstPrompt } from './session-input-coordinator'
+import { declareConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
 import { MCP_TOOL_TIMEOUT_MS } from './mcp-call-timeout'
@@ -65,6 +66,7 @@ import {
   assertAntigravitySnapshot,
   verifyAntigravityAttach,
   refreshAntigravityUserConfiguration,
+  prepareAntigravityUserConfiguration,
   validateAntigravityUserConfiguration,
 } from './antigravity-user-config'
 import { withAntigravityUserHooks, invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
@@ -182,6 +184,7 @@ export const antigravityDriver: EngineDriver = {
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
+    prepare: prepareAntigravityUserConfiguration,
     verifyAttach: verifyAntigravityAttach,
     applyAtIdle: true,
     reloadSkillsCommand: '/skills reload',
@@ -343,10 +346,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // and the boundary says it was asked for, as Claude's manual compaction.
     transcript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     if (!session) throw new Error('Session not registered')
-    // First the watcher: it reports the new id (session:conversation-id, the
-    // alias and link from the conversation left) as it moves to the new file.
+    declareConversationIdentity(session, id, host.recordCompactLink)
     if (left && watching) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
-    session.cliConversationId = id
     // The new conversation is the receipt of a terminal-delivered /clear, as
     // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
     // without it the chat's queue kept /clear pending (live 02.12).

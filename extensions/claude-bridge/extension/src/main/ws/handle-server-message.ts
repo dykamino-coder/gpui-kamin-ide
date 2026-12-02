@@ -21,7 +21,7 @@ export interface HandlerCtx {
   setSettingsDir: (d: string) => void
   /** Returns false when the tab keeps its stored identity (INC-2026-0070
    *  hold): the id must then not be persisted as the tab's conversation. */
-  setConversationId: (id: string) => boolean
+  setConversationId: (id: string, revision?: number, sessionId?: string) => boolean
   scheduleReconnect: () => void
   resetReconnectAttempt: () => void
   /** Ghost-resume loop breaker: mark session:created, and on session:exit decide
@@ -454,7 +454,7 @@ export function handleServerMessage(msg: ServerMessage, ctx: HandlerCtx): void {
 
     case 'session:conversation-id': {
       const conversationId = (msg as any).conversationId as string
-      if (conversationId && ctx.setConversationId(conversationId)) {
+      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
         ctx.notifyConversationId(conversationId)
       }
       break

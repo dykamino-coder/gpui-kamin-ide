@@ -37,6 +37,7 @@ interface ActiveSubmission extends QueuedSubmission {
 }
 
 interface PendingMaintenance {
+  dispose?: () => void
   beforeSubmit?: () => boolean | void
   text: string
   revision: number
@@ -155,11 +156,18 @@ function schedulePendingMaintenance(
     const first = state.pendingMaintenance.entries().next().value as [string, PendingMaintenance] | undefined
     if (!first) return
     const [maintenanceKey, pending] = first
-    if (pending.beforeSubmit?.() === false) {
-      state.pendingMaintenance.delete(maintenanceKey)
-      schedulePendingMaintenance(session, state, reason)
-      return
+    let ready = false
+    try {
+      ready = pending.beforeSubmit?.() !== false
+    } finally {
+      pending.dispose?.()
+      pending.dispose = undefined
+      if (!ready) {
+        state.pendingMaintenance.delete(maintenanceKey)
+        schedulePendingMaintenance(session, state, reason)
+      }
     }
+    if (!ready) return
     startSubmission(session, state, {
       kind: 'maintenance',
       text: pending.text,
@@ -530,11 +538,13 @@ export function requestMaintenanceSubmission(
   telemetry?: SkillsReloadContext,
   overlayRefreshed?: boolean,
   beforeSubmit?: () => boolean | void,
+  dispose?: () => void,
 ): void {
   const state = inputState(session)
   state.maintenanceRevision++
   const queuedAt = Date.now()
   const coalesced = state.pendingMaintenance.has(key)
+  state.pendingMaintenance.get(key)?.dispose?.()
   // Only the fixed skills maintenance key participates in this diagnostic lane.
   const context = key === 'reload-skills' ? telemetry : undefined
   state.pendingMaintenance.set(key, {
@@ -543,6 +553,7 @@ export function requestMaintenanceSubmission(
     telemetry: context,
     queuedAt,
     beforeSubmit,
+    dispose,
   })
   const blockedBy: SkillsReloadEvent['blockedBy'] =
     session.state !== 'running'
@@ -595,6 +606,7 @@ export function clearSessionInputState(session: PtySession): void {
   state.preparation = null
   if (state.active) disposeActiveTimers(state.active)
   for (const pending of state.pendingMaintenance.values()) {
+    pending.dispose?.()
     recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {
       reason: 'teardown',
     })

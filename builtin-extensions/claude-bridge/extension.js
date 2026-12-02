@@ -46098,7 +46098,7 @@ function handleServerMessage(msg, ctx) {
     }
     case "session:conversation-id": {
       const conversationId = msg.conversationId;
-      if (conversationId && ctx.setConversationId(conversationId)) {
+      if (conversationId && ctx.setConversationId(conversationId, msg.revision, msg.sessionId)) {
         ctx.notifyConversationId(conversationId);
       }
       break;
@@ -46394,6 +46394,7 @@ var ConnectionManager = class _ConnectionManager {
   // `identityNoticeShown` keeps one notice per episode.
   pendingNewConversation = false;
   identityHold = null;
+  conversationIdentityRevision = null;
   resumeParked = false;
   identityNoticeShown = false;
   reconnectAttempt = 0;
@@ -47594,7 +47595,19 @@ var ConnectionManager = class _ConnectionManager {
       setSettingsDir: (d) => {
         this.settingsDir = d;
       },
-      setConversationId: (id) => this.adoptConversationId(id),
+      setConversationId: (id, revision, sessionId) => {
+        if (revision !== void 0) {
+          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1) return false;
+          const current = this.conversationIdentityRevision;
+          if (current && current.sessionId === sessionId && revision < current.revision) return false;
+          if (current && current.sessionId === sessionId && revision === current.revision && id !== this.conversationId) return false;
+          if (!this.adoptConversationId(id)) return false;
+          this.conversationIdentityRevision = { sessionId, revision };
+          this.send({ type: "session:conversation-id-ack", sessionId, conversationId: id, revision });
+          return true;
+        }
+        return this.adoptConversationId(id);
+      },
       scheduleReconnect: () => this.scheduleReconnect(),
       resetReconnectAttempt: () => {
         this.armStabilityReset();

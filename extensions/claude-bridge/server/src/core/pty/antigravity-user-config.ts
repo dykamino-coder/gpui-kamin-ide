@@ -10,7 +10,12 @@ import { userConfigSnapshot } from './user-config-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { sessionToolCatalog } from './mcp-session-catalog'
 import { warnLog } from '../logging'
-import { prepareAntigravityHooks, registerAntigravityHooks } from '../hooks/antigravity-hooks'
+import {
+  prepareAntigravityHooks,
+  registerAntigravityHooks,
+  invalidateAntigravityHookPolicy,
+  releaseAntigravityHookPolicy,
+} from '../hooks/antigravity-hooks'
 import type { UserConfigRoots } from './user-config-snapshot'
 import type { PtySession } from './types'
 import type { SessionConfig } from '../types/pty'
@@ -314,7 +319,41 @@ export function validateAntigravityUserConfiguration(tokenHash: string, cwd: str
 /** Called at launch or at the idle maintenance boundary, never during a turn. */
 export function refreshAntigravityUserConfiguration(session: PtySession): boolean {
   if (!session.bearerHash) return false
+  const prepared = prepareAntigravityUserConfiguration(session)
+  try {
+    return prepared.apply()
+  } finally {
+    prepared.dispose()
+  }
+}
+
+/** Own the immutable generation until it is applied, replaced, or cancelled. */
+export function prepareAntigravityUserConfiguration(session: PtySession) {
   const prepared = prepareGeneration(session)
+  let active = false
+  let disposed = false
+  return {
+    activate() {
+      if (disposed) throw new Error('Configuration generation was disposed')
+      invalidateAntigravityHookPolicy(session, prepared.hooks)
+      active = true
+    },
+    apply() {
+      if (disposed) throw new Error('Configuration generation was disposed')
+      return applyGeneration(session, prepared)
+    },
+    dispose() {
+      if (disposed) return
+      disposed = true
+      if (active) releaseAntigravityHookPolicy(session)
+      const pointer = path.join(session.settingsDir, '.agents')
+      if (!fs.existsSync(pointer) || fs.realpathSync(pointer) !== prepared.workspace)
+        fs.rmSync(prepared.stage, { recursive: true, force: true })
+    },
+  }
+}
+
+function applyGeneration(session: PtySession, prepared: ReturnType<typeof prepareGeneration>): boolean {
   const { settingsDir } = session
   const pointer = path.join(settingsDir, '.agents')
   const revisionFile = path.join(pointer, '.bridge-config-revision')

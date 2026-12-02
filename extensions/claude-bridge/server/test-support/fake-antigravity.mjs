@@ -461,7 +461,7 @@ async function turn(text) {
     turns = 0
     userSteps.length = 0
     createConversation()
-    await status('idle')
+    if (!fs.existsSync(state('fake-defer-clear-id'))) await status('idle')
     process.stdout.write(`\r\nStarted a new conversation (${id})\r\n${PROMPT}`)
     return
   }
@@ -659,6 +659,8 @@ async function turn(text) {
   process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
 }
 let line = ''
+let cursor = 0
+let inputEscape = ''
 let queue = Promise.resolve()
 /** Lines entered and not yet run, oldest first. */
 const pendingLines = []
@@ -686,6 +688,7 @@ process.stdin.on('data', (chunk) => {
       userSteps.splice(picker.choice)
       stepIndex = chosen.index
       line = chosen.text
+      cursor = line.length
       picker = null
       fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
       process.stdout.write(`\r\n${PROMPT}${line}`)
@@ -704,10 +707,31 @@ process.stdin.on('data', (chunk) => {
       process.stdout.write(`\r\n${PROMPT}`)
       continue
     }
-    if (char === '\x1b') continue
+    if (inputEscape === '\x1b' && char !== '[' && char !== 'O') inputEscape = ''
+    if (inputEscape) {
+      inputEscape += char
+      if (inputEscape === '\x1b[' || inputEscape === '\x1bO') continue
+      if (/[A-Za-z~]/.test(char)) {
+        const movement = /^\x1b\[(\d*)([CD])$/.exec(inputEscape)
+        if (movement)
+          cursor = Math.max(
+            0,
+            Math.min(line.length, cursor + Number(movement[1] || 1) * (movement[2] === 'C' ? 1 : -1)),
+          )
+        else if (['\x1b[H', '\x1bOH'].includes(inputEscape)) cursor = 0
+        else if (['\x1b[F', '\x1bOF'].includes(inputEscape)) cursor = line.length
+        inputEscape = ''
+      }
+      continue
+    }
+    if (char === '\x1b') {
+      inputEscape = char
+      continue
+    }
     if ((char === '\r' || char === '\n') && line === '/mcp') {
       // Like agy's /mcp: loads the configured servers now, no model turn.
       line = ''
+      cursor = 0
       panel = true
       panelMode = openPanelMode()
       fs.appendFileSync(state('fake-mcp-panel.txt'), 'opened\n')
@@ -735,6 +759,7 @@ process.stdin.on('data', (chunk) => {
         // back into the input line and stay there, unsent.
         if (pendingLines.length) {
           line = pendingLines.splice(0).join(' ')
+          cursor = line.length
           fs.appendFileSync(state('fake-returned-input.txt'), `${line}\n`)
         }
         continue
@@ -750,6 +775,7 @@ process.stdin.on('data', (chunk) => {
     if (char === '\r' || char === '\n') {
       const text = line
       line = ''
+      cursor = 0
       if (text) {
         // agy's own queue: a line entered during a turn waits for it.
         pendingLines.push(text)
@@ -764,9 +790,20 @@ process.stdin.on('data', (chunk) => {
             process.exit(1)
           })
       }
-    } else if (char === '\x15') line = ''
-    else if (char === '\x7f') line = line.slice(0, -1)
-    else line += char
+    } else if (char === '\x15') {
+      line = ''
+      cursor = 0
+    } else if (char === '\x01') cursor = 0
+    else if (char === '\x05') cursor = line.length
+    else if (char === '\x7f') {
+      if (cursor > 0) {
+        line = line.slice(0, cursor - 1) + line.slice(cursor)
+        cursor--
+      }
+    } else {
+      line = line.slice(0, cursor) + char + line.slice(cursor)
+      cursor++
+    }
   }
 })
 process.on('SIGTERM', () => {

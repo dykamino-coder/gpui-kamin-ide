@@ -1,4 +1,5 @@
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
+import { acknowledgeConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
 // ============================================================================
@@ -873,6 +874,12 @@ export function attachSessionWebSocket(_server: HttpServer): void {
         case 'session:warm':
           // The chat is awake already: nothing to warm.
           break
+        case 'session:conversation-id-ack': {
+          if (!authenticatedSessionId || msg.sessionId !== authenticatedSessionId) return
+          const session = getSession(authenticatedSessionId)
+          if (session) acknowledgeConversationIdentity(session, msg.conversationId, msg.revision)
+          break
+        }
 
         case 'session:submission-action': {
           if (!authenticatedSessionId) return
@@ -1094,13 +1101,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   previousConversationId: msg.conversationId,
                   idSource: 'reattach',
                 })
-                ws.send(
-                  JSON.stringify({
-                    type: 'session:conversation-id',
-                    sessionId: live.id,
-                    conversationId: live.cliConversationId,
-                  }),
-                )
+                declareConversationIdentity(live, live.cliConversationId)
               }
               // Re-emit the full transcript so the fresh client rebuilds its
               // chat state (same contract as a real resume).

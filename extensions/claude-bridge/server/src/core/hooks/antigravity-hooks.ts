@@ -29,9 +29,16 @@ const pendingPolicies = new WeakMap<PtySession, string>()
 const runningOnce = new WeakMap<object, Promise<HookExecutionResult>>()
 const toolPolicies = new WeakMap<PtySession, Map<string, number>>()
 
-export function invalidateAntigravityHookPolicy(session: PtySession): void {
+export function releaseAntigravityHookPolicy(session: PtySession): void {
+  if (pendingPolicies.delete(session)) policyVersions.set(session, (policyVersions.get(session) ?? 0) + 1)
+}
+
+export function invalidateAntigravityHookPolicy(
+  session: PtySession,
+  prepared?: ReturnType<typeof prepareAntigravityHooks>,
+): void {
   if (!session.bearerHash) return
-  const merged = prepareAntigravityHooks(session.bearerHash, session.cwd)
+  const merged = prepared ?? prepareAntigravityHooks(session.bearerHash, session.cwd)
   const next = JSON.stringify(declarations(merged))
   const current = JSON.stringify(currentDeclarations(session))
   if (next === current) {

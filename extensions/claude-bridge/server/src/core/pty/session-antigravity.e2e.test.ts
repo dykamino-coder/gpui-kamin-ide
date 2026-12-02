@@ -411,6 +411,33 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
+  it('rev59: applies accepted A after rejected B and releases the tool policy gate', async () => {
+    await upload('tok-a', 'user', { settings: hookSettings('old-policy') })
+    const own = await chat('/work/rev59-immutable')
+    let release!: (value: Record<string, unknown>) => void
+    own.client.hookResponse = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    try {
+      const turn = own.send('tool read')
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      const accepted = { settings: hookSettings('accepted-A'), skills: { 'fresh/SKILL.md': 'ACCEPTED_A' } }
+      await upload('tok-a', 'user', accepted)
+      await upload('tok-a', 'user', { ...accepted, commands: { 'fresh.md': 'CONFLICT_B' } }, true)
+      release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
+      await turn
+      await expect.poll(() => own.loaded().skills.fresh, { timeout: 20_000 }).toBeTruthy()
+      own.client.hookResponse = () => success({ hookSpecificOutput: { permissionDecision: 'allow' } })
+      await own.send('tool read')
+      expect(own.client.hookCalls.some((call) => call.command === 'accepted-A')).toBe(true)
+      expect(own.client.mcpCalls).toHaveLength(1)
+      expect(own.client.ws.readyState).toBe(WebSocket.OPEN)
+    } finally {
+      own.close()
+    }
+  }, 90_000)
+
   it('rev58: withholds an in-flight result when a new post policy is awaiting reload', async () => {
     await upload('tok-a', 'user', {})
     const own = await chat('/work/rev58-post')
@@ -466,20 +493,39 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 90_000)
 
-  it('rev58: follows a raw terminal clear without requiring a chat submission receipt', async () => {
-    await upload('tok-a', 'user', {})
-    const own = await chat('/work/rev58-clear')
-    try {
-      await own.send('before clear')
-      const previous = own.session.cliConversationId
-      own.client.send({ type: 'session:input', data: '/clear\r' })
-      await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
-      await own.send('after clear')
-      expect(await storedRequests(own.session.id)).toEqual(['after clear'])
-    } finally {
-      own.close()
-    }
-  }, 90_000)
+  it.each([false, true])(
+    'rev59: follows an edited terminal clear (deferred identity: %s)',
+    async (deferred) => {
+      await upload('tok-a', 'user', {})
+      const own = await chat('/work/rev58-clear')
+      try {
+        await own.send('before clear')
+        const previous = own.session.cliConversationId
+        if (deferred) fs.writeFileSync(path.join(own.session.settingsDir, 'fake-defer-clear-id'), '')
+        const from = own.client.frames.length
+        own.client.send({ type: 'session:input', data: '/cler\x1b[Da\r' })
+        if (!deferred) await expect.poll(() => own.session.cliConversationId, { timeout: 20_000 }).not.toBe(previous)
+        await own.send('after clear')
+        const declared = await own.client.next(
+          (f) => f.type === 'session:conversation-id' && f.conversationId !== previous,
+          20_000,
+          from,
+        )
+        expect(declared.conversationId).toBe(own.session.cliConversationId)
+        expect(declared.revision).toBeGreaterThan(1)
+        own.client.send({
+          type: 'session:conversation-id:ack',
+          sessionId: own.session.id,
+          conversationId: declared.conversationId,
+          revision: declared.revision,
+        })
+        expect(await storedRequests(own.session.id)).toEqual(['after clear'])
+      } finally {
+        own.close()
+      }
+    },
+    90_000,
+  )
 
   it('rev58: refuses a rewrite that would bypass another conditional hook', async () => {
     await upload('tok-a', 'user', {

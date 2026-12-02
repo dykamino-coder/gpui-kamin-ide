@@ -81,6 +81,18 @@ afterEach(() => {
 })
 
 describe('INC-2026-0070 conversation identity across reconnects', () => {
+  it('acknowledges the adopted identity version and ignores delayed older announcements', () => {
+    const { m, internal, frames } = manager(A)
+    internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: B, revision: 2 })
+    expect(m.getConversationId()).toBe(B)
+    expect(frames).toContainEqual({ type: 'session:conversation-id-ack', sessionId: 'live', conversationId: B, revision: 2 })
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: A, revision: 1 })
+    expect(m.getConversationId()).toBe(B)
+    internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'other', conversationId: A, revision: 3 })
+    expect(m.getConversationId()).toBe(B)
+  })
+
   it('repeated establish timeouts keep resuming the stored id and only offer a new conversation', async () => {
     vi.useFakeTimers()
     const { m, internal, frames, socket } = manager(A)

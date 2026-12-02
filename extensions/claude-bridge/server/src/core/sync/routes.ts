@@ -229,20 +229,30 @@ function refreshUserConfigurations(tokenHash: string, projectPath?: string, tele
         project: session.cwd ? getProjectSyncDir(tokenHash, session.cwd) : undefined,
       })
       if (capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand) {
-        capability.invalidate?.(session)
-        requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, false, () => {
-          try {
-            return capability.refresh(session) !== false
-          } catch (error) {
-            if (session.ws)
-              sendToClient(session.ws, {
-                type: 'session:error',
-                error: `Configuration was not applied; retry synchronization: ${String(error)}`,
-                fatal: false,
-              })
-            return false
-          }
-        })
+        const prepared = capability.prepare?.(session)
+        requestMaintenanceSubmission(
+          session,
+          'reload-skills',
+          capability.reloadSkillsCommand,
+          telemetry,
+          false,
+          () => {
+            try {
+              return (prepared ? prepared.apply() : capability.refresh(session)) !== false
+            } catch (error) {
+              if (session.ws)
+                sendToClient(session.ws, {
+                  type: 'session:error',
+                  error: `Configuration was not applied; retry synchronization: ${String(error)}`,
+                  fatal: false,
+                })
+              return false
+            }
+          },
+          prepared?.dispose,
+        )
+        if (prepared) prepared.activate()
+        else capability.invalidate?.(session)
         continue
       }
       const changed = capability.refresh(session)

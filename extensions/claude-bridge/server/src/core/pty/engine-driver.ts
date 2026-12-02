@@ -71,6 +71,12 @@ export interface EngineDriver {
   readonly userConfiguration?: {
     validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void
     invalidate?(session: PtySession): void
+    /** Capture a validated generation while the upload still owns its source lock. */
+    prepare?(session: PtySession): {
+      activate(): void
+      apply(): boolean | void
+      dispose(): void
+    }
     /** Reject reattachment when the host failed to supply a current snapshot. */
     verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
     readonly applyAtIdle?: boolean

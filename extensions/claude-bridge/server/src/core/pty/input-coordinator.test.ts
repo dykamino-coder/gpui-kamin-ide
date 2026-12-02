@@ -65,6 +65,37 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it('releases a rejected maintenance generation and can apply the next one', () => {
+    const f = fakePty()
+    const release = vi.fn()
+    const rejected = vi.fn(() => false)
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills', undefined, false, rejected, release)
+    vi.advanceTimersByTime(1)
+    expect(rejected).toHaveBeenCalledTimes(1)
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(getSessionInputSnapshot(f.session).pendingMaintenance).toEqual([])
+    expect(f.writes).toEqual([])
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills', undefined, false, () => true)
+    vi.advanceTimersByTime(1)
+    finishSubmission(f, 'reload')
+    expect(f.pastes()).toEqual(['\x1b[200~/reload-skills\x1b[201~'])
+  })
+
+  it('disposes replaced and abandoned generations without applying either', () => {
+    const f = fakePty()
+    setSessionPromptReady(f.session, false)
+    const apply = vi.fn()
+    const first = vi.fn()
+    const second = vi.fn()
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills', undefined, false, apply, first)
+    requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills', undefined, false, apply, second)
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).not.toHaveBeenCalled()
+    clearSessionInputState(f.session)
+    expect(second).toHaveBeenCalledTimes(1)
+    expect(apply).not.toHaveBeenCalled()
+  })
+
   it("holds messages and typed keys while a driver's preparation runs at the first prompt", async () => {
     const f = fakePty()
     setSessionPromptReady(f.session, false)
