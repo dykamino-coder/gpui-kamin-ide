@@ -1623,8 +1623,10 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     // Not this directory's conversation: nothing is run.
     await antigravityDriver.forgetNative!(cli.session.settingsDir, other)
     expect(fs.existsSync(path.join(app, 'brain', other))).toBe(true)
+    await expect.poll(() => fs.existsSync(`${cli.projection()}.steps`), { timeout: 15000 }).toBe(true)
     await antigravityDriver.forgetNative!(cli.session.settingsDir, id)
     expect(fs.existsSync(path.join(app, 'brain', id))).toBe(false)
+    expect(fs.existsSync(`${cli.projection()}.steps`)).toBe(false)
     expect(fs.readFileSync(path.join(app, 'fake-cleaned.txt'), 'utf8')).toBe(`${id}\n`)
   }, 40000)
 })

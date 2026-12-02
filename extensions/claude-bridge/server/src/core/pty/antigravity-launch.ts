@@ -167,6 +167,12 @@ export const antigravityDriver: EngineDriver = {
         error: (error as Error).message.slice(0, 200),
       })
     }
+    // agy 1.5.20's clean deletes the database and leaves brain/<id> with the
+    // conversation's transcripts (seen live 02.12); Bridge's projection keeps
+    // its cursor and step digests beside the projected transcript.
+    fs.rmSync(path.join(prepareAntigravityHome().appDir, 'brain', id), { recursive: true, force: true })
+    const projected = nativeTranscriptPath({ settingsDir: dir, nativeId: id })
+    if (projected) for (const side of ['.cursor', '.steps']) fs.rmSync(projected + side, { force: true })
   },
   launch: launchAntigravity,
 }

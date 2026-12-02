@@ -122,12 +122,12 @@ if (args[0] === 'models') {
   process.exit(0)
 }
 // `agy conversations clean --yes <id>...` (agy 1.5.20 help: "Delete old or
-// specific saved conversations"): the conversation's brain and database go.
+// specific saved conversations"): as agy 1.5.20 live (02.12), the database
+// goes and brain/<id> stays.
 if (args[0] === 'conversations' && args[1] === 'clean') {
   const appDir = process.env.ANTIGRAVITY_APP_DATA_DIR || path.join(home, '.gemini', 'antigravity-cli')
   if (!args.includes('--yes')) fail('confirmation required')
   for (const id of args.slice(2).filter((a) => !a.startsWith('-'))) {
-    fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
     fs.rmSync(path.join(appDir, 'conversations', `${id}.db`), { force: true })
     fs.appendFileSync(path.join(appDir, 'fake-cleaned.txt'), `${id}\n`)
   }
