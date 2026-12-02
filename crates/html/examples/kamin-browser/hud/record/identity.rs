@@ -14,8 +14,24 @@ pub(super) struct Counts {
     pub dispatches: HashSet<Instant>,
 }
 
+impl Counts {
+    fn add(&mut self, input: Option<Input>) {
+        self.candidates += 1;
+        if let Some(input) = input.filter(|i| i.invalidated) {
+            self.linked += 1;
+            self.dispatches.insert(input.start);
+        }
+    }
+}
+
 #[derive(Default)]
-pub(super) struct Links(pub HashMap<u64, Counts>, pub HashMap<Instant, Counts>);
+pub(super) struct WindowCounts {
+    counts: Counts,
+    html_candidates: HashMap<u64, usize>,
+}
+
+#[derive(Default)]
+pub(super) struct Links(pub HashMap<u64, Counts>, pub HashMap<Instant, WindowCounts>);
 
 impl Links {
     pub fn collect(
@@ -29,18 +45,43 @@ impl Links {
             if p.input.is_none() {
                 p.input = p.dispatch.and_then(|id| inputs.get(&id).copied());
             }
-            let draw = p.dispatch.and_then(|id| windows.get(&id));
-            let counts = std::iter::once(links.0.entry(p.draw).or_default())
-                .chain(draw.map(|draw| links.1.entry(*draw).or_default()));
-            for count in counts {
-                count.candidates += 1;
-                if let Some(input) = p.input.filter(|i| i.invalidated) {
-                    count.linked += 1;
-                    count.dispatches.insert(input.start);
-                }
+            links.0.entry(p.draw).or_default().add(p.input);
+            if let Some(draw) = p.dispatch.and_then(|id| windows.get(&id)) {
+                let window = links.1.entry(*draw).or_default();
+                window.counts.add(p.input);
+                // Count the intersection once, while the action is being linked.
+                *window.html_candidates.entry(p.draw).or_default() += 1;
             }
         }
         links
+    }
+
+    pub fn for_frame(
+        &self,
+        window: Instant,
+        draws: impl Iterator<Item = u64>,
+    ) -> (usize, usize, usize) {
+        let window = self.1.get(&window);
+        let mut candidates = window.map_or(0, |w| w.counts.candidates);
+        let mut linked = window.map_or(0, |w| w.counts.linked);
+        let mut dispatches = HashSet::new();
+        for draw in draws {
+            if let Some(html) = self.0.get(&draw) {
+                // Window links refine causality, not the set of waiting HTML actions.
+                candidates += html.candidates;
+                if let Some(window) = window {
+                    candidates -= window.html_candidates.get(&draw).copied().unwrap_or(0);
+                } else {
+                    linked += html.linked;
+                    dispatches.extend(html.dispatches.iter().copied());
+                }
+            }
+        }
+        (
+            candidates,
+            linked,
+            window.map_or(dispatches.len(), |w| w.counts.dispatches.len()),
+        )
     }
 }
 

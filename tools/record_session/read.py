@@ -83,8 +83,11 @@ def read_session(path):
                         lost = unbounded_loss = True
                         warnings.append(f"Missing sender seq {previous_seq + 1}..{seq - 1}")
                     previous_seq = seq
-                if row["kind"] == "action" and row.get("input") and row.get("dispatch_id") is None:
-                    raise ValueError("recording lacks exact dispatch identity; legacy format 2 input cannot be summarized reliably")
+                dispatch_evidenced = (row.get("input") is not None or
+                                       row.get("no_response") == "dispatch journal entry unavailable")
+                if row["kind"] == "action" and dispatch_evidenced and row.get("dispatch_id") is None:
+                    raise ValueError(f"{file.name}:{line_number}: recording lacks exact dispatch identity; "
+                                     "legacy format 2 input cannot be summarized reliably")
                 if (row["kind"] == "queue_dropped" or
                     row["kind"] == "skipped" and (row.get("lost_entries", 0) > 0 or row.get("draws_past_bound", 0) > 0) or
                     row["kind"] == "cut" and (row.get("dropped_lines", 0) > 0 or row.get("dropped_bytes", 0) > 0)):

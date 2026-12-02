@@ -39,6 +39,83 @@ fn dense_candidates_count_only_linked_actions_and_unique_exact_dispatches() {
     for (p, n) in r.pending.iter().zip(0..1200_u64) {
         assert_eq!(p.input.unwrap().start, start + Duration::from_nanos(n / 2));
     }
+    let draw = r.pending[0].draw;
+    r.pending[0].draw = draw + 1;
+    let windows = inputs
+        .iter()
+        .filter(|i| i.invalidated)
+        .map(|i| (i.start, start))
+        .collect();
+    let links = identity::Links::collect(&mut r.pending, &inputs, &windows);
+    assert_eq!(links.for_frame(start, [draw].into_iter()), (1200, 600, 300));
+    assert_eq!(
+        links.for_frame(start, [draw, draw + 1].into_iter()),
+        (1200, 600, 300)
+    );
+    assert_eq!(links.for_frame(start, std::iter::empty()), (600, 600, 300));
+    assert_eq!(
+        links.for_frame(start + Duration::from_secs(1), [draw, draw + 1].into_iter()),
+        (1200, 600, 300)
+    );
+}
+
+#[test]
+fn window_links_preserve_all_html_candidates() {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let _sub = journal::subscribe_thread();
+    let _ = journal::take_frame_summaries();
+    let mut r = Recorder::create(temp("window-candidates"), 1, json!({}), LIMIT, never).unwrap();
+    let t0 = Instant::now();
+    let draw = kamin_html::why::open_draw();
+    let inputs: Vec<_> = (0..42_u64)
+        .map(|n| Input {
+            start: t0 + Duration::from_nanos(n),
+            end: t0 + Duration::from_nanos(n + 1),
+            invalidated: n < 40,
+        })
+        .collect();
+    for n in 0..80 {
+        let id = if n < 76 { n / 2 } else { n - 38 };
+        r.action_input("move", t0, None, Some(inputs[id].start), json!({}));
+    }
+    journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
+    let began = Instant::now();
+    let start = Instant::now();
+    journal::window_frame(true, Some((began, [Duration::ZERO; 6])));
+    let end = Instant::now();
+    r.frames(
+        Sample {
+            rows: vec![Row {
+                draw_start: start,
+                draw_end: end,
+                dirty_at: Some(t0),
+                present_start: end,
+                end,
+            }],
+            frame_inputs: inputs[..40].iter().map(|i| (i.start, start)).collect(),
+            inputs,
+            ..Default::default()
+        },
+        &[],
+    );
+    let l = lines(&r.stop().unwrap());
+    let frame = l.iter().find(|l| l["kind"] == "frame").unwrap();
+    assert_eq!(frame["draws"], json!([draw]));
+    assert_eq!(
+        frame["invalidated_by"],
+        json!([{
+            "by": "input", "inputs": 40, "actions": 78, "candidates": 80, "dispatches": 40
+        }])
+    );
+    let responses: Vec<_> = l.iter().filter(|l| l["response"].is_object()).collect();
+    assert_eq!(responses.len(), 78);
+    for action in responses {
+        let response = &action["response"];
+        assert_eq!(response["link_source"], "window_invalidation");
+        assert_eq!(response["draw_candidates"], 80);
+        assert_eq!(response["draw_shared_by"], 78);
+        assert_eq!(response["draw_dispatches"], 40);
+    }
 }
 
 #[test]

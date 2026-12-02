@@ -118,18 +118,8 @@ impl Recorder {
         let input = (inputs.iter())
             .filter(|i| i.invalidated && overlaps((i.start, i.end)))
             .count();
-        let counts: Vec<_> = if let Some(c) = links.1.get(&row.draw_start) {
-            vec![c]
-        } else {
-            own.iter().filter_map(|d| links.0.get(&d.draw)).collect()
-        };
-        let actions: usize = counts.iter().map(|c| c.linked).sum();
-        let candidates: usize = counts.iter().map(|c| c.candidates).sum();
-        let dispatches = counts
-            .iter()
-            .flat_map(|c| c.dispatches.iter())
-            .collect::<std::collections::HashSet<_>>()
-            .len();
+        let (candidates, actions, dispatches) =
+            links.for_frame(row.draw_start, own.iter().map(|d| d.draw));
         let ticks = panel.iter().filter(|span| overlaps(**span)).count();
         let first_known = (panel.iter().any(|span| within(dirty, *span)))
             || inputs
@@ -193,9 +183,9 @@ impl Recorder {
                     continue;
                 }
             };
-            let counts = window_frame
-                .and_then(|f| links.1.get(&f.0.draw_start))
-                .or_else(|| links.0.get(&p.draw));
+            let (candidates, linked, dispatches) = frame.map_or((0, 0, 0), |(row, own)| {
+                links.for_frame(row.draw_start, own.iter().map(|d| d.draw))
+            });
             let mut line = self.action_line(p, frame.filter(|_| missing.is_none()), missing);
             if line["response"].is_object() {
                 line["response"]["link_source"] = json!(if window_frame.is_some() {
@@ -203,10 +193,9 @@ impl Recorder {
                 } else {
                     "html_draw"
                 });
-                line["response"]["draw_shared_by"] = json!(counts.map_or(0, |c| c.linked));
-                line["response"]["draw_candidates"] = json!(counts.map_or(0, |c| c.candidates));
-                line["response"]["draw_dispatches"] =
-                    json!(counts.map_or(0, |c| c.dispatches.len()));
+                line["response"]["draw_shared_by"] = json!(linked);
+                line["response"]["draw_candidates"] = json!(candidates);
+                line["response"]["draw_dispatches"] = json!(dispatches);
             }
             self.line(line);
         }

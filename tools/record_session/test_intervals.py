@@ -60,3 +60,11 @@ class IntervalTests(RegressionTests):
         summary = self.summary()
         self.assertEqual(summary["repeat_submissions"], [])
         self.assertEqual(len(summary["unpaired_submissions"]), 1)
+
+    def test_legacy_unfinished_f9_without_identity_is_explicitly_refused(self):
+        # The complete action row from an earlier accepted format 2 recording.
+        self.write([{"t": 210237.968, "kind": "action", "action": "key", "key": "f9",
+                     "draw": 65, "dispatch_id": None, "input": None, "response": None,
+                     "no_response": "dispatch journal entry unavailable", "seq": 397}])
+        with self.assertRaisesRegex(ValueError, "exact dispatch identity"):
+            self.summary()
