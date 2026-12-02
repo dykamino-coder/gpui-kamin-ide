@@ -30,23 +30,31 @@ def read_session(path):
     rows, warnings = [], []
     header = None
     previous_seq = 0
+    physical_lines = physical_bytes = 0
+    ends = []
     if files[0][0] > 0:
         warnings.append("Earlier rotation parts are absent; this summary covers surviving evidence only.")
     for part, file in files:
-        with file.open(encoding="utf-8") as source:
+        with file.open("rb") as source:
             first = True
             for line_number, line in enumerate(source, 1):
-                if not line.strip():
+                raw = line
+                physical_lines += 1
+                physical_bytes += len(raw)
+                if not raw.strip():
                     continue
                 try:
+                    line = raw.decode("utf-8")
                     row = json.loads(line)
-                except json.JSONDecodeError as error:
-                    if not line.endswith("\n"):
+                except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                    if not raw.endswith(b"\n"):
                         warnings.append(f"{file.name}:{line_number}: incomplete final JSON line omitted")
                         continue
                     raise ValueError(f"{file.name}:{line_number}: invalid JSON") from error
                 if not isinstance(row, dict) or not isinstance(row.get("kind"), str):
                     raise ValueError(f"{file.name}:{line_number}: expected an object with kind")
+                if ends:
+                    warnings.append(f"{file.name}:{line_number}: data after terminal end")
                 if first:
                     first = False
                     if row["kind"] != "header" or row.get("format") != 2:
@@ -69,14 +77,30 @@ def read_session(path):
                 if row["kind"] in ("cut", "queue_dropped", "skipped"):
                     warnings.append(json.dumps(row, ensure_ascii=False, sort_keys=True))
                 rows.append(row)
+                if row["kind"] == "end":
+                    ends.append(row)
+                    expected = {"part": part,
+                                "lines": physical_lines - 1 + row.get("dropped_lines", 0),
+                                "bytes": physical_bytes - len(raw)}
+                    if files[0][0] == 0 and not row.get("dropped_lines", 0):
+                        expected["actions"] = sum(r["kind"] == "action" for r in rows)
+                        if "frames" in row:
+                            expected["frames"] = sum(r["kind"] == "frame" for r in rows)
+                    if "last_seq" in row:
+                        expected["last_seq"] = previous_seq
+                    for key, value in expected.items():
+                        if row.get(key) != value:
+                            warnings.append(f"end.{key}: recorded={row.get(key)!r}, observed={value}")
             if first:
                 raise ValueError(f"{file.name}: empty session part {part}")
-    if not any(row["kind"] == "end" for row in rows):
+    if not ends:
         warnings.append("NO end line: session may still be recording or was interrupted.")
     else:
-        end = next(row for row in reversed(rows) if row["kind"] == "end")
+        if len(ends) != 1:
+            warnings.append(f"Expected one terminal end, found {len(ends)}")
+        end = ends[-1]
         for key in ("dropped_lines", "queue_dropped", "failed_lines"):
             if end.get(key, 0):
                 warnings.append(f"end.{key}={end[key]}")
     return {"header": header, "files": [file.name for _, file in files], "rows": rows,
-            "warnings": warnings}
+            "warnings": warnings, "evidence_status": "incomplete" if warnings else "complete"}

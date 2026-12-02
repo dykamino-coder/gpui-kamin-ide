@@ -1,4 +1,4 @@
-//! The owner's actions a session records: pointer moves (thinned), hover in
+//! The owner's actions a session records: every pointer move, hover in
 //! and out of page elements, presses, wheel turns, keys, resizes and page
 //! opens; a session's start and end in the panel. The window's listeners
 //! exist only while a session records.
@@ -85,7 +85,7 @@ impl crate::hud::Hud {
 
     /// End the session after writing its last frames, draws and waiting
     /// actions; its last part.
-    pub fn stop_record(&mut self) -> Option<std::path::PathBuf> {
+    pub fn stop_record(&mut self) -> Option<Result<std::path::PathBuf, String>> {
         let r = self.recorder.as_mut()?;
         r.last_frames(self.frames.drain(true), &std::mem::take(&mut self.panel));
         let path = self.recorder.take().map(Recorder::stop);
@@ -137,34 +137,33 @@ impl Browser {
         cx: &mut Context<Self>,
     ) {
         let now = Instant::now();
-        let Some(r) = self.hud.recorder.as_mut() else {
+        let Some(_) = self.hud.recorder.as_ref() else {
             return;
         };
-        let moved = action == "move";
-        if moved && !r.thin_move(now) {
-            return;
-        }
         let at = [f32::from(position.x), f32::from(position.y)];
         let pointed = self.pointed(position, window, cx);
         let Some(r) = self.hud.recorder.as_mut() else {
             return;
         };
+        let os = (r.os_time)();
         let key = pointed.as_ref().map(|e| e.key);
         if key != r.under {
             let out = r.under;
             r.under = key;
             let target = pointed.as_ref().map(element);
-            r.action("hover", now, json!({"at": at, "out": out, "in": target}));
-        }
-        if !moved {
-            r.action(
-                action,
+            r.action_at(
+                "hover",
                 now,
-                json!({"at": at, "target": pointed.as_ref().map(element)}),
+                os,
+                json!({"at": at, "out": out, "in": target, "derived": true}),
             );
-        } else {
-            r.action("move", now, json!({"at": at}));
         }
+        r.action_at(
+            action,
+            now,
+            os,
+            json!({"at": at, "target": pointed.as_ref().map(element)}),
+        );
     }
 
     /// A key the browser saw (its own shortcuts included).
@@ -176,7 +175,10 @@ impl Browser {
     /// Start or stop a session (button and F9).
     pub fn toggle_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(saved) = self.hud.stop_record() {
-            self.hud.note = Some(format!("RECORD saved {}", saved.display()));
+            self.hud.note = Some(match saved {
+                Ok(path) => format!("RECORD saved {}", path.display()),
+                Err(error) => format!("RECORD FAILED (incomplete file): {error}"),
+            });
         } else {
             let header = super::header(self.current.as_deref(), self.viewport, window, cx);
             match Recorder::start(header) {
@@ -187,9 +189,7 @@ impl Browser {
                 Err(error) => self.hud.note = Some(format!("RECORD failed: {error}")),
             }
         }
-        if self.hud_task.is_none() && self.hud.recorder.is_some() {
-            self.hud_task = Some(crate::hud::start(window, cx));
-        }
+        self.sync_hud_timer(window, cx);
         cx.notify();
     }
 }

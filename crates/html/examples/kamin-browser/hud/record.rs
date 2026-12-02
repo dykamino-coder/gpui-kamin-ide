@@ -4,12 +4,12 @@
 //! - `action`: one action of the owner (hover in/out with the element, press,
 //!   release, wheel, key, resize, open). `t` is when the OS queued its event,
 //!   `draw` the engine draw its work joins (as Blink's `frame_index`), `input`
-//!   gpui's dispatch of it, `response` the frame that presented that draw:
+//!   gpui's dispatch of it, `response` the render-return proxy for that draw:
 //!   input delay, handling, presentation delay (DevTools' interaction parts)
 //!   and the draw's wall time by root phase; `draw_shared_by`: actions whose
 //!   work joined that draw (its phases are theirs together, `handling_ms`
 //!   each one's own); or `no_response` and why;
-//! - `frame`: a presented frame, the engine draws it painted, `invalidated_by`
+//! - `frame`: a submitted frame (presentation unconfirmed), its engine draws, `invalidated_by`
 //!   everything that asked for it (input dispatches with the actions joined
 //!   to its draws, the profiler panel's own ticks, `other`), `cause` the
 //!   first of input, panel, other present;
@@ -43,6 +43,8 @@ mod join;
 #[cfg(test)]
 #[path = "record/join_tests.rs"]
 mod join_tests;
+#[path = "record/output.rs"]
+mod output;
 #[path = "record/parts.rs"]
 mod parts;
 #[cfg(test)]
@@ -50,6 +52,9 @@ mod parts;
 mod queue_tests;
 #[path = "sample.rs"]
 pub mod sample;
+#[cfg(test)]
+#[path = "record/storage_tests.rs"]
+mod storage_tests;
 #[path = "record/system.rs"]
 mod system;
 #[cfg(test)]
@@ -57,6 +62,8 @@ mod system;
 mod tests;
 #[cfg(all(test, feature = "why-profiler"))]
 pub use tests::JOURNAL;
+#[path = "record/storage.rs"]
+mod storage;
 #[path = "record/writer.rs"]
 mod writer;
 
@@ -64,13 +71,11 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     sync::atomic::Ordering,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 /// Bytes a session's parts may hold on disk (the `end` line aside).
 const LIMIT: u64 = 256 << 20;
-/// Pointer moves closer together than this are written as one.
-const MOVE_EVERY: Duration = Duration::from_millis(50);
 const FORMAT: u32 = 2;
 
 pub struct Recorder {
@@ -78,7 +83,7 @@ pub struct Recorder {
     pub path: PathBuf,
     pub actions: u64,
     started: Instant,
-    last_move: Option<Instant>,
+    frames: u64,
     /// The node key under the pointer (hover in and out).
     under: Option<u64>,
     /// Actions waiting for their input dispatch and frame (`join`).
@@ -89,7 +94,7 @@ pub struct Recorder {
     /// When the OS queued the event being handled now.
     os_time: fn() -> Option<Instant>,
     /// Set once the `end` line is written: the last part.
-    closed: Option<PathBuf>,
+    closed: Option<Result<PathBuf, String>>,
 }
 
 /// Where sessions go: `records\` next to the exe (outside any checkout).
@@ -100,16 +105,6 @@ pub fn folder() -> PathBuf {
 }
 
 impl Recorder {
-    /// A new session file whose first line is `header`.
-    pub fn start(header: Value) -> std::io::Result<Self> {
-        let dir = folder();
-        std::fs::create_dir_all(&dir)?;
-        let unix =
-            (SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)).map_or(0, |d| d.as_secs());
-        let path = dir.join(format!("session-{unix}.jsonl"));
-        Self::create(path, unix, header, LIMIT, system::os_event_time)
-    }
-
     fn create(
         path: PathBuf,
         unix: u64,
@@ -136,7 +131,7 @@ impl Recorder {
             path,
             actions: 0,
             started,
-            last_move: None,
+            frames: 0,
             under: None,
             pending: Vec::new(),
             inputs: Vec::new(),
@@ -183,15 +178,6 @@ impl Recorder {
         });
     }
 
-    /// `true` when a pointer move at `at` is written (`MOVE_EVERY` apart).
-    fn thin_move(&mut self, at: Instant) -> bool {
-        let due = (self.last_move).is_none_or(|last| at.duration_since(last) >= MOVE_EVERY);
-        if due {
-            self.last_move = Some(at);
-        }
-        due
-    }
-
     /// The process and GPU load sampled now; the panel's line about the session.
     pub fn load(&mut self, load: Value) -> String {
         let mut line = json!({"t": self.ms(Instant::now()), "kind": "load"});
@@ -207,7 +193,7 @@ impl Recorder {
     }
 
     /// Write the waiting actions and the `end` line once; the last part.
-    fn close(&mut self, how: &str) -> PathBuf {
+    fn close(&mut self, how: &str) -> Result<PathBuf, String> {
         if let Some(path) = &self.closed {
             return path.clone();
         }
@@ -217,14 +203,15 @@ impl Recorder {
         self.writer.wait_for_room();
         self.answer(&[], &[], true);
         let t = self.ms(Instant::now());
-        let path =
-            (self.writer).finish(json!({"t": t, "actions": self.actions, "stopped_by": how}));
+        let path = (self.writer).finish(
+            json!({"t": t, "actions": self.actions, "frames": self.frames, "stopped_by": how}),
+        );
         self.closed = Some(path.clone());
         path
     }
 
     /// Close the session (its last frames written by the caller first); the last part.
-    pub fn stop(mut self) -> PathBuf {
+    pub fn stop(mut self) -> Result<PathBuf, String> {
         self.close("stop")
     }
 }
@@ -232,7 +219,7 @@ impl Recorder {
 /// A window or app closed without a stop: the session still ends.
 impl Drop for Recorder {
     fn drop(&mut self) {
-        self.close("drop");
+        let _ = self.close("drop");
     }
 }
 

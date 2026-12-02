@@ -20,8 +20,14 @@ class SessionTests(unittest.TestCase):
 
     def write(self, rows, path=None):
         path = path or self.path
-        path.write_text("".join(json.dumps(r) + "\n" for r in [self.header, *rows]),
-                        encoding="utf-8")
+        ended = bool(rows and rows[-1]["kind"] == "end")
+        body = rows[:-1] if ended else rows
+        raw = "".join(json.dumps(r) + "\n" for r in [self.header, *body]).encode()
+        if ended:
+            end = {"kind": "end", "part": 0, "lines": len(body) + 1,
+                   "bytes": len(raw), "actions": sum(r["kind"] == "action" for r in body)}
+            raw += (json.dumps(end) + "\n").encode()
+        path.write_bytes(raw)
         return path
 
     def test_response_uses_join_and_series_does_not_claim_causality(self):
@@ -29,31 +35,33 @@ class SessionTests(unittest.TestCase):
             {"kind": "load", "t": 0, "cpu_core_pct": 10, "private_bytes": 1048576},
             {"kind": "action", "seq": 1, "t": 10, "action": "wheel",
              "target": {"tag": "main", "text": "مرحبا • 世界"}, "input": {"start_t": 9},
-             "response": {"total_ms": 12, "frame_t": 21}},
+             "response": {"total_ms": 25, "frame_t": 34}},
             {"kind": "action", "seq": 2, "t": 11, "action": "hover",
              "input": {"start_t": 9}, "no_response": "no_invalidation"},
-            {"kind": "frame", "seq": 3, "t": 21, "draw_start_t": 12,
+            {"kind": "frame", "seq": 3, "t": 34, "draw_start_t": 12,
              "phases_ms": {"style": 120, "layout": 5}, "draw_ms": 20,
              "present_ms": 2, "draws": [7, 8]},
-            {"kind": "rebuild", "seq": 4, "t": 20, "draw": 7, "cause": "wheel",
+            {"kind": "rebuild", "seq": 4, "t": 32, "draw": 7, "cause": "wheel",
+             "phases_from_t": -93, "phases_ms": {"style": 120, "layout": 5},
              "miss": "viewport", "top": "layout"},
-            {"kind": "action", "seq": 5, "t": 30, "action": "resize"},
-            {"kind": "frame", "seq": 6, "t": 40, "draw_start_t": 30,
+            {"kind": "action", "seq": 5, "t": 40, "action": "resize"},
+            {"kind": "frame", "seq": 6, "t": 50, "draw_start_t": 40,
              "phases_ms": {"layout": 3}, "draw_ms": 4, "present_ms": 1},
-            {"kind": "load", "t": 50, "cpu_core_pct": 20, "private_bytes": 2097152},
+            {"kind": "load", "t": 60, "cpu_core_pct": 20, "private_bytes": 2097152},
             {"kind": "end"},
         ])
         session = read_session(self.path)
         result = build_summary(session)
         wheel, hover, resize = result["actions"]
-        self.assertEqual(wheel["first_response_ms"], 12)
+        self.assertIsNone(wheel["first_response_ms"])
+        self.assertEqual(wheel["render_return_proxy_ms"], 25)
         self.assertIsNone(hover["first_response_ms"])
         self.assertEqual(wheel["series_frames"], 1)
         self.assertEqual(hover["worst_frame"], wheel["worst_frame"])
-        self.assertEqual(resize["worst_frame"]["t"], 40)
-        self.assertEqual(wheel["worst_frame"]["work_ms"], 127)
+        self.assertEqual(resize["worst_frame"]["t"], 50)
+        self.assertEqual(wheel["worst_frame"]["work_lower_bound_ms"], 127)
         self.assertEqual(wheel["load_before"]["t"], 0)
-        self.assertEqual(wheel["load_after"]["t"], 50)
+        self.assertEqual(wheel["load_after"]["t"], 60)
         self.assertEqual(result["slow_frames"][0]["why"][0]["cause"], "wheel")
         self.assertIsNone(result["slow_frames"][0]["why"][1]["cause"])
         self.assertEqual(wheel["target"]["element"]["text"], "مرحبا • 世界")

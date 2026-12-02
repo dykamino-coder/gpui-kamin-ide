@@ -59,7 +59,7 @@ fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_ha
     };
     r.frames(sample, &[tick]);
     let began_t = r.ms(began);
-    let l = lines(&r.stop());
+    let l = lines(&r.stop().unwrap());
     let find = |k: &str, f: &dyn Fn(&Value) -> bool| {
         (l.iter().find(|x| x["kind"] == k && f(x)).cloned())
             .unwrap_or_else(|| panic!("{k}: {l:#?}"))
@@ -111,7 +111,7 @@ fn a_dispatch_that_did_not_invalidate_cannot_hide_an_unknown_first_invalidation(
         },
         &[],
     );
-    let l = lines(&r.stop());
+    let l = lines(&r.stop().unwrap());
     let frame = l.iter().find(|l| l["kind"] == "frame").unwrap();
     assert_eq!(frame["invalidated_by"], json!([{"by": "other"}]));
 }

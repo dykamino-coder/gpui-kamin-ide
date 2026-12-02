@@ -33,17 +33,14 @@ pub(super) fn never() -> Option<Instant> {
 }
 
 #[test]
-fn moves_are_thinned_and_a_stop_writes_the_waiting_actions_and_the_end() {
+fn a_stop_writes_the_waiting_actions_and_the_end() {
     let mut r = Recorder::create(temp("stop"), 7, json!({"page": "p.html"}), LIMIT, never).unwrap();
     let t0 = Instant::now();
     // An event queued before the start and handled after it is before 0.
     assert_eq!(r.ms(r.started - Duration::from_millis(5)), -5.);
-    assert!(r.thin_move(t0));
-    assert!(!r.thin_move(t0 + Duration::from_millis(10)));
-    assert!(r.thin_move(t0 + MOVE_EVERY));
     r.action("press", t0, json!({"target": {"tag": "a"}}));
     r.load(json!({"cpu_core_pct": 1.5}));
-    let saved = r.stop();
+    let saved = r.stop().unwrap();
     let l = lines(&saved);
     assert_eq!(kinds(&l), ["header", "load", "action", "end"], "{l:#?}");
     assert_eq!(
@@ -69,7 +66,7 @@ fn past_the_bound_the_oldest_part_goes_and_the_freshest_and_the_end_stay() {
     for n in 0..200 {
         r.load(json!({"n": n, "pad": "x".repeat(40)}));
     }
-    let last = r.stop();
+    let last = r.stop().unwrap();
     assert_ne!(last, path, "a later part holds the end");
     let l = lines(&last);
     assert_eq!(l[0]["kind"], "header", "each part starts with the header");
@@ -154,7 +151,7 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
         ..Default::default()
     };
     r.frames(sample, &[tick]);
-    let l = lines(&r.stop());
+    let l = lines(&r.stop().unwrap());
     let find = |k: &str, f: &dyn Fn(&Value) -> bool| {
         l.iter()
             .find(|x| x["kind"] == k && f(x))

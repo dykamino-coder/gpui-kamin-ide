@@ -8,9 +8,9 @@
 
 use super::sample::{Input, Row, Sample};
 use super::{Recorder, merge, ms};
-use kamin_html::why::{RebuildDraw as Draw, RebuildWork, draw_phases_ms};
-use serde_json::{Map, Value, json};
-use std::time::{Duration, Instant};
+use kamin_html::why::{RebuildDraw as Draw, draw_phases_ms};
+use serde_json::{Value, json};
+use std::time::Instant;
 
 /// Samples an action waits for a frame of its draw before it is written without one.
 const WAIT: u8 = 3;
@@ -32,16 +32,6 @@ type Frame<'a> = (Row, Vec<&'a Draw>);
 
 fn within(at: Instant, (start, end): (Instant, Instant)) -> bool {
     start <= at && at <= end
-}
-
-/// The sum of the draws' root phases, when any was observed.
-fn phases(draws: &[&Draw]) -> Option<[Duration; 6]> {
-    let mut sum: Option<[Duration; 6]> = None;
-    for p in draws.iter().filter_map(|d| d.phases) {
-        let s = sum.get_or_insert([Duration::ZERO; 6]);
-        s.iter_mut().zip(p).for_each(|(s, p)| *s += p);
-    }
-    sum
 }
 
 impl Recorder {
@@ -67,11 +57,18 @@ impl Recorder {
             .collect();
         let mut inputs = std::mem::take(&mut self.inputs);
         inputs.extend(s.inputs.iter().copied());
+        self.frames += frames.len() as u64;
         for (row, own) in &frames {
             self.line(self.frame_line(row, own, &inputs, panel));
         }
         for d in draws.iter().filter(|d| d.records != [0; 4]) {
             self.line(self.rebuild_line(d));
+        }
+        for (start, end) in &s.repeats {
+            self.line(json!({"kind": "repeat_present", "t": self.ms(*end),
+                "present_start_t": self.ms(*start), "present_ms": ms(*end - *start),
+                "presentation_source": "gpui_platform_render_return",
+                "presentation_status": "unconfirmed", "renderer_success": null}));
         }
         // Frame attribution must see all pending actions before answer removes
         // them; reversing this order loses invalidated_by.actions in the file.
@@ -84,33 +81,11 @@ impl Recorder {
         }
     }
 
-    fn frame_line(
-        &self,
-        row: &Row,
-        own: &[&Draw],
-        inputs: &[Input],
-        panel: &[(Instant, Instant)],
-    ) -> Value {
-        let by = self.invalidated_by(row, own, inputs, panel);
-        let cause = ["input", "panel", "other"]
-            .into_iter()
-            .find(|k| by.iter().any(|b| b["by"] == *k));
-        json!({"t": self.ms(row.end), "kind": "frame",
-            "draws": own.iter().map(|d| d.draw).collect::<Vec<_>>(),
-            "cause": cause, "invalidated_by": by,
-            "draw_start_t": self.ms(row.draw_start),
-            "draw_ms": ms(row.draw_end - row.draw_start),
-            "present_ms": ms(row.end - row.present_start),
-            "dirty_to_present_ms": row.dirty_at.map(|at| ms(row.end - at)),
-            "phases_from_t": self.phases_from_t(own),
-            "phases_ms": draw_phases_ms(phases(own))})
-    }
-
     /// Everything that invalidated the window for this frame, from its first
     /// invalidation to the start of its draw: the input dispatches that asked
     /// for a frame (and the actions joined to its draws), the panel's ticks,
     /// and `other` when the first invalidation was neither.
-    fn invalidated_by(
+    pub(super) fn invalidated_by(
         &self,
         row: &Row,
         own: &[&Draw],
@@ -148,26 +123,9 @@ impl Recorder {
 
     /// The earliest start of the root attempts whose phases a frame's draws
     /// report: the phases lie between it and the draws' close.
-    fn phases_from_t(&self, draws: &[&Draw]) -> Option<f64> {
+    pub(super) fn phases_from_t(&self, draws: &[&Draw]) -> Option<f64> {
         let from = draws.iter().filter_map(|d| d.phases_from).min()?;
         Some(self.ms(from))
-    }
-
-    fn rebuild_line(&self, d: &Draw) -> Value {
-        let group = |g: Option<((RebuildWork, &str, &str), u64)>| {
-            g.map(|((work, source, reason), nodes)| {
-                json!({"work": work.name(), "source": source, "reason": reason, "nodes": nodes})
-            })
-        };
-        let nodes: Map<String, Value> = (kamin_html::why::REBUILD_WORKS.iter())
-            .zip(d.nodes)
-            .map(|(k, n)| ((*k).to_owned(), json!(n)))
-            .collect();
-        let t = d.at.map_or(0., |at| self.ms(at));
-        json!({"t": t, "kind": "rebuild", "draw": d.draw, "built": d.built, "miss": d.miss,
-            "nodes": nodes, "top": group(d.top), "cause": group(d.cause),
-            "layout_calls": d.layout_calls, "phases_from_t": self.phases_from_t(&[d]),
-            "phases_ms": draw_phases_ms(d.phases)})
     }
 
     /// Write the actions whose frame is known; all of them when `last`.
@@ -214,6 +172,14 @@ impl Recorder {
         let mut line = json!({"t": self.ms(began), "kind": "action"});
         merge(&mut line, p.line);
         line["draw"] = json!(p.draw);
+        // String encoding retains the full monotonic dispatch timestamp without
+        // millisecond rounding collisions; derived hover and move share it.
+        line["dispatch_id"] = p.input.map_or(Value::Null, |i| {
+            json!(format!(
+                "{}",
+                i.start.duration_since(self.started).as_nanos()
+            ))
+        });
         line["input"] = p.input.map_or(Value::Null, |i| {
             json!({"os_t": os.map(|os| self.ms(os)), "start_t": self.ms(i.start),
                 "end_t": self.ms(i.end), "invalidated": i.invalidated})
@@ -222,6 +188,8 @@ impl Recorder {
             let handled = p.input.map_or(p.at, |i| i.end);
             let draw = own.iter().find(|d| d.draw == p.draw);
             json!({"frame_t": self.ms(row.end),
+                "presentation_source": "gpui_platform_render_return",
+                "presentation_status": "unconfirmed", "renderer_success": null,
                 "input_delay_ms": (os.zip(p.input)).map(|(os, i)| ms(i.start - os)),
                 "handling_ms": p.input.map(|i| ms(i.end - i.start)),
                 "presentation_delay_ms": ms(row.end.saturating_duration_since(handled)),

@@ -9,12 +9,7 @@ use gpui::{
 impl Browser {
     pub fn toggle_hud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hud.toggle();
-        // Dropping the task cancels its pending timer instead of parking a loop.
-        self.hud_task = if self.hud.visible || self.hud.recording() {
-            Some(crate::hud::start(window, cx))
-        } else {
-            None
-        };
+        self.sync_hud_timer(window, cx);
         cx.notify();
     }
 
