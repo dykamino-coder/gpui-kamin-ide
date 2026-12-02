@@ -1,7 +1,9 @@
-//! Полная идентичность SVG; локальные имена стираются только в замкнутой статической сцене.
-//! Исходная разметка остаётся входом растеризатора, нормализуется только ключ кэша.
+//! SVG identity ignores local names only within a closed static scene.
+//! Rasterization receives the original markup; only the cache key is normalized.
 
 use std::{collections::HashMap, sync::Arc};
+#[path = "scalar_style.rs"]
+mod scalar_style;
 #[cfg(test)]
 #[path = "identity_tests.rs"]
 mod tests;
@@ -30,7 +32,7 @@ fn token(value: &str) -> bool {
 }
 
 fn closed_local_ids(markup: &str) -> Option<String> {
-    // Крупные/сложные документы сохраняют точный ключ без дополнительного разбора.
+    // Large or complex documents keep their exact key without another parse.
     if markup.len() > 256 * 1024 || !markup.contains("id") {
         return None;
     }
@@ -75,7 +77,7 @@ fn closed_local_ids(markup: &str) -> Option<String> {
             {
                 return None;
             }
-            if name == "style" || name.starts_with("on") {
+            if name.starts_with("on") || (name == "style" && !scalar_style::independent(value)) {
                 return None;
             }
             let replacement = if name == "id" {
@@ -90,8 +92,8 @@ fn closed_local_ids(markup: &str) -> Option<String> {
                         &format!("url(#_svg_{})", ids.get(id)?),
                     ))
                 } else {
-                    // Не разбираем здесь CSS escapes, кавычки, списки и внешние URL.
-                    // Они остаются в точном ключе и обрабатываются только usvg.
+                    // Escapes, quoted URLs, lists and external URLs keep their
+                    // exact key and are interpreted only by the rasterizer.
                     if v.to_ascii_lowercase().contains("url") || v.contains('\\') {
                         return None;
                     }

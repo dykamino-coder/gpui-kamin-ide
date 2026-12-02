@@ -1,4 +1,4 @@
-//! Тесты: сериализация изолирует состояние документа и восстанавливает окружающий viewport.
+//! Serialization isolates document state and restores the surrounding viewport.
 
 use super::{serialize, serialize_sized, write_element};
 use crate::dom::{Element, Node, parse};
@@ -82,4 +82,74 @@ fn used_viewport_supplies_the_child_percentage_reference_without_a_viewbox() {
     let out = super::serialize_viewport(&root, (90.0, 45.0), 90.0, 45.0, 0.0, 0.0, doc.values());
     assert!(out.contains("translate(45 22.5)"), "{out}");
     assert_eq!(super::size_of(&root), (162.0, 81.0));
+}
+
+#[test]
+fn serialized_presentation_shares_raster_work_across_local_resource_names() {
+    use crate::resources::images::{store::ImageStore, svg_raster::RasterRequest};
+    use std::sync::Arc;
+
+    let doc = DocumentValues::detached(Default::default());
+    let markup: Vec<_> = (0..8)
+        .map(|i| {
+            let root = find(
+                &parse(
+                    &format!(
+                        "<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' overflow='visible'><defs><filter id='f{i}'><feTurbulence baseFrequency='.05' numOctaves='3'/><feDisplacementMap in='SourceGraphic' scale='3'/></filter></defs><rect width='20' height='20' fill='#397' filter='url(#f{i})'/></svg>"
+                    ),
+                    "",
+                ),
+                "svg",
+            )
+            .expect("svg");
+            serialize(&root, doc.values())
+        })
+        .collect();
+    assert!(markup[0].contains("style="), "{}", markup[0]);
+    let store = ImageStore::default();
+    #[cfg(feature = "work-counters")]
+    let session = crate::work::Session::begin();
+    let rasters: Vec<_> = [0.0, 1.0]
+        .into_iter()
+        .map(|padding| {
+            let req = RasterRequest::new(12.0, 8.0, 1.0, padding);
+            markup
+                .iter()
+                .map(|svg| {
+                    store
+                        .rasterize_svg(svg, req)
+                        .unwrap_or_else(|| panic!("raster: {svg}"))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    #[cfg(feature = "work-counters")]
+    {
+        use crate::work::Counter;
+        let counts = session.finish();
+        let total = |c: Counter| counts.0.iter().map(|p| p[c as usize]).sum::<u64>();
+        assert_eq!(total(Counter::SvgRenderCalls), 2);
+        assert_eq!(total(Counter::SvgParseCalls), 2);
+        assert_eq!(total(Counter::SvgRasterCacheMisses), 2);
+        assert_eq!(total(Counter::SvgRasterCacheHits), 14);
+    }
+    for (padding, group) in [0.0, 1.0].into_iter().zip(&rasters) {
+        for raster in &group[1..] {
+            assert!(Arc::ptr_eq(&group[0], raster));
+        }
+        let req = RasterRequest::new(12.0, 8.0, 1.0, padding);
+        let fresh = ImageStore::default()
+            .rasterize_svg(&markup[7], req)
+            .expect("fresh raster");
+        assert_eq!(group[0].bytes, fresh.bytes);
+        let changed = markup[7].replace("fill:#397", "fill:red");
+        assert_ne!(changed, markup[7]);
+        let cached = store.rasterize_svg(&changed, req).expect("changed raster");
+        let fresh = ImageStore::default()
+            .rasterize_svg(&changed, req)
+            .expect("fresh changed raster");
+        assert!(!Arc::ptr_eq(&group[0], &cached));
+        assert_ne!(group[0].bytes, cached.bytes);
+        assert_eq!(cached.bytes, fresh.bytes);
+    }
 }

@@ -1,4 +1,4 @@
-//! Проверки замкнутости ресурсов и точного ключа для остальных SVG.
+//! Closed resource scopes and exact identity for unproven SVG inputs.
 
 use super::*;
 
@@ -52,7 +52,9 @@ fn incomplete_or_dynamic_scopes_retain_exact_identity() {
         "<path id='x'/><image href='#x'/>",
         "<path id='x'/><use href='other.svg#x'/>",
         "<path id='x'/><style>#x {fill:red}</style>",
-        "<path id='x' style='fill:red'/>",
+        "<path id='x' style='fill:url(#x)'/>",
+        "<path id='x' style='fill:context-fill'/>",
+        "<path id='x' style='filter:none'/>",
         "<path id='x' onclick='change()'/>",
         "<path id='x'/><animate attributeName='id'/>",
         "<foreignObject id='x'/>",
@@ -73,6 +75,24 @@ fn incomplete_or_dynamic_scopes_retain_exact_identity() {
         assert!(!identity.local, "{body}");
         assert_eq!(&*identity.markup, markup);
         assert_eq!(identity, Identity::new(&markup));
+    }
+}
+
+#[test]
+fn scalar_inline_styles_keep_their_bytes_but_not_local_resource_names() {
+    let a = svg(
+        "<defs><filter id='x'/></defs><path style='fill:#397;stroke:none;stroke-width:2' filter='url(#x)'/>",
+    );
+    let b = a
+        .replace("id='x'", "id='other'")
+        .replace("url(#x)", "url(#other)");
+    assert!(Identity::new(&a).local);
+    assert_eq!(Identity::new(&a), Identity::new(&b));
+    for changed in [
+        a.replace("#397", "red"),
+        a.replace("stroke-width:2", "stroke-width:3"),
+    ] {
+        assert_ne!(Identity::new(&a), Identity::new(&changed));
     }
 }
 
