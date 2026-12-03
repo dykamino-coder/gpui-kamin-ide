@@ -297,7 +297,21 @@ export function prepareDelivery(
   source: HandoffSource,
   budget: DeliveryBudget | undefined,
 ): { items: LogItem[]; earlier?: string } {
-  const fit = fitDelivery(target ? foreignTo(target, items) : items, budget)
+  // Compaction changes the model's context, not the archived conversation.
+  // A boundary alone is not a receipt: only its completed summary supersedes
+  // the prefix. Preserve file order (native compact timestamps can go back).
+  let start = 0
+  let boundary = false
+  items.forEach(({ entry }, i) => {
+    if (entry.isSidechain) return
+    if (entry.type === 'system' && entry.subtype === 'compact_boundary') boundary = true
+    else if (boundary && entry.isCompactSummary && isTurnEntry(entry)) {
+      start = i
+      boundary = false
+    }
+  })
+  const context = items.slice(start)
+  const fit = fitDelivery(target ? foreignTo(target, context) : context, budget)
   if (!hasTurns(fit.earlier)) return { items: fit.items }
   const digest = buildHandoff(
     fit.earlier.map((i) => i.entry),

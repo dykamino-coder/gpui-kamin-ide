@@ -252,6 +252,26 @@ it('background delivery resumes and releases an idle thread without a model turn
   expect(host.owner(target.nativeId)).toBeFalsy()
 })
 
+it('background resume supplies a valid transport even for disabled MCP servers', async () => {
+  const { proc } = setup({
+    'thread/resume': (p) => {
+      // The real 0.170.0 CLI rejects this before inject_items: disabled
+      // servers still deserialize an McpServerTransportConfig.
+      for (const server of Object.values(p.config.mcp_servers) as Record<string, unknown>[]) {
+        if (typeof server.url !== 'string' && typeof server.command !== 'string')
+          throw new Error('failed to load configuration: invalid transport in mcp_servers.bridge')
+        expect(server.enabled).toBe(false)
+        expect(server.required).toBe(false)
+        expect(server.http_headers).toBeUndefined()
+      }
+      return { thread: { id: p.threadId, path: null } }
+    },
+  })
+  expect(await codexContinuation.sync!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+  expect(proc.requests('thread/inject_items')).toHaveLength(1)
+  expect(proc.requests('turn/start')).toHaveLength(0)
+})
+
 it('uses durable native receipts after acceptance followed by a failed response', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
   const rollout = path.join(dir, 'rollout.jsonl')

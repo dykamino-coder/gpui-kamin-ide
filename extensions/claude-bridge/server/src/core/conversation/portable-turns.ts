@@ -70,7 +70,7 @@ export function portableTurns(
     out.push({ entry: first, key: `earlier:${digest}`, role: 'user', content: options.earlier })
   }
   for (const { entry } of items) {
-    if (!isTurnEntry(entry) || entry.isMeta) continue
+    if (!isTurnEntry(entry) || (entry.isMeta && !entry.isCompactSummary)) continue
     const content = entry.message?.content
     if (content === undefined) continue
     let k = 0

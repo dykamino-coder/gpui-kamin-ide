@@ -219,8 +219,10 @@ export const codexContinuation: ConversationContinuation = {
         excludeTurns: true,
         config: {
           mcp_servers: {
-            bridge: { enabled: false, required: false },
-            bridge_interactive: { enabled: false, required: false },
+            // Codex validates the transport before checking enabled. Keep a
+            // valid, credential-free transport even for these disabled entries.
+            bridge: { url: 'http://127.0.0.1:1/mcp', enabled: false, required: false },
+            bridge_interactive: { url: 'http://127.0.0.1:1/mcp', enabled: false, required: false },
           },
         },
       })

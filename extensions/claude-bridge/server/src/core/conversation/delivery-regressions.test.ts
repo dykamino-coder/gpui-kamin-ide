@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
+import type { AgentEngineId } from '../../shared/agent-events'
 import { prepareDelivery, prepareSegmentDelivery } from './continuation'
 import type { ConversationSegment } from './manifest'
 import { portableTurns } from './portable-turns'
@@ -20,6 +21,45 @@ const item = (uuid: string, content: unknown, offset = 0): LogItem => ({
 const dirs: string[] = []
 afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+})
+
+const engines: AgentEngineId[] = ['claude', 'codex', 'antigravity']
+it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
+  'delivers only the last completed native compact summary and tail: %s → %s',
+  (from, to) => {
+    // Small boundary-class fixture, NOT the 5×500k-token live corpus.
+    const items: LogItem[] = []
+    const add = (id: string, text: string, extra = {}) => {
+      const next = item(id, text, items.length * 100)
+      Object.assign(next.entry, { engine: from }, extra)
+      items.push(next)
+    }
+    for (let cycle = 1; cycle <= 5; cycle++) {
+      add(`before-${cycle}`, `PRE_COMPACT_${cycle}`)
+      add(`boundary-${cycle}`, '', { type: 'system', subtype: 'compact_boundary' })
+      add(`summary-${cycle}`, `SUMMARY_${cycle}`, { isCompactSummary: true, isMeta: from === 'antigravity' })
+      add(`tail-${cycle}`, `TAIL_${cycle}`)
+    }
+    const segment = {} as ConversationSegment
+    const destination = { ...target, engine: to }
+    const origin = { ...source, engine: from, target: to }
+    const first = prepareSegmentDelivery(segment, destination, items, origin, undefined, () => {})
+    expect(portableTurns(first.items, to).map((turn) => turn.content)).toEqual(['SUMMARY_5', 'TAIL_5'])
+    expect(first.earlier).toBeUndefined()
+    expect(items).toHaveLength(20) // The visible/archive history is untouched.
+    // A failed write retries its original cut, even if another compact arrives.
+    add('boundary-6', '', { type: 'system', subtype: 'compact_boundary' })
+    add('summary-6', 'SUMMARY_6', { isCompactSummary: true })
+    const retry = prepareSegmentDelivery(segment, destination, items, origin, undefined, () => {})
+    expect(retry).toEqual(first)
+  },
+)
+
+it('does not discard history on an incomplete compact without its summary', () => {
+  const before = item('before', 'still needed')
+  const boundary = item('boundary', '', 100)
+  Object.assign(boundary.entry, { type: 'system', subtype: 'compact_boundary' })
+  expect(prepareDelivery(null, [before, boundary], source, undefined).items).toEqual([before, boundary])
 })
 
 it('does not freeze a delivery cut on any number of service-only switches', () => {
