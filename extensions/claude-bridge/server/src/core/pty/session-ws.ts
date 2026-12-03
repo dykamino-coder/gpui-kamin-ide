@@ -27,7 +27,7 @@ import {
   clearCompletedCommands,
   rememberCommandResult,
 } from './commands'
-import { cancelEndedSessionTasks, mcpTasks, settleMcpTask } from './mcp-tasks'
+import { cancelEndedSessionTasks, mcpTasks, settleMcpTask, registerMcpExecutor, receiveMcpReceipt } from './mcp-tasks'
 import { traceAnswered } from './mcp-trace'
 import { lifecycleLog, type DestroyReason } from '../logging/lifecycle'
 import { WebSocketServer, WebSocket as WS } from 'ws'
@@ -919,6 +919,19 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           break
         }
 
+        case 'mcp:executor-ready':
+        case 'mcp:receipt': {
+          if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
+          const session = getSession(authenticatedSessionId)
+          if (!session) return
+          try {
+            if (msg.type === 'mcp:executor-ready') registerMcpExecutor(session, msg.executorId)
+            else if (msg.sessionId === authenticatedSessionId) await receiveMcpReceipt(session, msg)
+          } catch (error) {
+            errorLog('MCP executor receipt failed; host will retry', { error: String(error) })
+          }
+          break
+        }
         case 'mcp:response':
         case 'mcp:denied': {
           if (!authenticatedSessionId || sessionWsMap.get(authenticatedSessionId) !== ws) return
@@ -931,11 +944,17 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               : settleMcpResult(authenticatedSessionId, msg)
             if (accepted && session)
               rememberCommandResult(session, msg.requestId, msg.type === 'mcp:response' ? msg.result : msg.reason)
-          } catch {
+          } catch (error) {
+            errorLog('MCP outcome persistence failed; host will retry', {
+              requestId: msg.requestId,
+              error: String(error),
+            })
             break
           } // no ack until durable settlement; outbox retries
           sendToClient(ws, {
             type: 'mcp:result-ack',
+            taskOwner: msg.taskOwner,
+            executorId: msg.executorId,
             sessionId: authenticatedSessionId,
             requestId: msg.requestId,
             accepted,

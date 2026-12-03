@@ -128,6 +128,14 @@ export function getSetting(key: SettingKey): string | null {
   return DEFAULTS[key] || null
 }
 
+/** Names only; never expose the setting value while explaining its origin. */
+export function getSettingSource(key: SettingKey): string {
+  const c = ensureCache()
+  if (c[key] !== undefined && c[key] !== null && c[key] !== '') return `Dashboard setting: ${key}`
+  const envKey = ENV_MAP[key]
+  return envKey && process.env[envKey] ? `Environment: ${envKey}` : 'Default'
+}
+
 /**
  * Get a numeric setting.
  */

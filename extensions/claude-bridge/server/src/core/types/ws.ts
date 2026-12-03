@@ -77,6 +77,7 @@ export interface WsMsgSessionResize {
 export interface WsMsgMcpResponse {
   type: 'mcp:response'
   taskOwner?: string
+  executorId?: string
   sessionId?: string
   requestId: string
   result: unknown
@@ -87,6 +88,7 @@ export interface WsMsgMcpResponse {
 export interface WsMsgMcpDenied {
   type: 'mcp:denied'
   taskOwner?: string
+  executorId?: string
   sessionId?: string
   requestId: string
   reason: string
@@ -255,6 +257,15 @@ export type ClientToServerMsg =
   | WsMsgSessionResize
   | WsMsgMcpResponse
   | WsMsgMcpDenied
+  | { type: 'mcp:executor-ready'; executorId: string }
+  | {
+      type: 'mcp:receipt'
+      taskOwner: string
+      executorId: string
+      requestId: string
+      sessionId: string
+      state: 'running' | 'indeterminate' | 'acknowledged'
+    }
   | WsMsgElicitationResponse
   | WsMsgSessionResume
   | { type: 'session:change-claude-permission-mode'; sessionId: string; mode: string }
@@ -340,6 +351,8 @@ export interface WsMsgSessionError {
 export interface WsMsgMcpCall {
   type: 'mcp:call'
   taskDeadlineMs?: number
+  executorId?: string
+  cancelRequested?: boolean
   taskOwner?: string
   requestId: string
   toolName: string

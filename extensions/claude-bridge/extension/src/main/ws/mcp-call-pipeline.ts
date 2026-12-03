@@ -22,6 +22,7 @@ export interface PendingMcpExecution {
   toolName: string
   input: Record<string, unknown>
   taskOwner?: string
+  executorId?: string
   controller?: AbortController
   output?: string
 }
@@ -49,6 +50,7 @@ export interface McpCallCtx {
   permissionMode: () => PermissionMode
   permissionManager: PermissionManager
   denyMcp: (requestId: string, reason: string) => void
+  registerCancellation?: (owner: string, id: string, cancel: () => void) => void
 }
 
 /** Preserve who denied a call; lifecycle cancellation is not a user response. */
@@ -175,6 +177,8 @@ export async function handleMcpCall(
     input: Record<string, unknown>
     taskOwner?: string
     taskDeadlineMs?: number
+    executorId?: string
+    cancelRequested?: boolean
   },
 ): Promise<void> {
   if (ctx.pendingMcpCalls.has(msg.requestId)) return
@@ -186,11 +190,20 @@ export async function handleMcpCall(
     toolName: msg.toolName,
     input: msg.input,
     taskOwner: msg.taskOwner,
+    executorId: msg.executorId,
     controller,
   }
   ctx.pendingMcpCalls.set(msg.requestId, call)
+  if (msg.executorId && msg.taskOwner) ctx.registerCancellation?.(msg.taskOwner, msg.requestId, () => cancelMcpCall(ctx, msg.requestId, msg.taskOwner))
+  if (msg.cancelRequested) controller.abort()
 
-  ctx.window.webContents.send('mcp-activity', ctx.tabId, {
+  // A detached renderer must not prevent a durably admitted execution from
+  // reaching its outcome. Its snapshot is reconciled when the view reattaches.
+  const activity = (value: unknown): void => {
+    try { ctx.window.webContents.send('mcp-activity', ctx.tabId, value) }
+    catch (error) { console.warn('[Bridge] MCP activity view unavailable', error) }
+  }
+  activity({
     requestId: msg.requestId,
     toolName: msg.toolName,
     input: msg.input,
@@ -198,8 +211,13 @@ export async function handleMcpCall(
     status: 'pending',
   })
 
-  const checkedMode = ctx.permissionMode()
-  const permission = await checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input)
+  let checkedMode: ReturnType<McpCallCtx['permissionMode']> | undefined
+  let permission: PermissionOutcome
+  try {
+    checkedMode = ctx.permissionMode()
+    permission = controller.signal.aborted ? { allowed: false, reason: 'Execution cancelled before start' } : await checkToolPermission(ctx, msg.requestId, msg.toolName, msg.input)
+  }
+  catch (error) { permission = { allowed: false, reason: `Permission check failed: ${String(error)}` } }
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   mcpDiagnostic(permission.allowed ? 'permission-allowed' : 'permission-denied', correlation)
   if (!permission.allowed || controller.signal.aborted) {
@@ -233,7 +251,7 @@ export async function handleMcpCall(
       },
     })
   } catch (err) {
-    result = `Error: ${err instanceof Error ? err.message : String(err)}`
+    result = { isError: true, content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }] }
   }
   const toolEndedAt = performance.now()
   mcpDiagnostic('execution-finished', {
@@ -254,7 +272,7 @@ export async function handleMcpCall(
     const delivered = await delivery
     result = delivered.type === 'mcp:response' ? delivered.result : delivered.reason
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
-    ctx.window.webContents.send('mcp-activity', ctx.tabId, {
+    activity({
       requestId: msg.requestId,
       toolName: msg.toolName,
       input: msg.input,
@@ -266,7 +284,7 @@ export async function handleMcpCall(
   } catch (error) {
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
     ctx.reportDeliveryFailure()
-    ctx.window.webContents.send('mcp-activity', ctx.tabId, {
+    activity({
       requestId: msg.requestId,
       toolName: msg.toolName,
       input: msg.input,
