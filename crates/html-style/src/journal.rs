@@ -27,7 +27,7 @@ static READERS: AtomicUsize = AtomicUsize::new(0);
 static THREAD_READERS: AtomicUsize = AtomicUsize::new(0);
 /// The threads of the thread readers, one entry per reader.
 static THREADS: Shared<Vec<std::thread::ThreadId>> = Shared::new(Vec::new());
-static JOURNAL: Shared<Journal> = Shared::new(Journal::new());
+static JOURNAL: Shared<coverage::State> = Shared::new(coverage::State::new());
 
 /// Whether the journal records (some reader is subscribed).
 #[inline]
@@ -49,7 +49,7 @@ pub fn subscribe() -> Subscription {
 impl Drop for Subscription {
     fn drop(&mut self) {
         if READERS.fetch_sub(1, Relaxed) == 1 {
-            clear_layout_outputs();
+            coverage::clear_all_layout_outputs();
             take();
             rebuild::clear();
             take_geometry();
@@ -171,7 +171,7 @@ mod rebuild;
 pub use {caches::*, coverage::*, frames::*, geometry::*, rebuild::*};
 
 fn with(f: impl FnOnce(&mut Journal)) {
-    f(&mut JOURNAL.lock());
+    f(&mut JOURNAL.lock().journal);
 }
 
 /// Record a decision `code` made at the caller; `detail` runs only while recording.
