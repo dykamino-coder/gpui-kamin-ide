@@ -46,7 +46,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # handshake → hook round-trip) before shipping a new pin.
 # + tsx (a devDependency, but the runtime CMD invokes it via npx; install it
 # globally so the container doesn't pull it from the network on first start).
-ARG CLAUDE_CODE_VERSION=2.1.336
+# The native module and server gate import this same pin; never duplicate it here.
+COPY src/cli-mod/hooks/version.js /tmp/bridge-cli-version.mjs
 ARG CLAUDE_CODE_CACHE_BUST=1
 # Codex CLI (ChatGPT chats) — PINNED for the same reason: Bridge drives the
 # experimental app-server protocol and removes built-in tools through the
@@ -55,7 +56,8 @@ ARG CLAUDE_CODE_CACHE_BUST=1
 # The npm package carries the native binary as a per-platform optional
 # dependency — no install script, no download from OpenAI at build time.
 ARG CODEX_VERSION=0.173.0
-RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" tsx@4 \
+RUN CLAUDE_CODE_VERSION=$(node --input-type=module -e 'import { CLI_MOD_VERSION } from "file:///tmp/bridge-cli-version.mjs"; process.stdout.write(CLI_MOD_VERSION)') \
+    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" tsx@4 \
     && npm cache clean --force \
     && rm -rf /tmp/* /root/.npm
 # Fail the image build, not the first chat: the pinned binary must run here and
@@ -74,7 +76,7 @@ ENV BRIDGE_CODEX_VERSION=${CODEX_VERSION}
 # the exact build, so a rebuild cannot drift. Only amd64 is published by this
 # image (docker.yml), and no pinned arm64 digest is recorded: other
 # architectures fail here instead of installing an unverified binary. The
-# in-CLI updater stays off (AGY_CLI_DISABLE_AUTO_UPDATE, engine/engines.ts).
+# in-CLI updater stays off for managed launches and manual image commands.
 ARG AGY_VERSION=1.5.23
 ARG AGY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.23-4790387785728000/linux-x64/cli_linux_x64.tar.gz
 ARG AGY_SHA512=cc4e39f1b45ea810ffebb0616d0d411202462429078fc95bd70ca944f6d9845c55b07c2a768107b19460aa8b7cdd83ec6894d050d43eba56dcee36414ca88397
@@ -89,7 +91,7 @@ RUN test "$(dpkg --print-architecture)" = amd64 \
 # Bridge runs this binary by its path (engine/engines.ts agyCommand), not the
 # first `agy` on PATH: an agy started by hand without AGY_CLI_DISABLE_AUTO_UPDATE
 # installs a newer agy into ~/.antigravity/bin (the Antigravity volume).
-ENV BRIDGE_AGY_CLI=/usr/local/bin/agy
+ENV BRIDGE_AGY_CLI=/usr/local/bin/agy AGY_CLI_DISABLE_AUTO_UPDATE=true
 
 # Non-root user (Claude Code refuses --dangerously-skip-permissions as root).
 RUN groupadd -r bridge && useradd -r -g bridge -m -d /home/bridge -s /bin/bash bridge \

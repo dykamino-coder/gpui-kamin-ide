@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { applyCodexNetworkEnv, defaultCodexHome } from '../codex/codex-home'
 import { injectProxyEnv } from '../config/settings'
 import { ANTIGRAVITY_HOME_ENV, defaultAntigravityHome } from '../pty/antigravity-home'
@@ -23,5 +24,11 @@ export function terminalEnv(
   // The Antigravity login command (engines.ts loginCommand) signs in inside
   // this shared server home, never the shell's own HOME.
   env[ANTIGRAVITY_HOME_ENV] = defaultAntigravityHome(base)
+  // The account volume can contain an older self-installed CLI. Manual shell
+  // commands must resolve the same image binary as the managed chat launcher.
+  if (env.BRIDGE_AGY_CLI && path.isAbsolute(env.BRIDGE_AGY_CLI)) {
+    env.PATH = [path.dirname(env.BRIDGE_AGY_CLI), env.PATH].filter(Boolean).join(path.delimiter)
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true'
+  }
   return env
 }

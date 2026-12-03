@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
 import type { CliHandlerConditions } from '../hooks/cli-handler-conditions'
+import { CLI_MOD_VERSION } from '../../cli-mod/hooks/version.js'
 
 type Command =
   | { id: number; kind: 'submit'; text: string; submissionId?: string }
@@ -14,8 +15,8 @@ type Command =
 type Pending = { command: Command; claimed: boolean; fallback: () => void; accepted?: () => void }
 export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
 /** The module files of the entry with hook handler conditions (hooks/bridge-conditions.js and what it imports). */
-const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js']
-export const CLI_MOD_VERSION = '2.1.336'
+const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js', 'version.js']
+export { CLI_MOD_VERSION }
 /** How long an idle /poll is held open. Below the 3 s lease, so a module that
  * stops polling still expires on time. */
 export const POLL_HOLD_MS = 2000
