@@ -7,6 +7,25 @@ const footer = (extra: Partial<PromptFooterOptions> = {}) =>
   new PromptFooter({ prompt: AGY_PROMPT_READY, elsewhere: AGY_KEYS_ELSEWHERE, navigation: AGY_KEYS_NAVIGATE, ...extra })
 
 describe("agy's prompt footer", () => {
+  it.each([
+    ['cursor in composer', '\x1b[2A\r\x1b[3C', true],
+    ['cursor in footer', '', false],
+    ['cursor in quoted history', '\x1b[4A\r', false],
+    ['partial footer', '\x1b[2K\r? for shortcuts au\x1b[2A\r\x1b[3C', false],
+    ['partial labeled footer', '\x1b[2K\r? for shortcuts plan · G\x1b[2A\r\x1b[3C', false],
+    ['history after frame', '\r\nThis is an old composer.', false],
+  ] as const)('accepts only active input: %s', async (_name, suffix, ready) => {
+    vi.useFakeTimers({ now: 1000 })
+    const f = footer({ frame: antigravityPromptFooter })
+    try {
+      f.output('history\r\n────────────\r\n> input\r\n────────────\r\n? for shortcuts auto · model · low' + suffix)
+      await vi.runOnlyPendingTimersAsync()
+      vi.advanceTimersByTime(400)
+      expect(f.ready(0)).toBe(ready)
+    } finally {
+      f.dispose()
+    }
+  })
   it.each(['Rewind Conversation', '↑/↓ Navigate', 'esc to cancel', '(current)\r\n[BUG]'])(
     'reads the bordered composer after rewind, excluding history: %s',
     async (history) => {
@@ -21,7 +40,7 @@ describe("agy's prompt footer", () => {
         // Native return after fast ↑+Enter: the model footer has no shortcuts
         // hint, while arbitrary old text is repainted above the composer.
         f.output(
-          `\x1b[?1049l\x1b[H\x1b[2J${history}\r\n\r\n────────────\r\n> restored text\r\n────────────\r\nGemini 4 Neon · low`,
+          `\x1b[?1049l\x1b[H\x1b[2J${history}\r\n\r\n────────────\r\n> restored text\r\n────────────\r\nGemini 4 Neon · low\x1b[2A\r\x1b[3C`,
         )
         await vi.runOnlyPendingTimersAsync()
         vi.advanceTimersByTime(400)

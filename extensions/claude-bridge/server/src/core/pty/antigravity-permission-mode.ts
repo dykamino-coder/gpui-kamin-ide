@@ -1,16 +1,26 @@
+import type { TerminalCursor } from './terminal-frame'
+
 /** agy 1.5.20 renders the active mode in the bottom prompt footer. During
  * tools it replaces the shortcuts hint with "esc to cancel". */
-export function antigravityPromptFrame(lines: readonly string[]): boolean {
-  return !!antigravityPromptFooter(lines)
+export function antigravityPromptFrame(lines: readonly string[], cursor?: TerminalCursor): boolean {
+  const footer = antigravityPromptFooter(lines, cursor)
+  return !!footer && !footer.some((line) => /^\s*esc to cancel/.test(line))
 }
 
 /** Only the footer of the bottom bordered composer belongs to input readiness.
  * Conversation text above it may contain arbitrary picker titles and hints. */
-export function antigravityPromptFooter(lines: readonly string[]): readonly string[] | undefined {
+export function antigravityPromptFooter(
+  lines: readonly string[],
+  cursor?: TerminalCursor,
+): readonly string[] | undefined {
   for (let n = lines.length - 2; n >= 1; n--) {
     if (/^\s*>/.test(lines[n]!) && /^\s*─{4,}\s*$/.test(lines[n - 1]!)) {
       const bottom = lines.findIndex((line, i) => i > n && /^\s*─{4,}\s*$/.test(line))
-      if (bottom > n && lines.slice(bottom + 1).some((line) => /\S/.test(line))) return lines.slice(bottom + 1)
+      if (bottom <= n) continue
+      if (cursor && (cursor.row < n || cursor.row >= bottom || cursor.column < 1)) continue
+      const footer = lines.slice(bottom + 1)
+      const last = [...footer].reverse().find((line) => line.trim())
+      if (last && /^\s*\S.+\s·\s(?:minimal|low|medium|high|max)\s*$/.test(last)) return footer
     }
   }
   return undefined

@@ -41,6 +41,33 @@ const session = (): PtySession => ({ id: 's1', ws: null }) as unknown as PtySess
 const settledIds = () => sent.map((msg) => msg.id)
 
 describe('terminal command receipts', () => {
+  // RPC drivers correlate their responses by JSON-RPC id, not this terminal observer.
+  it.each(['claude', 'antigravity'] as const)(
+    '%s rejects an older completion after a second request to the same conversation',
+    (engine) => {
+      const s = session()
+      s.engine = engine
+      driverSettles(s)
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+      try {
+        trackTerminalCommand(s, 'first', '/compact', 1)
+        refuseTerminalCommand(s, 'compact', 'cancelled', 'first')
+        clock.mockReturnValue(2000)
+        trackTerminalCommand(s, 'second', '/compact', 2)
+        sent.length = 0
+        settleTerminalCommand(s, 'compact', A, 1000)
+        settleTerminalCommand(s, 'compact', A, 2000, 'first')
+        expect(sent).toEqual([])
+        expect(hasPendingTerminalCommand(s)).toBe(true)
+        settleTerminalCommand(s, 'compact', A, 2000, 'second')
+        settleTerminalCommand(s, 'compact', A, 2000, 'second')
+        expect(settledIds()).toEqual(['second'])
+        expect(hasPendingTerminalCommand(s)).toBe(false)
+      } finally {
+        clock.mockRestore()
+      }
+    },
+  )
   it('retains a proven commit when pointer publication fails and the session stops', () => {
     const s = session()
     s.engine = 'antigravity'

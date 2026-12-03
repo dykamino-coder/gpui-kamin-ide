@@ -430,7 +430,10 @@ let panelsOpened = 0
 const openPanelMode = () =>
   process.env.FAKE_AGY_MCP_PANEL === 'silent-once' ? (panelsOpened++ ? '' : 'silent') : panelMode
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
-const PROMPT = '? for shortcuts\r\nagy> '
+// A full-screen input frame, including the editing cursor. A bare `agy>` is
+// not the native CLI's completion of a redraw.
+const PROMPT =
+  '\r\n─────────────────────────\r\n> agy> \r\n─────────────────────────\r\n? for shortcuts Auto · Gemini 4 Neon · low\x1b[2A\r\x1b[7C'
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
 process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
@@ -438,7 +441,16 @@ process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
 let forkAfterRewind = false
+function nativeLog(text) {
+  const now = new Date()
+  const pad = (n, width = 2) => String(n).padStart(width, '0')
+  const stamp = `I${pad(now.getMonth() + 1)}${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}.${pad(now.getMilliseconds(), 3)}000    3280 fake.go:1] `
+  fs.appendFileSync(value('--log-file'), text.replace(/^(?=.)/gm, stamp))
+}
 async function turn(text) {
+  // Commit the current editor before appending output, as the native renderer
+  // does. Otherwise an old lower border becomes part of the notification.
+  process.stdout.write('\x1b[J')
   if (forkAfterRewind && !text.startsWith('/')) {
     forkAfterRewind = false
     id = randomUUID()
@@ -450,13 +462,12 @@ async function turn(text) {
     // agy 1.5.21's per-process --log-file after a zero-history rewind.
     // A child/foreign stream deliberately does not prove this root.
     const stream = process.env.FAKE_AGY_REWIND_FORK === 'foreign' ? randomUUID() : id
-    fs.appendFileSync(
-      value('--log-file'),
+    nativeLog(
       [
-        'Stopping conversation stream',
         'Starting new conversation (agent=false)',
         `Created conversation ${id} (backend=BACKEND_TYPE_UNSPECIFIED)`,
         `Starting conversation update stream for ${stream}`,
+        `Sending user message to conversation ${id} (items=1, media=0)`,
         '',
       ].join('\n'),
     )
@@ -489,13 +500,11 @@ async function turn(text) {
     return
   }
   if (text === '/rewind') {
-    // agy 1.5.20 (live 02.12): a picker of the conversation's messages; ↑ and
-    // Enter put the chosen message back into the input line, Esc cancels. The
-    // transcript is not rewritten: the next message is appended at the chosen
-    // message's step_index, and the steps after it are numbered on from there.
+    // The native picker owns the alternate screen. A nonzero rewind is
+    // journaled at selection; the transcript later appends at that step.
     picker = { choice: userSteps.length }
     process.stdout.write(
-      `\r\nRewind Conversation\r\n${userSteps.map((s) => `  ${s.text}`).join('\r\n')}\r\n> (current)\r\n`,
+      `\x1b[?1049h\r\nRewind Conversation\r\n${userSteps.map((s) => `  ${s.text}`).join('\r\n')}\r\n> (current)\r\n`,
     )
     return
   }
@@ -740,27 +749,30 @@ process.stdin.on('data', (chunk) => {
     picker.choice = Math.max(0, picker.choice - data.split('\x1b[A').length + 1)
     if (data === '\x1b') {
       picker = null
-      process.stdout.write(`\r\n${PROMPT}`)
+      process.stdout.write(`\x1b[?1049l\r\n${PROMPT}`)
     } else if (data.includes('\r') && process.env.FAKE_AGY_REWIND_CURRENT && picker.choice === userSteps.length) {
-      fs.appendFileSync(
-        value('--log-file'),
-        `Rewinding conversation ${id} to step ${stepIndex} (conversationOnly=false)\n` +
-          `Reverted conversation ${id} to step ${stepIndex}, reverted URIs:\n` +
-          `Starting conversation update stream for ${id}\n`,
-      )
+      // Selecting current returns to input without a native rewind record.
       picker = null
-      process.stdout.write(`\r\n${PROMPT}`)
+      process.stdout.write(`\x1b[?1049l\r\n${PROMPT}`)
     } else if (data.includes('\r') && picker.choice < userSteps.length) {
       const chosen = userSteps[picker.choice]
       userSteps.splice(picker.choice)
       stepIndex = chosen.index
       forkAfterRewind = !!process.env.FAKE_AGY_REWIND_FORK && chosen.index === 0
+      nativeLog(
+        forkAfterRewind
+          ? `Stopping conversation stream\nStream goroutine exited for ${id}, sending completion signal\n`
+          : `Rewinding conversation ${id} to step ${stepIndex} (conversationOnly=false)\n` +
+              `Reverted conversation ${id} to step ${stepIndex}, reverted URIs:\n` +
+              `Starting conversation update stream for ${id}\n`,
+      )
       line = chosen.text
       cursor = line.length
       picker = null
       fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
       // Native 1.5.20 omits the empty-prompt shortcut hint after selection.
-      process.stdout.write(`\r\n${process.env.FAKE_AGY_FILLED_PROMPT ? 'agy> ' : PROMPT}${line}`)
+      const prompt = process.env.FAKE_AGY_FILLED_PROMPT ? PROMPT.replace('? for shortcuts ', '') : PROMPT
+      process.stdout.write(`\x1b[?1049l\r\n${prompt}${line}`)
     }
     return
   }

@@ -38,22 +38,22 @@ describe('native Antigravity permission footer', () => {
         const mode = antigravityPermissionMode(lines)
         if (mode) observe(mode)
       },
-      (lines) => antigravityPromptFrame(lines) && !!antigravityPermissionMode(lines),
+      (lines, cursor) => antigravityPromptFrame(lines, cursor) && !!antigravityPermissionMode(lines),
     )
     try {
       const prompt = '\r\n─────────────────────────\r\n>\r\n─────────────────────────\r\n'
-      screen.output(prompt + '? for shortcuts       plan · Gemini')
+      screen.output(prompt + '? for shortcuts       plan · Gemini 4 Neon · low\x1b[3;3H')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['plan'])
-      screen.output('\r\x1b[22C\x1b[Kauto · Gemini')
+      screen.output('\x1b[5;1H? for shortcuts       auto · Gemini 4 Neon · low\x1b[K\x1b[3;3H')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['auto'])
       observe.mockClear()
       screen.output('\x1b[2J\x1b[H? for shortcuts plan · Gemini')
       await new Promise((resolve) => setTimeout(resolve, 30))
       expect(observe).not.toHaveBeenCalled()
-      screen.output('\r\nold history' + prompt + '? for shortcuts au')
+      screen.output('\x1b[2J\x1b[H' + prompt + '? for shortcuts au\x1b[3;3H')
       await new Promise((resolve) => setTimeout(resolve, 30))
       expect(observe).not.toHaveBeenCalled()
-      screen.output('\r\x1b[K? for shortcuts       accept-edits · Gemini')
+      screen.output('\x1b[5;1H\x1b[K? for shortcuts       accept-edits · Gemini 4 Neon · low\x1b[3;3H')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['acceptEdits'])
     } finally {
       screen.dispose()

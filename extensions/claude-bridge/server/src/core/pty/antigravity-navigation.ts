@@ -1,5 +1,6 @@
 import headless from '@xterm/headless'
 import { antigravityPromptFrame } from './antigravity-permission-mode'
+import { terminalFrame } from './terminal-frame'
 
 export type NavigationOutcome = 'applied' | 'new-conversation' | 'unconfirmed' | 'busy'
 type Request = {
@@ -13,7 +14,7 @@ type Request = {
   stamp?: string
   root?: boolean
   textDelivered?: boolean
-  proof?: { from: string; to: string }
+  proof?: { requestId: string; from: string; to: string }
   result?: { outcome: NavigationOutcome; to: string }
 }
 
@@ -90,9 +91,7 @@ export class AntigravityNavigation {
     this.terminal.write(data, () => {
       if (this.disposed) return
       const buffer = this.terminal.buffer.active
-      const lines: string[] = []
-      for (let n = buffer.viewportY; n < buffer.viewportY + this.terminal.rows; n++)
-        lines.push(buffer.getLine(n)?.translateToString(true) ?? '')
+      const { lines, cursor } = terminalFrame(this.terminal)
       const frame = lines.join('\n')
       const changed = frame !== this.frame
       this.frame = frame
@@ -101,7 +100,7 @@ export class AntigravityNavigation {
       if (
         buffer.type === 'normal' &&
         (changed || request.returnedFromPicker) &&
-        antigravityPromptFrame(lines) &&
+        antigravityPromptFrame(lines, cursor) &&
         (request.opened || request.target || !request.from)
       ) {
         // A cached composer at delivery is not a fresh return to input.
@@ -129,9 +128,9 @@ export class AntigravityNavigation {
     }
   }
 
-  confirm(proof: { from: string; to: string }): void {
+  confirm(proof: { requestId: string; from: string; to: string }): void {
     const request = this.request
-    if (!request || request.result || request.from !== proof.from) return
+    if (!request || request.result || request.id !== proof.requestId || request.from !== proof.from) return
     if (!request.opened && !request.target) return
     if (this.kind === 'resume' && (request.target ? proof.to !== request.target : proof.to === request.from)) return
     // A root proof includes the CLI's own message-delivery record. Its editor

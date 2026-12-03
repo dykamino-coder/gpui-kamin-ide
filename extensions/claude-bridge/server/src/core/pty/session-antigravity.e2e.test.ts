@@ -1181,7 +1181,8 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       client.send({ type: 'session:input', data: '\x1b' })
       const cancelled = await client.next(receipt('p-rewind', (f) => f.state === 'cancelled'))
       expect(cancelled.committed).toBeUndefined()
-      expect(cancelled.rejected).toBeUndefined()
+      expect(cancelled.rejected).toBe(true)
+      expect(cancelled.warning).toBe('CLI не подтвердил результат')
       await client.next(
         receipt('p-2', (f) => f.state === 'read'),
         20_000,
@@ -1237,8 +1238,8 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
           await new Promise((resolve) => setTimeout(resolve, 200))
           client.send({ type: 'session:input', data: '\r' })
           await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
-          // Picking a message only fills agy's input; history has not changed yet.
-          expect(client.frames.some(receipt('r-rewind', (f) => f.committed === true))).toBe(false)
+          // Native Reverted + matching stream prove selection before new text.
+          await client.next(receipt('r-rewind', (f) => f.committed === true))
           if (filledPrompt) {
             // The native console has put the selected message in its editor.
             // Editing and submitting it must confirm rewind without an empty footer.
@@ -1287,8 +1288,16 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
             client.send({ type: 'session:input', data: '\x15after rewind\r' })
             await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end after rewind'))
           }
-          await client.next(receipt('reload-rewind', (f) => f.committed === true))
-          expect(client.frames.filter(receipt('reload-rewind', (f) => f.committed === true))).toHaveLength(1)
+          const final = receipt('reload-rewind', (f) =>
+            outcome === 'unchanged' ? f.state === 'cancelled' : f.committed === true,
+          )
+          const settled = await client.next(final)
+          if (outcome === 'unchanged') {
+            expect(settled).toMatchObject({ rejected: true, warning: 'CLI не подтвердил результат' })
+            client.send({ type: 'session:submitText', data: 'after unchanged', submissionId: 'reload-next' })
+            await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end after unchanged'))
+          }
+          expect(client.frames.filter(final)).toHaveLength(1)
           expect(session.cliConversationId === before).toBe(outcome !== 'new conversation')
           client.close()
           await expect.poll(() => session.detachedAt).toBeTruthy()
@@ -1307,10 +1316,10 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
                 reattached: true,
               },
             )
-            expect(await resumed.next(receipt('reload-rewind', (f) => f.committed === true))).toMatchObject({
+            expect(await resumed.next(final)).toMatchObject({
               snapshot: true,
             })
-            expect(resumed.frames.filter(receipt('reload-rewind', (f) => f.committed === true))).toHaveLength(1)
+            expect(resumed.frames.filter(final)).toHaveLength(1)
             expect(resumed.frames.some(receipt('reload-rewind', (f) => f.state === 'queued'))).toBe(false)
           } finally {
             resumed.send({ type: 'session:end' })
@@ -1419,7 +1428,8 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       client.send({ type: 'session:input', data: '\x1b' })
       const cancelled = await client.next(receipt('a-rewind', (f) => f.state === 'cancelled'))
       expect(cancelled.committed).toBeUndefined()
-      expect(cancelled.rejected).toBeUndefined()
+      expect(cancelled.rejected).toBe(true)
+      expect(cancelled.warning).toBe('CLI не подтвердил результат')
       const at = client.frames.length
       client.send({ type: 'session:submitText', data: 'after the picker', submissionId: 'a-2' })
       await client.next(

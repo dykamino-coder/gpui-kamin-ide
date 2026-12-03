@@ -12,6 +12,7 @@
 // only a complete prompt footer releases the previous owner of the keys.
 import { stripVTControlCharacters } from 'node:util'
 import headless from '@xterm/headless'
+import { terminalFrame, type TerminalCursor } from './terminal-frame'
 
 /** Hold this long after the prompt hint came back: a picker a command opens
  *  may follow the hint the command menu left behind. */
@@ -30,7 +31,7 @@ export interface PromptFooterOptions {
   navigation?: RegExp
   /** A structural prompt frame supplies only its footer, excluding history.
    * Alternate-screen panels own the keys until the normal prompt returns. */
-  frame?: (lines: readonly string[]) => readonly string[] | undefined
+  frame?: (lines: readonly string[], cursor: TerminalCursor) => readonly string[] | undefined
   /** Make the CLI repaint its screen (the watchdog's request). */
   redraw?: () => void
   /** The watchdog took a quiet screen for the prompt (diagnostics). */
@@ -76,8 +77,10 @@ export class PromptFooter {
           this.hint = 'alternate-screen panel'
           return
         }
-        const lines = Array.from({ length: buffer.length }, (_, n) => buffer.getLine(n)?.translateToString(true) ?? '')
-        const footer = this.options.frame!(lines)
+        const { lines, cursor } = terminalFrame(this.terminal!)
+        const footer = this.options.frame!(lines, cursor)
+        // An incomplete redraw revokes the previous frame's readiness.
+        this.shown = false
         if (!footer) return
         const text = footer.join('\n')
         const other = text.match(this.options.elsewhere)?.[0]

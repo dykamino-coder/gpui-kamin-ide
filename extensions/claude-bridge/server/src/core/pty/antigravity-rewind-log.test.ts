@@ -18,12 +18,23 @@ const rewind = (id = old, step = 3) =>
   `conversation_manager.go:2215] Rewinding conversation ${id} to step ${step} (conversationOnly=false)\n`
 const revert = (id = old, step = 3) => `server.go:2758] Reverted conversation ${id} to step ${step}, reverted URIs:\n`
 const roots: string[] = []
+function stamped(text: string, at = Date.now()): string {
+  const date = new Date(at)
+  const two = (n: number) => String(n).padStart(2, '0')
+  const time = `I${two(date.getMonth() + 1)}${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}.${String(date.getMilliseconds()).padStart(3, '0')}000    3280 `
+  return text.replace(/^(.+)$/gm, `${time}$1`)
+}
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-rewind-log-'))
   roots.push(dir)
   const file = path.join(dir, 'cli-debug.log')
   fs.writeFileSync(file, '')
-  return { file, log: new AntigravityRewindLog(file), append: (text: string) => fs.appendFileSync(file, text) }
+  return {
+    file,
+    log: new AntigravityRewindLog(file),
+    append: (text: string, at?: number) => fs.appendFileSync(file, stamped(text, at)),
+    rawAppend: (text: string) => fs.appendFileSync(file, text),
+  }
 }
 afterEach(() => {
   for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
@@ -44,7 +55,7 @@ describe('process-owned rewind provenance', () => {
     const f = fixture()
     f.log.arm(old)
     f.append(text)
-    expect(f.log.poll()).toEqual(accepted ? { from: old, to: old } : undefined)
+    expect(f.log.poll()).toEqual(accepted ? { requestId: old, from: old, to: old } : undefined)
   })
 
   it.each([
@@ -65,7 +76,7 @@ describe('process-owned rewind provenance', () => {
       expect(f.log.rootExited).toBe(true)
     }
     f.append(text + sent())
-    expect(f.log.poll()).toEqual(accepted ? { from: old, to: next } : undefined)
+    expect(f.log.poll()).toEqual(accepted ? { requestId: old, from: old, to: next } : undefined)
   })
 
   it.each(['unarmed', 'before confirmation', 'cancelled', 'other process'])(
@@ -87,14 +98,14 @@ describe('process-owned rewind provenance', () => {
     f.log.arm(old)
     f.append(stop + exit())
     f.log.poll()
-    const text = start() + create() + stream() + sent()
+    const text = stamped(start() + create() + stream() + sent())
     for (const ch of text.slice(0, -1)) {
-      f.append(ch)
+      f.rawAppend(ch)
       expect(f.log.poll()).toBeUndefined()
     }
-    f.append('\n')
-    expect(f.log.poll()).toEqual({ from: old, to: next })
-    expect(f.log.poll()).toEqual({ from: old, to: next })
+    f.rawAppend('\n')
+    expect(f.log.poll()).toEqual({ requestId: old, from: old, to: next })
+    expect(f.log.poll()).toEqual({ requestId: old, from: old, to: next })
     f.log.cancel()
     expect(f.log.poll()).toBeUndefined()
   })
@@ -106,7 +117,7 @@ describe('process-owned rewind provenance', () => {
     f.log.poll()
     f.log.cancel('other-request')
     f.append(start() + create() + stream() + (scope === 'no text' ? sent(foreign) : sent()))
-    expect(f.log.poll()).toEqual(scope === 'foreign cancel' ? { from: old, to: next } : undefined)
+    expect(f.log.poll()).toEqual(scope === 'foreign cancel' ? { requestId: 'owner', from: old, to: next } : undefined)
   })
 
   it.each([next, null])('resume %s ignores an old stream and accepts only a fresh target', (target) => {
@@ -119,7 +130,7 @@ describe('process-owned rewind provenance', () => {
     f.append(start(true) + create(foreign) + stream(foreign))
     expect(f.log.poll()).toBeUndefined()
     f.append(selected() + stream())
-    expect(f.log.poll()).toEqual({ from: old, to: next })
+    expect(f.log.poll()).toEqual({ requestId: 'resume', from: old, to: next })
   })
 
   it('does not consume an older branch or a truncated log', () => {
@@ -130,5 +141,17 @@ describe('process-owned rewind provenance', () => {
     expect(f.log.poll()).toBeUndefined()
     f.append(stop + start() + create() + stream())
     expect(f.log.poll()).toBeUndefined()
+  })
+
+  it.each(['rewind', 'resume'] as const)('rejects delayed records of an earlier %s to the same UUID', (kind) => {
+    const f = fixture()
+    const text = kind === 'rewind' ? rewind() + revert() + stream(old) : selected() + stream()
+    f.log.arm(old, 'first', kind === 'resume' ? next : undefined)
+    f.log.cancel('first')
+    f.log.arm(old, 'second', kind === 'resume' ? next : undefined)
+    f.append(text, Date.now() - 1000)
+    expect(f.log.poll()).toBeUndefined()
+    f.append(text)
+    expect(f.log.poll()).toEqual({ requestId: 'second', from: old, to: kind === 'rewind' ? old : next })
   })
 })

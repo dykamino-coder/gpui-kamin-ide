@@ -1,4 +1,5 @@
 import headless from '@xterm/headless'
+import { terminalFrame, type TerminalCursor } from './terminal-frame'
 
 /** Observe notifications as changes to the rendered screen, not repeated PTY
  * bytes. A resize repaint of history cannot refuse a newly delivered command.
@@ -15,7 +16,7 @@ export class CommandRefusalScreen {
     private refuse: (id: string) => void,
     private frameEnd: string | RegExp,
     private observeFrame?: (lines: readonly string[]) => void,
-    private frameComplete?: (lines: readonly string[]) => boolean,
+    private frameComplete?: (lines: readonly string[], cursor: TerminalCursor) => boolean,
   ) {}
 
   resize(cols: number, rows: number): void {
@@ -40,13 +41,11 @@ export class CommandRefusalScreen {
         this.paintTail = this.paintTail.slice(last.index! + last[0].length)
         this.repainting = true
       }
-      const buffer = this.terminal.buffer.active
-      const visible: string[] = []
-      for (let n = buffer.viewportY; n < buffer.length; n++)
-        visible.push(buffer.getLine(n)?.translateToString(true) ?? '')
+      const { lines: visible, cursor } = terminalFrame(this.terminal)
+      const complete = this.frameComplete?.(visible, cursor)
       if (
         this.frameComplete
-          ? this.frameComplete(visible)
+          ? complete
           : typeof this.frameEnd === 'string'
             ? this.paintTail.includes(this.frameEnd)
             : this.frameEnd.test(this.paintTail)
@@ -56,7 +55,7 @@ export class CommandRefusalScreen {
       }
       this.paintTail = this.paintTail.slice(-256)
       if (this.repainting) return
-      if (!this.frameComplete || this.frameComplete(visible)) this.observeFrame?.(visible)
+      if (!this.frameComplete || complete) this.observeFrame?.(visible)
       if (!this.command) return
       const count = this.count()
       const command = this.command

@@ -938,7 +938,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         }
       }
     },
-    (lines) => antigravityPromptFrame(lines) && !!antigravityPermissionMode(lines),
+    (lines, cursor) => antigravityPromptFrame(lines, cursor) && !!antigravityPermissionMode(lines),
   )
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.

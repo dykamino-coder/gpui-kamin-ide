@@ -9,6 +9,20 @@ const exited = new RegExp(`Stream goroutine exited for (${UUID}), sending comple
 const reverted = new RegExp(`Reverted conversation (${UUID}) to step (\\d+), reverted URIs:`, 'i')
 const sent = new RegExp(`Sending user message to conversation (${UUID}) \\(items=`, 'i')
 
+// glog timestamps are assigned when the CLI emits a record, before its file
+// writer can flush it. An offset alone cannot exclude a late flush belonging
+// to an earlier request for the very same conversation and target.
+function emittedAt(line: string, now: number): number | undefined {
+  const match = /^[IWEF](\d{2})(\d{2}) (\d{2}):(\d{2}):(\d{2})\.(\d{6})\s/.exec(line)
+  if (!match) return
+  const date = new Date(now)
+  date.setMonth(Number(match[1]) - 1, Number(match[2]))
+  date.setHours(Number(match[3]), Number(match[4]), Number(match[5]), Number(match[6]) / 1000)
+  // A request around New Year can still receive a buffered December record.
+  if (date.getTime() - now > 183 * 86400_000) date.setFullYear(date.getFullYear() - 1)
+  return date.getTime()
+}
+
 /** One CLI process owns this file. A confirmed rewind may replace its root
  * conversation; hooks alone cannot distinguish that root from a child agent.
  * Only the process's stop, new root, created and matching stream prove it.
@@ -19,6 +33,7 @@ export class AntigravityRewindLog {
   private tail = ''
   private from: string | undefined
   private owner: string | undefined
+  private armedAt = 0
   private stopped = false
   private exited = false
   private streamed = false
@@ -27,13 +42,14 @@ export class AntigravityRewindLog {
   private candidate: string | undefined
   private step: string | undefined
   private reverted = false
-  private result: { from: string; to: string } | undefined
+  private result: { requestId: string; from: string; to: string } | undefined
 
   constructor(private readonly file: string) {}
 
   arm(from: string, owner = from, resumeTarget?: string | null): void {
     this.cancel()
     this.owner = owner
+    this.armedAt = Date.now()
     this.offset = this.size()
     this.from = from.toLowerCase()
     this.resumeTarget = resumeTarget
@@ -80,7 +96,7 @@ export class AntigravityRewindLog {
     return !this.from || (this.offset === this.size() && !this.tail)
   }
 
-  poll(): { from: string; to: string } | undefined {
+  poll(): { requestId: string; from: string; to: string } | undefined {
     if (!this.from) return
     const size = this.size()
     // A truncated log cannot prove continuity of this process.
@@ -97,6 +113,8 @@ export class AntigravityRewindLog {
       const lines = (this.tail + buffer.toString('utf8', 0, count)).split('\n')
       this.tail = lines.pop()!.slice(-4096)
       for (const line of lines) {
+        const time = emittedAt(line, this.armedAt)
+        if (time === undefined || time < this.armedAt) continue
         const stream = streaming.exec(line)
         if (this.resumeTarget !== undefined) {
           // The conversation manager selects the root. Server update streams
@@ -105,7 +123,7 @@ export class AntigravityRewindLog {
           if (selected) this.candidate = selected
           const to = stream?.[1]?.toLowerCase()
           if (to && to === this.candidate && (this.resumeTarget ? to === this.resumeTarget : to !== this.from))
-            this.result ??= { from: this.from, to }
+            this.result ??= { requestId: this.owner!, from: this.from, to }
           continue
         }
         const exit = exited.exec(line)
@@ -119,7 +137,7 @@ export class AntigravityRewindLog {
           this.reverted = complete[1]!.toLowerCase() === this.from && complete[2] === this.step
         } else if (this.reverted && streaming.test(line)) {
           if (streaming.exec(line)![1]!.toLowerCase() === this.from) {
-            this.result = { from: this.from, to: this.from }
+            this.result = { requestId: this.owner!, from: this.from, to: this.from }
           }
           this.reverted = false
         } else if (line.includes('Stopping conversation stream')) {
@@ -147,7 +165,7 @@ export class AntigravityRewindLog {
             this.candidate = undefined
           }
         } else if (this.streamed && this.candidate && sent.exec(line)?.[1]?.toLowerCase() === this.candidate) {
-          this.result = { from: this.from, to: this.candidate }
+          this.result = { requestId: this.owner!, from: this.from, to: this.candidate }
         }
       }
     } finally {
