@@ -60,6 +60,11 @@ jobs:
         run: |
           set -euo pipefail
           base_sha="$PR_BASE_SHA"
+          # The event's base SHA is the base at the last pull request update.
+          # The merge candidate's first parent is the base it was built on.
+          if [[ "$EVENT_NAME" == "pull_request" ]] && git rev-parse -q --verify HEAD^2 >/dev/null; then
+            base_sha="$(git rev-parse HEAD^1)"
+          fi
           if [[ -z "$base_sha" && "$EVENT_NAME" == "push" && \
                 "$PUSH_BEFORE" =~ ^[0-9a-f]{40}$ && \
                 ! "$PUSH_BEFORE" =~ ^0+$ ]]; then
