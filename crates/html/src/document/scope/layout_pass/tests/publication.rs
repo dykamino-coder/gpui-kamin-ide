@@ -3,28 +3,12 @@
 use super::*;
 
 fn rejected_candidate(cx: &mut TestAppContext, change_size: bool) {
-    let mut app = TestAppContext::build_with_text_system(
-        cx.dispatcher.clone(),
-        None,
-        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
-    );
-    let (page, vcx) = app.add_window_view(|_, _| Page {
-        doc: Document::builder(
+    let mut app = glyph_app(cx);
+    let (page, vcx) = app.add_window_view(|_, _| {
+        Page::new(
             "<body><div id='subject' style='width:50%;height:30px'>words</div></body>",
-            "",
+            (320., 100.),
         )
-        .build_for_view(true)
-        .unwrap(),
-        opts: RenderOpts {
-            text: gpui::TextStyle {
-                font_size: px(16.).into(),
-                ..Default::default()
-            },
-            viewport: (320., 100.),
-            normal_line_height: 1.2,
-            cx: Default::default(),
-            frag: Default::default(),
-        },
     });
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {

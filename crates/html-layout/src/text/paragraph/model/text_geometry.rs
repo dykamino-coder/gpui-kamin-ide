@@ -232,5 +232,6 @@ impl Paragraph {
                 y += line_step(i);
             }
         }
+        output.publication_event("completed: native paragraph", 0);
     }
 }

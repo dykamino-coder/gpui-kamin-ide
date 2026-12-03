@@ -71,7 +71,10 @@ pub(super) fn record(
             .filter_map(|id| labels.get(&id))
             .collect();
         let detail = format!(
-            "{detail}; inline_stages(start,end,closed)={inline_stages:?}; ancestors={ancestors:?}"
+            "{detail}; inline_stages(start,end,closed)={inline_stages:?}; ancestors={ancestors:?}; output_chain={:?}",
+            kamin_style::journal::layout_output_chain(
+                ((owner.generation as u64) << 32) | owner.slot as u64
+            )
         );
         let kind = labels
             .get(owner)

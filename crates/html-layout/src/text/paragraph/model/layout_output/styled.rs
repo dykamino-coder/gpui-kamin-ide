@@ -161,6 +161,7 @@ impl Wrap for StyledOutput {
             }
             base += line.len() + 1;
         }
+        output.publication_event("completed: styled text", 0);
     }
 
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {

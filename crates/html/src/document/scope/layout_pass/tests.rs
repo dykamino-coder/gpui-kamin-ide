@@ -11,6 +11,30 @@ struct Page {
     doc: Document,
     opts: RenderOpts,
 }
+impl Page {
+    fn new(html: &str, viewport: (f32, f32)) -> Self {
+        Self {
+            doc: Document::builder(html, "").build_for_view(true).unwrap(),
+            opts: RenderOpts {
+                text: gpui::TextStyle {
+                    font_size: px(16.).into(),
+                    ..Default::default()
+                },
+                viewport,
+                normal_line_height: 1.2,
+                cx: Default::default(),
+                frag: Default::default(),
+            },
+        }
+    }
+}
+fn glyph_app(cx: &TestAppContext) -> TestAppContext {
+    TestAppContext::build_with_text_system(
+        cx.dispatcher.clone(),
+        None,
+        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
+    )
+}
 impl Render for Page {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         self.doc.layout_root(&self.opts)
@@ -24,12 +48,7 @@ fn document_pass_publishes_clamp_band_and_columns_without_a_recording_frame(
 }
 
 fn check_document_pass(cx: &mut TestAppContext, style: &str, doctype: &str) {
-    let glyphs = TestAppContext::build_with_text_system(
-        cx.dispatcher.clone(),
-        None,
-        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
-    );
-    let mut app = glyphs;
+    let mut app = glyph_app(cx);
     let words = "document fragment words ".repeat(45);
     let part = format!(
         "<div style='float:right;width:70px;height:90px;background:green'>float</div>\
@@ -41,19 +60,7 @@ fn check_document_pass(cx: &mut TestAppContext, style: &str, doctype: &str) {
         "{doctype}<body style='margin:0;width:380px;{style}'>{}</body>",
         part.repeat(3)
     );
-    let (page, vcx) = app.add_window_view(|_, _| Page {
-        doc: Document::builder(&html, "").build_for_view(true).unwrap(),
-        opts: RenderOpts {
-            text: gpui::TextStyle {
-                font_size: px(16.).into(),
-                ..Default::default()
-            },
-            viewport: (400., 300.),
-            normal_line_height: 1.2,
-            cx: Default::default(),
-            frag: Default::default(),
-        },
-    });
+    let (page, vcx) = app.add_window_view(|_, _| Page::new(&html, (400., 300.)));
     let pass = vcx
         .update(|window, cx| {
             page.update(cx, |page, cx| {
@@ -127,29 +134,12 @@ fn subject(nodes: &[crate::dom::Node]) -> Option<u64> {
 
 #[gpui::test]
 fn geometry_queries_keep_whole_publications_across_column_rebalancing(cx: &mut TestAppContext) {
-    let glyphs = TestAppContext::build_with_text_system(
-        cx.dispatcher.clone(),
-        None,
-        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
-    );
-    let mut app = glyphs;
+    let mut app = glyph_app(cx);
     let html = format!(
         "<body style='margin:0'><div style='columns:2'><p id='subject'>{}</p></div></body>",
         "column fragment words ".repeat(90)
     );
-    let (page, vcx) = app.add_window_view(|_, _| Page {
-        doc: Document::builder(&html, "").build_for_view(true).unwrap(),
-        opts: RenderOpts {
-            text: gpui::TextStyle {
-                font_size: px(16.).into(),
-                ..Default::default()
-            },
-            viewport: (400., 300.),
-            normal_line_height: 1.2,
-            cx: Default::default(),
-            frag: Default::default(),
-        },
-    });
+    let (page, vcx) = app.add_window_view(|_, _| Page::new(&html, (400., 300.)));
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {
             let place = ElementPlace::of_view(cx.entity_id());

@@ -15,28 +15,11 @@ fn query_result(
     cx: &TestAppContext,
     contents: &str,
 ) -> Result<Vec<gpui::Bounds<gpui::Pixels>>, String> {
-    let _journal = kamin_style::journal::subscribe_thread();
-    let _ = kamin_style::journal::take();
-    let mut app = TestAppContext::build_with_text_system(
-        cx.dispatcher.clone(),
-        None,
-        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
-    );
+    let (_guard, _journal) = crate::why::test_reader();
+    let mut app = glyph_app(cx);
     let html =
         format!("<body style='margin:0;width:300px;font:16px/20px sans-serif'>{contents}</body>");
-    let (page, vcx) = app.add_window_view(|_, _| Page {
-        doc: Document::builder(&html, "").build_for_view(true).unwrap(),
-        opts: RenderOpts {
-            text: gpui::TextStyle {
-                font_size: px(16.).into(),
-                ..Default::default()
-            },
-            viewport: (320., 100.),
-            normal_line_height: 1.2,
-            cx: Default::default(),
-            frag: Default::default(),
-        },
-    });
+    let (page, vcx) = app.add_window_view(|_, _| Page::new(&html, (320., 100.)));
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {
             kamin_layout::text::metrics::install_vprobe(

@@ -49,6 +49,7 @@ pub fn subscribe() -> Subscription {
 impl Drop for Subscription {
     fn drop(&mut self) {
         if READERS.fetch_sub(1, Relaxed) == 1 {
+            clear_layout_outputs();
             take();
             rebuild::clear();
             take_geometry();
@@ -77,8 +78,13 @@ impl Drop for ThreadSubscription {
         if let Some(at) = threads.iter().position(|t| *t == here) {
             threads.swap_remove(at);
         }
+        let still_here = threads.contains(&here);
         drop(threads);
-        THREAD_READERS.fetch_sub(1, Relaxed);
+        let thread_readers = THREAD_READERS.fetch_sub(1, Relaxed) - 1;
+        // Our Subscription field is dropped after this method returns.
+        if !still_here && READERS.load(Relaxed) == thread_readers + 1 {
+            clear_layout_outputs();
+        }
     }
 }
 

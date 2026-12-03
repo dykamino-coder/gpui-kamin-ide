@@ -63,8 +63,13 @@ impl Session {
 
     pub(crate) fn note(&mut self, tree: u64, id: LayoutId, identity: u64, leaf: bool) {
         self.ids.insert((tree, id), (identity, 0));
-        if let (true, Some(outputs)) = (leaf, self.next_outputs.take()) {
-            self.leaves.push((identity, outputs));
+        if let Some(outputs) = self.next_outputs.take() {
+            if leaf {
+                outputs.publication_event("handed to owner: measured leaf", identity);
+                self.leaves.push((identity, outputs));
+            } else {
+                outputs.publication_event("discarded: pending output consumed by nonleaf", identity);
+            }
         }
     }
 

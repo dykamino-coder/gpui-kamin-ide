@@ -49,28 +49,11 @@ fn query_inline(
     selection: &str,
     span: &str,
 ) -> Vec<gpui::Bounds<gpui::Pixels>> {
-    let glyphs = TestAppContext::build_with_text_system(
-        cx.dispatcher.clone(),
-        None,
-        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
-    );
-    let mut app = glyphs;
+    let mut app = glyph_app(cx);
     let html = format!(
         "<body style='margin:0;width:120px;{selection}'><p style='font-size:16px;line-height:20px'>before <span id='subject' style='color:red;{span}'>inline words across several lines</span> after</p></body>"
     );
-    let (page, vcx) = app.add_window_view(|_, _| Page {
-        doc: Document::builder(&html, "").build_for_view(true).unwrap(),
-        opts: RenderOpts {
-            text: gpui::TextStyle {
-                font_size: px(16.).into(),
-                ..Default::default()
-            },
-            viewport: (140., 100.),
-            normal_line_height: 1.2,
-            cx: Default::default(),
-            frag: Default::default(),
-        },
-    });
+    let (page, vcx) = app.add_window_view(|_, _| Page::new(&html, (140., 100.)));
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {
             let id = subject(&page.doc.nodes).unwrap();

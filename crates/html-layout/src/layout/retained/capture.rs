@@ -10,8 +10,10 @@ use std::{
     rc::Rc,
 };
 mod cuts;
+mod flow;
 mod output;
 mod trace;
+pub use flow::flow_identity;
 pub use output::Candidate;
 pub use trace::{inline_route, inline_span};
 
@@ -37,6 +39,7 @@ struct Probe {
 impl LayoutCapture {
     /// Reuse temporary storage when input refinement requires a fresh candidate.
     pub fn clear(&self) {
+        kamin_style::journal::clear_layout_outputs();
         let mut captured = self.0.borrow_mut();
         captured.paths.clear();
         captured.nodes.clear();

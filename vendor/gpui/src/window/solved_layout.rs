@@ -34,6 +34,10 @@ impl Window {
     /// to them (`LeafOutputs::inherit`) at the request.
     pub fn set_next_leaf_outputs(&self, outputs: std::rc::Rc<dyn LeafOutputs>) {
         if let Some(session) = self.solved.borrow_mut().as_mut() {
+            if let Some(previous) = &session.next_outputs {
+                previous.publication_event("discarded: pending offer replaced", 0);
+            }
+            outputs.publication_event("offered: next measured leaf", 0);
             session.next_outputs = Some(outputs);
         }
     }

@@ -144,6 +144,7 @@ impl RowOutput {
                 ));
             }
         }
+        output.publication_event("completed: physical row", 0);
     }
 }
 

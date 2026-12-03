@@ -64,7 +64,10 @@ impl AcceptedLayout {
         let names = names.borrow();
         for (node, output) in &record.outputs {
             if let Some(identity) = names.identity(*node) {
+                (output.publication)(&output.value, "visited: accepted snapshot", *node);
                 visit(identity, &output.value);
+            } else {
+                (output.publication)(&output.value, "discarded: accepted identity has no owner", *node);
             }
         }
     }

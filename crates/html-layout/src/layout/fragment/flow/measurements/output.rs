@@ -29,6 +29,7 @@ impl FlowOutputs {
     pub(crate) fn text(output: &Rc<dyn Any>) -> Option<&super::super::TextOutput> {
         output.downcast_ref::<Fragment>()?.flow.text.as_ref()
     }
+    #[track_caller]
     pub(crate) fn new(node: Option<FlowNode>, plan: Option<Rc<dyn LeafOutputs>>) -> Self {
         let mut node = node.unwrap_or_else(|| {
             FlowNode::new(
@@ -37,6 +38,10 @@ impl FlowOutputs {
             )
         });
         node.plan = plan.map(HostPlan);
+        kamin_style::journal::layout_output_producer(
+            Rc::as_ptr(&node.measurements) as usize,
+            std::panic::Location::caller(),
+        );
         Self { node }
     }
 
@@ -48,6 +53,24 @@ impl FlowOutputs {
 }
 
 impl LeafOutputs for FlowOutputs {
+    fn publication_reporter(&self) -> fn(&Rc<dyn Any>, &'static str, u64) {
+        |snapshot, event, identity| {
+            if let Some(text) = Self::text(snapshot) {
+                text.publication_event(event, identity);
+            }
+        }
+    }
+    fn publication_event(&self, event: &'static str, identity: u64) {
+        kamin_style::journal::layout_output_event(
+            0,
+            Rc::as_ptr(&self.node.measurements) as usize,
+            event,
+            identity,
+        );
+        if let Some(text) = &self.node.text {
+            text.borrow().publication_event(event, identity);
+        }
+    }
     fn outputs(&self) -> Option<Rc<dyn Any>> {
         Some(Rc::new(Fragment {
             flow: state::State::capture(&self.node),

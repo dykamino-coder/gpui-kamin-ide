@@ -47,6 +47,11 @@ fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> Flo
         metrics,
         ..Default::default()
     })));
+    node.text
+        .as_ref()
+        .unwrap()
+        .borrow()
+        .publication_event("created: text producer", 0);
     node
 }
 

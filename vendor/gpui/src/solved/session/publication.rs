@@ -16,10 +16,15 @@ impl Session {
         } else if let Some(&(identity, _)) = self.ids.get(&(tree, id)) {
             // A transparent wrapper replaces its direct child's most recent offer.
             if let Some((_, leaf)) = self.leaves.iter_mut().rev().find(|(key, _)| *key == identity) {
+                leaf.publication_event("discarded: replaced by transparent wrapper", identity);
+                outputs.publication_event("handed to owner: transparent wrapper", identity);
                 *leaf = outputs;
             } else {
+                outputs.publication_event("handed to owner: explicit leaf", identity);
                 self.leaves.push((identity, outputs));
             }
+        } else {
+            outputs.publication_event("discarded: layout id has no recorded owner", 0);
         }
     }
 
@@ -30,15 +35,28 @@ impl Session {
             for (identity, leaf) in self.leaves.drain(..) {
                 if let Some(outputs) = leaf.outputs() {
                     if !leaf.matches(&outputs) {
+                        leaf.publication_event("discarded: snapshot differs from live output", identity);
                         record.flow_output_mismatches += 1;
                         count(|work| work.flow_output_mismatches += 1);
                         continue;
                     }
-                    record.outputs.insert(identity, crate::solved::record::Output {
+                    leaf.publication_event(if super::super::identity::Names::is_probe(identity) {
+                        "discarded: intrinsic probe at acceptance"
+                    } else if record.outputs.contains_key(&identity) {
+                        "accepted: replaces prior output at same identity"
+                    } else {
+                        "accepted: output snapshot"
+                    }, identity);
+                    if let Some(previous) = record.outputs.insert(identity, crate::solved::record::Output {
                         value: outputs,
                         report: leaf.heap_reporter(),
-                    });
+                        publication: leaf.publication_reporter(),
+                    }) {
+                        (previous.publication)(&previous.value,
+                            "discarded: later leaf replaced snapshot at same identity", identity);
+                    }
                 } else {
+                    leaf.publication_event("discarded: leaf returned no output", identity);
                     // KaminIDE patch: an offered output is a publication obligation.
                     record.flow_output_mismatches += 1;
                     count(|work| work.flow_output_mismatches += 1);

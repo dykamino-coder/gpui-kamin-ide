@@ -69,6 +69,7 @@ impl LayoutCapture {
         let mut text = Vec::new();
         outputs.visit_outputs(|identity, output| {
             if let Some(output) = crate::layout::fragment::flow::FlowOutputs::text(output) {
+                output.publication_event("visited: accepted physical output", identity.owner);
                 let owner = BoxId {
                     slot: identity.owner as u32,
                     generation: (identity.owner >> 32) as u32,

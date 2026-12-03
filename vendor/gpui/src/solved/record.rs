@@ -63,6 +63,7 @@ pub(crate) struct Record {
 pub(crate) struct Output {
     pub(crate) value: Rc<dyn Any>,
     pub(crate) report: OutputHeapReporter,
+    pub(crate) publication: fn(&Rc<dyn Any>, &'static str, u64),
 }
 
 /// Walk an immutable leaf snapshot's owned allocations, without retaining its live leaf.
@@ -185,6 +186,12 @@ impl SolvedMode {
 /// text), kept by a recording window when the frame ends and handed to the
 /// request of the same leaf in a serving window, whose measure never runs.
 pub trait LeafOutputs: 'static {
+    /// Diagnostic lifecycle at the common output transfer boundary.
+    fn publication_event(&self, _event: &'static str, _identity: u64) {}
+    /// Report the immutable output after its live producer has been replaced.
+    fn publication_reporter(&self) -> fn(&Rc<dyn Any>, &'static str, u64) {
+        |_, _, _| {}
+    }
     /// Canonical equality between the live output and its detached snapshot.
     fn matches(&self, _outputs: &Rc<dyn Any>) -> bool {
         true

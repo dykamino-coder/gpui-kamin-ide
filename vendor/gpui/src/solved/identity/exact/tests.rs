@@ -155,7 +155,7 @@ fn acceptance_releases_probe_names_and_records_without_renumbering_fragments() {
         record.nodes.insert((accepted, 1), SolvedNode::default());
         record.nodes.insert((probe, 1), SolvedNode::default());
         record.answers.insert(AnswerKey { node: probe, pass: 1, read: Read::Memo, args: 0 }, Box::new(7u32));
-        record.outputs.insert(probe, Output { value: Rc::new(7u32), report: |_, _| {} });
+        record.outputs.insert(probe, Output { value: Rc::new(7u32), report: |_, _| {}, publication: |_, _, _| {} });
     }
     let sealed = layout.accept().unwrap();
     assert_eq!((sealed.nodes(), sealed.answers(), sealed.outputs()), (1, 0, 0));

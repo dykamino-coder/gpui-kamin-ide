@@ -4,26 +4,9 @@ use super::*;
 
 #[gpui::test]
 fn dropping_one_document_does_not_change_another_documents_fragments(cx: &mut TestAppContext) {
-    let mut app = TestAppContext::build_with_text_system(
-        cx.dispatcher.clone(),
-        None,
-        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
-    );
-    let (page, vcx) = app.add_window_view(|_, _| Page {
-        doc: Document::builder("<p id='subject'>second document</p>", "")
-            .build_for_view(true)
-            .unwrap(),
-        opts: RenderOpts {
-            text: gpui::TextStyle {
-                font_size: px(16.).into(),
-                ..Default::default()
-            },
-            viewport: (400., 300.),
-            normal_line_height: 1.2,
-            cx: Default::default(),
-            frag: Default::default(),
-        },
-    });
+    let mut app = glyph_app(cx);
+    let (page, vcx) =
+        app.add_window_view(|_, _| Page::new("<p id='subject'>second document</p>", (400., 300.)));
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {
             let first = Document::builder("<p id='subject'>first document has other text</p>", "")
