@@ -2,6 +2,35 @@ import { describe, expect, it, vi } from 'vitest'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 
 describe('Antigravity terminal conversation identity', () => {
+  const resumed = '30af9b66-c0a6-40a8-95d3-85658961ef92'
+
+  it.each([
+    { input: `/resume ${resumed}\r`, incoming: resumed, inTurn: false, accepted: true },
+    { input: `/resume ${resumed}\r`, incoming: 'unrelated', inTurn: false, accepted: false },
+    { input: `/resume ${resumed}\r`, incoming: resumed, inTurn: true, accepted: false },
+    { input: `/resume ${resumed}`, incoming: resumed, inTurn: false, accepted: false },
+    { input: `/resume ${resumed}\x03ordinary\r`, incoming: resumed, inTurn: false, accepted: false },
+    { input: `/resume ${resumed}\x1b[A\r`, incoming: resumed, inTurn: false, accepted: false },
+    { input: '/resume invalid\r', incoming: resumed, inTurn: false, accepted: false },
+  ])('owns only the delivered resume target: %j', ({ input, incoming, inTurn, accepted }) => {
+    const identity = new AntigravityConversationIdentity()
+    for (const ch of input) identity.input(ch)
+    expect(identity.accepts('parent', 'Status', { conversationId: incoming, agent_state: 'idle' }, inTurn)).toBe(
+      accepted,
+    )
+    if (accepted) {
+      identity.committed()
+      expect(identity.accepts('parent', 'Status', { conversationId: incoming, agent_state: 'idle' }, false)).toBe(false)
+    }
+  })
+
+  it('does not let an explicit resume adopt an observed child', () => {
+    const identity = new AntigravityConversationIdentity()
+    expect(identity.accepts('parent', 'PreInvocation', { conversationId: resumed }, true)).toBe(false)
+    identity.input(`/resume ${resumed}\r`)
+    expect(identity.accepts('parent', 'Status', { conversationId: resumed, agent_state: 'idle' }, false)).toBe(false)
+  })
+
   it.each([
     '/cler\x1bODa\r',
     '/clear😀\x7f\r',

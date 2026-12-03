@@ -5,6 +5,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import type { ContentBlock } from '../../shared/jsonl-types'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import {
@@ -62,6 +64,38 @@ export class AntigravityTranscript {
   private rewriteSteps = false
   /** Реально прочитанные байты: тест проверяет отсутствие повторного чтения. */
   bytesRead = 0
+  /** Native media are offloaded beneath this conversation, never arbitrary file URIs. */
+  private media(row: Record<string, unknown>): ContentBlock[] {
+    if (!Array.isArray(row.media)) return []
+    const blocks: ContentBlock[] = []
+    let remaining = 4 * 1024 * 1024
+    for (const item of row.media) {
+      try {
+        if (!object(item) || typeof item.uri !== 'string' || typeof item.mime_type !== 'string') throw new Error()
+        if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(item.mime_type)) throw new Error()
+        if (!Number.isSafeInteger(row.step_index) || Number(row.step_index) < 0) throw new Error()
+        const expected = path.resolve(fs.realpathSync(path.dirname(this.input)), '..', 'steps', String(row.step_index))
+        const root = fs.realpathSync(expected)
+        if (root !== expected) throw new Error()
+        const file = fs.realpathSync(fileURLToPath(item.uri))
+        const relative = path.relative(root, file)
+        if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error()
+        const stat = fs.statSync(file)
+        if (!stat.isFile() || stat.size > remaining) throw new Error()
+        const data = fs.readFileSync(file)
+        if (data.length > remaining) throw new Error()
+        remaining -= data.length
+        blocks.push({
+          type: 'image',
+          source: { type: 'base64', media_type: item.mime_type, data: data.toString('base64') },
+        })
+      } catch {
+        this.diagnostic('native tool media unavailable or outside the conversation step')
+        blocks.push({ type: 'text', text: 'Native tool media unavailable in the conversation journal.' })
+      }
+    }
+    return blocks
+  }
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'
   /** Native history replaced an earlier turn, rather than merely closing a picker. */
@@ -425,6 +459,7 @@ export class AntigravityTranscript {
       },
       compactTrigger: () => this.compactTrigger?.() ?? 'auto',
       diagnostic: this.diagnostic,
+      media: (step) => this.media(step),
     })
   }
 }

@@ -67,7 +67,9 @@ export function checkToolPermission(
 
   const category = ctx.permissionManager.getToolCategory(toolName)
 
-  if (mode === 'readOnly' && category !== 'read-only') {
+  // Asking for a decision must remain possible while planning. UI tools do
+  // not grant workspace access; subsequent writes still pass this gate.
+  if (mode === 'readOnly' && category !== 'read-only' && category !== 'ui') {
     return { allowed: false, reason: 'Workspace tool blocked by read-only policy' }
   }
   const decision = ctx.permissionManager.checkPermission(toolName, input, mode === 'acceptEdits')

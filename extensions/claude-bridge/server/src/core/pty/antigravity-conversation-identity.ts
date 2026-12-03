@@ -1,4 +1,4 @@
-/** Terminal-delivered clear authorizes one new parent, never an observed child. */
+/** A delivered navigation command authorizes one parent, never an observed child. */
 export class AntigravityConversationIdentity {
   private line: string[] = []
   private cursor = 0
@@ -7,6 +7,7 @@ export class AntigravityConversationIdentity {
   private paste = false
   private uncertain = false
   private clearPending = false
+  private resumeTarget?: string
   private candidate?: string
   private readonly children = new Set<string>()
 
@@ -55,7 +56,19 @@ export class AntigravityConversationIdentity {
         this.cursor = 0
         this.uncertain = false
       } else if (ch === '\r' || ch === '\n') {
-        if (!this.uncertain && /^\s*\/(?:clear|reset|new)\s*$/.test(this.line.join(''))) this.clearPending = true
+        if (!this.uncertain) {
+          const command = this.line.join('')
+          if (/^\s*\/(?:clear|reset|new)\s*$/.test(command)) {
+            this.clearPending = true
+            this.resumeTarget = undefined
+          } else {
+            const resume = /^\s*\/resume\s+([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$/i.exec(command)
+            if (resume) {
+              this.clearPending = true
+              this.resumeTarget = resume[1]
+            }
+          }
+        }
         this.line = []
         this.cursor = 0
         this.uncertain = false
@@ -90,6 +103,7 @@ export class AntigravityConversationIdentity {
       !inTurn &&
       (event === 'PreInvocation' || (event === 'Status' && payload.agent_state === 'idle')) &&
       this.clearPending &&
+      (!this.resumeTarget || incoming === this.resumeTarget) &&
       !this.children.has(incoming)
     ) {
       this.candidate = incoming
@@ -102,6 +116,7 @@ export class AntigravityConversationIdentity {
   /** Consume the terminal permission only after the owner published the switch. */
   committed(): void {
     this.clearPending = false
+    this.resumeTarget = undefined
     this.candidate = undefined
   }
 }

@@ -44630,7 +44630,7 @@ function checkToolPermission(ctx, requestId, toolName, input) {
   const mode = ctx.permissionMode();
   if (mode === "bypassPermissions") return { allowed: true };
   const category = ctx.permissionManager.getToolCategory(toolName);
-  if (mode === "readOnly" && category !== "read-only") {
+  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
     return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
   }
   const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");

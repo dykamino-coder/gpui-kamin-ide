@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
@@ -226,13 +227,58 @@ describe('Antigravity quota in the chat limits row', () => {
 
 describe('Antigravity transcript projection', () => {
   const project = (lines: string) => {
-    const input = path.join(root, 'transcript.jsonl'),
+    const input = path.join(root, '.system_generated', 'logs', 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')
+    fs.mkdirSync(path.dirname(input), { recursive: true })
     fs.writeFileSync(input, lines)
     const diagnostic = vi.fn()
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()
     return { rows: rows(output), diagnostic }
   }
+
+  it.each(['own step', 'other step', 'outside', 'missing', 'unsupported', 'oversized', 'linked step', 'linked file'])(
+    'preserves native image media only from its conversation step: %s',
+    (kind) => {
+      const step = path.join(root, '.system_generated', 'steps', '44')
+      fs.mkdirSync(step, { recursive: true })
+      const file = kind === 'outside' ? path.join(root, 'private.png') : path.join(step, 'media_0.png')
+      if (kind !== 'missing')
+        fs.writeFileSync(file, kind === 'oversized' ? Buffer.alloc(4 * 1024 * 1024 + 1) : Buffer.from('native-image'))
+      if (kind === 'linked step') {
+        const target = path.join(root, 'outside-step')
+        fs.renameSync(step, target)
+        fs.symlinkSync(target, step, 'junction')
+      } else if (kind === 'linked file') {
+        const target = path.join(root, 'private.png')
+        fs.renameSync(file, target)
+        fs.symlinkSync(target, file)
+      }
+      const { rows: out, diagnostic } = project(
+        stepLine('GENERIC', {
+          step_index: kind === 'other step' ? 45 : 44,
+          content: 'image result',
+          media: [
+            {
+              mime_type: kind === 'unsupported' ? 'text/plain' : 'image/png',
+              uri: pathToFileURL(file).href,
+            },
+          ],
+        }),
+      )
+      const content = out.at(-1).message.content[0].content
+      expect(content[0]).toEqual({ type: 'text', text: 'image result' })
+      if (kind === 'own step') {
+        expect(content[1]).toEqual({
+          type: 'image',
+          source: { type: 'base64', media_type: 'image/png', data: Buffer.from('native-image').toString('base64') },
+        })
+        expect(diagnostic).not.toHaveBeenCalled()
+      } else {
+        expect(content[1]).toEqual({ type: 'text', text: 'Native tool media unavailable in the conversation journal.' })
+        expect(diagnostic).toHaveBeenCalled()
+      }
+    },
+  )
 
   it('maps a turn: user text, thinking, text, tool calls with their results and the response tokens', () => {
     const { rows: out } = project(

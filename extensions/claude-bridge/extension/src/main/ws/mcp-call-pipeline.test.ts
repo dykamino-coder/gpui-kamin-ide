@@ -1,11 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { callTiming, cancelMcpCall, handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
+import { callTiming, cancelMcpCall, checkToolPermission, handleMcpCall, type McpCallCtx } from './mcp-call-pipeline'
+import { PermissionManager } from '../mcp/permission-manager'
 import { McpResultOutbox } from './mcp-result-outbox'
 
 const execute = vi.hoisted(() => vi.fn())
 vi.mock('../mcp/executor', () => ({ executeTool: execute }))
 
 afterEach(() => vi.clearAllMocks())
+
+describe('planning workspace boundary', () => {
+  it.each([
+    ['Read', true], ['AskUserQuestion', true], ['ExitPlanMode', true],
+    ['Write', false], ['Edit', false], ['Bash', false], ['Agent', false],
+    ['unknown-tool', false],
+  ] as const)('allows %s in read-only mode: %s', async (toolName, allowed) => {
+    const ctx = {
+      permissionMode: () => 'readOnly',
+      permissionManager: new PermissionManager(),
+    } as unknown as McpCallCtx
+    expect(await checkToolPermission(ctx, 'plan', toolName, {})).toEqual(
+      allowed ? { allowed: true } : { allowed: false, reason: 'Workspace tool blocked by read-only policy' },
+    )
+  })
+})
 
 describe('INC-2026-0057 result delivery', () => {
   it('retains a completed tool while its response has no server acknowledgement', async () => {
