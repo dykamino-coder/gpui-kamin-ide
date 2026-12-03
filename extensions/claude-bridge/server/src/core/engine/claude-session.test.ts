@@ -32,6 +32,20 @@ const collect = (s: ClaudeAgentSession) => {
 }
 
 describe('ClaudeAgentSession', () => {
+  it('reports a replay gap and preserves destruction after pre-subscription overflow', () => {
+    const { ops, fireDestroyed } = fakeOps()
+    const s = new ClaudeAgentSession('s1', ops, () => 9)
+    for (let i = 0; i < 10_001; i++) {
+      s.events.emit({ kind: 'notice', threadId: 'conv-1', at: i, level: 'info', message: 'frame' })
+    }
+    fireDestroyed(137)
+    const events = collect(s)
+    expect(events.slice(-2)).toEqual([
+      expect.objectContaining({ kind: 'stream.gap', threadId: 'conv-1', droppedEvents: 1 }),
+      { kind: 'session.exited', threadId: 'conv-1', at: 9, code: 137, signal: null },
+    ])
+  })
+
   it('delegates the verbs to the existing session functions', async () => {
     const { ops } = fakeOps()
     const s = new ClaudeAgentSession('s1', ops, () => 5)

@@ -984,6 +984,15 @@ export class CodexSessionBinding {
 
   /** Transport failures in plain language (TLS, 407, unauthorized). */
   private explain(event: AgentEvent): AgentEvent {
+    if (event.kind === 'stream.gap') {
+      return {
+        kind: 'notice',
+        threadId: event.threadId,
+        at: event.at,
+        level: 'warning',
+        message: `Engine event history is incomplete (${event.droppedEvents} early events omitted). Reread the engine's authoritative history before relying on this transcript.`,
+      }
+    }
     if (event.kind === 'turn.completed' && event.status === 'failed' && event.error) {
       return { ...event, error: { ...event.error, message: this.describe(event.error.message) } }
     }

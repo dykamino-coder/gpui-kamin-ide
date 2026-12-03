@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent } from '../../shared/agent-events'
 import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine/agent-session'
-import { EventStream } from '../engine/event-stream'
+import { agentEventStream } from '../engine/event-stream'
 import type { CodexExit } from './app-server'
 import type { TomlTable } from './config-toml'
 import { CodexThreadBusyError, type CodexHost, type RetireReason, type ThreadSink } from './codex-host'
@@ -58,7 +58,7 @@ export interface TurnContext {
 export class CodexAgentSession implements AgentSession, ThreadSink {
   readonly engine = 'codex' as const
   readonly capabilities: AgentCapabilities = { nativeSteer: true, liveModelSwitch: true, normalizedTranscript: true }
-  readonly events = new EventStream<AgentEvent>()
+  readonly events = agentEventStream(() => this.conversationId() ?? this.id)
   private readonly normalizer = new CodexEventNormalizer()
   private threadId: string | null = null
   private activeTurnId: string | null = null

@@ -292,7 +292,11 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     const kill = rpcResult(
       await (await request('tools/call', { name: 'KillShell', arguments: { bash_id: id } })).text(),
     )
-    expect(kill.content[0].text).toBe(`Stopped Bash task ${id}.`)
+    expect(kill.content[0].text).toContain(`Bash task ${id} is still running (stop requested).`)
+    expect(await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)).toMatchObject({
+      status: 'working',
+      cancelRequested: true,
+    })
     await vi.waitFor(() =>
       expect(mock.send).toHaveBeenCalledWith(session.ws, {
         type: 'mcp:cancel',

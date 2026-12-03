@@ -46,6 +46,8 @@ interface Base {
 export type AgentEvent = Base &
   (
     | { kind: 'session.started'; engine: AgentEngineId; model: string | null; resumed: boolean }
+    /** Earlier frames were omitted; consumers must reread authoritative history. */
+    | { kind: 'stream.gap'; droppedEvents: number }
     | { kind: 'turn.started'; turnId: string }
     | { kind: 'turn.requestAccepted'; turnId: string; requestedEffort: string | null }
     | {

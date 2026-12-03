@@ -34,6 +34,30 @@ async function started(
 }
 
 describe('CodexAgentSession', () => {
+  it('retains the actual failed turn and exit after a pre-subscription event gap', async () => {
+    const { host } = setup()
+    const session = await CodexAgentSession.start({ host, cwd: '/w' })
+    for (let i = 0; i < 10_001; i++) {
+      session.onNotification('turn/started', { threadId: 't1', turn: { id: 'u1' } }, i)
+    }
+    session.onNotification(
+      'turn/completed',
+      {
+        threadId: 't1',
+        turn: { id: 'u1', status: 'failed', error: { message: 'failed turn' } },
+      },
+      20_000,
+    )
+    session.onExit({ code: 7, signal: null })
+    const events: AgentEvent[] = []
+    session.events.subscribe((event) => events.push(event))
+    expect(events.slice(-3)).toEqual([
+      expect.objectContaining({ kind: 'stream.gap', droppedEvents: 2 }),
+      expect.objectContaining({ kind: 'turn.completed', status: 'failed', error: { message: 'failed turn' } }),
+      expect.objectContaining({ kind: 'session.exited', code: 7 }),
+    ])
+  })
+
   it('starts a locked-down thread carrying the session MCP endpoint', async () => {
     const config = bridgeMcpThreadConfig({ url: 'http://127.0.0.1:1/mcp/s', token: 'tok' })
     const { proc, session } = await started(undefined, { threadConfig: config, developerInstructions: 'be Bridge' })
