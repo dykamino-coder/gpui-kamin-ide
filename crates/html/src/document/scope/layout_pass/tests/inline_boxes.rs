@@ -3,6 +3,7 @@
 use super::*;
 
 mod axes;
+mod mixed_row;
 
 pub(super) fn query(cx: &TestAppContext, contents: &str) -> Vec<gpui::Bounds<gpui::Pixels>> {
     let mut app = TestAppContext::build_with_text_system(

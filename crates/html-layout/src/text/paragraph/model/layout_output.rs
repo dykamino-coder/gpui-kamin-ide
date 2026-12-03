@@ -6,9 +6,11 @@ use crate::layout::fragment::types::StackAxis;
 use crate::text::inline::Piece;
 use std::{cell::RefCell, rc::Rc};
 mod metrics;
+pub(crate) mod row;
 mod styled;
 
 fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> FlowNode {
+    crate::layout::retained::capture::inline_route(pieces, opts, "text_output");
     let mut at = 0;
     let mut spans = Vec::new();
     let mut box_spans = Vec::new();
@@ -19,13 +21,13 @@ fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> Flo
             continue;
         };
         if text.is_empty()
-            && let Some((_, start, _)) = style.reset_context.spacer_edge
+            && let Some((marker, start, _)) = style.reset_context.spacer_edge
+            && let Some(owner) = opts.cx.doc().boxes.borrow().marker_box(marker)
         {
             if start {
-                styles.insert(style.self_node, metrics::of(style, opts));
-                open.push((style.self_node, at));
-            } else if let Some(index) = open.iter().rposition(|&(node, _)| node == style.self_node)
-            {
+                styles.insert(owner, metrics::of(style, opts));
+                open.push((owner, at));
+            } else if let Some(index) = open.iter().rposition(|&(node, _)| node == owner) {
                 let (node, start) = open.remove(index);
                 box_spans.push((start..at, node));
             }
@@ -36,7 +38,7 @@ fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> Flo
     // Only explicit inline boundaries produce inline boxes. A text run's
     // inherited node may be a block, whose physical box belongs to layout.
     spans.extend(box_spans);
-    spans.sort_by_key(|(range, node)| (range.start, *node));
+    spans.sort_by_key(|(range, node)| (range.start, node.slot, node.generation));
     let metrics = spans.iter().map(|(_, node)| styles[node]).collect();
     let mut node = FlowNode::new(Rc::new(FlowMeasure::default()), StackAxis::Horizontal);
     node.text = Some(Rc::new(RefCell::new(TextOutput {

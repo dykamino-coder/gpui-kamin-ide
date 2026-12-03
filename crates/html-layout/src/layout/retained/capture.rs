@@ -11,13 +11,16 @@ use std::{
 };
 mod cuts;
 mod output;
+mod trace;
 pub use output::Candidate;
+pub use trace::inline_route;
 
 #[derive(Clone, Debug, Default)]
 pub struct LayoutCapture(Rc<RefCell<Captured>>);
 
 #[derive(Debug, Default)]
 struct Captured {
+    trace: trace::Trace,
     paths: HashMap<(BoxId, u32), Rc<Vec<u64>>>,
     nodes: HashMap<(BoxId, u32), Probe>,
     trees: HashMap<gpui::LayoutTreeId, HashSet<(BoxId, u32)>>,
@@ -39,6 +42,7 @@ impl LayoutCapture {
         captured.nodes.clear();
         captured.trees.clear();
         captured.cuts.clear();
+        captured.trace.clear();
     }
 
     /// Runs after layout calculation/placement, including trees owned by nested adapters.
@@ -131,6 +135,7 @@ pub fn identity(
     identity_with_owner(opts, node, owner)
 }
 
+#[track_caller]
 pub fn element_identity(
     opts: &crate::layout::options::RenderOpts,
     element: &crate::dom::Element,
@@ -138,6 +143,13 @@ pub fn element_identity(
     let owner = gpui::document_layout_naming()
         .then(|| opts.cx.doc().boxes.borrow().element_box(element))
         .flatten();
+    if let (Some(owner), Some(capture)) = (owner, &opts.frag.layout_capture) {
+        capture
+            .0
+            .borrow_mut()
+            .trace
+            .named(owner, std::panic::Location::caller());
+    }
     identity_with_owner(opts, element.node_id, owner)
 }
 
@@ -173,6 +185,9 @@ pub fn wrap(
     if !gpui::document_layout_naming() {
         return inner;
     }
+    if let (Some(owner), Some(capture)) = (owner, &capture) {
+        capture.0.borrow_mut().trace.wrapped(owner);
+    }
     Marker {
         inner,
         owner,
@@ -200,6 +215,9 @@ impl Hooks for Marker {
     type Prepaint = ();
 
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, LayoutId) {
+        if let (Some(owner), Some(capture)) = (self.owner, &self.capture) {
+            capture.0.borrow_mut().trace.requested(owner);
+        }
         let id = self.inner.request_layout(window, cx);
         if !gpui::solved_layout_measure()
             && let (Some(owner), Some(capture)) = (self.owner, &self.capture)

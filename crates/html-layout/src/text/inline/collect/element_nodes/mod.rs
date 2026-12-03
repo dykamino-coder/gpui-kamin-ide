@@ -137,14 +137,14 @@ pub(super) async fn collect_element(
     {
         (pad[1], pad[3]) = (0.0, 0.0);
     }
-    // Box identity of the edge spacers (moved to the outermost visual fragments after
-    // bidi reordering): the node number, so every build gives the box the same style.
-    let box_id = if gpui::document_layout_naming()
-        || mlead != 0.0
-        || lead != 0.0
-        || trail != 0.0
-        || mtrail != 0.0
-    {
+    // The document formatter addresses synthetic and authored boxes alike.
+    let box_id = if gpui::document_layout_naming() {
+        doc.boxes
+            .borrow()
+            .element_box(e)
+            .and_then(|id| id.slot.checked_add(1))
+            .unwrap_or(0)
+    } else if mlead != 0.0 || lead != 0.0 || trail != 0.0 || mtrail != 0.0 {
         u32::try_from(e.node_id).unwrap_or(u32::MAX).max(1)
     } else {
         0

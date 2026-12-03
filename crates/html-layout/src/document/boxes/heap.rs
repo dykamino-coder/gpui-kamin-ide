@@ -8,6 +8,9 @@ impl HeapSize for BoxTree {
         self.arena.heap_size(ops)
             + self.flows.heap_size(ops)
             + self.by_node.heap_size(ops)
+            + ops.at("document/box-sources", |ops| {
+                self.by_synthetic.heap_size(ops)
+            })
             + self
                 .finished
                 .as_ref()

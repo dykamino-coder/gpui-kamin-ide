@@ -142,6 +142,7 @@ pub(crate) fn route_pieces(
     // (§10.8): при `font: 100px/1 Ahem` короб 120, атом на +20.
     // Во фрагментации линии ряда — его line boxes (`row_record`).
     let record = super::row_record::RowRecord::for_row(inherited, opts);
+    crate::layout::retained::capture::inline_route(&pieces, opts, "word_atom_row");
     let pieces = super::row_record::pieces(record.as_ref(), pieces);
     let text_record = record.clone();
     let mut render_text = |t: String, style: &BoxStyle| -> AnyElement {
@@ -197,7 +198,7 @@ pub(crate) fn route_pieces(
         &mut render_text,
         !inherited.wm().vertical() && !inherited.turned_line(),
         (inherited.turned_line()).then_some(inherited.wm().block_rl()),
-        &opts.cx,
+        opts,
     );
     let row = match record {
         Some(r) => r.row(row),

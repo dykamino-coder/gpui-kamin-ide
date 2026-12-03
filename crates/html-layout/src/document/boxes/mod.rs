@@ -6,6 +6,7 @@
 mod adapter;
 mod arena;
 mod by_node;
+mod by_synthetic;
 test_pub_mod! { mod epochs; }
 pub(crate) use epochs::Epochs;
 mod finish;
@@ -61,6 +62,7 @@ pub struct BoxTree {
     /// The first box of each keyed source element (`Element::node_id`):
     /// layout finds its box in O(1); fragment copies share it.
     by_node: by_node::ByNode,
+    by_synthetic: by_synthetic::BySynthetic,
     first: BoxId,
     epoch: u64,
     /// Publication number for the layout epochs (`Epochs`).
@@ -150,6 +152,7 @@ impl BoxTree {
         }
         self.first = BoxId::NONE;
         self.by_node.clear();
+        self.by_synthetic = Default::default();
         self.flows.clear();
         self.publish_document(nodes, None, values);
     }

@@ -3,7 +3,7 @@ use crate::text::paragraph::{atom_fit, decor, tabs};
 use crate::{layout::layout_state::LayoutState, values::ValueDoc};
 mod configuration;
 mod construct;
-mod layout_output;
+pub(crate) mod layout_output;
 mod overflow_config;
 mod text_geometry;
 use super::{Align, Indent, Line, Wrap};

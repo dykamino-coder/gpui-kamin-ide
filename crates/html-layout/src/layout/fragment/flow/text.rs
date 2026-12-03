@@ -1,14 +1,15 @@
 //! Immutable line, inline-box and conservative ink output of a paragraph's prepaint.
 
+use crate::dom::BoxId;
 use gpui::{Bounds, Pixels};
 use std::ops::Range;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct TextOutput {
-    pub(crate) spans: Vec<(Range<usize>, u64)>,
+    pub(crate) spans: Vec<(Range<usize>, BoxId)>,
     pub(crate) metrics: Vec<InlineMetrics>,
     pub(crate) lines: Vec<(Range<usize>, Bounds<Pixels>)>,
-    pub(crate) inline: Vec<(u64, Bounds<Pixels>)>,
+    pub(crate) inline: Vec<(BoxId, Bounds<Pixels>)>,
     pub(crate) ink: Option<Bounds<Pixels>>,
 }
 

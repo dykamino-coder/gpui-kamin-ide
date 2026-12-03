@@ -14,6 +14,7 @@ use std::{
     collections::{HashMap, HashSet},
     rc::Rc,
 };
+mod missing;
 
 pub struct Candidate {
     pub(crate) geometry: PhysicalFragments,
@@ -78,8 +79,8 @@ impl LayoutCapture {
                     .get(&(owner, identity.fragment))
                     .cloned()
                     .unwrap_or_default();
-                for (index, &(node, bounds)) in output.inline.iter().enumerate() {
-                    if let Some(owner) = tree.box_of(node) {
+                for (index, &(owner, bounds)) in output.inline.iter().enumerate() {
+                    if tree.get(owner).is_some() {
                         text.push((
                             identity.owner,
                             path.clone(),
@@ -139,6 +140,7 @@ impl LayoutCapture {
                 kind,
             });
         }
+        missing::record(&captured, &required, &parts, &inline_owners);
         parts.sort_by(|a, b| {
             (
                 tree.ancestors(a.owner).count(),

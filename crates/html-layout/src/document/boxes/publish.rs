@@ -147,6 +147,7 @@ impl BoxTree {
             if e.node_id != 0 {
                 self.by_node.insert_first(e.node_id, id);
             }
+            self.by_synthetic.bind(e, id);
             let kept = reused == Some(id) && matches!(prev, Prev::Clean) && !inline.feeds_owner(e);
             if kept {
                 // An unchanged subtree: links, IFC and preparation stay; the ancestor

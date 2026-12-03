@@ -215,6 +215,7 @@ impl BoxTree {
                 continue;
             };
             self.flows.forget(id);
+            self.by_synthetic.forget(id);
             if record.source != 0 {
                 self.by_node.remove_if(record.source, id);
             }
