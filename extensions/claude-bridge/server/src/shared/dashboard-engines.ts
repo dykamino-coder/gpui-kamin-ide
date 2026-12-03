@@ -2,6 +2,7 @@ import type { EngineAccountSnapshot } from './engine-account-snapshot'
 
 /** Administrative inventory includes engines whose execution driver is still pending. */
 export type DashboardEngineId = 'claude' | 'codex' | 'antigravity'
+export type EngineObservationGroup = 'auth' | 'quotas' | 'settings' | 'statistics'
 
 export interface EngineAdminCapabilities {
   login: 'terminal' | 'device-code' | 'pending'
@@ -56,5 +57,7 @@ export interface DashboardEngine extends EnginePresentation {
   capabilities: EngineAdminCapabilities
   cli: EngineCliStatus
   account: { loggedIn: boolean | null; error: string | null }
+  /** Source observation times, retained when a response comes from a cache. */
+  observedAt?: Partial<Record<EngineObservationGroup, string>>
   details?: EngineCardDetails
 }

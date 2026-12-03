@@ -41,10 +41,9 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
   const buckets: EngineLimitBucket[] = []
   const first = bucket(main)
   const byId = obj(res.rateLimitsByLimitId)
-  // Only explicit group membership belongs in account limits. An anonymous
-  // feature window is not the ordinary account, even if a keyed window matches.
-  // Both the dashboard and chat consume this normalization.
-  if (first?.id) buckets.push(first)
+  // A sole anonymous window remains useful, but has no inferred group. When
+  // keyed windows exist, only their explicit membership describes the account.
+  if (first && (first.id || !Object.keys(byId ?? {}).length)) buckets.push(first)
   for (const [id, value] of Object.entries(byId ?? {})) {
     const b = bucket(value)
     if (!b) continue

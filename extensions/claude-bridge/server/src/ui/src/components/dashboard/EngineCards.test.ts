@@ -35,6 +35,7 @@ import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
 import type { UserSummary } from '../../services/api-client'
+import { cases, snapshot, expectSnapshot, newer, older } from '../../signals/engine-snapshot.test-fixtures'
 
 type Node = { type: string | ((props: any) => unknown); props: any }
 function nodes(node: any): Node[] {
@@ -63,49 +64,17 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-it.each(
-  ADMIN_ENGINES.flatMap(({ id }) =>
-    [false, true].flatMap((addressedFirst) =>
-      [false, true].flatMap((firstCompletesFirst) =>
-        [false, true].map((firstForced) => ({ id, addressedFirst, firstCompletesFirst, firstForced })),
-      ),
-    ),
-  ),
-)(
-  '$id freshness: addressedFirst=$addressedFirst firstCompletesFirst=$firstCompletesFirst firstForced=$firstForced',
-  async ({ id, addressedFirst, firstCompletesFirst, firstForced }) => {
+it.each(cases.flatMap((entry) => [false, true].map((firstForced) => ({ ...entry, firstForced }))))(
+  '$id/$group/cards: addressedFirst=$addressedFirst firstCompletesFirst=$firstCompletesFirst firstForced=$firstForced',
+  async ({ id, group, addressedFirst, firstCompletesFirst, firstForced }) => {
+    dashboardEngines.value = []
     const first = deferred<{ engines: DashboardEngine[] }>()
     const second = deferred<{ engines: DashboardEngine[] }>()
     vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const controller = EngineCards() as any
     const a = controller.props.refresh(firstForced, addressedFirst ? id : undefined)
     const b = controller.props.refresh(!firstForced, addressedFirst ? undefined : id)
-    const entry = engines.find((engine) => engine.id === id)!
-    const result = (forced: boolean) => ({
-      engines: [
-        {
-          ...entry,
-          account: { loggedIn: true, error: null },
-          details: {
-            accountSnapshot: {
-              email: null,
-              plan: null,
-              errors: [],
-              observedAt: forced ? '2026-12-03T00:02:00Z' : '2026-12-03T00:01:00Z',
-              windows: [
-                {
-                  id: 'week',
-                  label: 'Weekly limit',
-                  scope: 'All models',
-                  usedPercent: forced ? 42 : 12,
-                  resetsAt: null,
-                },
-              ],
-            },
-          },
-        },
-      ],
-    })
+    const result = (forced: boolean) => ({ engines: [snapshot(id, forced ? group : undefined)] })
     if (firstCompletesFirst) {
       first.resolve(result(firstForced))
       await a
@@ -117,9 +86,10 @@ it.each(
       first.resolve(result(firstForced))
       await a
     }
-    const snapshot = dashboardEngines.value.find((engine) => engine.id === id)!.details!.accountSnapshot!
-    expect(snapshot.windows[0].usedPercent).toBe(42)
-    expect(snapshot.observedAt).toBe('2026-12-03T00:02:00Z')
+    expectSnapshot(
+      dashboardEngines.value.find((engine) => engine.id === id)!,
+      group,
+    )
   },
 )
 
@@ -175,11 +145,23 @@ it('accepts concurrent addressed replies independently and ignores foreign cards
   const controller = EngineCards() as any
   const a = controller.props.refresh(true, engines[0].id)
   const b = controller.props.refresh(true, engines[1].id)
-  second.resolve({ engines: [{ ...engines[1], account: { loggedIn: true, error: null } }] })
+  second.resolve({
+    engines: [
+      {
+        ...engines[1],
+        observedAt: { ...engines[1].observedAt, auth: newer },
+        account: { loggedIn: true, error: null },
+      },
+    ],
+  })
   await b
   first.resolve({
     engines: [
-      { ...engines[0], account: { loggedIn: true, error: null } },
+      {
+        ...engines[0],
+        observedAt: { ...engines[0].observedAt, auth: newer },
+        account: { loggedIn: true, error: null },
+      },
       { ...engines[1], enabled: false },
     ],
   })
@@ -191,7 +173,7 @@ it('accepts concurrent addressed replies independently and ignores foreign cards
 
 it('does not roll Enabled back when an inventory reply crosses a save', async () => {
   const old = deferred<{ engines: DashboardEngine[] }>()
-  const saved = deferred<void>()
+  const saved = deferred<Awaited<ReturnType<typeof api.setEngineEnabled>>>()
   const updated = engines.map((engine, i) => ({ ...engine, enabled: i === 0 ? false : engine.enabled }))
   const get = vi.spyOn(api, 'getEngines').mockReturnValueOnce(old.promise).mockResolvedValueOnce({ engines: updated })
   vi.spyOn(api, 'setEngineEnabled').mockReturnValueOnce(saved.promise)
@@ -200,7 +182,7 @@ it('does not roll Enabled back when an inventory reply crosses a save', async ()
   nodes(controller)
     .find((node) => node.props.role === 'switch')!
     .props.onClick()
-  saved.resolve()
+  saved.resolve({ id: engines[0].id, enabled: false, observedAt: newer })
   await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   await vi.waitFor(() => expect(dashboardEngines.value[0].enabled).toBe(false))
   old.resolve({ engines: engines.map((engine) => ({ ...engine })) })
@@ -211,7 +193,7 @@ it('does not roll Enabled back when an inventory reply crosses a save', async ()
 it('retains saved Enabled when another card replies before its addressed refresh', async () => {
   const first = deferred<{ engines: DashboardEngine[] }>()
   const get = vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise)
-  vi.spyOn(api, 'setEngineEnabled').mockResolvedValueOnce(undefined)
+  vi.spyOn(api, 'setEngineEnabled').mockResolvedValueOnce({ id: engines[0].id, enabled: false, observedAt: newer })
   const controller = EngineCards() as any
   const saving = nodes(controller)
     .find((node) => node.props.role === 'switch')!
@@ -235,10 +217,11 @@ it('keeps a full refresh failure from poisoning a newer addressed success', asyn
   old.reject(new Error('Offline'))
   await pending
   expect(dashboardEngines.value[0].account.error).toBeNull()
-  expect(dashboardEngines.value[1].account.error).toContain('Offline')
+  expect(dashboardEngines.value[1].account.error).toBeNull()
 })
 
 beforeEach(() => {
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   engines = ADMIN_ENGINES.map((engine) => ({
     ...engine,
@@ -252,6 +235,7 @@ beforeEach(() => {
     enabled: engine.runnable && engine.defaultEnabled !== false,
     cli: { available: true, version: 'fixture', reason: null },
     account: { loggedIn: false, error: null },
+    observedAt: { auth: older, quotas: older, settings: older, statistics: older },
     details: {
       models: 4,
       defaultModel: 'fixture-model',

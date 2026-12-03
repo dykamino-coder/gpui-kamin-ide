@@ -25,6 +25,7 @@ export const dashboardEngine = z.object({
   accountSource: z.literal('dashboard-account').nullable(),
   runnable: bool,
   enabled: bool,
+  observedAt: z.object({ auth: str, quotas: str, settings: str, statistics: str }),
   capabilities: z.object({
     login: z.enum(['terminal', 'device-code', 'pending']),
     models: z.enum(['history', 'catalog', 'pending']),

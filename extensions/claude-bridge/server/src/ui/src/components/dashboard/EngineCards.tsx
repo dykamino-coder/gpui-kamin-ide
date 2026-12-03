@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/compat'
 import type { DashboardEngine } from '../../../../shared/dashboard-engines'
 import { normalizeAccountSnapshot } from '../../../../shared/engine-account-snapshot'
-import { api } from '../../services/api-client'
 import {
   dashboardEngines,
   engineAccountsEventAt,
-  engineInventoryState,
+  refreshEngineSnapshots,
+  saveEngineEnabled,
   requestedTerminalCommand,
 } from '../../signals/engines'
 import { ptySessions } from '../../signals/server'
@@ -200,7 +200,7 @@ type SetEnabled = (id: DashboardEngine['id'], enabled: boolean) => Promise<void>
 export function EngineCard({
   engine,
   refresh,
-  setEnabled = api.setEngineEnabled,
+  setEnabled = saveEngineEnabled,
 }: {
   engine: DashboardEngine
   refresh: () => Promise<void>
@@ -356,73 +356,14 @@ export function EngineCards() {
   const accountEvent = engineAccountsEventAt.value
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const seq = useRef(0)
-  const full = useRef(0)
-  const requests = useRef(new Map<string, number>())
-  const applied = useRef(new Map<string, number>())
-  const enableWrites = useRef(new Map<string, number>())
-  const mutations = useRef(new Set<string>())
   const mounted = useRef(true)
-  const setEnabled: SetEnabled = async (id, enabled) => {
-    enableWrites.current.set(id, ++seq.current)
-    mutations.current.add(id)
-    try {
-      await api.setEngineEnabled(id, enabled)
-      dashboardEngines.value = dashboardEngines.value.map((entry) => (entry.id === id ? { ...entry, enabled } : entry))
-    } finally {
-      mutations.current.delete(id)
-      enableWrites.current.set(id, ++seq.current)
-    }
-  }
+  const setEnabled: SetEnabled = saveEngineEnabled
   const refresh = async (force = false, engine?: string) => {
-    const request = ++seq.current
-    if (engine) requests.current.set(engine, request)
-    else full.current = request
-    const current = (id: string) =>
-      mounted.current &&
-      !mutations.current.has(id) &&
-      (requests.current.get(id) ?? 0) <= request &&
-      full.current <= request
     try {
-      const result = await api.getEngines(force, engine)
-      if (!mounted.current) return
-      const updates = result.engines
-        .filter((entry) => {
-          if (engine && entry.id !== engine) return false
-          const previous = dashboardEngines.value.find((known) => known.id === entry.id)
-          const observed = Date.parse(entry.details?.accountSnapshot?.observedAt ?? '')
-          const known = Date.parse(previous?.details?.accountSnapshot?.observedAt ?? '')
-          // Cached observations keep their original time. A later poll must not
-          // cancel a fresher forced reply, regardless of completion order.
-          if (Number.isFinite(observed) && Number.isFinite(known) && observed !== known) return observed > known
-          return request >= (applied.current.get(entry.id) ?? 0)
-        })
-        .map((entry) => {
-          applied.current.set(entry.id, Math.max(request, applied.current.get(entry.id) ?? 0))
-          const previous = dashboardEngines.value.find((known) => known.id === entry.id)
-          // Enablement is a separate write: retain it when a read crosses a save.
-          return previous && (mutations.current.has(entry.id) || (enableWrites.current.get(entry.id) ?? 0) > request)
-            ? { ...entry, enabled: previous.enabled }
-            : entry
-        })
-      dashboardEngines.value = [
-        ...dashboardEngines.value.map((entry) => updates.find((updated) => updated.id === entry.id) ?? entry),
-        ...updates.filter((entry) => !dashboardEngines.value.some((known) => known.id === entry.id)),
-      ]
-      engineInventoryState.value = 'ready'
-      setError(null)
+      await refreshEngineSnapshots(force, engine)
+      if (mounted.current) setError(null)
     } catch (err) {
-      if (dashboardEngines.value.length) {
-        const reason = `Engine refresh failed: ${(err as Error).message}`
-        dashboardEngines.value = dashboardEngines.value.map((entry) =>
-          (!engine || entry.id === engine) && current(entry.id)
-            ? { ...entry, account: { ...entry.account, error: reason } }
-            : entry,
-        )
-      } else if (!engine && mounted.current && full.current === request) {
-        setError((err as Error).message)
-        engineInventoryState.value = 'error'
-      }
+      if (mounted.current) setError((err as Error).message)
     } finally {
       if (mounted.current) setLoading(false)
     }

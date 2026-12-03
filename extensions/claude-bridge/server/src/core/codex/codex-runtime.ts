@@ -32,9 +32,11 @@ import { buildPatchedCatalog, type ModelCatalog } from './model-catalog'
 import { probeCodexNetwork, type CodexNetworkReport } from './network-probe'
 import { currentModels } from './model-list-filter'
 import { parseCodexRateLimits } from './codex-rate-limits'
+import { observationTime } from '../engine/observation'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 
 export interface CodexAccountStatus {
+  observedAt?: string
   loggedIn: boolean
   email: string | null
   planType: string | null
@@ -337,6 +339,7 @@ export class CodexRuntime {
       }
       const a = res.account
       const value: CodexAccountStatus = {
+        observedAt: observationTime(),
         loggedIn: a?.type === 'chatgpt',
         email: a?.email ?? null,
         planType: a?.planType ?? null,
@@ -348,6 +351,7 @@ export class CodexRuntime {
       return value
     } catch (error) {
       return {
+        observedAt: observationTime(),
         loggedIn: false,
         email: null,
         planType: null,
@@ -443,7 +447,15 @@ export class CodexRuntime {
     const host = await this.host()
     await host.rpc.request('account/logout')
     this.account = {
-      value: { loggedIn: false, email: null, planType: null, accountType: null, pendingLogin: null, error: null },
+      value: {
+        observedAt: observationTime(),
+        loggedIn: false,
+        email: null,
+        planType: null,
+        accountType: null,
+        pendingLogin: null,
+        error: null,
+      },
       at: Date.now(),
     }
     this.pending = null

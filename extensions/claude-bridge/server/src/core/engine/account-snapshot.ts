@@ -58,7 +58,7 @@ export function codexSnapshot(
       bucket.reached
         ? [
             {
-              scope: bucket.name || (bucket.id && bucket.id !== 'codex' ? bucket.id : 'All models'),
+              scope: bucket.name || (bucket.id === 'codex' ? 'All models' : bucket.id || 'Scope not specified'),
               reason: bucket.reached,
             },
           ]
@@ -72,7 +72,7 @@ export function codexSnapshot(
               {
                 id: `${bucket.id ?? b}:${i}`,
                 label: limitWindowLabel(window.windowMinutes, i ? 'Secondary limit' : 'Primary limit'),
-                scope: bucket.name || (bucket.id && bucket.id !== 'codex' ? bucket.id : 'All models'),
+                scope: bucket.name || (bucket.id === 'codex' ? 'All models' : bucket.id || 'Scope not specified'),
                 usedPercent: window.usedPercent,
                 resetsAt: window.resetsAt === null ? null : new Date(window.resetsAt).toISOString(),
               },

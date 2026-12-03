@@ -10,12 +10,13 @@ import { engineRollupStats } from '../../stats/database/stats-queries'
 import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
 import { normalizeAccountSnapshot } from '../../../shared/engine-account-snapshot'
+import { observationTime } from '../../engine/observation'
 
 export const engineAdminDeps = {
   cli: engineCliStatus,
   enabled: engineEnabled,
   setEnabled: setEngineEnabled,
-  account: async (id: DashboardEngineId, fresh: boolean): Promise<DashboardEngine['account']> => {
+  account: async (id: DashboardEngineId, fresh: boolean) => {
     const descriptor = engineDescriptor(id)
     return descriptor.driver.account(fresh)
   },
@@ -65,24 +66,42 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             loggedIn: null,
             error: null,
           }
+          let authAt: string | undefined
           if (cli.available || !descriptor.runnable) {
             try {
-              account = await deps.account(descriptor.id, fresh)
+              const observation = await deps.account(descriptor.id, fresh)
+              account = { loggedIn: observation.loggedIn, error: observation.error }
+              authAt = observation.observedAt
             } catch (error) {
               account = { loggedIn: null, error: accountRequestError(error, 'Account check') }
             }
           }
+          authAt ??= observationTime()
           const errors: string[] = []
+          let quotasAt = authAt
+          let statisticsAt = authAt
           const [details, usage, models] = await Promise.all([
             cli.available
-              ? deps.details(descriptor.id, fresh).catch((error) => ({
-                  accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
-                }))
+              ? deps
+                  .details(descriptor.id, fresh)
+                  .catch((error) => ({
+                    accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
+                  }))
+                  .then((value) => {
+                    quotasAt = value.accountSnapshot?.observedAt ?? observationTime()
+                    return value
+                  })
               : Promise.resolve({}),
-            deps.usage(descriptor.id, start, end).catch((error) => {
-              errors.push(accountRequestError(error, 'Usage history request'))
-              return undefined
-            }),
+            deps
+              .usage(descriptor.id, start, end)
+              .catch((error) => {
+                errors.push(accountRequestError(error, 'Usage history request'))
+                return undefined
+              })
+              .then((value) => {
+                statisticsAt = observationTime()
+                return value
+              }),
             descriptor.admin.models === 'history'
               ? deps.historyModels(descriptor.id).catch(() => undefined)
               : Promise.resolve(undefined),
@@ -98,6 +117,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             account,
             cli,
           )
+          const enabled = deps.enabled(descriptor.id)
+          const settingsAt = observationTime()
           return {
             id: descriptor.id,
             displayName: descriptor.displayName,
@@ -107,7 +128,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             loginCommand: descriptor.loginCommand,
             accountSource: descriptor.accountSource,
             runnable: descriptor.runnable,
-            enabled: deps.enabled(descriptor.id),
+            enabled,
+            observedAt: { auth: authAt, quotas: quotasAt, settings: settingsAt, statistics: statisticsAt },
             capabilities: descriptor.admin,
             cli,
             account,
@@ -132,6 +154,6 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
       if (error instanceof LastEnabledEngineError) return c.json({ error: error.message }, 409)
       return c.json({ error: 'Could not save engine state' }, 500)
     }
-    return c.json({ id, enabled: deps.enabled(id) })
+    return c.json({ id, enabled: deps.enabled(id), observedAt: observationTime() })
   })
 }

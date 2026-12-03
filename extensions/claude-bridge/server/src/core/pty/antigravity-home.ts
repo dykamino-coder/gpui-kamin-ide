@@ -31,6 +31,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { acquireCodexHomeLock, CodexHomeBusyError, type CodexHomeLock } from '../codex/codex-home-lock'
 import { buildHookCommandRelay } from '../hooks/proxy-rewriter'
+import { observationTime } from '../engine/observation'
 
 export const ANTIGRAVITY_HOME_ENV = 'BRIDGE_ANTIGRAVITY_HOME'
 export const ANTIGRAVITY_LOCK_FILE = 'bridge-antigravity.lock'
@@ -275,10 +276,16 @@ function mergeJson(file: string, keys: Record<string, unknown>): void {
 let signedIn: boolean | null = null
 
 let signedInAt = 0
+let accountObservation: string | undefined
+
+export function antigravityAccountObservedAt(): string | undefined {
+  return accountObservation
+}
 
 export function observeAntigravitySignIn(value: boolean): void {
   signedIn = value
   signedInAt = Date.now()
+  accountObservation = observationTime()
 }
 
 /** What a session last saw; null until one has run. Chats are admitted on this alone. */
@@ -310,6 +317,7 @@ function tokenWrittenAt(): number {
 /** Refresh the dashboard account state using token storage metadata only. */
 export function antigravityAccount(fresh = false): { loggedIn: boolean | null; error: string | null } {
   if (!fresh && antigravityObservedSignIn() !== null) return { loggedIn: signedIn, error: null }
+  accountObservation = observationTime()
   // Metadata only: never read credentials or launch the CLI.
   const dirs = [defaultAntigravityHome(), path.join(defaultAntigravityHome(), '.gemini/antigravity-cli')]
   try {
@@ -326,6 +334,9 @@ export function antigravityAccount(fresh = false): { loggedIn: boolean | null; e
         if (metadata.isFile() && metadata.size > 0) return { loggedIn: true, error: null }
       }
     }
+    // Persist a confirmed end of an observed session; ordinary polling must not
+    // resurrect its previous `true`. Metadata alone still does not admit chats.
+    if (signedIn !== null) observeAntigravitySignIn(false)
     return { loggedIn: false, error: null }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? 'IO_ERROR'

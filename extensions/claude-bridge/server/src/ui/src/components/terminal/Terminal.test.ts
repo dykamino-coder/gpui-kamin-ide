@@ -161,8 +161,14 @@ vi.mock('../dashboard/EngineCards', () => ({ EngineCard: () => null, EngineIcon:
 import { Terminal } from './Terminal'
 import { dashboardEngines } from '../../signals/engines'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
+import { api } from '../../services/api-client'
+import { EngineCard } from '../dashboard/EngineCards'
+import { cases, snapshot, expectSnapshot } from '../../signals/engine-snapshot.test-fixtures'
+import type { DashboardEngine } from '../../../../shared/dashboard-engines'
 
 beforeEach(() => {
+  vi.restoreAllMocks()
+  vi.spyOn(api, 'getEngines').mockResolvedValue({ engines: [] })
   vi.useFakeTimers()
   h.refs = 0
   h.states = 0
@@ -225,6 +231,41 @@ async function mount() {
   await vi.dynamicImportSettled()
   return tree
 }
+
+it.each(cases)(
+  '$id/$group/terminal: addressedFirst=$addressedFirst firstCompletesFirst=$firstCompletesFirst',
+  async ({ id, group, addressedFirst, firstCompletesFirst }) => {
+    dashboardEngines.value = [snapshot(id)]
+    h.stateOverrides = { 4: id, 5: true }
+    const tree = await mount()
+    let card: any
+    const visit = (node: any) => {
+      if (!node || typeof node !== 'object') return
+      if (node.type === EngineCard) card = node
+      for (const child of [node.props?.children].flat(Infinity)) visit(child)
+    }
+    visit(tree)
+    expect(card).toBeDefined()
+    const pending: Array<(value: { engines: DashboardEngine[] }) => void> = []
+    vi.mocked(api.getEngines).mockImplementation(() => new Promise((resolve) => pending.push(resolve)))
+    let manual: Promise<void>
+    if (addressedFirst) {
+      manual = card.props.refresh()
+      vi.advanceTimersByTime(30_000)
+    } else {
+      vi.advanceTimersByTime(30_000)
+      manual = card.props.refresh()
+    }
+    expect(pending).toHaveLength(2)
+    const results = addressedFirst ? [snapshot(id, group), snapshot(id)] : [snapshot(id), snapshot(id, group)]
+    for (const index of firstCompletesFirst ? [0, 1] : [1, 0]) {
+      pending[index]!({ engines: [results[index]!] })
+      await Promise.resolve()
+    }
+    await manual
+    expectSnapshot(dashboardEngines.value[0]!, group)
+  },
+)
 
 describe('dashboard terminal shared console integration', () => {
   it('keeps console-owned Exit enabled while connecting, busy and missing a CLI, and closes the socket', async () => {

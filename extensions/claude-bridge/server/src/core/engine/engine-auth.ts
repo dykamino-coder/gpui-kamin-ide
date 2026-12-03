@@ -18,6 +18,7 @@ import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
 import { AGENT_ENGINES, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
+import { observationTime } from './observation'
 
 export interface EngineAuth {
   loggedIn: boolean | null
@@ -28,6 +29,7 @@ export interface EngineAuth {
 export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
 
 export interface ClaudeAuthResult {
+  observedAt?: string
   account?: Record<string, unknown>
   loggedIn: boolean
   authMethod?: string
@@ -109,6 +111,10 @@ export class ClaudeAuthMonitor {
     return this.known
   }
 
+  observedAt(): string | undefined {
+    return this.last?.value.observedAt
+  }
+
   /** Cached `claude auth status`; rejects when the CLI does not answer. */
   status(options: { fresh?: boolean } = {}): Promise<ClaudeAuthResult> {
     const now = this.options.now ?? Date.now
@@ -121,7 +127,7 @@ export class ClaudeAuthMonitor {
       (value) => {
         this.inflight = null
         this.record(value, 'full')
-        return value
+        return this.last!.value
       },
       (error: unknown) => {
         this.inflight = null
@@ -157,7 +163,7 @@ export class ClaudeAuthMonitor {
     // full probe or renew its TTL while the same sign-in is being observed.
     if (kind === 'summary' && this.last?.kind === 'full' && this.last.value.loggedIn === value.loggedIn) return
     const now = this.options.now ?? Date.now
-    this.last = { kind, value, at: now() }
+    this.last = { kind, value: { ...value, observedAt: observationTime() }, at: now() }
     if (this.known === value.loggedIn) return
     this.known = value.loggedIn
     this.options.onChange?.(value.loggedIn)

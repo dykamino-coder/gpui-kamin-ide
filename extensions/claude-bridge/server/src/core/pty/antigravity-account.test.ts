@@ -18,6 +18,13 @@ it('reports a missing store as signed out without running the CLI', () => {
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(os.tmpdir(), 'cxadmin6-absent-home'))
   expect(antigravityAccount(true)).toEqual({ loggedIn: false, error: null })
 })
+it('persists a confirmed sign-out after a previous successful turn across ordinary polls', () => {
+  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(os.tmpdir(), 'cxadmin6-absent-home'))
+  observeAntigravitySignIn(true)
+  expect(antigravityAccount(true).loggedIn).toBe(false)
+  expect(antigravityAccount().loggedIn).toBe(false)
+  expect(antigravityAccount().loggedIn).toBe(false)
+})
 it('uses only file metadata and exposes a safe reason when the check fails', () => {
   vi.spyOn(fs, 'readdirSync').mockReturnValue(['antigravity-oauth-token'] as never)
   vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true, size: 10 } as never)

@@ -4,7 +4,7 @@ import type { DashboardEngine, EngineCardDetails } from '../../shared/dashboard-
 
 /** Shared read contract; interactive sign-in remains with the CLI driver. */
 export interface EngineAdminDriver {
-  account(fresh: boolean): Promise<DashboardEngine['account']>
+  account(fresh: boolean): Promise<DashboardEngine['account'] & { observedAt?: string }>
   details(fresh: boolean): Promise<EngineCardDetails>
 }
 

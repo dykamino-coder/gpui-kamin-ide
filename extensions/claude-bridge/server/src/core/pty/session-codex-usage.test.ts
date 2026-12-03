@@ -71,7 +71,7 @@ describe('codex plan windows for the chat status row', () => {
     expect(codexPlanUsage(featureFallback, null, null).windows).toEqual([])
     expect(featureFallback.buckets.map((b) => b.id)).toEqual(['code_review'])
     const legacy = parseCodexRateLimits({ rateLimits: account })
-    expect(codexPlanUsage(legacy, null, null).windows).toEqual([])
+    expect(codexPlanUsage(legacy, null, null).windows[0]?.percent).toBe(12)
     const explicit = parseCodexRateLimits({ rateLimits: feature, rateLimitsByLimitId: { codex: account } })
     expect(codexPlanUsage(explicit, null, null).windows[0]?.percent).toBe(12)
   })

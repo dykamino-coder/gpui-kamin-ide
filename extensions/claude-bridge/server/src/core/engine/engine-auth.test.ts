@@ -52,15 +52,18 @@ describe('Claude sign-in monitor', () => {
     const probe = vi.fn(async () => full)
     const monitor = new ClaudeAuthMonitor({ probe, now: () => clock, ttlMs: 1000 })
     await monitor.status()
+    const observedAt = monitor.observedAt()
     clock = 900
     monitor.record({ loggedIn: true })
-    expect(await monitor.status()).toEqual(full)
+    expect(await monitor.status()).toMatchObject(full)
+    expect(monitor.observedAt()).toBe(observedAt)
     clock = 1100
     await monitor.status()
     expect(probe).toHaveBeenCalledTimes(2)
+    expect(Date.parse(monitor.observedAt()!)).toBeGreaterThan(Date.parse(observedAt!))
     monitor.record({ loggedIn: false })
     monitor.record({ loggedIn: true })
-    expect(await monitor.status()).toEqual(full)
+    expect(await monitor.status()).toMatchObject(full)
   })
   it('caches the CLI answer and announces only changes', async () => {
     let loggedIn = true

@@ -9,6 +9,23 @@ import { codexPlanUsage } from '../pty/session-codex'
 
 const at = '2026-12-02T21:11:34.000Z'
 
+it('retains the sole unassigned app-server window with its own scope and reset in card and chat', () => {
+  const limits = parseCodexRateLimits({
+    rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1900000000 } },
+  })
+  const card = codexSnapshot({}, limits)
+  expect(card.windows).toEqual([
+    expect.objectContaining({
+      scope: 'Scope not specified',
+      usedPercent: 12,
+      resetsAt: new Date(1900000000000).toISOString(),
+    }),
+  ])
+  expect(codexPlanUsage(limits, null, null).windows).toEqual([
+    expect.objectContaining({ percent: 12, resetsAt: card.windows[0]!.resetsAt }),
+  ])
+})
+
 const providers = {
   claude: () =>
     claudeSnapshot(

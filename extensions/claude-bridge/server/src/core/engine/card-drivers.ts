@@ -19,10 +19,12 @@ async function network(tlsVerify?: boolean): Promise<NonNullable<EngineCardDetai
 
 export const claudeCardDriver: EngineAdminDriver = {
   async account(fresh) {
-    const status = await (await import('./engine-auth')).claudeAuth().status({ fresh })
+    const monitor = (await import('./engine-auth')).claudeAuth()
+    const status = await monitor.status({ fresh })
     return {
       loggedIn: status.loggedIn,
       error: status.loggedIn === null ? 'Claude auth status check failed; try refreshing' : null,
+      observedAt: status.observedAt,
     }
   },
   async details(fresh) {
@@ -46,10 +48,12 @@ export const claudeCardDriver: EngineAdminDriver = {
 
 export const codexCardDriver: EngineAdminDriver = {
   async account(fresh) {
-    const status = await (await import('../codex/codex-runtime')).codexRuntime().accountStatus({ fresh })
+    const runtime = (await import('../codex/codex-runtime')).codexRuntime()
+    const status = await runtime.accountStatus({ fresh })
     return {
       loggedIn: status.checkFailed ? null : status.loggedIn,
       error: status.checkFailed ? (status.error?.message ?? 'ChatGPT account check failed') : null,
+      observedAt: status.observedAt,
     }
   },
   async details(fresh) {
@@ -93,7 +97,8 @@ export const codexCardDriver: EngineAdminDriver = {
 
 export const antigravityCardDriver: EngineAdminDriver = {
   async account(fresh) {
-    return (await import('../pty/antigravity-home')).antigravityAccount(fresh)
+    const home = await import('../pty/antigravity-home')
+    return { ...home.antigravityAccount(fresh), observedAt: home.antigravityAccountObservedAt() }
   },
   // The model list of the shared account (`agy models`), the model agy runs
   // when a chat names none (agy's `/model`, the source chats use too) and the

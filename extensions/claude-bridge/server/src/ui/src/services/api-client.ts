@@ -95,6 +95,7 @@ export const api = {
       const body = await res.json().catch(() => null)
       throw new Error(typeof body?.error === 'string' ? body.error : `Could not save engine state (HTTP ${res.status})`)
     }
+    return res.json() as Promise<{ id: DashboardEngineId; enabled: boolean; observedAt: string }>
   },
   getMcpReport: () => fetchJson<McpUsageReport>('/api/dashboard/mcp-report'),
   getSessions: () =>

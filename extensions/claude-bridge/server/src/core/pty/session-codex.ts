@@ -285,7 +285,9 @@ export function codexModel(model: string | null | undefined): string | undefined
  *  windows take the ids the Claude status line uses, so the row labels them
  *  alike; context fields stay null (codex reports its window per response). */
 export function codexPlanUsage(limits: EngineRateLimits, model: string | null, effort: string | null): SessionUsage {
-  const account = limits.buckets.find((b) => b.id === 'codex')
+  const account =
+    limits.buckets.find((b) => b.id === 'codex') ??
+    (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined)
   const windows: SessionUsageWindow[] = []
   for (const [slot, w] of [
     ['primary', account?.primary],

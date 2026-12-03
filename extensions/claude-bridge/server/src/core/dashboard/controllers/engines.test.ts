@@ -72,6 +72,7 @@ describe('registry-driven administrative inventory', () => {
     const response = await app.request(`/api/dashboard/engines?engine=${id}`)
     const { engines } = (await response.json()) as any
     const engine = dashboardEngine.parse(engines[0])
+    for (const at of Object.values(engine.observedAt)) expect(Number.isFinite(Date.parse(at))).toBe(true)
     expect(engine.details?.accountSnapshot?.state).toBe(state)
     if (state === 'cli-unavailable') {
       expect(engine.account.error).toBeNull()
@@ -80,6 +81,36 @@ describe('registry-driven administrative inventory', () => {
       expect(deps.details).not.toHaveBeenCalled()
     }
   })
+  it.each(ADMIN_ENGINES.map(({ id }) => id))(
+    '%s keeps source clocks while observing settings independently',
+    async (id) => {
+      const { app, deps, put } = fixture()
+      const auth = '2026-12-03T01:00:00.000Z'
+      const quotas = '2026-12-03T00:00:00.000Z'
+      vi.mocked(deps.account).mockResolvedValue({ loggedIn: true, error: null, observedAt: auth })
+      vi.mocked(deps.details).mockResolvedValue({
+        accountSnapshot: {
+          email: 'owner@example.test',
+          plan: 'Pro',
+          windows: [],
+          errors: [],
+          observedAt: quotas,
+        },
+      })
+      const read = async () =>
+        ((await (await app.request(`/api/dashboard/engines?engine=${id}`)).json()) as any).engines[0]
+      const before = await read()
+      const saved = (await (await put(id, { enabled: !before.enabled })).json()) as any
+      const after = await read()
+      expect(before.observedAt.auth).toBe(auth)
+      expect(after.observedAt.auth).toBe(auth)
+      expect(after.observedAt.quotas).toBe(quotas)
+      expect(after.enabled).toBe(!before.enabled)
+      expect(Date.parse(saved.observedAt)).toBeGreaterThan(Date.parse(before.observedAt.settings))
+      expect(Date.parse(after.observedAt.settings)).toBeGreaterThan(Date.parse(saved.observedAt))
+      expect(Date.parse(after.observedAt.statistics)).toBeGreaterThan(Date.parse(before.observedAt.statistics))
+    },
+  )
   it('refreshes only the requested card and preserves the account state through the public schema', async () => {
     const { app, deps } = fixture()
     const response = await app.request('/api/dashboard/engines?force=true&engine=codex')
