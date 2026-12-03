@@ -9,7 +9,11 @@ mod tests;
 
 impl BoxTree {
     /// Explain a rejected candidate before any accepted slot is changed.
-    pub fn layout_publication_error(&self, candidate: &Candidate) -> Option<String> {
+    pub fn layout_publication_error(
+        &self,
+        candidate: &Candidate,
+        nodes: &[crate::dom::Node],
+    ) -> Option<String> {
         let present: std::collections::HashSet<_> = candidate.geometry.owners().collect();
         candidate
             .required
@@ -19,7 +23,21 @@ impl BoxTree {
                 let source = self
                     .get(*owner)
                     .map(|record| (record.source, &record.origin));
-                format!("required box has no physical fragment: {owner:?}; source {source:?}")
+                let mut pending = vec![nodes];
+                let mut element = None;
+                while let Some(nodes) = pending.pop() {
+                    for node in nodes {
+                        if let crate::dom::Node::Element(e) = node {
+                            if Some(e.node_id) == source.map(|s| s.0) {
+                                element = Some((&e.tag, &e.attrs));
+                            }
+                            pending.push(&e.children);
+                        }
+                    }
+                }
+                format!(
+                    "required box has no physical fragment: {owner:?}; source {source:?}; element {element:?}"
+                )
             })
     }
     /// Reuse only the pass for these owner epochs and external inputs.

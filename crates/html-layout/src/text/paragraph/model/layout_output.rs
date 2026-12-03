@@ -13,7 +13,6 @@ fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> Flo
     let mut spans = Vec::new();
     let mut box_spans = Vec::new();
     let mut open = Vec::new();
-    let mut boxes = std::collections::HashSet::new();
     let mut styles = std::collections::HashMap::new();
     for piece in pieces {
         let Piece::Text { text, style } = piece else {
@@ -23,7 +22,6 @@ fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> Flo
             && let Some((_, start, _)) = style.reset_context.spacer_edge
         {
             if start {
-                boxes.insert(style.self_node);
                 styles.insert(style.self_node, metrics::of(style, opts));
                 open.push((style.self_node, at));
             } else if let Some(index) = open.iter().rposition(|&(node, _)| node == style.self_node)
@@ -32,19 +30,11 @@ fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> Flo
                 box_spans.push((start..at, node));
             }
         } else {
-            let range = at..at + text.len();
-            at = range.end;
-            if style.self_node != 0 && !style.reset_context.inline_control {
-                spans.push((range, style.self_node));
-                styles
-                    .entry(style.self_node)
-                    .or_insert_with(|| metrics::of(style, opts));
-            }
+            at += text.len();
         }
     }
-    // A parent box owns one range including its nested inlines, rather than
-    // the union of only the text runs that happened to retain its style.
-    spans.retain(|(_, node)| !boxes.contains(node));
+    // Only explicit inline boundaries produce inline boxes. A text run's
+    // inherited node may be a block, whose physical box belongs to layout.
     spans.extend(box_spans);
     spans.sort_by_key(|(range, node)| (range.start, *node));
     let metrics = spans.iter().map(|(_, node)| styles[node]).collect();

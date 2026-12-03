@@ -72,6 +72,31 @@ impl Paragraph {
         lines.clear();
         inline.clear();
         *ink = None;
+        // An empty inline box exists even when its phantom line has no height
+        // (CSS 2.1 section 9.4.2). Publish it without manufacturing a line.
+        if self.lines.is_empty() {
+            let origin = self.point_of(&segs, 0, bounds);
+            for ((range, node), metrics) in spans.iter().zip(metrics.iter()) {
+                if range.is_empty() {
+                    inline.push((
+                        *node,
+                        map(Bounds::new(
+                            point(
+                                origin.x - px(metrics.edges[3]),
+                                origin.y - px(metrics.edges[0]),
+                            ),
+                            size(
+                                px(metrics.edges[1] + metrics.edges[3]),
+                                px(metrics.ascent
+                                    + metrics.descent
+                                    + metrics.edges[0]
+                                    + metrics.edges[2]),
+                            ),
+                        )),
+                    ));
+                }
+            }
+        }
         for (i, line) in self.lines.iter().enumerate() {
             let top = y + px(pads.get(i).copied().unwrap_or_default().0);
             let free = bounds.size.width - line.width - line.indent - px(self.flow_cut(i).1);

@@ -119,7 +119,7 @@ impl Document {
                 .state
                 .boxes
                 .borrow()
-                .layout_publication_error(&physical)
+                .layout_publication_error(&physical, &self.nodes)
             {
                 return Err(reason);
             }

@@ -75,6 +75,19 @@ fn empty_inline_border_has_its_own_box(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn isolated_empty_inline_publishes_a_box(cx: &mut TestAppContext) {
+    let empty = query(cx, "<span id='subject'></span>");
+    let bordered = query(
+        cx,
+        "<span id='subject' style='border:2px solid red'></span>",
+    );
+    assert_eq!(empty.len(), 1);
+    assert_eq!(bordered.len(), 1);
+    assert_eq!(empty[0].size.width, px(0.));
+    assert_eq!(bordered[0].size.width, px(4.));
+}
+
+#[gpui::test]
 fn parent_inline_uses_its_own_metrics(cx: &mut TestAppContext) {
     let plain = query(cx, "<span id='subject'>abc</span>");
     let nested = query(
@@ -99,6 +112,17 @@ fn inline_box_bidi_runs_remain_separate(cx: &mut TestAppContext) {
             .all(|r| r.origin.y == rects[0].origin.y && r.size.height == rects[0].size.height)
     );
     assert!(rects.iter().all(|r| r.size.width > px(0.)));
+}
+
+#[gpui::test]
+fn physical_float_box_uses_its_dimensions_instead_of_its_text(cx: &mut TestAppContext) {
+    let rects = query(
+        cx,
+        "<div id='subject' style='float:right;width:70px;height:90px'>float</div>",
+    );
+    assert_eq!(rects.len(), 1);
+    assert_eq!(rects[0].size, gpui::size(px(70.), px(90.)));
+    assert_eq!(rects[0].origin, point(px(230.), px(0.)));
 }
 
 #[gpui::test]
