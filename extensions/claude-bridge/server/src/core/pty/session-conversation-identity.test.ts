@@ -59,4 +59,15 @@ describe('versioned conversation declaration', () => {
     })
     expect(link).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps a cleared conversation independently resumable instead of linking it to the new one', () => {
+    const link = vi.fn()
+    const session = { id: 'live', ws: { send: vi.fn() } } as unknown as PtySession
+    declareConversationIdentity(session, 'before', link)
+    declareConversationIdentity(session, 'after', link, false)
+    expect(session.cliConversationId).toBe('after')
+    expect(session.conversationAliases ?? []).not.toContain('before')
+    expect(link).not.toHaveBeenCalled()
+    expect(acknowledgeConversationIdentity(session, 'after', 2)).toBe(true)
+  })
 })

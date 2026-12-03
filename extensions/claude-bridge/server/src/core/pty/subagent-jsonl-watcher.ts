@@ -48,6 +48,9 @@ export class SubagentJsonlWatcher {
   private filePath: string
   private sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome
   private stopped = false
+  private started = false
+  private discovering = false
+  private tailing = false
   private lastOffset = 0
   private reading = false
   // Last time this file grew (or was first read). The parent watcher retires
@@ -59,6 +62,9 @@ export class SubagentJsonlWatcher {
   private tailTimer: ReturnType<typeof setInterval> | null = null
   private tailWatcher: fs.FSWatcher | null = null
   private retryTimer: ReturnType<typeof setTimeout> | null = null
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null
+  private gapTimer: ReturnType<typeof setTimeout> | null = null
+  private resumeGap: (() => void) | null = null
 
   constructor(
     agentToolUseId: string,
@@ -73,23 +79,34 @@ export class SubagentJsonlWatcher {
   }
 
   async start(): Promise<void> {
-    if (await pathExists(this.filePath)) {
+    if (this.stopped || this.started) return
+    this.started = true
+    const exists = await pathExists(this.filePath)
+    if (this.stopped) return
+    if (exists) {
       void this.startTailing()
       return
     }
     this.discoveryTimer = setInterval(() => {
-      if (this.stopped) return
+      if (this.stopped || this.discovering) return
+      this.discovering = true
       void (async () => {
-        if (await pathExists(this.filePath)) {
-          if (this.discoveryTimer) {
-            clearInterval(this.discoveryTimer)
-            this.discoveryTimer = null
+        try {
+          const exists = await pathExists(this.filePath)
+          if (this.stopped) return
+          if (exists) {
+            if (this.discoveryTimer) {
+              clearInterval(this.discoveryTimer)
+              this.discoveryTimer = null
+            }
+            if (this.discoveryTimeout) {
+              clearTimeout(this.discoveryTimeout)
+              this.discoveryTimeout = null
+            }
+            void this.startTailing()
           }
-          if (this.discoveryTimeout) {
-            clearTimeout(this.discoveryTimeout)
-            this.discoveryTimeout = null
-          }
-          void this.startTailing()
+        } finally {
+          this.discovering = false
         }
       })()
     }, DISCOVERY_POLL_MS)
@@ -116,6 +133,16 @@ export class SubagentJsonlWatcher {
 
   stop(): void {
     this.stopped = true
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer)
+      this.debounceTimer = null
+    }
+    if (this.gapTimer) {
+      clearTimeout(this.gapTimer)
+      this.gapTimer = null
+      this.resumeGap?.()
+      this.resumeGap = null
+    }
     if (this.discoveryTimer) {
       clearInterval(this.discoveryTimer)
       this.discoveryTimer = null
@@ -141,19 +168,22 @@ export class SubagentJsonlWatcher {
   }
 
   private async startTailing(): Promise<void> {
-    if (this.stopped) return
+    if (this.stopped || this.tailing) return
+    // Claim ownership before tail-only setup yields to stat/history reads.
+    this.tailing = true
     if (this.options.tailOnly && this.options.startOffset === undefined) {
-      const page = await readHistoryPage(this.filePath, (await fsp.stat(this.filePath)).size)
+      const { size } = await fsp.stat(this.filePath)
+      if (this.stopped) return
+      const page = await readHistoryPage(this.filePath, size)
       if (this.stopped) return
       this.lastOffset = (page.records[0] as Tagged | undefined)?._pos ?? page.endPos
     }
     // Arm every way of continuing FIRST; only then deliver anything.
     try {
-      let debounceTimer: ReturnType<typeof setTimeout> | null = null
       const schedule = () => {
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null
+        if (this.debounceTimer) clearTimeout(this.debounceTimer)
+        this.debounceTimer = setTimeout(() => {
+          this.debounceTimer = null
           if (this.stopped || this.reading) return
           void this.checkForNew()
         }, 20)
@@ -242,6 +272,7 @@ export class SubagentJsonlWatcher {
     this.reading = true
     try {
       const size = (await fsp.stat(this.filePath)).size
+      if (this.stopped) return
       if (size < this.lastOffset) this.lastOffset = 0 // rewritten/truncated: start over
       if (size <= this.lastOffset) return
       this.lastActivityAt = Date.now()
@@ -255,7 +286,16 @@ export class SubagentJsonlWatcher {
           // Reader completion (including closing the file) may itself consume
           // the gap. Measure from delivery, not from when EOF becomes visible.
           const remainingGap = nextBatchAt - Date.now()
-          if (remainingGap > 0) await new Promise((r) => setTimeout(r, remainingGap))
+          if (this.stopped) return false
+          if (remainingGap > 0)
+            await new Promise<void>((resolve) => {
+              this.resumeGap = resolve
+              this.gapTimer = setTimeout(() => {
+                this.gapTimer = null
+                this.resumeGap = null
+                resolve()
+              }, remainingGap)
+            })
           if (this.stopped || !this.deliver(batch)) return false
           nextBatchAt = Date.now() + BATCH_GAP_MS
         }
