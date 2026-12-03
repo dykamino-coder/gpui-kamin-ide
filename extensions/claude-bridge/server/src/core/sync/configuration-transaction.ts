@@ -4,7 +4,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { engineDrivers } from '../pty/engine-drivers'
 import { engineEnabled } from '../engine/engine-enablement'
-import { getProjectSyncDir, getUserSyncDir } from './storage'
+import { getProjectSyncDir, getUserSyncDir, publishedProjects } from './storage'
 import { warnLog } from '../logging'
 
 export interface ConfigurationRejection {
@@ -50,12 +50,7 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
       const changed = (await fingerprint(destination)) !== (await fingerprint(candidate))
       const projects = new Set<string>(cwd ? [cwd] : [''])
       if (!cwd) {
-        const root = path.dirname(getProjectSyncDir(tokenHash, '_'))
-        if (fs.existsSync(root))
-          for (const dir of fs.readdirSync(root, { withFileTypes: true })) {
-            const marker = path.join(root, dir.name, '_projectPath.txt')
-            if (dir.isDirectory() && fs.existsSync(marker)) projects.add(fs.readFileSync(marker, 'utf8'))
-          }
+        for (const project of publishedProjects(tokenHash)) projects.add(project.projectPath)
       }
       for (const project of projects) {
         const roots = {

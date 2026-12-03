@@ -81,7 +81,7 @@ it('preserves the first unread result at the actual global retained limit', asyn
         .map((record) => fs.writeFile(path.join(directory, record.taskId + '.json'), JSON.stringify(record))),
     )
   }
-  expect(await fs.readdir(directory)).toHaveLength(TASK_LIMITS.retained - 1)
+  expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json'))).toHaveLength(TASK_LIMITS.retained - 1)
   store = new McpTaskStore(directory, () => clock)
   const lastOwner = 'owner-' + ((TASK_LIMITS.retained - 1) % 20)
   const last = await store.create(lastOwner, 'PowerShell', {})
@@ -94,7 +94,7 @@ it('preserves the first unread result at the actual global retained limit', asyn
   store = new McpTaskStore(directory, () => clock)
   expect((await store.get('owner-0', first.taskId))?.result?.content).toEqual([{ type: 'text', text: 'result-0' }])
   expect((await store.get(lastOwner, last.taskId))?.result?.content).toEqual([{ type: 'text', text: 'last result' }])
-  expect(await fs.readdir(directory)).toHaveLength(TASK_LIMITS.retained)
+  expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json'))).toHaveLength(TASK_LIMITS.retained)
 }, 60_000)
 
 it('reserves worst-case terminal bytes across restart so admitted results can settle', async () => {

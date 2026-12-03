@@ -20,28 +20,28 @@ export function resolveLegacySyncBase(): string {
  * An existing target always wins so a stale legacy volume can never overwrite it.
  */
 export function prepareSyncStorage(target = resolveSyncBase(), legacy = resolveLegacySyncBase()): string {
-  if (fs.existsSync(target)) return target
-
-  try {
-    if (target !== legacy && fs.existsSync(legacy)) {
-      fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.cpSync(legacy, target, { recursive: true })
-      debugLog('[sync] Migrated legacy sync storage', {
+  if (!fs.existsSync(target))
+    try {
+      if (target !== legacy && fs.existsSync(legacy)) {
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.cpSync(legacy, target, { recursive: true })
+        debugLog('[sync] Migrated legacy sync storage', {
+          from: legacy,
+          to: target,
+        })
+      } else {
+        fs.mkdirSync(target, { recursive: true })
+      }
+    } catch (err) {
+      warnLog('[sync] Failed to migrate legacy sync storage', {
         from: legacy,
         to: target,
+        error: err instanceof Error ? err.message : String(err),
       })
-    } else {
       fs.mkdirSync(target, { recursive: true })
     }
-  } catch (err) {
-    warnLog('[sync] Failed to migrate legacy sync storage', {
-      from: legacy,
-      to: target,
-      error: err instanceof Error ? err.message : String(err),
-    })
-    fs.mkdirSync(target, { recursive: true })
-  }
 
+  migrateSnapshotBackups(target)
   return target
 }
 
@@ -52,18 +52,139 @@ const TOKEN_HASH_RE = /^[a-f0-9]{16}$/
  * The two publication renames are synchronous: no reader in this process can
  * enter between them. Recovery errors propagate instead of exposing empty data.
  */
-function recoverSnapshot(destination: string): string {
-  const previous = `${destination}.previous`
-  if (!fs.existsSync(previous)) return destination
-  if (!fs.existsSync(destination)) fs.renameSync(previous, destination)
-  else {
+function inside(root: string, target: string): boolean {
+  const relative = path.relative(root, target)
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
+}
+
+/** Validate each existing component, including the owner directory. A project
+ * root is a physical directory, never an alias into another owner's snapshot. */
+function validateDirectory(directory: string, base = resolveSyncBase()): void {
+  if (!inside(base, directory)) throw new Error('Path outside sync sandbox')
+  const canonicalBase = fs.existsSync(base) ? fs.realpathSync(base) : base
+  let current = base
+  for (const component of path.relative(base, directory).split(path.sep).filter(Boolean)) {
+    current = path.join(current, component)
+    let stat: fs.Stats
     try {
-      fs.rmSync(previous, { recursive: true, force: true })
+      stat = fs.lstatSync(current)
     } catch (error) {
-      warnLog('Configuration recovery cleanup deferred', { destination, error: String(error) })
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+    if (!stat.isDirectory() || !inside(canonicalBase, fs.realpathSync(current)))
+      throw new Error('Invalid sync snapshot directory')
+  }
+}
+
+function recoverSnapshot(destination: string, legacy: string[] = [], base = resolveSyncBase()): string {
+  validateDirectory(destination, base)
+  const previous = `${destination}.previous`
+  if (!fs.existsSync(destination)) {
+    const backup = fs.existsSync(previous) ? previous : legacy.length === 1 ? legacy[0] : undefined
+    if (backup) {
+      validateDirectory(backup, base)
+      fs.renameSync(backup, destination)
+    } else if (legacy.length > 1) throw new Error(`Ambiguous configuration backups: ${destination}`)
+  }
+  if (fs.existsSync(destination))
+    for (const backup of [previous, ...legacy]) {
+      try {
+        fs.rmSync(backup, { recursive: true, force: true })
+      } catch (error) {
+        warnLog('Configuration recovery cleanup deferred', { destination, error: String(error) })
+      }
+    }
+  return destination
+}
+
+/** Discover old random backup names once at startup, never on an addressed
+ * request. New transactions use the deterministic .previous sibling. */
+function migrateSnapshotBackups(base: string): void {
+  const recoverChildren = (parent: string) => {
+    validateDirectory(parent, base)
+    if (!fs.existsSync(parent)) return
+    const backups = new Map<string, string[]>()
+    for (const name of fs.readdirSync(parent)) {
+      const key = name.slice(0, 16)
+      if (!TOKEN_HASH_RE.test(key)) continue
+      if (name !== `${key}.previous` && !(name.startsWith(`${key}.candidate-`) && name.endsWith('.previous'))) continue
+      const entries = backups.get(key) ?? []
+      if (name !== `${key}.previous`) entries.push(path.join(parent, name))
+      backups.set(key, entries)
+    }
+    for (const [key, entries] of backups) {
+      const destination = path.join(parent, key)
+      try {
+        recoverSnapshot(destination, entries, base)
+      } catch (error) {
+        warnLog('Configuration backup migration deferred', { destination, error: String(error) })
+      }
     }
   }
-  return destination
+  recoverChildren(path.join(base, 'users'))
+  const projects = path.join(base, 'projects')
+  validateDirectory(projects, base)
+  if (fs.existsSync(projects))
+    for (const owner of fs.readdirSync(projects))
+      if (TOKEN_HASH_RE.test(owner)) {
+        try {
+          recoverChildren(path.join(projects, owner))
+        } catch (error) {
+          warnLog('Configuration owner migration deferred', { owner, error: String(error) })
+        }
+      }
+}
+
+/** The only enumeration boundary for externally visible project snapshots. */
+export function publishedProjects(hash: string): Array<{ directory: string; projectPath: string }> {
+  if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
+  const root = path.join(resolveSyncBase(), 'projects', hash)
+  validateDirectory(root)
+  if (!fs.existsSync(root)) return []
+  const keys = new Map<string, string[]>()
+  for (const name of fs.readdirSync(root)) {
+    const key = name.slice(0, 16)
+    if (
+      TOKEN_HASH_RE.test(key) &&
+      (name === key ||
+        name === `${key}.previous` ||
+        (name.startsWith(`${key}.candidate-`) && name.endsWith('.previous')))
+    ) {
+      const backups = keys.get(key) ?? []
+      if (name.startsWith(`${key}.candidate-`)) backups.push(path.join(root, name))
+      keys.set(key, backups)
+    }
+  }
+  return [...keys]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([key, backups]) => {
+      try {
+        const directory = recoverSnapshot(path.join(root, key), backups)
+        if (!fs.existsSync(directory)) return []
+        const marker = path.join(directory, '_projectPath.txt')
+        return [{ directory, projectPath: fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : key }]
+      } catch (error) {
+        warnLog('Cannot read project snapshot', { directory: path.join(root, key), error: String(error) })
+        return []
+      }
+    })
+}
+
+/** Resolve just the addressed publication. Transaction directories cannot be
+ * addressed, and reading a file never enumerates or recovers its neighbours.
+ * Recovery checks only the deterministic backup of the addressed root. */
+export function publishedFileRoot(hash: string, file: string): string | null {
+  if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
+  const base = resolveSyncBase()
+  const user = path.join(base, 'users', hash)
+  if (file.startsWith(user + path.sep)) return recoverSnapshot(user)
+  const owner = path.join(base, 'projects', hash)
+  const parts = path.relative(owner, file).split(path.sep)
+  if (parts.length < 2 || !TOKEN_HASH_RE.test(parts[0]!)) return null
+  const project = path.join(owner, parts[0]!)
+  if (!file.startsWith(project + path.sep)) return null
+  return recoverSnapshot(project)
 }
 
 /** Hash a project path for storage keying */
