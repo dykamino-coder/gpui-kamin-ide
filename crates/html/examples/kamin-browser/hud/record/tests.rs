@@ -3,6 +3,7 @@
 
 use super::sample::{Input, Row, Sample};
 use super::*;
+use crate::origin::Origin;
 use kamin_html::why::RebuildWork as Work;
 use kamin_style::journal;
 use std::sync::Mutex;
@@ -28,22 +29,44 @@ pub(super) fn kinds(lines: &[Value]) -> Vec<&str> {
     lines.iter().map(|l| l["kind"].as_str().unwrap()).collect()
 }
 
+pub(crate) fn summary(path: &std::path::Path) -> Value {
+    let output = std::process::Command::new("python")
+        .args([
+            "-I",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/record-session.py"),
+        ])
+        .arg(path)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["counts_status"], "exact", "{value}");
+    assert_eq!(value["warnings"], serde_json::json!([]), "{value}");
+    value
+}
+
 pub(super) fn never() -> Option<Instant> {
     None
 }
 
 #[test]
-fn moves_are_thinned_and_a_stop_writes_the_waiting_actions_and_the_end() {
+fn a_stop_writes_the_waiting_actions_and_the_end() {
     let mut r = Recorder::create(temp("stop"), 7, json!({"page": "p.html"}), LIMIT, never).unwrap();
     let t0 = Instant::now();
     // An event queued before the start and handled after it is before 0.
     assert_eq!(r.ms(r.started - Duration::from_millis(5)), -5.);
-    assert!(r.thin_move(t0));
-    assert!(!r.thin_move(t0 + Duration::from_millis(10)));
-    assert!(r.thin_move(t0 + MOVE_EVERY));
-    r.action("press", t0, json!({"target": {"tag": "a"}}));
+    r.action(
+        "press",
+        crate::origin::ActionStart::at(t0, Origin::Dispatch(t0)),
+        json!({"target": {"tag": "a"}}),
+    );
     r.load(json!({"cpu_core_pct": 1.5}));
-    let saved = r.stop();
+    let saved = r.stop().unwrap();
     let l = lines(&saved);
     assert_eq!(kinds(&l), ["header", "load", "action", "end"], "{l:#?}");
     assert_eq!(
@@ -51,10 +74,7 @@ fn moves_are_thinned_and_a_stop_writes_the_waiting_actions_and_the_end() {
         (Some("p.html"), Some(7))
     );
     assert_eq!(l[2]["target"]["tag"], "a");
-    assert_eq!(
-        l[2]["no_response"],
-        "the session ended before a frame presented its draw"
-    );
+    assert_eq!(l[2]["no_response"], "dispatch journal entry unavailable");
     assert_eq!(
         (l[3]["actions"].as_u64(), l[3]["stopped_by"].as_str()),
         (Some(1), Some("stop"))
@@ -69,7 +89,7 @@ fn past_the_bound_the_oldest_part_goes_and_the_freshest_and_the_end_stay() {
     for n in 0..200 {
         r.load(json!({"n": n, "pad": "x".repeat(40)}));
     }
-    let last = r.stop();
+    let last = r.stop().unwrap();
     assert_ne!(last, path, "a later part holds the end");
     let l = lines(&last);
     assert_eq!(l[0]["kind"], "header", "each part starts with the header");
@@ -123,8 +143,18 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
         invalidated: false,
     };
     let draw = kamin_html::why::open_draw();
-    r.action_at("press", before - ms(5), Some(before - ms(10)), json!({}));
-    r.action_at("move", before - ms(18), Some(before - ms(20)), json!({}));
+    r.action_input(
+        "press",
+        crate::origin::ActionStart::at(before - ms(5), Origin::Dispatch(input.start)),
+        Some(before - ms(10)),
+        json!({}),
+    );
+    r.action_input(
+        "move",
+        crate::origin::ActionStart::at(before - ms(18), Origin::Dispatch(moved.start)),
+        Some(before - ms(20)),
+        json!({}),
+    );
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
     let phases = [ms(1), ms(0), ms(3), ms(0), ms(0), ms(2)];
     std::thread::sleep(ms(25));
@@ -132,7 +162,11 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     journal::window_frame(true, Some((before, phases)));
     let end = Instant::now();
     // An action whose draw no frame has presented yet waits.
-    r.action("key", end, json!({}));
+    r.action(
+        "key",
+        crate::origin::ActionStart::at(end, Origin::Dispatch(end)),
+        json!({}),
+    );
     let frame = Row {
         draw_start: start,
         draw_end: end,
@@ -154,7 +188,7 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
         ..Default::default()
     };
     r.frames(sample, &[tick]);
-    let l = lines(&r.stop());
+    let l = lines(&r.stop().unwrap());
     let find = |k: &str, f: &dyn Fn(&Value) -> bool| {
         l.iter()
             .find(|x| x["kind"] == k && f(x))
@@ -188,8 +222,5 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     let moved = find("action", &|x| x["action"] == "move");
     assert_eq!(moved["no_response"], "the input asked for no frame");
     let key = find("action", &|x| x["action"] == "key");
-    assert_eq!(
-        key["no_response"],
-        "the session ended before a frame presented its draw"
-    );
+    assert_eq!(key["no_response"], "dispatch journal entry unavailable");
 }

@@ -1,11 +1,28 @@
 //! File loading preserves the engine resource base and replaces failed pages safely.
 
-use crate::app::Browser;
+use crate::{
+    app::Browser,
+    origin::{ActionStart, Source},
+};
 use gpui::{Context, Focusable, Window, px, size};
 use kamin_html::{BROWSER_CSS, Document, host::document_view::DocumentView};
 
 impl Browser {
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let start = ActionStart::current(window, Source::Navigation);
+        self.reload_started(start, window, cx);
+    }
+
+    pub fn reload_started(
+        &mut self,
+        start: ActionStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(test)]
+        crate::origin::test_work("reload");
+        #[cfg(not(feature = "why-profiler"))]
+        let _ = start;
         self.selector_open = false;
         self.page = None;
         self.watch_current_file(window, cx);
@@ -17,11 +34,7 @@ impl Browser {
         #[cfg(feature = "why-profiler")]
         if let Some(r) = self.hud.recorder.as_mut() {
             let page = path.display().to_string();
-            r.action(
-                "open",
-                std::time::Instant::now(),
-                serde_json::json!({"page": page}),
-            );
+            r.action("open", start, serde_json::json!({"page": page}));
         }
         #[cfg(feature = "why-profiler")]
         if let Some(journal) = &self.journal {

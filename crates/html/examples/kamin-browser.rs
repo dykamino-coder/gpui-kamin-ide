@@ -20,6 +20,8 @@ mod dialog;
 mod file_watch;
 #[path = "kamin-browser/folder.rs"]
 mod folder;
+#[path = "kamin-browser/geometry.rs"]
+mod geometry;
 #[path = "kamin-browser/hud.rs"]
 mod hud;
 #[cfg(feature = "why-profiler")]
@@ -28,15 +30,18 @@ mod idle_control;
 #[cfg(feature = "why-profiler")]
 #[path = "kamin-browser/input_control.rs"]
 mod input_control;
+#[path = "kamin-browser/origin.rs"]
+mod origin;
 #[path = "kamin-browser/page.rs"]
 mod page;
 #[path = "kamin-browser/paths.rs"]
 mod paths;
-#[cfg(all(test, feature = "why-profiler"))]
-#[path = "kamin-browser/record_tests.rs"]
-mod record_tests;
+#[path = "kamin-browser/resize_request.rs"]
+mod resize_request;
 #[path = "kamin-browser/selector.rs"]
 mod selector;
+#[path = "kamin-browser/source_event.rs"]
+mod source_event;
 #[cfg(feature = "why-profiler")]
 #[path = "kamin-browser/timing.rs"]
 mod timing;
