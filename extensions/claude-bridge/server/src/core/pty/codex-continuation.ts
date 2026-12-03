@@ -20,7 +20,6 @@
 // An app-server without the method answers with an error, which the caller
 // turns into the block fallback.
 
-import fs from 'node:fs'
 import { nativeMedia } from '../conversation/media'
 import { createHash } from 'node:crypto'
 import type { ContentBlock } from '../../shared/jsonl-types'
@@ -168,7 +167,8 @@ export const CODEX_DELIVERY_BUDGET: DeliveryBudget = {
 /** The rollout is the receipt, written and flushed by inject_items before
  * its response (codex_thread.rs). A Bridge crash before saving its cursor
  * must not duplicate accepted items. IDs are native ResponseItem IDs, not
- * an in-memory RPC cache. Refuse a missing rollout instead of guessing. */
+ * an in-memory RPC cache. A fresh thread advertises its path before the
+ * first injection creates the rollout; it has no durable receipts yet. */
 async function inject(host: CodexHost, nativeId: string, items: readonly LogItem[], context: ContinuationContext) {
   const injected = codexItems(await nativeMedia(items, context.log, context.conversationDir), context.earlier, true)
   if (!injected.length) return
@@ -178,20 +178,23 @@ async function inject(host: CodexHost, nativeId: string, items: readonly LogItem
   })
   const pending = new Set(injected.map((item) => item.id!))
   if (read.thread.path) {
-    fs.accessSync(read.thread.path, fs.constants.R_OK)
-    visitLinesBackwards(
-      read.thread.path,
-      (line) => {
-        try {
-          const row = JSON.parse(line)
-          if (row.type === 'response_item' && typeof row.payload?.id === 'string') pending.delete(row.payload.id)
-        } catch {
-          /* other/torn journal rows carry no accepted item */
-        }
-        return pending.size === 0
-      },
-      true,
-    )
+    try {
+      visitLinesBackwards(
+        read.thread.path,
+        (line) => {
+          try {
+            const row = JSON.parse(line)
+            if (row.type === 'response_item' && typeof row.payload?.id === 'string') pending.delete(row.payload.id)
+          } catch {
+            /* other/torn journal rows carry no accepted item */
+          }
+          return pending.size === 0
+        },
+        true,
+      )
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
   }
   const missing = injected.filter((item) => pending.has(item.id!))
   if (missing.length) await host.rpc.request('thread/inject_items', { threadId: nativeId, items: missing })

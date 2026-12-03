@@ -272,38 +272,65 @@ it('background resume supplies a valid transport even for disabled MCP servers',
   expect(proc.requests('turn/start')).toHaveLength(0)
 })
 
-it('uses durable native receipts after acceptance followed by a failed response', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
-  const rollout = path.join(dir, 'rollout.jsonl')
-  fs.writeFileSync(rollout, '')
-  let fail = true
-  const { proc, host } = setup({
-    'thread/read': () => ({ thread: { path: rollout } }),
-    'thread/inject_items': (p) => {
-      fs.appendFileSync(
+it.each(['absent', 'empty', 'partial'].flatMap((initial) => ['open', 'background'].map((mode) => ({ initial, mode }))))(
+  'uses durable receipts with an initially $initial rollout in $mode delivery after a failed response',
+  async ({ initial, mode }) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+    const rollout = path.join(dir, 'rollout.jsonl')
+    if (initial !== 'absent') {
+      const accepted = initial === 'partial' ? codexItems(conversation(), undefined, true).slice(0, 2) : []
+      fs.writeFileSync(
         rollout,
-        p.items.map((payload: unknown) => JSON.stringify({ type: 'response_item', payload })).join('\n') + '\n',
+        accepted.map((payload) => JSON.stringify({ type: 'response_item', payload }) + '\n').join(''),
       )
-      if (fail) {
-        fail = false
-        throw new Error('response lost after native flush')
-      }
-      return {}
-    },
-  })
+    }
+    let fail = true
+    const { proc, host } = setup({
+      'thread/read': () => ({ thread: { path: rollout } }),
+      'thread/inject_items': (p) => {
+        fs.appendFileSync(
+          rollout,
+          p.items.map((payload: unknown) => JSON.stringify({ type: 'response_item', payload })).join('\n') + '\n',
+        )
+        if (fail) {
+          fail = false
+          throw new Error('response lost after native flush')
+        }
+        return {}
+      },
+    })
+    const detach =
+      mode === 'open' ? host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} }) : () => {}
+    const sync = mode === 'open' ? codexContinuation.syncOpen! : codexContinuation.sync!
+    try {
+      await expect(sync(target, conversation(), context)).rejects.toThrow('response lost')
+      expect(await sync(target, conversation(), context)).toEqual({ kind: 'delivered' })
+      expect(proc.requests('thread/inject_items')).toHaveLength(1)
+      const rows = fs
+        .readFileSync(rollout, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).payload.id)
+      expect(new Set(rows).size).toBe(rows.length)
+      expect(rows).toEqual(codexItems(conversation(), undefined, true).map((item) => item.id))
+    } finally {
+      detach()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)
+
+it.each(['EACCES', 'EIO'])('does not inject without readable receipts on %s', async (code) => {
+  const { proc, host } = setup({ 'thread/read': () => ({ thread: { path: '/unreadable-rollout.jsonl' } }) })
   const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
+  const read = vi.spyOn(fs, 'openSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('cannot read durable receipts'), { code })
+  })
   try {
-    await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toThrow('response lost')
-    expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
-    expect(proc.requests('thread/inject_items')).toHaveLength(1)
-    const rows = fs
-      .readFileSync(rollout, 'utf8')
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line).payload.id)
-    expect(new Set(rows).size).toBe(rows.length)
+    await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toMatchObject({ code })
+    expect(proc.requests('thread/inject_items')).toHaveLength(0)
   } finally {
+    read.mockRestore()
     detach()
-    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
