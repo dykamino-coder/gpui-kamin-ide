@@ -128,7 +128,7 @@ async function findBashAsync(): Promise<string> {
 /**
  * Caller execution duration, independently capped by the server's task deadline.
  */
-export function shellTimeout(input: Record<string, unknown>, context?: ToolCallContext): number {
+function shellTimeout(input: Record<string, unknown>, context?: ToolCallContext): number {
   const requested = typeof input.timeout === 'number' && Number.isFinite(input.timeout)
     ? Math.max(1, Math.min(input.timeout, 1_800_000))
     : 1_500_000
