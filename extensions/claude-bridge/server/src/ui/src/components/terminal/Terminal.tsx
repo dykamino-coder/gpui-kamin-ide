@@ -8,7 +8,7 @@ import { codexAccountEventAt } from '../../signals/server'
 import { EngineCard, EngineIcon } from '../dashboard/EngineCards'
 import {
   dashboardEngines,
-  engineInventoryState,
+  refreshEngineSnapshots,
   emptyEngineInventoryMessage,
   requestedTerminalCommand,
 } from '../../signals/engines'
@@ -43,23 +43,10 @@ export function Terminal() {
   const [usageHint, setUsageHint] = useState<string | null>(null)
 
   useEffect(() => {
-    let disposed = false
-    const refresh = () =>
-      api
-        .getEngines()
-        .then((data) => {
-          if (!disposed) {
-            dashboardEngines.value = data.engines
-            engineInventoryState.value = 'ready'
-          }
-        })
-        .catch(() => {
-          if (!disposed) engineInventoryState.value = 'error'
-        })
+    const refresh = () => refreshEngineSnapshots().catch(() => {})
     void refresh()
     const timer = setInterval(() => void refresh(), 30_000)
     return () => {
-      disposed = true
       clearInterval(timer)
     }
   }, [])
@@ -479,7 +466,7 @@ export function Terminal() {
           <EngineCard
             engine={selected}
             refresh={async () => {
-              dashboardEngines.value = (await api.getEngines(true)).engines
+              await refreshEngineSnapshots(true, selected.id)
             }}
           />
         </div>

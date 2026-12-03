@@ -37,6 +37,7 @@ vi.mock('node-pty', () => ({
 }))
 vi.mock('../../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('../../config/settings', () => ({ injectProxyEnv: vi.fn() }))
+vi.mock('./usage-control', () => ({ captureControlUsage: vi.fn().mockRejectedValue(new Error('unsupported control')) }))
 
 beforeEach(() => {
   vi.resetModules()

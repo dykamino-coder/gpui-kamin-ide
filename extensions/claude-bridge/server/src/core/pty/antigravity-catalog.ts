@@ -7,6 +7,7 @@ import { AGY_CLI_ENV, agyCommand, engineDescriptor } from '../engine/engines'
 import { devCli } from './dev-cli'
 import { buildInteractiveEnv } from './session-env'
 import { prepareAntigravityHome } from './antigravity-home'
+import { observationTime } from '../engine/observation'
 
 export type AgyModel = { id: string; name: string }
 
@@ -126,9 +127,14 @@ const CATALOG_TTL_MS = 10 * 60_000
 /** A failed read (signed out, no network) is not retried for this long: a
  *  polling dashboard must not start the 280 MB CLI on every request. */
 const FAILURE_TTL_MS = 30_000
-let catalog: { at: number; models: AgyModel[] } | undefined
+type ModelObservation = { at: number; observedAt: string; models: AgyModel[] }
+let catalog: ModelObservation | undefined
 let failedAt = 0
-let loading: Promise<AgyModel[]> | undefined
+let loading: Promise<ModelObservation> | undefined
+
+export function antigravityModelObservation(): ModelObservation | undefined {
+  return catalog
+}
 
 /** The last list read, while fresh; null before the first read. */
 export function cachedAntigravityModels(): AgyModel[] | null {
@@ -143,9 +149,13 @@ export function lastAntigravityModels(): AgyModel[] | null {
 
 /** `agy models` of the shared account; one read at a time, kept 10 minutes.
  *  Within 30 s of a failure it fails at once, unless `fresh` asks again. */
-export function loadAntigravityModels(fresh = false): Promise<AgyModel[]> {
+export async function loadAntigravityModels(fresh = false): Promise<AgyModel[]> {
+  return (await loadAntigravityModelObservation(fresh)).models
+}
+
+export function loadAntigravityModelObservation(fresh = false): Promise<ModelObservation> {
   const cached = fresh ? null : cachedAntigravityModels()
-  if (cached) return Promise.resolve(cached)
+  if (cached) return Promise.resolve(catalog!)
   if (!fresh && !loading && Date.now() - failedAt < FAILURE_TTL_MS)
     return Promise.reject(new Error('Antigravity model list is unavailable'))
   loading ??= runAntigravityCommand(['models'])
@@ -156,8 +166,9 @@ export function loadAntigravityModels(fresh = false): Promise<AgyModel[]> {
         throw new Error('Antigravity model list is unavailable')
       }
       failedAt = 0
-      catalog = { at: Date.now(), models }
-      return models
+      const observation = { at: Date.now(), observedAt: observationTime(), models }
+      catalog = observation
+      return observation
     })
     .finally(() => (loading = undefined))
   return loading

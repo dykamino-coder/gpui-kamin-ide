@@ -18,6 +18,13 @@ it('reports a missing store as signed out without running the CLI', () => {
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(os.tmpdir(), 'cxadmin6-absent-home'))
   expect(antigravityAccount(true)).toEqual({ loggedIn: false, error: null })
 })
+it('persists a confirmed sign-out after a previous successful turn across ordinary polls', () => {
+  vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(os.tmpdir(), 'cxadmin6-absent-home'))
+  observeAntigravitySignIn(true)
+  expect(antigravityAccount(true).loggedIn).toBe(false)
+  expect(antigravityAccount().loggedIn).toBe(false)
+  expect(antigravityAccount().loggedIn).toBe(false)
+})
 it('uses only file metadata and exposes a safe reason when the check fails', () => {
   vi.spyOn(fs, 'readdirSync').mockReturnValue(['antigravity-oauth-token'] as never)
   vi.spyOn(fs, 'statSync').mockReturnValue({ isFile: () => true, size: 10 } as never)
@@ -42,6 +49,8 @@ it('keeps the token-file guess out of chat admission: only an observed sign-in c
 // The card reads agy's model list, default model and quotas with short agy
 // commands; this unit test runs no agy (antigravity.test.ts runs the fake one).
 vi.mock('./antigravity-catalog', () => ({
+  antigravityModelObservation: () => null,
+  loadAntigravityModelObservation: () => Promise.reject(new Error('not run here')),
   lastAntigravityModels: () => null,
   cachedAntigravityModels: () => null,
   loadAntigravityModels: () => Promise.reject(new Error('not run here')),
@@ -50,11 +59,18 @@ vi.mock('./antigravity-usage', () => ({
   forgetAntigravityUsage: () => {},
   cachedAntigravityUsage: () => null,
   lastAntigravityUsage: () => null,
+  lastAntigravityBuckets: () => undefined,
   loadAntigravityUsage: () => Promise.reject(new Error('not run here')),
 }))
 vi.mock('./antigravity-default-model', () => ({
   antigravityDefaultModel: () => null,
   loadAntigravityDefaultModel: () => Promise.reject(new Error('not run here')),
+}))
+vi.mock('../engine/engine-auth', () => ({
+  claudeAuth: () => ({ status: async () => ({ loggedIn: false }) }),
+}))
+vi.mock('../dashboard/controllers/account', () => ({
+  loadDashboardAccount: async () => ({}),
 }))
 it('shows no TLS setting for engines whose connections the Bridge does not make', async () => {
   const { antigravityCardDriver, claudeCardDriver, codexCardDriver } = await import('../engine/card-drivers')

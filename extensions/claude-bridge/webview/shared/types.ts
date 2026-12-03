@@ -3,6 +3,7 @@ export type { SubmissionUpdate } from './submission-queue'
 
 // Server URL and connection state
 export interface SessionUsageWindow {
+  scope?: string
   /** `five_hour` | `seven_day` (status-line `rate_limits.*`) */
   id: string
   label: string

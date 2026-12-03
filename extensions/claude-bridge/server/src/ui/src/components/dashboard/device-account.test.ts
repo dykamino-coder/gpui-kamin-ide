@@ -28,7 +28,8 @@ it('uses only the selected device-code engine API for status, login, cancel and 
   await vi.waitFor(() => expect(fetch.mock.calls.some(([path]) => path.endsWith('/logout'))).toBe(true))
   const paths = fetch.mock.calls.map(([path]) => path)
   expect(paths).toContain('/api/engines/fixture-device/account/status?force=true')
-  expect(paths).toContain('/api/engines/fixture-device/account/limits?force=true')
+  // Limits come from the registry card snapshot, not a second device-only fetch.
+  expect(paths.some((path) => path.includes('/limits'))).toBe(false)
   for (const command of ['login', 'cancel', 'logout']) {
     expect(paths).toContain(`/api/engines/fixture-device/account/${command}`)
   }

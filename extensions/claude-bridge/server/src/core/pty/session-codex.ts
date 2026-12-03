@@ -32,7 +32,7 @@ import {
   loginRequired,
 } from '../codex/codex-errors'
 import { codexUnavailableReason, type CodexRuntime } from '../codex/codex-runtime'
-import { limitWindowLabel, type EngineRateLimits } from '../../shared/engine-rate-limits'
+import { codexLimitWindows, type EngineRateLimits } from '../../shared/engine-rate-limits'
 import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { JsonRpcError } from '../codex/jsonrpc'
 import { CodexConsoleRenderer, consoleBanner } from '../codex/console-render'
@@ -285,21 +285,18 @@ export function codexModel(model: string | null | undefined): string | undefined
  *  windows take the ids the Claude status line uses, so the row labels them
  *  alike; context fields stay null (codex reports its window per response). */
 export function codexPlanUsage(limits: EngineRateLimits, model: string | null, effort: string | null): SessionUsage {
-  const account = limits.buckets.find((b) => b.id === 'codex') ?? limits.buckets.find((b) => b.id === null)
-  const windows: SessionUsageWindow[] = []
-  for (const [slot, w] of [
-    ['primary', account?.primary],
-    ['secondary', account?.secondary],
-  ] as const) {
-    if (!w) continue
-    const id = w.windowMinutes === 300 ? 'five_hour' : w.windowMinutes === 7 * 24 * 60 ? 'seven_day' : `codex_${slot}`
-    windows.push({
-      id,
-      label: limitWindowLabel(w.windowMinutes, 'Plan limit'),
-      percent: w.usedPercent,
-      resetsAt: w.resetsAt === null ? null : new Date(w.resetsAt).toISOString(),
-    })
-  }
+  const account =
+    limits.buckets.find((b) => b.id === 'codex') ??
+    (limits.buckets.length === 1 && limits.buckets[0]?.id === null ? limits.buckets[0] : undefined)
+  const windows: SessionUsageWindow[] = codexLimitWindows({ ...limits, buckets: account ? [account] : [] }).map(
+    (window) => ({
+      id: window.chatId,
+      label: window.label,
+      scope: window.scope,
+      percent: window.usedPercent,
+      resetsAt: window.resetsAt,
+    }),
+  )
   const at = new Date(limits.readAt).toISOString()
   return {
     windows,
