@@ -24,7 +24,11 @@ describe('Claude card refresh', () => {
       }),
     )
     setClaudeAuthForTests(new ClaudeAuthMonitor({ probe }))
-    expect(await claudeCardDriver.account(true)).toEqual({ loggedIn, error: null })
+    expect(await claudeCardDriver.account(true)).toMatchObject({
+      loggedIn,
+      error: null,
+      observedAt: expect.any(String),
+    })
     const details = await claudeCardDriver.details(true)
     expect(details.accountSnapshot?.errors).toEqual([])
     expect(probe).toHaveBeenCalledTimes(1)

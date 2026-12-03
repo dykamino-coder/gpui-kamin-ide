@@ -1,10 +1,16 @@
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../shared/engine-account'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 import type { DashboardEngine, EngineCardDetails } from '../../shared/dashboard-engines'
+import type { EngineAccountSnapshot } from '../../shared/engine-account-snapshot'
+
+export type EngineAuthObservation = DashboardEngine['account'] & {
+  observedAt?: string
+  snapshot?: Pick<EngineAccountSnapshot, 'email' | 'plan' | 'tokenExpiresAt' | 'signInExpiresAt'>
+}
 
 /** Shared read contract; interactive sign-in remains with the CLI driver. */
 export interface EngineAdminDriver {
-  account(fresh: boolean): Promise<DashboardEngine['account'] & { observedAt?: string }>
+  account(fresh: boolean): Promise<EngineAuthObservation>
   details(fresh: boolean): Promise<EngineCardDetails>
 }
 

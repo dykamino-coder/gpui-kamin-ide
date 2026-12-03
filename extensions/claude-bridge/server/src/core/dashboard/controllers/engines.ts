@@ -11,6 +11,7 @@ import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
 import { normalizeAccountSnapshot } from '../../../shared/engine-account-snapshot'
 import { observationTime } from '../../engine/observation'
+import type { EngineAuthObservation } from '../../engine/admin-driver'
 
 export const engineAdminDeps = {
   cli: engineCliStatus,
@@ -67,11 +68,13 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             error: null,
           }
           let authAt: string | undefined
+          let authSnapshot: EngineAuthObservation['snapshot']
           if (cli.available || !descriptor.runnable) {
             try {
               const observation = await deps.account(descriptor.id, fresh)
               account = { loggedIn: observation.loggedIn, error: observation.error }
               authAt = observation.observedAt
+              authSnapshot = observation.snapshot
             } catch (error) {
               account = { loggedIn: null, error: accountRequestError(error, 'Account check') }
             }
@@ -107,6 +110,15 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
               : Promise.resolve(undefined),
           ])
           const resultDetails = details as NonNullable<DashboardEngine['details']>
+          if (authSnapshot) {
+            resultDetails.accountSnapshot = {
+              ...(resultDetails.accountSnapshot ?? emptyAccountSnapshot()),
+              email: authSnapshot.email,
+              plan: authSnapshot.plan,
+              tokenExpiresAt: authSnapshot.tokenExpiresAt,
+              signInExpiresAt: authSnapshot.signInExpiresAt,
+            }
+          }
           if (errors.length) {
             const snapshot = resultDetails?.accountSnapshot ?? emptyAccountSnapshot()
             snapshot.errors.push(...errors)

@@ -21,26 +21,23 @@ export const claudeCardDriver: EngineAdminDriver = {
   async account(fresh) {
     const monitor = (await import('./engine-auth')).claudeAuth()
     const status = await monitor.status({ fresh })
+    const { loadDashboardAccount } = await import('../dashboard/controllers/account')
+    const account = status.loggedIn ? await loadDashboardAccount(false, status.account ?? {}) : {}
     return {
       loggedIn: status.loggedIn,
       error: status.loggedIn === null ? 'Claude auth status check failed; try refreshing' : null,
       observedAt: status.observedAt,
+      snapshot: claudeSnapshot(account, null),
     }
   },
   async details(fresh) {
-    const [{ loadDashboardAccount }, { captureUsage }] = await Promise.all([
-      import('../dashboard/controllers/account'),
-      import('../server/utils/usage-capture'),
-    ])
+    const { captureUsage } = await import('../server/utils/usage-capture')
     // The inventory already awaited account(fresh); reuse that exact probe.
     const status = await (await import('./engine-auth')).claudeAuth().status()
-    const [account, usage] = await Promise.all([
-      status.loggedIn ? loadDashboardAccount(false, status.account ?? {}) : {},
-      status.loggedIn ? captureUsage(fresh) : null,
-    ])
+    const usage = status.loggedIn ? await captureUsage(fresh) : null
     return {
       defaultModel: DEFAULT_SESSION_MODEL,
-      accountSnapshot: claudeSnapshot(account, usage),
+      accountSnapshot: claudeSnapshot({}, usage),
       network: await network(tlsVerificationEnabled()),
     }
   },
@@ -54,14 +51,14 @@ export const codexCardDriver: EngineAdminDriver = {
       loggedIn: status.checkFailed ? null : status.loggedIn,
       error: status.checkFailed ? (status.error?.message ?? 'ChatGPT account check failed') : null,
       observedAt: status.observedAt,
+      snapshot: codexSnapshot(status, null),
     }
   },
   async details(fresh) {
     const runtime = (await import('../codex/codex-runtime')).codexRuntime()
     let usageError: string | undefined
-    const [models, account, limits] = await Promise.all([
+    const [models, limits] = await Promise.all([
       runtime.recentModels().catch(() => null),
-      runtime.accountStatus(),
       (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh).catch((error) => {
         usageError = accountRequestError(error, 'Usage request')
         return null
@@ -86,7 +83,7 @@ export const codexCardDriver: EngineAdminDriver = {
     )
     const defaultModel = models?.find((m) => m.isDefault)?.model
     return {
-      accountSnapshot: codexSnapshot(account, limits, usageError),
+      accountSnapshot: codexSnapshot({}, limits, usageError),
       ...(models ? { models: models.length } : {}),
       ...(defaultModel ? { defaultModel } : {}),
       ...(quotas?.length ? { quotas } : {}),

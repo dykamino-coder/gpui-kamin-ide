@@ -87,7 +87,12 @@ describe('registry-driven administrative inventory', () => {
       const { app, deps, put } = fixture()
       const auth = '2026-12-03T01:00:00.000Z'
       const quotas = '2026-12-03T00:00:00.000Z'
-      vi.mocked(deps.account).mockResolvedValue({ loggedIn: true, error: null, observedAt: auth })
+      vi.mocked(deps.account).mockResolvedValue({
+        loggedIn: true,
+        error: null,
+        observedAt: auth,
+        snapshot: { email: 'auth@example.test', plan: 'Max', signInExpiresAt: '2027-01-01T00:00:00Z' },
+      })
       vi.mocked(deps.details).mockResolvedValue({
         accountSnapshot: {
           email: 'owner@example.test',
@@ -105,6 +110,11 @@ describe('registry-driven administrative inventory', () => {
       expect(before.observedAt.auth).toBe(auth)
       expect(after.observedAt.auth).toBe(auth)
       expect(after.observedAt.quotas).toBe(quotas)
+      expect(after.details.accountSnapshot).toMatchObject({
+        email: 'auth@example.test',
+        plan: 'Max',
+        signInExpiresAt: '2027-01-01T00:00:00Z',
+      })
       expect(after.enabled).toBe(!before.enabled)
       expect(Date.parse(saved.observedAt)).toBeGreaterThan(Date.parse(before.observedAt.settings))
       expect(Date.parse(after.observedAt.settings)).toBeGreaterThan(Date.parse(saved.observedAt))
