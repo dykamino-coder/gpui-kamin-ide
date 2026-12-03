@@ -28,17 +28,18 @@ pub(super) fn slice(
         let Some(cut) = cuts.get(&path[..end]) else {
             continue;
         };
+        let size: &mut gpui::Size<Pixels> = &mut bounds.size;
         let (start, extent, low, high) = if cut.vertical {
             (
                 &mut bounds.origin.x,
-                &mut bounds.size.width,
+                &mut size.width,
                 cut.bounds.left(),
                 cut.bounds.right(),
             )
         } else {
             (
                 &mut bounds.origin.y,
-                &mut bounds.size.height,
+                &mut size.height,
                 cut.bounds.top(),
                 cut.bounds.bottom(),
             )

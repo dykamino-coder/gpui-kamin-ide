@@ -41,10 +41,11 @@ impl LayoutCapture {
 
     /// Runs after layout calculation/placement, including trees owned by nested adapters.
     pub fn observer(&self) -> Rc<dyn Fn(&Window)> {
-        let capture = self.clone();
+        let capture: LayoutCapture = self.clone();
         Rc::new(move |window| {
-            let mut captured = capture.0.borrow_mut();
+            let mut captured: std::cell::RefMut<'_, Captured> = capture.0.borrow_mut();
             let Captured { trees, nodes, .. } = &mut *captured;
+            let nodes: &mut HashMap<(BoxId, u32), Probe> = nodes;
             let Some(keys) = trees.get(&window.layout_tree_id()) else {
                 return;
             };

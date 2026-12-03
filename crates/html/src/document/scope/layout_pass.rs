@@ -164,7 +164,7 @@ impl Document {
     }
 
     fn layout_inputs(&self, opts: &RenderOpts, window: &Window) -> LayoutInputs {
-        let mut text = opts.text.clone();
+        let mut text: gpui::TextStyle = opts.text.clone();
         text.color = gpui::TextStyle::default().color;
         text.background_color = None;
         text.underline = None;
