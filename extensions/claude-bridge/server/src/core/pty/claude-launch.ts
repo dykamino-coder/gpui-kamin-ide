@@ -33,6 +33,7 @@ import { modelForResumeWithSelection } from './model-selection'
 import { effortForResume } from './effort-selection'
 import { repairTranscriptForResume, lastModelEntryForResume } from './session-resume-helpers'
 import { startNativeMitm } from '../proxy/native-mitm'
+import { claudeUpstreamProxy } from '../network/transport'
 import { buildCliCaBundle } from '../proxy/outbound-tls'
 import { getStreamingSettings } from '../proxy/streaming-settings'
 import { withSyncSnapshotLock } from '../sync/lock'
@@ -192,13 +193,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       // Without this look-up, MITM tls.connect goes direct to api.anthropic.com
       // from inside a corp network → ECONNRESET / TLS RST.
       const { getSetting } = await import('../config/settings')
-      const upstream =
-        getSetting('httpsProxy') ||
-        getSetting('httpProxy') ||
-        process.env.https_proxy ||
-        process.env.HTTPS_PROXY ||
-        process.env.http_proxy ||
-        process.env.HTTP_PROXY
+      const upstream = claudeUpstreamProxy()
       // Per-user visibility filters, shared by the old-client (onEntryUpdate)
       // and new-client (onSnapshot) paths so both honor showSideQuests /
       // showThinkingStream identically.

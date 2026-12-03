@@ -167,6 +167,7 @@ describe('admin API discovery', () => {
       '/api/download/check',
       '/api/dashboard/status',
       '/api/dashboard/engines',
+      '/api/dashboard/network-check',
       '/api/dashboard/config',
       '/api/dashboard/proxy-settings',
       '/api/dashboard/account',

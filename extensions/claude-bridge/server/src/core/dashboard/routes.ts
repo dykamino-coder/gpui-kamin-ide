@@ -22,6 +22,7 @@ import { registerCostRoutes } from './controllers/costs'
 import { registerTranscriptExportRoutes } from './controllers/transcripts-export'
 import { registerMcpReportRoutes } from './controllers/mcp-report'
 import { registerTerminalRoutes } from './controllers/terminal'
+import { registerNetworkCheckRoutes } from './controllers/network-check'
 
 export function createDashboardRoutes(): Hono {
   const api = new Hono()
@@ -50,6 +51,7 @@ export function createDashboardRoutes(): Hono {
   registerTranscriptExportRoutes(api)
   registerMcpReportRoutes(api)
   registerTerminalRoutes(api)
+  registerNetworkCheckRoutes(api)
 
   return api
 }
