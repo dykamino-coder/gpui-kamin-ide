@@ -7,6 +7,42 @@ export const num = z.number()
 export const bool = z.boolean()
 export const nullableString = str.nullable()
 export const dashboardEngineId = z.enum(ADMIN_ENGINES.map((engine) => engine.id))
+const engineTimes = z.object({
+  auth: str,
+  quotas: str,
+  settings: str,
+  statistics: str,
+  models: str,
+  defaultModel: str,
+  cli: str,
+  network: str,
+})
+const engineIdentity = z.object({
+  email: nullableString,
+  plan: nullableString,
+  tokenExpiresAt: nullableString.optional(),
+  signInExpiresAt: nullableString.optional(),
+})
+const engineSnapshot = engineIdentity.extend({
+  state: z.enum(['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error', 'cli-unavailable']).optional(),
+  usageAllowed: bool.nullable().optional(),
+  credits: z.object({ hasCredits: bool, unlimited: bool, balance: nullableString }).nullable().optional(),
+  reached: z.array(z.object({ scope: str, reason: str })).optional(),
+  notReported: z.array(z.object({ id: str, label: str, cli: str, detail: str })).optional(),
+  windows: z.array(
+    z.object({
+      id: str,
+      label: str,
+      scope: str,
+      usedPercent: num,
+      resetsAt: nullableString,
+      resetText: nullableString.optional(),
+      stale: bool.optional(),
+    }),
+  ),
+  observedAt: nullableString,
+  errors: z.array(str),
+})
 export const dashboardEngine = z.object({
   id: dashboardEngineId,
   displayName: str,
@@ -25,6 +61,7 @@ export const dashboardEngine = z.object({
   accountSource: z.literal('dashboard-account').nullable(),
   runnable: bool,
   enabled: bool,
+  observedAt: engineTimes,
   capabilities: z.object({
     login: z.enum(['terminal', 'device-code', 'pending']),
     models: z.enum(['history', 'catalog', 'pending']),
@@ -36,17 +73,22 @@ export const dashboardEngine = z.object({
     plugins: z.literal(false),
     permissions: z.literal(false),
   }),
-  cli: z.object({ available: bool, version: nullableString, reason: nullableString }),
+  cli: z.object({ available: bool, version: nullableString, reason: nullableString, observedAt: str.optional() }),
   account: z.object({ loggedIn: bool.nullable(), error: nullableString }),
   details: z
     .object({
       models: num.optional(),
       defaultModel: str.optional(),
+      accountSnapshot: engineSnapshot.optional(),
+      authSnapshot: engineIdentity.optional(),
+      quotaSnapshot: engineSnapshot.optional(),
+      observedAt: engineTimes.partial().optional(),
       quotas: z
         .array(z.object({ label: str, description: str.optional(), remaining: num, limit: num, unit: str }))
         .optional(),
       quotasAt: str.optional(),
       usage: z.object({ inputTokens: num, outputTokens: num }).optional(),
+      statisticsError: str.optional(),
       network: z.object({ proxy: bool, tlsVerify: bool.optional() }).optional(),
     })
     .optional(),
@@ -151,14 +193,14 @@ export const usage = z.object({
       resetsAt: nullableString,
       resetText: nullableString,
       observedAt: str,
-      source: z.enum(['statusline', 'tui-compatibility']),
+      source: z.enum(['control', 'statusline', 'tui-compatibility']),
       freshness: z.enum(['fresh', 'stale']),
       reason: nullableString,
     }),
   ),
   observedAt: str,
   attemptedAt: str,
-  source: z.enum(['statusline', 'tui-compatibility', 'unavailable']),
+  source: z.enum(['control', 'statusline', 'tui-compatibility', 'unavailable']),
   claudeCodeVersion: nullableString,
   state: z.enum(['complete', 'partial', 'unavailable']),
   reason: nullableString,

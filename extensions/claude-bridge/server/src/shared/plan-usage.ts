@@ -1,4 +1,4 @@
-export type UsageSource = 'statusline' | 'tui-compatibility' | 'unavailable'
+export type UsageSource = 'control' | 'statusline' | 'tui-compatibility' | 'unavailable'
 export interface UsageWindow {
   id: string
   label: string

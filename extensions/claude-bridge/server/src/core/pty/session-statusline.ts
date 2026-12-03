@@ -63,6 +63,7 @@ process.stdin.on('end', () => {
 `
 
 export interface SessionUsageWindow {
+  scope?: string
   id: string
   label: string
   percent: number
