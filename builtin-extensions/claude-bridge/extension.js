@@ -47755,7 +47755,11 @@ var ConnectionManager = class _ConnectionManager {
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") this.claudePermissions = value;
+        if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") {
+          this.claudePermissions = value;
+          const info = _ConnectionManager.engines.find((info2) => info2.id === this.getEngine());
+          if (info?.workspacePermissionsFollowMode && value?.selected) this.setPermissionMode(value.selected);
+        }
       },
       noteCollaboration: (value, id) => {
         if (!id || id === this.getSessionId()) this.codexCollaboration = value;

@@ -64,6 +64,8 @@ export class AntigravityTranscript {
   bytesRead = 0
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'
+  /** Native history replaced an earlier turn, rather than merely closing a picker. */
+  rewound?: () => void
 
   constructor(
     readonly input: string,
@@ -333,6 +335,7 @@ export class AntigravityTranscript {
     this.cursor.calls = []
     this.cursor.gaps = []
     this.cursor.branch = (this.cursor.branch ?? 0) + 1
+    this.rewound?.()
   }
 
   private saveCursor(): void {

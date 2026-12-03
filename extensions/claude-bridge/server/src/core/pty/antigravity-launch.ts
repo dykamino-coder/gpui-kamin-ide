@@ -44,9 +44,11 @@ import { antigravityTitle } from './antigravity-title'
 import { autoCompactThreshold } from './auto-compact'
 import {
   cancelTerminalCommand,
+  awaitTerminalCommandHistory,
   driverSettles,
   refuseTerminalCommand,
   settleTerminalCommand,
+  settleTerminalCommandHistory,
 } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
@@ -369,6 +371,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
     // and the boundary says it was asked for, as Claude's manual compaction.
     nextTranscript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
+    nextTranscript.rewound = () => {
+      if (session) settleTerminalCommandHistory(session, 'rewind', id)
+    }
     if (!session) throw new Error('Session not registered')
     // /clear starts an independent history; resuming the old one must not
     // follow a compaction link to this new conversation.
@@ -1138,15 +1143,16 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
     })
     prepareAtFirstPrompt(session, (control) => loadBridgeTools(prompt, control))
-    // The prompt returning closes the picker, not necessarily a rewind. Only
-    // its confirmed selection commits; dismissal must not restore a draft.
+    // Enter fills agy's prompt; only a later native history change confirms
+    // the rewind. Dismissal is final and must not restore a draft.
     void (async () => {
       while (!cliLife.signal.aborted) {
         if (!(await nextOutput(AGY_REWIND_PICKER, REWIND_WATCH_MS, cliLife.signal))) continue
         rewindPicker = { selected: false }
         const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
         if (closed && session) {
-          if (rewindPicker.selected) settleTerminalCommand(session, 'rewind', conversation?.nativeId)
+          if (rewindPicker.selected && conversation)
+            awaitTerminalCommandHistory(session, 'rewind', conversation.nativeId)
           else cancelTerminalCommand(session, 'rewind')
         }
         rewindPicker = undefined

@@ -1233,14 +1233,15 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       await new Promise((resolve) => setTimeout(resolve, 200))
       client.send({ type: 'session:input', data: '\r' })
       await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
-      // The command ran once agy's picker closed: its queue item is settled.
-      await client.next(receipt('r-rewind', (f) => f.committed === true))
+      // Picking a message only fills agy's input; history has not changed yet.
+      expect(client.frames.some(receipt('r-rewind', (f) => f.committed === true))).toBe(false)
       client.send({ type: 'session:submitText', data: 'third', submissionId: 'r-3' })
       await client.next(
         receipt('r-3', (f) => f.state === 'read'),
         20_000,
       )
       await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain('Fake response: third')
+      await client.next(receipt('r-rewind', (f) => f.committed === true))
       const [second] = prompt('second')
       const [third] = prompt('third')
       // A sibling of the message rewound to: the chat drops the branch left behind.

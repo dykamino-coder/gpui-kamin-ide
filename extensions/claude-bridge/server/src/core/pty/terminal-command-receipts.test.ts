@@ -11,6 +11,8 @@ vi.mock('./session-io', () => ({
 import type { PtySession } from './types'
 import {
   driverSettles,
+  awaitTerminalCommandHistory,
+  settleTerminalCommandHistory,
   hasPendingTerminalCommand,
   replayTerminalCommandReceipts,
   refuseTerminalCommand,
@@ -216,4 +218,32 @@ describe('terminal command receipts', () => {
     settleTerminalCommand(agy, 'rewind', A)
     expect(settledIds()).toEqual(['rw'])
   })
+
+  it.each(['other conversation', 'selected conversation', 'session ended'])(
+    'a selected rewind waits for native history: %s',
+    (event) => {
+      const s = session()
+      s.engine = 'antigravity'
+      driverSettles(s)
+      trackTerminalCommand(s, 'rw', '/rewind', 1)
+      expect(hasPendingTerminalCommand(s)).toBe(true)
+      awaitTerminalCommandHistory(s, 'rewind', A)
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(sent).toEqual([])
+      // A later picker must not steal the selected command's native receipt.
+      trackTerminalCommand(s, 'later', '/rewind', 2)
+      if (event === 'session ended') closeTerminalCommands(s)
+      else settleTerminalCommandHistory(s, 'rewind', event === 'selected conversation' ? A : B)
+      expect(sent).toEqual(
+        event === 'session ended'
+          ? [
+              expect.objectContaining({ id: 'rw', rejected: true }),
+              expect.objectContaining({ id: 'later', rejected: true }),
+            ]
+          : event === 'selected conversation'
+            ? [expect.objectContaining({ id: 'rw', committed: true })]
+            : [],
+      )
+    },
+  )
 })

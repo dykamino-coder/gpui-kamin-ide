@@ -21,6 +21,8 @@ export interface PendingCommand {
   target?: string
   createdAt: number
   deliveredAt: number
+  /** Picker closed; the next turn may run, but only its history can confirm it. */
+  awaitingHistory?: boolean
   /** Owning queue stores and publishes the final receipt, including replay. */
   onSettled?: (outcome: TerminalCommandOutcome) => void
 }
@@ -84,7 +86,33 @@ export function untrackTerminalCommand(session: PtySession, id: string): void {
 
 /** Only one command may own the driver's completion/refusal observer. */
 export function hasPendingTerminalCommand(session: PtySession): boolean {
-  return observers.has(session) && !!pending.get(session)?.length
+  return observers.has(session) && !!pending.get(session)?.some((item) => !item.awaitingHistory)
+}
+
+/** A native selection may fill the prompt without changing history yet. */
+export function awaitTerminalCommandHistory(
+  session: PtySession,
+  source: SessionStartSource,
+  conversationId: string,
+): void {
+  const item = pending.get(session)?.findLast((item) => item.source === source && !item.awaitingHistory)
+  if (!item) return
+  item.target = conversationId.toLowerCase()
+  item.awaitingHistory = true
+}
+
+/** Only the selected conversation's observed history change confirms a selection. */
+export function settleTerminalCommandHistory(
+  session: PtySession,
+  source: SessionStartSource,
+  conversationId: string,
+): boolean {
+  const item = pending
+    .get(session)
+    ?.findLast((item) => item.source === source && item.awaitingHistory && item.target === conversationId.toLowerCase())
+  if (!item) return false
+  finish(session, item, { committed: true })
+  return true
 }
 
 /** SessionStart from this session's CLI: settle the newest preceding matching delivery.
