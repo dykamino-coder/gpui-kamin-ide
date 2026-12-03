@@ -3,7 +3,7 @@
 // same slug directory, so both are tailed, replayed, paged and indexed by the
 // one JsonlWatcher. Moved verbatim from createAdmittedSession (session-core).
 import { noteScheduledWakeups } from './scheduled-wakeup'
-import { declareConversationIdentity } from './session-conversation-identity'
+import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
@@ -16,6 +16,7 @@ import { sendToClient, socketWritable, trySendToClient } from './session-io'
 import { handleJsonlUserEntry } from './session-stats-recorder'
 import { accumulateJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import type { PtySession, SessionConfig } from './types'
+import type { JsonlEntry } from '../../shared/jsonl-types'
 
 export interface JsonlWiringHooks {
   /** Persist old→new id when the conversation file changes (auto-compact). */
@@ -52,6 +53,20 @@ function startJsonlWatcher(
   hooks: JsonlWiringHooks,
 ): JsonlWatcher {
   const sessionId = session.id
+  // Bind frames to this watcher's file, even while the launcher's next
+  // identity has already been announced and the old tail is being stopped.
+  let identityStamp = conversationIdentityStamp(session)
+  const captureSubagentSender = () => {
+    const owner = identityStamp
+    return (agentName: string, entries: JsonlEntry[], agentId?: string) =>
+      trySendToClient(session.ws, {
+        type: 'jsonl:subagent-entries',
+        ...owner,
+        agentName,
+        agentId,
+        entries: leanEntries(entries),
+      })
+  }
   const { tokenId, userName } = session
   // A multi-engine conversation shows the client its unified log (in the
   // conversation's own directory, already on disk); the engine's native
@@ -72,11 +87,12 @@ function startJsonlWatcher(
       if (!replay) noteScheduledWakeups(session, entries)
       return trySendToClient(session.ws, {
         type: 'jsonl:entries',
+        ...identityStamp,
         entries: leanEntries(entries),
         ...(replay ? { replay: true } : {}),
       })
     },
-    (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status }),
+    (status) => sendToClient(session.ws, { type: 'jsonl:status', ...status, ...identityStamp }),
     (entry) => handleJsonlUserEntry(session, entry),
     settingsDir,
     (conversationId, reason) => {
@@ -87,6 +103,7 @@ function startJsonlWatcher(
       // файла, а не воскрешал скомпакченный (инцидент «откат чата»).
       const prev = session.cliConversationId
       declareConversationIdentity(session, conversationId, reason !== 'resume' ? hooks.recordCompactLink : undefined)
+      identityStamp = conversationIdentityStamp(session)
       hooks.onConversationId?.(conversationId)
       // INC-2026-0070: every identity the client is told to adopt, old→new.
       // `discovered` with previousRef equal to conversationRef confirms the
@@ -144,19 +161,14 @@ function startJsonlWatcher(
         }
       })()
     },
-    (agentName, entries, agentId) =>
-      trySendToClient(session.ws, {
-        type: 'jsonl:subagent-entries',
-        agentName,
-        agentId,
-        entries: leanEntries(entries),
-      }),
+    captureSubagentSender(),
     () => resetJsonlStats(session),
     (entry) => accumulateJsonlStats(session, entry),
     // Bulk replay only goes out while the CURRENT socket (reattach swaps it)
     // is open and under the replay high-water mark.
     () => socketWritable(session.ws),
     config.history,
+    captureSubagentSender,
   )
   // Sub-agents of the running engine live under its native session.
   if (conversation) jsonlWatcher.subagentsDirOf = () => segmentSubagentsDir(conversation)

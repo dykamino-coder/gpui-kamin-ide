@@ -114,6 +114,161 @@ describe('Antigravity user configuration capability', () => {
     ).not.toHaveProperty('decision', 'deny')
   })
 
+  it.each(['write', 'rename', 'realpath', 'cleanup'] as const)(
+    'retries the same accepted generation after %s fails without opening tools',
+    async (operation) => {
+      const { write, session } = fixture()
+      session.state = 'running'
+      antigravityDriver.userConfiguration?.refresh(session)
+      const previous = path.dirname(fs.realpathSync(path.join(session.settingsDir, '.agents')))
+      write('alice/user/skills/retry/SKILL.md', 'ACCEPTED_AFTER_IO_FAILURE')
+      write(
+        'alice/user/settings.json',
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'echo permitted' }] }],
+          },
+        }),
+      )
+      const accepted = prepareAntigravityUserConfiguration(session)
+      accepted.activate()
+      const fail = () => {
+        throw new Error(`injected ${operation}`)
+      }
+      const originalWrite = fs.writeFileSync
+      const originalRename = fs.renameSync
+      const originalRealpath = fs.realpathSync
+      const originalRm = fs.rmSync
+      const failure =
+        operation === 'write'
+          ? vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+              if (String(file).endsWith('.bridge-config-revision')) return fail()
+              return originalWrite(file, ...args)
+            })
+          : operation === 'rename'
+            ? vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+                if (path.basename(String(from)) === 'pointer') return fail()
+                return originalRename(from, to)
+              })
+            : operation === 'realpath'
+              ? vi.spyOn(fs, 'realpathSync').mockImplementation((file, ...args) => {
+                  if (String(file) === path.join(session.settingsDir, '.agents')) return fail()
+                  return originalRealpath(file, ...args)
+                })
+              : vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+                  if (String(file) === previous) return fail()
+                  return originalRm(file, options)
+                })
+      expect(() => accepted.apply()).toThrow(`injected ${operation}`)
+      const native = { conversationId: 'parent', toolCall: { id: 'during-failure', name: 'mcp_bridge_Read', args: {} } }
+      expect(await antigravityUserHooks(session, 'PreToolUse', native)).toMatchObject({ decision: 'deny' })
+      expect(await antigravityUserHooks(session, 'PostToolUse', native)).toHaveProperty('overwriteResult')
+      failure.mockRestore()
+      expect(accepted.apply()).toBe(true)
+      expect(fs.readFileSync(path.join(session.settingsDir, '.agents/skills/retry/SKILL.md'), 'utf8')).toContain(
+        'ACCEPTED_AFTER_IO_FAILURE',
+      )
+      expect(
+        await antigravityUserHooks(session, 'PreToolUse', {
+          ...native,
+          toolCall: { ...native.toolCall, id: 'after-recovery' },
+        }),
+      ).not.toHaveProperty('decision', 'deny')
+      accepted.submitted?.()
+      accepted.dispose()
+      const same = prepareAntigravityUserConfiguration(session)
+      same.activate()
+      expect(same.apply()).toBe(false)
+      same.dispose()
+    },
+  )
+
+  it('keeps native reload owed when a post-publication realpath check fails', () => {
+    const { write, session } = fixture()
+    session.state = 'running'
+    write('alice/user/skills/retry/SKILL.md', 'POST_PUBLICATION_REALPATH')
+    const accepted = prepareAntigravityUserConfiguration(session)
+    accepted.activate()
+    const originalRename = fs.renameSync
+    const originalRealpath = fs.realpathSync
+    let published = false
+    const rename = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      const result = originalRename(from, to)
+      if (path.basename(String(from)) === 'pointer') published = true
+      return result
+    })
+    const realpath = vi.spyOn(fs, 'realpathSync').mockImplementation((file, ...args) => {
+      if (published && String(file) === path.join(session.settingsDir, '.agents'))
+        throw new Error('post-publication realpath unavailable')
+      return originalRealpath(file, ...args)
+    })
+    try {
+      accepted.apply()
+    } catch (error) {
+      expect(String(error)).toContain('post-publication realpath unavailable')
+    } finally {
+      realpath.mockRestore()
+      rename.mockRestore()
+    }
+    expect(published).toBe(true)
+    // A retry owns the already published snapshot, including its revision file.
+    // It must finish the reload without publishing that snapshot a second time.
+    const republish = vi.spyOn(fs, 'renameSync')
+    expect(accepted.apply()).toBe(true)
+    expect(republish).not.toHaveBeenCalled()
+    republish.mockRestore()
+    accepted.dispose()
+    const retry = prepareAntigravityUserConfiguration(session)
+    retry.activate()
+    expect(retry.apply()).toBe(true)
+    retry.submitted?.()
+    retry.dispose()
+  })
+
+  it.each(['realpath', 'cleanup'] as const)(
+    'retries replaced generation disposal after %s without releasing its successor',
+    async (operation) => {
+      const { write, session } = fixture()
+      antigravityDriver.userConfiguration?.refresh(session)
+      const first = prepareAntigravityUserConfiguration(session)
+      first.activate()
+      write(
+        'alice/user/settings.json',
+        JSON.stringify({
+          hooks: {
+            PreToolUse: [{ matcher: 'Write', hooks: [{ type: 'command', command: 'echo permitted' }] }],
+          },
+        }),
+      )
+      const successor = prepareAntigravityUserConfiguration(session)
+      successor.activate()
+      const failure =
+        operation === 'realpath'
+          ? vi.spyOn(fs, 'realpathSync').mockImplementation(() => {
+              throw new Error('disposal unavailable')
+            })
+          : vi.spyOn(fs, 'rmSync').mockImplementation(() => {
+              throw new Error('disposal unavailable')
+            })
+      expect(() => first.dispose()).toThrow('disposal unavailable')
+      failure.mockRestore()
+      expect(() => first.dispose()).not.toThrow()
+      const native = {
+        conversationId: 'parent',
+        toolCall: { id: 'successor-pending', name: 'mcp_bridge_Read', args: {} },
+      }
+      expect(await antigravityUserHooks(session, 'PreToolUse', native)).toMatchObject({ decision: 'deny' })
+      successor.apply()
+      expect(
+        await antigravityUserHooks(session, 'PreToolUse', {
+          ...native,
+          toolCall: { ...native.toolCall, id: 'successor-published' },
+        }),
+      ).not.toHaveProperty('decision', 'deny')
+      successor.dispose()
+    },
+  )
+
   it('materializes an exact session snapshot with project precedence and converted commands and agents', async () => {
     state.root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-config-'))
     const write = (rel: string, text: string) => {

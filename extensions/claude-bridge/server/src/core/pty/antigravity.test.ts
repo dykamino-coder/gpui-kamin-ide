@@ -16,7 +16,23 @@ const h = vi.hoisted(() => ({
   watches: [] as string[],
   apiErrors: vi.fn(async () => {}),
   models: new Map<string, string>(),
+  failEnter: false,
 }))
+vi.mock('./pty-launch', async (original) => {
+  const real = await original<typeof import('./pty-launch')>()
+  return {
+    ...real,
+    spawnInteractivePty: async (...args: Parameters<typeof real.spawnInteractivePty>) => {
+      const pty = await real.spawnInteractivePty(...args)
+      const write = pty.write.bind(pty)
+      pty.write = (data) => {
+        if (h.failEnter && data === '\r') throw new Error('injected Enter failure')
+        write(data)
+      }
+      return pty
+    },
+  }
+})
 // The model picked in a chat, kept in memory (the real store is the server's data dir).
 vi.mock('./model-selection', () => ({
   readModelSelection: (id: string) => (h.models.has(id) ? { model: h.models.get(id)!, at: '' } : null),
@@ -53,6 +69,7 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-agy-'))
   h.root = root
   h.watches.length = 0
+  h.failEnter = false
   vi.stubEnv('NODE_ENV', 'test')
   vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
   vi.stubEnv('BRIDGE_FAKE_CLI_HOME', root)
@@ -60,6 +77,7 @@ beforeEach(() => {
   vi.stubEnv('BRIDGE_ANTIGRAVITY_HOME', path.join(root, 'antigravity-home'))
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   const core = await import('./session-core')
   for (const session of sessions.splice(0)) {
     session.outputDebounce?.dispose()
@@ -1134,6 +1152,68 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(diagnostic).toContainEqual(expect.objectContaining({ reason: 'native conversation changed' }))
   }, 60000)
 
+  it('does not authorize a conversation change when writing Enter to the PTY fails', async () => {
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    const first = cli.session.cliConversationId
+    cli.session.pty.write('/clear')
+    h.failEnter = true
+    expect(() => cli.session.pty.write('\r')).toThrow('injected Enter failure')
+    const unauthorized = '00000000-0000-4000-8000-000000000001'
+    await cli.session.nativeHooks?.('Status', { conversationId: unauthorized, agent_state: 'idle' })
+    expect(cli.session.cliConversationId).toBe(first)
+    h.failEnter = false
+    cli.session.pty.write('\r')
+    await expect.poll(() => cli.session.cliConversationId, { timeout: 15000 }).not.toBe(first)
+    expect(cli.session.cliConversationId).not.toBe(unauthorized)
+  }, 60000)
+
+  it('retries a failed conversation pointer write and closes tools until publication succeeds', async () => {
+    const cli = await start()
+    const { sessionCliControl } = await import('./session-cli-control')
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    const first = cli.session.cliConversationId
+    // Deliver only the parser's clear: the hook is controlled deterministically.
+    cli.session.pty.write('/clear\r')
+    const write = fs.writeFileSync
+    const failure = vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+      if (String(file).includes('.bridge-agy-transcript-') && !String(file).includes(String(first)))
+        throw new Error('injected pointer failure')
+      return write(file, ...args)
+    })
+    const next = { conversationId: '00000000-0000-4000-8000-000000000002', agent_state: 'idle' }
+    await cli.session.nativeHooks?.('Status', next)
+    expect(cli.session.cliConversationId).toBe(first)
+    const tool = { ...next, toolCall: { id: 'blocked', name: 'mcp_bridge_Read', args: {} } }
+    expect(await cli.session.nativeHooks?.('PreToolUse', tool)).toMatchObject({ decision: 'deny' })
+    expect(await cli.session.nativeHooks?.('PostToolUse', tool)).toHaveProperty('overwriteResult')
+    failure.mockRestore()
+    await cli.session.nativeHooks?.('Status', next)
+    expect(cli.session.cliConversationId).toBe(next.conversationId)
+    expect(await cli.session.nativeHooks?.('PreToolUse', tool)).toMatchObject({ decision: 'auto_approve' })
+    expect(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(cli.session.settingsDir, `.bridge-agy-transcript-${next.conversationId}.json`),
+          'utf8',
+        ),
+      ),
+    ).toHaveProperty('path')
+  }, 60000)
+
   it('follows the conversation agy names whatever transcript path its hooks report', async () => {
     // On the acceptance server (agy 1.5.21) Bridge refused every hook and status
     // payload: no working state, no transcript, Bridge tools denied.
@@ -1964,6 +2044,64 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     cli.session.pty.write('hello\r')
     await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(before)
   }, 40000)
+
+  it('keeps the title source and journal together when /clear crosses the title poll deadline', async () => {
+    const cli = await start()
+    cli.session.pty.write('first text\r')
+    await expect
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
+        timeout: 15000,
+      })
+      .toBe('Fake response: first text')
+    const { sessionCliControl } = await import('./session-cli-control')
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    const first = cli.session.cliConversationId!
+    const next = '00000000-0000-4000-8000-000000000003'
+    const { prepareAntigravityHome } = await import('./antigravity-home')
+    const { default: Database } = await import('better-sqlite3')
+    const db = new Database(path.join(prepareAntigravityHome().appDir, 'conversation_summaries.db'))
+    try {
+      db.exec('CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT)')
+      const put = db.prepare('INSERT OR REPLACE INTO conversation_summaries (conversation_id, title) VALUES (?, ?)')
+      put.run(first, 'Title A')
+      put.run(next, 'Title B')
+    } finally {
+      db.close()
+    }
+    const baseline = Date.now() + 1_000_000
+    let now = baseline
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    await cli.session.nativeHooks?.('Status', { conversationId: first, agent_state: 'idle' })
+    expect(cli.session.sessionTitle).toBe('Title A')
+    now = baseline + 1999
+    const write = fs.writeFileSync
+    let crossed = false
+    vi.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+      // The outgoing drain has finished; the incoming drain has not begun.
+      if (String(file).endsWith(`.bridge-agy-transcript-${next}.json`)) {
+        now = baseline + 2001
+        crossed = true
+      }
+      return write(file, ...args)
+    })
+    const before = cli.messages.length
+    cli.session.pty.write('/clear\r')
+    await cli.session.nativeHooks?.('Status', { conversationId: next, agent_state: 'idle' })
+    expect(crossed).toBe(true)
+    expect(
+      cli.messages
+        .slice(before)
+        .filter((m) => m.type === 'session:title')
+        .map((m) => m.title),
+    ).toEqual(['Title B'])
+    const { nativeTranscriptPath } = await import('../conversation/conversation')
+    const projected = nativeTranscriptPath({ settingsDir: cli.session.settingsDir, nativeId: next })!
+    expect(
+      rows(projected)
+        .filter((r) => r.type === 'ai-title')
+        .map((r) => r.aiTitle),
+    ).toEqual(['Title B'])
+  }, 60000)
 
   it('follows the native conversation title in the tab and projected history', async () => {
     vi.stubEnv('FAKE_AGY_TITLE', '1')
