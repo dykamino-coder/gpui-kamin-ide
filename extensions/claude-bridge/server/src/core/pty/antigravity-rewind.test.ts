@@ -1,5 +1,6 @@
 import 'reflect-metadata'
 import { describe, expect, it, vi } from 'vitest'
+import currentCapture from './fixtures/antigravity-rewind-current.json'
 import { AntigravityRewind, type RewindOutcome } from './antigravity-rewind'
 import type { PtySession } from './types'
 import {
@@ -32,6 +33,43 @@ const composer = paint(
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 
 describe('owned native rewind lifecycle', () => {
+  it('settles the native current capture after a full composer redraw', async () => {
+    const finish = vi.fn()
+    const rewind = new AntigravityRewind(vi.fn(), finish)
+    rewind.resize(80, 24)
+    rewind.delivered('capture', old)
+    await tick()
+    for (const data of currentCapture.slice(0, -1)) {
+      rewind.output(data)
+      await tick()
+    }
+    expect(rewind.input('\r')).toBe(true)
+    rewind.output(currentCapture.at(-1)!)
+    await tick()
+    expect(finish).toHaveBeenCalledExactlyOnceWith('capture', 'unchanged', old, old)
+    rewind.dispose()
+  })
+  it('orders native resizes with pending redraws before accepting the selected row', async () => {
+    const finish = vi.fn()
+    const rewind = new AntigravityRewind(vi.fn(), finish)
+    rewind.resize(80, 24)
+    rewind.delivered('resized', old)
+    await tick()
+    const full = paint(
+      'Previous answer\n\n────────────────────\n>\n────────────────────\nRewind Conversation\n\n  First\n    (2m ago)\n\n  Second\n    (1m ago)\n\n> (current)\n\nKeyboard: ↑↓ Navigate enter Select esc Cancel',
+    )
+    rewind.output('\x1b[?1049h' + full)
+    rewind.resize(80, 1)
+    rewind.output('\x1b[H\n\x1b[J\x1b[1;60H\x1b[1K Model')
+    rewind.resize(80, 24)
+    rewind.output(full)
+    await tick()
+    expect(rewind.input('\r')).toBe(true)
+    rewind.output('\x1b[?1049l' + composer)
+    await tick()
+    expect(finish).toHaveBeenCalledExactlyOnceWith('resized', 'unchanged', old, old)
+    rewind.dispose()
+  })
   it.each([
     { name: 'current', index: 3, outcome: 'unchanged', reload: false },
     { name: 'other turn', index: 2, outcome: 'applied', reload: false },
