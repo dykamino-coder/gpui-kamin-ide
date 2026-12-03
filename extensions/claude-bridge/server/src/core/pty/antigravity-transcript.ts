@@ -199,7 +199,8 @@ export class AntigravityTranscript {
       const tails = new Map<string | null, string>()
       const parent = (uuid: string | null) => tails.get(remap(uuid)) ?? remap(uuid)
       const merged: AntigravityEntry[] = []
-      const append = (entry: AntigravityEntry) => merged.push({ ...entry, parentUuid: parent(entry.parentUuid ?? null) })
+      const append = (entry: AntigravityEntry) =>
+        merged.push({ ...entry, parentUuid: parent(entry.parentUuid ?? null) })
       const observations = (identity: string | null, nativeUuid: string | null) => {
         for (const entry of anchored.get(identity) ?? []) {
           append(entry)

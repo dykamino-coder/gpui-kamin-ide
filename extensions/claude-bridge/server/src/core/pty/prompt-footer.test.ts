@@ -1,11 +1,41 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROMPT_QUIET_MS, PromptFooter, type PromptFooterOptions } from './prompt-footer'
 import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY } from '../engine/engines'
+import { antigravityPromptFooter } from './antigravity-permission-mode'
 
 const footer = (extra: Partial<PromptFooterOptions> = {}) =>
   new PromptFooter({ prompt: AGY_PROMPT_READY, elsewhere: AGY_KEYS_ELSEWHERE, navigation: AGY_KEYS_NAVIGATE, ...extra })
 
 describe("agy's prompt footer", () => {
+  it.each(['Rewind Conversation', '↑/↓ Navigate', 'esc to cancel', '(current)\r\n[BUG]'])(
+    'reads the bordered composer after rewind, excluding history: %s',
+    async (history) => {
+      vi.useFakeTimers({ now: 1000 })
+      const f = footer({ frame: antigravityPromptFooter })
+      try {
+        f.output('\x1b[?1049h\x1b[H\x1b[2JRewind Conversation\r\n> (current)')
+        await vi.runOnlyPendingTimersAsync()
+        expect(f.arrowsNavigate()).toBe(true)
+        expect(f.ready(0)).toBe(false)
+        vi.advanceTimersByTime(10)
+        // Native return after fast ↑+Enter: the model footer has no shortcuts
+        // hint, while arbitrary old text is repainted above the composer.
+        f.output(
+          `\x1b[?1049l\x1b[H\x1b[2J${history}\r\n\r\n────────────\r\n> restored text\r\n────────────\r\nGemini 4 Neon · low`,
+        )
+        await vi.runOnlyPendingTimersAsync()
+        vi.advanceTimersByTime(400)
+        expect(f.ready(1000)).toBe(true)
+        expect(f.wait(1000)).toBeUndefined()
+        expect(f.arrowsNavigate()).toBe(false)
+        f.output('\x1b[H\x1b[2J────────────\r\n>\r\n────────────\r\nesc to cancel Gemini 4 Neon · low')
+        await vi.runOnlyPendingTimersAsync()
+        expect(f.ready(0)).toBe(false)
+      } finally {
+        f.dispose()
+      }
+    },
+  )
   it('retains a confirmed prompt through cursor and unrelated output chunks', () => {
     vi.useFakeTimers({ now: 1000 })
     const f = footer()

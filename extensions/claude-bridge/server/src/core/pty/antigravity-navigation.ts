@@ -90,7 +90,12 @@ export class AntigravityNavigation {
       this.frame = frame
       const request = this.request
       if (!request || request.result) return
-      if (buffer.type === 'normal' && (changed || request.returnedFromPicker) && antigravityPromptFrame(lines) && (request.opened || request.target)) {
+      if (
+        buffer.type === 'normal' &&
+        (changed || request.returnedFromPicker) &&
+        antigravityPromptFrame(lines) &&
+        (request.opened || request.target)
+      ) {
         // A cached composer at delivery is not a fresh return to input.
         request.returnedAt ??= Date.now()
         this.progress(request.id, !!request.root && !request.textDelivered)
@@ -140,8 +145,8 @@ export class AntigravityNavigation {
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
         const deadline = now - request.deliveredAt >= 120_000
-        const quiet = returned && drained && !(request.root && !request.textDelivered) &&
-          now - request.returnedAt! >= 5000
+        const quiet =
+          returned && drained && !(request.root && !request.textDelivered) && now - request.returnedAt! >= 5000
         if (!deadline && !quiet) return
         request.result = { outcome: 'unconfirmed', to: request.from }
       }

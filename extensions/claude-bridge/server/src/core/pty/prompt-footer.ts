@@ -11,6 +11,7 @@
 // redraws its whole screen, the footer last) and reads the footer again; a
 // only a complete prompt footer releases the previous owner of the keys.
 import { stripVTControlCharacters } from 'node:util'
+import headless from '@xterm/headless'
 
 /** Hold this long after the prompt hint came back: a picker a command opens
  *  may follow the hint the command menu left behind. */
@@ -27,6 +28,9 @@ export interface PromptFooterOptions {
   elsewhere: RegExp
   /** Those of a menu, panel or picker, where arrows move a selection. */
   navigation?: RegExp
+  /** A structural prompt frame supplies only its footer, excluding history.
+   * Alternate-screen panels own the keys until the normal prompt returns. */
+  frame?: (lines: readonly string[]) => readonly string[] | undefined
   /** Make the CLI repaint its screen (the watchdog's request). */
   redraw?: () => void
   /** The watchdog took a quiet screen for the prompt (diagnostics). */
@@ -46,11 +50,44 @@ export class PromptFooter {
   private redrawnFor = -1
   /** The hand-off the watchdog took a quiet screen as the prompt for. */
   private assumedFor = -1
+  private terminal?: headless.Terminal
 
-  constructor(private readonly options: PromptFooterOptions) {}
+  constructor(private readonly options: PromptFooterOptions) {
+    if (options.frame)
+      this.terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
+  }
+
+  resize(cols: number, rows: number): void {
+    this.terminal?.resize(cols, rows)
+  }
+
+  dispose(): void {
+    this.terminal?.dispose()
+  }
 
   output(data: string): void {
     this.lastOutputAt = Date.now()
+    if (this.terminal) {
+      this.terminal.write(data, () => {
+        const buffer = this.terminal!.buffer.active
+        if (buffer.type === 'alternate') {
+          this.shown = false
+          this.navigating = true
+          this.hint = 'alternate-screen panel'
+          return
+        }
+        const lines = Array.from({ length: buffer.length }, (_, n) => buffer.getLine(n)?.translateToString(true) ?? '')
+        const footer = this.options.frame!(lines)
+        if (!footer) return
+        const text = footer.join('\n')
+        const other = text.match(this.options.elsewhere)?.[0]
+        this.shown = !other
+        this.shownAt = Date.now()
+        this.hint = other ?? ''
+        this.navigating = !!other && !!this.options.navigation?.test(other)
+      })
+      return
+    }
     const before = stripVTControlCharacters(this.carry).length
     const text = stripVTControlCharacters(this.carry + data)
     // Positioning and erasure start a fresh screen line without CRLF.

@@ -14,7 +14,11 @@ import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
 import { restoredEngineMode, retainModeSelection } from './permission-selections'
 import { observeEngineMode } from './permission-modes'
-import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
+import {
+  antigravityPermissionMode,
+  antigravityPromptFrame,
+  antigravityPromptFooter,
+} from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
@@ -944,6 +948,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     prompt: AGY_PROMPT_READY,
     elsewhere: AGY_KEYS_ELSEWHERE,
     navigation: AGY_KEYS_NAVIGATE,
+    frame: antigravityPromptFooter,
     redraw: () => {
       const pty = session?.pty
       if (!pty || session?.state !== 'running') return
@@ -1062,6 +1067,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     clearTimeout(authTimer)
     endWaits()
     refusalScreen.dispose()
+    promptFooter.dispose()
     rewind.dispose()
     resume.dispose()
     cliLife.abort()
@@ -1216,12 +1222,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         return why && `Waiting for Antigravity: ${why}.`
       },
     })
-    driverNavigation(
-      session,
-      (source) =>
-        ['rewind', 'resume', 'clear'].includes(source) && (rewind.occupied || resume.occupied)
-          ? 'Занято: предыдущая навигация ещё не завершена.'
-          : undefined,
+    driverNavigation(session, (source) =>
+      ['rewind', 'resume', 'clear'].includes(source) && (rewind.occupied || resume.occupied)
+        ? 'Занято: предыдущая навигация ещё не завершена.'
+        : undefined,
     )
     driverSettles(session, (command) => {
       if (command.source === 'compact') refusalScreen.delivered(command.id)
@@ -1252,6 +1256,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     let authTail = ''
     const prompt = nextOutput(AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS)
     pty.onData((data) => {
+      promptFooter.resize(pty.cols, pty.rows)
       promptFooter.output(data)
       outputArrived(data)
       refusalScreen.resize(pty.cols, pty.rows)

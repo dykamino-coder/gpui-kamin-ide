@@ -77,7 +77,8 @@ describe('Antigravity terminal conversation identity', () => {
     ['empty', ['\r'], 0],
     ['cancelled', ['draft\x03', '\r'], 0],
   ] as const)('observes actual PTY text once (%s)', (_label, chunks, count) => {
-    const identity = new AntigravityConversationIdentity(), text = vi.fn()
+    const identity = new AntigravityConversationIdentity(),
+      text = vi.fn()
     for (const chunk of chunks) identity.input(chunk, text)
     expect(text).toHaveBeenCalledTimes(count)
   })

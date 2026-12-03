@@ -639,13 +639,18 @@ describe('Antigravity transcript projection', () => {
   )
 
   it('continues the full native parent chain including turns made outside Bridge', () => {
-    const preview = path.join(root, 'transcript.jsonl'), full = path.join(root, 'transcript_full.jsonl')
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl')
     const output = path.join(root, 'projected.jsonl')
     const q1 = stepLine('USER_INPUT', { step_index: 0, content: 'Q1' })
     fs.writeFileSync(preview, q1)
     new AntigravityTranscript(preview, output, 'native', () => {}).drain()
-    fs.writeFileSync(full, q1 + stepLine('USER_INPUT', { step_index: 1, content: 'Q2' }) +
-      stepLine('PLANNER_RESPONSE', { step_index: 2, content: 'A2' }))
+    fs.writeFileSync(
+      full,
+      q1 +
+        stepLine('USER_INPUT', { step_index: 1, content: 'Q2' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 2, content: 'A2' }),
+    )
     const migrated = new AntigravityTranscript(full, output, 'native', () => {})
     fs.appendFileSync(full, stepLine('USER_INPUT', { step_index: 3, content: 'Q3' }))
     migrated.drain()
@@ -655,7 +660,8 @@ describe('Antigravity transcript projection', () => {
   })
 
   it('preserves manual compact metadata across full-source migration', () => {
-    const preview = path.join(root, 'transcript.jsonl'), full = path.join(root, 'transcript_full.jsonl')
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl')
     const output = path.join(root, 'projected.jsonl')
     const line = stepLine('CHECKPOINT', { step_index: 0, content: '' })
     fs.writeFileSync(preview, line)
@@ -673,12 +679,14 @@ describe('Antigravity transcript projection', () => {
   })
 
   it.each(['missing', 'empty', 'torn'])('keeps the prior projection when the full source is %s', (state) => {
-    const preview = path.join(root, 'transcript.jsonl'), full = path.join(root, 'transcript_full.jsonl')
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl')
     const output = path.join(root, 'projected.jsonl')
     fs.writeFileSync(preview, stepLine('USER_INPUT', { content: 'Keep history' }))
     new AntigravityTranscript(preview, output, 'native', () => {}).drain()
     if (state !== 'missing') fs.writeFileSync(full, state === 'empty' ? '' : '{"step":')
-    const before = fs.readFileSync(output, 'utf8'), cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
+    const before = fs.readFileSync(output, 'utf8'),
+      cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
     expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow(/Full native transcript/)
     expect(fs.readFileSync(output, 'utf8')).toBe(before)
     expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
@@ -913,7 +921,8 @@ describe('Antigravity transcript projection', () => {
   }, 40000)
 
   it.each([1100000, 4500000])('keeps a valid %i-byte native answer across bounded drain passes', (size) => {
-    const input = path.join(root, 'native.jsonl'), output = path.join(root, 'projection.jsonl')
+    const input = path.join(root, 'native.jsonl'),
+      output = path.join(root, 'projection.jsonl')
     const answer = 'a'.repeat(size)
     fs.writeFileSync(input, stepLine('PLANNER_RESPONSE', { content: answer }))
     const mapper = new AntigravityTranscript(input, output, 'native', () => {})
