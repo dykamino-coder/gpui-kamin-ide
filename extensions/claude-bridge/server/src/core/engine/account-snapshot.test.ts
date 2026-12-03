@@ -5,6 +5,7 @@ import { agyResetTime } from '../pty/antigravity-usage'
 import { parseControlUsage } from '../server/utils/usage-control'
 import { normalizeAccountSnapshot } from '../../shared/engine-account-snapshot'
 import { parseCodexRateLimits } from '../codex/codex-rate-limits'
+import { codexPlanUsage } from '../pty/session-codex'
 
 const at = '2026-12-02T21:11:34.000Z'
 
@@ -17,7 +18,9 @@ const providers = {
   codex: () =>
     codexSnapshot(
       { email: 'test@example.com', planType: 'plus' },
-      parseCodexRateLimits({ rateLimits: { primary: { usedPercent: 52, windowDurationMins: 10080 } } }),
+      parseCodexRateLimits({
+        rateLimits: { limitId: 'codex', primary: { usedPercent: 52, windowDurationMins: 10080 } },
+      }),
     ),
   antigravity: () =>
     antigravitySnapshot({
@@ -58,6 +61,21 @@ describe.each(Object.entries(providers))('%s account states', (_engine, create) 
 })
 
 describe('dashboard account snapshots', () => {
+  it.each([99, 12])('uses explicit account scope in both card and chat with anonymous %s%%', (anonymous) => {
+    const account = { secondary: { usedPercent: 12, windowDurationMins: 10080, resetsAt: 1900100000 } }
+    const parsed = parseCodexRateLimits({
+      rateLimits: anonymous === 12 ? account : { primary: { usedPercent: anonymous, windowDurationMins: 10080 } },
+      rateLimitsByLimitId: { codex: account },
+    })
+    const card = codexSnapshot({}, parsed)
+    const chat = codexPlanUsage(parsed, null, null)
+    expect(card.windows.map(({ label, scope, usedPercent }) => ({ label, scope, usedPercent }))).toEqual([
+      { label: 'Weekly limit', scope: 'All models', usedPercent: 12 },
+    ])
+    expect(chat.windows.map(({ label, percent }) => ({ label, percent }))).toEqual([
+      { label: 'Weekly limit', percent: 12 },
+    ])
+  })
   it('retains empty successful app-server metadata and feature-specific quota identity', () => {
     const limits = parseCodexRateLimits({
       ordinaryUsageAllowed: false,
@@ -77,7 +95,7 @@ describe('dashboard account snapshots', () => {
     expect(empty.plan).toBe('plus')
     expect(empty.errors).toEqual([])
   })
-  it('keeps unlabelled legacy windows separate from keyed account windows', () => {
+  it('omits unlabelled feature windows from account limits', () => {
     const snapshot = codexSnapshot(
       {},
       parseCodexRateLimits({
@@ -85,10 +103,7 @@ describe('dashboard account snapshots', () => {
         rateLimitsByLimitId: { codex: { primary: { usedPercent: 12, windowDurationMins: 300 } } },
       }),
     )
-    expect(snapshot.windows.map((w) => ({ id: w.id, used: w.usedPercent }))).toEqual([
-      { id: '0:1', used: 35 },
-      { id: 'codex:0', used: 12 },
-    ])
+    expect(snapshot.windows.map((w) => ({ id: w.id, used: w.usedPercent }))).toEqual([{ id: 'codex:0', used: 12 }])
   })
   it('reads the stand CLI ISO reset and treats an unstarted epoch window as unknown', () => {
     expect(agyResetTime('2026-12-08T07:19:28Z')).toBe('2026-12-08T07:19:28.000Z')

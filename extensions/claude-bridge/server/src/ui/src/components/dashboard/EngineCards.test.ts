@@ -63,6 +63,79 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+it.each(
+  ADMIN_ENGINES.flatMap(({ id }) =>
+    [false, true].flatMap((addressedFirst) =>
+      [false, true].flatMap((firstCompletesFirst) =>
+        [false, true].map((firstForced) => ({ id, addressedFirst, firstCompletesFirst, firstForced })),
+      ),
+    ),
+  ),
+)(
+  '$id freshness: addressedFirst=$addressedFirst firstCompletesFirst=$firstCompletesFirst firstForced=$firstForced',
+  async ({ id, addressedFirst, firstCompletesFirst, firstForced }) => {
+    const first = deferred<{ engines: DashboardEngine[] }>()
+    const second = deferred<{ engines: DashboardEngine[] }>()
+    vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const controller = EngineCards() as any
+    const a = controller.props.refresh(firstForced, addressedFirst ? id : undefined)
+    const b = controller.props.refresh(!firstForced, addressedFirst ? undefined : id)
+    const entry = engines.find((engine) => engine.id === id)!
+    const result = (forced: boolean) => ({
+      engines: [
+        {
+          ...entry,
+          account: { loggedIn: true, error: null },
+          details: {
+            accountSnapshot: {
+              email: null,
+              plan: null,
+              errors: [],
+              observedAt: forced ? '2026-12-03T00:02:00Z' : '2026-12-03T00:01:00Z',
+              windows: [
+                {
+                  id: 'week',
+                  label: 'Weekly limit',
+                  scope: 'All models',
+                  usedPercent: forced ? 42 : 12,
+                  resetsAt: null,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    })
+    if (firstCompletesFirst) {
+      first.resolve(result(firstForced))
+      await a
+      second.resolve(result(!firstForced))
+      await b
+    } else {
+      second.resolve(result(!firstForced))
+      await b
+      first.resolve(result(firstForced))
+      await a
+    }
+    const snapshot = dashboardEngines.value.find((engine) => engine.id === id)!.details!.accountSnapshot!
+    expect(snapshot.windows[0].usedPercent).toBe(42)
+    expect(snapshot.observedAt).toBe('2026-12-03T00:02:00Z')
+  },
+)
+
+it.each(ADMIN_ENGINES.map(({ id }) => id))('%s does not offer sign-in beside saved limits with unknown auth', (id) => {
+  const engine = engines.find((entry) => entry.id === id)!
+  engine.account.loggedIn = null
+  engine.details!.accountSnapshot = {
+    email: null,
+    plan: null,
+    errors: [],
+    observedAt: null,
+    windows: [{ id: 'week', label: 'Weekly limit', scope: 'All models', usedPercent: 12, resetsAt: null }],
+  }
+  expect(nodes(EngineCard({ engine, refresh })).some((node) => node.props['data-engine-sign-in'])).toBe(false)
+})
+
 it.each(ADMIN_ENGINES.map(({ id }) => id))(
   '%s uses the inventory for header, button and limits even when device status disagrees',
   (id) => {

@@ -96,7 +96,7 @@ export interface ClaudeAuthMonitorOptions {
 /** Claude sign-in state of this server, cached for two minutes and refreshed
  *  at once when the credentials file changes (`claude login` / `logout`). */
 export class ClaudeAuthMonitor {
-  private last: { value: ClaudeAuthResult; at: number } | null = null
+  private last: { kind: 'summary' | 'full'; value: ClaudeAuthResult; at: number } | null = null
   private known: boolean | null = null
   private inflight: Promise<ClaudeAuthResult> | null = null
   private watcher: fs.FSWatcher | null = null
@@ -113,13 +113,14 @@ export class ClaudeAuthMonitor {
   status(options: { fresh?: boolean } = {}): Promise<ClaudeAuthResult> {
     const now = this.options.now ?? Date.now
     const ttl = this.options.ttlMs ?? 2 * 60_000
-    if (!options.fresh && this.last && now() - this.last.at < ttl) return Promise.resolve(this.last.value)
+    if (!options.fresh && this.last?.kind === 'full' && now() - this.last.at < ttl)
+      return Promise.resolve(this.last.value)
     if (this.inflight) return this.inflight
     const run = (this.options.probe ?? runClaudeAuthStatus)()
     this.inflight = run.then(
       (value) => {
         this.inflight = null
-        this.record(value)
+        this.record(value, 'full')
         return value
       },
       (error: unknown) => {
@@ -134,7 +135,8 @@ export class ClaudeAuthMonitor {
    *  background), an unknown one waits at most `waitMs` for the CLI. */
   async loggedInWithin(waitMs: number): Promise<boolean | null> {
     if (this.known !== null) {
-      void this.status().catch(() => undefined)
+      if (!this.last || (this.options.now ?? Date.now)() - this.last.at >= (this.options.ttlMs ?? 2 * 60_000))
+        void this.status().catch(() => undefined)
       return this.known
     }
     const timeout = new Promise<null>((resolve) => {
@@ -150,12 +152,12 @@ export class ClaudeAuthMonitor {
   }
 
   /** A sign-in seen elsewhere (startup or dashboard health check). */
-  record(value: ClaudeAuthResult): void {
+  record(value: ClaudeAuthResult, kind: 'summary' | 'full' = 'summary'): void {
     // Health checks know only sign-in, not account metadata. Do not erase the
     // full probe or renew its TTL while the same sign-in is being observed.
-    if (Object.keys(value).length === 1 && this.last?.value.loggedIn === value.loggedIn) return
+    if (kind === 'summary' && this.last?.kind === 'full' && this.last.value.loggedIn === value.loggedIn) return
     const now = this.options.now ?? Date.now
-    this.last = { value, at: now() }
+    this.last = { kind, value, at: now() }
     if (this.known === value.loggedIn) return
     this.known = value.loggedIn
     this.options.onChange?.(value.loggedIn)

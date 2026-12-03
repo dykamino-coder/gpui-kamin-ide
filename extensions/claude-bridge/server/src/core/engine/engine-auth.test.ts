@@ -60,7 +60,7 @@ describe('Claude sign-in monitor', () => {
     expect(probe).toHaveBeenCalledTimes(2)
     monitor.record({ loggedIn: false })
     monitor.record({ loggedIn: true })
-    expect(await monitor.status()).toEqual({ loggedIn: true })
+    expect(await monitor.status()).toEqual(full)
   })
   it('caches the CLI answer and announces only changes', async () => {
     let loggedIn = true

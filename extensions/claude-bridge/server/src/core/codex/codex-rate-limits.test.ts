@@ -10,7 +10,7 @@ it.each(['primary', 'secondary'] as const)('never assigns anonymous limits by a 
     primary: { usedPercent: review.primary.usedPercent },
     secondary: { usedPercent: review.secondary.usedPercent },
   })
-  expect(parsed.buckets.find((entry) => entry.id === null)).toBeDefined()
+  expect(parsed.buckets.find((entry) => entry.id === null)).toBeUndefined()
 })
 
 it('retains both account windows when the legacy and keyed snapshots overlap', () => {

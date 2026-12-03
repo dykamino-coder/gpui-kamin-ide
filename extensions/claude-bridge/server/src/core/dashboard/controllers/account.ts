@@ -119,7 +119,7 @@ export function registerAccountRoutes(api: Hono): void {
       }
       authCache.set(status)
       // Model selectors in open chats follow the dashboard's sign-in check.
-      claudeAuth().record(status)
+      claudeAuth().record(status, 'summary')
       return c.json(status)
     } catch (err) {
       const fallback = { loggedIn: false, error: err instanceof Error ? err.message : 'Auth check failed' }

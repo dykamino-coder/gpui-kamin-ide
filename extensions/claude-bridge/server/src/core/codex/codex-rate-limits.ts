@@ -41,9 +41,10 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
   const buckets: EngineLimitBucket[] = []
   const first = bucket(main)
   const byId = obj(res.rateLimitsByLimitId)
-  // A legacy field without an ID has no known group. Equal windows are not
-  // identity: independent quotas frequently share their percentage or reset.
-  if (first) buckets.push(first)
+  // Only explicit group membership belongs in account limits. An anonymous
+  // feature window is not the ordinary account, even if a keyed window matches.
+  // Both the dashboard and chat consume this normalization.
+  if (first?.id) buckets.push(first)
   for (const [id, value] of Object.entries(byId ?? {})) {
     const b = bucket(value)
     if (!b) continue

@@ -309,7 +309,7 @@ export function EngineCard({
               />
               Sign out
             </button>
-          ) : (
+          ) : account.loggedIn === null && engine.details?.accountSnapshot?.windows.length ? null : (
             <button
               class={styles.signIn}
               data-engine-sign-in
@@ -359,17 +359,19 @@ export function EngineCards() {
   const seq = useRef(0)
   const full = useRef(0)
   const requests = useRef(new Map<string, number>())
+  const applied = useRef(new Map<string, number>())
+  const enableWrites = useRef(new Map<string, number>())
   const mutations = useRef(new Set<string>())
   const mounted = useRef(true)
   const setEnabled: SetEnabled = async (id, enabled) => {
-    requests.current.set(id, ++seq.current)
+    enableWrites.current.set(id, ++seq.current)
     mutations.current.add(id)
     try {
       await api.setEngineEnabled(id, enabled)
       dashboardEngines.value = dashboardEngines.value.map((entry) => (entry.id === id ? { ...entry, enabled } : entry))
     } finally {
       mutations.current.delete(id)
-      requests.current.set(id, ++seq.current)
+      enableWrites.current.set(id, ++seq.current)
     }
   }
   const refresh = async (force = false, engine?: string) => {
@@ -384,7 +386,25 @@ export function EngineCards() {
     try {
       const result = await api.getEngines(force, engine)
       if (!mounted.current) return
-      const updates = result.engines.filter((entry) => (!engine || entry.id === engine) && current(entry.id))
+      const updates = result.engines
+        .filter((entry) => {
+          if (engine && entry.id !== engine) return false
+          const previous = dashboardEngines.value.find((known) => known.id === entry.id)
+          const observed = Date.parse(entry.details?.accountSnapshot?.observedAt ?? '')
+          const known = Date.parse(previous?.details?.accountSnapshot?.observedAt ?? '')
+          // Cached observations keep their original time. A later poll must not
+          // cancel a fresher forced reply, regardless of completion order.
+          if (Number.isFinite(observed) && Number.isFinite(known) && observed !== known) return observed > known
+          return request >= (applied.current.get(entry.id) ?? 0)
+        })
+        .map((entry) => {
+          applied.current.set(entry.id, Math.max(request, applied.current.get(entry.id) ?? 0))
+          const previous = dashboardEngines.value.find((known) => known.id === entry.id)
+          // Enablement is a separate write: retain it when a read crosses a save.
+          return previous && (mutations.current.has(entry.id) || (enableWrites.current.get(entry.id) ?? 0) > request)
+            ? { ...entry, enabled: previous.enabled }
+            : entry
+        })
       dashboardEngines.value = [
         ...dashboardEngines.value.map((entry) => updates.find((updated) => updated.id === entry.id) ?? entry),
         ...updates.filter((entry) => !dashboardEngines.value.some((known) => known.id === entry.id)),
