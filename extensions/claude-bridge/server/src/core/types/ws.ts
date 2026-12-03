@@ -404,6 +404,7 @@ export interface WsMsgTreeUpdate {
 /** Server notifies the client that session was restarted (e.g., effort or model change) */
 export interface WsMsgSessionRestarted {
   type: 'session:restarted'
+  engineNotice?: string
   mcpTaskOwner?: string
   sessionId: string
   effort?: string

@@ -15,6 +15,7 @@ import {
 } from './session-input-coordinator'
 import type { SendOutcome } from './jsonl-replay'
 import { needsTerminalDelivery, sessionCliControl } from './session-cli-control'
+import { observeSwitchTurn } from './switch-turn'
 import { hasPendingTerminalCommand, sessionStartCommand, trackTerminalCommand } from './terminal-command-receipts'
 import { acknowledgeTurnContext, peekTurnContext } from '../conversation/conversation'
 import type { PrepareSubmission } from './cli-submissions'
@@ -180,6 +181,7 @@ export function trySendToClient(ws: WS, msg: Record<string, unknown>): SendOutco
     // under load (permessage-deflate). One-shot payloads (transcript entries,
     // snapshots, replays) stay compressed.
     ws.send(frame, { compress: !UNCOMPRESSED_TYPES.has(msg.type as string) })
+    observeSwitchTurn(msg)
     return 'sent'
   } catch {
     return 'closed'

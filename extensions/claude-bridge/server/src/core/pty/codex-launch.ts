@@ -39,6 +39,12 @@ export const codexDriver: EngineDriver = {
   id: 'codex',
   userConfiguration: { refresh: registerCodexToolHooks },
   resume: 'native',
+  switchTurn: {
+    working: (session) => codexBinding(session)?.agent.running ?? false,
+    interrupt: async (session) => {
+      await codexBinding(session)?.agent.interrupt()
+    },
+  },
   modelCatalog: codexModelCatalog,
   continuation: codexContinuation,
   openedNativeId: (session) => codexBinding(session)?.agent.conversationId() ?? null,

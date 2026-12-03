@@ -1439,6 +1439,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               timings,
               contextBytes,
               carried,
+              engineNotice,
             } = await switchSessionEngine(
               oldSessionId,
               { engine: msg.engine, model },
@@ -1462,6 +1463,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 model: next.model || model,
                 engine: next.engine ?? 'claude',
                 engineSwitch: { ...timings, contextBytes },
+                ...(engineNotice ? { engineNotice } : {}),
               }),
             )
             publishClaudePermissions(next)

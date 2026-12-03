@@ -35,6 +35,7 @@ import { foreignTo } from './continuation'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
+import { claudeContinuation } from '../pty/claude-journal'
 
 const NATIVE = '11111111-2222-4333-8444-555555555555'
 let home = ''
@@ -87,6 +88,49 @@ async function planFirst() {
 }
 
 describe('engine switch: plan and commit', () => {
+  it('preserves missing interrupted text on the first switch and delivers it back to its original engine', async () => {
+    const chat = claudeChat()
+    const nativeEnd = fs.statSync(chat.native).size
+    const staged = path.join(home, 'staged.jsonl')
+    fs.copyFileSync(chat.native, staged)
+    const partial = { ...JSON.parse(line('partial', 'a1', 'assistant', 'UNRECORDED PARTIAL')), interruptedByUser: true }
+    new UnifiedLog(staged).append([partial])
+    const options = {
+      manifest: null,
+      sessionsDir: chat.sessionsDir,
+      from: {
+        engine: 'claude',
+        nativeId: NATIVE,
+        settingsDir: chat.settingsDir,
+        model: null,
+        transcript: { file: staged, nativeEnd },
+      },
+      target: { engine: 'codex', model: null },
+    } as const
+    // Failed starts do not write the native file or a manifest; the retry sees the same text.
+    const failed = (await planSwitch(options))!
+    const plan = (await planSwitch(options))!
+    expect(plan.segment.pendingContext).toContain('UNRECORDED PARTIAL')
+    expect(plan.segment.pendingContext?.replaceAll(plan.ref.id, 'CHAT')).toBe(
+      failed.segment.pendingContext?.replaceAll(failed.ref.id, 'CHAT'),
+    )
+    expect(fs.statSync(chat.native).size).toBe(nativeEnd)
+    const manifest = commitSwitch(plan)
+    expect(manifest.segments[0]!.pump).toEqual({ file: chat.native, pos: nativeEnd })
+    expect(manifest.segments[0]!.ownRanges).toEqual([{ from: 0, to: nativeEnd }])
+    const back = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: 'thread', settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: { continuation: claudeContinuation },
+    }))!
+    expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
+    expect(back.segment.pendingContext).toBeNull()
+    expect(fs.readFileSync(unifiedLogPath(plan.ref), 'utf8').match(/"uuid":"partial"/g)).toHaveLength(1)
+    expect(fs.readFileSync(chat.native, 'utf8').match(/UNRECORDED PARTIAL/g)).toHaveLength(1)
+  })
+
   it('plans without touching the conversation (B1: a failed start changes nothing)', async () => {
     const { chat, plan } = await planFirst()
     expect(plan.existing).toBe(false)

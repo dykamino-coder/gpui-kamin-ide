@@ -87,6 +87,9 @@ export interface SwitchFrom {
   nativeId: string | null
   settingsDir: string
   model: string | null
+  /** First switch only: a snapshot with Bridge-preserved interrupted text.
+   * The native pump still starts at nativeEnd in the original file. */
+  transcript?: { file: string; nativeEnd: number }
 }
 
 /** How the joining engine gets the conversation (diagnostics). */
@@ -147,7 +150,7 @@ async function freshSegment(
   // byte copy of (commitSwitch): its positions are the log's.
   const file = manifest
     ? unifiedLogPath(plan.ref)
-    : path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
+    : (plan.from.transcript?.file ?? path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`))
   // Taken before the read: what the leaving engine writes from here on is
   // after it, and reaches the new session later (`syncedTo`).
   const syncedTo = wholeLinesEnd(file)
@@ -221,7 +224,7 @@ async function seedSegment(
 ): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation } | { reason?: ContinuationFallback }> {
   const source = manifest
     ? unifiedLogPath(plan.ref)
-    : path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
+    : (plan.from.transcript?.file ?? path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`))
   const all = readLogEntries(source)
   if (!hasTurns(all)) return {}
   if (opensToWrite(driver?.continuation)) {
@@ -447,8 +450,9 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
     fs.mkdirSync(plan.ref.dir, { recursive: true })
     const source = path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
     const log = unifiedLogPath(plan.ref)
-    seedUnifiedLog(log, source)
+    seedUnifiedLog(log, plan.from.transcript?.file ?? source)
     copyDigest(source, log)
+    const nativeEnd = plan.from.transcript?.nativeEnd ?? fs.statSync(log).size
     manifest = {
       version: 1,
       id: plan.ref.id,
@@ -461,9 +465,11 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
           settingsDir: plan.from.settingsDir,
           model: plan.from.model,
           startedAt: new Date().toISOString(),
-          pump: { file: source, pos: fs.statSync(log).size },
+          pump: { file: source, pos: nativeEnd },
           logStart: 0,
-          ownRanges: [{ from: 0, to: fs.statSync(log).size }],
+          ownRanges: [{ from: 0, to: nativeEnd }],
+          // Bridge's staged interrupted text is not in this native session yet.
+          ...(plan.from.transcript ? { syncedTo: nativeEnd } : {}),
         },
       ],
       active: 0,

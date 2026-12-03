@@ -67,6 +67,12 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  /** Normal turn interruption and authoritative native completion, before an
+   * engine switch retires the process. The core bounds the wait. */
+  readonly switchTurn?: {
+    working(session: PtySession): boolean
+    interrupt(session: PtySession): void | Promise<void>
+  }
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** A fresh ready prompt without a completion closes these commands as refused. */

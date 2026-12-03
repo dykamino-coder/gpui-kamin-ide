@@ -39,7 +39,9 @@ import { withSyncSnapshotLock } from '../sync/lock'
 import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
 import { CliHandlerConditions, hasCliHandlerConditions } from '../hooks/cli-handler-conditions'
 import { BASH_HOME_ENV } from '../hooks/hook-environment'
-import { SessionCliControl } from './session-cli-control'
+import { SessionCliControl, sessionCliControl } from './session-cli-control'
+import { getSessionInputSnapshot } from './session-input-coordinator'
+import { interruptSessionToolCalls } from './mcp-foreground-calls'
 import type { EngineDriver, EngineLaunch } from './engine-driver'
 import { changeClaudeSettings } from './claude-turn'
 import { listClaudeModels } from './claude-models'
@@ -70,6 +72,16 @@ export const claudeDriver: EngineDriver = {
     },
   },
   resume: 'native',
+  switchTurn: {
+    working: (session) => {
+      const state = getSessionInputSnapshot(session)
+      return state.promptObserved && !state.promptReady
+    },
+    interrupt: (session) => {
+      if (!sessionCliControl(session)?.interrupt()) session.pty.write('\x1b')
+      interruptSessionToolCalls(session)
+    },
+  },
   liveSource: 'proxy',
   listModels: listClaudeModels,
   prepareNativeResume: repairTranscriptForResume,

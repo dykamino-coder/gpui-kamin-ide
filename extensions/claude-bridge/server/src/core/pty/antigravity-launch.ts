@@ -57,7 +57,7 @@ import {
   writeAntigravitySessionSettings,
 } from './antigravity-home'
 import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
-import { prepareAtFirstPrompt } from './session-input-coordinator'
+import { getSessionInputSnapshot, prepareAtFirstPrompt } from './session-input-coordinator'
 import { declareConversationIdentity } from './session-conversation-identity'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { whenMcpToolsListed } from './mcp-tools-listed'
@@ -194,6 +194,16 @@ export const antigravityDriver: EngineDriver = {
     refresh: refreshAntigravityUserConfiguration,
   },
   resume: 'native',
+  switchTurn: {
+    working: (session) => {
+      const state = getSessionInputSnapshot(session)
+      return state.promptObserved && !state.promptReady
+    },
+    interrupt: (session) => {
+      session.onUserInterrupt?.()
+      session.pty.write('\x03')
+    },
+  },
   liveSource: 'transcript',
   continuation: antigravityContinuation,
   // agy's effort is the variant named by its model id (antigravity-models.ts):

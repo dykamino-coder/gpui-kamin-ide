@@ -201,6 +201,7 @@ export type ServerMessage =
   | { type: 'session:tree-update'; tree: unknown[] }
   | {
       type: 'session:restarted'
+      engineNotice?: string
       codexCollaboration?: import('./types').TabInfo['codexCollaboration']
       mcpTaskOwner?: string
       sessionId: string

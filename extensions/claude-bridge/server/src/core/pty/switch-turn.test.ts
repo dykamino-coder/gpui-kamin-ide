@@ -1,0 +1,152 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PtySession } from './types'
+import type { EngineDriver } from './engine-driver'
+import { forgetSwitchTurn, observeSwitchTurn, settleSwitchTurn } from './switch-turn'
+
+const dirs: string[] = []
+afterEach(() => {
+  vi.useRealTimers()
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('switching an active turn', () => {
+  for (const engine of ['claude', 'codex', 'antigravity', 'test-driver']) {
+    for (const recorded of [true, false]) {
+      for (const timeout of [true, false]) {
+        it(`${engine}: native partial=${recorded}, native end timeout=${timeout}`, async () => {
+          vi.useFakeTimers()
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-turn-'))
+          dirs.push(dir)
+          const file = path.join(dir, 'native.jsonl')
+          fs.writeFileSync(file, '')
+          const session = { id: `${engine}-${recorded}-${timeout}` } as PtySession
+          let working = true
+          const interrupt = vi.fn(() => {
+            if (recorded)
+              fs.appendFileSync(
+                file,
+                JSON.stringify({
+                  type: 'assistant',
+                  uuid: 'native',
+                  message: {
+                    id: 'message',
+                    content: [{ type: 'text', text: 'Already shown: начало ответа' }],
+                  },
+                }) + '\n',
+              )
+            working = timeout
+          })
+          const driver = { switchTurn: { working: () => working, interrupt } } as unknown as EngineDriver
+          observeSwitchTurn({ type: 'session:activity', sessionId: session.id, isWorking: true })
+          observeSwitchTurn({
+            type: 'streaming:entry',
+            sessionId: session.id,
+            entry: {
+              type: 'assistant',
+              uuid: 'stream',
+              message: {
+                id: 'message',
+                role: 'assistant',
+                content: [
+                  { type: 'text', text: 'Already shown: ' },
+                  { type: 'thinking', thinking: 'private reasoning' },
+                ],
+              },
+            },
+          })
+          observeSwitchTurn({
+            type: 'streaming:delta',
+            sessionId: session.id,
+            msgId: 'message',
+            blockIdx: 0,
+            kind: 'text',
+            appendText: 'начало ответа',
+          })
+          const pending = settleSwitchTurn(session, driver, file)
+          await vi.advanceTimersByTimeAsync(2500)
+          const result = await pending
+          expect(interrupt).toHaveBeenCalledTimes(1)
+          expect(result.timedOut).toBe(timeout)
+          expect(result.entries).toHaveLength(recorded ? 0 : 1)
+          if (!recorded) {
+            expect(result.entries[0]?.interruptedByUser).toBe(true)
+            expect(result.entries[0]?.message?.content).toEqual([
+              { type: 'text', text: 'Already shown: начало ответа' },
+            ])
+            // A failed engine start and retry cannot duplicate the preserved fragment.
+            const retry = settleSwitchTurn(session, driver, file)
+            await vi.advanceTimersByTimeAsync(2500)
+            expect((await retry).entries.map((entry) => entry.uuid)).toEqual(result.entries.map((entry) => entry.uuid))
+          }
+          forgetSwitchTurn(session.id)
+        })
+      }
+    }
+  }
+
+  it('bounds an unresponsive interrupt and never interrupts an idle driver', async () => {
+    vi.useFakeTimers()
+    const session = { id: 'unresponsive' } as PtySession
+    const interrupt = vi.fn(() => new Promise<void>(() => {}))
+    const driver = { switchTurn: { working: () => true, interrupt } } as unknown as EngineDriver
+    const pending = settleSwitchTurn(session, driver, null)
+    await vi.advanceTimersByTimeAsync(2500)
+    expect((await pending).timedOut).toBe(true)
+    const idle = { switchTurn: { working: () => false, interrupt } } as unknown as EngineDriver
+    expect(await settleSwitchTurn(session, idle, null)).toEqual({ entries: [], timedOut: false })
+    expect(interrupt).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves only the missing suffix, across tool results and repeated client delivery', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-turn-'))
+    dirs.push(dir)
+    const file = path.join(dir, 'native.jsonl')
+    fs.writeFileSync(
+      file,
+      [
+        { type: 'user', message: { content: 'real question' } },
+        { type: 'assistant', message: { id: 'answer', content: [{ type: 'text', text: 'prefix' }] } },
+        {
+          type: 'user',
+          message: {
+            content: [
+              { type: 'tool_result', tool_use_id: 'read', content: 'result' },
+              { type: 'text', text: 'tool annotation' },
+            ],
+          },
+        },
+        { type: 'user', message: { content: '[Request interrupted by user]' } },
+      ]
+        .map((entry) => JSON.stringify(entry))
+        .join('\n') + '\n',
+    )
+    const session = { id: 'suffix' } as PtySession
+    const driver = { switchTurn: { working: () => false, interrupt: vi.fn() } } as unknown as EngineDriver
+    observeSwitchTurn({
+      type: 'streaming:entry',
+      sessionId: session.id,
+      entry: {
+        type: 'assistant',
+        uuid: 'shown',
+        message: { id: 'answer', content: [{ type: 'text', text: 'prefix' }] },
+      },
+    })
+    const delta = {
+      type: 'streaming:delta',
+      sessionId: session.id,
+      msgId: 'answer',
+      blockIdx: 0,
+      kind: 'text',
+      appendText: ' suffix',
+    }
+    observeSwitchTurn(delta)
+    observeSwitchTurn(delta)
+    expect((await settleSwitchTurn(session, driver, file)).entries[0]?.message?.content).toEqual([
+      { type: 'text', text: ' suffix' },
+    ])
+    forgetSwitchTurn(session.id)
+  })
+})
