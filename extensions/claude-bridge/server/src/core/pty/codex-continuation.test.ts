@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The other engines' turns written into a codex thread as history items, with
@@ -44,6 +47,7 @@ function setup(extra: Record<string, (p: any) => unknown> = {}) {
     'thread/start': () => ({ thread: { id: 'seeded-1', model: 'gpt-6', cwd: '/s', path: null }, model: 'gpt-6' }),
     'thread/resume': (p) => ({ thread: { id: p.threadId, model: 'gpt-6', cwd: '/s', path: null }, model: 'gpt-6' }),
     'thread/inject_items': () => ({}),
+    'thread/read': () => ({ thread: { path: null } }),
     'thread/unsubscribe': () => ({ status: 'unsubscribed' }),
     ...extra,
   })
@@ -63,6 +67,11 @@ describe('codex thread history of the other engines turns', () => {
   it('gives codex the conversation as its own items: messages, gateway calls under its names, full results', () => {
     expect(codexItems(conversation())).toEqual([
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Read the notes.' }] },
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: '[claude reasoning]\nClaude reasoning, signed for Claude' }],
+      },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Reading.' }] },
       // As codex records its own MCP calls: the server's namespace, the tool's name.
       {
@@ -88,12 +97,14 @@ describe('codex thread history of the other engines turns', () => {
     const { proc, host } = setup()
     host.attach('thread-1', { onNotification() {}, onExit() {} })
     expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
-    expect(proc.requests('thread/inject_items')).toEqual([{ threadId: 'thread-1', items: codexItems(conversation()) }])
+    expect(proc.requests('thread/inject_items')).toEqual([
+      { threadId: 'thread-1', items: codexItems(conversation(), undefined, true) },
+    ])
     // The session keeps it: no resume or unsubscribe of its thread, no turn.
     expect(proc.requests('thread/resume')).toEqual([])
     expect(proc.requests('thread/unsubscribe')).toEqual([])
     expect(proc.requests('turn/start')).toEqual([])
-    expect(codexContinuation.sync).toBeUndefined()
+    expect(codexContinuation.sync).toBeTypeOf('function')
   })
 
   it('writes into the app-server that holds the thread after the terminal replaced the current one', async () => {
@@ -111,7 +122,7 @@ describe('codex thread history of the other engines turns', () => {
     holder.host = current
     expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
     expect(procs[0]!.requests('thread/inject_items')).toEqual([
-      { threadId: 'thread-1', items: codexItems(conversation()) },
+      { threadId: 'thread-1', items: codexItems(conversation(), undefined, true) },
     ])
     expect(procs[1]!.requests('thread/inject_items')).toEqual([])
   })
@@ -229,4 +240,50 @@ describe('codex thread history of the other engines turns', () => {
       new CodexEventNormalizer().normalize('rawResponseItem/completed', { threadId: 't', turnId: 'u', item }),
     ).toEqual([])
   })
+})
+
+it('background delivery resumes and releases an idle thread without a model turn', async () => {
+  const { host, proc } = setup()
+  expect(await codexContinuation.sync!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+  expect(proc.requests('thread/resume')).toHaveLength(1)
+  expect(proc.requests('thread/inject_items')).toHaveLength(1)
+  expect(proc.requests('thread/unsubscribe')).toEqual([{ threadId: target.nativeId }])
+  expect(proc.requests('turn/start')).toHaveLength(0)
+  expect(host.owner(target.nativeId)).toBeFalsy()
+})
+
+it('uses durable native receipts after acceptance followed by a failed response', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-receipts-'))
+  const rollout = path.join(dir, 'rollout.jsonl')
+  fs.writeFileSync(rollout, '')
+  let fail = true
+  const { proc, host } = setup({
+    'thread/read': () => ({ thread: { path: rollout } }),
+    'thread/inject_items': (p) => {
+      fs.appendFileSync(
+        rollout,
+        p.items.map((payload: unknown) => JSON.stringify({ type: 'response_item', payload })).join('\n') + '\n',
+      )
+      if (fail) {
+        fail = false
+        throw new Error('response lost after native flush')
+      }
+      return {}
+    },
+  })
+  const detach = host.attach(target.nativeId, { onNotification() {}, onExit() {} })
+  try {
+    await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toThrow('response lost')
+    expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
+    expect(proc.requests('thread/inject_items')).toHaveLength(1)
+    const rows = fs
+      .readFileSync(rollout, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line).payload.id)
+    expect(new Set(rows).size).toBe(rows.length)
+  } finally {
+    detach()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

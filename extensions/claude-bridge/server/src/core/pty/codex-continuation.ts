@@ -10,20 +10,21 @@
 // full results as `function_call_output` — images included, as input images
 // (protocol models.rs FunctionCallOutputContentItem).
 //
-// The items go into the thread the joining Bridge session has open, before its
-// first turn: loading a thread starts its MCP servers, and Bridge's endpoint
-// lives only with a running session, so there is no background write. A thread
-// the conversation joins for the first time is started by that session like
-// any chat's — its initial context (instructions, tools, sandbox) is the
-// session's own, which codex records when the first items arrive
-// (codex_thread.rs inject_response_items_for_turn) — and then takes the whole
-// conversation. Codex does not send injected items back as thread items: it
-// reports them only as raw response items, which Bridge does not subscribe to
-// (app-server thread_lifecycle.rs: raw events only with experimentalRawEvents).
+// An inactive thread is resumed in the shared app-server with MCP disabled
+// for background injection. Its writer is reserved until unsubscribe; an
+// active session instead injects through its own owner before the first turn.
+// New threads are started by the joining session with its own launch context.
+// Injected items persist in the rollout but are not emitted as ordinary
+// thread items (only experimental raw events), so the native pump does not
+// copy the imported conversation back into the unified log.
 // An app-server without the method answers with an error, which the caller
 // turns into the block fallback.
 
+import fs from 'node:fs'
+import { nativeMedia } from '../conversation/media'
+import { createHash } from 'node:crypto'
 import type { ContentBlock } from '../../shared/jsonl-types'
+import type { CodexHost } from '../codex/codex-host'
 import { codexRuntime } from '../codex/codex-runtime'
 import type {
   ContinuationContext,
@@ -32,17 +33,18 @@ import type {
   DeliveryBudget,
 } from '../conversation/continuation'
 import { contentText, portableTurns } from '../conversation/portable-turns'
-import type { LogItem } from '../conversation/unified-log'
+import { visitLinesBackwards, type LogItem } from '../conversation/unified-log'
 import { engineDescriptor } from '../engine/engines'
 
 type Text = { type: 'input_text' | 'output_text'; text: string }
 type Image = { type: 'input_image'; image_url: string }
 type OutputPart = { type: 'input_text'; text: string } | Image
 
-export type CodexItem =
+export type CodexItem = { id?: string } & (
   | { type: 'message'; role: 'user' | 'assistant'; content: Array<Text | Image> }
   | { type: 'function_call'; namespace?: string; name: string; arguments: string; call_id: string }
   | { type: 'function_call_output'; call_id: string; output: string | OutputPart[] }
+)
 
 /** Codex's name of a tool call: a gateway tool under its MCP namespace. */
 function callName(name: string): { namespace?: string; name: string } {
@@ -78,32 +80,53 @@ function resultOutput(content: string | ContentBlock[]): string | OutputPart[] {
 }
 
 /** The Responses API items of the log items, in order. */
-export function codexItems(items: readonly LogItem[], earlier?: string): CodexItem[] {
+export function codexItems(items: readonly LogItem[], earlier?: string, identified = false): CodexItem[] {
   const out: CodexItem[] = []
-  for (const { role, content } of portableTurns(items, 'codex', earlier ? { earlier } : {})) {
+  for (const { key, role, content } of portableTurns(items, 'codex', earlier ? { earlier } : {})) {
+    let index = 0
+    const add = (item: CodexItem) =>
+      out.push(
+        identified
+          ? {
+              ...item,
+              id: `bridge-${createHash('sha256').update(`${key}:${index++}`).digest('hex')}`,
+            }
+          : item,
+      )
     const kind = role === 'user' ? 'input_text' : 'output_text'
     if (typeof content === 'string') {
-      out.push({ type: 'message', role, content: [{ type: kind, text: content }] })
+      add({ type: 'message', role, content: [{ type: kind, text: content }] })
       continue
     }
     let parts: Array<Text | Image> = []
     const flush = () => {
-      if (parts.length) out.push({ type: 'message', role, content: parts })
+      if (parts.length) add({ type: 'message', role, content: parts })
       parts = []
     }
     for (const b of content) {
       if (b.type === 'text') parts.push({ type: kind, text: b.text })
       else if ((b.type as string) === 'image') {
         const image = codexImage(b)
-        // Codex takes images as user input; an assistant's is told.
+        // Codex takes images as user input; keep the assistant's attachment
+        // in that native carrier, with its provenance.
         if ('url' in image && role === 'user') parts.push({ type: 'input_image', image_url: image.url })
-        else parts.push({ type: kind, text: 'text' in image ? image.text : '[image]' })
+        else if ('url' in image) {
+          flush()
+          add({
+            type: 'message',
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'Attachment from the preceding assistant response.' },
+              { type: 'input_image', image_url: image.url },
+            ],
+          })
+        } else parts.push({ type: kind, text: 'text' in image ? image.text : '[image]' })
       } else if (b.type === 'tool_use') {
         flush()
-        out.push({ type: 'function_call', ...callName(b.name), arguments: JSON.stringify(b.input), call_id: b.id! })
+        add({ type: 'function_call', ...callName(b.name), arguments: JSON.stringify(b.input), call_id: b.id! })
       } else if (b.type === 'tool_result') {
         flush()
-        out.push({ type: 'function_call_output', call_id: b.tool_use_id, output: resultOutput(b.content) })
+        add({ type: 'function_call_output', call_id: b.tool_use_id, output: resultOutput(b.content) })
       }
     }
     flush()
@@ -142,8 +165,73 @@ export const CODEX_DELIVERY_BUDGET: DeliveryBudget = {
   estimate: (content) => Math.ceil(codexBytes(content) / CODEX_BYTES_PER_TOKEN),
 }
 
+/** The rollout is the receipt, written and flushed by inject_items before
+ * its response (codex_thread.rs). A Bridge crash before saving its cursor
+ * must not duplicate accepted items. IDs are native ResponseItem IDs, not
+ * an in-memory RPC cache. Refuse a missing rollout instead of guessing. */
+async function inject(host: CodexHost, nativeId: string, items: readonly LogItem[], context: ContinuationContext) {
+  const injected = codexItems(await nativeMedia(items, context.log, context.conversationDir), context.earlier, true)
+  if (!injected.length) return
+  const read = await host.rpc.request<{ thread: { path: string | null } }>('thread/read', {
+    threadId: nativeId,
+    includeTurns: false,
+  })
+  const pending = new Set(injected.map((item) => item.id!))
+  if (read.thread.path) {
+    fs.accessSync(read.thread.path, fs.constants.R_OK)
+    visitLinesBackwards(
+      read.thread.path,
+      (line) => {
+        try {
+          const row = JSON.parse(line)
+          if (row.type === 'response_item' && typeof row.payload?.id === 'string') pending.delete(row.payload.id)
+        } catch {
+          /* other/torn journal rows carry no accepted item */
+        }
+        return pending.size === 0
+      },
+      true,
+    )
+  }
+  const missing = injected.filter((item) => pending.has(item.id!))
+  if (missing.length) await host.rpc.request('thread/inject_items', { threadId: nativeId, items: missing })
+}
+
 export const codexContinuation: ConversationContinuation = {
   budget: CODEX_DELIVERY_BUDGET,
+  async sync(target, items, context) {
+    const host = await codexRuntime().host()
+    if (host.owner(target.nativeId))
+      return { kind: 'fallback', reason: 'native_sync_failed', detail: 'the thread still has a live writer' }
+    // Reserve before the first await: a foreground session cannot join this
+    // thread while its background delivery is in progress. The conversation's
+    // native-session queue serializes this with switching.
+    const detach = host.attach(target.nativeId, { onNotification() {}, onExit() {} })
+    try {
+      await host.rpc.request('thread/resume', {
+        threadId: target.nativeId,
+        model: target.model,
+        cwd: target.settingsDir,
+        approvalPolicy: 'never',
+        sandbox: 'read-only',
+        excludeTurns: true,
+        config: {
+          mcp_servers: {
+            bridge: { enabled: false, required: false },
+            bridge_interactive: { enabled: false, required: false },
+          },
+        },
+      })
+      await inject(host, target.nativeId, items, context)
+      return { kind: 'delivered' }
+    } finally {
+      try {
+        await host.rpc.request('thread/unsubscribe', { threadId: target.nativeId })
+      } finally {
+        detach()
+      }
+    }
+  },
   async syncOpen(target, items, context: ContinuationContext): Promise<ContinuationOutcome> {
     // The thread's own app-server: after a sign-in change in the Codex terminal
     // it is the replaced one, which the current app-server is not (it has not
@@ -151,8 +239,7 @@ export const codexContinuation: ConversationContinuation = {
     const owner = (await codexRuntime().host()).owner(target.nativeId)
     if (!owner)
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'the thread is not open in the session' }
-    const injected = codexItems(items, context.earlier)
-    if (injected.length) await owner.rpc.request('thread/inject_items', { threadId: target.nativeId, items: injected })
+    await inject(owner, target.nativeId, items, context)
     return { kind: 'delivered' }
   },
 }

@@ -31,6 +31,8 @@ export interface ContinuationContext {
   conversationId: string
   /** The unified log the items come from. */
   log: string
+  /** Stable owner of attachment sidecars, including the initial native seed. */
+  conversationDir?: string
   /** The part of the conversation before the items that did not fit the
    *  delivery budget, digested (handoff.ts): written as one user turn ahead
    *  of the items. */
@@ -89,9 +91,8 @@ export interface ConversationContinuation {
   /** Append the log items to the native session the joining Bridge session
    *  has just opened — resumed, or started new for this conversation — before
    *  its first turn: for an engine whose session cannot be written while
-   *  closed (a codex thread loads with the MCP servers only a running Bridge
-   *  session provides). Used when there is neither sync nor seed; nothing is
-   *  then written in the background. */
+   *  closed. Without seed, initial delivery waits for this operation; sync
+   *  can independently maintain an existing idle session in the background. */
   syncOpen?(
     target: NativeSession,
     items: readonly LogItem[],
@@ -194,6 +195,15 @@ export function fitDelivery(
     if (tokens > budget.tokens) break
     cut = start
   }
+  // A digest cannot carry pixels. Keep the whole atomic call/result group
+  // containing media, even when its encoded bytes exceed the text budget.
+  const hasImage = (content: string | readonly ContentBlock[] | undefined): boolean =>
+    Array.isArray(content) &&
+    content.some(
+      (b) => b.type === 'image' || b.type === 'attachment' || (b.type === 'tool_result' && hasImage(b.content)),
+    )
+  const firstImage = items.findIndex((item) => hasImage(item.entry.message?.content))
+  if (firstImage >= 0) cut = Math.min(cut, starts.filter((start) => start <= firstImage).at(-1) ?? 0)
   return { earlier: items.slice(0, cut), items: items.slice(cut) }
 }
 
@@ -307,6 +317,9 @@ export function prepareSegmentDelivery(
 ): { items: LogItem[]; earlier?: string } {
   if (!segment.syncDelivery) {
     const delivery = prepareDelivery(target, items, source, budget)
+    // A service row needs no receipt. Freezing it would bound every later
+    // retry to a range that cannot deliver anything.
+    if (!hasTurns(delivery.items) && !delivery.earlier) return delivery
     segment.syncDelivery = {
       from: items[0]?.offset ?? 0,
       to: items.at(-1)?.end ?? 0,
@@ -326,11 +339,9 @@ export function prepareSegmentDelivery(
   }
 }
 
-/** Whether the driver writes its native session only once the joining session
- *  has it open (syncOpen alone): nothing then in the background or in the
- *  plan, everything when the session opens. */
+/** Whether initial delivery must wait for the joining session to open. */
 export function opensToWrite(continuation: ConversationContinuation | undefined): boolean {
-  return Boolean(continuation?.syncOpen && !continuation.sync && !continuation.seed)
+  return Boolean(continuation?.syncOpen && !continuation.seed)
 }
 
 /** Run a driver's sync; a missing operation or a failure is a fallback with a

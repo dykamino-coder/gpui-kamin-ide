@@ -475,7 +475,7 @@ describe('engine switch: return to the engine its own session', () => {
     expect(back.segment.pendingContext).toBeNull()
     expect(back.segment.contextBytes).toBe(0)
     // The session will hold what the plan read, the same range it is given.
-    expect(back.segment.syncedTo).toBe(back.segment.nativeDelivery!.to)
+    expect(back.segment.syncedTo).toBeLessThan(back.segment.nativeDelivery!.to)
     fs.appendFileSync(unifiedLogPath(back.ref), line('after-plan', null, 'user', 'FOREIGN-AFTER-PLAN') + '\n')
     await deliverOpened(back, { syncOpen }, null)
     expect(syncOpen).toHaveBeenCalledTimes(1)

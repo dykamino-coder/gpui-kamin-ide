@@ -23,8 +23,7 @@ const holder = vi.hoisted(() => ({
 }))
 vi.mock('../stats/database/lifecycle', () => ({ getDataDir: () => holder.dataDir }))
 vi.mock('./engine-drivers', () => ({
-  engineDriver: (engine: string) =>
-    engine === 'claude' ? { continuation: { sync: holder.sync, budget: holder.budget } } : {},
+  engineDriver: (engine: string) => ({ continuation: { sync: holder.sync, budget: holder.budget } }),
 }))
 
 import { commitSwitch, planSwitch, slugDirOf, unifiedLogPath } from '../conversation/conversation'
@@ -299,3 +298,20 @@ describe('background sync of the other engines', () => {
     expect(holder.sync).toHaveBeenCalledTimes(1)
   })
 })
+
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  'background delivery reaches an idle %s through the registry contract',
+  async (engine) => {
+    const { ref, manifest, log } = await codexRunning()
+    manifest.segments[0]!.engine = engine
+    manifest.segments[0]!.nativeId = `idle-${engine}`
+    activeSegment(manifest).engine = engine === 'antigravity' ? 'claude' : 'antigravity'
+    log.append([line('new-foreign', 'user', 'FALCON') as never])
+    await syncConversation(ref)
+    expect(holder.sync).toHaveBeenCalledTimes(1)
+    expect(holder.sync.mock.calls[0]![0]).toMatchObject({ engine, nativeId: `idle-${engine}` })
+    expect(uuids()).toContain('new-foreign')
+    await syncConversation(ref)
+    expect(holder.sync).toHaveBeenCalledTimes(1)
+  },
+)

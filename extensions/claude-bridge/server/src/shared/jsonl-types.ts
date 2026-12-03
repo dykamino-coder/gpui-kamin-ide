@@ -30,7 +30,19 @@ export interface ToolResultBlock {
   content: string | ContentBlock[]
 }
 
-export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock
+export interface ImageBlock {
+  type: 'image'
+  source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string }
+}
+
+/** Non-image bytes in a provider's media result. Kept losslessly in the
+ * unified journal; native adapters expose an immutable Bridge Read file. */
+export interface AttachmentBlock {
+  type: 'attachment'
+  source: { type: 'base64'; media_type: string; data: string } | { type: 'url'; url: string }
+}
+
+export type ContentBlock = ThinkingBlock | TextBlock | ToolUseBlock | ToolResultBlock | ImageBlock | AttachmentBlock
 
 // ---------------------------------------------------------------------------
 // JSONL entry (one line in the .jsonl file)
@@ -143,6 +155,9 @@ export interface JsonlEntry {
     cumulativeDroppedTokens?: number
   }
   interruptedByUser?: boolean
+  /** Text recovered from streaming; keyed by the original message.id. */
+  bridgeRecovery?: { shownText: string }
+  bridgeRecoveryMatched?: number
   skippedByUser?: boolean
   attachment?: {
     type?: string

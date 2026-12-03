@@ -655,13 +655,13 @@ describe('Antigravity transcript projection', () => {
     expect(mapper.bytesRead).toBe(fs.statSync(input).size)
   }, 40000)
 
-  it('bounds oversized and torn records and recovers the last checkpoint after a crash', () => {
+  it('skips invalid large records and recovers the last checkpoint after a crash', () => {
     const input = path.join(root, 'native.jsonl'),
       output = path.join(root, 'projection.jsonl')
     const diagnostic = vi.fn()
     fs.writeFileSync(input, 'x'.repeat(1100000) + '\n' + stepLine('USER_INPUT', { content: 'ok' }))
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()
-    expect(diagnostic).toHaveBeenCalledWith('oversized record')
+    expect(diagnostic).toHaveBeenCalledWith('invalid JSON')
     const original = fs.readFileSync(output, 'utf8')
     fs.appendFileSync(output, '{crash')
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()

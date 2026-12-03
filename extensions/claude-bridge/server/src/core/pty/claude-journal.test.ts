@@ -172,6 +172,11 @@ describe('Claude transcript of the other engines turns', () => {
     expect(said(back)).toEqual([
       { uuid: U1, type: 'user', blocks: [{ text: 'Read the notes.' }] },
       {
+        uuid: recordUuid('r1'),
+        type: 'assistant',
+        blocks: [{ text: '[codex reasoning]\nGPT reasoning, unsigned for Claude' }],
+      },
+      {
         uuid: recordUuid('call_1:tool_use'),
         type: 'assistant',
         blocks: [{ use: 'Read', id: 'call_1', input: { file_path: '/w/notes.md' } }],
@@ -189,7 +194,7 @@ describe('Claude transcript of the other engines turns', () => {
     // The gateway call is the one Claude itself makes; the cut call is gone.
     expect(back.some((e) => JSON.stringify(e).includes('mcp__user-tools__Read'))).toBe(true)
     expect(back.some((e) => JSON.stringify(e).includes('Bash'))).toBe(false)
-    expect(back.some((e) => JSON.stringify(e).includes('GPT reasoning'))).toBe(false)
+    expect(back.some((e) => JSON.stringify(e).includes('GPT reasoning'))).toBe(true)
     // One parent chain, as the CLI walks it.
     back.forEach((e, i) => expect(e.parentUuid).toBe(i === 0 ? null : back[i - 1]!.uuid))
   })
@@ -286,7 +291,7 @@ describe('Claude transcript of the other engines turns', () => {
       .map((l) => JSON.parse(l) as JsonlEntry)
     const uuids = lines.map((l) => l.uuid)
     expect(new Set(uuids).size).toBe(uuids.length)
-    expect(lines).toHaveLength(fixtureLines().length + 6)
+    expect(lines).toHaveLength(fixtureLines().length + 7)
     // One chain from the newest record back to the first, each parent before it.
     lines.forEach((l, i) => expect(l.parentUuid).toBe(i === 0 ? null : lines[i - 1]!.uuid))
   })

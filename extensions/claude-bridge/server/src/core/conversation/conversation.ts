@@ -233,7 +233,7 @@ async function seedSegment(
     // before the first turn (deliverOpened); the block is ready in case not.
     const segment = await freshSegment(plan, manifest, target, { block: false })
     const to = all.at(-1)!.end
-    segment.syncedTo = to
+    segment.syncedTo = 0
     segment.nativeDelivery = { file: source, from: 0, to }
     return { segment, continuation: { session: 'fresh', delivery: 'native' } }
   }
@@ -248,7 +248,12 @@ async function seedSegment(
     driver?.continuation,
     { engine: target.engine, settingsDir, model: target.model },
     delivery.items,
-    { conversationId: plan.ref.id, log: source, ...(delivery.earlier ? { earlier: delivery.earlier } : {}) },
+    {
+      conversationId: plan.ref.id,
+      conversationDir: plan.ref.dir,
+      log: source,
+      ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
+    },
   )
   if (outcome.kind === 'fallback') {
     if (outcome.detail)
@@ -368,11 +373,20 @@ async function resumeHeld(
     pump: { file, pos: file ? fileSize(file) : 0 },
     pendingContext: null,
     contextBytes: 0,
-    syncedTo: readTo,
+    syncedTo: start,
     syncDelivery: prior.syncDelivery,
   }
-  if (!hasTurns(delivery.items) && !delivery.earlier)
+  if (!hasTurns(delivery.items) && !delivery.earlier) {
+    // Also retire empty cuts left by older versions. No native write is
+    // necessary to acknowledge a range containing only service/own rows.
+    prior.syncedTo = readTo
+    prior.syncDelivery = null
+    segment.syncedTo = readTo
+    segment.syncDelivery = null
+    saveManifest(manifest)
+    if (readTo > start && readTo < size) return resumeHeld(manifest, index, native, from, target, driver)
     return { segment, continuation: { session: 'resume', delivery: 'none' } }
+  }
   const deltaBlock = async () => {
     const handoff = await readHandoff(
       log,
@@ -390,12 +404,14 @@ async function resumeHeld(
   }
   const outcome = await syncNative(driver?.continuation, native, delivery.items, {
     conversationId: manifest.id,
+    conversationDir: manifest.dir,
     log,
     ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
   })
   if (outcome.kind === 'delivered') {
     // A fact about the native session, kept even if the start then fails.
     prior.syncedTo = readTo
+    segment.syncedTo = readTo
     prior.syncDelivery = null
     segment.syncDelivery = null
     prior.syncFallback = null
@@ -628,6 +644,7 @@ export async function deliverOpened(
     )
     const context = {
       conversationId: plan.ref.id,
+      conversationDir: plan.ref.dir,
       log,
       ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
     }
@@ -638,6 +655,7 @@ export async function deliverOpened(
     const index = saved && session === 'resume' ? lastNativeSegment(saved, target.engine) : null
     const prior = saved && index !== null ? saved.segments[index] : undefined
     if (outcome.kind === 'delivered') {
+      plan.segment.syncedTo = range.to
       plan.segment.pendingContext = null
       plan.segment.contextBytes = 0
       plan.segment.syncDelivery = null
@@ -678,6 +696,7 @@ export function acknowledgeTurnContext(ref: ConversationRef, text: string): void
   const segment = activeSegment(manifest)
   if (segment.pendingContext !== text) return
   segment.pendingContext = null
+  if (segment.syncDelivery) segment.syncedTo = segment.syncDelivery.to
   segment.syncDelivery = null
   saveManifest(manifest)
 }

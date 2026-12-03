@@ -6,15 +6,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
+import type { ContentBlock } from '../../shared/jsonl-types'
+import { mediaData } from '../conversation/media'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
 import {
   projectStep,
+  stepMedia,
   type AntigravityEntry,
   type NoteLevel as Level,
   type PendingCall,
 } from './antigravity-step-entries'
 
-const MAX_LINE = 1024 * 1024
 /** turnError/turnInterrupted — the turn already shows that note (from a step or
  *  a hook), so it shows once. */
 type Cursor = {
@@ -46,8 +48,8 @@ const isCall = (c: unknown): c is PendingCall =>
 export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
-  private pending = Buffer.alloc(0)
-  private oversized = false
+  private pending: Buffer[] = []
+  private readonly media = new Map<string, { blocks?: ContentBlock[]; retryAt: number }>()
   /** Projected steps: step_index → digest of its line, kept in `${output}.steps`. */
   private steps = new Map<number, string>()
   /** step_index → the chat's last entry before the step (its parent; null: the
@@ -108,7 +110,7 @@ export class AntigravityTranscript {
     this.position = this.cursor.input
   }
 
-  /** Один проход ограничен 4 МиБ; незавершённая строка — 1 МиБ. */
+  /** Один проход ограничен 4 МиБ; строка с медиа собирается один раз. */
   drain(): void {
     if (!fs.existsSync(this.input)) return
     const fd = fs.openSync(this.input, 'r')
@@ -134,7 +136,7 @@ export class AntigravityTranscript {
         if (chunkBytes >= 65536) flush()
       }
       const buffer = Buffer.allocUnsafe(65536)
-      for (let budget = 4 * 1024 * 1024; budget > 0;) {
+      reading: for (let budget = 4 * 1024 * 1024; budget > 0;) {
         const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, budget), this.position)
         if (!n) break
         budget -= n
@@ -143,22 +145,21 @@ export class AntigravityTranscript {
         for (let i = 0; i < n; i++) {
           if (buffer[i] !== 10) continue
           const part = buffer.subarray(start, i)
-          if (!this.oversized && this.pending.length + part.length <= MAX_LINE) {
-            const line = Buffer.concat([this.pending, part]).toString('utf8').trim()
-            if (line) this.consume(line, this.position + i + 1, emit)
-          } else this.diagnostic('oversized record')
-          this.pending = Buffer.alloc(0)
-          this.oversized = false
+          const line = Buffer.concat([...this.pending, part])
+            .toString('utf8')
+            .trim()
+          if (line && this.consume(line, this.position + i + 1, emit) === false) {
+            // The media bytes must exist before this row is acknowledged.
+            this.position = this.cursor.input
+            this.pending = []
+            break reading
+          }
+          this.pending = []
           this.cursor.input = this.position + i + 1
           start = i + 1
         }
         const rest = buffer.subarray(start, n)
-        if (!this.oversized && this.pending.length + rest.length <= MAX_LINE) {
-          this.pending = Buffer.concat([this.pending, rest])
-        } else {
-          this.pending = Buffer.alloc(0)
-          this.oversized = true
-        }
+        if (rest.length) this.pending.push(Buffer.from(rest))
         this.position += n
       }
       flush()
@@ -307,8 +308,7 @@ export class AntigravityTranscript {
     this.rewriteSteps = true
     this.position = 0
     this.cursor.input = 0
-    this.pending = Buffer.alloc(0)
-    this.oversized = false
+    this.pending = []
   }
 
   private stepRecord(index: number, digest: string): string {
@@ -358,7 +358,7 @@ export class AntigravityTranscript {
     return this.steps.has(index)
   }
 
-  private consume(line: string, offset: number, emit: (encoded: string) => void): void {
+  private consume(line: string, offset: number, emit: (encoded: string) => void): false | void {
     let row: unknown
     try {
       row = JSON.parse(line)
@@ -381,8 +381,37 @@ export class AntigravityTranscript {
       this.diagnostic(`unknown step status ${status.slice(0, 40)}`)
       return
     }
+    if (index !== null && this.importedStep(index)) return
+    let media: ContentBlock[]
+    const mediaKey = createHash('sha256').update(line).digest('hex')
+    try {
+      const cached = this.media.get(mediaKey)
+      if (cached?.blocks) media = cached.blocks
+      else {
+        if (cached && Date.now() < cached.retryAt) return false
+        media = stepMedia(row)
+        if (media.some((b) => (b.type === 'image' || b.type === 'attachment') && b.source.type === 'url')) {
+          this.media.set(mediaKey, { retryAt: Infinity })
+          void Promise.all(
+            media.map(async (b) =>
+              b.type === 'image' || b.type === 'attachment' ? { ...b, source: await mediaData(b) } : b,
+            ),
+          ).then(
+            (blocks) => this.media.set(mediaKey, { blocks, retryAt: 0 }),
+            () => {
+              this.media.set(mediaKey, { retryAt: Date.now() + 5000 })
+              this.diagnostic('media data unavailable; native row not acknowledged')
+            },
+          )
+          return false
+        }
+      }
+    } catch {
+      this.diagnostic('media data unavailable; native row not acknowledged')
+      return false
+    }
+    this.media.delete(mediaKey)
     if (index !== null) {
-      if (this.importedStep(index)) return
       const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
       // agy's /rewind (live 1.5.20, 02.12) keeps the file and appends the new
       // message at the step_index of the message rewound to, then numbers on
@@ -409,6 +438,7 @@ export class AntigravityTranscript {
     projectStep(row as Record<string, unknown> & { type: string; status: string }, {
       nativeId: this.nativeId,
       modeCommands: this.modeCommands,
+      media,
       key,
       index,
       calls: (this.cursor.calls ??= []),

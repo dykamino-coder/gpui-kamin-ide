@@ -23,6 +23,7 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { BRIDGE_MESSAGE_ID_PREFIX, lineEngine } from '../../shared/engine-accounting'
@@ -209,7 +210,7 @@ export const claudeContinuation: ConversationContinuation = {
     // The tail is made whole first, as for a resume: the records chain onto
     // the last real entry.
     const state = await readJournalCursor(file)
-    const turns = claudeTurns(items, context.earlier)
+    const turns = claudeTurns(await nativeMedia(items, context.log, context.conversationDir), context.earlier)
     const present = new Set(state.uuids)
     const fresh = turns.filter((t) => !present.has(t.uuid))
     if (fresh.length === 0) return { kind: 'delivered' }
@@ -231,7 +232,7 @@ export const claudeContinuation: ConversationContinuation = {
   async seed(target, items, context: ContinuationContext) {
     const nativeId = randomUUID()
     const seen = factsIn(items)
-    const lines = claudeRecords(items, {
+    const lines = claudeRecords(await nativeMedia(items, context.log, context.conversationDir), {
       sessionId: nativeId,
       cwd: target.settingsDir,
       version: seen.version,

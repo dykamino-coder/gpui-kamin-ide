@@ -11,7 +11,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { JsonlEntry } from '../../shared/jsonl-types'
+import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
+import { StringDecoder } from 'node:string_decoder'
 import type { AgentEngineId } from '../../shared/agent-events'
 import { noteAppended } from '../engine/transcript-digest'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
@@ -39,7 +40,7 @@ const SCAN_CHUNK = 1024 * 1024
 
 /** Lines of `file` from the end backwards, read in chunks; stops when `visit`
  *  returns true. */
-export function visitLinesBackwards(file: string, visit: (line: string) => boolean): void {
+export function visitLinesBackwards(file: string, visit: (line: string) => boolean, strict = false): void {
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
@@ -60,8 +61,8 @@ export function visitLinesBackwards(file: string, visit: (line: string) => boole
       carry = Buffer.from(data.subarray(0, end))
     }
     if (carry.length) visit(carry.toString('utf8'))
-  } catch {
-    /* no log */
+  } catch (error) {
+    if (strict) throw error
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
@@ -115,23 +116,40 @@ export function cutTornTail(file: string): void {
 /** Uuids the log holds: an entry copied again (a pump position saved late
  *  before a crash, a compaction successor that repeats its history) is not
  *  appended twice. */
-function uuidsIn(file: string): Set<string> {
+function uuidsIn(file: string, recovered: Map<string, { shown: string; matched: number }>): Set<string> {
   const out = new Set<string>()
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
     const buf = Buffer.allocUnsafe(SCAN_CHUNK)
     let carry = ''
+    const decoder = new StringDecoder('utf8')
     let pos = 0
     for (;;) {
       const n = fs.readSync(fd, buf, 0, SCAN_CHUNK, pos)
       if (n === 0) break
       pos += n
       // Whole lines only: a uuid never spans two chunks.
-      const nl = buf.lastIndexOf(10, n - 1)
-      const text = carry + buf.toString('utf8', 0, nl === -1 ? 0 : nl + 1)
-      carry = nl === -1 ? carry + buf.toString('utf8', 0, n) : buf.toString('utf8', nl + 1, n)
+      const decoded = carry + decoder.write(buf.subarray(0, n))
+      const nl = decoded.lastIndexOf('\n')
+      const text = decoded.slice(0, nl + 1)
+      carry = decoded.slice(nl + 1)
       for (const m of text.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
+      if (text.includes('"bridgeRecovery'))
+        for (const line of text.split('\n')) {
+          if (!line.includes('"bridgeRecovery')) continue
+          try {
+            const entry = JSON.parse(line) as JsonlEntry
+            if (entry.message?.id && entry.bridgeRecovery)
+              recovered.set(entry.message.id, { shown: entry.bridgeRecovery.shownText, matched: 0 })
+            if (entry.message?.id && entry.bridgeRecoveryMatched !== undefined) {
+              const state = recovered.get(entry.message.id)
+              if (state) state.matched = Math.max(state.matched, entry.bridgeRecoveryMatched)
+            }
+          } catch {
+            /* invalid records are not receipts */
+          }
+        }
     }
     for (const m of carry.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
   } catch {
@@ -152,11 +170,12 @@ export class UnifiedLog {
   /** Uuids of the segment being copied: parents inside it are kept. */
   private segment = new Set<string>()
   private readonly seen: Set<string>
+  private readonly recovered = new Map<string, { shown: string; matched: number }>()
 
   constructor(readonly file: string) {
     cutTornTail(file)
     this.last = lastUuidIn(file)
-    this.seen = uuidsIn(file)
+    this.seen = uuidsIn(file, this.recovered)
   }
   /** The shared writer of `file` (see `writers`). */
   static of(file: string): UnifiedLog {
@@ -190,6 +209,49 @@ export class UnifiedLog {
     const lines: string[] = []
     for (const raw of entries) {
       const e = { ...(raw as Entry) }
+      if (e.uuid && this.seen.has(e.uuid)) continue
+      const messageKey = e.message?.id ? e.message.id : null
+      if (messageKey && e.bridgeRecovery)
+        this.recovered.set(messageKey, { shown: e.bridgeRecovery.shownText, matched: 0 })
+      else if (messageKey && this.recovered.has(messageKey) && e.message) {
+        const state = this.recovered.get(messageKey)!
+        const shown = state.shown
+        const content = e.message.content
+        const text =
+          typeof content === 'string'
+            ? content
+            : (content
+                ?.filter((b) => b.type === 'text')
+                .map((b) => b.text)
+                .join('') ?? '')
+        // Only an exact prefix proves identity. A coincidental substring is
+        // never grounds for dropping native text.
+        const unmatched = shown.slice(state.matched)
+        let overlap = text.startsWith(shown)
+          ? shown.length
+          : unmatched.startsWith(text)
+            ? text.length
+            : text.startsWith(unmatched)
+              ? unmatched.length
+              : 0
+        if (overlap > 0) {
+          state.matched = text.startsWith(shown) ? shown.length : Math.min(shown.length, state.matched + overlap)
+          e.bridgeRecoveryMatched = state.matched
+        }
+        const remaining =
+          typeof content === 'string'
+            ? content.slice(overlap)
+            : content?.flatMap((block): ContentBlock[] => {
+                if (block.type !== 'text') return [block]
+                const skip = Math.min(overlap, block.text.length)
+                overlap -= skip
+                const text = block.text.slice(skip)
+                return text ? [{ ...block, text }] : []
+              })
+        // Keep an empty native row as a durable receipt; replay must not
+        // subtract the same chunk from the recovered answer twice.
+        e.message = { ...e.message, content: remaining ?? [] }
+      }
       if (typeof e.uuid === 'string' && e.uuid) {
         if (this.seen.has(e.uuid)) continue
         this.seen.add(e.uuid)

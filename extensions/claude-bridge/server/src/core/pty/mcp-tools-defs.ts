@@ -54,6 +54,11 @@ Text results are capped at about 720,000 characters; a result containing "[Outpu
       type: 'object',
       properties: {
         file_path: { type: 'string', description: 'The absolute path to the file to read' },
+        byte_offset: { type: 'integer', description: 'For bridge-media:// attachments: first byte, starting at 0.' },
+        byte_limit: {
+          type: 'integer',
+          description: 'For bridge-media:// attachments: bytes to read, from 1 to 262144.',
+        },
         offset: {
           type: 'number',
           description: 'The line number to start reading from. Only provide if the file is too large to read at once',

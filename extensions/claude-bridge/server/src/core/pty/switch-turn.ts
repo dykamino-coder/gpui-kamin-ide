@@ -126,7 +126,8 @@ function missingText(sessionId: string, file: string | null): JsonlEntry[] {
       timestamp: message.timestamp,
       sessionId,
       interruptedByUser: true,
-      message: { id: uuid, role: 'assistant', content: [{ type: 'text', text: missing }] },
+      bridgeRecovery: { shownText: text },
+      message: { id, role: 'assistant', content: [{ type: 'text', text: missing }] },
     })
   }
   return entries

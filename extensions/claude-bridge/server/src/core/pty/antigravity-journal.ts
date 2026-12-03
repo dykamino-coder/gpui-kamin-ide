@@ -4,6 +4,7 @@
 // the SQLite schema and payload envelope were checked against a real 1.5.21
 // conversation. This is a native store, not its lossy transcript projection.
 import fs from 'node:fs'
+import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
@@ -93,6 +94,17 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
       })
       if (text || encoded.length)
         out.push({ key: turn.key, timestamp, type: 15, field: 20, body: message(bytes(1, text), ...encoded) })
+      // USER_INPUT is the native agy image carrier. Keep an assistant's
+      // attachment as data with its provenance rather than inventing a
+      // PLANNER_RESPONSE protobuf field.
+      if (pics.length)
+        out.push({
+          key: `${turn.key}:media`,
+          timestamp,
+          type: 14,
+          field: 19,
+          body: message(bytes(1, 'Attachment from the preceding assistant response.'), ...pics.map((p) => bytes(5, p))),
+        })
     } else {
       if (text || pics.length)
         out.push({
@@ -203,12 +215,28 @@ export function importedAntigravityStep(id: string, index: number): boolean {
 export const antigravityContinuation: ConversationContinuation = {
   // Conservative envelope for every selectable model; a full result/image
   // stays native, while an older prefix is digested by the common planner.
-  budget: { tokens: 100_000, estimate: (content) => Math.ceil(JSON.stringify(content ?? '').length / 3) },
+  budget: {
+    tokens: 100_000,
+    estimate: (content) => {
+      if (!content) return 0
+      if (typeof content === 'string') return Math.ceil(Buffer.byteLength(content) / 3)
+      return content.reduce(
+        (n, b) =>
+          n +
+          (b.type === 'image'
+            ? 4096
+            : b.type === 'tool_result'
+              ? antigravityContinuation.budget!.estimate(b.content)
+              : Math.ceil(Buffer.byteLength(JSON.stringify(b)) / 3)),
+        0,
+      )
+    },
+  },
   async seed(_target, items, context) {
     const id = randomUUID()
     const file = antigravityDatabase(id)!
     try {
-      write(file, items, context.earlier, id)
+      write(file, await nativeMedia(items, context.log, context.conversationDir), context.earlier, id)
     } catch (error) {
       fs.rmSync(file, { force: true })
       throw error
@@ -219,7 +247,7 @@ export const antigravityContinuation: ConversationContinuation = {
     const file = antigravityDatabase(target.nativeId)
     if (!file || !fs.existsSync(file))
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'native database missing' }
-    write(file, items, context.earlier)
+    write(file, await nativeMedia(items, context.log, context.conversationDir), context.earlier)
     return { kind: 'delivered' }
   },
   async discard(target) {

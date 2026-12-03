@@ -112,6 +112,7 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
       if (items.length === 0) {
         if (through > from) {
           segment.syncedTo = through
+          segment.syncDelivery = null
           saveManifest(manifest)
         }
         continue
@@ -136,6 +137,7 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
           ? await nativeSerialized(target, () =>
               syncNative(continuation, target, delivery.items, {
                 conversationId: manifest.id,
+                conversationDir: manifest.dir,
                 log,
                 ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
               }),
