@@ -59,7 +59,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
             id: `${engine.id}-${index}`,
             url: `https://${'long-address-'.repeat(9)}${index}.example/`,
             purpose: `${stage} fixture endpoint`,
-            required: index === 0,
+            required: index === 2,
             route,
             state: !networkStarted ? 'idle' : running ? 'running' : 'done',
             result:
@@ -369,7 +369,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       if (!baseline) {
         for (const width of [1440, 390]) {
           networkStarted = false
-          await page.setViewport({ width, height: 1000 })
+          await page.setViewport({ width, height: 900 })
           await page.goto(origin + '/ui/')
           await page.waitForSelector('[aria-label="Network check"]')
           await page.click('[aria-label="Network check"]')
@@ -378,6 +378,28 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           for (const engine of engines) {
             expect(await page.$eval(`#network-${engine.id}`, (el) => el.textContent)).toBe(engine.displayName)
           }
+          expect(await page.$$eval('dialog i[data-network-status="idle"].fa-circle', (icons) => icons.length)).toBe(
+            engines.length * 4,
+          )
+          expect(await page.$$eval('dialog section p', (labels) => labels.length)).toBe(0)
+          const columns = await page.$$eval('dialog section', (groups) =>
+            groups.map((el) => el.getBoundingClientRect().top),
+          )
+          expect(
+            width >= 720 ? new Set(columns).size === 1 : columns.every((top, i) => i === 0 || top > columns[i - 1]!),
+          ).toBe(true)
+          expect(
+            await page.$$eval('dialog [data-network-row] button', (rows) =>
+              rows.every(
+                (el) =>
+                  el.children.length === 2 &&
+                  !el.textContent?.includes('https://') &&
+                  !el.textContent?.trim().endsWith('/') &&
+                  el.getBoundingClientRect().height <= 30,
+              ),
+            ),
+          ).toBe(true)
+          if (width === 1440) expect(await page.$eval('dialog', (el) => el.scrollHeight <= el.clientHeight)).toBe(true)
           await page.evaluate(
             "[...document.querySelectorAll('dialog button')].find(b => b.textContent.trim() === 'Check').click()",
           )
@@ -387,21 +409,40 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
               "[...document.querySelectorAll('dialog button')].find(b => b.textContent.includes('Checking…')).disabled",
             ),
           ).toBe(true)
-          await page.waitForFunction("document.querySelector('dialog')?.textContent?.includes('Unavailable')")
+          await page.waitForSelector('dialog i[data-network-status="unavailable"]')
+          for (const engine of engines) {
+            expect(
+              await page.$eval(`#network-${engine.id}`, (el) =>
+                el.closest('section')!.querySelector('[data-network-row]')!.getAttribute('data-network-row'),
+              ),
+            ).toBe(`${engine.id}-2`)
+          }
+          expect(
+            await page.$$eval('dialog i[data-network-status="unavailable"].fa-xmark', (icons) => icons.length),
+          ).toBe(engines.length * 4)
           for (const [index, stage] of ['DNS', 'TCP', 'TLS', 'HTTP'].entries()) {
-            const selector = `dialog button[aria-describedby="${engines[0]!.id}-${index}-error"]`
+            const selector = `dialog button[aria-describedby="${engines[0]!.id}-${index}-detail"]`
             await page.focus(selector)
-            const tooltip = `#${engines[0]!.id}-${index}-error`
+            const tooltip = `#${engines[0]!.id}-${index}-detail`
             expect(await page.evaluate(`getComputedStyle(document.querySelector('${tooltip}')).display`)).toBe('block')
             expect(await page.$eval(tooltip, (el) => el.textContent)).toContain(`Full ${stage} error text`)
             expect(await page.$eval(tooltip, (el) => el.textContent)).toContain(
               ['ENOTFOUND', 'ECONNREFUSED', 'CERT_HAS_EXPIRED', 'ETIMEDOUT'][index],
             )
+            expect(
+              await page.$eval(tooltip, (el) => {
+                const status = el
+                  .closest('[data-network-row]')!
+                  .querySelector('[data-network-status]')!
+                  .getBoundingClientRect()
+                const box = el.getBoundingClientRect()
+                return box.top >= status.bottom || box.bottom <= status.top
+              }),
+            ).toBe(true)
             await page.click(selector)
             expect(await page.$eval(selector, (el) => el.getAttribute('aria-expanded'))).toBe('true')
             await page.focus('[aria-label="Close network check"]')
-            expect(await page.evaluate(`getComputedStyle(document.querySelector('${tooltip}')).display`)).toBe('block')
-            await page.click(selector)
+            expect(await page.evaluate(`getComputedStyle(document.querySelector('${tooltip}')).display`)).toBe('none')
           }
           await page.hover('dialog button[aria-describedby]')
           expect(await page.evaluate("getComputedStyle(document.querySelector('dialog [role=tooltip]')).display")).toBe(

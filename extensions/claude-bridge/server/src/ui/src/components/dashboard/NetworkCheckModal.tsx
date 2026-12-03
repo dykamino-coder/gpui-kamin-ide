@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   networkErrorDetail,
+  networkRowsByPriority,
   type NetworkRoute,
   type NetworkRow,
   type NetworkSnapshot,
@@ -10,77 +11,100 @@ import { api } from '../../services/api-client'
 import styles from './NetworkCheckModal.module.css'
 
 function proxyLabel(route: NetworkRoute): string {
-  return route.enabled ? `On (${route.address})` : 'Off'
+  return route.enabled ? `On ${route.address}` : 'Off'
 }
 
 function AddressRow({ row }: { row: NetworkRow }) {
-  const [expanded, setExpanded] = useState(false)
-  const failed = row.result && !row.result.reachable
-  const detail = row.result ? networkErrorDetail(row.result) : ''
+  const [open, setOpen] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const tooltip = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState({ top: 0, left: 0 })
   const result = row.result
+  const status = row.state === 'done' ? (result?.reachable ? 'reachable' : 'unavailable') : row.state
+  const icon =
+    status === 'reachable'
+      ? 'fa-check'
+      : status === 'unavailable'
+        ? 'fa-xmark'
+        : status === 'running' || status === 'queued'
+          ? 'fa-spinner fa-spin'
+          : 'fa-circle'
+  const label =
+    status === 'reachable'
+      ? 'Reachable'
+      : status === 'unavailable'
+        ? 'Unavailable'
+        : status === 'idle'
+          ? 'Not checked'
+          : 'Checking'
+  const host = new URL(row.url).host
+  useEffect(() => {
+    if (!open) return
+    const place = () => {
+      const rect = button.current?.getBoundingClientRect()
+      const box = tooltip.current?.getBoundingClientRect()
+      if (!rect || !box) return
+      const below = rect.bottom + 6
+      setPosition({
+        top: below + box.height <= window.innerHeight - 12 ? below : Math.max(12, rect.top - box.height - 6),
+        left: Math.max(12, Math.min(rect.left, window.innerWidth - box.width - 12)),
+      })
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+    }
+  }, [open])
   return (
-    <div class={styles.row}>
-      <div class={styles.addressCell}>
-        {failed ? (
-          <div class={styles.errorAddress}>
-            <button
-              class={styles.address}
-              aria-describedby={`${row.id}-error`}
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {row.url}
-            </button>
-            <div id={`${row.id}-error`} role="tooltip" class={`${styles.tooltip} ${expanded ? styles.expanded : ''}`}>
-              {detail}
-            </div>
-          </div>
-        ) : (
-          <span class={styles.address}>{row.url}</span>
-        )}
-        <span class={styles.purpose}>{row.purpose}</span>
-        <span class={styles.meta}>
-          {row.required ? 'Required' : 'Optional'} · {row.route.applies ? `Via ${row.route.address}` : 'Direct'} · TLS
-          verification {row.route.tlsVerify ? 'on' : 'off'}
-        </span>
-      </div>
-      <div class={styles.result} aria-live="polite">
+    <div class={styles.row} data-network-row={row.id}>
+      <button
+        ref={button}
+        class={`${styles.address} ${row.required ? '' : styles.optional}`}
+        aria-label={`${host}: ${label}`}
+        aria-describedby={`${row.id}-detail`}
+        aria-expanded={open}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => {
+          if (!pinned && document.activeElement !== button.current) setOpen(false)
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => {
+          setOpen(false)
+          setPinned(false)
+        }}
+        onClick={() => {
+          setPinned(!pinned)
+          setOpen(!pinned)
+        }}
+      >
+        <i class={`fa-solid ${icon} ${styles.status}`} data-network-status={status} aria-hidden="true" />
+        <span>{host}</span>
+      </button>
+      <div ref={tooltip} id={`${row.id}-detail`} role="tooltip" hidden={!open} class={styles.tooltip} style={position}>
         <strong>
-          {row.state === 'idle'
-            ? 'Not checked'
-            : row.state === 'queued'
-              ? 'Queued'
-              : row.state === 'running'
-                ? 'Checking…'
-                : result?.reachable
-                  ? 'Reachable'
-                  : 'Unavailable'}
+          {result
+            ? result.reachable
+              ? `${result.elapsedMs} ms${result.status !== null ? ` · HTTP ${result.status}` : ''}`
+              : networkErrorDetail(result)
+            : label}
         </strong>
-        {result && (
-          <>
-            <span class={styles.meta}>
-              {result.elapsedMs} ms{result.status !== null ? ` · HTTP ${result.status}` : ''}
-            </span>
-            <time class={styles.meta} dateTime={result.checkedAt}>
-              Last checked: {new Date(result.checkedAt).toLocaleTimeString()}
-            </time>
-            <details class={styles.observations}>
-              <summary>Connection details</summary>
-              <span>DNS: {result.dns}</span>
-              <span>TCP: {result.tcp ? 'Connected' : 'Not connected'}</span>
-              {result.certificate && (
-                <>
-                  <span>Certificate: {result.certificate.subject}</span>
-                  <span>Issuer: {result.certificate.issuer}</span>
-                  <span>
-                    Valid: {result.certificate.validFrom} — {result.certificate.validTo}
-                  </span>
-                  <span>SHA-256: {result.certificate.fingerprint}</span>
-                  <span>{result.certificate.authorized ? 'Certificate trusted' : result.certificate.error}</span>
-                </>
-              )}
-            </details>
-          </>
+        <span>
+          {row.purpose} · {row.required ? 'Required' : 'Optional'}
+        </span>
+        <span>
+          {row.route.applies ? `Via ${row.route.address}` : 'Direct'} · {row.route.source} · TLS verification{' '}
+          {row.route.tlsVerify ? 'on' : 'off'}
+        </span>
+        {result?.certificate && (
+          <span>
+            Certificate: {result.certificate.subject} · {result.certificate.issuer} ·{' '}
+            {result.certificate.authorized ? 'Trusted' : result.certificate.error} · {result.certificate.validFrom} —{' '}
+            {result.certificate.validTo}
+          </span>
         )}
       </div>
     </div>
@@ -154,32 +178,47 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <div class={styles.body}>
-        <div class={styles.proxy}>
-          <strong>Proxy: {snapshot ? proxyLabel(snapshot.currentProxy) : 'Loading…'}</strong>
-          {snapshot && (
-            <span class={styles.meta}>{snapshot.currentProxy.source} · Effective route shown for each address</span>
-          )}
-        </div>
+        <div class={styles.proxy}>Proxy: {snapshot ? proxyLabel(snapshot.currentProxy) : 'Loading…'}</div>
         {error && (
           <p role="alert" class={styles.requestError}>
             {error} <button onClick={() => void request()}>Retry</button>
           </p>
         )}
         {!snapshot && !error && <p role="status">Loading network addresses…</p>}
-        {snapshot?.groups.map((group) => (
-          <section key={group.id} class={styles.group} aria-labelledby={`network-${group.id}`}>
-            <div class={styles.groupHeading}>
-              {group.icon ? <EngineIcon engine={{ icon: group.icon }} size={22} /> : <i class="fa-solid fa-server" />}
-              <h3 id={`network-${group.id}`}>{group.name}</h3>
-            </div>
-            <p class={styles.groupRoute}>
-              Proxy: {proxyLabel(group.route)} · {group.route.source}
-            </p>
-            {group.rows.map((row) => (
-              <AddressRow key={row.id} row={row} />
+        <div
+          class={styles.columns}
+          style={{ '--engine-count': snapshot?.groups.filter((group) => group.icon).length || 1 }}
+        >
+          {snapshot?.groups
+            .filter((group) => group.icon)
+            .map((group) => (
+              <section key={group.id} class={styles.group} aria-labelledby={`network-${group.id}`}>
+                <div class={styles.groupHeading}>
+                  {group.icon ? (
+                    <EngineIcon engine={{ icon: group.icon }} size={22} />
+                  ) : (
+                    <i class="fa-solid fa-server" />
+                  )}
+                  <h3 id={`network-${group.id}`}>{group.name}</h3>
+                </div>
+                {networkRowsByPriority(group.rows).map((row) => (
+                  <AddressRow key={row.id} row={row} />
+                ))}
+              </section>
             ))}
-          </section>
-        ))}
+        </div>
+        {snapshot?.groups
+          .filter((group) => !group.icon)
+          .map((group) => (
+            <section key={group.id} class={styles.supplement} aria-labelledby={`network-${group.id}`}>
+              <h3 id={`network-${group.id}`}>
+                <i class="fa-solid fa-server" aria-hidden="true" /> {group.name}
+              </h3>
+              {networkRowsByPriority(group.rows).map((row) => (
+                <AddressRow key={row.id} row={row} />
+              ))}
+            </section>
+          ))}
       </div>
       <div class={styles.footer}>
         <span role="status">
@@ -187,7 +226,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
             ? `${count.filter((row) => row.state === 'done').length} of ${count.length} checked`
             : snapshot?.finishedAt
               ? `Last run: ${new Date(snapshot.finishedAt).toLocaleString()}`
-              : 'Checks run from this server. Any HTTP response means reachable.'}
+              : 'Last run: Not checked'}
         </span>
         <button
           class={styles.check}

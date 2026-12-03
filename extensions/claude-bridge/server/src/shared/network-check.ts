@@ -60,3 +60,8 @@ export interface NetworkSnapshot {
 export function networkErrorDetail(result: NetworkResult): string {
   return [result.stage, result.code, result.error].filter(Boolean).join(' · ')
 }
+
+export function networkRowsByPriority(rows: readonly NetworkRow[]): NetworkRow[] {
+  const priority = (row: NetworkRow) => (row.required ? 0 : 2) + (row.result?.reachable === false ? 0 : 1)
+  return [...rows].sort((a, b) => priority(a) - priority(b))
+}
