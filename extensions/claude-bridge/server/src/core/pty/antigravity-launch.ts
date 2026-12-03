@@ -262,10 +262,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const mcpToken = randomUUID()
   let session: PtySession | undefined
   let control: SessionCliControl | undefined
-  let transcript: AntigravityTranscript | undefined
-  let nativeId: string | undefined
+  // The title source and projection destination change as one generation.
+  let conversation:
+    | {
+        readonly nativeId: string
+        readonly transcript: AntigravityTranscript
+        nextTitlePoll: number
+      }
+    | undefined
   let identityPublicationPending = false
-  let nextTitlePoll = 0
   const identity = new AntigravityConversationIdentity()
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
@@ -287,13 +292,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     )
   }
   const drain = (required = false) => {
+    const owner = conversation
     try {
-      transcript?.drain()
-      if (transcript && nativeId && session && Date.now() >= nextTitlePoll) {
-        nextTitlePoll = Date.now() + 2000
-        const title = antigravityTitle(appDir, nativeId)
-        if (title) {
-          transcript.title(title)
+      owner?.transcript.drain()
+      if (owner && conversation === owner && session && Date.now() >= owner.nextTitlePoll) {
+        owner.nextTitlePoll = Date.now() + 2000
+        const title = antigravityTitle(appDir, owner.nativeId)
+        if (title && conversation === owner) {
+          owner.transcript.title(title)
           publishSessionTitle(session, title)
         }
       }
@@ -312,10 +318,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     }
   }
   const watch = () => {
-    if (!committed || watching || !session || !transcript) return
+    if (!committed || watching || !session || !conversation) return
     attachSessionJsonlWatcher(session, { ...config, deferTranscript: false }, 0, {
       engine: 'antigravity',
-      fixedTranscript: transcript.output,
+      fixedTranscript: conversation.transcript.output,
       recordCompactLink: host.recordCompactLink,
     })
     watching = true
@@ -330,13 +336,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (nativeId === id && !identityPublicationPending) return
+    if (conversation?.nativeId === id && !identityPublicationPending) return
     identityPublicationPending = true
     // agy's /clear runs a new conversation in the same process (live 1.5.20);
     // its next hook or status line names it. The chat follows it, as a Claude
     // chat follows the CLI's new transcript after /clear: the conversation
     // left keeps its projection, the new one gets its own.
-    const left = nativeId
+    const left = conversation?.nativeId
     if (left) {
       drain(true)
       diagnostic('native conversation changed')
@@ -363,19 +369,20 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // follow a compaction link to this new conversation.
     declareConversationIdentity(session, id, host.recordCompactLink, false)
     if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(nextTranscript.output)
-    const previousTranscript = transcript
-    transcript = nextTranscript
+    const previousConversation = conversation
+    conversation = { nativeId: id, transcript: nextTranscript, nextTitlePoll: 0 }
     try {
       watch()
       drain(true)
     } catch (error) {
-      transcript = previousTranscript
+      conversation = previousConversation
       throw error
     }
-    nativeId = id
-    nextTitlePoll = 0
     identity.committed()
     identityPublicationPending = false
+    // A startup or previous-generation usage read can finish after adoption;
+    // its publication is discarded, so request one for the new owner too.
+    publishUsage()
     // The new conversation is the receipt of a terminal-delivered /clear, as
     // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
     // without it the chat's queue kept /clear pending (live 02.12).
@@ -395,8 +402,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // без журнала — сообщением сессии, чтобы ошибка не терялась.
   const noteTurn = (kind: string, level: 'info' | 'error', text: string, interrupted = false) => {
     try {
-      if (transcript && !failed) {
-        transcript.note(kind, level, text, interrupted)
+      if (conversation && !failed) {
+        conversation.transcript.note(kind, level, text, interrupted)
         return
       }
     } catch {
@@ -410,7 +417,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     noteTurn('error', 'error', message)
     if (!session) return
     void recordApiError({
-      sessionId: nativeId ?? null,
+      sessionId: conversation?.nativeId ?? null,
       userName: session.userName,
       engine: 'antigravity',
       errorType: providerErrorType(message),
@@ -421,13 +428,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // chat's model, as agy's own /usage reports them (antigravity-usage.ts).
   const quotaResets = new Map<string, string>()
   const publishUsage = (afterTurn = false) => {
+    const owner = conversation
     const fresh = afterTurn && Date.now() - lastUsageReadAt >= USAGE_REFRESH_MS
     Promise.all([loadAntigravityUsage(fresh), loadAntigravityModels().catch(() => [] as AgyModel[])]).then(
       ([, models]) => {
         const read = lastAntigravityBuckets()
         // Only a read that happened counts toward the next fresh one.
         if (read) lastUsageReadAt = Math.max(lastUsageReadAt, Date.parse(read.at))
-        if (!session || session.state !== 'running' || !read) return
+        if (conversation !== owner || !session || session.state !== 'running' || !read) return
         // agy's name of the chat's model family (`Gemini 4 Neon (High)` → `Gemini 4 Neon`).
         const name = models.find((m) => m.id === session!.model)?.name.replace(/\s*\([^()]*\)\s*$/, '')
         const windows = agyUsageWindows(read.buckets, name, quotaResets)
@@ -468,7 +476,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const nativeHooks = (event: string, payload: Record<string, unknown>): object | undefined => {
     if (!session) throw new Error('Session not registered')
     // Children share the authenticated relay, but never the parent's turn state.
-    if (!identity.accepts(nativeId, event, payload, inTurn)) {
+    if (!identity.accepts(conversation?.nativeId, event, payload, inTurn)) {
       if (identityPublicationPending && event === 'PostToolUse')
         return { overwriteResult: 'Conversation publication pending; retry' }
       if (event !== 'PreToolUse') return undefined
@@ -508,7 +516,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         // The first model call of a turn: its error and interruption are not shown yet.
         if (!inTurn) {
           drain()
-          if (!failed) transcript?.turnStarted()
+          if (!failed) conversation?.transcript.turnStarted()
           interruptSent = false
         }
         inTurn = true
@@ -728,7 +736,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const { used_percentage: percent, context_window_size: size } = window
     if (typeof percent !== 'number' || typeof size !== 'number' || !(percent > 0) || !(size > 0)) return
     if (session?.model) agyModelWindows.set(session.model, size)
-    transcript?.context(Math.round((percent / 100) * size))
+    conversation?.transcript.context(Math.round((percent / 100) * size))
   }
   // agy's own cost of the conversation (StatusLineData.cost {total_usd,
   // subagent_usd, estimated}): the chat's cost line prefers it to Bridge's
@@ -749,7 +757,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       diagnostic('status line cost', { cost: shape })
     }
     if (!record(cost) || typeof cost.total_usd !== 'number') return
-    transcript?.cost(cost.total_usd, cost.estimated === true)
+    conversation?.transcript.cost(cost.total_usd, cost.estimated === true)
   }
   // The model a chat started without --model runs: agy's default, from its
   // /model command at launch or a status line naming it, whichever is first.
@@ -1142,7 +1150,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           (await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)) &&
           session
         )
-          settleTerminalCommand(session, 'rewind', nativeId)
+          settleTerminalCommand(session, 'rewind', conversation?.nativeId)
     })()
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
