@@ -40,6 +40,7 @@ vi.mock('../dashboard/helpers/system-info', () => ({
   readClaudeLocalInfo: () => ({ email: 'synthetic@example.invalid', expiresAt: 1800000000000 }),
 }))
 vi.mock('../pty/dev-cli', () => ({
+  devCli: () => false,
   claudeInvocation: () => {
     throw new Error('Synthetic CLI unavailable')
   },

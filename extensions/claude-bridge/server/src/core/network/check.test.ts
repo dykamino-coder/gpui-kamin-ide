@@ -211,6 +211,25 @@ it('opens the actual CLI route once per run and closes it after all rows', async
   expect(close).toHaveBeenCalledTimes(ADMIN_ENGINES.length)
   expect(probe.mock.calls.every((call) => call[1] === actual)).toBe(true)
   expect(snapshot.groups.every((group) => group.rows[0]?.route.chain === actual.chain)).toBe(true)
+  expect(snapshot.currentProxy).toMatchObject({ enabled: true, address: '127.0.0.1:1234' })
+  expect((await service.get()).currentProxy).toEqual(snapshot.currentProxy)
+})
+it('retains a sanitized proxy startup cause', async () => {
+  const items = async () =>
+    (await inventory()).slice(0, 1).map((group) => ({
+      ...group,
+      transport: {
+        ...transport,
+        open: async () => {
+          throw new Error('CA file unavailable https://user:secret@proxy.test/?token=secret')
+        },
+      },
+    }))
+  const service = new NetworkCheck(items, async () => result)
+  const snapshot = await service.start()
+  await vi.waitFor(() => expect(snapshot.running).toBe(false))
+  expect(snapshot.groups[0]?.rows[0]?.result?.error).toContain('CA file unavailable')
+  expect(JSON.stringify(snapshot)).not.toContain('secret')
 })
 it('allows another start after inventory preparation failed', async () => {
   let fail = true

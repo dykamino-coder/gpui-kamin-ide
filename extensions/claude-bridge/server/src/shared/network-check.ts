@@ -9,6 +9,9 @@ export interface NetworkEndpoint {
   actor: 'server' | 'admin-browser'
   method: 'GET' | 'POST'
   expectedStatuses: readonly number[]
+  /** All checks must match in addition to the status. Paths address JSON or header.<name>. */
+  responseChecks?: readonly { path: string; value: string | number; contains?: boolean }[]
+  headers?: Readonly<Record<string, string>>
   /** A credential-free request body, never derived from account state. */
   body?: string
   notice?: string

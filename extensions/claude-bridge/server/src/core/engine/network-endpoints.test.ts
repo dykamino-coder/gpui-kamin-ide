@@ -15,11 +15,18 @@ const hosts = (rows: readonly { url: string }[]) => rows.filter((row) => row.url
 it('honors explicit Codex mode before stale keys and reports unknown modes', () => {
   expect(hosts(codexEndpoints({ auth_mode: 'chatgpt', OPENAI_API_KEY: 'fixture' }))).toEqual([
     'auth.openai.com',
+    'auth.openai.com',
+    'auth.openai.com',
     'chatgpt.com',
   ])
   expect(hosts(codexEndpoints({ auth_mode: 'apikey', tokens: {} }))).toEqual(['api.openai.com'])
   expect(hosts(codexEndpoints({ OPENAI_API_KEY: 'fixture' }))).toEqual(['api.openai.com'])
-  expect(hosts(codexEndpoints({ tokens: { access_token: 'fixture' } }))).toEqual(['auth.openai.com', 'chatgpt.com'])
+  expect(hosts(codexEndpoints({ tokens: { access_token: 'fixture' } }))).toEqual([
+    'auth.openai.com',
+    'auth.openai.com',
+    'auth.openai.com',
+    'chatgpt.com',
+  ])
   for (const state of [
     {},
     { auth_mode: 'unknown', OPENAI_API_KEY: 'fixture' },
@@ -41,7 +48,7 @@ it.each([
     'www.googleapis.com',
     model,
   ])
-  expect(rows.find((row) => row.actor === 'admin-browser')?.url).toContain('accounts.google.com')
+  expect(rows.find((row) => row.actor === 'admin-browser')?.url).toBe('https://accounts.google.com/o/oauth2/auth')
 })
 it('selects Gemini key mode first and makes unknown Antigravity modes visible', () => {
   expect(hosts(antigravityEndpoints({ auth_method: 'consumer' }, 'fixture'))).toEqual([
@@ -58,7 +65,7 @@ it('limits Claude cloud connectors to the CLI scope gate and separates browser l
   ])
   expect(oauth([]).find((row) => row.actor === 'admin-browser')?.url).toContain('claude.com')
   const connectors = oauth(['user:mcp_servers']).find((row) => row.url.includes('mcp-proxy'))
-  expect(connectors).toMatchObject({ required: false, actor: 'server', purpose: 'Cloud connectors' })
+  expect(connectors).toMatchObject({ required: false, actor: 'server', purpose: 'Cloud connector authentication' })
   expect(claudeEndpoints({}, '').at(-1)?.notice).toBe('Account mode not determined')
   expect(hosts(claudeEndpoints({}, 'fixture'))).toEqual(['api.anthropic.com'])
 })
@@ -76,7 +83,12 @@ it('declares credential-free working paths and expected statuses for all server 
     expect(url.pathname).not.toBe('/')
     expect(url.username + url.password + url.search).toBe('')
     expect(row.expectedStatuses.length).toBeGreaterThan(0)
-    for (const status of [403, 429, 500]) expect(row.expectedStatuses).not.toContain(status)
+    for (const status of [429, 500]) expect(row.expectedStatuses).not.toContain(status)
+    expect(row.responseChecks?.length).toBeGreaterThan(0)
+    expect(row.headers).toEqual({
+      ...(row.method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+      ...(url.hostname === 'api.anthropic.com' ? { 'Anthropic-Version': '2023-06-01' } : {}),
+    })
     expect(JSON.stringify(row)).not.toContain('fixture')
   }
 })

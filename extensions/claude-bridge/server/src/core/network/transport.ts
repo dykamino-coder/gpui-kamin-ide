@@ -3,8 +3,15 @@ import tls from 'node:tls'
 import { getSetting, getSettingSource, injectProxyEnv } from '../config/settings'
 import { buildCodexEnv } from '../codex/codex-home'
 import { outboundTlsOptions, tlsVerificationEnabled } from '../proxy/outbound-tls'
-import { engineNetworkEnvironment, engineProxy, engineTlsOptions, type NetworkEngine } from './environment'
-import { getStreamingSettings } from '../proxy/streaming-settings'
+import {
+  claudeStreamingEnabled,
+  engineNetworkEnvironment,
+  engineProxy,
+  engineTlsOptions,
+  type NetworkEngine,
+} from './environment'
+import { DEFAULT_STREAMING_SETTINGS } from '../proxy/streaming-settings'
+import { devCli } from '../pty/dev-cli'
 import type { NetworkRoute } from '../../shared/network-check'
 
 export interface NetworkTransport {
@@ -55,10 +62,13 @@ export async function claudeTransport(): Promise<NetworkTransport> {
   const direct = fromEnvironment('claude', env)
   // Admin diagnostics use the server's default streaming setting, not another
   // user's token-specific preference. The scope is explicit in the route.
-  if (!(await getStreamingSettings('')).enabled) return direct
+  const developmentCli = devCli()
+  const scope = `server default; per-user streaming preferences may differ${developmentCli ? '; development CLI bypasses streaming' : ''}`
+  if (!claudeStreamingEnabled(DEFAULT_STREAMING_SETTINGS, developmentCli))
+    return { ...direct, chain: `CLI → ${publicRoute(direct).address || 'direct'} (${scope})` }
   const upstream = claudeUpstreamProxy()
   const upstreamRoute = publicRoute({ ...direct, proxy: upstream })
-  const chain = `CLI → local streaming proxy → ${upstreamRoute.address || 'direct'} (upstream TLS verification ${tlsVerificationEnabled() ? 'on' : 'off'}; server default)`
+  const chain = `CLI → local streaming proxy → ${upstreamRoute.address || 'direct'} (upstream TLS verification ${tlsVerificationEnabled() ? 'on' : 'off'}; ${scope})`
   return {
     ...direct,
     chain,
@@ -68,6 +78,7 @@ export async function claudeTransport(): Promise<NetworkTransport> {
       const handle = await startClaudeNetworkProxy(checkEnv, {
         ptySessionId: 'network-check',
         onEntryUpdate: () => {},
+        redirect: 'manual',
       })
       return {
         transport: { ...fromEnvironment('claude', checkEnv), source: direct.source, chain },
@@ -132,6 +143,7 @@ export function publicRoute(transport: NetworkTransport, url?: URL): NetworkRout
     source: transport.source,
     applies: !!transport.proxy && (!url || !!effectiveProxy(transport, url)),
     tlsVerify: transport.tlsVerify,
-    chain: transport.chain,
+    chain:
+      url && transport.proxy && !effectiveProxy(transport, url) ? 'CLI → direct (NO_PROXY bypass)' : transport.chain,
   }
 }

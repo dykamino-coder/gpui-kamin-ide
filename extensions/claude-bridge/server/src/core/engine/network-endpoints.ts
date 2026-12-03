@@ -15,6 +15,7 @@ function endpoint(
   purpose: string,
   expectedStatuses: number[],
   method: 'GET' | 'POST' = 'GET',
+  responseChecks: NonNullable<NetworkEndpoint['responseChecks']> = [],
 ): NetworkEndpoint {
   return {
     url: `https://${url}`,
@@ -23,9 +24,19 @@ function endpoint(
     actor: 'server',
     method,
     expectedStatuses,
+    responseChecks,
+    headers: method === 'POST' ? { 'Content-Type': 'application/json' } : {},
     ...(method === 'POST' ? { body: '{}' } : {}),
   }
 }
+const check = (path: string, value: string | number, contains = false) => ({ path, value, contains })
+const openaiError = [check('error.type', 'invalid_request_error')]
+const anthropicAuth = [check('type', 'error'), check('error.type', 'authentication_error')]
+const googleAuth = [
+  check('error.status', 'UNAUTHENTICATED'),
+  check('error.details.0.domain', 'googleapis.com'),
+  check('error.details.0.metadata.service', 'cloudcode-pa.googleapis.com'),
+]
 const unknown = (): NetworkEndpoint => ({
   url: '',
   purpose: 'Read the CLI account configuration to select its model service',
@@ -63,11 +74,34 @@ export function codexEndpoints(state: Record<string, unknown>): NetworkEndpoint[
       : hasTokens
         ? 'chatgpt'
         : undefined)
-  if (mode === 'apikey') return [endpoint('api.openai.com/v1/models', 'Model API using the configured API key', [401])]
+  if (mode === 'apikey')
+    return [
+      endpoint('api.openai.com/v1/models', 'Model list authentication', [401], 'GET', [
+        ...openaiError,
+        check('error.message', 'Missing bearer authentication', true),
+      ]),
+    ]
   if (mode !== 'chatgpt') return [unknown()]
   return [
-    endpoint('auth.openai.com/oauth/token', 'Exchange and refresh the account token', [400, 401], 'POST'),
-    endpoint('chatgpt.com/backend-api/codex/models', 'Subscription models and account limits', [401]),
+    endpoint(
+      'auth.openai.com/api/accounts/deviceauth/usercode',
+      'Device authorization endpoint (safe method check)',
+      [405],
+      'GET',
+      [...openaiError, check('error.message', 'GET /deviceauth/usercode', true)],
+    ),
+    endpoint('auth.openai.com/api/accounts/deviceauth/token', 'Device token polling validation', [400], 'POST', [
+      ...openaiError,
+      check('error.message', 'device_auth_id', true),
+    ]),
+    endpoint('auth.openai.com/oauth/token', 'Account token grant validation', [400], 'POST', [
+      ...openaiError,
+      check('error.code', 'missing_required_parameter'),
+      check('error.param', 'grant_type'),
+    ]),
+    endpoint('chatgpt.com/backend-api/codex/models', 'Subscription model list authentication', [401], 'GET', [
+      check('detail', 'Unauthorized'),
+    ]),
   ]
 }
 
@@ -76,31 +110,44 @@ export function antigravityEndpoints(
   apiKey = process.env.GEMINI_API_KEY,
 ): NetworkEndpoint[] {
   if (apiKey?.trim())
-    return [endpoint('generativelanguage.googleapis.com/v1beta/models', 'Gemini API key models', [400, 401])]
+    return [
+      endpoint('generativelanguage.googleapis.com/v1beta/models', 'Gemini model list authentication', [403], 'GET', [
+        check('error.status', 'PERMISSION_DENIED'),
+        check('error.details.0.reason', 'ACCESS_DENIED'),
+        check('error.details.0.domain', 'googleapis.com'),
+        check('error.details.0.metadata.service', 'generativelanguage.googleapis.com'),
+      ]),
+    ]
   const endpoints = [
     {
-      ...endpoint('accounts.google.com/o/oauth2/v2/auth', 'Google account selection', []),
+      ...endpoint('accounts.google.com/o/oauth2/auth', 'Google account selection', []),
       actor: 'admin-browser' as const,
     },
-    endpoint('oauth2.googleapis.com/token', 'Exchange and refresh the Google account token', [400], 'POST'),
-    endpoint('www.googleapis.com/oauth2/v1/tokeninfo', 'Google account and token information', [400]),
+    endpoint('oauth2.googleapis.com/token', 'Google token grant validation', [400], 'POST', [
+      check('error', 'unsupported_grant_type'),
+    ]),
+    endpoint('www.googleapis.com/oauth2/v1/tokeninfo', 'Google token information validation', [400], 'GET', [
+      check('error', 'invalid_token'),
+    ]),
   ]
   if (state.auth_method === 'consumer')
     endpoints.push(
       endpoint(
         'daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist',
-        'Personal account models and limits',
+        'Personal account setup authentication',
         [401],
         'POST',
+        googleAuth,
       ),
     )
   else if (state.auth_method === 'business')
     endpoints.push(
       endpoint(
         'cloudcode-pa.googleapis.com/v1internal:loadCodeAssist',
-        'Business account models and limits',
+        'Business account setup authentication',
         [401],
         'POST',
+        googleAuth,
       ),
     )
   else endpoints.push(unknown())
@@ -111,7 +158,15 @@ export function claudeEndpoints(
   state: Record<string, unknown>,
   apiKey = process.env.ANTHROPIC_API_KEY,
 ): NetworkEndpoint[] {
-  const endpoints = [endpoint('api.anthropic.com/v1/messages', 'Model API, profile and usage limits', [401], 'POST')]
+  const messages = endpoint(
+    'api.anthropic.com/v1/messages',
+    'Model request authentication',
+    [401],
+    'POST',
+    anthropicAuth,
+  )
+  messages.headers = { ...messages.headers, 'Anthropic-Version': '2023-06-01' }
+  const endpoints = [messages]
   const oauth = state.claudeAiOauth as { scopes?: unknown } | undefined
   if (oauth && typeof oauth === 'object' && Array.isArray(oauth.scopes)) {
     endpoints.push({
@@ -119,11 +174,21 @@ export function claudeEndpoints(
       actor: 'admin-browser',
     })
     endpoints.push(
-      endpoint('platform.claude.com/v1/oauth/token', 'Exchange and refresh the account token', [400, 401], 'POST'),
+      endpoint('platform.claude.com/v1/oauth/token', 'Account token grant validation', [400], 'POST', [
+        check('type', 'error'),
+        ...openaiError,
+        check('error.message', 'Unsupported grant_type', true),
+      ]),
     )
     if (Array.isArray(oauth.scopes) && oauth.scopes.includes('user:mcp_servers'))
       endpoints.push({
-        ...endpoint('mcp-proxy.anthropic.com/v1/mcp/network-check', 'Cloud connectors', [401]),
+        ...endpoint(
+          'mcp-proxy.anthropic.com/v1/mcp/network-check',
+          'Cloud connector authentication',
+          [401],
+          'GET',
+          anthropicAuth,
+        ),
         required: false,
       })
   } else if (!apiKey?.trim()) endpoints.push(unknown())

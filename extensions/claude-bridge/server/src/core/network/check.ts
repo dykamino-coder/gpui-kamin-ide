@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ADMIN_ENGINES } from '../engine/engines'
 import { publicRoute, type NetworkTransport } from './transport'
-import { probeAddress } from './probe'
+import { probeAddress, sanitizeNetworkError } from './probe'
 import type { NetworkEndpoint, NetworkGroup, NetworkRoute, NetworkSnapshot } from '../../shared/network-check'
 
 export interface NetworkInventory {
@@ -41,6 +41,7 @@ function proxySummary(inventory: NetworkInventory[]): NetworkRoute {
 export class NetworkCheck {
   private snapshot: NetworkSnapshot | null = null
   private pending: Promise<NetworkSnapshot> | null = null
+  private routeConfiguration = ''
 
   constructor(
     private readonly inventory = networkInventory,
@@ -83,6 +84,7 @@ export class NetworkCheck {
   async get(): Promise<NetworkSnapshot> {
     if (this.pending) return this.pending
     if (this.snapshot) {
+      if (this.snapshot.running) return this.snapshot
       if (!this.snapshot.running) {
         const prepared = await this.prepare()
         const addresses = (snapshot: NetworkSnapshot) =>
@@ -92,7 +94,8 @@ export class NetworkCheck {
       }
       // Proxy settings may change between runs; show the current route while
       // retaining the route actually used beside each historical result.
-      this.snapshot.currentProxy = this.currentProxy?.() ?? proxySummary(await this.inventory())
+      const configured = this.currentProxy?.() ?? proxySummary(await this.inventory())
+      if (JSON.stringify(configured) !== this.routeConfiguration) this.snapshot.currentProxy = configured
       return this.snapshot
     }
     return (await this.prepare()).snapshot
@@ -108,6 +111,7 @@ export class NetworkCheck {
         snapshot.startedAt = new Date().toISOString()
         for (const group of snapshot.groups) for (const row of group.rows) if (!row.notice) row.state = 'queued'
         this.snapshot = snapshot
+        this.routeConfiguration = JSON.stringify(snapshot.currentProxy)
         void this.run(snapshot, inventory)
         return snapshot
       })
@@ -125,6 +129,7 @@ export class NetworkCheck {
     )
     const opened = new Map<NetworkTransport, Promise<NetworkTransport>>()
     const cleanup: (() => Promise<void>)[] = []
+    const actualInventory = inventory.map((group) => ({ ...group }))
     const materialize = (transport: NetworkTransport): Promise<NetworkTransport> => {
       let pending = opened.get(transport)
       if (!pending) {
@@ -150,27 +155,35 @@ export class NetworkCheck {
       return pending
     }
     const work = snapshot.groups.flatMap((group, i) =>
-      group.rows.filter((row) => !row.notice).map((row) => ({ row, transport: inventory[i]!.transport })),
+      group.rows
+        .filter((row) => !row.notice)
+        .map((row) => ({ row, group, index: i, transport: inventory[i]!.transport })),
     )
     let next = 0
     try {
       await Promise.all(
         Array.from({ length: Math.min(this.concurrency, work.length) }, async () => {
           while (next < work.length) {
-            const { row, transport } = work[next++]!
+            const { row, group, index, transport } = work[next++]!
             row.state = 'running'
             try {
               const actual = await materialize(transport)
+              actualInventory[index]!.transport = actual
+              group.route = publicRoute(actual)
+              snapshot.currentProxy = this.currentProxy?.() ?? proxySummary(actualInventory)
               row.route = publicRoute(actual, new URL(row.url))
               row.result = await this.probe(row, actual, controller.signal)
-            } catch {
+            } catch (error) {
               row.result = {
                 reachable: false,
                 stage: 'Configuration',
                 code: controller.signal.aborted ? 'ETIMEDOUT' : 'CHECK_FAILED',
                 error: controller.signal.aborted
                   ? 'Run deadline exceeded'
-                  : 'Unable to prepare the CLI network environment',
+                  : sanitizeNetworkError(
+                      `Unable to prepare the CLI network environment: ${(error as Error)?.message || 'Unknown configuration error'}`,
+                      transport.proxy,
+                    ),
                 status: null,
                 elapsedMs: 0,
                 checkedAt: new Date().toISOString(),

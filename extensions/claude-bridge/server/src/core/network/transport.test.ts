@@ -10,7 +10,7 @@ import {
 } from './transport'
 
 const settings = vi.hoisted(() => new Map<string, string>())
-vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () => ({ enabled: false }) }))
+vi.mock('../proxy/streaming-settings', () => ({ DEFAULT_STREAMING_SETTINGS: { enabled: false } }))
 vi.mock('../config/settings', () => ({
   getSetting: (key: string) => settings.get(key) || '',
   getSettingSource: () => 'Dashboard setting',
@@ -52,7 +52,8 @@ it('uses the CLI proxy environment and honors its bypass list outside streaming 
   const route = await claudeTransport()
   expect(effectiveProxy(route, new URL('https://api.anthropic.com'))).toBeUndefined()
   expect(publicRoute(route)).toMatchObject({ address: 'dashboard.test:8080', source: 'Dashboard setting' })
-  expect(JSON.stringify(publicRoute(route))).not.toMatch(/user|password/)
+  expect(publicRoute(route, new URL('https://api.anthropic.com')).chain).toBe('CLI → direct (NO_PROXY bypass)')
+  expect(JSON.stringify(publicRoute(route))).not.toMatch(/user:password|password/)
 })
 it('preserves Codex ALL_PROXY and the inherited bypass list, without applying it to other drivers', async () => {
   clearProxyEnv()

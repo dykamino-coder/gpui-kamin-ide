@@ -34,6 +34,7 @@ import { effortForResume } from './effort-selection'
 import { repairTranscriptForResume, lastModelEntryForResume } from './session-resume-helpers'
 import type { startNativeMitm } from '../proxy/native-mitm'
 import { startClaudeNetworkProxy } from '../network/claude-proxy'
+import { claudeStreamingEnabled } from '../network/environment'
 import { claudeUpstreamProxy } from '../network/transport'
 import { getStreamingSettings } from '../proxy/streaming-settings'
 import { withSyncSnapshotLock } from '../sync/lock'
@@ -184,7 +185,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   if (config.resumeConversationId) usageRecorder.bind(config.resumeConversationId)
   try {
     const settings = await getStreamingSettings(tokenId)
-    if (settings.enabled && !developmentCli) {
+    if (claudeStreamingEnabled(settings, developmentCli)) {
       // Chain through any pre-existing corporate proxy. Priority:
       //   1. Bridge's own dashboard settings (DuckDB) — set via the UI's
       //      Network/Proxy panel. These are the values users actually

@@ -6,6 +6,7 @@ import tls from 'node:tls'
 import { performance } from 'node:perf_hooks'
 import type { NetworkEndpoint, NetworkResult, NetworkStage } from '../../shared/network-check'
 import { effectiveProxy, type NetworkTransport } from './transport'
+import { serviceAnswered, serviceReason, serviceResponse } from './response'
 
 export function sanitizeNetworkError(text: string, proxy?: string): string {
   let clean = text
@@ -19,6 +20,11 @@ export function sanitizeNetworkError(text: string, proxy?: string): string {
     })
     .replace(/((?:proxy-)?authorization|cookie)\s*[:=][^\r\n]*/gi, '$1=[redacted]')
     .replace(/(token|secret|password)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+    .replace(
+      /("?(?:[\w-]*(?:token|secret|password|api[_-]?key)|authorization|cookie)"?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)/gi,
+      '$1[redacted]',
+    )
+    .replace(/\bBearer\s+[^\s,;"']+/gi, 'Bearer [redacted]')
   if (proxy) {
     try {
       const p = new URL(proxy)
@@ -29,7 +35,7 @@ export function sanitizeNetworkError(text: string, proxy?: string): string {
       /* Invalid configuration is reported without echoing it. */
     }
   }
-  return clean
+  return clean.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 600)
 }
 
 function aborted(signal: AbortSignal): never {
@@ -141,7 +147,7 @@ export async function probeAddress(
     const addresses = await waitFor(lookup(hostname, { all: true }), controller.signal)
     if (!addresses.length) throw Object.assign(new Error('DNS returned no addresses'), { code: 'ENOTFOUND' })
     result.dns = proxy ? 'Proxy resolved; origin DNS delegated to proxy' : 'Origin resolved'
-    // Every returned IP gets a bounded full attempt, including TLS and HTTP.
+    // Try all connection addresses, but never repeat a request after HTTP answers.
     // A dead first IPv6 address cannot consume the entire address budget.
     for (let i = 0; i < addresses.length; i++) {
       if (controller.signal.aborted) aborted(controller.signal)
@@ -232,19 +238,24 @@ export async function probeAddress(
         }
         if (url.protocol === 'https:') socket = await secure(socket, url.hostname.replace(/^\[|\]$/g, ''), true)
         stage = 'HTTP'
-        const body = endpoint.body || ''
         const answer = await waitFor(
-          responseHead(
-            socket,
-            `${endpoint.method} ${url.pathname || '/'}${url.search} HTTP/1.1\r\nHost: ${url.host}\r\nUser-Agent: Bridge-Network-Check\r\nAnthropic-Version: 2023-06-01\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
-          ),
+          serviceResponse(socket, url, endpoint, (status) => {
+            result.status = status
+          }),
           signal,
         )
         result.status = answer.status
-        if (!endpoint.expectedStatuses.includes(answer.status))
-          throw Object.assign(new Error(`Unexpected service response: HTTP ${answer.status} ${answer.text}`), {
-            code: 'HTTP_UNEXPECTED_STATUS',
-          })
+        if (!serviceAnswered(endpoint, answer))
+          throw Object.assign(
+            new Error(
+              `Unexpected service response: HTTP ${answer.status} ${answer.text}${serviceReason(answer) ? ` · ${serviceReason(answer)}` : ''}`,
+            ),
+            {
+              code: endpoint.expectedStatuses.includes(answer.status)
+                ? 'HTTP_SERVICE_MISMATCH'
+                : 'HTTP_UNEXPECTED_STATUS',
+            },
+          )
         result.reachable = true
         result.code = null
         result.error = null
@@ -253,6 +264,7 @@ export async function probeAddress(
         const cause = signal.aborted ? (controller.signal.aborted ? controller.signal.reason : timeoutError()) : error
         result.code = (cause as NodeJS.ErrnoException)?.code || 'NETWORK_ERROR'
         result.error = sanitizeNetworkError((cause as Error)?.message || 'Network check failed', rawProxy)
+        if (result.status !== null) break
       } finally {
         signal.removeEventListener('abort', destroy)
         destroy()

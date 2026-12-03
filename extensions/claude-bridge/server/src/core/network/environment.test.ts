@@ -10,6 +10,7 @@ import { startClaudeNetworkProxy } from './claude-proxy'
 
 const state = vi.hoisted(() => ({
   enabled: false,
+  development: false,
   port: 54321,
   caCertPath: '',
   start: vi.fn(),
@@ -20,7 +21,14 @@ vi.mock('../config/settings', () => ({
   getSettingSource: () => 'None',
   injectProxyEnv: () => {},
 }))
-vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () => ({ enabled: state.enabled }) }))
+vi.mock('../proxy/streaming-settings', () => ({
+  DEFAULT_STREAMING_SETTINGS: {
+    get enabled() {
+      return state.enabled
+    },
+  },
+}))
+vi.mock('../pty/dev-cli', () => ({ devCli: () => state.development }))
 vi.mock('../proxy/native-mitm', () => ({
   startNativeMitm: async (options: unknown) => {
     state.start(options)
@@ -31,6 +39,7 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
   state.enabled = false
+  state.development = false
   state.start.mockClear()
   state.stop.mockClear()
 })
@@ -55,6 +64,7 @@ it('honors SSL_CERT_DIR native overrides and adds the configured Codex CA', () =
     const pem = tls.rootCertificates[0]!
     fs.writeFileSync(path.join(root, 'valid.pem'), pem)
     fs.writeFileSync(path.join(root, 'invalid'), 'invalid certificate')
+    fs.mkdirSync(path.join(root, 'directory'))
     const extra = path.join(root, 'extra.pem')
     fs.writeFileSync(extra, tls.rootCertificates[1]!)
     const options = engineTlsOptions('codex', { SSL_CERT_DIR: root, CODEX_CA_CERTIFICATE: extra })
@@ -72,6 +82,12 @@ it('keeps Claude default roots while adding its CLI CA and applies its strictnes
   expect(engineTlsOptions('claude', {}).ca).toEqual(['node-root'])
   expect(engineTlsOptions('claude', { NODE_TLS_REJECT_UNAUTHORIZED: '0' }).rejectUnauthorized).toBe(false)
   expect(engineTlsOptions('antigravity', { NODE_TLS_REJECT_UNAUTHORIZED: '0' }).rejectUnauthorized).toBe(true)
+})
+it('leaves launch proxy variables untouched when interception CA preparation fails', () => {
+  const env = { HTTPS_PROXY: 'http://upstream.test:8080', NODE_EXTRA_CA_CERTS: '' }
+  const before = { ...env }
+  expect(() => engineNetworkEnvironment('claude', env, { port: 1234, caCertPath: '/missing-network-ca.pem' })).toThrow()
+  expect(env).toEqual(before)
 })
 it('opens the same local interception route and CA environment as the Claude launcher only when checked', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'network-mitm-'))
@@ -102,6 +118,8 @@ it('opens the same local interception route and CA environment as the Claude lau
     expect(checked.transport.tlsOptions()).toEqual(engineTlsOptions('claude', env))
     expect(checked.transport.tlsVerify).toBe(true)
     expect(checked.transport.chain).toContain('local streaming proxy → direct')
+    expect(checked.transport.chain).toContain('server default; per-user streaming preferences may differ')
+    expect(state.start.mock.calls[0]?.[0]).toMatchObject({ redirect: 'manual' })
     expect(env.CLAUDE_CODE_PROXY_RESOLVES_HOSTS).toBe('1')
     await checked.close()
     await launched.stop()
@@ -109,4 +127,11 @@ it('opens the same local interception route and CA environment as the Claude lau
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+it('bypasses streaming for development CLI with the same launch decision', async () => {
+  state.enabled = true
+  state.development = true
+  expect((await claudeTransport()).open).toBeUndefined()
+  expect((await claudeTransport()).chain).toContain('development CLI bypasses streaming')
+  expect(state.start).not.toHaveBeenCalled()
 })

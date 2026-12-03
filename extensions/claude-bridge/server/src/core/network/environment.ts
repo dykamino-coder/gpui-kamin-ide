@@ -12,6 +12,9 @@ export interface Interception {
   port: number
   caCertPath: string
 }
+export function claudeStreamingEnabled(settings: { enabled: boolean }, developmentCli: unknown): boolean {
+  return settings.enabled && !developmentCli
+}
 
 export function engineNetworkEnvironment(
   kind: NetworkEngine,
@@ -25,8 +28,9 @@ export function engineNetworkEnvironment(
   }
   if (kind === 'antigravity' && env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
   if (kind === 'claude' && interception) {
+    const caBundle = buildCliCaBundle(interception.caCertPath, env.NODE_EXTRA_CA_CERTS)
     env.HTTPS_PROXY = env.HTTP_PROXY = env.https_proxy = env.http_proxy = `http://127.0.0.1:${interception.port}`
-    env.NODE_EXTRA_CA_CERTS = buildCliCaBundle(interception.caCertPath, env.NODE_EXTRA_CA_CERTS)
+    env.NODE_EXTRA_CA_CERTS = caBundle
     env.CLAUDE_CODE_PROXY_RESOLVES_HOSTS = '1'
     mergeLoopbackNoProxy(env as Record<string, string>)
   }
@@ -40,6 +44,7 @@ function nativeRoots(env: Environment): string[] {
   const roots: string[] = []
   const add = (file: string) => {
     try {
+      if (!fs.statSync(file).isFile()) return
       roots.push(...readCaFile(file))
     } catch {
       /* native loader skips invalid entries */

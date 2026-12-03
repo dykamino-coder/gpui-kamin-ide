@@ -36,6 +36,10 @@ export const networkSnapshot = z.object({
           actor: z.enum(['server', 'admin-browser']),
           method: z.enum(['GET', 'POST']),
           expectedStatuses: z.array(num),
+          responseChecks: z
+            .array(z.object({ path: str, value: z.union([str, num]), contains: bool.optional() }))
+            .optional(),
+          headers: z.record(str, str).optional(),
           body: str.optional(),
           notice: str.optional(),
           route: networkRoute,

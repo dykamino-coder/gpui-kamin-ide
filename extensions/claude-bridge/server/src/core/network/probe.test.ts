@@ -15,9 +15,12 @@ vi.mock('../config/settings', () => ({
   getSettingSource: () => 'None',
   injectProxyEnv: () => {},
 }))
-const dnsState = vi.hoisted(() => ({ multi: false }))
+const dnsState = vi.hoisted(() => ({ multi: false, duplicate: false }))
+let requests = 0
 afterEach(() => {
   dnsState.multi = false
+  dnsState.duplicate = false
+  requests = 0
 })
 vi.mock('node:dns/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:dns/promises')>()
@@ -28,7 +31,7 @@ vi.mock('node:dns/promises', async (importOriginal) => {
         ? Promise.reject(Object.assign(new Error('DNS lookup failed for missing.test'), { code: 'ENOTFOUND' }))
         : host === 'origin.test' && dnsState.multi
           ? Promise.resolve([
-              { address: '127.0.0.2', family: 4 },
+              { address: dnsState.duplicate ? '127.0.0.1' : '127.0.0.2', family: 4 },
               { address: '127.0.0.1', family: 4 },
             ])
           : original.lookup(host === 'origin.test' ? '127.0.0.1' : host, options),
@@ -79,8 +82,21 @@ beforeAll(async () => {
   const leaf = await mintLeafCert('origin.test', { certPem: ca, keyPem, certPath: '', keyPath: '' })
   origin = https.createServer({ cert: leaf.certPem, key: leaf.keyPem }, (req, res) => {
     received = { method: req.method, url: req.url, headers: req.headers }
+    requests++
     if (req.url === '/stall') return
-    res.writeHead(Number(req.url?.slice(1)) || 200).end()
+    if (req.url === '/oversized') {
+      res.writeHead(401, { 'content-type': 'application/json' }).end('x'.repeat(65537))
+      return
+    }
+    if (req.url === '/chunked') {
+      res.writeHead(401, { 'content-type': 'application/json' })
+      res.write('{"error":')
+      res.end('{"type":"test_service"}}')
+      return
+    }
+    res
+      .writeHead(Number(req.url?.slice(1)) || 200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ error: { type: 'test_service', message: 'Service refused; Bearer private-token' } }))
   })
   originPort = await listen(origin)
   proxy = http.createServer()
@@ -123,6 +139,7 @@ const target = (url: string): NetworkEndpoint => ({
   required: true,
   method: 'GET',
   expectedStatuses: [200, 401],
+  responseChecks: [{ path: 'error.type', value: 'test_service' }],
 })
 const check = (url: string, transport: NetworkTransport, signal?: AbortSignal, timeout?: number) =>
   probeAddress(target(url), transport, signal, timeout)
@@ -180,6 +197,17 @@ describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
     const result = await check(address('stall'), route(proxied), undefined, 150)
     expect(result).toMatchObject({ reachable: false, stage: 'HTTP', code: 'ETIMEDOUT' })
     expect(result.elapsedMs).toBeLessThan(1500)
+  })
+  it('parses chunked vendor JSON', async () => {
+    expect(await check(address('chunked'), route(proxied))).toMatchObject({ reachable: true, status: 401 })
+  })
+  it('bounds response bodies while retaining the HTTP status', async () => {
+    expect(await check(address('oversized'), route(proxied))).toMatchObject({
+      reachable: false,
+      stage: 'HTTP',
+      status: 401,
+      code: 'HTTP_BODY_LIMIT',
+    })
   })
 })
 it('reports proxy HTTP failure without mistaking it for an origin response', async () => {
@@ -248,4 +276,23 @@ it('uses the registry operation without engine credentials', async () => {
   expect(received.headers.authorization).toBeUndefined()
   expect(received.headers.cookie).toBeUndefined()
   expect(received.headers['proxy-authorization']).toBeUndefined()
+  expect(received.headers['anthropic-version']).toBeUndefined()
+})
+it.each([false, true])('does not retry other IPs after an HTTP denial, proxy=%s', async (proxied) => {
+  dnsState.multi = true
+  dnsState.duplicate = true
+  const transport = route(proxied)
+  if (proxied) transport.proxy = transport.proxy!.replace('127.0.0.1', 'origin.test')
+  const result = await check(address('403'), transport)
+  expect(requests).toBe(1)
+  expect(result.error).toContain('Service refused')
+  expect(result.error).not.toContain('private-token')
+})
+it('rejects an expected status without the endpoint vendor evidence', async () => {
+  const endpoint = { ...target(address('401')), responseChecks: [{ path: 'error.type', value: 'other_vendor' }] }
+  expect(await probeAddress(endpoint, route(false))).toMatchObject({
+    reachable: false,
+    status: 401,
+    code: 'HTTP_SERVICE_MISMATCH',
+  })
 })
