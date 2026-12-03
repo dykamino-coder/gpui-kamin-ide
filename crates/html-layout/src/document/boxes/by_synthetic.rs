@@ -8,11 +8,11 @@ use std::{
     rc::{Rc, Weak},
 };
 
-type Key = Weak<OnceCell<String>>;
+type SyntheticSource = Weak<OnceCell<String>>;
 
 #[derive(Default)]
 pub(super) struct BySynthetic {
-    sources: HashMap<usize, (Key, Vec<BoxId>)>,
+    sources: HashMap<usize, (SyntheticSource, Vec<BoxId>)>,
     owners: HashMap<BoxId, usize>,
 }
 
@@ -39,7 +39,7 @@ impl BySynthetic {
         let Some(key) = self.owners.remove(&id) else {
             return;
         };
-        let sources: &mut HashMap<usize, (Key, Vec<BoxId>)> = &mut self.sources;
+        let sources: &mut HashMap<usize, (SyntheticSource, Vec<BoxId>)> = &mut self.sources;
         if let Some((_, owners)) = sources.get_mut(&key) {
             owners.retain(|owner| *owner != id);
             if owners.is_empty() {
@@ -71,7 +71,7 @@ impl BySynthetic {
 
     #[cfg(feature = "heap-report")]
     pub(super) fn heap_size(&self, ops: &mut kamin_heap::Ops) -> usize {
-        ops.table::<(usize, (Key, Vec<BoxId>))>(self.sources.capacity())
+        ops.table::<(usize, (SyntheticSource, Vec<BoxId>))>(self.sources.capacity())
             + ops.table::<(BoxId, usize)>(self.owners.capacity())
             + self
                 .sources
