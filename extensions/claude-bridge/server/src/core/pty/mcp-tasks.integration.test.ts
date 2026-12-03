@@ -170,16 +170,20 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
         expect((await (await request('tasks/get', { taskId: handle.taskId })).json()).result.status).toBe('working')
         // A previously persisted, unoffered task also drains to an old host.
         if (offline) session.ws = { readyState: 1 } as PtySession['ws']
-        await vi.waitFor(() =>
-          expect(mock.send).toHaveBeenCalledWith(
-            session.ws,
-            expect.objectContaining({
-              type: 'mcp:call',
-              requestId: handle.taskId,
-              taskOwner: session.mcpEndpoint!.id,
-              input: { command: 'legacy host', run_in_background: background },
-            }),
-          ),
+        // Offline recovery runs on a 1 s tick, followed by durable delivery
+        // bookkeeping. The assertion must allow a full tick plus that I/O.
+        await vi.waitFor(
+          () =>
+            expect(mock.send).toHaveBeenCalledWith(
+              session.ws,
+              expect.objectContaining({
+                type: 'mcp:call',
+                requestId: handle.taskId,
+                taskOwner: session.mcpEndpoint!.id,
+                input: { command: 'legacy host', run_in_background: background },
+              }),
+            ),
+          { timeout: 3_000 },
         )
         expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, handle.taskId))?.delivery).toBeUndefined()
         expect(
