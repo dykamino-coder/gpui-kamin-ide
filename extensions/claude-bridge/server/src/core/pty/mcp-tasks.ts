@@ -8,6 +8,7 @@ import { notifyTaskChanged } from './mcp-tool-notify'
 import { sendToClient } from './session-io'
 import { traceSent } from './mcp-trace'
 import { McpTaskStore, taskDeadline, taskView, type TaskRecord } from './mcp-task-store'
+import { errorLog } from '../logging'
 
 const root = path.join(os.homedir(), '.claude', 'bridge-mcp')
 export const mcpTasks = new McpTaskStore(path.join(root, 'tasks'))
@@ -118,31 +119,35 @@ async function drainTasks(): Promise<void> {
 async function drainOnce(): Promise<void> {
   try {
     for (let task of await mcpTasks.working()) {
-      if (Date.now() >= taskDeadline(task) + 60_000) {
+      try {
+        if (Date.now() >= taskDeadline(task) + 60_000) {
+          const session = resolveMcpEndpoint(task.owner)
+          if (session) sendToClient(session.ws, { type: 'mcp:cancel', requestId: task.taskId, taskOwner: task.owner })
+          const ended = await mcpTasks.update(task.owner, task.taskId, (record) => {
+            record.status = record.cancelRequested ? 'cancelled' : 'failed'
+            if (record.status === 'failed')
+              record.error = {
+                code: -32000,
+                message: 'Execution deadline exceeded; command is never re-executed automatically.',
+              }
+            record.input = {}
+          })
+          if (session && ended) notifyTaskChanged(session.id, taskView(ended))
+          continue
+        }
+        if (Date.now() >= taskDeadline(task) && !task.cancelRequested) {
+          task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
+            record.cancelRequested = true
+          }))!
+        }
         const session = resolveMcpEndpoint(task.owner)
-        if (session) sendToClient(session.ws, { type: 'mcp:cancel', requestId: task.taskId, taskOwner: task.owner })
-        const ended = await mcpTasks.update(task.owner, task.taskId, (record) => {
-          record.status = record.cancelRequested ? 'cancelled' : 'failed'
-          if (record.status === 'failed')
-            record.error = {
-              code: -32000,
-              message: 'Execution deadline exceeded; command is never re-executed automatically.',
-            }
-          record.input = {}
-        })
-        if (session && ended) notifyTaskChanged(session.id, taskView(ended))
-        continue
+        if (session) await dispatch(task, session)
+      } catch (error) {
+        errorLog('Task delivery failed; will retry', { taskId: task.taskId, error: String(error) })
       }
-      if (Date.now() >= taskDeadline(task) && !task.cancelRequested) {
-        task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
-          record.cancelRequested = true
-        }))!
-      }
-      const session = resolveMcpEndpoint(task.owner)
-      if (session) await dispatch(task, session)
     }
-  } catch {
-    /* failed persistence retains outcomes in the client's existing outbox */
+  } catch (error) {
+    errorLog('Task delivery scan failed; will retry', { error: String(error) })
   }
 }
 export async function createMcpTask(

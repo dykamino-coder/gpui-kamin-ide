@@ -17,6 +17,33 @@ async function fixture() {
 const line = (row: unknown) => `${JSON.stringify(row)}\n`
 
 describe('bounded history pages', () => {
+  it('pages every transcript row across bookkeeping windows and oversized rows', async () => {
+    const file = await fixture()
+    let seed = 42
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+    const rows: unknown[] = []
+    const expected: string[] = []
+    for (let i = 0; i < 12; i++) {
+      expected.push('assistant-' + i)
+      rows.push({
+        type: 'assistant',
+        uuid: expected.at(-1),
+        message: { content: 'x'.repeat(Math.floor(HISTORY_PAGE_BYTES * (0.8 + random()))) },
+      })
+      for (let j = 0; j < 3; j++)
+        rows.push({ type: 'file-history-snapshot', padding: 'x'.repeat(Math.floor(random() * 5000)) })
+    }
+    await writeFile(file, rows.map(line).join(''))
+    let before = Infinity
+    const actual: string[] = []
+    for (let i = 0; i < 100 && before > 0; i++) {
+      const page = await readHistoryPage(file, before)
+      expect(page.nextPos).toBeLessThan(before)
+      actual.unshift(...page.records.map((row) => row.uuid!))
+      before = page.nextPos
+    }
+    expect(actual).toEqual(expected)
+  })
   it('paints a 256 MiB transcript tail without reading or transmitting its prefix', async () => {
     const file = await fixture()
     const fh = await open(file, 'w')

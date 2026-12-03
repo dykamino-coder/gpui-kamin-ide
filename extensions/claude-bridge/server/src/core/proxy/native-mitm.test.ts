@@ -204,6 +204,45 @@ function streamResponse(body: ReadableStream<Uint8Array>, contentType = 'text/ev
   return { status: 200, headers: new Headers({ 'content-type': contentType }), body }
 }
 
+it('decodes SSE text independently of arbitrary network byte partitions', async () => {
+  const { startNativeMitm } = await import('./native-mitm')
+  const updates = vi.fn()
+  await startNativeMitm({ ptySessionId: 'unicode', onEntryUpdate: updates })
+  const text = 'Ответ 日本語 🙂 café'
+  const events = [
+    { type: 'message_start', message: { id: 'unicode', role: 'assistant', model: 'test', content: [], usage: {} } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_stop' },
+  ]
+  const bytes = Buffer.from(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
+  let seed = 173
+  for (const maxChunk of [1, 3, 11, 97]) {
+    updates.mockClear()
+    mocks.fetch.mockResolvedValue(
+      streamResponse(
+        new ReadableStream({
+          start(controller) {
+            for (let pos = 0; pos < bytes.length;) {
+              seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+              const end = Math.min(bytes.length, pos + 1 + (seed % maxChunk))
+              controller.enqueue(bytes.subarray(pos, end))
+              pos = end
+            }
+            controller.close()
+          },
+        }),
+      ),
+    )
+    const res = request()
+    await waitFor(() => expect(res.writableFinished).toBe(true))
+    expect(Buffer.concat(res.chunks)).toEqual(bytes)
+    const last = updates.mock.calls.at(-1)![0]
+    expect(last.message.content).toEqual([{ type: 'text', text }])
+  }
+})
+
 it.each(['text/event-stream', 'application/json'])(
   'accounts usage independently of UI visibility for %s',
   async (contentType) => {

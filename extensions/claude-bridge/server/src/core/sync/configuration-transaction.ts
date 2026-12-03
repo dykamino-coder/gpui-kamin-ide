@@ -74,7 +74,9 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
       // Source files are shared. Conversion rejection belongs to the engine's
       // transaction and must not prevent another engine from accepting them.
       if (!changed) return false
-      const backup = `${candidate}.previous`
+      const backup = `${destination}.previous`
+      // A failed cleanup must not let the next publication overwrite a backup.
+      if (fs.existsSync(backup)) fs.rmSync(backup, { recursive: true })
       const existed = fs.existsSync(destination)
       if (existed) fs.renameSync(destination, backup)
       try {
@@ -86,8 +88,8 @@ export async function configurationTransaction(tokenHash: string, cwd?: string) 
       }
       try {
         fs.rmSync(backup, { recursive: true, force: true })
-      } catch {
-        warnLog('Configuration published; previous snapshot cleanup deferred')
+      } catch (error) {
+        warnLog('Configuration published; previous snapshot cleanup deferred', { destination, error: String(error) })
       }
       return true
     },
