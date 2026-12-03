@@ -44997,7 +44997,7 @@ var McpExecutorJournal = class {
   }
   async write(name, value, exclusive = false) {
     const target = import_node_path23.default.join(this.directory, name);
-    const temporary = target + "." + (0, import_node_crypto4.randomUUID)() + ".tmp";
+    const temporary = target + "." + process.pid + "." + (0, import_node_crypto4.randomUUID)() + ".tmp";
     const file = await import_node_fs18.promises.open(temporary, "wx", 384);
     try {
       try {
@@ -45029,9 +45029,28 @@ var McpExecutorJournal = class {
       });
     }
   }
+  async removeAbandonedWrites() {
+    for (const name of await import_node_fs18.promises.readdir(this.directory)) {
+      const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name);
+      if (!temporary) continue;
+      if (temporary[1]) {
+        try {
+          process.kill(Number(temporary[1]), 0);
+          continue;
+        } catch (error) {
+          if (error.code === "EPERM") continue;
+          if (error.code !== "ESRCH") throw error;
+        }
+      }
+      await import_node_fs18.promises.unlink(import_node_path23.default.join(this.directory, name)).catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+  }
   async load() {
     if (this.loaded) return;
     await import_node_fs18.promises.mkdir(this.directory, { recursive: true, mode: 448 });
+    await this.removeAbandonedWrites();
     try {
       this.identity = JSON.parse(await import_node_fs18.promises.readFile(import_node_path23.default.join(this.directory, "identity.json"), "utf8"));
     } catch (error) {
