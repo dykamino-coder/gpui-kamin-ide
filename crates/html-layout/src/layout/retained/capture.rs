@@ -48,7 +48,6 @@ impl LayoutCapture {
         captured.cuts.clear();
         captured.trace.clear();
     }
-
     /// Runs after layout calculation/placement, including trees owned by nested adapters.
     pub fn observer(&self) -> Rc<dyn Fn(&Window)> {
         let capture: LayoutCapture = self.clone();
