@@ -266,7 +266,7 @@ if (settingsAt >= 0) fs.copyFileSync(value('--settings'), state('fake-session-se
 // The compaction point agy 1.5.20 reads from its environment.
 fs.writeFileSync(state('fake-auto-compact.txt'), process.env.AGY_CLI_AUTO_COMPACT_OVERRIDE ?? '')
 const transcriptOf = (conversation) =>
-  path.join(app, 'brain', conversation, '.system_generated', 'logs', 'transcript.jsonl')
+  path.join(app, 'brain', conversation, '.system_generated', 'logs', 'transcript_full.jsonl')
 let transcript = transcriptOf(id)
 if (args.includes('--conversation') && !fs.existsSync(transcript)) throw new Error('No conversation found')
 const createConversation = () => {
@@ -726,7 +726,8 @@ process.stdin.on('data', (chunk) => {
       cursor = line.length
       picker = null
       fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
-      process.stdout.write(`\r\n${PROMPT}${line}`)
+      // Native 1.5.20 omits the empty-prompt shortcut hint after selection.
+      process.stdout.write(`\r\n${process.env.FAKE_AGY_FILLED_PROMPT ? 'agy> ' : PROMPT}${line}`)
     }
     return
   }

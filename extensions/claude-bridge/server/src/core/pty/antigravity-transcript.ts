@@ -20,6 +20,7 @@ const MAX_LINE = 1024 * 1024
 /** turnError/turnInterrupted — the turn already shows that note (from a step or
  *  a hook), so it shows once. */
 type Cursor = {
+  source?: string
   input: number
   output: number
   parent: string | null
@@ -112,6 +113,20 @@ export class AntigravityTranscript {
       fs.writeFileSync(output, '', { mode: 0o600 })
       fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
     }
+    // Offsets and step digests belong to one representation of native history.
+    // Older versions projected transcript.jsonl, whose DONE rows are previews.
+    // Never carry those offsets into transcript_full.jsonl on resume.
+    if (
+      (this.cursor.source !== undefined && this.cursor.source !== input) ||
+      (this.cursor.source === undefined && path.basename(input) === 'transcript_full.jsonl')
+    ) {
+      this.cursor = { input: 0, output: 0, parent: null }
+      this.steps.clear()
+      this.before.clear()
+      fs.writeFileSync(output, '', { mode: 0o600 })
+      fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
+    }
+    this.cursor.source = input
     this.position = this.cursor.input
   }
 

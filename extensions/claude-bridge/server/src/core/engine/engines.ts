@@ -22,6 +22,7 @@ import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../shared/antigravity-chat-commands'
+import { SLASH_COMMANDS } from '../../shared/claude-chat-commands'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
@@ -187,6 +188,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     chat: {
       icon: 'fa-gem',
       newChats: 'New chats run Claude Code',
+      slashCommands: SLASH_COMMANDS,
       cliName: 'Claude Code',
       modes: 'session',
       reportsEffort: false,

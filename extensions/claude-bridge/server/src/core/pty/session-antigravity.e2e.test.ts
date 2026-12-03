@@ -227,7 +227,7 @@ async function storedRequests(sessionId: string): Promise<string[]> {
     conversation,
     '.system_generated',
     'logs',
-    'transcript.jsonl',
+    'transcript_full.jsonl',
   )
   if (!fs.existsSync(file)) return []
   return fs
@@ -941,7 +941,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
                 conversationId,
                 '.system_generated',
                 'logs',
-                'transcript.jsonl',
+                'transcript_full.jsonl',
               ),
               'utf8',
             ),
@@ -1213,42 +1213,56 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     })
   }, 90_000)
 
-  it("shows the message sent after agy's /rewind as a new branch from the message rewound to", async () => {
-    await withChat({ cwd: '/work/rewind' }, async ({ client, dir }) => {
-      const entries = () => client.frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries ?? [])
-      const prompt = (text: string) =>
-        entries().filter((e: any) => e.type === 'user' && e.message?.content?.[0]?.text === text)
-      for (const [text, id] of [
-        ['first', 'r-1'],
-        ['second', 'r-2'],
-      ]) {
-        client.send({ type: 'session:submitText', data: text, submissionId: id })
-        await client.next(receipt(id!, (f) => f.state === 'read'))
-        await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain(`Fake response: ${text}`)
-      }
-      client.send({ type: 'session:submitText', data: '/rewind', submissionId: 'r-rewind' })
-      await client.next((f) => f.type === 'session:output' && String(f.data).includes('Rewind Conversation'))
-      // In agy's picker: one up from "(current)" is "second", then Enter.
-      client.send({ type: 'session:input', data: '\x1b[A' })
-      await new Promise((resolve) => setTimeout(resolve, 200))
-      client.send({ type: 'session:input', data: '\r' })
-      await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
-      // Picking a message only fills agy's input; history has not changed yet.
-      expect(client.frames.some(receipt('r-rewind', (f) => f.committed === true))).toBe(false)
-      client.send({ type: 'session:submitText', data: 'third', submissionId: 'r-3' })
-      await client.next(
-        receipt('r-3', (f) => f.state === 'read'),
-        20_000,
+  it.each([false, true])(
+    "confirms agy's rewind from history, including a filled prompt without the shortcut hint (%s)",
+    async (filledPrompt) => {
+      await withChat(
+        { cwd: '/work/rewind' },
+        async ({ client, dir }) => {
+          const entries = () => client.frames.filter((f) => f.type === 'jsonl:entries').flatMap((f) => f.entries ?? [])
+          const prompt = (text: string) =>
+            entries().filter((e: any) => e.type === 'user' && e.message?.content?.[0]?.text === text)
+          for (const [text, id] of [
+            ['first', 'r-1'],
+            ['second', 'r-2'],
+          ]) {
+            client.send({ type: 'session:submitText', data: text, submissionId: id })
+            await client.next(receipt(id!, (f) => f.state === 'read'))
+            await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain(`Fake response: ${text}`)
+          }
+          client.send({ type: 'session:submitText', data: '/rewind', submissionId: 'r-rewind' })
+          await client.next((f) => f.type === 'session:output' && String(f.data).includes('Rewind Conversation'))
+          // In agy's picker: one up from "(current)" is "second", then Enter.
+          client.send({ type: 'session:input', data: '\x1b[A' })
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          client.send({ type: 'session:input', data: '\r' })
+          await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
+          // Picking a message only fills agy's input; history has not changed yet.
+          expect(client.frames.some(receipt('r-rewind', (f) => f.committed === true))).toBe(false)
+          if (filledPrompt) {
+            // The native console has put the selected message in its editor.
+            // Editing and submitting it must confirm rewind without an empty footer.
+            client.send({ type: 'session:input', data: '\x15third\r' })
+          } else {
+            client.send({ type: 'session:submitText', data: 'third', submissionId: 'r-3' })
+            await client.next(
+              receipt('r-3', (f) => f.state === 'read'),
+              20_000,
+            )
+          }
+          await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain('Fake response: third')
+          await client.next(receipt('r-rewind', (f) => f.committed === true))
+          const [second] = prompt('second')
+          const [third] = prompt('third')
+          // A sibling of the message rewound to: the chat drops the branch left behind.
+          expect(third.parentUuid).toBe(second.parentUuid)
+          expect(third.uuid).not.toBe(second.uuid)
+        },
+        { FAKE_AGY_FILLED_PROMPT: filledPrompt ? '1' : '' },
       )
-      await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain('Fake response: third')
-      await client.next(receipt('r-rewind', (f) => f.committed === true))
-      const [second] = prompt('second')
-      const [third] = prompt('third')
-      // A sibling of the message rewound to: the chat drops the branch left behind.
-      expect(third.parentUuid).toBe(second.parentUuid)
-      expect(third.uuid).not.toBe(second.uuid)
-    })
-  }, 90_000)
+    },
+    90_000,
+  )
 
   it('puts an idle chat to sleep and wakes it on the same agy conversation by the next message', async () => {
     const { getSession } = await import('./session-core')

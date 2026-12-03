@@ -43,7 +43,8 @@ it.each([[undefined], [[]], [[{ name: '/native', description: 'Native command' }
     act(() => hook[1].onInput('/'))
     const names = hook[0].matches.map((command) => command.name)
     expect(names).toContain('/skill')
-    expect(names.includes('/btw')).toBe(catalog === undefined)
+    expect(names).not.toContain('/login')
+    expect(names.includes('/thinking')).toBe(catalog === undefined)
     expect(names.includes('/native')).toBe(!!catalog?.length)
   },
 )

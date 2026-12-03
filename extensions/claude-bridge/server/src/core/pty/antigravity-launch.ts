@@ -144,8 +144,10 @@ function checkedTranscript(appDir: string, id: string, input: unknown): string {
   if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('Invalid native transcript path')
   const resolved = path.resolve(input)
   const relative = path.relative(appDir, resolved)
-  const suffix = path.join('brain', id, '.system_generated', 'logs', 'transcript.jsonl')
-  if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || relative !== suffix)
+  const suffixes = ['transcript.jsonl', 'transcript_full.jsonl'].map((name) =>
+    path.join('brain', id, '.system_generated', 'logs', name),
+  )
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !suffixes.includes(relative))
     throw new Error('Native transcript is outside the Antigravity home')
   return resolved
 }
@@ -354,7 +356,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   }
   // The conversation agy runs, from any hook or status line that names it.
   // Its transcript is where agy keeps every conversation's
-  // (<appDataDir>/brain/<id>/.system_generated/logs/transcript.jsonl): Bridge
+  // (<appDataDir>/brain/<id>/.system_generated/logs/transcript_full.jsonl): Bridge
   // derives the path from the checked id instead of reading a path from the
   // payload, so a path agy reports in another form (it never matched on the
   // acceptance server: every hook was refused) cannot stop the chat.
@@ -388,7 +390,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const input = checkedTranscript(
       appDir,
       id,
-      path.join(appDir, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'),
+      path.join(appDir, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl'),
     )
     fs.writeFileSync(pointer(settingsDir, id), JSON.stringify({ path: input }), { mode: 0o600 })
     const nextTranscript = new AntigravityTranscript(
@@ -1146,7 +1148,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       identity.input(text)
       // Only Enter confirms a selection in agy's picker. Esc/Ctrl+C close it
       // without selecting anything (interactive 1.5.20); arrows do neither.
-      if (rewindPicker && /[\r\n]/.test(text)) rewindPicker.selected = true
+      if (rewindPicker && /[\r\n]/.test(text) && !rewindPicker.selected) {
+        rewindPicker.selected = true
+        // Selection fills the native prompt, which then omits the empty-prompt
+        // shortcut hint. Arm before the next turn can change native history.
+        if (session && conversation && rewindPicker.id)
+          awaitTerminalCommandHistory(session, 'rewind', conversation.nativeId, rewindPicker.id)
+      }
       if (resumePicker && /[\r\n]/.test(text)) {
         resumePicker.selected = true
         const command = resumeCommand
@@ -1227,9 +1235,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         rewindPicker = { id: rewindId, selected: false }
         const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
         if (closed && session && rewindPicker.id) {
-          if (rewindPicker.selected && conversation)
-            awaitTerminalCommandHistory(session, 'rewind', conversation.nativeId, rewindPicker.id)
-          else cancelTerminalCommand(session, 'rewind', rewindPicker.id)
+          if (!rewindPicker.selected) cancelTerminalCommand(session, 'rewind', rewindPicker.id)
         }
         rewindPicker = undefined
       }

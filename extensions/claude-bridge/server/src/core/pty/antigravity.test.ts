@@ -517,6 +517,30 @@ describe('Antigravity transcript projection', () => {
       expect(bridgeToolName({ name }, 'bridge'), name).toBeUndefined()
   })
 
+  it.each(['legacy', 'preview', 'full'] as const)(
+    'binds the cursor to the full native source after %s projection',
+    (source) => {
+      const preview = path.join(root, 'transcript.jsonl')
+      const full = path.join(root, 'transcript_full.jsonl')
+      const output = path.join(root, 'projected.jsonl')
+      const complete = Array.from({ length: 120 }, (_, i) => `MARK_${i.toString().padStart(3, '0')} `).join('')
+      fs.writeFileSync(
+        preview,
+        stepLine('PLANNER_RESPONSE', { content: 'MARK_000 <truncated 3810 bytes>', truncated_fields: ['content'] }),
+      )
+      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { content: complete }))
+      new AntigravityTranscript(source === 'full' ? full : preview, output, 'native', () => {}).drain()
+      if (source === 'legacy') {
+        const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+        delete cursor.source
+        fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+      }
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      expect(chat(output).map((row) => row.message.content[0].text)).toEqual([complete])
+    },
+  )
+
   it('projects a repeated step line once', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')

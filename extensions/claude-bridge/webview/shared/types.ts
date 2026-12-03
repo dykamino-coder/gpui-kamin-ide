@@ -1,4 +1,5 @@
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../server/src/shared/antigravity-chat-commands'
+import { SLASH_COMMANDS } from '../../server/src/shared/claude-chat-commands'
 import type { SubmissionUpdate } from './submission-queue'
 export type { SubmissionUpdate } from './submission-queue'
 
@@ -90,20 +91,48 @@ export const LEGACY_ENGINE: AgentEngine = 'claude'
  *  `engines`); a newer server's list replaces it. */
 export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
   {
-    id: 'claude', name: 'Claude', icon: 'fa-gem', newChats: 'New chats run Claude Code', cliName: 'Claude Code',
-    modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'anthropic',
-    consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
+    id: 'claude',
+    name: 'Claude',
+    icon: 'fa-gem',
+    newChats: 'New chats run Claude Code',
+    cliName: 'Claude Code',
+    modes: 'session',
+    reportsEffort: false,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: 'anthropic',
+    slashCommands: SLASH_COMMANDS,
+    consoleModeHint:
+      'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
-    id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
-    modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
+    id: 'codex',
+    name: 'ChatGPT',
+    icon: 'fa-robot',
+    newChats: 'New chats run ChatGPT through Codex',
+    cliName: 'Codex',
+    modes: 'collaboration',
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: true,
+    saysNoPlanLimits: true,
     pricing: 'openai',
   },
   {
-    id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
-    cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
-    consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
-    workspacePermissionsFollowMode: true, immediateClarification: true, slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
+    id: 'antigravity',
+    name: 'Antigravity',
+    icon: 'fa-rocket',
+    newChats: 'New chats run the Antigravity CLI',
+    cliName: 'Antigravity CLI',
+    modes: 'session',
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: 'google',
+    workspacePermissionsFollowMode: true,
+    immediateClarification: true,
+    slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
   },
 ]
 
@@ -210,8 +239,16 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
-  claudePermissions?: { available: string[]; selected?: string; requested?: string; reason?: string }
-  codexCollaboration?: { selected: 'default' | 'plan'; available: ('default' | 'plan')[] }
+  claudePermissions?: {
+    available: string[]
+    selected?: string
+    requested?: string
+    reason?: string
+  }
+  codexCollaboration?: {
+    selected: 'default' | 'plan'
+    available: ('default' | 'plan')[]
+  }
   id: string
   cwd: string
   label: string // "#1", "#2", etc.
@@ -799,7 +836,6 @@ export interface KaminBridgeApi {
   ): () => void
   openExternal(url: string): Promise<void>
 
-
   // ─── Voice input (Whisper) ──────────────────────────
   whisperTranscribe(audioBase64: string, mimeType: string): Promise<{ text?: string; error?: string }>
   checkMicAccess(): Promise<string>
@@ -1109,7 +1145,6 @@ export interface KaminBridgeApi {
 
   // ─── Session activity (OSC spinner) ──────────────────────
   onSessionActivity(callback: (tabId: string, data: { rawTitle: string; isWorking: boolean }) => void): () => void
-
 
   // ─── FilePanel terminal (PTY) ────────────────────────
   shellsList(): Promise<
