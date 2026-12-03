@@ -39,6 +39,135 @@ function fixture(kind?: 'api') {
 }
 
 describe('registry-driven administrative inventory', () => {
+  it.each([null, 'pro'])('uses the limits plan only when account/read has no plan (%s)', async (plan) => {
+    const { app, deps } = fixture()
+    vi.mocked(deps.account).mockResolvedValue({ loggedIn: true, error: null, snapshot: { email: null, plan } })
+    vi.mocked(deps.details).mockResolvedValue({
+      accountSnapshot: { email: null, plan: 'plus', windows: [], errors: [], observedAt: '2026-12-03T00:00:00Z' },
+    })
+    const { engines } = (await (await app.request('/api/dashboard/engines?engine=codex')).json()) as any
+    expect(engines[0].details.accountSnapshot.plan).toBe(plan ?? 'plus')
+  })
+  it.each(ADMIN_ENGINES.map(({ id }) => id))(
+    '%s preserves cached clocks for every source group across polls',
+    async (id) => {
+      const { app, deps } = fixture()
+      const source = '2026-12-03T00:00:00.000Z'
+      vi.mocked(deps.cli).mockResolvedValue({ available: true, version: '1', reason: null, observedAt: source })
+      vi.mocked(deps.account).mockResolvedValue({ loggedIn: true, error: null, observedAt: source })
+      vi.mocked(deps.details).mockResolvedValue({
+        models: 3,
+        defaultModel: 'cached',
+        network: { proxy: false },
+        observedAt: { quotas: source, models: source, defaultModel: source, network: source },
+        accountSnapshot: { email: null, plan: 'plus', windows: [], errors: [], observedAt: source },
+      })
+      const read = async () =>
+        ((await (await app.request(`/api/dashboard/engines?engine=${id}`)).json()) as any).engines[0]
+      const first = await read()
+      const second = await read()
+      for (const group of ['auth', 'quotas', 'models', 'defaultModel', 'cli', 'network']) {
+        expect(first.observedAt[group]).toBe(source)
+        expect(second.observedAt[group]).toBe(source)
+      }
+      expect(second.observedAt.settings > first.observedAt.settings).toBe(true)
+    },
+  )
+  it.each(
+    ADMIN_ENGINES.flatMap(({ id }) =>
+      ['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error', 'cli-unavailable'].map((state) => ({
+        id,
+        state,
+      })),
+    ),
+  )('$id / $state survives the controller and public schema', async ({ id, state }) => {
+    const { app, deps } = fixture()
+    vi.mocked(deps.cli).mockResolvedValue({
+      available: state !== 'cli-unavailable',
+      version: null,
+      reason: state === 'cli-unavailable' ? 'CLI is not installed' : null,
+    })
+    vi.mocked(deps.account).mockResolvedValue({
+      loggedIn: state === 'request-error' ? null : state !== 'signed-out',
+      error: state === 'request-error' ? 'Account check failed' : null,
+    })
+    vi.mocked(deps.details).mockResolvedValue({
+      accountSnapshot: {
+        email: null,
+        plan: null,
+        observedAt: null,
+        errors: [],
+        windows:
+          state === 'signed-in-limits'
+            ? [{ id: 'week', label: 'Weekly', scope: 'All models', usedPercent: 20, resetsAt: null }]
+            : [],
+      },
+    })
+    const response = await app.request(`/api/dashboard/engines?engine=${id}`)
+    const { engines } = (await response.json()) as any
+    const engine = dashboardEngine.parse(engines[0])
+    for (const at of Object.values(engine.observedAt)) expect(Number.isFinite(Date.parse(at))).toBe(true)
+    expect(engine.details?.accountSnapshot?.state).toBe(state)
+    if (state === 'cli-unavailable') {
+      expect(engine.account.error).toBeNull()
+      expect(engine.details?.accountSnapshot?.errors).toEqual([])
+      expect(deps.account).not.toHaveBeenCalled()
+      expect(deps.details).not.toHaveBeenCalled()
+    }
+  })
+  it.each(ADMIN_ENGINES.map(({ id }) => id))(
+    '%s keeps source clocks while observing settings independently',
+    async (id) => {
+      const { app, deps, put } = fixture()
+      const auth = '2026-12-03T01:00:00.000Z'
+      const quotas = '2026-12-03T00:00:00.000Z'
+      vi.mocked(deps.account).mockResolvedValue({
+        loggedIn: true,
+        error: null,
+        observedAt: auth,
+        snapshot: { email: 'auth@example.test', plan: 'Max', signInExpiresAt: '2027-01-01T00:00:00Z' },
+      })
+      vi.mocked(deps.details).mockResolvedValue({
+        accountSnapshot: {
+          email: 'owner@example.test',
+          plan: 'Pro',
+          windows: [],
+          errors: [],
+          observedAt: quotas,
+        },
+      })
+      const read = async () =>
+        ((await (await app.request(`/api/dashboard/engines?engine=${id}`)).json()) as any).engines[0]
+      const before = await read()
+      const saved = (await (await put(id, { enabled: !before.enabled })).json()) as any
+      const after = await read()
+      expect(before.observedAt.auth).toBe(auth)
+      expect(after.observedAt.auth).toBe(auth)
+      expect(after.observedAt.quotas).toBe(quotas)
+      expect(after.details.accountSnapshot).toMatchObject({
+        email: 'auth@example.test',
+        plan: 'Max',
+        signInExpiresAt: '2027-01-01T00:00:00Z',
+      })
+      expect(after.enabled).toBe(!before.enabled)
+      expect(Date.parse(saved.observedAt)).toBeGreaterThan(Date.parse(before.observedAt.settings))
+      expect(Date.parse(after.observedAt.settings)).toBeGreaterThan(Date.parse(saved.observedAt))
+      expect(Date.parse(after.observedAt.statistics)).toBeGreaterThan(Date.parse(before.observedAt.statistics))
+    },
+  )
+  it('refreshes only the requested card and preserves the account state through the public schema', async () => {
+    const { app, deps } = fixture()
+    const response = await app.request('/api/dashboard/engines?force=true&engine=codex')
+    const { engines } = (await response.json()) as any
+    expect(engines).toHaveLength(1)
+    expect(engines[0].id).toBe('codex')
+    expect(dashboardEngine.parse(engines[0]).details?.accountSnapshot?.state).toBe('signed-out')
+    for (const probe of [deps.cli, deps.account, deps.details]) {
+      expect(probe).toHaveBeenCalledTimes(1)
+      expect(probe).toHaveBeenCalledWith('codex', true)
+    }
+    expect((await app.request('/api/dashboard/engines?engine=unknown')).status).toBe(400)
+  })
   it('returns every descriptor, account state and capabilities; Antigravity runs only once enabled', async () => {
     const { app } = fixture()
     const res = await app.request('/api/dashboard/engines')

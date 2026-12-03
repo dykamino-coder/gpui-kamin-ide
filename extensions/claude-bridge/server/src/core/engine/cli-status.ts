@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { DashboardEngineId, EngineCliStatus } from '../../shared/dashboard-engines'
 import { engineDescriptor } from './engines'
+import { observationTime } from './observation'
 
 const cache = new Map<DashboardEngineId, { at: number; value: Promise<EngineCliStatus> }>()
 
@@ -21,12 +22,18 @@ export async function engineCliStatus(id: DashboardEngineId, fresh = false): Pro
     .then(({ stdout }) => {
       // Cards show the bare number for every engine: "2.1.328 (Claude Code)" → "2.1.328".
       const line = stdout.trim().split('\n')[0]?.trim() ?? ''
-      return { available: true, version: /\d+(?:\.\d+)+[\w.+-]*/.exec(line)?.[0] ?? (line || null), reason: null }
+      return {
+        available: true,
+        version: /\d+(?:\.\d+)+[\w.+-]*/.exec(line)?.[0] ?? (line || null),
+        reason: null,
+        observedAt: observationTime(),
+      }
     })
     .catch((error: NodeJS.ErrnoException) => ({
       available: false,
       version: null,
       reason: error.code === 'ENOENT' ? 'CLI is not installed' : 'CLI version check failed',
+      observedAt: observationTime(),
     }))
   cache.set(id, { at: Date.now(), value })
   return value

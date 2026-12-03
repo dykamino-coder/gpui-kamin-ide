@@ -6,10 +6,11 @@
 // names a model (StatusLineData.model {id, display_name, effort}; agy 1.5.21
 // reports `model: null` before a turn) refreshes the same value.
 import { runAntigravityCommand, type AgyModel } from './antigravity-catalog'
+import { observationTime } from '../engine/observation'
 
 const TTL_MS = 5 * 60_000
 const FAILURE_TTL_MS = 30_000
-let known: { id: string; at: number } | undefined
+let known: { id: string; at: number; observedAt: string } | undefined
 let failedAt = 0
 let loading: Promise<string> | undefined
 
@@ -39,11 +40,11 @@ export function parseAgyModelCommand(stdout: string): string | undefined {
 /** Records the default model agy reported (its /model command, or the status
  *  line of a chat Bridge started without a model or effort of its own). */
 export function observeAntigravityDefaultModel(id: string, now = Date.now()): void {
-  known = { id, at: now }
+  known = { id, at: now, observedAt: observationTime() }
 }
 
 /** The last default model known, without reading agy. */
-export function antigravityDefaultModel(): { id: string; at: number } | undefined {
+export function antigravityDefaultModel(): typeof known {
   return known
 }
 

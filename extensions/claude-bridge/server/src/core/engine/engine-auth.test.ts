@@ -46,6 +46,25 @@ function codex(
 }
 
 describe('Claude sign-in monitor', () => {
+  it('keeps full auth metadata through health events without renewing its TTL', async () => {
+    let clock = 0
+    const full = { loggedIn: true, account: { email: 'owner@example.test', plan: 'max', loginExpiresAt: '2027-01-01' } }
+    const probe = vi.fn(async () => full)
+    const monitor = new ClaudeAuthMonitor({ probe, now: () => clock, ttlMs: 1000 })
+    await monitor.status()
+    const observedAt = monitor.observedAt()
+    clock = 900
+    monitor.record({ loggedIn: true })
+    expect(await monitor.status()).toMatchObject(full)
+    expect(monitor.observedAt()).toBe(observedAt)
+    clock = 1100
+    await monitor.status()
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(Date.parse(monitor.observedAt()!)).toBeGreaterThan(Date.parse(observedAt!))
+    monitor.record({ loggedIn: false })
+    monitor.record({ loggedIn: true })
+    expect(await monitor.status()).toMatchObject(full)
+  })
   it('caches the CLI answer and announces only changes', async () => {
     let loggedIn = true
     let clock = 0

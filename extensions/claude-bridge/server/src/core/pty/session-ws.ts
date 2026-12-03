@@ -1,5 +1,9 @@
 import { HOOK_SYNC_ERROR, refreshCodexToolHooks } from '../hooks/codex-tool-hooks'
-import { acknowledgeConversationIdentity, declareConversationIdentity } from './session-conversation-identity'
+import {
+  acknowledgeConversationIdentity,
+  conversationIdentityStamp,
+  declareConversationIdentity,
+} from './session-conversation-identity'
 // ============================================================================
 // Session WebSocket — multiplexed PTY stream + MCP on /ws/session
 // ============================================================================
@@ -1185,6 +1189,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                 ws.send(
                   JSON.stringify({
                     type: 'jsonl:status',
+                    ...conversationIdentityStamp(session),
                     status: 'watching',
                     replayComplete: true,
                   }),

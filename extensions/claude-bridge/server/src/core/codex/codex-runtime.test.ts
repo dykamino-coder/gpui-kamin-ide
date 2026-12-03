@@ -37,7 +37,12 @@ describe('codex availability', () => {
       installed = true
       expect(await runtime.availability()).toMatchObject({ available: false })
       vi.advanceTimersByTime(31_000)
-      expect(await runtime.availability()).toEqual({ available: true, version: '0.160.1', reason: null })
+      expect(await runtime.availability()).toEqual({
+        available: true,
+        version: '0.160.1',
+        reason: null,
+        observedAt: expect.any(String),
+      })
       vi.advanceTimersByTime(10 * 60_000)
       await runtime.availability()
       expect(probeVersion).toHaveBeenCalledTimes(2)

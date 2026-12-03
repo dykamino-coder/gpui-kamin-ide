@@ -41,3 +41,28 @@ export function limitWindowLabel(minutes: number | null, fallback: string): stri
   if (minutes % 60 === 0) return `${minutes / 60}-hour limit`
   return `${minutes}-minute limit`
 }
+
+/** One interpretation of app-server windows for both account cards and chats. */
+export function codexLimitWindows(limits: EngineRateLimits) {
+  return limits.buckets.flatMap((bucket, b) =>
+    [bucket.primary, bucket.secondary].flatMap((window, slot) =>
+      window
+        ? [
+            {
+              id: `${bucket.id ?? b}:${slot}`,
+              chatId:
+                window.windowMinutes === 300
+                  ? 'five_hour'
+                  : window.windowMinutes === 7 * 24 * 60
+                    ? 'seven_day'
+                    : `codex_${slot ? 'secondary' : 'primary'}`,
+              label: limitWindowLabel(window.windowMinutes, slot ? 'Secondary limit' : 'Primary limit'),
+              scope: bucket.name || (bucket.id === 'codex' ? 'All models' : bucket.id || 'Scope not specified'),
+              usedPercent: window.usedPercent,
+              resetsAt: window.resetsAt === null ? null : new Date(window.resetsAt).toISOString(),
+            },
+          ]
+        : [],
+    ),
+  )
+}

@@ -18,6 +18,7 @@ import { claudeInvocation } from '../pty/dev-cli'
 import { debugLog } from '../logging'
 import { AGENT_ENGINES, engineDisplayName } from './engines'
 import { engineEnabled } from './engine-enablement'
+import { observationTime } from './observation'
 
 export interface EngineAuth {
   loggedIn: boolean | null
@@ -28,6 +29,8 @@ export interface EngineAuth {
 export type EngineAuthState = Record<'claude' | 'codex', EngineAuth> & Partial<Record<AgentEngineId, EngineAuth>>
 
 export interface ClaudeAuthResult {
+  observedAt?: string
+  account?: Record<string, unknown>
   loggedIn: boolean
   authMethod?: string
   apiProvider?: string
@@ -77,6 +80,7 @@ export async function runClaudeAuthStatus(
     throw new Error(`claude auth status returned non-JSON: ${trimmed.slice(0, 200)}`)
   }
   return {
+    account: parsed,
     loggedIn: parsed.loggedIn === true,
     authMethod: typeof parsed.authMethod === 'string' ? parsed.authMethod : undefined,
     apiProvider: typeof parsed.apiProvider === 'string' ? parsed.apiProvider : undefined,
@@ -94,7 +98,7 @@ export interface ClaudeAuthMonitorOptions {
 /** Claude sign-in state of this server, cached for two minutes and refreshed
  *  at once when the credentials file changes (`claude login` / `logout`). */
 export class ClaudeAuthMonitor {
-  private last: { value: ClaudeAuthResult; at: number } | null = null
+  private last: { kind: 'summary' | 'full'; value: ClaudeAuthResult; at: number } | null = null
   private known: boolean | null = null
   private inflight: Promise<ClaudeAuthResult> | null = null
   private watcher: fs.FSWatcher | null = null
@@ -107,18 +111,23 @@ export class ClaudeAuthMonitor {
     return this.known
   }
 
+  observedAt(): string | undefined {
+    return this.last?.value.observedAt
+  }
+
   /** Cached `claude auth status`; rejects when the CLI does not answer. */
   status(options: { fresh?: boolean } = {}): Promise<ClaudeAuthResult> {
     const now = this.options.now ?? Date.now
     const ttl = this.options.ttlMs ?? 2 * 60_000
-    if (!options.fresh && this.last && now() - this.last.at < ttl) return Promise.resolve(this.last.value)
+    if (!options.fresh && this.last?.kind === 'full' && now() - this.last.at < ttl)
+      return Promise.resolve(this.last.value)
     if (this.inflight) return this.inflight
     const run = (this.options.probe ?? runClaudeAuthStatus)()
     this.inflight = run.then(
       (value) => {
         this.inflight = null
-        this.record(value)
-        return value
+        this.record(value, 'full')
+        return this.last!.value
       },
       (error: unknown) => {
         this.inflight = null
@@ -132,7 +141,8 @@ export class ClaudeAuthMonitor {
    *  background), an unknown one waits at most `waitMs` for the CLI. */
   async loggedInWithin(waitMs: number): Promise<boolean | null> {
     if (this.known !== null) {
-      void this.status().catch(() => undefined)
+      if (!this.last || (this.options.now ?? Date.now)() - this.last.at >= (this.options.ttlMs ?? 2 * 60_000))
+        void this.status().catch(() => undefined)
       return this.known
     }
     const timeout = new Promise<null>((resolve) => {
@@ -148,9 +158,12 @@ export class ClaudeAuthMonitor {
   }
 
   /** A sign-in seen elsewhere (startup or dashboard health check). */
-  record(value: ClaudeAuthResult): void {
+  record(value: ClaudeAuthResult, kind: 'summary' | 'full' = 'summary'): void {
+    // Health checks know only sign-in, not account metadata. Do not erase the
+    // full probe or renew its TTL while the same sign-in is being observed.
+    if (kind === 'summary' && this.last?.kind === 'full' && this.last.value.loggedIn === value.loggedIn) return
     const now = this.options.now ?? Date.now
-    this.last = { value, at: now() }
+    this.last = { kind, value: { ...value, observedAt: observationTime() }, at: now() }
     if (this.known === value.loggedIn) return
     this.known = value.loggedIn
     this.options.onChange?.(value.loggedIn)
@@ -191,7 +204,16 @@ let shared: ClaudeAuthMonitor | null = null
 export function claudeAuth(): ClaudeAuthMonitor {
   if (!shared) {
     shared = new ClaudeAuthMonitor({
-      onChange: (loggedIn) => eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn }),
+      onChange: (loggedIn) => {
+        eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn })
+        if (loggedIn)
+          void import('../server/utils/usage-capture')
+            .then(async ({ captureUsage }) => {
+              await captureUsage(true)
+              eventBus.emit('claude:account-updated', { engine: 'claude', loggedIn })
+            })
+            .catch(() => undefined)
+      },
     })
     const monitor = shared
     // Startup and dashboard health checks already run `claude auth status`.

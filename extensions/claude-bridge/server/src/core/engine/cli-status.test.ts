@@ -43,8 +43,9 @@ it('uses only a bounded version probe, shares its cache and supports an explicit
       return { stdout: 'fixture 1.2\n', stderr: '' }
     },
   })
-  expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: '1.2', reason: null })
-  await engineCliStatus('antigravity')
+  const original = await engineCliStatus('antigravity', true)
+  expect(original).toEqual({ available: true, version: '1.2', reason: null, observedAt: expect.any(String) })
+  expect(await engineCliStatus('antigravity')).toEqual(original)
   expect(probes.exec).toHaveBeenCalledTimes(1)
   const windows = process.platform === 'win32'
   expect(probes.exec.mock.calls[0]!.slice(0, 3)).toEqual([
@@ -58,7 +59,8 @@ it('uses only a bounded version probe, shares its cache and supports an explicit
       ...(windows ? { shell: true } : {}),
     },
   ])
-  await engineCliStatus('antigravity', true)
+  const refreshed = await engineCliStatus('antigravity', true)
+  expect(Date.parse(refreshed.observedAt!)).toBeGreaterThan(Date.parse(original.observedAt!))
   expect(probes.exec).toHaveBeenCalledTimes(2)
 })
 
@@ -76,6 +78,7 @@ it('retains Codex binary selection and reports missing CLI without raw diagnosti
     available: false,
     version: null,
     reason: 'CLI is not installed',
+    observedAt: expect.any(String),
   })
 })
 
@@ -89,7 +92,12 @@ it('probes the pinned agy that chats run, not the first agy on PATH', async () =
         return { stdout: '1.5.20\n', stderr: '' }
       },
     })
-    expect(await engineCliStatus('antigravity', true)).toEqual({ available: true, version: '1.5.20', reason: null })
+    expect(await engineCliStatus('antigravity', true)).toEqual({
+      available: true,
+      version: '1.5.20',
+      reason: null,
+      observedAt: expect.any(String),
+    })
     expect(probes.exec.mock.calls[0]!.slice(0, 2)).toEqual(['/usr/local/bin/agy', ['--version']])
   } finally {
     vi.unstubAllEnvs()
