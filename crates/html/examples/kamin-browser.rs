@@ -20,6 +20,8 @@ mod dialog;
 mod file_watch;
 #[path = "kamin-browser/folder.rs"]
 mod folder;
+#[path = "kamin-browser/geometry.rs"]
+mod geometry;
 #[path = "kamin-browser/hud.rs"]
 mod hud;
 #[cfg(feature = "why-profiler")]

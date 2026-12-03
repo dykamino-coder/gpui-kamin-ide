@@ -5,7 +5,7 @@
 
 use super::Recorder;
 use crate::app::Browser;
-use crate::origin::Origin;
+use crate::origin::{Origin, Source};
 use gpui::{
     Context, DispatchPhase, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, ScrollDelta, ScrollWheelEvent, Styled, Window,
@@ -66,7 +66,7 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                         };
                         let at = [f32::from(e.position.x), f32::from(e.position.y)];
                         let target = b.pointed(e.position, window, cx).as_ref().map(element);
-                        b.record(window, |r, now, dispatch| {
+                        b.record(window, Source::GestureInertia, |r, now, dispatch| {
                             r.action_input(
                                 "wheel",
                                 now,
@@ -122,17 +122,14 @@ impl Drop for crate::hud::Hud {
 
 impl Browser {
     /// Run `f` on the recorder when a session records.
-    pub fn record(&mut self, window: &Window, f: impl FnOnce(&mut Recorder, Instant, Origin)) {
+    pub fn record(
+        &mut self,
+        window: &Window,
+        fallback: Source,
+        f: impl FnOnce(&mut Recorder, Instant, Origin),
+    ) {
         if let Some(r) = self.hud.recorder.as_mut() {
-            f(
-                r,
-                Instant::now(),
-                Origin::Dispatch(
-                    window
-                        .input_dispatch_start()
-                        .expect("input listener dispatch"),
-                ),
-            );
+            f(r, Instant::now(), Origin::current(window, fallback));
         }
     }
 
@@ -165,11 +162,7 @@ impl Browser {
             return;
         };
         let os = (r.os_time)();
-        let dispatch = Origin::Dispatch(
-            window
-                .input_dispatch_start()
-                .expect("pointer listener dispatch"),
-        );
+        let dispatch = Origin::current(window, Source::ApplicationInput);
         let key = pointed.as_ref().map(|e| e.key);
         if key != r.under {
             let out = r.under;
@@ -195,7 +188,7 @@ impl Browser {
     /// A key the browser saw (its own shortcuts included).
     pub fn record_key(&mut self, event: &gpui::KeyDownEvent, window: &Window) {
         let key = event.keystroke.unparse();
-        self.record(window, |r, now, dispatch| {
+        self.record(window, Source::ApplicationInput, |r, now, dispatch| {
             r.action_input("key", now, (r.os_time)(), dispatch, json!({"key": key}))
         });
     }

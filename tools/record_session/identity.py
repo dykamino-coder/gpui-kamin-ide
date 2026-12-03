@@ -1,5 +1,11 @@
 """Series boundaries require producer provenance, never action names."""
 
+import re
+
+
+def nanoseconds(value):
+    return isinstance(value, str) and re.fullmatch(r"-?[0-9]+", value) is not None
+
 
 def admit_origin(row, version):
     origin = row.get("origin")
@@ -9,13 +15,13 @@ def admit_origin(row, version):
     if isinstance(origin, dict):
         if origin.get("kind") == "dispatch":
             identity = origin.get("id")
-            if isinstance(identity, str) and identity.lstrip("-").isdigit() and identity == dispatch:
+            if nanoseconds(identity) and identity == dispatch:
                 row["origin"] = origin
                 return True
         elif origin.get("kind") == "autonomous" and version >= 3:
             if isinstance(origin.get("source"), str) and origin["source"] and dispatch is None:
                 timestamp = origin.get("at_ns")
-                if timestamp is None or isinstance(timestamp, str) and timestamp.lstrip("-").isdigit():
+                if nanoseconds(timestamp):
                     row["origin"] = origin
                     return True
     row["origin"] = {"kind": "unknown"}

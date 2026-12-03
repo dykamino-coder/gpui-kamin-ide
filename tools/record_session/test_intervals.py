@@ -52,19 +52,19 @@ class IntervalTests(RegressionTests):
         self.assertIsNone(self.summary()["actions"][1]["series_frames"])
 
     def test_no_work_skip_does_not_destroy_exact_series(self):
-        self.write([{"kind": "action", "t": 1, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}},
+        self.write([{"kind": "action", "t": 1, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "1000000"}},
                     {"kind": "frame", "t": 5},
                     {"kind": "skipped", "t": 6, "frames": 1,
                      "lost_entries": 0, "draws_past_bound": 0},
-                    {"kind": "action", "t": 10, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}}], format_version=3)
+                    {"kind": "action", "t": 10, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "10000000"}}], format_version=3)
         summary = self.summary()
         self.assertEqual(summary["warnings"], [])
         self.assertEqual(summary["actions"][0]["series_frames"], 1)
 
     def test_proven_late_gap_preserves_earlier_closed_interval(self):
-        self.write([{"kind": "action", "t": 1, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}},
+        self.write([{"kind": "action", "t": 1, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "1000000"}},
                     {"kind": "frame", "t": 5},
-                    {"kind": "action", "t": 10, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}},
+                    {"kind": "action", "t": 10, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "10000000"}},
                     {"kind": "skipped", "t": 30, "from_t": 20,
                      "lost_entries": 1, "draws_past_bound": 0}], format_version=3)
         summary = self.summary()
@@ -73,9 +73,9 @@ class IntervalTests(RegressionTests):
         self.assertIsNone(summary["actions"][1]["series_frames"])
 
     def test_interrupted_tail_preserves_closed_prefix(self):
-        lines = self.write([{"kind": "action", "t": 1, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}},
+        lines = self.write([{"kind": "action", "t": 1, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "1000000"}},
                             {"kind": "frame", "t": 5},
-                            {"kind": "action", "t": 10, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}},
+                            {"kind": "action", "t": 10, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "10000000"}},
                             {"kind": "checkpoint", "t": 10}], format_version=3)
         self.path.write_bytes(b"".join(lines[:-1]) + b'{"kind":')
         summary = self.summary()

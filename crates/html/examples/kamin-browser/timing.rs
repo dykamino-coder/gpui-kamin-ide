@@ -36,7 +36,7 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
         view.timing_plain = options.plain;
         view.preset_width = Some(options.width);
         view.journal = Some(journal.clone());
-        view.resize(window, cx);
+        view.relayout(window, cx);
     });
     let view = view.downgrade();
     window
@@ -65,7 +65,7 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
                                     window,
                                     cx,
                                 );
-                                view.resize(window, cx);
+                                view.relayout(window, cx);
                                 journal.metadata(serde_json::json!({"plain": options.plain}));
                             } else {
                                 journal.step("repaint", action - 10);

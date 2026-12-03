@@ -11,6 +11,8 @@ pub enum Source {
     WindowGeometry,
     Navigation,
     Timer,
+    GestureInertia,
+    ApplicationInput,
 }
 
 impl Source {
@@ -20,6 +22,8 @@ impl Source {
             Self::WindowGeometry => "window_geometry",
             Self::Navigation => "navigation",
             Self::Timer => "timer",
+            Self::GestureInertia => "gesture_inertia",
+            Self::ApplicationInput => "application_input",
         }
     }
 }

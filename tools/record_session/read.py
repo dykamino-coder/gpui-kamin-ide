@@ -87,7 +87,7 @@ def read_session(path):
                     previous_seq = seq
                 if row["kind"] == "action" and not admit_origin(row, header["format"]):
                     warnings.append(f"{file.name}:{line_number}: action origin is unproven; "
-                                    "dispatch identity or autonomous source unavailable")
+                                    "valid dispatch identity or autonomous source/at_ns unavailable")
                     gaps.append({"from_t": row["t"], "until_t": row["t"],
                                  "reason": "unknown action origin"})
                 if (row["kind"] == "queue_dropped" or

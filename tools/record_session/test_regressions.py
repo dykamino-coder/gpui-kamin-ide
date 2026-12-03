@@ -130,7 +130,7 @@ class RegressionTests(unittest.TestCase):
             {"kind": "action", "t": 10, "action": "move", "dispatch_id": "10000400", "input": {"start_t": 10}},
             {"kind": "frame", "t": 16, "draw_start_t": 15},
             {"kind": "action", "t": 20, "action": "key", "dispatch_id": "20000000", "input": {"start_t": 20}},
-            {"kind": "action", "t": 30, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}},
+            {"kind": "action", "t": 30, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "30000000"}},
             {"kind": "action", "t": 40, "action": "key", "key": "f9", "dispatch_id": "40000000"}]
         for row in rows:
             if row.get("dispatch_id"):

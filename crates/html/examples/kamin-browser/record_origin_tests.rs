@@ -2,7 +2,10 @@
 
 use super::record_tests::{draw, open, read};
 use crate::{app::Browser, hud::record::JOURNAL};
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{
+    Entity, Modifiers, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, point,
+    px, size,
+};
 use serde_json::Value;
 use std::{
     path::PathBuf,
@@ -44,6 +47,72 @@ fn summary(path: &PathBuf) -> Value {
 fn frame(cx: &mut VisualTestContext) {
     let handle = cx.update(|window, _| window.window_handle());
     cx.simulate_window_frame_request(handle, Default::default());
+}
+
+#[gpui::test]
+fn dialog_completion_does_not_invent_a_geometry_action(cx: &mut TestAppContext) {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    cx.executor().allow_parking();
+    let (view, cx, _) = open(cx);
+    let html = std::env::temp_dir().join(format!("kamin-dialog-{}.html", std::process::id()));
+    std::fs::write(&html, "<p>selected file</p>").unwrap();
+    // The mocked GPUI prompt exercises the shared completion without a native modal loop.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.prompt(true, window, cx)));
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| Some(vec![html.clone()]));
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| view.read(cx).dialog_open));
+    frame(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.resize(window, cx);
+            v.resize(window, cx);
+            v.relayout(window, cx);
+        })
+    });
+    frame(cx);
+    let path = stop(&view, cx);
+    let report = summary(&path);
+    let (_, raw) = read(&path);
+    let actions: Vec<_> = raw.iter().filter(|r| r["kind"] == "action").collect();
+    assert_eq!(actions.len(), 1, "{raw:?}");
+    assert_eq!(actions[0]["action"], "open");
+    assert_eq!(report["actions_without_dispatch"], 1);
+    cx.update(|_, cx| view.update(cx, |v, _| v.file_watch = None));
+    std::fs::remove_file(html).unwrap();
+}
+
+#[gpui::test]
+fn touch_momentum_outside_dispatch_is_recorded_without_panicking(cx: &mut TestAppContext) {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (view, cx, _) = open(cx);
+    for (phase, y) in [
+        (TouchPhase::Started, 500.),
+        (TouchPhase::Moved, 460.),
+        (TouchPhase::Moved, 420.),
+        (TouchPhase::Moved, 380.),
+        (TouchPhase::Ended, 380.),
+    ] {
+        cx.executor().advance_clock(Duration::from_millis(16));
+        cx.simulate_event(TouchEvent {
+            id: TouchId(1),
+            phase,
+            position: point(px(100.), px(y)),
+            ..Default::default()
+        });
+    }
+    cx.executor().advance_clock(Duration::from_millis(16));
+    frame(cx);
+    let path = stop(&view, cx);
+    let report = summary(&path);
+    let (_, raw) = read(&path);
+    let inertia = raw
+        .iter()
+        .find(|r| r["action"] == "wheel" && r["origin"]["source"] == "gesture_inertia")
+        .expect("momentum wheel");
+    assert_eq!(inertia["origin"]["kind"], "autonomous");
+    assert!(inertia["dispatch_id"].is_null());
+    assert!(report["actions_without_dispatch"].as_u64() > Some(0));
 }
 
 #[gpui::test]
@@ -107,6 +176,10 @@ fn preset_click_and_its_resize_share_the_reader_series(cx: &mut TestAppContext) 
         .debug_bounds("preset-800")
         .expect("visible preset button");
     cx.simulate_click(button.center(), Modifiers::default());
+    // The test platform stores resize requests but delivers no callback itself.
+    let actual = cx.update(|window, _| window.bounds().size);
+    cx.update(|window, cx| view.update(cx, |v, cx| v.relayout(window, cx)));
+    cx.simulate_resize(actual);
     frame(cx);
     let path = stop(&view, cx);
     let report = summary(&path);

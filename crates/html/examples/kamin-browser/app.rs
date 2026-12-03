@@ -25,6 +25,8 @@ pub struct Browser {
     pub selector_scroll: ScrollHandle,
     pub preset_width: Option<u32>,
     pub viewport: (f32, f32),
+    pub geometry: Option<(f32, f32, f32)>,
+    pub resize_request: Option<((f32, f32), crate::origin::Origin)>,
     pub stamp: Option<(SystemTime, u64)>,
     pub hud: crate::hud::Hud,
     #[cfg(feature = "why-profiler")]
@@ -71,6 +73,8 @@ impl Browser {
             selector_scroll: ScrollHandle::new(),
             preset_width: None,
             viewport: (0., 0.),
+            geometry: None,
+            resize_request: None,
             stamp: None,
             hud,
             #[cfg(feature = "why-profiler")]
@@ -126,7 +130,7 @@ impl Browser {
         } else {
             self.current = Some(path);
         }
-        self.resize(window, cx);
+        self.relayout(window, cx);
         self.reload(window, cx);
         if self.folder.is_some() {
             self.list_focus.focus(window, cx);
@@ -158,65 +162,6 @@ impl Browser {
         }
     }
 
-    pub fn resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let window_size = window.viewport_size();
-        let folder = self.folder.is_some();
-        #[cfg(feature = "why-profiler")]
-        let folder = folder && !self.timing_plain;
-        self.viewport = viewport::content(
-            (window_size.width.into(), window_size.height.into()),
-            folder,
-        );
-        #[cfg(feature = "why-profiler")]
-        if self.timing_plain {
-            self.viewport.1 = window_size.height.into();
-        }
-        if let Some(width) = self.preset_width {
-            if viewport::matches_preset(
-                window_size.width.into(),
-                width,
-                folder,
-                window.scale_factor(),
-            ) {
-                self.viewport.0 = width as f32;
-            }
-        }
-        #[cfg(feature = "why-profiler")]
-        if let Some(journal) = &self.journal {
-            journal.metadata(serde_json::json!({
-                "viewport": {"width": self.viewport.0, "height": self.viewport.1},
-                "geometry": {
-                    "physical_client": {
-                        "width": (f32::from(window_size.width) * window.scale_factor()).round(),
-                        "height": (f32::from(window_size.height) * window.scale_factor()).round(),
-                    },
-                    "css_client": {"width": f32::from(window_size.width), "height": f32::from(window_size.height)},
-                    "scale": window.scale_factor(),
-                },
-            }));
-        }
-        #[cfg(feature = "why-profiler")]
-        if let Some(r) = self.hud.recorder.as_mut() {
-            let fields = serde_json::json!({"viewport": [self.viewport.0, self.viewport.1],
-                "scale": window.scale_factor()});
-            r.action(
-                "resize",
-                std::time::Instant::now(),
-                crate::origin::Origin::current(window, crate::origin::Source::WindowGeometry),
-                fields,
-            );
-        }
-        if let Some(page) = &self.page {
-            let result = page.update(cx, |page, cx| {
-                page.resize(size(px(self.viewport.0), px(self.viewport.1)), cx)
-            });
-            if let Err(error) = result {
-                self.error = Some(format!("Cannot resize page: {error}"));
-            }
-        }
-        cx.notify();
-    }
-
     pub fn preset(&mut self, width: u32, window: &mut Window, cx: &mut Context<Self>) {
         self.preset_width = Some(width);
         if window.is_maximized() || window.is_fullscreen() {
@@ -228,6 +173,16 @@ impl Browser {
             self.folder.is_some(),
             window.scale_factor(),
         );
+        let current = window.viewport_size();
+        let tolerance = 1. / window.scale_factor();
+        self.resize_request = ((f32::from(current.width) - dims.0).abs() > tolerance
+            || (f32::from(current.height) - dims.1).abs() > tolerance)
+            .then(|| {
+                (
+                    dims,
+                    crate::origin::Origin::current(window, crate::origin::Source::WindowGeometry),
+                )
+            });
         window.resize(size(px(dims.0), px(dims.1)));
         self.resize(window, cx);
     }
