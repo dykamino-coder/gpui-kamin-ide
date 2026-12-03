@@ -12,6 +12,7 @@
 mod access;
 #[cfg(test)]
 mod budget_tests;
+mod changes;
 mod job;
 mod keep;
 #[cfg(test)]
@@ -244,24 +245,5 @@ impl ImageStore {
     fn entry(&self, id: ImageId) -> Option<&Entry> {
         let cell = self.slots.get(id.slot as usize)?;
         (cell.generation == id.generation).then_some(cell.entry.as_ref()?)
-    }
-
-    pub(crate) fn connect_changes(&self, parent: &crate::resources::change::ChangeStamp) {
-        parent.depend_on(&self.changes);
-    }
-
-    #[cfg(feature = "heap-report")]
-    pub(crate) fn changes_heap(&self, ops: &mut kamin_heap::Ops<'_>) -> usize {
-        self.changes.heap(ops)
-    }
-
-    fn changed(&mut self) {
-        self.revision += 1;
-        self.changes.changed();
-    }
-
-    fn entry_mut(&mut self, id: ImageId) -> Option<&mut Entry> {
-        let cell = self.slots.get_mut(id.slot as usize)?;
-        (cell.generation == id.generation).then_some(cell.entry.as_mut()?)
     }
 }

@@ -1,10 +1,8 @@
 //! Collect physical output from completed layout trees, independently of prepaint visits.
 
-use crate::{
-    dom::BoxId,
-    hooks::{Hooks, IntoHooked},
-    layout::fragment::geometry::Node,
-};
+use crate::dom::BoxId;
+use crate::hooks::{Hooks, IntoHooked};
+use crate::layout::fragment::geometry::Node;
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window};
 use std::{
     cell::RefCell,

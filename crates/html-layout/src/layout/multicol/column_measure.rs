@@ -3,8 +3,7 @@
 //! css-sizing-4 §multicol-intrinsic (как Blink `ComputeMinMaxSizes`) для случаев, когда
 //! ширину решает содержимое, и пробная балансировка, дающая размер коробки и базовые линии.
 
-use crate::layout::fragment::plan::Plan;
-use crate::layout::fragment::types::Intrinsic;
+use crate::layout::fragment::{plan::Plan, types::Intrinsic};
 use crate::layout::multicol::column_stack::ColumnStack;
 use gpui::{AnyElement, App, LayoutId, Window, px, size};
 

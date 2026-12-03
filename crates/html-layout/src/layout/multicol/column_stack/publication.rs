@@ -5,6 +5,11 @@ use crate::layout::{fragment::types::Frag, options::RenderOpts};
 use gpui::{Bounds, Pixels};
 
 impl ColumnStack {
+    pub(crate) fn with_row_phase(mut self, phase: f32) -> Self {
+        self.row_phase = phase.max(0.0);
+        self
+    }
+
     pub(crate) fn with_publication(mut self, opts: &RenderOpts) -> Self {
         self.publication = opts.frag.layout_capture.clone()
             .map(|capture| (capture, opts.frag.fragment_path.clone()));

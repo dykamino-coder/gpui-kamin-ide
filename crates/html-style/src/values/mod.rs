@@ -240,14 +240,4 @@ impl DocumentValues {
     pub fn detached(media: Media) -> Rc<Self> {
         Self::new(media, |_| Rc::new(font_facts::Detached))
     }
-
-    /// Режим quirks документа (HTML §13.2.6.4.1).
-    pub fn quirks(&self) -> bool {
-        self.quirks.get()
-    }
-
-    /// Носитель документа.
-    pub fn media(&self) -> Media {
-        self.media.get()
-    }
 }

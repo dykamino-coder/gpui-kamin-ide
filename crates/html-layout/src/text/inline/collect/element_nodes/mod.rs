@@ -11,7 +11,7 @@ use special_nodes::special_node;
 
 mod blank_box;
 use crate::text::inline::collect::element_nodes::blank_box::blank_box;
-
+mod box_marker;
 mod box_paint;
 use crate::text::inline::collect::element_nodes::box_paint::element_style;
 pub use box_paint::band_of;
@@ -192,27 +192,8 @@ pub(super) async fn collect_element(
         style.reset_context.inline_control = true;
         style
     };
-    // Zero-length markers bound the box content between its edge
-    // spacers (`box_extents`); they add no text.
-    let box_marker = |start: bool| {
-        let mut style = merged.clone();
-        style.reset_context.spacer_edge = Some((box_id, start, own_rtl));
-        // Empty markers carry the box's own border edges, independently of
-        // descendant paint bands and the edge spacers' advance.
-        let padding = merged.reset_box_layout.padding;
-        let border = merged.borders();
-        let px = crate::style::values::value::px_lossy_zero;
-        style.inline_decoration.physical_padding = Some(physical_sides::project(
-            inherited,
-            [
-                px(padding.top) + px(border.top),
-                px(padding.right) + px(border.right),
-                px(padding.bottom) + px(border.bottom),
-                px(padding.left) + px(border.left),
-            ],
-        ));
-        piece(String::new(), style)
-    };
+    // Zero-length markers bound the box content between edge spacers without adding text.
+    let box_marker = |start| box_marker::marker(&merged, inherited, box_id, start, own_rtl);
     if box_id != 0 {
         out.push(box_marker(true));
     }

@@ -223,11 +223,6 @@ impl ColumnStack {
         self
     }
 
-    pub(crate) fn with_row_phase(mut self, phase: f32) -> Self {
-        self.row_phase = phase.max(0.0);
-        self
-    }
-
     /// Ось прогрессии колонок (см. `StackAxis`).
     pub(crate) fn with_axis(mut self, axis: StackAxis) -> Self {
         self.axis = axis;
