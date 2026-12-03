@@ -39,11 +39,10 @@ impl BySynthetic {
         let Some(key) = self.owners.remove(&id) else {
             return;
         };
-        let sources: &mut HashMap<usize, (SyntheticSource, Vec<BoxId>)> = &mut self.sources;
-        if let Some((_, owners)) = sources.get_mut(&key) {
+        if let Some((source, mut owners)) = self.sources.remove(&key) {
             owners.retain(|owner| *owner != id);
-            if owners.is_empty() {
-                sources.remove(&key);
+            if !owners.is_empty() {
+                self.sources.insert(key, (source, owners));
             }
         }
     }
