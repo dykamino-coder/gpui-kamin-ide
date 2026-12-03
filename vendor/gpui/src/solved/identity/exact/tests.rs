@@ -2,6 +2,12 @@
 
 use super::*;
 
+fn heap_bytes(names: &RefCell<Names>) -> usize {
+    let mut bytes = 0;
+    names.borrow().heap_report(&mut |_, _, size| bytes += size);
+    bytes
+}
+
 fn build(owner: u64, fragment_number: u32) -> u64 {
     let _scope = fragment(owner, fragment_number);
     let origin = element();
@@ -137,14 +143,9 @@ fn probe_identity_storage_is_bounded_independently_of_measurement_count() {
     let names = Rc::new(RefCell::new(Names::default()));
     let _frame = begin(names.clone());
     let accepted = build(20, 2);
-    let bytes = || {
-        let mut bytes = 0;
-        names.borrow().heap_report(&mut |_, _, size| bytes += size);
-        bytes
-    };
     // Warm the probe root before comparing storage for additional measurements.
     { let _measure = measure(); build(20, 2); }
-    let before = bytes();
+    let before = heap_bytes(&names);
     let mut previous = 0;
     for _ in 0..10_000 {
         let _measure = measure();
@@ -154,8 +155,28 @@ fn probe_identity_storage_is_bounded_independently_of_measurement_count() {
         assert_eq!(names.borrow().identity(probe).unwrap().fragment, u32::MAX);
         previous = probe;
     }
-    assert_eq!(bytes(), before, "probe names must not retain measurement history");
+    assert_eq!(heap_bytes(&names), before, "probe names must not retain measurement history");
     assert_eq!(build(20, 2), accepted);
+}
+
+#[test]
+fn probes_of_preconstructed_elements_cannot_escape_into_accepted_names() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let _frame = begin(names.clone());
+    let origin = { let _owner = fragment(20, 2); element() };
+    let accepted = named(origin);
+    let before = heap_bytes(&names);
+    for _ in 0..10_000 {
+        let _measure = measure();
+        let probe = named(origin);
+        assert_eq!(names.borrow().identity(probe).unwrap().fragment, u32::MAX);
+        // A reused element can enter its request phase without being named again.
+        let _phase = phase(accepted, Phase::Request);
+        let request = request();
+        assert_eq!(names.borrow().identity(request).unwrap().fragment, u32::MAX);
+    }
+    assert_eq!(heap_bytes(&names), before, "reused elements must not retain probe history");
+    assert_eq!(named(origin), accepted);
 }
 
 #[test]

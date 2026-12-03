@@ -60,6 +60,10 @@ pub(super) fn element() -> u64 {
 pub(super) fn named(mut origin: u64) -> u64 {
     if origin == 0 { origin = element(); }
     with(|frame| {
+        let scope = frame.stack.last().unwrap();
+        if scope.measure {
+            return edge(frame, scope.node, 2, origin, 0);
+        }
         // A box can be requested by a different transport host after prepaint.
         // Its construction identity, rather than that host, owns the request.
         let identity = frame.names.borrow().identity(origin);
@@ -123,7 +127,10 @@ pub(super) fn host(key: u64) -> Entered {
 }
 pub(super) fn phase(element: u64, phase: Phase) -> Option<Entered> {
     (element != 0).then(|| with(|frame| {
-        let seed = edge(frame, element, 7, phase as u64, 0);
+        let scope = frame.stack.last().unwrap();
+        let seed = if scope.measure {
+            edge(frame, scope.node, 7, element, phase as u32)
+        } else { edge(frame, element, 7, phase as u64, 0) };
         let node = seed;
         push(frame, node, node, false)
     }))
