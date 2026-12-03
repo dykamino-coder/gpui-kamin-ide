@@ -104,6 +104,7 @@ const readAccount = () => {
   }
 }
 const threadFile = (id) => path.join(threadsDir, `${id}.json`)
+const rolloutFile = (id) => path.join(threadsDir, `${id}.jsonl`)
 const loadThread = (id) => {
   try {
     return JSON.parse(fs.readFileSync(threadFile(id), 'utf8'))
@@ -258,6 +259,11 @@ const handlers = {
       reasoningEffort: reportedEffort(t),
     }
   },
+  'thread/read': (p) => {
+    const t = threads.get(p?.threadId) ?? loadThread(p?.threadId)
+    if (!t) throw new RpcError(-32600, `no rollout found for thread id ${p?.threadId}`)
+    return { thread: { id: t.id, path: fs.existsSync(rolloutFile(t.id)) ? rolloutFile(t.id) : null } }
+  },
   // Like codex rust-v0.170.0: history items recorded into a loaded thread
   // without a turn; they persist with it. FAKE_CODEX_NO_INJECT=1: an older
   // app-server without the method.
@@ -280,6 +286,9 @@ const handlers = {
           )
           ;(t.inputs ??= []).push(...told)
           ;(t.injected ??= []).push(...(p.items ?? []))
+          for (const item of p.items ?? []) {
+            fs.appendFileSync(rolloutFile(t.id), JSON.stringify({ type: 'response_item', payload: item }) + '\n')
+          }
           saveThread(t)
           return {}
         },
