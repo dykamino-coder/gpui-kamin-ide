@@ -52,3 +52,52 @@ fn steps_leave_no_arena_lines_or_states_growing_between_frames(cx: &mut TestAppC
         assert_eq!(seen[i].1, seen[i - 2].1, "the line cache grew: {seen:?}");
     }
 }
+
+#[gpui::test]
+fn layout_reads_release_callback_cycles_without_releasing_frame_layouts(cx: &mut TestAppContext) {
+    use gpui::{ElementPlace, Style, px, size};
+    use std::rc::Rc;
+
+    let cx = cx.add_empty_window();
+    cx.update(|window, app| {
+        let place = ElementPlace::default();
+        let prior = Rc::new(());
+        let prior_weak = Rc::downgrade(&prior);
+        let mut prior_owner = window.with_layout_outside_draw(&place, app, |window, _| {
+            window.with_nested_layout(|window| {
+                let owner = window.retained_layout();
+                let captured = owner.clone();
+                window.request_measured_layout(Style::default(), move |_, _, _, _| {
+                    let _keep = (&captured, &prior);
+                    size(px(3.), px(4.))
+                });
+                owner
+            })
+        });
+        for _ in 0..3 {
+            let value = Rc::new(());
+            let weak = Rc::downgrade(&value);
+            window.with_layout_read(&place, app, |window, _| {
+                let owner = window.retained_layout();
+                window.request_measured_layout(Style::default(), move |_, _, _, _| {
+                    let _keep = (&owner, &value);
+                    size(px(1.), px(2.))
+                });
+            });
+            assert!(
+                weak.upgrade().is_none(),
+                "a read retained its callback cycle"
+            );
+            assert!(
+                prior_weak.upgrade().is_some(),
+                "a read released the frame's engine"
+            );
+        }
+        window.with_layout_outside_draw(&place, app, |window, app| {
+            window.with_retained_layout(&mut prior_owner, |window| {
+                let _ = window.request_layout(Style::default(), [], app);
+            });
+        });
+    });
+    frame(cx);
+}
