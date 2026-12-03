@@ -126,6 +126,18 @@ fn physical_float_box_uses_its_dimensions_instead_of_its_text(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn atomic_inline_boxes_publish_their_physical_dimensions(cx: &mut TestAppContext) {
+    for display in ["inline-block", "inline-flex", "inline-grid", "inline-table"] {
+        let rects = query(
+            cx,
+            &format!("<span id='subject' style='display:{display};width:30px;height:40px'></span>"),
+        );
+        assert_eq!(rects.len(), 1, "{display}");
+        assert_eq!(rects[0].size, gpui::size(px(30.), px(40.)), "{display}");
+    }
+}
+
+#[gpui::test]
 fn physical_box_dimensions_are_exact_in_all_writing_modes(cx: &mut TestAppContext) {
     for mode in [
         "horizontal-tb",

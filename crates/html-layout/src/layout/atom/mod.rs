@@ -35,6 +35,20 @@ use raw::atom_element_raw;
 /// при базах по 2ch раздавались, вторая дорожка выходила 4ch
 /// (`grid-lanes-intrinsic-sizing-cols-002-fr`; css-sizing-3 §5.1).
 pub fn atom_element(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<AnyElement> {
+    if !gpui::document_layout_naming() {
+        return atom_element_inner(e, inherited, opts);
+    }
+    let (_identity, owner, number) = crate::layout::retained::capture::element_identity(opts, e);
+    let built = atom_element_inner(e, inherited, opts)?;
+    Some(crate::layout::retained::capture::wrap(
+        built,
+        owner,
+        number,
+        opts.frag.layout_capture.clone(),
+    ))
+}
+
+fn atom_element_inner(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<AnyElement> {
     let vcx = opts.cx.vcx();
     // Atomic inline containers own a scrollport just like block containers
     // (CSS Overflow 3 §3). The raw atom path otherwise only clips their content.
