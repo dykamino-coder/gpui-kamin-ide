@@ -168,6 +168,13 @@
   font-size: 12px;
   line-height: 1.4;
 }
+.missing {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
 .limit strong {
   margin-bottom: 6px;
   white-space: nowrap;

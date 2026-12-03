@@ -107,6 +107,7 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
     ...(snapshot?.notReported?.map((window) => ({ ...window, missing: true as const })) ?? []),
   ].sort((a, b) => Number(a.label === '5-hour limit') - Number(b.label === '5-hour limit'))
   const reported = limits.flatMap((window) => (window.missing ? [] : [window]))
+  const missing = limits.flatMap((window) => (window.missing ? [window] : []))
   const items = [
     { label: 'Email', value: snapshot?.email ?? '—' },
     { label: 'Plan', value: snapshot?.plan ?? '—' },
@@ -117,7 +118,7 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   return (
     <>
       <div class={styles.limits} aria-label={`${engine.displayName} limits`}>
-        {reported.length > 0 && (
+        {(reported.length > 0 || missing.length > 0) && (
           <div class={styles.rings}>
             {reported.map((window) => {
               const reset = window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'
@@ -169,15 +170,17 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
                 </div>
               )
             })}
-          </div>
-        )}
-        {limits.map(
-          (window) =>
-            window.missing && (
-              <div key={window.id} class={styles.reset} title={window.detail}>
-                {window.label} — not reported by {window.cli}
+            {missing.length > 0 && (
+              // Fills the free columns to the right of the gauges; a full row when none are free.
+              <div class={styles.missing} style={{ gridColumn: `${(reported.length % 4) + 1} / -1` }}>
+                {missing.map((window) => (
+                  <div key={window.id} class={styles.reset} title={window.detail}>
+                    {window.label} — not reported by {window.cli}
+                  </div>
+                ))}
               </div>
-            ),
+            )}
+          </div>
         )}
         {!limits.length && snapshot.state !== 'cli-unavailable' && (
           <p class={styles.scope}>
