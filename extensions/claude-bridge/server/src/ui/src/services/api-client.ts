@@ -4,6 +4,7 @@ import type { PlanUsageData as UsageData } from '../../../shared/plan-usage'
 import type { McpUsageReport } from '../../../shared/mcp-report'
 import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
 import type { EngineAccountError, EngineAccountStatus, EngineDeviceLogin } from '../../../shared/engine-account'
+import type { NetworkSnapshot } from '../../../shared/network-check'
 import {
   toCodexError,
   type CodexAccountStatus,
@@ -63,6 +64,8 @@ async function deleteJson<T>(path: string): Promise<T> {
 }
 
 export const api = {
+  getNetworkCheck: () => fetchJson<NetworkSnapshot>('/api/dashboard/network-check'),
+  startNetworkCheck: () => postJson<NetworkSnapshot>('/api/dashboard/network-check'),
   getEngineAccount: (id: string, force = false) =>
     fetchJson<EngineAccountStatus>(
       `/api/engines/${encodeURIComponent(id)}/account/status${force ? '?force=true' : ''}`,

@@ -90,6 +90,8 @@ export interface NativeMitmHandle {
 }
 
 export interface NativeMitmOptions {
+  /** Diagnostics inspect redirects instead of following them. CLI default stays unchanged. */
+  redirect?: 'manual' | 'follow'
   ptySessionId: string
   cliConversationId?: string
   upstreamProxyUrl?: string
@@ -498,6 +500,7 @@ async function handleRequest(
       dispatcher,
       duplex: 'half',
       signal: ac.signal,
+      redirect: opts.redirect ?? 'follow',
     }
     upstream = await undiciFetch(targetUrl, init)
   } catch (err) {

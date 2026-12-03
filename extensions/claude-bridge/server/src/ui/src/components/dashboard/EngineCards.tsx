@@ -33,7 +33,7 @@ export function engineInventoryItems(engine: DashboardEngine, activeSessions = 0
   ]
 }
 
-export function EngineIcon({ engine, size = 24 }: { engine: DashboardEngine; size?: number }) {
+export function EngineIcon({ engine, size = 24 }: { engine: Pick<DashboardEngine, 'icon'>; size?: number }) {
   return (
     <svg
       viewBox="0 0 24 24"

@@ -21,6 +21,7 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
+import { claudeNetwork, codexNetwork, antigravityNetwork, type EngineNetworkDriver } from './network-endpoints'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
@@ -54,6 +55,7 @@ export interface EngineDescriptor {
     readonly env?: Readonly<Record<string, string>>
   }
   readonly driver: EngineAdminDriver
+  readonly network: EngineNetworkDriver
   /** How the engine's model calls Bridge's MCP tools: `<prefix><tool>`. Claude
    *  reads the `user-tools` server of its .mcp.json (pty/session-settings.ts),
    *  codex the `bridge` server of its thread config (codex/config-toml.ts). */
@@ -174,6 +176,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       },
     },
     driver: claudeCardDriver,
+    network: claudeNetwork,
     mcpToolPrefix: 'mcp__user-tools__',
     runtimeText: CLAUDE_RUNTIME_TEXT,
     chat: {
@@ -240,6 +243,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       status: async (fresh) => (await import('../codex/codex-runtime')).codexRuntime().availability({ fresh }),
     },
     driver: codexCardDriver,
+    network: codexNetwork,
     mcpToolPrefix: 'mcp__bridge__',
     runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
     chat: {
@@ -316,6 +320,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       },
     },
     driver: antigravityCardDriver,
+    network: antigravityNetwork,
     // The `bridge` server of the session's .agents/mcp_config.json (pty/antigravity-launch.ts):
     // agy 1.5.20 names its tools `mcp_<server>_<tool>` (single underscores).
     mcpToolPrefix: 'mcp_bridge_',

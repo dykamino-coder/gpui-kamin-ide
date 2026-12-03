@@ -6,6 +6,7 @@ import { Hono } from 'hono'
 import { ADMIN_ENGINES } from '../../engine/engines'
 import { registerEngineRoutes } from './engines'
 import { engineEnabled, setEngineEnabled } from '../../engine/engine-enablement'
+import type { NetworkSnapshot } from '../../../shared/network-check'
 
 const settings = vi.hoisted(() => ({ value: '{}' }))
 vi.mock('../../config/settings', () => ({
@@ -32,6 +33,66 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
     let signedIn = false
     let loading = false
     let releaseInventory = () => {}
+    let networkStarted = false
+    let networkPolls = 0
+    let networkPostAttempts = 0
+    const networkFixture = (): NetworkSnapshot => {
+      const running = networkStarted && networkPolls++ === 0
+      const route = {
+        enabled: true,
+        applies: true,
+        address: 'proxy.example:8080',
+        source: 'Dashboard setting: https_proxy',
+        tlsVerify: true,
+      }
+      return {
+        id: networkStarted ? 'fixture-run' : null,
+        running,
+        startedAt: networkStarted ? '2026-12-03T00:00:00Z' : null,
+        finishedAt: networkStarted && !running ? '2026-12-03T00:00:01Z' : null,
+        currentProxy: route,
+        groups: engines.map((engine) => ({
+          id: engine.id,
+          name: engine.displayName,
+          icon: engine.icon,
+          route,
+          rows: (['DNS', 'TCP', 'TLS', 'HTTP'] as const).map((stage, index) => ({
+            id: `${engine.id}-${index}`,
+            url: `https://${'long-address-'.repeat(9)}${index}.example/`,
+            purpose: `${stage} fixture endpoint`,
+            required: index === 2,
+            actor: 'server',
+            method: 'GET',
+            expectedStatuses: [401],
+            route,
+            state: !networkStarted ? 'idle' : running ? 'running' : 'done',
+            result:
+              !networkStarted || running
+                ? null
+                : {
+                    reachable: false,
+                    stage,
+                    code: ['ENOTFOUND', 'ECONNREFUSED', 'CERT_HAS_EXPIRED', 'ETIMEDOUT'][index]!,
+                    error: `Full ${stage} error text from the fixture`,
+                    status: null,
+                    elapsedMs: 123,
+                    checkedAt: '2026-12-03T00:00:01Z',
+                    dns: '127.0.0.1',
+                    tcp: index > 1,
+                    tls: null,
+                    certificate: null,
+                  },
+          })),
+        })),
+      }
+    }
+    app.get('/api/dashboard/network-check', (c) => c.json(networkFixture()))
+    app.post('/api/dashboard/network-check', (c) => {
+      if (++networkPostAttempts === 1) return c.json({ error: 'Start did not reach the runner' }, 503)
+      networkStarted = true
+      networkPolls = 0
+      return c.json(networkFixture(), 202)
+    })
     app.use('/api/dashboard/engines', async (_c, next) => {
       if (loading)
         await new Promise<void>((resolve) => {
@@ -311,6 +372,113 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
         }
       }
       if (!baseline) {
+        for (const width of [1440, 390]) {
+          networkStarted = false
+          networkPostAttempts = 0
+          await page.setViewport({ width, height: 900 })
+          await page.goto(origin + '/ui/')
+          await page.waitForSelector('[aria-label="Network check"]')
+          await page.click('[aria-label="Network check"]')
+          await page.waitForFunction("document.querySelector('dialog')?.textContent?.includes('Not checked')")
+          expect(await page.$$eval('dialog section', (groups) => groups.length)).toBe(engines.length)
+          for (const engine of engines) {
+            expect(await page.$eval(`#network-${engine.id}`, (el) => el.textContent)).toBe(engine.displayName)
+          }
+          expect(await page.$$eval('dialog i[data-network-status="idle"].fa-circle', (icons) => icons.length)).toBe(
+            engines.length * 4,
+          )
+          expect(await page.$$eval('dialog section p', (labels) => labels.length)).toBe(0)
+          const columns = await page.$$eval('dialog section', (groups) =>
+            groups.map((el) => el.getBoundingClientRect().top),
+          )
+          expect(
+            width >= 720 ? new Set(columns).size === 1 : columns.every((top, i) => i === 0 || top > columns[i - 1]!),
+          ).toBe(true)
+          expect(
+            await page.$$eval('dialog [data-network-row] button', (rows) =>
+              rows.every(
+                (el) =>
+                  el.children.length === 2 &&
+                  !el.textContent?.includes('https://') &&
+                  !el.textContent?.trim().endsWith('/') &&
+                  el.getBoundingClientRect().height <= 30,
+              ),
+            ),
+          ).toBe(true)
+          if (width === 1440) expect(await page.$eval('dialog', (el) => el.scrollHeight <= el.clientHeight)).toBe(true)
+          await page.evaluate(
+            "[...document.querySelectorAll('dialog button')].find(b => b.textContent.trim() === 'Check').click()",
+          )
+          await page.waitForFunction("document.querySelector('dialog')?.textContent?.includes('Retry')")
+          expect(networkStarted).toBe(false)
+          await page.evaluate(
+            "[...document.querySelectorAll('dialog button')].find(b => b.textContent.trim() === 'Retry').click()",
+          )
+          await page.waitForFunction("document.querySelector('dialog')?.textContent?.includes('Checking…')")
+          expect(networkPostAttempts).toBe(2)
+          expect(
+            await page.evaluate(
+              "[...document.querySelectorAll('dialog button')].find(b => b.textContent.includes('Checking…')).disabled",
+            ),
+          ).toBe(true)
+          await page.waitForSelector('dialog i[data-network-status="unavailable"]')
+          for (const engine of engines) {
+            expect(
+              await page.$eval(`#network-${engine.id}`, (el) =>
+                el.closest('section')!.querySelector('[data-network-row]')!.getAttribute('data-network-row'),
+              ),
+            ).toBe(`${engine.id}-2`)
+          }
+          expect(
+            await page.$$eval('dialog i[data-network-status="unavailable"].fa-xmark', (icons) => icons.length),
+          ).toBe(engines.length * 4)
+          for (const [index, stage] of ['DNS', 'TCP', 'TLS', 'HTTP'].entries()) {
+            const selector = `dialog button[aria-describedby="${engines[0]!.id}-${index}-detail"]`
+            await page.focus(selector)
+            const tooltip = `#${engines[0]!.id}-${index}-detail`
+            expect(await page.evaluate(`getComputedStyle(document.querySelector('${tooltip}')).display`)).toBe('block')
+            expect(await page.$eval(tooltip, (el) => el.textContent)).toContain(`Full ${stage} error text`)
+            expect(await page.$eval(tooltip, (el) => el.textContent)).toContain(
+              ['ENOTFOUND', 'ECONNREFUSED', 'CERT_HAS_EXPIRED', 'ETIMEDOUT'][index],
+            )
+            expect(
+              await page.$eval(tooltip, (el) => {
+                const status = el
+                  .closest('[data-network-row]')!
+                  .querySelector('[data-network-status]')!
+                  .getBoundingClientRect()
+                const box = el.getBoundingClientRect()
+                return box.top >= status.bottom || box.bottom <= status.top
+              }),
+            ).toBe(true)
+            await page.click(selector)
+            expect(await page.$eval(selector, (el) => el.getAttribute('aria-expanded'))).toBe('true')
+            await page.focus('[aria-label="Close network check"]')
+            expect(await page.evaluate(`getComputedStyle(document.querySelector('${tooltip}')).display`)).toBe('none')
+          }
+          await page.hover('dialog button[aria-describedby]')
+          expect(await page.evaluate("getComputedStyle(document.querySelector('dialog [role=tooltip]')).display")).toBe(
+            'block',
+          )
+          expect(await page.evaluate('document.documentElement.scrollWidth <= innerWidth')).toBe(true)
+          await page.evaluate(
+            "[...document.querySelectorAll('dialog button:not(:disabled), dialog summary')].at(-1).focus()",
+          )
+          await page.keyboard.press('Tab')
+          expect(await page.evaluate("document.activeElement.getAttribute('aria-label')")).toBe('Close network check')
+          await page.keyboard.down('Shift')
+          await page.keyboard.press('Tab')
+          await page.keyboard.up('Shift')
+          expect(await page.evaluate('document.activeElement.textContent.trim()')).toBe('Check')
+          for (let i = 0; i < 25; i++) {
+            await page.keyboard.press('Tab')
+            expect(await page.evaluate("document.querySelector('dialog').contains(document.activeElement)")).toBe(true)
+          }
+          if (artifacts) await page.screenshot({ path: path.join(artifacts, `network-${width}.png`) })
+          await page.keyboard.press('Escape')
+          await page.waitForFunction("!document.querySelector('dialog')")
+          expect(await page.evaluate("document.activeElement.getAttribute('aria-label')")).toBe('Network check')
+        }
         await page.goto(origin + '/ui/')
         await page.waitForSelector('[role=switch]')
         await page.focus('[aria-label="Enable Claude"]')
