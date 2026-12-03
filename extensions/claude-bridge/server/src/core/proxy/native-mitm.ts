@@ -30,6 +30,7 @@ import * as http from 'node:http'
 import * as https from 'node:https'
 import * as net from 'node:net'
 import { PassThrough, Readable, pipeline } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
 import * as tls from 'node:tls'
 import { fetch as undiciFetch } from 'undici'
 import { createOutboundDispatcher } from './outbound-tls'
@@ -715,6 +716,7 @@ async function handleRequest(
         },
   })
   const parser = new SseStreamParser()
+  const decoder = new StringDecoder('utf8')
   const tee = new PassThrough()
   // DIAG (#73): per-turn tee accounting — if a turn is SSE but ends with 0
   // events fed, the parser/synth is the culprit; if bytes+events flowed here
@@ -724,7 +726,7 @@ async function handleRequest(
   tee.on('data', (chunk: Buffer) => {
     teeBytes += chunk.length
     try {
-      const events = parser.push(chunk.toString('utf8'))
+      const events = parser.push(decoder.write(chunk))
       if (events.length > 0) {
         teeEvents += events.length
         synth.feed(events)
@@ -735,10 +737,10 @@ async function handleRequest(
   })
   tee.on('end', () => {
     try {
-      const tail = parser.end()
+      const tail = [...parser.push(decoder.end()), ...parser.end()]
       if (tail.length > 0) synth.feed(tail)
-    } catch {
-      /* ignore */
+    } catch (error) {
+      warnLog('[mitm] sse final feed error', { error: String(error) })
     }
   })
   // CRITICAL: without this listener, tee.destroy(err) on a mid-stream upstream

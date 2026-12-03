@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { McpTaskStore, TASK_LIMITS, taskView, taskDeadline } from './mcp-task-store'
+vi.mock('../logging', () => ({ errorLog: vi.fn() }))
 let directory: string
 let clock: number
 let store: McpTaskStore
@@ -19,6 +20,38 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 describe('durable bounded task lifecycle', () => {
+  it('loads healthy tasks independently of corrupt neighbours in any order', async () => {
+    const healthy = await store.create('owner', 'Bash', {})
+    for (const invalid of ['null', '{', JSON.stringify({ ...healthy, input: [] })]) {
+      const id = randomUUID()
+      await fs.writeFile(path.join(directory, id + '.json'), invalid)
+    }
+    for (let restart = 0; restart < 3; restart++) {
+      store = new McpTaskStore(directory, () => clock)
+      expect((await store.working()).map((task) => task.taskId)).toEqual([healthy.taskId])
+      expect((await store.create('other-' + restart, 'Bash', {})).status).toBe('working')
+      for (const task of await store.working())
+        if (task.taskId !== healthy.taskId) await store.settle(task.owner, task.taskId, 'done')
+    }
+    expect((await fs.readdir(directory)).filter((name) => name.endsWith('.invalid'))).toHaveLength(3)
+  })
+  it('retries one failed expiry without blocking other records', async () => {
+    const expired = await store.create('expired', 'Bash', {})
+    clock += TASK_LIMITS.ttlMs - 1
+    const healthy = await store.create('healthy', 'Bash', {})
+    clock += 2
+    const unlink = fs.unlink.bind(fs)
+    const blocked = path.join(directory, expired.taskId + '.json')
+    vi.spyOn(fs, 'unlink').mockImplementation(async (file) => {
+      if (file === blocked) throw new Error('synthetic inaccessible task')
+      return unlink(file)
+    })
+    expect((await store.working()).map((task) => task.taskId)).toContain(healthy.taskId)
+    expect((await store.settle('healthy', healthy.taskId, 'done'))?.status).toBe('completed')
+    vi.restoreAllMocks()
+    await store.working()
+    expect(await store.get('expired', expired.taskId)).toBeUndefined()
+  })
   it('retains a background deadline across restart and past the foreground execution limit', async () => {
     const fg = await store.create('owner', 'Bash', { command: 'foreground' })
     const bg = await store.create('owner-bg', 'PowerShell', {

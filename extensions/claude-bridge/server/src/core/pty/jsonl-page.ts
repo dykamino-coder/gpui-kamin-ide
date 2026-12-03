@@ -36,6 +36,7 @@ export async function readHistoryPage(
     const endPos = start + buf.lastIndexOf(10) + 1
     const out: JsonlEntry[] = []
     let at = start === lower ? 0 : buf.indexOf(10) + 1
+    const completeStart = start + at
     // No complete line: continue backwards rather than claiming EOF.
     if (at === 0 && start !== lower) return { records: [], nextPos: start, bytesRead, endPos }
     for (; at < bytesRead;) {
@@ -56,7 +57,7 @@ export async function readHistoryPage(
       }
     }
     const records = out.slice(-Math.min(HISTORY_PAGE_RECORDS, Math.max(1, count)))
-    return { records, nextPos: (records[0] as Tagged | undefined)?._pos ?? start, bytesRead, endPos }
+    return { records, nextPos: (records[0] as Tagged | undefined)?._pos ?? completeStart, bytesRead, endPos }
   } finally {
     await fh.close()
   }
