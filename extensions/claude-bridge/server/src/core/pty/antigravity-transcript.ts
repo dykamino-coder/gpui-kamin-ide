@@ -211,9 +211,13 @@ export class AntigravityTranscript {
     this.drain()
     this.cursor.thinkingExpanded = expanded
     const entry = {
-      type: 'system', subtype: 'engine_thinking_display', thinkingExpanded: expanded,
+      type: 'system',
+      subtype: 'engine_thinking_display',
+      thinkingExpanded: expanded,
       uuid: createHash('sha256').update(`${this.nativeId}:thinking:${this.cursor.output}:${expanded}`).digest('hex'),
-      parentUuid: this.cursor.parent, sessionId: this.nativeId, engine: 'antigravity',
+      parentUuid: this.cursor.parent,
+      sessionId: this.nativeId,
+      engine: 'antigravity',
       timestamp: new Date().toISOString(),
     }
     const encoded = `${JSON.stringify(entry)}\n`

@@ -7,6 +7,12 @@ describe('native Antigravity permission footer', () => {
     ['? for shortcuts             plan · Gemini 4 Neon · low', 'plan'],
     ['? for shortcuts   accept-edits · Gemini 4 Neon', 'acceptEdits'],
     ['? for shortcuts       auto · Gemini 4 Neon', 'auto'],
+    ['esc to cancelplan · Gemini 4 Neon · low', 'plan'],
+    ['esc to cancelaccept-edits · Gemini 4 Neon · low', 'acceptEdits'],
+    ['esc to cancelGemini 4 Neon · low', 'default'],
+    ['? for shortcuts       Gemini 4 Neon · low', 'default'],
+    ['esc to cancelau', undefined],
+    ['esc to cancelGemini 4 Neon · lo', undefined],
     ['Plan mode: research & plan only (shift+tab to cycle)', undefined],
     ['The previous mode was plan · Gemini 4 Neon', undefined],
     ['? for shortcuts       Gemini 4 Neon', undefined],
@@ -15,16 +21,25 @@ describe('native Antigravity permission footer', () => {
     expect(antigravityPermissionMode([line])).toBe(mode)
   })
 
-  it.each(['? for shortcuts au', 'response still being painted', ''])('does not read a historical footer above %j', (tail) => {
-    expect(antigravityPermissionMode(['? for shortcuts plan · Gemini', 'old output', tail])).toBeUndefined()
-  })
+  it.each(['? for shortcuts au', 'response still being painted', ''])(
+    'does not read a historical footer above %j',
+    (tail) => {
+      expect(antigravityPermissionMode(['? for shortcuts plan · Gemini', 'old output', tail])).toBeUndefined()
+    },
+  )
 
   it('observes rendered incremental mode changes, withholding a split repaint', async () => {
     const observe = vi.fn()
-    const screen = new CommandRefusalScreen('refusal', vi.fn(), 'for shortcuts', (lines) => {
-      const mode = antigravityPermissionMode(lines)
-      if (mode) observe(mode)
-    }, (lines) => !!antigravityPermissionMode(lines))
+    const screen = new CommandRefusalScreen(
+      'refusal',
+      vi.fn(),
+      'for shortcuts',
+      (lines) => {
+        const mode = antigravityPermissionMode(lines)
+        if (mode) observe(mode)
+      },
+      (lines) => !!antigravityPermissionMode(lines),
+    )
     try {
       screen.output('? for shortcuts       plan · Gemini')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['plan'])

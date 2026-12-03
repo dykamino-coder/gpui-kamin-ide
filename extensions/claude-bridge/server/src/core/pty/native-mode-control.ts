@@ -3,7 +3,10 @@ export class NativeModeControl {
   private mode?: string
   private waiting?: () => void
   private changing = false
-  constructor(private readonly write: (key: string) => void, private readonly ended: AbortSignal) {}
+  constructor(
+    private readonly write: (key: string) => void,
+    private readonly ended: AbortSignal,
+  ) {}
 
   observe(mode: string): void {
     this.mode = mode
@@ -19,14 +22,32 @@ export class NativeModeControl {
         life.throwIfAborted()
         const previous = this.mode
         await new Promise<void>((resolve, reject) => {
-          const cleanup = () => { this.waiting = undefined; life.removeEventListener('abort', abort) }
-          const abort = () => { cleanup(); reject(life.reason) }
-          this.waiting = () => { if (this.mode !== previous) { cleanup(); resolve() } }
+          const cleanup = () => {
+            this.waiting = undefined
+            life.removeEventListener('abort', abort)
+          }
+          const abort = () => {
+            cleanup()
+            reject(life.reason)
+          }
+          this.waiting = () => {
+            if (this.mode !== previous) {
+              cleanup()
+              resolve()
+            }
+          }
           life.addEventListener('abort', abort, { once: true })
-          try { this.write('\x1b[Z') } catch (error) { cleanup(); reject(error) }
+          try {
+            this.write('\x1b[Z')
+          } catch (error) {
+            cleanup()
+            reject(error)
+          }
         })
       }
       if (this.mode !== target) throw new Error('The native CLI did not confirm the requested permission mode.')
-    } finally { this.changing = false }
+    } finally {
+      this.changing = false
+    }
   }
 }

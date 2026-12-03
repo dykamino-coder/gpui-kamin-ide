@@ -21,17 +21,25 @@ function fields(bytes: Buffer): Map<number, Buffer | bigint> {
     const field = tag >>> 3
     if (!field) throw new Error('Invalid protobuf field')
     switch (tag & 7) {
-      case 0: result.set(field, varint()); break
+      case 0:
+        result.set(field, varint())
+        break
       case 2: {
         const size = Number(varint())
-        if (!Number.isSafeInteger(size) || size < 0 || size > bytes.length - at) throw new Error('Invalid protobuf size')
+        if (!Number.isSafeInteger(size) || size < 0 || size > bytes.length - at)
+          throw new Error('Invalid protobuf size')
         result.set(field, bytes.subarray(at, at + size))
         at += size
         break
       }
-      case 1: at += 8; break
-      case 5: at += 4; break
-      default: throw new Error('Unsupported protobuf wire type')
+      case 1:
+        at += 8
+        break
+      case 5:
+        at += 4
+        break
+      default:
+        throw new Error('Unsupported protobuf wire type')
     }
     if (at > bytes.length) throw new Error('Truncated protobuf field')
   }
@@ -57,7 +65,11 @@ export function nativeThinkingDuration(bytes: Buffer): number | undefined {
 
 /** One readonly, short-lived lookup; a missing/incomplete native write carries
  * no duration. The CLI's settings are the source of its /thinking preference. */
-export function antigravityThinking(appDir: string, nativeId: string, index: number): {
+export function antigravityThinking(
+  appDir: string,
+  nativeId: string,
+  index: number,
+): {
   thinkingDurationMs?: number
   thinkingExpanded?: boolean
 } {
@@ -73,8 +85,11 @@ export function antigravityThinking(appDir: string, nativeId: string, index: num
       const duration = nativeThinkingDuration(row.step_payload)
       if (duration !== undefined) metadata.thinkingDurationMs = duration
     }
-  } catch { /* The CLI may still be committing this step; never invent timing. */ }
-  finally { db?.close() }
+  } catch {
+    /* The CLI may still be committing this step; never invent timing. */
+  } finally {
+    db?.close()
+  }
   return metadata
 }
 
@@ -82,6 +97,8 @@ export function antigravityThinkingExpanded(appDir: string): boolean | undefined
   try {
     const settings = JSON.parse(fs.readFileSync(path.join(appDir, 'settings.json'), 'utf8'))
     if (typeof settings?.showThinking === 'boolean') return settings.showThinking
-  } catch { /* A missing setting supplies no display preference. */ }
+  } catch {
+    /* A missing setting supplies no display preference. */
+  }
   return undefined
 }

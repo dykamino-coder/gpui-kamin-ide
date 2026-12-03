@@ -7,12 +7,15 @@ import { antigravityThinking, nativeThinkingDuration } from './antigravity-think
 
 const varint = (n: number): Buffer => {
   const bytes: number[] = []
-  do { bytes.push((n % 128) | (n >= 128 ? 128 : 0)); n = Math.floor(n / 128) } while (n)
+  do {
+    bytes.push((n % 128) | (n >= 128 ? 128 : 0))
+    n = Math.floor(n / 128)
+  } while (n)
   return Buffer.from(bytes)
 }
 const message = (field: number, bytes: Buffer) => Buffer.concat([varint(field * 8 + 2), varint(bytes.length), bytes])
-const payload = (seconds: number, nanos: number) => message(20, message(11,
-  Buffer.concat([Buffer.from([8]), varint(seconds), Buffer.from([16]), varint(nanos)])))
+const payload = (seconds: number, nanos: number) =>
+  message(20, message(11, Buffer.concat([Buffer.from([8]), varint(seconds), Buffer.from([16]), varint(nanos)])))
 
 it.each([
   ['native duration', payload(6, 399529872), 6399.529872],
@@ -42,5 +45,7 @@ it('reads only the requested native planner step and the CLI display setting', (
     expect(antigravityThinking(root, '../outside', 1)).toEqual({ thinkingExpanded: false })
     fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ showThinking: true }))
     expect(antigravityThinking(root, id, 3)).toEqual({ thinkingExpanded: true })
-  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })

@@ -1,7 +1,11 @@
-/** agy 1.5.20 renders the active mode in the prompt footer, on the shortcuts
- * line. A mode mentioned in history or a transition banner is not a report. */
+/** agy 1.5.20 renders the active mode in the bottom prompt footer. During
+ * tools it replaces the shortcuts hint with "esc to cancel". */
 export function antigravityPermissionMode(lines: readonly string[]): string | undefined {
   const bottom = [...lines].reverse().find((line) => line.trim())
-  const match = bottom && /^\s*\? for shortcuts\s+(accept-edits|auto|plan)\s*·\s*\S/.exec(bottom)
+  const footer = bottom && /^\s*(?:\? for shortcuts|esc to cancel)\s*(.*\S)\s*$/.exec(bottom)?.[1]
+  const match = footer && /^(accept-edits|auto|plan)\s*·\s*\S/.exec(footer)
   if (match) return match[1] === 'accept-edits' ? 'acceptEdits' : match[1]
+  // The ordinary mode has no label. Require the complete model/effort suffix
+  // observed in the native footer rather than treating a partial label as default.
+  if (footer && /^\S.+\s·\s(?:minimal|low|medium|high|max)\s*$/.test(footer)) return 'default'
 }

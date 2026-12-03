@@ -614,18 +614,25 @@ describe('Antigravity transcript projection', () => {
   })
 
   it('streams growing snapshots once, then stores one final answer with the same message identity', () => {
-    const input = path.join(root, 'stream.jsonl'), output = path.join(root, 'projected.jsonl')
+    const input = path.join(root, 'stream.jsonl'),
+      output = path.join(root, 'projected.jsonl')
     const mapper = new AntigravityTranscript(input, output, 'native', vi.fn())
     const streaming = vi.fn()
     mapper.streaming = streaming
     mapper.thinking = () => ({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
     for (const content of ['Hello', 'Hello', 'Hello world']) {
-      fs.appendFileSync(input, stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content, thinking: 'Native thought' }))
+      fs.appendFileSync(
+        input,
+        stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content, thinking: 'Native thought' }),
+      )
       mapper.drain()
     }
     expect(streaming).toHaveBeenCalledTimes(2)
     expect(rows(output)).toEqual([])
-    fs.appendFileSync(input, stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'Hello world', thinking: 'Native thought' }))
+    fs.appendFileSync(
+      input,
+      stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'Hello world', thinking: 'Native thought' }),
+    )
     mapper.drain()
     const final = rows(output).filter((entry) => entry.type === 'assistant')
     expect(final).toHaveLength(1)

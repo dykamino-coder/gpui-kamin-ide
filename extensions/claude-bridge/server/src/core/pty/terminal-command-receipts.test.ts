@@ -249,11 +249,13 @@ describe('terminal command receipts', () => {
     },
   )
 
-  it.each(ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
-    operation.spellings.flatMap((spelling) => ['selection', 'escape', 'repeat'].map((event) =>
-      ({ operation, spelling, event }),
-    )),
-  ))('catalog /$spelling $event owns its native outcome', ({ operation, spelling, event }) => {
+  it.each(
+    ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
+      operation.spellings.flatMap((spelling) =>
+        ['selection', 'escape', 'repeat'].map((event) => ({ operation, spelling, event })),
+      ),
+    ),
+  )('catalog /$spelling $event owns its native outcome', ({ operation, spelling, event }) => {
     const s = session()
     s.engine = 'antigravity'
     driverSettles(s)

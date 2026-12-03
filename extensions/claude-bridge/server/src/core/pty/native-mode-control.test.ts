@@ -6,7 +6,9 @@ it.each(['plan', 'acceptEdits', 'auto'])('confirms %s only from a changed native
   mode.observe('old')
   const result = mode.change(target, new AbortController().signal)
   let finished = false
-  void result.then(() => { finished = true })
+  void result.then(() => {
+    finished = true
+  })
   mode.observe('old')
   await Promise.resolve()
   expect(finished).toBe(false)

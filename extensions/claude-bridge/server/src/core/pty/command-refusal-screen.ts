@@ -47,7 +47,9 @@ export class CommandRefusalScreen {
       if (
         this.frameComplete
           ? this.frameComplete(visible)
-          : typeof this.frameEnd === 'string' ? this.paintTail.includes(this.frameEnd) : this.frameEnd.test(this.paintTail)
+          : typeof this.frameEnd === 'string'
+            ? this.paintTail.includes(this.frameEnd)
+            : this.frameEnd.test(this.paintTail)
       ) {
         this.repainting = false
         this.paintTail = ''

@@ -373,7 +373,11 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
    * `StreamableHTTPClientTransport` parses this exactly the same way as a
    * plain JSON response from the caller's perspective.
    */
-  function sseStreamResponse(jsonRpcId: string | number | null, work: () => Promise<unknown>, abortOnDisconnect = false): Response {
+  function sseStreamResponse(
+    jsonRpcId: string | number | null,
+    work: () => Promise<unknown>,
+    abortOnDisconnect = false,
+  ): Response {
     const encoder = new TextEncoder()
     // 25s < CLI's 60s fetch timeout, and well under any commonly seen corp
     // proxy idle-drop window. Spec-allowed `:`-comment lines are ignored by
@@ -663,17 +667,28 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       const serverTool = isProjectSessionTool(toolName) && projectSessionToolsEnabled()
       const driver = engineDriver(engineOrLegacy(session.engine))
       if (driver.planModeGateway && GATEWAY_PLAN_TOOLS.some((tool) => tool.name === toolName)) {
-        return sseStreamResponse(body.id ?? null, async () => {
-          const interrupted = new AbortController()
-          const release = trackForegroundCall(session.id, body.id, () => interrupted.abort(new McpCallInterrupted()))
-          try {
-            const result = await runPlanModeTool(session, driver, toolName, toolInput,
-              AbortSignal.any([c.req.raw.signal, disconnected.signal, interrupted.signal]))
-            observeMcpCall(session, toolName)
-            logMcpRequest(session, `tools/call:${toolName}`, result.isError ? 'error' : 'ok')
-            return jsonRpcResponse(body.id, result)
-          } finally { release() }
-        }, true)
+        return sseStreamResponse(
+          body.id ?? null,
+          async () => {
+            const interrupted = new AbortController()
+            const release = trackForegroundCall(session.id, body.id, () => interrupted.abort(new McpCallInterrupted()))
+            try {
+              const result = await runPlanModeTool(
+                session,
+                driver,
+                toolName,
+                toolInput,
+                AbortSignal.any([c.req.raw.signal, disconnected.signal, interrupted.signal]),
+              )
+              observeMcpCall(session, toolName)
+              logMcpRequest(session, `tools/call:${toolName}`, result.isError ? 'error' : 'ok')
+              return jsonRpcResponse(body.id, result)
+            } finally {
+              release()
+            }
+          },
+          true,
+        )
       }
       // A built-in tool the client host did not declare is never forwarded: the
       // host has no executor for it, so the call ends here with the reason.

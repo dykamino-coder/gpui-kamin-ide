@@ -315,7 +315,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     try {
       owner?.transcript.drain()
       const thinkingExpanded = antigravityThinkingExpanded(appDir)
-      if (owner && conversation === owner && thinkingExpanded !== undefined) owner.transcript.thinkingDisplay(thinkingExpanded)
+      if (owner && conversation === owner && thinkingExpanded !== undefined)
+        owner.transcript.thinkingDisplay(thinkingExpanded)
       if (owner && conversation === owner && session && Date.now() >= owner.nextTitlePoll) {
         owner.nextTitlePoll = Date.now() + 2000
         const title = antigravityTitle(appDir, owner.nativeId)
@@ -1025,7 +1026,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     refusalScreen.dispose()
     cliLife.abort()
     drain()
-    if (session) { session.nativeHooks = undefined; nativeModes.delete(session) }
+    if (session) {
+      session.nativeHooks = undefined
+      nativeModes.delete(session)
+    }
   }
   try {
     signal?.throwIfAborted()

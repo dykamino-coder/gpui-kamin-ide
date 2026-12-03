@@ -85,5 +85,7 @@ export const ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
 )
 
 export const ANTIGRAVITY_CHAT_COMMANDS = ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
-  operation.spellings.filter((name) => name !== 'reset').map((name) => ({ name: `/${name}`, description: operation.description })),
+  operation.spellings
+    .filter((name) => name !== 'reset')
+    .map((name) => ({ name: `/${name}`, description: operation.description })),
 )

@@ -134,8 +134,10 @@ export function settleTerminalCommand(
     .reverse()
     .find(
       (item) =>
-        item.deliveredAt <= eventAt && item.source === source &&
-        (!commandId || item.id === commandId) && (item.target === undefined || item.target === id),
+        item.deliveredAt <= eventAt &&
+        item.source === source &&
+        (!commandId || item.id === commandId) &&
+        (item.target === undefined || item.target === id),
     )
   const index = itemToSettle ? list.indexOf(itemToSettle) : -1
   if (index < 0) return false
@@ -153,9 +155,9 @@ export function refuseTerminalCommand(
   commandId?: string,
 ): boolean {
   const list = pending.get(session)
-  const item = [...(list ?? [])].reverse().find((item) =>
-    item.source === source && (commandId === undefined || item.id === commandId),
-  )
+  const item = [...(list ?? [])]
+    .reverse()
+    .find((item) => item.source === source && (commandId === undefined || item.id === commandId))
   const index = item ? list!.indexOf(item) : -1
   if (index < 0) return false
   finish(session, list![index]!, { rejected: true, warning: reason })
@@ -164,7 +166,9 @@ export function refuseTerminalCommand(
 
 /** Dismissing a native picker is final, but neither a commit nor a refusal. */
 export function cancelTerminalCommand(session: PtySession, source: SessionStartSource, commandId?: string): boolean {
-  const item = [...(pending.get(session) ?? [])].reverse().find((item) => item.source === source && (!commandId || item.id === commandId))
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && (!commandId || item.id === commandId))
   if (!item) return false
   finish(session, item, { cancelled: true })
   return true

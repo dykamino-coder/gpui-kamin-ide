@@ -31,7 +31,9 @@ describe('Antigravity terminal conversation identity', () => {
     identity.committed()
     identity.input(`/${name}\r`)
     identity.cancelled()
-    expect(identity.accepts('parent', 'Status', { conversationId: 'unrelated', agent_state: 'idle' }, false)).toBe(false)
+    expect(identity.accepts('parent', 'Status', { conversationId: 'unrelated', agent_state: 'idle' }, false)).toBe(
+      false,
+    )
   })
 
   it('does not let an explicit resume adopt an observed child', () => {
