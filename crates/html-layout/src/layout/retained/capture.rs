@@ -68,8 +68,6 @@ impl LayoutCapture {
             },
         );
     }
-
-
 }
 
 pub fn build(

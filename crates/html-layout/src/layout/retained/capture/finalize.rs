@@ -16,7 +16,9 @@ impl LayoutCapture {
         Rc::new(move |window| {
             let started = kamin_style::journal::enabled().then(std::time::Instant::now);
             let mut captured: std::cell::RefMut<'_, Captured> = capture.0.borrow_mut();
-            let Captured { trees, nodes, work, .. } = &mut *captured;
+            let Captured {
+                trees, nodes, work, ..
+            } = &mut *captured;
             let nodes: &mut HashMap<(BoxId, u32), Probe> = nodes;
             let Some(keys) = trees.get(&window.layout_tree_id()) else {
                 return;
@@ -37,7 +39,9 @@ impl LayoutCapture {
                     });
                 }
             }
-            if let Some(started) = started { work.elapsed += started.elapsed(); }
+            if let Some(started) = started {
+                work.elapsed += started.elapsed();
+            }
         })
     }
 
@@ -66,9 +70,13 @@ impl LayoutCapture {
     pub fn report(&self) {
         kamin_style::journal::note("layout-capture-work", || {
             let captured = self.0.borrow();
-            format!("observations={} reads={} boxes={} collector_ms={:.3}",
-                captured.work.observations, captured.work.reads, captured.nodes.len(),
-                captured.work.elapsed.as_secs_f64() * 1000.)
+            format!(
+                "observations={} reads={} boxes={} collector_ms={:.3}",
+                captured.work.observations,
+                captured.work.reads,
+                captured.nodes.len(),
+                captured.work.elapsed.as_secs_f64() * 1000.
+            )
         });
     }
 }

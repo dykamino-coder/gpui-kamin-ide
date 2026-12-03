@@ -119,7 +119,10 @@ impl Document {
                 &self.nodes,
             )?;
             kamin_style::journal::note("layout-physical-publication", || {
-                format!("collect_and_detach_ms={:.3}", publication_started.elapsed().as_secs_f64() * 1000.)
+                format!(
+                    "collect_and_detach_ms={:.3}",
+                    publication_started.elapsed().as_secs_f64() * 1000.
+                )
             });
             if let Some(reason) = self
                 .state
