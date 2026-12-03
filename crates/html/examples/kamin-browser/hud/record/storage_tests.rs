@@ -70,3 +70,40 @@ fn final_flush_failure_reaches_stop_and_is_cached() {
     );
     assert_eq!(r.close("test again"), first);
 }
+
+#[test]
+fn nanosecond_rounding_uses_the_integer_source_before_float_conversion() {
+    for micros in 0..1_000_000_u64 {
+        let nanos = micros * 1000 + 500;
+        assert_eq!(ms(Duration::from_nanos(nanos)), (micros + 1) as f64 / 1000.);
+    }
+}
+
+#[test]
+fn writer_nanosecond_grid_remains_exact_in_the_repository_reader() {
+    use crate::origin::{ActionStart, Origin, Source};
+    let mut r = Recorder::create(temp("time-grid"), 1, json!({}), LIMIT, never).unwrap();
+    // Windows Instant cannot precede uptime zero; shift the test origin forward.
+    r.started += Duration::from_nanos(u64::MAX);
+    let mut grid = vec![0, 1, 499, 500, 501, 999, 1000, 125_000_500, u64::MAX];
+    for boundary in [1_u64 << 32, 1 << 53, 1 << 63, u64::MAX - 1000] {
+        grid.extend((0..=1000).step_by(100).map(|n| boundary.saturating_add(n)));
+    }
+    for nanos in grid {
+        for negative in [false, true] {
+            let d = Duration::from_nanos(nanos);
+            let at = if negative {
+                r.started - d
+            } else {
+                r.started + d
+            };
+            r.action(
+                "open",
+                ActionStart::at(at, Origin::Autonomous(Source::FileWatcher)),
+                json!({}),
+            );
+        }
+    }
+    let path = r.stop().unwrap();
+    crate::hud::record_origin_tests::summary(&path);
+}

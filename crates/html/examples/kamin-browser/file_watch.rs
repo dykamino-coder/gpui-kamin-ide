@@ -27,7 +27,7 @@ impl Browser {
         }
         self.file_watch = None;
         let directory = directory.to_path_buf();
-        let (mut sender, mut receiver) = mpsc::channel(1);
+        let (sender, mut receiver) = mpsc::unbounded();
         let watched = (|| -> notify::Result<_> {
             let mut watcher = RecommendedWatcher::new(
                 move |event: notify::Result<notify::Event>| {
@@ -37,11 +37,15 @@ impl Browser {
                     );
                     // Reads can produce access notifications on some backends.
                     // Only content/name changes may cause another read.
-                    if received
-                        .value
-                        .is_ok_and(|event| !matches!(event.kind, notify::EventKind::Access(_)))
-                    {
-                        let _ = sender.try_send(received.start);
+                    if let Ok(event) = received.value {
+                        if !matches!(event.kind, notify::EventKind::Access(_)) {
+                            // Preserve paths and receipt time through the GUI queue.
+                            // A neighboring notification must not claim or drop this one.
+                            let _ = sender.unbounded_send(crate::source_event::Received {
+                                start: received.start,
+                                value: event,
+                            });
+                        }
                     }
                 },
                 notify::Config::default(),
@@ -52,15 +56,14 @@ impl Browser {
         match watched {
             Ok(watcher) => {
                 let task = cx.spawn_in(window, async move |this, cx| {
-                    while let Some(start) = receiver.next().await {
+                    while let Some(event) = receiver.next().await {
                         if this
                             .update_in(cx, |this, window, cx| {
-                                if this
-                                    .current
-                                    .as_ref()
-                                    .is_some_and(|path| paths::stamp(path) != this.stamp)
-                                {
-                                    this.reload_started(start, window, cx);
+                                if this.current.as_ref().is_some_and(|path| {
+                                    event.value.paths.contains(path)
+                                        && paths::stamp(path) != this.stamp
+                                }) {
+                                    this.reload_started(event.start, window, cx);
                                 }
                             })
                             .is_err()

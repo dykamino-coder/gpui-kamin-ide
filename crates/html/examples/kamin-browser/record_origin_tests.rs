@@ -124,6 +124,8 @@ fn file_watcher_reload_reaches_reader_as_an_autonomous_action(cx: &mut TestAppCo
     let directory = std::env::temp_dir().join(format!("kamin-origin-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let html = directory.join("watched.html");
+    let neighbor = directory.join("neighbor.css");
+    std::fs::write(&neighbor, "before").unwrap();
     std::fs::write(&html, "<p>before</p>").unwrap();
     cx.update(|window, cx| view.update(cx, |v, cx| v.open(html.clone(), window, cx)));
     frame(cx);
@@ -131,8 +133,18 @@ fn file_watcher_reload_reaches_reader_as_an_autonomous_action(cx: &mut TestAppCo
     let (noticed, received) = std::sync::mpsc::channel();
     *crate::source_event::PROBE.lock().unwrap() =
         Some((crate::origin::Source::FileWatcher, noticed));
-    std::fs::write(&html, "<p>after file watcher changed the page</p>").unwrap();
+    std::fs::write(&neighbor, "changed neighbor").unwrap();
     let source_at = received.recv_timeout(Duration::from_secs(5)).unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    let target_at = cx.update(|_, cx| {
+        view.read(cx)
+            .hud
+            .recorder
+            .as_ref()
+            .unwrap()
+            .ms(Instant::now())
+    });
+    std::fs::write(&html, "<p>after file watcher changed the page</p>").unwrap();
     *crate::source_event::PROBE.lock().unwrap() = None;
     // Block the real GUI consumer while the OS callback queues the source event.
     let busy = Instant::now();
@@ -157,6 +169,7 @@ fn file_watcher_reload_reaches_reader_as_an_autonomous_action(cx: &mut TestAppCo
     assert_eq!(action["action"], "open");
     assert_eq!(action["origin"]["kind"], "autonomous");
     assert!(action["dispatch_id"].is_null());
+    assert!(action["t"].as_f64().unwrap() >= target_at, "{action}");
     assert!(source_at <= busy);
     assert!(action["response"]["total_ms"].as_f64().unwrap() >= 30.);
     let item = report["actions"]
@@ -173,6 +186,7 @@ fn file_watcher_reload_reaches_reader_as_an_autonomous_action(cx: &mut TestAppCo
         })
     });
     std::fs::remove_file(html).unwrap();
+    std::fs::remove_file(neighbor).unwrap();
     std::fs::remove_dir(directory).unwrap();
 }
 

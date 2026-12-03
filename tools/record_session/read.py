@@ -1,11 +1,12 @@
 """Load surviving rotation parts and preserve explicit evidence gaps."""
 
 import json
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import re
 
 from .identity import admit_origin, rounding_interval
-from .numeric import invalid_numeric, number
+from .numeric import invalid_numeric, native_numbers, number
 
 
 def parts(path):
@@ -49,8 +50,13 @@ def read_session(path):
                     continue
                 try:
                     line = raw.decode("utf-8")
-                    # Mark oversized numbers invalid without Python's digit-limit error.
-                    row = json.loads(line, parse_int=lambda n: int(n) if len(n) <= 128 else float("inf"))
+                    # Preserve the source digits until numeric and identity admission.
+                    row = json.loads(line, parse_float=Decimal, parse_constant=Decimal,
+                                     parse_int=lambda n: int(n) if len(n) <= 128 else Decimal(n))
+                except InvalidOperation:
+                    warnings.append(f"{file.name}:{line_number}: invalid numeric literal; row omitted")
+                    lost = unbounded_loss = True
+                    continue
                 except (json.JSONDecodeError, UnicodeDecodeError) as error:
                     if not raw.endswith(b"\n"):
                         warnings.append(f"{file.name}:{line_number}: incomplete final JSON line omitted")
@@ -97,6 +103,7 @@ def read_session(path):
                     gaps.append({"from_t": row["t"], "until_t": row["t"],
                                  "from_ns": str(lower), "until_ns": str(upper),
                                  "reason": "unknown action origin"})
+                row = native_numbers(row)
                 if (row["kind"] == "queue_dropped" or
                     row["kind"] == "skipped" and (row.get("lost_entries", 0) > 0 or row.get("draws_past_bound", 0) > 0) or
                     row["kind"] == "cut" and (row.get("dropped_lines", 0) > 0 or row.get("dropped_bytes", 0) > 0)):
@@ -146,7 +153,7 @@ def read_session(path):
         frontier = max(checkpoints, key=lambda r: int(r.get("from_ns", round(r["t"] * 1_000_000))), default={})
         gaps.append({"from_t": frontier.get("t"), "from_ns": frontier.get("from_ns"),
                      "until_t": None, "reason": "interrupted tail"})
-    return {"header": header, "files": [file.name for _, file in files], "rows": rows,
-            "evidence_gaps": gaps,
+    return {"header": native_numbers(header), "files": [file.name for _, file in files], "rows": rows,
+            "evidence_gaps": native_numbers(gaps),
             "warnings": warnings, "completeness": "lost" if lost else "interrupted" if interrupted else "complete",
             "evidence_status": "incomplete" if warnings else "complete"}

@@ -1,7 +1,7 @@
 """Series boundaries require producer provenance, never action names."""
 
 import re
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 
 
 def rounding_interval(t):
@@ -16,12 +16,17 @@ def exact_time(value, t):
     if not nanoseconds(value) or len(value) > 21:
         return False
     timestamp = int(value)
-    micros = Decimal(str(t)) * 1000
-    if micros != micros.to_integral_value():
+    observed = Decimal(str(t))
+    # Check the original decimal's microsecond grid without context rounding.
+    digits = observed.as_tuple()
+    extra = max(0, -digits.exponent - 3)
+    if extra and any(digits.digits[-extra:]):
         return False
-    # Rust f64::round rounds halfway away from zero, unlike Python round().
-    emitted = (Decimal(timestamp) / 1000).to_integral_value(rounding=ROUND_HALF_UP)
-    return abs(timestamp) <= 2**64 - 1 and emitted == micros
+    micros = (abs(timestamp) + 500) // 1000 * (-1 if timestamp < 0 else 1)
+    emitted = Decimal(micros).scaleb(-3)
+    # Past the integer precision of the display f64, only at_ns owns time.
+    # Admission derives the row time below; no float round trip is authoritative.
+    return abs(micros) > 2**53 or emitted == observed
 
 
 def nanoseconds(value):
@@ -39,13 +44,16 @@ def admit_origin(row, version):
         if origin.get("kind") == "dispatch":
             identity = origin.get("id")
             if nanoseconds(identity) and identity == dispatch:
-                row["origin"] = origin
+                row["origin"] = {"kind": "dispatch", "id": identity}
                 return True
         elif origin.get("kind") == "autonomous" and version >= 3:
             if isinstance(origin.get("source"), str) and origin["source"] and dispatch is None:
                 timestamp = origin.get("at_ns")
                 if exact_time(timestamp, row["t"]):
-                    row["origin"] = origin
+                    ns = int(timestamp)
+                    micros = (abs(ns) + 500) // 1000 * (-1 if ns < 0 else 1)
+                    row["t"] = Decimal(micros).scaleb(-3)
+                    row["origin"] = {"kind": "autonomous", "source": origin["source"], "at_ns": timestamp}
                     return True
     row["origin"] = {"kind": "unknown"}
     row["dispatch_id"] = None

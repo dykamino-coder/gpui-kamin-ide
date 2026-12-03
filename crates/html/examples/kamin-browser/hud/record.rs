@@ -215,7 +215,8 @@ impl Drop for Recorder {
 }
 
 fn ms(d: Duration) -> f64 {
-    (d.as_secs_f64() * 1e6).round() / 1000.
+    // The nanosecond source decides rounding before floating-point display.
+    ((d.as_nanos() + 500) / 1000) as f64 / 1000.
 }
 
 fn merge(line: &mut Value, fields: Value) {
