@@ -40,7 +40,7 @@ border-radius:var(--radius-xs,4px);padding:3px 10px;cursor:pointer}
 dialog.browser-effect button:hover{background:var(--bg-surface-hover)}
 dialog.browser-effect button:focus-visible{outline:2px solid var(--accent-primary);outline-offset:1px}
 dialog.browser-effect button:disabled{opacity:.6;cursor:default}
-dialog.browser-effect.browser-notice button.effect-dismiss{background:none;color:var(--text-muted);padding:2px 6px}
+dialog.browser-effect.browser-notice button.effect-dismiss{background:none;color:var(--text-muted);padding:2px 6px;pointer-events:auto}
 dialog.browser-effect.browser-notice button.effect-dismiss:hover{color:var(--text-primary);background:var(--bg-overlay-hover,var(--bg-surface))}
 `
 function effectStyles(): void {
@@ -174,7 +174,7 @@ export function installBrowserEffects(api: WebviewApi): void {
       // visible until dismissed. Only effects requiring input are modal.
       if (operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)) {
         dialog.classList.add('browser-notice')
-        Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'auto' })
+        Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'none' })
         noticeStack().append(dialog)
         dialog.show()
         if (payload.level !== 'error') setTimeout(() => finish(null), NOTICE_MS)

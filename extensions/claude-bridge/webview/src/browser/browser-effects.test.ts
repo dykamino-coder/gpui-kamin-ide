@@ -39,10 +39,11 @@ describe('browser host effects', () => {
     effect('message', { level: 'info', text: 'Using native terminal delivery for this message.', actions: [] })
     expect(plain).toHaveLength(1)
     expect(modal).toHaveLength(0)
-    // A fixed corner column that lets clicks through; only the notice takes them.
+    // A fixed corner column that lets clicks through, except its Dismiss button.
     const stack = plain[0]!.parentElement!
     expect(stack.style).toMatchObject({ position: 'fixed', pointerEvents: 'none' })
-    expect(plain[0]!.style.pointerEvents).toBe('auto')
+    expect(plain[0]!.style.pointerEvents).toBe('none')
+    expect(document.getElementById('browser-effect-style')!.textContent).toContain('padding:2px 6px;pointer-events:auto')
     await vi.advanceTimersByTimeAsync(NOTICE_MS)
     expect(document.querySelector('dialog')).toBeNull()
     expect(posted).toEqual([{ kind: 'send', channel: 'workspace:effect-result', args: ['message', null] }])
