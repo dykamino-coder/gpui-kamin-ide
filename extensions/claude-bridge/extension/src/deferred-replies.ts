@@ -1,3 +1,5 @@
+import { MAX_PENDING_INVOKES } from '../../browser-client/src/invoke-policy'
+
 // A slot belongs to one request in one document, from admission through reply
 // delivery. Hidden replies retain their slot; accepted work is never evicted.
 export interface InvokeTicket {
@@ -12,7 +14,7 @@ export interface DeferredReply {
   flushed: (accepted: boolean) => void
 }
 
-export const MAX_DEFERRED_REPLIES_PER_VIEW = 256
+export const MAX_DEFERRED_REPLIES_PER_VIEW = MAX_PENDING_INVOKES
 
 interface DocumentState {
   generation: string

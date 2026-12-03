@@ -31,7 +31,7 @@ describe('DeferredReplies', () => {
     const q = new DeferredReplies<object>()
     const view = {}
     for (let i = 1; i <= MAX_DEFERRED_REPLIES_PER_VIEW; i++) q.defer(view, entry(q, view, i))
-    expect(q.reserve(view, 'doc', 257)).toBeUndefined()
+    expect(q.reserve(view, 'doc', MAX_DEFERRED_REPLIES_PER_VIEW + 1)).toBeUndefined()
     expect(q.size(view)).toBe(MAX_DEFERRED_REPLIES_PER_VIEW)
     expect(q.take(view)[0].frame.id).toBe(1)
   })

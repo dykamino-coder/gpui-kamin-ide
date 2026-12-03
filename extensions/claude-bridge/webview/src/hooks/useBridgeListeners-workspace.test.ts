@@ -52,6 +52,22 @@ it('shows the employee the failed tool and its actual reason', () => {
   expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', title: expect.stringContaining('Write'), message: 'Disk is read-only' }))
 })
 
+it('shows the employee the skipped-tab count and reasons from every recovery stage', () => {
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  const frame = { kind: 'event', channel: 'workspace:snapshot-start', args: [[], 'valid-tab', {
+    skipped: 4, reasons: { 'invalid session record': 2, 'duplicate ID': 1, 'Unavailable session engine': 1 },
+    notices: ['Recovered sessions from last readable backup'],
+  }] }
+  for (let i = 0; i < 2; i++) for (const receiver of state.receivers) receiver(frame)
+  expect(showToast).toHaveBeenCalledTimes(1)
+  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', duration: 0,
+    message: expect.stringMatching(/4 tabs were not restored.*2: invalid session record.*1: duplicate ID.*1: Unavailable session engine.*backup/s) }))
+})
+
 it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning permission via the %s transport', surface => {
   state.privatePort = surface === 'browser'
   const hostWindow = new EventTarget()

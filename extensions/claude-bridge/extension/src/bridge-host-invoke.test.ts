@@ -31,7 +31,7 @@ vi.mock('./incident-diagnostics', () => ({}))
 
 import { BridgeHost } from './bridge-host'
 import { InvokeDiagnostics, type SafeInvokeBoundary } from './invoke-diagnostics'
-import { DeferredReplies } from './deferred-replies'
+import { DeferredReplies, MAX_DEFERRED_REPLIES_PER_VIEW } from './deferred-replies'
 
 function actualRouter(postMessage: (frame: any) => Promise<boolean>) {
   const records: SafeInvokeBoundary[] = []
@@ -59,9 +59,9 @@ describe('BR-24 actual BridgeHost.onMessage route', () => {
     const releases: Array<(value: string) => void> = []
     ipc.hasHandler.mockReturnValue(true)
     ipc.invokeHandler.mockImplementation(() => new Promise<string>(resolve => releases.push(resolve)))
-    const running = Array.from({ length: 256 }, (_, i) => f.host.onMessage({ kind: 'invoke', id: i + 1, channel: 'mutation', generation: 'old' }, f.source))
-    const rejected = f.host.onMessage({ kind: 'invoke', id: 257, channel: 'mutation', generation: 'old' }, f.source)
-    expect(releases).toHaveLength(256)
+    const running = Array.from({ length: MAX_DEFERRED_REPLIES_PER_VIEW }, (_, i) => f.host.onMessage({ kind: 'invoke', id: i + 1, channel: 'mutation', generation: 'old' }, f.source))
+    const rejected = f.host.onMessage({ kind: 'invoke', id: MAX_DEFERRED_REPLIES_PER_VIEW + 1, channel: 'mutation', generation: 'old' }, f.source)
+    expect(releases).toHaveLength(MAX_DEFERRED_REPLIES_PER_VIEW)
     await rejected
     expect(frames.at(-1)).toMatchObject({ ok: false, errorCode: 'INVOKE_CAPACITY' })
     releases[0]('deferred'); await running[0]

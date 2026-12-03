@@ -18,6 +18,11 @@ test('snapshot recovery isolates bad rows and protects readable data from invali
   assert.deepEqual(store.load(), { active: 'claude', tabs: [tabs[0], tabs[2]] })
   assert.match(reports.join('\n'), /codex/)
   assert.match(reports.join('\n'), /duplicate|Duplicate/)
+  assert.deepEqual(structuredClone(store.recovery), { skipped: 2, reasons: { 'invalid session record': 1, 'duplicate ID': 1 },
+    notices: ['Active session unavailable; selected first readable session'] })
+  store.recordSkippedSession('claude', 'Unavailable session engine')
+  assert.equal(store.recovery.skipped, 3)
+  assert.equal(store.recovery.reasons['Unavailable session engine'], 1)
   const before = fs.readFileSync(file, 'utf8')
   for (const invalid of [[{ ...tabs[0], cwd: 42 }], Array(501).fill(tabs[0]), [{ ...tabs[0], sessionTitle: 'x'.repeat(65537) }]]) {
     assert.throws(() => store.save(invalid as any, 'claude'))
@@ -27,4 +32,6 @@ test('snapshot recovery isolates bad rows and protects readable data from invali
   fs.writeFileSync(file, '{')
   assert.deepEqual(store.load(), { active: 'claude', tabs })
   assert.match(reports.join('\n'), /recover|backup/i)
+  assert.equal(store.recovery.skipped, 0)
+  assert.match(store.recovery.notices.join('\n'), /Cannot read.*Recovered sessions/s)
 })

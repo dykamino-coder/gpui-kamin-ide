@@ -44,6 +44,7 @@ function project(tab: OpenSession): OpenSession {
 
 /** Host-owned open set, independent of browser lifetime and renderer pin/order state. */
 export class WorkspaceSessionState {
+  readonly recovery = { skipped: 0, reasons: {} as Record<string, number>, notices: [] as string[] }
   private readonly file: string
   private readonly scope: string
   private checked = false
@@ -56,7 +57,21 @@ export class WorkspaceSessionState {
     this.scope = createHash('sha256').update(JSON.stringify([root, serverUrl, token])).digest('hex')
   }
 
+  recordSkippedSession(id: string, reason: string): void {
+    this.recovery.skipped++
+    this.recovery.reasons[reason] = (this.recovery.reasons[reason] ?? 0) + 1
+    this.report(`Skipped ${JSON.stringify(id)}: ${reason}`)
+  }
+
+  private notice(message: string): void {
+    this.recovery.notices.push(message)
+    this.report(message)
+  }
+
   load(): Pick<SessionState, 'active' | 'tabs'> {
+    this.recovery.skipped = 0
+    this.recovery.reasons = {}
+    this.recovery.notices = []
     const empty = { active: null, tabs: [] }
     this.checked = true
     this.writable = false
@@ -72,25 +87,25 @@ export class WorkspaceSessionState {
         for (const [index, tab] of state.tabs.entries()) {
           const id = typeof tab?.id === 'string' ? tab.id.slice(0, 128) : `row ${index}`
           if (!validTab(tab) || ids.has(tab.id) || tabs.length >= 500) {
-            this.report(`Skipped ${JSON.stringify(id)}: ${ids.has(tab?.id) ? 'duplicate ID' : 'invalid session record or capacity'}`)
+            this.recordSkippedSession(id, ids.has(tab?.id) ? 'duplicate ID' : !validTab(tab) ? 'invalid session record' : '500-tab capacity exceeded')
             continue
           }
           ids.add(tab.id)
           tabs.push(project(tab))
         }
         const active = state.active === null ? null : ids.has(state.active) ? state.active as string : tabs[0]?.id ?? null
-        if (state.active !== active) this.report('Active session unavailable; selected first readable session')
+        if (state.active !== active) this.notice('Active session unavailable; selected first readable session')
         this.writable = true
-        if (file !== this.file) this.report('Recovered sessions from last readable backup')
+        if (file !== this.file) this.notice('Recovered sessions from last readable backup')
         return { active, tabs }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
           missing++
-        } else this.report(`Cannot read ${path.basename(file)}: ${error instanceof Error ? error.message : String(error)}`)
+        } else this.notice(`Cannot read ${path.basename(file)}: ${error instanceof Error ? error.message : String(error)}`)
       }
     }
     if (missing === 2) this.writable = true
-    else this.report('Session persistence disabled to preserve unreadable source')
+    else this.notice('Session persistence disabled to preserve unreadable source; saved tab count is unknown')
     return empty
   }
 

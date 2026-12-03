@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { createBridgeTransport } from '../../../browser-client/src/transport'
+import { MAX_PENDING_INVOKES } from '../../../browser-client/src/invoke-policy'
 
 afterEach(() => vi.useRealTimers())
 it('fences reused reply IDs on both ports and finitely settles bounded document work without replay', async () => {
@@ -22,7 +23,7 @@ it('fences reused reply IDs on both ports and finitely settles bounded document 
     expect(settled).toBe(false)
     receive({ kind: 'invoke-reply', id: 1, generation: transport.generation, ok: true, result: 'current' })
     expect(await promise).toBe('current')
-    const pending = Array.from({ length: 256 }, () => transport.inv('mutation').catch(e => e.message))
+    const pending = Array.from({ length: MAX_PENDING_INVOKES }, () => transport.inv('mutation').catch(e => e.message))
     await expect(transport.inv('mutation')).rejects.toThrow(/capacity|limit/i)
     await vi.advanceTimersByTimeAsync(300_000)
     expect((await Promise.all(pending)).every(reason => /outcome.*unknown/i.test(String(reason)))).toBe(true)
@@ -33,6 +34,6 @@ it('fences reused reply IDs on both ports and finitely settles bounded document 
     listeners.get('pagehide')!({})
     expect(await retired).toMatch(/outcome.*unknown/i)
     await expect(transport.inv('mutation')).rejects.toThrow(/document/i)
-    expect(posted.filter(f => f.kind === 'invoke')).toHaveLength(259)
+    expect(posted.filter(f => f.kind === 'invoke')).toHaveLength(MAX_PENDING_INVOKES + 3)
   }
 })

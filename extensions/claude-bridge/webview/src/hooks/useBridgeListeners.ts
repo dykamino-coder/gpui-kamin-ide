@@ -774,10 +774,23 @@ export function useBridgeListeners(
     // мини-«reload storm» (аудит #70 C4). Пропущенные фоновые табы догонят
     // при переключении (lazy attach + watchdog).
     const browserWorkspace = !!vscodeApi.onHostMessage
+    let shownRecovery = ''
     const unsubWorkspaceSnapshot = vscodeApi.onHostMessage?.((frame: unknown) => {
       const event = frame as { kind?: string; channel?: string; args?: unknown[] } | null
       if (event?.kind !== 'event' || event.channel !== 'workspace:snapshot-start') return
       const active = event.args?.[1]
+      const recovery = event.args?.[2] as { skipped: number; reasons: Record<string, number>; notices: string[] } | undefined
+      if (recovery && (recovery.skipped > 0 || recovery.notices?.length)) {
+        const message = [
+          ...(recovery.skipped > 0 ? [`${recovery.skipped} tabs were not restored.`,
+            ...Object.entries(recovery.reasons).map(([reason, count]) => `${count}: ${reason}`)] : []),
+          ...recovery.notices,
+        ].join('\n')
+        if (message !== shownRecovery) {
+          shownRecovery = message
+          showToast({ type: 'error', title: 'Workspace session recovery', message, duration: 0 })
+        }
+      }
       // A disposable projection is replaced from one authoritative host point.
       // Pending questions answered in another page must disappear as well.
       activeWidgets.value = []

@@ -6,6 +6,7 @@
 // The host (BridgeHost) turns these back into ipcMain.handle/.on calls and
 // pushes `{kind:'event'}` frames for every webContents.send.
 import type { HostPort } from './socket'
+import { INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from './invoke-policy'
 
 export type Dispose = () => void
 export type EventCallback = (...args: unknown[]) => void
@@ -24,7 +25,8 @@ interface EventFrame { kind: 'event'; channel: string; args?: unknown[] }
 
 /** `window` receives window-message frames when the port has no private
  * subscription, and `pagehide` diagnostics. */
-export function createBridgeTransport(port: HostPort, window?: Listener): BridgeTransport {
+export function createBridgeTransport(port: HostPort, window?: Listener,
+  reportFailure: (channel: string, reason: string) => void = () => {}): BridgeTransport {
   let seq = 0
   const generation: string = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
   const recentlySettled = new Map<number, string>()
@@ -36,11 +38,17 @@ export function createBridgeTransport(port: HostPort, window?: Listener): Bridge
     catch { /* best-effort diagnostics cannot change invoke outcomes */ }
   }
   let retired = false
+  function failure(channel: string, error: unknown): Error {
+    const result = error instanceof Error ? error : new Error(String(error))
+    try { reportFailure(channel, result.message) }
+    catch (notificationError) { console.error('[bridge] Could not display command failure', notificationError) }
+    return result
+  }
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; timer: ReturnType<typeof setTimeout> }>()
   function abandon(reason: string): void {
     for (const call of pending.values()) {
       clearTimeout(call.timer)
-      call.reject(new Error(`${reason}; operation outcome may be unknown`))
+      call.reject(failure(call.channel, new Error(`${reason}; operation outcome may be unknown`)))
     }
     pending.clear()
   }
@@ -66,7 +74,7 @@ export function createBridgeTransport(port: HostPort, window?: Listener): Bridge
       recentlySettled.set(msg.id, p.channel)
       if (recentlySettled.size > 64) recentlySettled.delete(recentlySettled.keys().next().value!)
       if (msg.ok) p.resolve(msg.result)
-      else p.reject(Object.assign(new Error(String(msg.error ?? 'bridge invoke failed')), { code: msg.errorCode }))
+      else p.reject(failure(p.channel, Object.assign(new Error(String(msg.error ?? 'bridge invoke failed')), { code: msg.errorCode })))
     } else if (msg.kind === 'event') {
       const set = subs.get(msg.channel)
       if (!set) return
@@ -88,14 +96,14 @@ export function createBridgeTransport(port: HostPort, window?: Listener): Bridge
   return {
     generation,
     inv(channel, ...args) {
-      if (retired) return Promise.reject(new Error('Document retired'))
-      if (pending.size >= 256) return Promise.reject(new Error('Invoke capacity limit reached; command was not sent'))
+      if (retired) return Promise.reject(failure(channel, new Error('Document retired; command was not sent')))
+      if (pending.size >= MAX_PENDING_INVOKES) return Promise.reject(failure(channel, new Error('Invoke capacity limit reached; command was not sent')))
       const id = ++seq
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(id)
-          reject(new Error('Invoke deadline exceeded; operation outcome may be unknown'))
-        }, 300_000)
+          reject(failure(channel, new Error('Invoke deadline exceeded; operation outcome may be unknown')))
+        }, INVOKE_DEADLINE_MS)
         ;(timer as unknown as { unref?: () => void }).unref?.()
         pending.set(id, { resolve, reject, timer, channel: channel.length <= 256 ? channel : '' })
         try {
@@ -105,7 +113,7 @@ export function createBridgeTransport(port: HostPort, window?: Listener): Bridge
           pending.delete(id)
           clearTimeout(timer)
           diagnostic('renderer-send-threw', id, channel)
-          reject(error)
+          reject(failure(channel, error))
         }
       })
     },

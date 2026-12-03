@@ -105,7 +105,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         sessionLabel: tab.sessionTitle }, creation)
       else manager.createTab(connection, creation)
     } catch (error) {
-      console.warn(`Skipped workspace session ${JSON.stringify(tab.id)}: ${error instanceof Error ? error.message : String(error)}`)
+      sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
     }
   }
   presentation.restore(new Set(manager.listTabs().map(tab => tab.id)))
@@ -148,7 +148,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       // No await in this capture/send block: later live events cannot overtake
       // the snapshot. The transport bounds its output; a slow view may detach.
       if (full) {
-        send('workspace:snapshot-start', tabs, active)
+        send('workspace:snapshot-start', tabs, active, sessionState.recovery)
         send('tab:list-changed', tabs)
       }
       const id = tabId || active
