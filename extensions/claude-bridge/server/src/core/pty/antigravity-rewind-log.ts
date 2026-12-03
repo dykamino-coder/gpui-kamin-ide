@@ -9,8 +9,9 @@ const reverted = new RegExp(`Reverted conversation (${UUID}) to step (\\d+), rev
 /** One CLI process owns this file. A confirmed rewind may replace its root
  * conversation; hooks alone cannot distinguish that root from a child agent.
  * Only the process's stop → new root → created → matching stream proves it.
- * A same-root revert is complete after its matching revert and resumed stream,
- * even when selecting the current point leaves the native journal unchanged. */
+ * A same-root revert is complete after its matching revert and resumed stream.
+ * Selecting literal (current) writes no process acknowledgement; its owned
+ * native picker lifecycle is observed by AntigravityRewind instead. */
 export class AntigravityRewindLog {
   private offset = 0
   private tail = ''

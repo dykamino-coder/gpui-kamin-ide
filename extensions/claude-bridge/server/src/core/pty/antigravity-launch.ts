@@ -52,12 +52,12 @@ import {
   driverSettles,
   refuseTerminalCommand,
   settleTerminalCommand,
-  settleTerminalCommandHistory,
 } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
+import { AntigravityRewind } from './antigravity-rewind'
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
 import { bridgeToolName } from './antigravity-steps'
 import {
@@ -103,12 +103,10 @@ const AGY_AUTO_COMPACT_ENV = 'AGY_CLI_AUTO_COMPACT_OVERRIDE'
  *  not seen yet is bounded by Bridge's own window, as a Claude model whose
  *  window is unknown. */
 const agyModelWindows = new Map<string, number>()
-/** The title of agy 1.5.20's /rewind picker (live 02.12). */
-const AGY_REWIND_PICKER = 'Rewind Conversation'
 /** agy 1.5.20's answer to /compact with nothing to compact (live 02.12). */
 const AGY_NOTHING_TO_COMPACT = 'Nothing to compact yet'
-/** How long one wait of the /rewind watch lasts before it is armed again. */
-const REWIND_WATCH_MS = 24 * 3600_000
+/** How long one wait of the native resume picker lasts before rearming. */
+const RESUME_WATCH_MS = 24 * 3600_000
 /** Bounds one Esc's wait for agy's prompt to be drawn again (a single redraw). */
 const AGY_PANEL_CLOSE_MS = 1000
 const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
@@ -295,6 +293,16 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let identityPublicationPending = false
   const identity = new AntigravityConversationIdentity()
   const rewindLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
+  const rewind = new AntigravityRewind(
+    (id, from) => session && awaitTerminalCommandHistory(session, 'rewind', from, id),
+    (id, outcome, from, to) => {
+      if (!session) return
+      if (outcome === 'new-conversation') adopt({ conversationId: to })
+      if (outcome === 'unchanged') cancelTerminalCommand(session, 'rewind', id)
+      else settleTerminalCommand(session, 'rewind', from, Date.now(), id)
+      rewindLog.cancel()
+    },
+  )
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
   let inTurn = false
@@ -412,7 +420,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // and the boundary says it was asked for, as Claude's manual compaction.
     nextTranscript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     nextTranscript.rewound = () => {
-      if (session && settleTerminalCommandHistory(session, 'rewind', id)) rewindLog.cancel()
+      if (conversation?.transcript === nextTranscript) rewind.historyChanged(id)
     }
     if (!session) throw new Error('Session not registered')
     // /clear starts an independent history; resuming the old one must not
@@ -1032,6 +1040,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     clearTimeout(authTimer)
     endWaits()
     refusalScreen.dispose()
+    rewind.dispose()
     cliLife.abort()
     drain()
     if (session) {
@@ -1143,14 +1152,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     const write = pty.write.bind(pty)
-    let rewindId: string | undefined
     let resumeId: string | undefined
-    let rewindPicker: { id?: string; selected: boolean } | undefined
     let resumePicker: { id?: string; selected: boolean } | undefined
     pty.write = (data) => {
       const text = typeof data === 'string' ? data : data.toString('utf8')
-      if (rewindPicker && !rewindPicker.selected && /[\r\n]/.test(text) && conversation)
-        rewindLog.arm(conversation.nativeId)
+      if (rewind.input(text) && conversation) rewindLog.arm(conversation.nativeId)
       try {
         write(data)
       } catch (error) {
@@ -1158,15 +1164,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         throw error
       }
       identity.input(text)
-      // Only Enter confirms a selection in agy's picker. Esc/Ctrl+C close it
-      // without selecting anything (interactive 1.5.20); arrows do neither.
-      if (rewindPicker && /[\r\n]/.test(text) && !rewindPicker.selected) {
-        rewindPicker.selected = true
-        // Selection fills the native prompt, which then omits the empty-prompt
-        // shortcut hint. Arm before the next turn can change native history.
-        if (session && conversation && rewindPicker.id)
-          awaitTerminalCommandHistory(session, 'rewind', conversation.nativeId, rewindPicker.id)
-      }
       if (resumePicker && /[\r\n]/.test(text)) {
         resumePicker.selected = true
         const command = resumeCommand
@@ -1201,7 +1198,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     driverSettles(session, (command) => {
       if (command.source !== 'rewind') rewindLog.cancel()
       if (command.source === 'compact') refusalScreen.delivered(command.id)
-      if (command.source === 'rewind') rewindId = command.id
+      if (command.source === 'rewind' && conversation) rewind.delivered(command.id, conversation.nativeId)
       if (command.source === 'resume') {
         resumeId = command.id
         resumeCommand = { id: command.id, target: command.target, selected: false }
@@ -1233,6 +1230,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       outputArrived(data)
       refusalScreen.resize(pty.cols, pty.rows)
       refusalScreen.output(data)
+      rewind.resize(pty.cols, pty.rows)
+      rewind.output(data)
       authTail = (authTail + data).slice(-8192)
       if (/https:\/\/(?:accounts\.google\.com|antigravity\.google)\//.test(authTail)) {
         authTail = ''
@@ -1240,30 +1239,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
     })
     prepareAtFirstPrompt(session, (control) => loadBridgeTools(prompt, control))
-    // Enter fills agy's prompt; only a later native history change confirms
-    // the rewind. Dismissal is final and must not restore a draft.
-    void (async () => {
-      while (!cliLife.signal.aborted) {
-        if (!(await nextOutput(AGY_REWIND_PICKER, REWIND_WATCH_MS, cliLife.signal))) continue
-        rewindPicker = { id: rewindId, selected: false }
-        const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
-        if (closed && session && rewindPicker.id) {
-          if (!rewindPicker.selected) {
-            cancelTerminalCommand(session, 'rewind', rewindPicker.id)
-            rewindLog.cancel()
-          }
-        }
-        rewindPicker = undefined
-      }
-    })()
     // The native list and its aliases own the same resume receipt. An idle
     // native ID, published by adopt(), confirms selection; closing a list
     // without that transition cannot manufacture a committed outcome.
     void (async () => {
       while (!cliLife.signal.aborted) {
-        if (!(await nextOutput('Type to search conversations', REWIND_WATCH_MS, cliLife.signal))) continue
+        if (!(await nextOutput('Type to search conversations', RESUME_WATCH_MS, cliLife.signal))) continue
         resumePicker = { id: resumeId, selected: false }
-        const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
+        const closed = await nextOutput(AGY_PROMPT_READY, RESUME_WATCH_MS, cliLife.signal)
         if (closed && session && resumePicker.id) {
           if (resumePicker.selected) awaitTerminalCommandHistory(session, 'resume', undefined, resumePicker.id)
           else if (cancelTerminalCommand(session, 'resume', resumePicker.id)) {
@@ -1283,17 +1266,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         .then(([id]) => defaultModel(id, false))
         .catch(() => diagnostic('default model unavailable'))
     timer = setInterval(() => {
-      // Prefer an observed history change. A process-confirmed revert can also
-      // finish without a journal append when the selected point is current.
       drain()
       try {
         const fork = rewindLog.poll()
         if (fork && conversation?.nativeId === fork.from) {
-          // adopt keeps the native source and projected journal together.
-          // A stale/child hook never authorizes this transition.
-          if (fork.to !== fork.from) adopt({ conversationId: fork.to })
-          settleTerminalCommandHistory(session!, 'rewind', fork.from)
-          rewindLog.cancel()
+          rewind.confirm(fork)
         }
       } catch {
         diagnostic('rewind provenance unavailable')
