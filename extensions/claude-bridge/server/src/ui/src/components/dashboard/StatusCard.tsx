@@ -14,7 +14,16 @@ interface StatusCardProps {
   children?: ComponentChildren
 }
 
-export function StatusCard({ icon, iconColor, title, titleExtra, items, status = 'ok', action, children }: StatusCardProps) {
+export function StatusCard({
+  icon,
+  iconColor,
+  title,
+  titleExtra,
+  items,
+  status = 'ok',
+  action,
+  children,
+}: StatusCardProps) {
   return (
     <Card className={styles.statusCard}>
       <div class={styles.cardHeader}>

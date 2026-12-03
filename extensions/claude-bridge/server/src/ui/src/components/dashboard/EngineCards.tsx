@@ -169,7 +169,8 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
                         : ''}
                   </div>
                   <div class={styles.reset}>
-                    Resets {window.resetsAt ? shortTimestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
+                    Resets{' '}
+                    {window.resetsAt ? shortTimestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
                   </div>
                 </div>
               )
