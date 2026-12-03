@@ -76,6 +76,7 @@ export interface AgentEngineInfo {
   saysNoPlanLimits: boolean
   /** The native CLI delegates permission enforcement to the client gateway. */
   workspacePermissionsFollowMode?: boolean
+  immediateClarification?: boolean
   /** Native interactive commands; absent on legacy servers. */
   slashCommands?: readonly { name: string; description: string }[]
   /** Price table of the engine's usage lines (server shared/engine-pricing.ts); absent from older servers. */
@@ -102,7 +103,7 @@ export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
     id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
     cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
     consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
-    workspacePermissionsFollowMode: true, slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
+    workspacePermissionsFollowMode: true, immediateClarification: true, slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
   },
 ]
 
@@ -532,7 +533,7 @@ export interface KaminBridgeApi {
   warmSession(tabId: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string): void
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt'): void
+  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'steer'): void
   onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
   resize(tabId: string, cols: number, rows: number): void
   onOutput(callback: (tabId: string, data: string) => void): () => void

@@ -25,6 +25,7 @@ interface Submission {
   uuid?: string
   warning?: string
   interrupt?: boolean
+  steer?: boolean
   /** Not sent: the client puts the text back into its input. */
   rejected?: boolean
   /** Server time of acceptance: lets a client settle a lost receipt from the transcript. */
@@ -65,6 +66,9 @@ export interface SubmissionTransport {
   /** Why the CLI's prompt does not take a line now (a picker or panel is
    *  open), or has not shown again since the hand-off at `since`. */
   readonly promptWait?: (since: number) => string | undefined
+  /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
+  readonly steer?: (text: string, accepted: () => void, dropped: () => void) => boolean
+  readonly steerWait?: () => string | undefined
 }
 
 /** A text handed to the CLI whose stored prompt row is not seen yet. */
@@ -307,6 +311,14 @@ export class CliSubmissions {
     if (action === 'cancel' && item.state === 'queued') {
       item.state = 'cancelled'
       this.emit(item)
+    } else if (action === 'steer' && item.state === 'queued') {
+      if (!this.mod.steer || SLASH_COMMAND.test(item.userText)) {
+        item.warning = 'Immediate clarification is unavailable for this message; it remains queued for the next turn.'
+        this.emit(item)
+        return
+      }
+      item.steer = true
+      this.drain()
     } else if (action === 'push') this.drain()
     else if (action === 'interrupt' && ['queued', 'native'].includes(item.state)) {
       if (this.abort() && item.state === 'queued') item.interrupt = true
@@ -416,14 +428,23 @@ export class CliSubmissions {
       this.dispatching = undefined
       this.emit(sent)
     }
-    const item = [...this.items.values()].find((i) => i.state === 'queued')
+    const queued = [...this.items.values()].filter((i) => i.state === 'queued')
+    const item = queued.find((i) => i.steer) ?? queued[0]
     if (!item) return
     const wait = (warning: string) => {
       if (item.warning === warning) return
       item.warning = warning
       this.emit(item)
     }
-    if (this.mod.holdsWhileBusy) {
+    const steering = !!item.steer && this.busy() && !!this.mod.steer
+    if (steering) {
+      const why = this.mod.steerWait?.()
+      if (why) {
+        wait(why)
+        return
+      }
+    }
+    if (this.mod.holdsWhileBusy && !steering) {
       // Queued until the turn ends, or its interruption does, and the CLI's
       // prompt takes a line again (no picker or panel): then at once.
       const now = Date.now()
@@ -494,11 +515,18 @@ export class CliSubmissions {
     item.state = command ? 'fallback' : 'sending'
     item.warning = undefined
     this.emit(item)
-    if (!this.busy()) {
+    if (steering || !this.busy()) {
       this.handOffAt = Date.now()
       if (!command) this.handedOff(item)
       const accepted = () => {
         this.accepted(item)
+      }
+      if (steering) {
+        // The coordinator owns paste + the driver's immediate-submit key as
+        // one transaction. Only a native prompt row marks this message read.
+        if (!this.mod.steer!(item.text, accepted, () => this.dropped(item)))
+          this.dropped(item, 'Not sent: the CLI could not accept the immediate clarification.')
+        return
       }
       // Only a transport that can drop a text before the CLI got it reports so.
       if (

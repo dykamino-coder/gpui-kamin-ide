@@ -11,7 +11,7 @@ import { sendMessageToTab } from '../../lib/send-message'
 
 export interface TabSendHandle {
   buildMessage: (textarea: HTMLTextAreaElement | null) => string | null
-  sendToTerminal: (tabId: string, message: string) => void
+  sendToTerminal: (tabId: string, message: string, steer?: boolean) => void
   stop: (tabId: string) => void
   clearInput: (textarea: HTMLTextAreaElement | null) => void
 }
@@ -57,8 +57,8 @@ export function useTabSend(bridge: KaminBridgeApi): TabSendHandle {
     attachSignal.value = []
   }
 
-  function sendToTerminal(tabId: string, message: string): void {
-    sendMessageToTab(bridge, tabId, message)
+  function sendToTerminal(tabId: string, message: string, steer = false): void {
+    sendMessageToTab(bridge, tabId, message, steer)
   }
 
   function stop(tabId: string): void {

@@ -1160,7 +1160,7 @@ export class ConnectionManager {
     }
   }
 
-  submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt'): void {
+  submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt' | 'steer'): void {
     if (this.outbox.has(id)) {
       // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
       const held = action === 'cancel' ? this.outbox.cancel(id) : undefined

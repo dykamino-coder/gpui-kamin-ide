@@ -171,7 +171,7 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
 
   ipcMain.on(
     'submission-action',
-    (_event: IpcMainEvent, tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt') => {
+    (_event: IpcMainEvent, tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'steer') => {
       tm()?.submissionAction(tabId, id, action)
     },
   )

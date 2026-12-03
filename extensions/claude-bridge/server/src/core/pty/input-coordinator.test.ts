@@ -66,6 +66,19 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each(['\r', '\x1bm'])('serializes paste and submit key %j before the next message', (key) => {
+    const f = fakePty()
+    const accepted = vi.fn()
+    submitCoordinatedText(f.session, 'first', accepted, undefined, key)
+    submitCoordinatedText(f.session, 'second')
+    finishSubmission(f, 'first')
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(true)
+    expect(f.writes.slice(0, 3)).toEqual(['\x15', '\x1b[200~first\x1b[201~', key])
+    finishSubmission(f, 'second')
+    expect(f.writes).toContain('\x1b[200~second\x1b[201~')
+    expect(f.writes.at(-1)).toBe('\r')
+    clearSessionInputState(f.session)
+  })
   it.each([
     ['Esc then delayed Ctrl+U', '\x1b', 1500, '\x15', false],
     ['Esc then Ctrl+U', '\x1b', 0, '\x15', false],

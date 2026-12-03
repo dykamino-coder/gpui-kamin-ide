@@ -28,7 +28,7 @@ export type ClientMessage =
   | {
       type: 'session:submission-action'
       id: string
-      action: 'cancel' | 'push' | 'interrupt'
+      action: 'cancel' | 'push' | 'interrupt' | 'steer'
     }
   | { type: 'session:resize'; cols: number; rows: number }
   | {

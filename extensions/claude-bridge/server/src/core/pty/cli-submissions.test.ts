@@ -62,6 +62,54 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('prioritizes an immediate clarification while preserving the ordinary next turn', () => {
+    const f = fixture()
+    const steer = vi.fn((_text, accepted) => {
+      accepted()
+      return true
+    })
+    Object.assign(f.mod, { holdsWhileBusy: true, steer })
+    f.queue.submit('next', 'next turn')
+    f.queue.submit('urgent', 'skip the next tool')
+    expect(steer).not.toHaveBeenCalled()
+    f.queue.action('urgent', 'steer')
+    f.queue.action('urgent', 'steer')
+    expect(steer).toHaveBeenCalledExactlyOnceWith('skip the next tool', expect.any(Function), expect.any(Function))
+    expect(f.mod.submit).not.toHaveBeenCalled()
+    expect(f.mod.arm).not.toHaveBeenCalled()
+    expect(f.frames.filter((frame) => frame.id === 'urgent').at(-1)?.state).toBe('sending')
+    f.queue.transcript([prompt('skip the next tool', 'native-urgent')])
+    expect(f.frames.filter((frame) => frame.id === 'urgent').at(-1)).toMatchObject({
+      state: 'read',
+      uuid: 'native-urgent',
+    })
+    expect(f.frames.filter((frame) => frame.id === 'next').at(-1)?.state).toBe('queued')
+    f.queue.close()
+  })
+  it.each(['dialog', 'draft', 'transaction', 'slash', 'unsupported'] as const)(
+    'holds immediate clarification when blocked by %s, without losing cancellation',
+    (guard) => {
+      const f = fixture()
+      const steer = vi.fn(() => true)
+      Object.assign(f.mod, {
+        holdsWhileBusy: true,
+        steer,
+        steerWait: () => (guard === 'dialog' ? 'Waiting for dialog' : undefined),
+      })
+      if (guard === 'draft') input.rawInputDirty = true
+      if (guard === 'transaction') input.activeKind = 'user'
+      if (guard === 'unsupported') Object.assign(f.mod, { steer: undefined })
+      f.queue.submit('held', guard === 'slash' ? '/compact' : 'clarify')
+      f.queue.action('held', 'steer')
+      vi.advanceTimersByTime(500)
+      expect(steer).not.toHaveBeenCalled()
+      expect(f.mod.submit).not.toHaveBeenCalled()
+      expect(f.frames.filter((frame) => frame.id === 'held').at(-1)?.state).toBe('queued')
+      f.queue.action('held', 'cancel')
+      expect(f.frames.filter((frame) => frame.id === 'held').at(-1)?.state).toBe('cancelled')
+      f.queue.close()
+    },
+  )
   it.each(
     [32, 255, 256, 257].flatMap((count) =>
       ['committed', 'rejected', 'cancelled'].map((outcome) => ({ count, outcome })),

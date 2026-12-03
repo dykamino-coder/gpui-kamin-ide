@@ -3,7 +3,7 @@ export type ClientMessage =
   | { type: 'session:create'; token: string; cwd?: string; cols?: number; rows?: number }
   | { type: 'session:input'; data: string }
   | { type: 'session:submitText'; data: string; submissionId?: string }
-  | { type: 'session:submission-action'; id: string; action: 'cancel' | 'push' | 'interrupt' }
+  | { type: 'session:submission-action'; id: string; action: 'cancel' | 'push' | 'interrupt' | 'steer' }
   | { type: 'session:resize'; cols: number; rows: number }
   | { type: 'mcp:response'; sessionId?: string; requestId: string; result: unknown }
   | { type: 'mcp:denied'; sessionId?: string; requestId: string; reason: string }

@@ -95,6 +95,8 @@ export interface EngineChatTraits {
   readonly slashCommands?: readonly { name: string; description: string }[]
   /** The native CLI delegates permission enforcement to the client gateway. */
   readonly workspacePermissionsFollowMode?: boolean
+  /** The native CLI accepts an immediate clarification during a running turn. */
+  readonly immediateClarification?: boolean
 }
 
 // Names found in the official 1.5.20 binary, meaning inferred from the name
@@ -332,6 +334,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       cliName: 'Antigravity CLI',
       modes: 'session',
       workspacePermissionsFollowMode: true,
+      immediateClarification: true,
       slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
       reportsEffort: true,
       consoleModeHint: null,

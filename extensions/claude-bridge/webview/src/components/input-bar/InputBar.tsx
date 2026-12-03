@@ -30,6 +30,7 @@ import { showToast } from '../../signals/toasts'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
 import { useAppendToInputBridge } from './useAppendToInputBridge'
 import { useInputDraft } from './useInputDraft'
+import { engineInfo } from '../../signals/agent'
 
 export function InputBar(): JSX.Element {
   const bridge = useBridge()
@@ -72,6 +73,7 @@ export function InputBar(): JSX.Element {
   // and the user has no way to interrupt a long think.
   const isActivityWorking = tabId ? (tabWorking.value.get(tabId) ?? false) : false
   const isBusy = !isDisconnected && (!isPromptReady || isActivityWorking)
+  const canSteer = isBusy && !!engineInfo(tab?.engine).immediateClarification
   // The chat still shows the PREVIOUS session while a big one replays, but
   // `activeTabId` already points at the new one. Sending in that window delivers
   // the message to a session the user cannot see — so hold until the view and
@@ -100,7 +102,7 @@ export function InputBar(): JSX.Element {
     setHasText(false)
   }
 
-  function handleButtonClick(): void {
+  function handleButtonClick(steer = false): void {
     if (!tabId || tab?.resumeNotFound || atSessionLimit) return
     // Stop must work even while the transcript is still downloading — a resumed
     // session can be mid-generation during that 15-20s window, which is exactly
@@ -124,11 +126,17 @@ export function InputBar(): JSX.Element {
     history.reset(tabId)
     // The visual queue is handled inside the shared send path (see
     // `lib/send-message.ts`), so a scripted send queues identically.
-    send.sendToTerminal(tabId, message)
+    send.sendToTerminal(tabId, message, steer)
     clearAndReset()
   }
 
   function handleKeyDown(e: KeyboardEvent): void {
+    if (canSteer && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'm') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (hasText) handleButtonClick(true)
+      return
+    }
     if (slashState.visible) {
       const handled = slashHandlers.onKeyDown(e)
       if (handled) {
@@ -233,9 +241,14 @@ export function InputBar(): JSX.Element {
             onKeyDown={handleKeyDown}
             onPaste={onPaste}
           />
-          {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} onClick={handleButtonClick} />}
+          {!atSessionLimit && <SendButton mode={sendMode} queueCount={qCount} onClick={() => handleButtonClick()} />}
         </div>
         {!atSessionLimit && <InputControls />}
+        {canSteer && (
+          <div class="input-steering-hint" role="status">
+            Alt+M: clarify the current turn · Enter: queue the next turn
+          </div>
+        )}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete

@@ -1116,6 +1116,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // each only at that prompt (terminal-delivery.ts).
     control = new SessionCliControl(session, undefined, undefined, {
       holdQueue: true,
+      steering: {
+        key: '\x1bm',
+        wait: () =>
+          promptFooter.arrowsNavigate()
+            ? 'Waiting for the CLI dialog to close before sending the immediate clarification.'
+            : undefined,
+      },
       promptWait: (since) => {
         const why = promptFooter.wait(since)
         return why && `Waiting for Antigravity: ${why}.`

@@ -49,7 +49,11 @@ export class SessionCliControl {
      *  Bridge queues every message (terminal-delivery.ts). `promptWait(since)`
      *  is the driver's word on its CLI's screen: why its prompt does not take a
      *  line now, or has not shown again since Bridge's last hand-off at `since`. */
-    options: { holdQueue?: boolean; promptWait?: (since: number) => string | undefined } = {},
+    options: {
+      holdQueue?: boolean
+      promptWait?: (since: number) => string | undefined
+      steering?: { key: string; wait: () => string | undefined }
+    } = {},
   ) {
     controls.set(session, this)
     this.parser = new ProgramStatusParser(
@@ -60,7 +64,17 @@ export class SessionCliControl {
     if (this.holdQueue)
       this.submissions = new CliSubmissions(
         session,
-        terminalDelivery(session, options.promptWait),
+        terminalDelivery(
+          session,
+          options.promptWait,
+          options.steering && {
+            ...options.steering,
+            wait: () =>
+              this.osc === 'blocked'
+                ? 'Waiting for the CLI permission dialog before sending the immediate clarification.'
+                : options.steering!.wait(),
+          },
+        ),
         () => this.busy(),
         // "Send now" on a queued message: Stop the turn; it goes once it ended.
         () => this.busy() && writeInputToSession(session, '\x03'),

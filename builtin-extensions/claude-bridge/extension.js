@@ -44283,6 +44283,7 @@ var KNOWN_ENGINES = [
     saysNoPlanLimits: false,
     pricing: "google",
     workspacePermissionsFollowMode: true,
+    immediateClarification: true,
     slashCommands: ANTIGRAVITY_CHAT_COMMANDS
   }
 ];

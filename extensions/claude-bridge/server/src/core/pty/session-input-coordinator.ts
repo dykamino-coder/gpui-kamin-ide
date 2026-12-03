@@ -22,6 +22,8 @@ interface QueuedSubmission {
    *  was dropped before that (Ctrl+C, a failed preparation, teardown). */
   written?: (sent: boolean) => void
   prepare?: PrepareSubmission
+  /** A driver's native immediate-submit key; normal messages use Enter. */
+  submitKey?: string
 }
 
 /** Drops queued messages, telling each sender it was not sent. */
@@ -409,7 +411,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       let submitted = false
       if (session.state === 'running') {
         try {
-          session.pty.write('\r')
+          session.pty.write(active.submitKey ?? '\r')
           active.fired = true
           state.promptReady = false
           submitted = true
@@ -502,11 +504,12 @@ export function submitCoordinatedText(
   text: string,
   written?: (sent: boolean) => void,
   prepare?: PrepareSubmission,
+  submitKey?: string,
 ): void {
   if (session.state !== 'running') return written?.(false)
   const state = inputState(session)
   cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text, written, prepare }
+  const queued: QueuedSubmission = { kind: 'user', text, written, prepare, submitKey }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
   if (!state.promptObserved || state.active || state.preparation) {
