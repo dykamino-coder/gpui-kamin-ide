@@ -37,6 +37,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The event's base SHA is the base at the last pull request update.
+          # The merge candidate's first parent is the base it was built on.
+          if git rev-parse -q --verify HEAD^2 >/dev/null; then
+            PR_BASE_SHA="$(git rev-parse HEAD^1)"
+          fi
           changed_files="$RUNNER_TEMP/metadata-files.txt"
           git diff --name-only "$PR_BASE_SHA...HEAD" > "$changed_files"
           release_change="$(node scripts/release/change-cli.mjs \
