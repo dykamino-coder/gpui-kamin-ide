@@ -57,11 +57,22 @@ describe('browser host effects', () => {
     expect([...plain[0]!.parentElement!.children]).toEqual(plain)
   })
 
-  it('keeps an error modal even without actions', () => {
-    const { effect } = host()
-    effect('message', { level: 'error', text: 'Delivery failed.', actions: [] })
-    expect(modal).toHaveLength(1)
-    expect(plain).toHaveLength(0)
+  it.each([{ actions: undefined }, { actions: [] }])('keeps failures visible without blocking the page ($actions)', async ({ actions }) => {
+    const { effect, posted } = host()
+    effect('message', { level: 'error', text: 'Command outcome unknown. Check before retrying.', actions })
+    effect('message', { level: 'info', text: 'Workspace connected.' })
+    expect(modal).toHaveLength(0)
+    expect(plain).toHaveLength(2)
+    expect(plain[0]!.parentElement).toBe(plain[1]!.parentElement)
+    expect(plain[0]!.textContent).toContain('Command outcome unknown. Check before retrying.')
+    await vi.advanceTimersByTimeAsync(NOTICE_MS * 2)
+    expect(document.querySelectorAll('dialog')).toHaveLength(1)
+    expect(plain[0]!.isConnected).toBe(true)
+    plain[0]!.querySelector('button')!.click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(posted).toHaveLength(2)
+    expect(posted.every(frame => (frame as { args: unknown[] }).args[1] === null)).toBe(true)
   })
 
   it('draws its notices and dialogs in the chat theme, not as bare browser dialogs', () => {
@@ -72,7 +83,7 @@ describe('browser host effects', () => {
     expect(style).toContain('dialog.browser-effect{background:var(--bg-primary)')
     expect(style).toContain('border-left:3px solid var(--accent-primary)')
     expect(plain[0]!.classList.contains('browser-effect')).toBe(true)
-    expect(modal[0]!.classList.contains('level-error')).toBe(true)
+    expect(plain[1]!.classList.contains('level-error')).toBe(true)
     // Still the "Dismiss" button a user and the acceptance runner find by name.
     const dismiss = plain[0]!.querySelector('button')!
     expect(dismiss.textContent).toBe('Dismiss')

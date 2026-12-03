@@ -169,16 +169,15 @@ export function installBrowserEffects(api: WebviewApi): void {
       dialog.addEventListener('cancel', event => { event.preventDefault(); finish(undefined, new Error('Browser action cancelled')) })
       dialog.addEventListener('close', () => finish(undefined, new Error('Browser connection closed')))
       dialogs.add(dialog)
-      // A notice with no choice to make and nothing gone wrong (how a message
-      // was delivered) must not block the page (Stop, the input): it shows in
-      // a corner stack, under any earlier one, and goes away by itself. An
-      // error, or a message with choices, stays modal until answered.
-      if (operation === 'message' && payload.level !== 'error' && !(Array.isArray(payload.actions) && payload.actions.length)) {
+      // Notification severity does not require a decision. Keep the page
+      // usable, including Stop and recovery actions, while failures remain
+      // visible until dismissed. Only effects requiring input are modal.
+      if (operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)) {
         dialog.classList.add('browser-notice')
         Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'auto' })
         noticeStack().append(dialog)
         dialog.show()
-        setTimeout(() => finish(null), NOTICE_MS)
+        if (payload.level !== 'error') setTimeout(() => finish(null), NOTICE_MS)
       } else {
         document.body.append(dialog)
         dialog.showModal()
