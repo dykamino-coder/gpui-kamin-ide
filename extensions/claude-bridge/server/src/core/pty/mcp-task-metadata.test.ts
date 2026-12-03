@@ -1,0 +1,141 @@
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { errorLog } from '../logging'
+import { McpTaskStore, TASK_LIMITS } from './mcp-task-store'
+
+vi.mock('../logging', () => ({ errorLog: vi.fn() }))
+let directory: string
+let store: McpTaskStore
+const limits = { ...TASK_LIMITS }
+beforeEach(async () => {
+  directory = await fs.mkdtemp(path.join(os.tmpdir(), 'task-metadata-'))
+  store = new McpTaskStore(directory)
+})
+afterEach(async () => {
+  vi.restoreAllMocks()
+  Object.assign(TASK_LIMITS, limits)
+  await fs.rm(directory, { recursive: true, force: true })
+})
+
+describe('task payload and capacity metadata have independent recovery', () => {
+  for (const fault of ['open', 'file-sync', 'directory-sync'] as const)
+    it.each(['working', 'completed', 'failed', 'cancelled'] as const)(
+      `indexes readable legacy %s records during metadata ${fault} failure`,
+      async (status) => {
+        const task = await store.create('owner', 'Bash', {})
+        if (status !== 'working')
+          await store.update('owner', task.taskId, (value) => {
+            value.status = status
+          })
+        for (const name of await fs.readdir(directory))
+          if (!name.endsWith('.json')) await fs.unlink(path.join(directory, name))
+        const open = fs.open.bind(fs)
+        const failure = vi.spyOn(fs, 'open').mockImplementation((async (file: any, ...args: any[]) => {
+          if (fault === 'open' && !String(file).endsWith('.json')) throw new Error('metadata disk full')
+          const handle = await (open as any)(file, ...args)
+          if (
+            (fault === 'file-sync' && String(file).endsWith('.owner')) ||
+            (fault === 'directory-sync' && String(file) === directory)
+          )
+            vi.spyOn(handle, 'sync').mockRejectedValue(new Error('metadata sync failed'))
+          return handle
+        }) as any)
+        for (let restart = 0; restart < 2; restart++) {
+          store = new McpTaskStore(directory)
+          for (let read = 0; read < 2; read++) expect(await store.get('owner', task.taskId)).toMatchObject({ status })
+          expect(await store.commands('owner')).toHaveLength(1)
+        }
+        expect(errorLog).toHaveBeenCalledWith('Task reservation metadata repair failed; will retry', expect.any(Object))
+        failure.mockRestore()
+        expect(await store.get('owner', task.taskId)).toMatchObject({ status })
+      },
+    )
+
+  it.each(['file', 'directory'] as const)(
+    'rolls back new owner files when %s sync fails before indexing',
+    async (stage) => {
+      const open = fs.open.bind(fs)
+      vi.spyOn(fs, 'open').mockImplementation((async (file: any, ...args: any[]) => {
+        const handle = await (open as any)(file, ...args)
+        if (
+          (stage === 'file' && String(file).endsWith('.owner')) ||
+          (stage === 'directory' && String(file) === directory)
+        )
+          vi.spyOn(handle, 'sync').mockRejectedValue(new Error('reservation sync failed'))
+        return handle
+      }) as any)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await expect(store.create('owner', 'Bash', {})).rejects.toThrow('reservation sync failed')
+        expect(await fs.readdir(directory)).toEqual([])
+      }
+    },
+  )
+
+  for (const status of ['completed', 'failed', 'cancelled'] as const)
+    for (const limit of ['owner', 'global'] as const)
+      it.each(['create', 'inline'] as const)(
+        `retains released ${limit} capacity for unreadable ${status} across restart and %s admission`,
+        async (admission) => {
+          TASK_LIMITS.activePerOwner = 2
+          TASK_LIMITS.active = limit === 'global' ? 2 : 20
+          const finished = await store.create('owner', 'Bash', {})
+          await store.update('owner', finished.taskId, (task) => {
+            task.status = status
+          })
+          await store.create('owner', 'Bash', {})
+          const read = fs.readFile.bind(fs)
+          vi.spyOn(fs, 'readFile').mockImplementation((async (file: any, ...args: any[]) => {
+            if (String(file).endsWith(finished.taskId + '.json')) throw new Error('temporary EIO')
+            return (read as any)(file, ...args)
+          }) as any)
+          for (let restart = 0; restart < 2; restart++) {
+            store = new McpTaskStore(directory)
+            const owner = limit === 'global' ? 'other' : 'owner'
+            if (admission === 'create') {
+              const next = await store.create(owner, 'Bash', {})
+              await expect(store.create(owner, 'Bash', {})).rejects.toMatchObject({ reason: 'active_' + limit })
+              await store.settle(owner, next.taskId, 'done')
+            } else {
+              const release = await store.acquireInline(owner)
+              await expect(store.acquireInline(owner)).rejects.toMatchObject({ reason: 'active_' + limit })
+              release()
+            }
+          }
+        },
+      )
+  it.each(['rename', 'directory-sync'] as const)(
+    'retries a failed settled marker %s without hiding the result',
+    async (fault) => {
+      TASK_LIMITS.activePerOwner = 1
+      const task = await store.create('owner', 'Bash', {})
+      const rename = fs.rename.bind(fs)
+      const open = fs.open.bind(fs)
+      let syncs = 0
+      const failure =
+        fault === 'rename'
+          ? vi.spyOn(fs, 'rename').mockImplementation((async (from: any, to: any) => {
+              if (String(to).endsWith('.settled')) throw new Error('marker rename failed')
+              return rename(from, to)
+            }) as any)
+          : vi.spyOn(fs, 'open').mockImplementation((async (file: any, ...args: any[]) => {
+              const handle = await (open as any)(file, ...args)
+              if (String(file) === directory && ++syncs > 1)
+                vi.spyOn(handle, 'sync').mockRejectedValue(new Error('marker directory sync failed'))
+              return handle
+            }) as any)
+      await store.settle('owner', task.taskId, 'accepted result')
+      expect(await store.get('owner', task.taskId)).toMatchObject({ status: 'completed' })
+      failure.mockRestore()
+      await store.get('owner', task.taskId) // Repair on the next operation.
+      const read = fs.readFile.bind(fs)
+      vi.spyOn(fs, 'readFile').mockImplementation((async (file: any, ...args: any[]) => {
+        if (String(file).endsWith(task.taskId + '.json')) throw new Error('temporary EIO')
+        return (read as any)(file, ...args)
+      }) as any)
+      store = new McpTaskStore(directory)
+      await expect(store.create('owner', 'Bash', {})).resolves.toMatchObject({ status: 'working' })
+    },
+  )
+})

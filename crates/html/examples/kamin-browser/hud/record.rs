@@ -1,15 +1,15 @@
 //! Session recording of the test browser, as JSON lines in `records\` next
-//! to the exe (`format` 2). Lines by `kind`:
+//! to the exe (`format` 3). Lines by `kind`:
 //! - `header`: page, window, display, build, machine, the OS event clock step;
 //! - `action`: one action of the owner (hover in/out with the element, press,
 //!   release, wheel, key, resize, open). `t` is when the OS queued its event,
 //!   `draw` the engine draw its work joins (as Blink's `frame_index`), `input`
-//!   gpui's dispatch of it, `response` the frame that presented that draw:
+//!   gpui's dispatch of it, `response` the render-return proxy for that draw:
 //!   input delay, handling, presentation delay (DevTools' interaction parts)
 //!   and the draw's wall time by root phase; `draw_shared_by`: actions whose
-//!   work joined that draw (its phases are theirs together, `handling_ms`
+//!   invalidating dispatch joined that draw (its phases are shared, `handling_ms`
 //!   each one's own); or `no_response` and why;
-//! - `frame`: a presented frame, the engine draws it painted, `invalidated_by`
+//! - `frame`: a submitted frame (presentation unconfirmed), its engine draws, `invalidated_by`
 //!   everything that asked for it (input dispatches with the actions joined
 //!   to its draws, the profiler panel's own ticks, `other`), `cause` the
 //!   first of input, panel, other present;
@@ -30,10 +30,16 @@
 //!
 //! Actions are held until the panel's tick and written joined, after that
 //! tick's frames, so `t` is not monotonic in the file: sort by it. Everything
-//! is written on the writer's thread. Nothing listens or writes while off.
+//! is written on the writer's thread. Listeners stay installed; admission is off
+//! outside a recording, before target queries or journal writes.
 //!
 //! Built and tested without `why-profiler`; only `input` (listeners, F9) needs it.
 
+#[cfg(test)]
+#[path = "record/cache_tests.rs"]
+mod cache_tests;
+#[path = "record/identity.rs"]
+mod identity;
 // The panel's listeners and F9: the only part that needs `why-profiler`.
 #[cfg(feature = "why-profiler")]
 #[path = "record/input.rs"]
@@ -43,13 +49,20 @@ mod join;
 #[cfg(test)]
 #[path = "record/join_tests.rs"]
 mod join_tests;
+#[path = "record/output.rs"]
+mod output;
 #[path = "record/parts.rs"]
 mod parts;
 #[cfg(test)]
 #[path = "record/queue_tests.rs"]
 mod queue_tests;
+#[path = "record/response.rs"]
+mod response;
 #[path = "sample.rs"]
 pub mod sample;
+#[cfg(test)]
+#[path = "record/storage_tests.rs"]
+mod storage_tests;
 #[path = "record/system.rs"]
 mod system;
 #[cfg(test)]
@@ -57,6 +70,10 @@ mod system;
 mod tests;
 #[cfg(all(test, feature = "why-profiler"))]
 pub use tests::JOURNAL;
+#[cfg(all(test, feature = "why-profiler"))]
+pub(crate) use tests::summary;
+#[path = "record/storage.rs"]
+mod storage;
 #[path = "record/writer.rs"]
 mod writer;
 
@@ -64,21 +81,19 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     sync::atomic::Ordering,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
 /// Bytes a session's parts may hold on disk (the `end` line aside).
 const LIMIT: u64 = 256 << 20;
-/// Pointer moves closer together than this are written as one.
-const MOVE_EVERY: Duration = Duration::from_millis(50);
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 pub struct Recorder {
     writer: writer::Writer,
     pub path: PathBuf,
     pub actions: u64,
     started: Instant,
-    last_move: Option<Instant>,
+    frames: u64,
     /// The node key under the pointer (hover in and out).
     under: Option<u64>,
     /// Actions waiting for their input dispatch and frame (`join`).
@@ -86,10 +101,12 @@ pub struct Recorder {
     /// The previous sample's input dispatches (a frame drawn after a tick
     /// was invalidated by an input of the sample before).
     inputs: Vec<sample::Input>,
+    window_links: std::collections::HashMap<Instant, Instant>,
+    covered: Instant,
     /// When the OS queued the event being handled now.
     os_time: fn() -> Option<Instant>,
     /// Set once the `end` line is written: the last part.
-    closed: Option<PathBuf>,
+    closed: Option<Result<PathBuf, String>>,
 }
 
 /// Where sessions go: `records\` next to the exe (outside any checkout).
@@ -100,16 +117,6 @@ pub fn folder() -> PathBuf {
 }
 
 impl Recorder {
-    /// A new session file whose first line is `header`.
-    pub fn start(header: Value) -> std::io::Result<Self> {
-        let dir = folder();
-        std::fs::create_dir_all(&dir)?;
-        let unix =
-            (SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)).map_or(0, |d| d.as_secs());
-        let path = dir.join(format!("session-{unix}.jsonl"));
-        Self::create(path, unix, header, LIMIT, system::os_event_time)
-    }
-
     fn create(
         path: PathBuf,
         unix: u64,
@@ -136,10 +143,12 @@ impl Recorder {
             path,
             actions: 0,
             started,
-            last_move: None,
+            frames: 0,
             under: None,
             pending: Vec::new(),
             inputs: Vec::new(),
+            window_links: Default::default(),
+            covered: started,
             os_time,
             closed: None,
         }
@@ -162,36 +171,6 @@ impl Recorder {
         self.writer.line(line);
     }
 
-    /// One action of the owner handled at `at`, with its fields; the OS
-    /// time of the event being handled is read now.
-    pub fn action(&mut self, action: &str, at: Instant, fields: Value) {
-        let os = (self.os_time)();
-        self.action_at(action, at, os, fields);
-    }
-
-    fn action_at(&mut self, action: &str, at: Instant, os: Option<Instant>, fields: Value) {
-        self.actions += 1;
-        let mut line = json!({"action": action});
-        merge(&mut line, fields);
-        self.pending.push(join::Pending {
-            at,
-            os,
-            draw: kamin_html::why::open_draw(),
-            line,
-            input: None,
-            waited: 0,
-        });
-    }
-
-    /// `true` when a pointer move at `at` is written (`MOVE_EVERY` apart).
-    fn thin_move(&mut self, at: Instant) -> bool {
-        let due = (self.last_move).is_none_or(|last| at.duration_since(last) >= MOVE_EVERY);
-        if due {
-            self.last_move = Some(at);
-        }
-        due
-    }
-
     /// The process and GPU load sampled now; the panel's line about the session.
     pub fn load(&mut self, load: Value) -> String {
         let mut line = json!({"t": self.ms(Instant::now()), "kind": "load"});
@@ -207,7 +186,7 @@ impl Recorder {
     }
 
     /// Write the waiting actions and the `end` line once; the last part.
-    fn close(&mut self, how: &str) -> PathBuf {
+    fn close(&mut self, how: &str) -> Result<PathBuf, String> {
         if let Some(path) = &self.closed {
             return path.clone();
         }
@@ -215,16 +194,17 @@ impl Recorder {
         // slowdown): they wait for room instead of being dropped, as the
         // `end` line does; the writer is joined next anyway.
         self.writer.wait_for_room();
-        self.answer(&[], &[], true);
+        self.answer(&[], &Default::default(), true);
         let t = self.ms(Instant::now());
-        let path =
-            (self.writer).finish(json!({"t": t, "actions": self.actions, "stopped_by": how}));
+        let path = (self.writer).finish(
+            json!({"t": t, "actions": self.actions, "frames": self.frames, "stopped_by": how}),
+        );
         self.closed = Some(path.clone());
         path
     }
 
     /// Close the session (its last frames written by the caller first); the last part.
-    pub fn stop(mut self) -> PathBuf {
+    pub fn stop(mut self) -> Result<PathBuf, String> {
         self.close("stop")
     }
 }
@@ -232,12 +212,13 @@ impl Recorder {
 /// A window or app closed without a stop: the session still ends.
 impl Drop for Recorder {
     fn drop(&mut self) {
-        self.close("drop");
+        let _ = self.close("drop");
     }
 }
 
 fn ms(d: Duration) -> f64 {
-    (d.as_secs_f64() * 1e6).round() / 1000.
+    // The nanosecond source decides rounding before floating-point display.
+    ((d.as_nanos() + 500) / 1000) as f64 / 1000.
 }
 
 fn merge(line: &mut Value, fields: Value) {

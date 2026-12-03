@@ -17,7 +17,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { mergeLoopbackNoProxy } from '../config/no-proxy'
+import { engineNetworkEnvironment } from '../network/environment'
 import { codexUserConfig, renderToml } from './config-toml'
 import { CODEX_HOME_LOCK_FILE } from './codex-home-lock'
 import type { ModelCatalog } from './model-catalog'
@@ -146,8 +146,6 @@ const INHERITED_ENV = [
   'CODEX_CA_CERTIFICATE',
 ]
 
-const PROXY_VARS = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']
-
 /** Codex (rustls) reads extra trust roots from this variable, added to the native roots. */
 export const CODEX_CA_ENV = 'CODEX_CA_CERTIFICATE'
 
@@ -156,13 +154,7 @@ export const CODEX_CA_ENV = 'CODEX_CA_CERTIFICATE'
  * the Bridge codex child and the admin terminal, where `codex login` runs.
  */
 export function applyCodexNetworkEnv(env: Record<string, string>): void {
-  // Inherited proxies get the same loopback bypass as dashboard-configured
-  // ones: MCP calls to Bridge on 127.0.0.1 must never enter the proxy.
-  if (PROXY_VARS.some((key) => env[key])) mergeLoopbackNoProxy(env)
-  // The dashboard CA reaches Node children as NODE_EXTRA_CA_CERTS; codex's
-  // HTTP stack ignores that and reads CODEX_CA_CERTIFICATE (codex-rs
-  // http-client/src/custom_ca.rs, fallback SSL_CERT_FILE).
-  if (env.NODE_EXTRA_CA_CERTS && !env[CODEX_CA_ENV]) env[CODEX_CA_ENV] = env.NODE_EXTRA_CA_CERTS
+  engineNetworkEnvironment('codex', env)
 }
 
 export interface CodexEnvOptions {

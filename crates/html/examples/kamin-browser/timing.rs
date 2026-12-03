@@ -36,63 +36,44 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
         view.timing_plain = options.plain;
         view.preset_width = Some(options.width);
         view.journal = Some(journal.clone());
-        view.resize(window, cx);
+        view.relayout(window, cx);
     });
     let view = view.downgrade();
     window
         .spawn(cx, async move |cx| {
             // Settle chrome before opening; this delay is not a measured frame.
-            cx.background_executor()
-                .timer(Duration::from_millis(100))
-                .await;
+            let mut received =
+                crate::source_event::timer(cx.background_executor(), Duration::from_millis(100))
+                    .await;
             'pages: for (index, path) in queue.into_iter().enumerate() {
+                if index > 0 {
+                    received =
+                        crate::source_event::timer(cx.background_executor(), Duration::ZERO).await;
+                }
+                let start = received.start;
                 for action in 0..=20 {
-                    let requested = view.update_in(cx, |view, window, cx| {
-                        if action == 0 {
-                            view.current = Some(path.clone());
-                            view.selected = index;
-                            view.reload(window, cx);
-                            view.resize(window, cx);
-                            journal.metadata(serde_json::json!({"plain": options.plain}));
-                        } else if action <= 10 {
+                    let requested = cx.update(|window, cx| {
+                        let Some(entity) = view.upgrade() else {
+                            return Some("Scenario browser closed".to_owned());
+                        };
+                        if (1..=10).contains(&action) {
                             journal.step("wheel", action);
-                            let before = view
-                                .page
-                                .as_ref()
-                                .map(|page| page.read(cx).document().root_scroll_offset());
-                            let x = if options.plain {
-                                0.
+                            wheel(&entity, options.plain, &journal, window, cx);
+                            return entity.read(cx).error.clone();
+                        }
+                        entity.update(cx, |view, cx| {
+                            if action == 0 {
+                                view.current = Some(path.clone());
+                                view.selected = index;
+                                view.reload_started(start, window, cx);
+                                view.relayout(window, cx);
+                                journal.metadata(serde_json::json!({"plain": options.plain}));
                             } else {
-                                viewport::SIDEBAR_WIDTH
-                            };
-                            let y = if options.plain {
-                                0.
-                            } else {
-                                viewport::TOOLBAR_HEIGHT
-                            };
-                            window.dispatch_event(
-                                PlatformInput::ScrollWheel(ScrollWheelEvent {
-                                    position: point(px(x + 40.), px(y + 40.)),
-                                    delta: ScrollDelta::Lines(point(0., -3.)),
-                                    modifiers: Modifiers::default(),
-                                    touch_phase: gpui::TouchPhase::Moved,
-                                }),
-                                cx,
-                            );
-                            let after = view
-                                .page
-                                .as_ref()
-                                .map(|page| page.read(cx).document().root_scroll_offset());
-                            journal.metadata(serde_json::json!({"wheel_changed": before != after}));
-                            // Short pages still get an unchanged frame, explicitly marked.
-                            if before == after {
+                                journal.step("repaint", action - 10);
                                 window.refresh();
                             }
-                        } else {
-                            journal.step("repaint", action - 10);
-                            window.refresh();
-                        }
-                        view.error.clone()
+                            view.error.clone()
+                        })
                     });
                     let error = match requested {
                         Ok(error) => error,
@@ -115,9 +96,11 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
                             ));
                             break 'pages;
                         }
-                        cx.background_executor()
-                            .timer(Duration::from_millis(1))
-                            .await;
+                        crate::source_event::timer(
+                            cx.background_executor(),
+                            Duration::from_millis(1),
+                        )
+                        .await;
                     }
                 }
                 let _ = view.update_in(cx, |view, window, cx| {
@@ -139,4 +122,38 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
             let _ = cx.update(|_, cx| cx.quit());
         })
         .detach();
+}
+
+/// Dispatch outside the Browser entity borrow: recording listeners update it too.
+pub(super) fn wheel(
+    view: &Entity<Browser>,
+    plain: bool,
+    journal: &WindowJournal,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let offset = |cx: &App| {
+        view.read(cx)
+            .page
+            .as_ref()
+            .map(|page| page.read(cx).document().root_scroll_offset())
+    };
+    let before = offset(cx);
+    let x = if plain { 0. } else { viewport::SIDEBAR_WIDTH };
+    let y = if plain { 0. } else { viewport::TOOLBAR_HEIGHT };
+    window.dispatch_event(
+        PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position: point(px(x + 40.), px(y + 40.)),
+            delta: ScrollDelta::Lines(point(0., -3.)),
+            modifiers: Modifiers::default(),
+            touch_phase: gpui::TouchPhase::Moved,
+        }),
+        cx,
+    );
+    let after = offset(cx);
+    journal.metadata(serde_json::json!({"wheel_changed": before != after}));
+    // Short pages still get an unchanged frame, explicitly marked.
+    if before == after {
+        window.refresh();
+    }
 }

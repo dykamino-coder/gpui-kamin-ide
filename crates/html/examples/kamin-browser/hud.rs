@@ -1,6 +1,25 @@
 //! On-screen profiler: frames, CPU, memory and GPU of the viewer, refreshed once a second.
 //! Frame numbers come from the engine's own journal; the panel adds no meter of its own.
 
+#[cfg(all(test, feature = "why-profiler"))]
+#[path = "hud/collector_tests.rs"]
+mod collector_tests;
+#[cfg(all(test, feature = "why-profiler"))]
+#[path = "record_geometry_tests.rs"]
+mod record_geometry_tests;
+#[cfg(all(test, feature = "why-profiler"))]
+#[path = "record_identity_tests.rs"]
+mod record_identity_tests;
+#[cfg(all(test, feature = "why-profiler"))]
+#[path = "record_origin_tests.rs"]
+mod record_origin_tests;
+#[cfg(all(test, feature = "why-profiler"))]
+#[path = "record_start_tests.rs"]
+mod record_start_tests;
+#[cfg(all(test, feature = "why-profiler"))]
+#[path = "record_tests.rs"]
+mod record_tests;
+
 #[cfg(feature = "why-profiler")]
 #[path = "hud/frames.rs"]
 mod frames;
@@ -13,9 +32,12 @@ mod process;
 #[path = "hud/record.rs"]
 pub mod record;
 
-use crate::{app::Browser, viewport};
-use gpui::{App, Context, IntoElement, SharedString, Task, Window, div, prelude::*, px, rgb, rgba};
-use std::time::{Duration, Instant};
+use crate::viewport;
+use gpui::{App, IntoElement, SharedString, Window, div, prelude::*, px, rgb, rgba};
+use std::time::Instant;
+#[path = "hud/timer.rs"]
+mod timer;
+pub use timer::start;
 
 pub struct Hud {
     pub visible: bool,
@@ -180,6 +202,7 @@ impl Hud {
         #[cfg(feature = "why-profiler")]
         if let Some(r) = self.recorder.as_mut() {
             lines.push(r.load(serde_json::json!({"cpu_core_pct": cpu.map(|c| c * 100.),
+                "cpu_from_t": self.last.map(|(at, _)| r.ms(at)), "cpu_until_t": r.ms(now),
                 "private_bytes": process.map(|p| p.private), "working_bytes": process.map(|p| p.working),
                 "gpu_load_pct": gpu.load, "gpu_dedicated_bytes": gpu.dedicated,
                 "gpu_shared_bytes": gpu.shared, "texture_bytes": textures})));
@@ -223,27 +246,4 @@ impl Hud {
         }
         panel
     }
-}
-
-/// The host owns this task only while the panel is visible.
-pub fn start(window: &mut Window, cx: &mut Context<Browser>) -> Task<()> {
-    cx.spawn_in(window, async move |this, cx| {
-        loop {
-            cx.background_executor().timer(Duration::from_secs(1)).await;
-            let alive = this.update_in(cx, |this, window, cx| {
-                if !this.hud.visible && !this.hud.recording() {
-                    return None;
-                }
-                let viewport = this.viewport;
-                this.hud.sample(viewport, window);
-                let notified = Instant::now();
-                cx.notify();
-                Some(notified)
-            });
-            // The notify invalidated the window as the update's effects flushed.
-            let Ok(Some(_notified)) = alive else { break };
-            #[cfg(feature = "why-profiler")]
-            let _ = this.update(cx, |this, _| this.hud.panel_notified(_notified));
-        }
-    })
 }

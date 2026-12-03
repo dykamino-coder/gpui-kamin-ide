@@ -50,6 +50,7 @@ const h = vi.hoisted(() => {
     clipboard,
     refs: 0,
     refOverrides: {} as Record<number, unknown>,
+    createdRefs: [] as Array<{ current: unknown }>,
     effectIndex: 0,
     delayedEffects: new Set<number>(),
     pendingEffects: [] as Array<() => void>,
@@ -83,7 +84,9 @@ vi.mock('preact/jsx-dev-runtime', () => ({
 vi.mock('preact/hooks', () => ({
   useRef: (value: unknown) => {
     const index = h.refs++
-    return { current: index in h.refOverrides ? h.refOverrides[index] : index === 0 ? h.container : value }
+    const ref = { current: index in h.refOverrides ? h.refOverrides[index] : index === 0 ? h.container : value }
+    h.createdRefs[index] = ref
+    return ref
   },
   useState: (value: unknown) => {
     const set = vi.fn()
@@ -182,6 +185,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   h.refs = 0
   h.refOverrides = {}
+  h.createdRefs = []
   h.effectIndex = 0
   h.delayedEffects.clear()
   h.pendingEffects = []
@@ -293,6 +297,34 @@ describe('dashboard terminal shared console integration', () => {
     }
   }
 
+  it.each(['early', 'connecting', 'connected'])(
+    'keeps an explicit default selection through inventory reorder (%s)',
+    async (phase) => {
+      const codex = dashboardEngines.value.find((entry) => entry.id === 'codex')!
+      dashboardEngines.value = [codex, ...dashboardEngines.value.filter((entry) => entry.id !== 'codex')]
+      const tree = Terminal()
+      button(tree, codex.displayName).props.onClick()
+      const selection = h.setters[4]!.mock.calls.at(-1)?.[0]
+      expect(selection).toBe('codex')
+      button(tree, 'Usage').props.onClick()
+      if (phase !== 'early') await vi.dynamicImportSettled()
+      if (phase === 'connected') h.ws.onopen()
+      const ws = h.ws
+      const refs = h.createdRefs.map((ref) => ref.current)
+      dashboardEngines.value = [...dashboardEngines.value.slice(1), codex]
+      h.refs = h.states = h.effectIndex = 0
+      h.refOverrides = Object.fromEntries(refs.map((value, index) => [index, value]))
+      h.stateOverrides = { 4: selection }
+      // Replay the selection effect only; xterm and the socket remain mounted.
+      for (let index = 0; index < 20; index++) if (index !== 1) h.delayedEffects.add(index)
+      const refreshed = Terminal()
+      expect(button(refreshed, codex.displayName).props['aria-pressed']).toBe(true)
+      if (ws) expect(ws.close).not.toHaveBeenCalled()
+      await vi.dynamicImportSettled()
+      expect(h.ws.url).toContain('engine=codex')
+    },
+  )
+
   it('honors the rendered engine before its selection effect runs', async () => {
     // A render after inventory arrival still has the preceding null ref.
     dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
@@ -308,6 +340,33 @@ describe('dashboard terminal shared console integration', () => {
     expect(launched.close).not.toHaveBeenCalled()
     expect(h.setters[8]!.mock.calls.at(-1)![0]).toContain('/status')
   })
+
+  it.each(['early', 'connecting', 'connected'])(
+    'coalesces identical launches while %s and permits explicit Reconnect',
+    async (state) => {
+      dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
+      h.stateOverrides = { 0: 'error' }
+      const tree = Terminal()
+      const command = h.window.listeners.get('terminal:command')!
+      button(tree, 'Usage').props.onClick()
+      if (state !== 'early') await vi.dynamicImportSettled()
+      if (state === 'connected') h.ws.onopen()
+      const first = h.ws
+      button(tree, 'Usage').props.onClick()
+      command({ detail: { command: 'usage' } })
+      if (first) {
+        expect(h.ws).toBe(first)
+        expect(first.close).not.toHaveBeenCalled()
+      }
+      await vi.dynamicImportSettled()
+      const active = h.ws
+      expect(active.url).toContain('command=usage')
+      expect(h.setters[8]!.mock.calls.at(-1)![0]).toContain('/status')
+      button(tree, 'Reconnect').props.onClick()
+      expect(h.ws).not.toBe(active)
+      expect(active.close).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it('retains the latest early launch and its usage hint across Reconnect', async () => {
     dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')

@@ -32,8 +32,10 @@ import { writeSessionSettings, writeSessionClaudeMd, applySyncData, refreshSessi
 import { modelForResumeWithSelection } from './model-selection'
 import { effortForResume } from './effort-selection'
 import { repairTranscriptForResume, lastModelEntryForResume } from './session-resume-helpers'
-import { startNativeMitm } from '../proxy/native-mitm'
-import { buildCliCaBundle } from '../proxy/outbound-tls'
+import type { startNativeMitm } from '../proxy/native-mitm'
+import { startClaudeNetworkProxy } from '../network/claude-proxy'
+import { claudeStreamingEnabled } from '../network/environment'
+import { claudeUpstreamProxy } from '../network/transport'
 import { getStreamingSettings } from '../proxy/streaming-settings'
 import { withSyncSnapshotLock } from '../sync/lock'
 import { createCliModTransport, CLI_MOD_PLUGIN } from './cli-mod-transport'
@@ -183,7 +185,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
   if (config.resumeConversationId) usageRecorder.bind(config.resumeConversationId)
   try {
     const settings = await getStreamingSettings(tokenId)
-    if (settings.enabled && !developmentCli) {
+    if (claudeStreamingEnabled(settings, developmentCli)) {
       // Chain through any pre-existing corporate proxy. Priority:
       //   1. Bridge's own dashboard settings (DuckDB) — set via the UI's
       //      Network/Proxy panel. These are the values users actually
@@ -191,14 +193,7 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
       //   2. Process env (HTTPS_PROXY etc) — for docker-compose-style setups.
       // Without this look-up, MITM tls.connect goes direct to api.anthropic.com
       // from inside a corp network → ECONNRESET / TLS RST.
-      const { getSetting } = await import('../config/settings')
-      const upstream =
-        getSetting('httpsProxy') ||
-        getSetting('httpProxy') ||
-        process.env.https_proxy ||
-        process.env.HTTPS_PROXY ||
-        process.env.http_proxy ||
-        process.env.HTTP_PROXY
+      const upstream = claudeUpstreamProxy()
       // Per-user visibility filters, shared by the old-client (onEntryUpdate)
       // and new-client (onSnapshot) paths so both honor showSideQuests /
       // showThinkingStream identically.
@@ -212,11 +207,10 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
         }
         return false
       }
-      const proxy = await startNativeMitm({
+      const proxy = await startClaudeNetworkProxy(env, {
         ptySessionId: sessionId,
         onUsage: usageRecorder.record,
         cliConversationId: config.resumeConversationId ?? undefined,
-        upstreamProxyUrl: upstream && !upstream.startsWith('http://127.0.0.1') ? upstream : undefined,
         // Without the user's chosen model, the side-quest heuristic classifies
         // every Haiku main-thread turn as a side-quest and filters it out →
         // Haiku users saw no streaming at all.
@@ -299,29 +293,6 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
         },
       })
       streamingProxy = proxy
-      env.HTTPS_PROXY = `http://127.0.0.1:${proxy.port}`
-      env.HTTP_PROXY = `http://127.0.0.1:${proxy.port}`
-      env.https_proxy = env.HTTPS_PROXY
-      env.http_proxy = env.HTTP_PROXY
-      env.NODE_EXTRA_CA_CERTS = buildCliCaBundle(proxy.caCertPath, env.NODE_EXTRA_CA_CERTS)
-      env.CLAUDE_CODE_PROXY_RESOLVES_HOSTS = '1'
-      // KEEP NO_PROXY=127.0.0.1,localhost,::1 (set by injectProxyEnv) so the
-      // CLI's MCP / OTLP calls to our bridge HTTP server don't loop through
-      // the streaming proxy. api.anthropic.com is NOT in NO_PROXY so it
-      // still routes through us.
-      const lo = '127.0.0.1,localhost,::1'
-      const parts = [env.NO_PROXY, env.no_proxy, lo].filter(Boolean)
-      const merged = [
-        ...new Set(
-          parts
-            .join(',')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-        ),
-      ].join(',')
-      env.NO_PROXY = merged
-      env.no_proxy = merged
       infoLog('[streaming] proxy started', { sessionId, port: proxy.port, upstream: upstream || 'direct' })
     } else {
       infoLog('[streaming] disabled for token (skipping proxy)', { sessionId, tokenId })

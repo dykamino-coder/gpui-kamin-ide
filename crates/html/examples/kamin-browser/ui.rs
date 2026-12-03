@@ -9,12 +9,7 @@ use gpui::{
 impl Browser {
     pub fn toggle_hud(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hud.toggle();
-        // Dropping the task cancels its pending timer instead of parking a loop.
-        self.hud_task = if self.hud.visible || self.hud.recording() {
-            Some(crate::hud::start(window, cx))
-        } else {
-            None
-        };
+        self.sync_hud_timer(window, cx);
         cx.notify();
     }
 
@@ -86,7 +81,7 @@ impl Browser {
 
     fn shortcut(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(feature = "why-profiler")]
-        self.record_key(event);
+        self.record_key(event, window);
         match (event.keystroke.modifiers.alt, event.keystroke.key.as_str()) {
             (_, "f3") => self.toggle_hud(window, cx),
             (_, "f4") => {
@@ -97,8 +92,7 @@ impl Browser {
             (_, "f9") => self.toggle_record(window, cx),
             (_, "f5") => self.reload(window, cx),
             (_, "f11") => {
-                self.preset_width = None;
-                window.toggle_fullscreen();
+                self.geometry_command(crate::window::Command::Fullscreen, window, cx);
             }
             (true, "left") => self.navigate(-1, window, cx),
             (true, "right") => self.navigate(1, window, cx),
@@ -176,7 +170,7 @@ impl Render for Browser {
             root = root.child(self.selector(cx));
         }
         #[cfg(feature = "why-profiler")]
-        if self.hud.recording() {
+        {
             root = root.child(crate::hud::record::input::listeners(cx));
         }
         if self.hud.visible {

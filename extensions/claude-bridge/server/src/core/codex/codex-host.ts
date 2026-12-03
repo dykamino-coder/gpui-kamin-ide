@@ -84,6 +84,7 @@ export type RetireReason = 'account-changed' | 'signed-out' | 'buffer-overflow'
 export class CodexHost {
   private readonly sinks = new Map<string, ThreadSink>()
   private readonly early = new Map<string, EarlyThread>()
+  private readonly admissions = new Map<string, { token: symbol; historyLost: boolean }>()
   // A single conservative tombstone bounds memory even if arbitrarily many
   // unknown threads arrive. Missing history after eviction cannot look idle.
   private earlyEvicted = false
@@ -157,8 +158,9 @@ export class CodexHost {
    *  one or a replaced one of the same home. Requests about the thread go to
    *  it — another app-server of the home has not loaded the thread. */
   owner(threadId: string): CodexHost | undefined {
-    if (this.sinks.has(threadId)) return this
-    for (const peer of this.peers()) if (peer !== this && peer.alive && peer.sinks.has(threadId)) return peer
+    if (this.sinks.has(threadId) || this.admissions.has(threadId)) return this
+    for (const peer of this.peers())
+      if (peer !== this && peer.alive && (peer.sinks.has(threadId) || peer.admissions.has(threadId))) return peer
     return undefined
   }
 
@@ -174,7 +176,7 @@ export class CodexHost {
     if (!this.alive || this.retireGraceMs !== undefined) return
     this.retireGraceMs = graceMs
     this.retireReason = reason
-    if (this.sinks.size === 0) this.armClose(graceMs)
+    if (this.sinks.size === 0 && this.admissions.size === 0) this.armClose(graceMs)
   }
 
   /** retire() was called: a newer app-server serves new threads. */
@@ -218,14 +220,16 @@ export class CodexHost {
       sink.onNotification(method, params, emittedAtMs)
       return
     }
-    if (this.retired.has(id)) return
+    if (this.retired.has(id) && !this.admissions.has(id)) return
     let pending = this.early.get(id)
     if (!pending) {
-      const historyLost = this.earlyEvicted
+      const historyLost = this.admissions.get(id)?.historyLost ?? this.earlyEvicted
       const maxThreads = Math.max(1, this.options.maxBufferedThreads ?? 32)
       if (this.early.size >= maxThreads) {
         const evicted = this.early.keys().next().value!
         this.early.delete(evicted)
+        const admission = this.admissions.get(evicted)
+        if (admission) admission.historyLost = true
         this.earlyEvicted = true
         warnLog('Codex early history evicted; attachment without retained history will be refused', {
           threadId: evicted,
@@ -245,9 +249,41 @@ export class CodexHost {
 
   /** Routes the thread's notifications to `sink`, replaying any that arrived first. */
   attach(threadId: string, sink: ThreadSink): () => void {
+    return this.attachOwned(threadId, sink)
+  }
+
+  /** Own the notification interval before thread/resume is sent. A retired
+   * thread otherwise discards precisely the events needed by its new session. */
+  reserveResume(threadId: string): { attach(sink: ThreadSink): () => void; dispose(): void } {
+    if (!this.alive) throw new Error('codex host is closed')
+    if (this.owner(threadId)) throw new CodexThreadBusyError(threadId)
+    if (this.admissions.size >= Math.max(1, this.options.maxBufferedThreads ?? 32))
+      throw new Error('too many codex threads awaiting attachment')
+    const token = Symbol(threadId)
+    this.admissions.set(threadId, {
+      token,
+      historyLost: this.early.get(threadId)?.historyLost ?? (this.earlyEvicted && !this.retired.has(threadId)),
+    })
+    clearTimeout(this.idleTimer)
+    this.idleTimer = undefined
+    return {
+      attach: (sink) => this.attachOwned(threadId, sink, token),
+      dispose: () => {
+        if (this.admissions.get(threadId)?.token !== token) return
+        this.admissions.delete(threadId)
+        this.early.delete(threadId)
+        this.retireThread(threadId)
+      },
+    }
+  }
+
+  private attachOwned(threadId: string, sink: ThreadSink, token?: symbol): () => void {
+    const admission = this.admissions.get(threadId)
+    if ((admission && admission.token !== token) || (token && !admission)) throw new CodexThreadBusyError(threadId)
     const pending = this.early.get(threadId)
-    if (!this.alive && !pending) throw new Error('codex host is closed')
+    if (!this.alive && !pending && !admission) throw new Error('codex host is closed')
     if (
+      admission?.historyLost ||
       pending?.historyLost ||
       (!pending && this.earlyEvicted && !this.retired.has(threadId) && !this.sinks.has(threadId))
     )
@@ -259,6 +295,7 @@ export class CodexHost {
     clearTimeout(this.idleTimer)
     this.idleTimer = undefined
     this.retired.delete(threadId)
+    this.admissions.delete(threadId)
     if (this.alive) this.sinks.set(threadId, sink)
     this.early.delete(threadId)
     for (const f of pending?.frames ?? []) sink.onNotification(f.method, f.params, f.emittedAtMs)
@@ -277,6 +314,10 @@ export class CodexHost {
   private detach(threadId: string, sink: ThreadSink): void {
     if (this.sinks.get(threadId) !== sink) return
     this.sinks.delete(threadId)
+    this.retireThread(threadId)
+  }
+
+  private retireThread(threadId: string): void {
     this.retired.add(threadId)
     if (this.retired.size > 1_000) {
       this.retired.delete(this.retired.values().next().value!)
@@ -285,7 +326,8 @@ export class CodexHost {
       this.earlyEvicted = true
       warnLog('Codex detached-thread history evicted; new threads require a fresh host')
     }
-    if (this.sinks.size === 0 && this.alive) this.armClose(this.retireGraceMs ?? this.options.idleCloseMs ?? 5 * 60_000)
+    if (this.sinks.size === 0 && this.admissions.size === 0 && this.alive)
+      this.armClose(this.retireGraceMs ?? this.options.idleCloseMs ?? 5 * 60_000)
   }
 
   async close(graceMs?: number): Promise<void> {
