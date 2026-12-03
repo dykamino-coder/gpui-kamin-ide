@@ -42,7 +42,7 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (existing?.rejected || existing?.state === 'cancelled') return
   if (data.rejected) {
     // Duplicate IPC must neither duplicate draft text nor revive a cancelled send.
-    if (existing?.originatedHere && !existing.rejected && existing.state !== 'cancelled')
+    if (existing?.originatedHere)
       restoreRejectedInputDraft(tabId, data.text ?? existing?.text ?? '')
     removeLocalQueueItem(tabId, data.id)
   }
