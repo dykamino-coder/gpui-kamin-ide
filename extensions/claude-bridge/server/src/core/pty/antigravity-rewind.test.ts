@@ -10,6 +10,34 @@ const list = paint('Type to search conversations\n > A conversation\nKeyboard: �
 const composer = paint('Previous reply\n────────────────────\n> \n────────────────────\n? for shortcuts Auto · model')
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 describe('process-journal navigation lifecycle', () => {
+  it('a short viewport picker without its footer stays open beyond the deadline', async () => {
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
+    try {
+      nav.output(composer)
+      nav.delivered('short', old)
+      nav.output(
+        paint('Previous reply\n────────────────────\n> /rewind\n────────────────────\n/rewind Rewind conversation'),
+      )
+      await tick()
+      nav.poll('', Date.now() + 9999)
+      expect(finish).not.toHaveBeenCalled()
+      nav.output(
+        paint(
+          'Previous reply\n────────────────────\n>\n────────────────────\nRewind Conversation\n\n> (current)\n[3-3 of 3 items]',
+        ),
+      )
+      await tick()
+      nav.poll('', Date.now() + 9999)
+      expect(finish).not.toHaveBeenCalled()
+      nav.output(composer)
+      await tick()
+      nav.poll('', Date.now() + 5010)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('short', 'unconfirmed', old, old, true)
+    } finally {
+      nav.dispose()
+    }
+  })
   it.each(['(current)', '[BUG]', 'Message (current)', '↑\r', 'cancel', 'reload'])(
     '%s never supplies an outcome',
     async (label) => {

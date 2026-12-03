@@ -68,8 +68,7 @@ export class AntigravityNavigation {
       this.frame = frame
       const picker =
         this.kind === 'rewind'
-          ? lines.some((line) => /^\s*Rewind Conversation\s*$/.test(line)) &&
-            lines.some((line) => /Keyboard:.*Navigate.*Select.*Cancel/.test(line))
+          ? lines.some((line) => /^\s*Rewind Conversation\s*$/.test(line))
           : lines.some((line) => /Type to search conversations/.test(line))
       const request = this.request
       this.picker = picker
@@ -77,11 +76,7 @@ export class AntigravityNavigation {
       if (picker) {
         request.opened = true
         request.returnedAt = undefined
-      } else if (
-        changed &&
-        this.composer(lines) &&
-        (request.opened || this.kind === 'resume' || /\x1b\[(?:2J|J)/.test(data))
-      ) {
+      } else if (changed && this.composer(lines) && (request.opened || this.kind === 'resume')) {
         // A cached composer at delivery is not a fresh return to input.
         request.returnedAt ??= Date.now()
         this.progress(request.id, !!request.root && !request.textDelivered)
@@ -131,6 +126,7 @@ export class AntigravityNavigation {
     const request = this.request
     if (!request) return
     if (!request.result) {
+      if (this.picker) return
       if (request.proof && !this.picker) {
         const to = request.proof.to
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
