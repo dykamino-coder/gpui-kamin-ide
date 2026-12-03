@@ -81,9 +81,9 @@ impl Browser {
                     },
                     "maximize",
                 )
-                .on_click(cx.listener(|this, _, window, _| {
-                    this.preset_width = None;
-                    crate::window::maximize_or_restore(window);
+                .debug_selector(|| "maximize".into())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.geometry_command(crate::window::Command::MaximizeOrRestore, window, cx);
                 })),
             )
             .child(div().flex_shrink_0().child(path));

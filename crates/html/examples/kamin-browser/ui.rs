@@ -92,8 +92,7 @@ impl Browser {
             (_, "f9") => self.toggle_record(window, cx),
             (_, "f5") => self.reload(window, cx),
             (_, "f11") => {
-                self.preset_width = None;
-                window.toggle_fullscreen();
+                self.geometry_command(crate::window::Command::Fullscreen, window, cx);
             }
             (true, "left") => self.navigate(-1, window, cx),
             (true, "right") => self.navigate(1, window, cx),

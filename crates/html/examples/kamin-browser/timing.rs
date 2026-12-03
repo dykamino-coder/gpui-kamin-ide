@@ -42,10 +42,15 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
     window
         .spawn(cx, async move |cx| {
             // Settle chrome before opening; this delay is not a measured frame.
-            cx.background_executor()
-                .timer(Duration::from_millis(100))
-                .await;
+            let mut received =
+                crate::source_event::timer(cx.background_executor(), Duration::from_millis(100))
+                    .await;
             'pages: for (index, path) in queue.into_iter().enumerate() {
+                if index > 0 {
+                    received =
+                        crate::source_event::timer(cx.background_executor(), Duration::ZERO).await;
+                }
+                let start = received.start;
                 for action in 0..=20 {
                     let requested = cx.update(|window, cx| {
                         let Some(entity) = view.upgrade() else {
@@ -58,9 +63,6 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
                         }
                         entity.update(cx, |view, cx| {
                             if action == 0 {
-                                let start = crate::origin::ActionStart::new(
-                                    crate::origin::Origin::Autonomous(crate::origin::Source::Timer),
-                                );
                                 view.current = Some(path.clone());
                                 view.selected = index;
                                 view.reload_started(start, window, cx);
@@ -94,9 +96,11 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
                             ));
                             break 'pages;
                         }
-                        cx.background_executor()
-                            .timer(Duration::from_millis(1))
-                            .await;
+                        crate::source_event::timer(
+                            cx.background_executor(),
+                            Duration::from_millis(1),
+                        )
+                        .await;
                     }
                 }
                 let _ = view.update_in(cx, |view, window, cx| {

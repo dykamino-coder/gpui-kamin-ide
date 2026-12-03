@@ -1,7 +1,7 @@
 """Series boundaries require producer provenance, never action names."""
 
 import re
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
 
 def rounding_interval(t):
@@ -16,12 +16,18 @@ def exact_time(value, t):
     if not nanoseconds(value) or len(value) > 21:
         return False
     timestamp = int(value)
-    lower, upper = rounding_interval(t)
-    return abs(timestamp) <= 2**64 - 1 and lower <= timestamp <= upper
+    micros = Decimal(str(t)) * 1000
+    if micros != micros.to_integral_value():
+        return False
+    # Rust f64::round rounds halfway away from zero, unlike Python round().
+    emitted = (Decimal(timestamp) / 1000).to_integral_value(rounding=ROUND_HALF_UP)
+    return abs(timestamp) <= 2**64 - 1 and emitted == micros
 
 
 def nanoseconds(value):
-    return isinstance(value, str) and re.fullmatch(r"-?[0-9]+", value) is not None
+    return (isinstance(value, str) and len(value) <= 21
+            and re.fullmatch(r"-?[0-9]+", value) is not None
+            and abs(int(value)) <= 2**64 - 1)
 
 
 def admit_origin(row, version):

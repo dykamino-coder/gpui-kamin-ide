@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     FileWatcher,
     WindowGeometry,

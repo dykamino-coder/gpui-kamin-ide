@@ -40,6 +40,8 @@ mod paths;
 mod resize_request;
 #[path = "kamin-browser/selector.rs"]
 mod selector;
+#[path = "kamin-browser/source_event.rs"]
+mod source_event;
 #[cfg(feature = "why-profiler")]
 #[path = "kamin-browser/timing.rs"]
 mod timing;

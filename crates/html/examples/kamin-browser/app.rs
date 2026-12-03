@@ -1,9 +1,7 @@
 //! Viewer state, window lifecycle, folder selection, and native file notifications.
 
-use crate::{paths, viewport};
-use gpui::{
-    Context, Entity, FocusHandle, Focusable, ScrollHandle, Subscription, Task, Window, px, size,
-};
+use crate::paths;
+use gpui::{Context, Entity, FocusHandle, Focusable, ScrollHandle, Subscription, Task, Window};
 use kamin_html::{host::document_view::DocumentView, metrics::FontContext};
 use std::{path::PathBuf, time::SystemTime};
 
@@ -94,6 +92,16 @@ impl Browser {
 
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let start = crate::origin::ActionStart::current(window, crate::origin::Source::Navigation);
+        self.open_started(path, start, window, cx);
+    }
+
+    pub fn open_started(
+        &mut self,
+        path: PathBuf,
+        start: crate::origin::ActionStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         #[cfg(test)]
         crate::origin::test_work("open");
         let path = match paths::absolute(&path) {
@@ -163,31 +171,6 @@ impl Browser {
             self.list_scroll.scroll_to_item(self.selected);
             self.reload(window, cx);
         }
-    }
-
-    pub fn preset(&mut self, width: u32, window: &mut Window, cx: &mut Context<Self>) {
-        let start =
-            crate::origin::ActionStart::current(window, crate::origin::Source::WindowGeometry);
-        self.preset_width = Some(width);
-        let dims = viewport::preset_window(
-            width,
-            window.viewport_size().height.into(),
-            self.folder.is_some(),
-            window.scale_factor(),
-        );
-        let current = window.viewport_size();
-        let tolerance = 0.5 / window.scale_factor();
-        self.resize_request = ((f32::from(current.width) - dims.0).abs() > tolerance
-            || (f32::from(current.height) - dims.1).abs() > tolerance
-            || window.is_maximized()
-            || window.is_fullscreen())
-        .then(|| crate::resize_request::ResizeRequest::new(dims, start));
-        // Restoring a maximized window can synchronously deliver intermediate bounds.
-        if window.is_maximized() || window.is_fullscreen() {
-            crate::window::maximize_or_restore(window);
-        }
-        window.resize(size(px(dims.0), px(dims.1)));
-        self.resize(window, cx);
     }
 }
 

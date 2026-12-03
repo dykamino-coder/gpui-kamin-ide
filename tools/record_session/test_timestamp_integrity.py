@@ -1,11 +1,22 @@
 """Exact autonomous times must agree with the producer's rounded row time."""
 
 import random
+from record_session.identity import exact_time
 
 from test_regressions import RegressionTests
 
 
 class TimestampIntegrityTests(RegressionTests):
+    def test_exact_time_uses_producer_grid_and_half_away_from_zero(self):
+        for t, ns in [(1.0004, "1000400"), (0, "500"), (1, "1000500"),
+                      (-1, "-1000500"), (-0.0004, "-400")]:
+            with self.subTest(t=t, ns=ns):
+                self.assertFalse(exact_time(ns, t))
+        for t, ns in [(0.001, "500"), (-0.001, "-500"),
+                      (1, "999500"), (-1, "-999500"), (0, "-499")]:
+            with self.subTest(t=t, ns=ns):
+                self.assertTrue(exact_time(ns, t))
+
     def record(self, timestamp):
         origin = {"kind": "autonomous", "source": "timer"}
         if timestamp is not None:

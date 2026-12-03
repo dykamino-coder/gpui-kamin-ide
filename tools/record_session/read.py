@@ -1,15 +1,11 @@
 """Load surviving rotation parts and preserve explicit evidence gaps."""
 
 import json
-import math
 from pathlib import Path
 import re
 
 from .identity import admit_origin, rounding_interval
-
-
-def number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+from .numeric import invalid_numeric, number
 
 
 def parts(path):
@@ -53,8 +49,8 @@ def read_session(path):
                     continue
                 try:
                     line = raw.decode("utf-8")
-                    # Keep corrupt oversized integers inspectable without Python's digit-limit error.
-                    row = json.loads(line, parse_int=lambda n: int(n) if len(n) <= 128 else n)
+                    # Mark oversized numbers invalid without Python's digit-limit error.
+                    row = json.loads(line, parse_int=lambda n: int(n) if len(n) <= 128 else float("inf"))
                 except (json.JSONDecodeError, UnicodeDecodeError) as error:
                     if not raw.endswith(b"\n"):
                         warnings.append(f"{file.name}:{line_number}: incomplete final JSON line omitted")
@@ -63,6 +59,16 @@ def read_session(path):
                     raise ValueError(f"{file.name}:{line_number}: invalid JSON") from error
                 if not isinstance(row, dict) or not isinstance(row.get("kind"), str):
                     raise ValueError(f"{file.name}:{line_number}: expected an object with kind")
+                invalid = invalid_numeric(row)
+                if "t" in row and not number(row["t"]):
+                    invalid = "t"
+                if invalid:
+                    warnings.append(f"{file.name}:{line_number}: invalid numeric field {invalid}; row omitted")
+                    lost = unbounded_loss = True
+                    if not first:
+                        continue
+                    # Retain the supported schema and healthy metadata of a damaged header.
+                    row = {"kind": "header", "format": row.get("format") if row.get("format") in (2, 3) else 3}
                 if ends:
                     lost = unbounded_loss = True
                     warnings.append(f"{file.name}:{line_number}: data after terminal end")
@@ -74,8 +80,6 @@ def read_session(path):
                         raise ValueError(f"{file.name}: header differs between session parts")
                     header = row
                     continue
-                if "t" in row and not number(row["t"]):
-                    raise ValueError(f"{file.name}:{line_number}: non-finite or invalid t")
                 if row["kind"] in ("action", "frame", "rebuild", "load") and "t" not in row:
                     raise ValueError(f"{file.name}:{line_number}: missing t")
                 seq = row.get("seq")

@@ -15,8 +15,14 @@ impl Browser {
         );
         let changed = self.geometry != Some(geometry);
         self.geometry = Some(geometry);
-        let start = changed
-            .then(|| crate::resize_request::observe(&mut self.resize_request, geometry, observed));
+        let owner = crate::resize_request::observe_state(
+            &mut self.resize_request,
+            geometry,
+            window.is_maximized(),
+            window.is_fullscreen(),
+            observed,
+        );
+        let start = changed.then_some(owner);
         #[cfg(test)]
         crate::origin::test_work("resize");
         self.relayout(window, cx);

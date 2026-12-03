@@ -128,7 +128,15 @@ fn file_watcher_reload_reaches_reader_as_an_autonomous_action(cx: &mut TestAppCo
     cx.update(|window, cx| view.update(cx, |v, cx| v.open(html.clone(), window, cx)));
     frame(cx);
     let before = cx.update(|_, cx| view.read(cx).stamp);
+    let (noticed, received) = std::sync::mpsc::channel();
+    *crate::source_event::PROBE.lock().unwrap() =
+        Some((crate::origin::Source::FileWatcher, noticed));
     std::fs::write(&html, "<p>after file watcher changed the page</p>").unwrap();
+    let source_at = received.recv_timeout(Duration::from_secs(5)).unwrap();
+    *crate::source_event::PROBE.lock().unwrap() = None;
+    // Block the real GUI consumer while the OS callback queues the source event.
+    let busy = Instant::now();
+    std::thread::sleep(Duration::from_millis(30));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         cx.run_until_parked();
@@ -149,6 +157,8 @@ fn file_watcher_reload_reaches_reader_as_an_autonomous_action(cx: &mut TestAppCo
     assert_eq!(action["action"], "open");
     assert_eq!(action["origin"]["kind"], "autonomous");
     assert!(action["dispatch_id"].is_null());
+    assert!(source_at <= busy);
+    assert!(action["response"]["total_ms"].as_f64().unwrap() >= 30.);
     let item = report["actions"]
         .as_array()
         .unwrap()

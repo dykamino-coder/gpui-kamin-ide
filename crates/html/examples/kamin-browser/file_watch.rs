@@ -31,11 +31,17 @@ impl Browser {
         let watched = (|| -> notify::Result<_> {
             let mut watcher = RecommendedWatcher::new(
                 move |event: notify::Result<notify::Event>| {
+                    let received = crate::source_event::Received::new(
+                        crate::origin::Source::FileWatcher,
+                        event,
+                    );
                     // Reads can produce access notifications on some backends.
                     // Only content/name changes may cause another read.
-                    if event.is_ok_and(|event| !matches!(event.kind, notify::EventKind::Access(_)))
+                    if received
+                        .value
+                        .is_ok_and(|event| !matches!(event.kind, notify::EventKind::Access(_)))
                     {
-                        let _ = sender.try_send(());
+                        let _ = sender.try_send(received.start);
                     }
                 },
                 notify::Config::default(),
@@ -46,14 +52,9 @@ impl Browser {
         match watched {
             Ok(watcher) => {
                 let task = cx.spawn_in(window, async move |this, cx| {
-                    while receiver.next().await.is_some() {
+                    while let Some(start) = receiver.next().await {
                         if this
                             .update_in(cx, |this, window, cx| {
-                                let start = crate::origin::ActionStart::new(
-                                    crate::origin::Origin::Autonomous(
-                                        crate::origin::Source::FileWatcher,
-                                    ),
-                                );
                                 if this
                                     .current
                                     .as_ref()
