@@ -8,6 +8,8 @@ import {
   hasPendingTerminalCommand,
   sessionStartCommand,
   trackTerminalCommand,
+  terminalCommandAdmission,
+  terminalTextDelivered,
   untrackTerminalCommand,
 } from './terminal-command-receipts'
 import type { JsonlEntry } from '../../shared/jsonl-types'
@@ -385,24 +387,36 @@ export class CliSubmissions {
     item.acceptedAt = Date.now()
     item.accepted?.()
     const command = SLASH_COMMAND.test(item.userText)
+    if (!command) terminalTextDelivered(this.session)
     if (command) {
       item.state = 'fallback'
       let settled = false
-      trackTerminalCommand(this.session, item.id, item.userText, item.createdAt, (outcome) => {
-        settled = true
-        // This queue owns the final outcome and its replay retention.
-        if ('committed' in outcome) {
-          item.committed = true
-          item.warning = undefined
-        } else {
-          item.state = 'cancelled'
-          item.rejected = 'rejected' in outcome || undefined
-          item.warning = 'warning' in outcome ? outcome.warning : undefined
-        }
-        if (this.dispatching === item.id) this.dispatching = undefined
-        this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
-        this.emit(item)
-      })
+      trackTerminalCommand(
+        this.session,
+        item.id,
+        item.userText,
+        item.createdAt,
+        (outcome) => {
+          settled = true
+          // This queue owns the final outcome and its replay retention.
+          if ('committed' in outcome) {
+            item.committed = true
+            item.warning = undefined
+          } else {
+            item.state = 'cancelled'
+            item.rejected = 'rejected' in outcome || undefined
+            item.warning = 'warning' in outcome ? outcome.warning : undefined
+          }
+          if (this.dispatching === item.id) this.dispatching = undefined
+          this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+          this.emit(item)
+        },
+        (warning) => {
+          if (item.warning === warning) return
+          item.warning = warning
+          this.emit(item)
+        },
+      )
       if (settled) return
       if (!sessionStartCommand(item.userText, this.session)) item.committed = true
       if (this.dispatching === item.id) this.dispatching = undefined
@@ -431,6 +445,14 @@ export class CliSubmissions {
     const queued = [...this.items.values()].filter((i) => i.state === 'queued')
     const item = queued.find((i) => i.steer) ?? queued[0]
     if (!item) return
+    const refusal = terminalCommandAdmission(this.session, item.userText)
+    if (refusal) {
+      item.state = 'cancelled'
+      item.rejected = true
+      item.warning = refusal
+      this.emit(item)
+      return
+    }
     const wait = (warning: string) => {
       if (item.warning === warning) return
       item.warning = warning

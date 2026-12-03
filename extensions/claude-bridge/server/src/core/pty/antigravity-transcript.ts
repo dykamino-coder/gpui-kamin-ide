@@ -21,6 +21,7 @@ const MAX_LINE = 1024 * 1024
  *  a hook), so it shows once. */
 type Cursor = {
   source?: string
+  ordinal?: number
   input: number
   output: number
   parent: string | null
@@ -81,6 +82,7 @@ export class AntigravityTranscript {
     private readonly diagnostic: (reason: string) => void,
     /** The slash commands agy puts before a request in one of its modes. */
     private readonly modeCommands: readonly string[] = [],
+    private readonly replay?: { legacyOffsets?: boolean; origins: Map<string, string> },
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
     try {
@@ -120,7 +122,7 @@ export class AntigravityTranscript {
     // Offsets and step digests belong to one representation of native history.
     // Older versions projected transcript.jsonl, whose DONE rows are previews.
     // Never carry those offsets into transcript_full.jsonl on resume.
-    if (this.sourceChanged()) this.migrateSource()
+    if (!this.replay && this.cursor.output && this.sourceChanged()) this.migrateSource()
     this.cursor.source = input
     this.position = this.cursor.input
   }
@@ -131,45 +133,113 @@ export class AntigravityTranscript {
       : path.basename(this.input) === 'transcript_full.jsonl'
   }
 
-  /** Native steps can be rebuilt from the new representation; observations
-   * received only by Bridge cannot. Replace the projection atomically with
-   * those observations before committing the new source checkpoint. If the
-   * process stops between these operations, the old checkpoint requests this
-   * same migration again and the retained observations survive it unchanged. */
+  /** Rebuild native entries by logical turn identity, preserving everything
+   * absent from the native source at its original anchor. The old checkpoint
+   * remains authoritative until the replacement and its step ledger exist;
+   * either projection can therefore be recognised after an interrupted rename. */
   private migrateSource(): void {
-    const observations = fs
-      .readFileSync(this.output)
-      .subarray(0, this.cursor.output)
-      .toString('utf8')
-      .split('\n')
-      .filter((line) => {
-        if (!line) return false
-        const entry: unknown = JSON.parse(line)
-        return (
-          object(entry) &&
-          (entry.type === 'ai-title' ||
-            (entry.type === 'system' &&
-              [ENGINE_COST_SUBTYPE, ENGINE_CONTEXT_SUBTYPE, 'engine_thinking_display'].includes(String(entry.subtype))))
-        )
+    const read = (file: string): AntigravityEntry[] =>
+      fs
+        .readFileSync(file, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+    const temporary: string[] = []
+    const project = (source: string, suffix: string, legacyOffsets = false) => {
+      const output = `${this.output}.migrate-${suffix}`
+      for (const file of [output, `${output}.cursor`, `${output}.cursor.tmp`, `${output}.steps`]) {
+        temporary.push(file)
+        if (fs.existsSync(file)) fs.unlinkSync(file)
+      }
+      const origins = new Map<string, string>()
+      const mapper = new AntigravityTranscript(source, output, this.nativeId, this.diagnostic, this.modeCommands, {
+        origins,
+        legacyOffsets,
       })
-    const retained = observations.length ? observations.join('\n') + '\n' : ''
-    fs.writeFileSync(`${this.output}.migrate`, retained, { mode: 0o600 })
-    fs.renameSync(`${this.output}.migrate`, this.output)
-    fs.writeFileSync(`${this.output}.steps`, '', { mode: 0o600 })
-    this.cursor = {
-      input: 0,
-      output: Buffer.byteLength(retained),
-      parent: null,
-      source: this.input,
-      costUsd: this.cursor.costUsd,
-      contextTokens: this.cursor.contextTokens,
-      title: this.cursor.title,
-      thinkingExpanded: this.cursor.thinkingExpanded,
+      while (true) {
+        const before = mapper.bytesRead
+        mapper.drain()
+        if (mapper.bytesRead === before) break
+      }
+      return { mapper, origins, rows: read(output) }
     }
-    this.saveCursor()
+    try {
+      const prior = this.cursor.source ?? path.join(path.dirname(this.input), 'transcript.jsonl')
+      const old = project(prior, 'old', true)
+      const stable = project(prior, 'stable')
+      const full = project(this.input, 'full')
+      const origins = new Map([...old.origins, ...stable.origins, ...full.origins])
+      const byIdentity = new Map(full.rows.map((entry) => [full.origins.get(entry.uuid)!, entry]))
+      const existing = read(this.output)
+      const existingNative = new Map<string, AntigravityEntry>()
+      const anchored = new Map<string | null, AntigravityEntry[]>()
+      const retained = new Set<string>()
+      let anchor: string | null = null
+      for (const entry of existing) {
+        const identity = origins.get(entry.uuid)
+        if (identity) {
+          if (byIdentity.has(identity)) anchor = identity
+          existingNative.set(identity, entry)
+        } else if (!retained.has(entry.uuid)) {
+          retained.add(entry.uuid)
+          const list = anchored.get(anchor) ?? []
+          list.push(entry)
+          anchored.set(anchor, list)
+        }
+      }
+      const remap = (uuid: string | null) => (uuid && byIdentity.get(origins.get(uuid)!)?.uuid) || uuid
+      const merged: AntigravityEntry[] = []
+      const append = (entry: AntigravityEntry) => merged.push({ ...entry, parentUuid: remap(entry.parentUuid ?? null) })
+      for (const entry of anchored.get(null) ?? []) append(entry)
+      for (const entry of full.rows) {
+        const identity = full.origins.get(entry.uuid)!
+        const parent = existingNative.get(identity)?.parentUuid
+        // A Bridge chain note between native turns keeps its chain position.
+        append(parent && retained.has(parent) ? { ...entry, parentUuid: parent } : entry)
+        for (const observation of anchored.get(identity) ?? []) append(observation)
+      }
+      const encoded = merged.map((entry) => JSON.stringify(entry) + '\n').join('')
+      fs.writeFileSync(`${this.output}.migrate`, encoded, { mode: 0o600 })
+      fs.renameSync(`${this.output}.migrate`, this.output)
+      fs.copyFileSync(`${full.mapper.output}.steps`, `${this.output}.steps`)
+      const previous = this.cursor
+      this.cursor = {
+        ...full.mapper.cursor,
+        source: this.input,
+        output: Buffer.byteLength(encoded),
+        parent: remap(previous.parent),
+        costUsd: previous.costUsd,
+        contextTokens: previous.contextTokens,
+        title: previous.title,
+        thinkingExpanded: previous.thinkingExpanded,
+      }
+      this.steps = full.mapper.steps
+      this.before = new Map([...full.mapper.before].map(([index, parent]) => [index, remap(parent)]))
+      // Persist remapped parents as well as the native duplicate ledger.
+      fs.writeFileSync(
+        `${this.output}.steps`,
+        [...this.steps].map(([index, digest]) => this.stepRecord(index, digest)).join(''),
+      )
+      this.saveCursor()
+    } finally {
+      for (const file of temporary) if (fs.existsSync(file)) fs.unlinkSync(file)
+    }
   }
 
   /** Один проход ограничен 4 МиБ; незавершённая строка — 1 МиБ. */
+  get checkpoint(): string {
+    try {
+      const stat = fs.statSync(this.input)
+      return `${stat.size}:${stat.mtimeMs}:${this.position}`
+    } catch {
+      return 'missing'
+    }
+  }
+
+  get caughtUp(): boolean {
+    return !fs.existsSync(this.input) || (this.position === fs.statSync(this.input).size && !this.pending.length)
+  }
+
   drain(): void {
     if (!fs.existsSync(this.input)) return
     const fd = fs.openSync(this.input, 'r')
@@ -389,6 +459,7 @@ export class AntigravityTranscript {
     this.rewriteSteps = true
     this.position = 0
     this.cursor.input = 0
+    this.cursor.ordinal = 0
     this.pending = Buffer.alloc(0)
     this.oversized = false
   }
@@ -490,9 +561,14 @@ export class AntigravityTranscript {
     }
     // Entries of a step written again after a fork get their own uuids.
     const branch = this.cursor.branch ? `:b${this.cursor.branch}` : ''
-    const key = index !== null ? `step:${index}${branch}` : `offset:${offset}`
+    const ordinal = this.cursor.ordinal ?? 0
+    if (!unfinished) this.cursor.ordinal = ordinal + 1
+    const logicalKey = index !== null ? `step:${index}${branch}` : `record:${ordinal}${branch}`
+    const key = index === null && this.replay?.legacyOffsets ? `offset:${offset}` : logicalKey
+    let entryOrdinal = 0
     const timestamp = typeof row.created_at === 'string' ? row.created_at : undefined
     const write = (entry: AntigravityEntry, chain = true) => {
+      this.replay?.origins.set(entry.uuid, `${logicalKey}:${entryOrdinal++}`)
       const encoded = `${JSON.stringify(entry)}\n`
       emit(encoded)
       this.cursor.output += Buffer.byteLength(encoded)

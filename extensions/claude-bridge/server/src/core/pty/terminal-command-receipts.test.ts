@@ -5,8 +5,16 @@ import { attachClaudeCommandReceipts } from './claude-launch'
 import { ANTIGRAVITY_COMMAND_OPERATIONS } from '../../shared/antigravity-chat-commands'
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
+const delivery = vi.hoisted(() => ({ fail: false }))
 vi.mock('./session-io', () => ({
-  sendToClient: (_ws: unknown, msg: Record<string, unknown>) => (sent.push(msg), true),
+  sendToClient: (_ws: unknown, msg: Record<string, unknown>) => {
+    if (delivery.fail) {
+      delivery.fail = false
+      throw new Error('delivery interrupted')
+    }
+    sent.push(msg)
+    return true
+  },
 }))
 
 import type { PtySession } from './types'
@@ -34,7 +42,42 @@ const settledIds = () => sent.map((msg) => msg.id)
 describe('terminal command receipts', () => {
   beforeEach(() => {
     sent.length = 0
+    delivery.fail = false
   })
+
+  it.each(['commit', 'refusal', 'cancel'] as const)(
+    'retains the same %s across failed publication and two client replays',
+    (result) => {
+      const s = session()
+      driverSettles(s)
+      trackTerminalCommand(s, 'same-id', '/compact', 1)
+      const complete = () =>
+        result === 'commit'
+          ? settleTerminalCommand(s, 'compact', A)
+          : result === 'refusal'
+            ? refuseTerminalCommand(s, 'compact', 'CLI did not confirm')
+            : cancelTerminalCommand(s, 'compact')
+      delivery.fail = true
+      expect(complete).toThrow('delivery interrupted')
+      expect(hasPendingTerminalCommand(s)).toBe(true)
+      const snapshot = () => {
+        sent.length = 0
+        replayTerminalCommandReceipts(s)
+        return [...sent]
+      }
+      const first = snapshot()
+      expect(first).toHaveLength(1)
+      // An opposite late signal cannot change the latched outcome.
+      settleTerminalCommand(s, 'compact', A)
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(snapshot()).toEqual(first)
+      expect(snapshot()).toEqual(first)
+      const other = session()
+      trackTerminalCommand(other, 'same-id', '/compact', 2)
+      refuseTerminalCommand(other, 'compact', 'other session')
+      expect(snapshot()).toEqual(first)
+    },
+  )
 
   it('parses only commands whose completion SessionStart reports', () => {
     expect(sessionStartCommand(`/resume ${A}`)).toEqual({ source: 'resume', target: A })

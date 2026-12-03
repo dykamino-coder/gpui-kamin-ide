@@ -42,7 +42,7 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (existing?.rejected || existing?.state === 'cancelled') return
   if (data.rejected) {
     // Duplicate IPC must neither duplicate draft text nor revive a cancelled send.
-    if (existing?.originatedHere)
+    if (!data.snapshot && existing?.originatedHere)
       restoreRejectedInputDraft(tabId, data.text ?? existing?.text ?? '')
     removeLocalQueueItem(tabId, data.id)
   }
@@ -82,7 +82,7 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
  *  a reload, or sent from another view) or one repeating the warning already
  *  shown stays on its badge. */
 export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | undefined): boolean {
-  if (!data.warning) return false
+  if (data.snapshot || !data.warning) return false
   if (!(data.rejected || data.state === 'fallback' || data.state === 'cancelled' || data.capable === false)) return false
   if (!data.id) return true
   if (!shown?.originatedHere) return false

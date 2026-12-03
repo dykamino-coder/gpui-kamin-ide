@@ -4,19 +4,23 @@ const UUID = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}'
 const created = new RegExp(`Created conversation (${UUID}) \\(backend=`, 'i')
 const streaming = new RegExp(`Starting conversation update stream for (${UUID})(?:\\s|$)`, 'i')
 const rewinding = new RegExp(`Rewinding conversation (${UUID}) to step (\\d+) \\(conversationOnly=false\\)`, 'i')
+const exited = new RegExp(`Stream goroutine exited for (${UUID}), sending completion signal`, 'i')
 const reverted = new RegExp(`Reverted conversation (${UUID}) to step (\\d+), reverted URIs:`, 'i')
 
 /** One CLI process owns this file. A confirmed rewind may replace its root
  * conversation; hooks alone cannot distinguish that root from a child agent.
- * Only the process's stop → new root → created → matching stream proves it.
- * A same-root revert is complete after its matching revert and resumed stream.
- * Selecting literal (current) writes no process acknowledgement; its owned
- * native picker lifecycle is observed by AntigravityRewind instead. */
+ * Only the process's stop, new root, created and matching stream prove it.
+ * Same-root history changes are confirmed by transcript Reverted steps, not
+ * item labels or input. Log checkpoints also bound journal quiescence. */
 export class AntigravityRewindLog {
   private offset = 0
   private tail = ''
   private from: string | undefined
+  private owner: string | undefined
   private stopped = false
+  private exited = false
+  private deliveredText = false
+  private resumeTarget: string | null | undefined
   private starting = false
   private candidate: string | undefined
   private step: string | undefined
@@ -25,21 +29,36 @@ export class AntigravityRewindLog {
 
   constructor(private readonly file: string) {}
 
-  arm(from: string): void {
+  arm(from: string, owner = from, resumeTarget?: string | null): void {
     this.cancel()
+    this.owner = owner
     this.offset = this.size()
     this.from = from.toLowerCase()
+    this.resumeTarget = resumeTarget
   }
 
-  cancel(): void {
+  cancel(owner?: string): void {
+    if (owner !== undefined && owner !== this.owner) return
+    this.owner = undefined
     this.from = undefined
     this.tail = ''
     this.stopped = false
+    this.exited = false
+    this.deliveredText = false
+    this.resumeTarget = undefined
     this.starting = false
     this.candidate = undefined
     this.step = undefined
     this.reverted = false
     this.result = undefined
+  }
+
+  get rootExited(): boolean {
+    return this.stopped && this.exited && this.step === undefined
+  }
+
+  textDelivered(): void {
+    if (this.rootExited) this.deliveredText = true
   }
 
   private size(): number {
@@ -50,15 +69,28 @@ export class AntigravityRewindLog {
     }
   }
 
+  get checkpoint(): string {
+    try {
+      const stat = fs.statSync(this.file)
+      return `${stat.size}:${stat.mtimeMs}:${this.offset}`
+    } catch {
+      return 'missing'
+    }
+  }
+
+  get caughtUp(): boolean {
+    return !this.from || (this.offset === this.size() && !this.tail)
+  }
+
   poll(): { from: string; to: string } | undefined {
-    if (!this.from || this.result) return this.result
+    if (!this.from) return
     const size = this.size()
     // A truncated log cannot prove continuity of this process.
     if (size < this.offset) {
       this.cancel()
       return
     }
-    if (size === this.offset) return
+    if (size === this.offset) return this.result
     const fd = fs.openSync(this.file, 'r')
     try {
       const buffer = Buffer.alloc(Math.min(size - this.offset, 64 * 1024))
@@ -67,6 +99,15 @@ export class AntigravityRewindLog {
       const lines = (this.tail + buffer.toString('utf8', 0, count)).split('\n')
       this.tail = lines.pop()!.slice(-4096)
       for (const line of lines) {
+        const stream = streaming.exec(line)
+        if (this.resumeTarget !== undefined) {
+          const to = stream?.[1]?.toLowerCase()
+          if (to && (this.resumeTarget ? to === this.resumeTarget : to !== this.from))
+            this.result ??= { from: this.from, to }
+          continue
+        }
+        const exit = exited.exec(line)
+        if (exit?.[1]?.toLowerCase() === this.from) this.exited = true
         const rewind = rewinding.exec(line)
         const complete = reverted.exec(line)
         if (rewind) {
@@ -86,7 +127,7 @@ export class AntigravityRewindLog {
           this.candidate = undefined
           this.step = undefined
           this.reverted = false
-        } else if (this.stopped && line.includes('Starting new conversation (agent=false)')) {
+        } else if (this.rootExited && this.deliveredText && line.includes('Starting new conversation (agent=false)')) {
           this.starting = true
           this.candidate = undefined
         } else if (line.includes('Starting new conversation (agent=true)')) {

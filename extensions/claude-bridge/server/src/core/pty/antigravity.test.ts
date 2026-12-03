@@ -526,9 +526,13 @@ describe('Antigravity transcript projection', () => {
       const complete = Array.from({ length: 120 }, (_, i) => `MARK_${i.toString().padStart(3, '0')} `).join('')
       fs.writeFileSync(
         preview,
-        stepLine('PLANNER_RESPONSE', { content: 'MARK_000 <truncated 3810 bytes>', truncated_fields: ['content'] }),
+        stepLine('PLANNER_RESPONSE', {
+          step_index: 1,
+          content: 'MARK_000 <truncated 3810 bytes>',
+          truncated_fields: ['content'],
+        }),
       )
-      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { content: complete }))
+      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { step_index: 1, content: complete }))
       new AntigravityTranscript(source === 'full' ? full : preview, output, 'native', () => {}).drain()
       if (source === 'legacy') {
         const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
@@ -547,8 +551,8 @@ describe('Antigravity transcript projection', () => {
       const preview = path.join(root, 'transcript.jsonl')
       const full = path.join(root, 'transcript_full.jsonl')
       const output = path.join(root, 'projected.jsonl')
-      fs.writeFileSync(preview, stepLine('PLANNER_RESPONSE', { content: 'preview '.repeat(600) }))
-      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { content: 'complete native answer' }))
+      fs.writeFileSync(preview, stepLine('PLANNER_RESPONSE', { step_index: 1, content: 'preview '.repeat(600) }))
+      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { step_index: 1, content: 'complete native answer' }))
       const old = new AntigravityTranscript(preview, output, 'native', () => {})
       old.cost(1.25, false)
       old.cost(2.5, true)
@@ -589,6 +593,48 @@ describe('Antigravity transcript projection', () => {
         title: 'Keep this title',
         thinkingExpanded: false,
       })
+    },
+  )
+
+  it.each([false, true])(
+    'keeps foreign chain entries at their native anchor across source migration (indexless=%s)',
+    (indexless) => {
+      const preview = path.join(root, 'transcript.jsonl')
+      const full = path.join(root, 'transcript_full.jsonl')
+      const output = path.join(root, 'projected.jsonl')
+      const native = (complete: boolean) =>
+        [0, 1]
+          .map((index) => {
+            const row = JSON.parse(
+              stepLine('PLANNER_RESPONSE', {
+                step_index: index,
+                content: `${index}: ${complete ? 'full answer '.repeat(40) : 'preview'}`,
+              }),
+            )
+            if (indexless) delete row.step_index
+            return JSON.stringify(row) + '\n'
+          })
+          .join('')
+      fs.writeFileSync(preview, native(false))
+      fs.writeFileSync(full, native(true))
+      new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+      const [first, second] = rows(output)
+      const note = { type: 'system', uuid: 'bridge-note', parentUuid: first.uuid, content: 'Bridge explanation' }
+      const future = { type: 'future-entry', uuid: 'bridge-future', parentUuid: note.uuid, content: 'Keep me' }
+      const existing = [first, note, future, { ...second, parentUuid: future.uuid }]
+      fs.writeFileSync(output, existing.map((row) => JSON.stringify(row) + '\n').join(''))
+      const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+      cursor.output = fs.statSync(output).size
+      delete cursor.source
+      fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+      for (let reopen = 0; reopen < 2; reopen++) {
+        new AntigravityTranscript(full, output, 'native', () => {}).drain()
+        const result = rows(output)
+        expect(result.map((row) => row.uuid)).toEqual(existing.map((row) => row.uuid))
+        expect(result.slice(1, 3)).toEqual([note, future])
+        expect(result[3].parentUuid).toBe(future.uuid)
+        expect(result[3].message.content[0].text).toContain('full answer')
+      }
     },
   )
 

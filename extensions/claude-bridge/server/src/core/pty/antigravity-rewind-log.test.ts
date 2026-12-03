@@ -8,6 +8,7 @@ const old = 'ccc16cda-e1a6-43d7-b5b2-1fc161522b24'
 const next = 'cb898622-6ba0-4ecc-93f1-58fc13def060'
 const foreign = '30af9b66-c0a6-40a8-95d3-85658961ef92'
 const stop = 'conversation_manager.go:1219] Stopping conversation stream\n'
+const exit = (id = old) => `server.go:1351] Stream goroutine exited for ${id}, sending completion signal\n`
 const start = (agent = false) => `conversation_manager.go:836] Starting new conversation (agent=${agent})\n`
 const create = (id = next) => `server.go:1269] Created conversation ${id} (backend=BACKEND_TYPE_UNSPECIFIED)\n`
 const stream = (id = next) => `server.go:1287] Starting conversation update stream for ${id}\n`
@@ -45,17 +46,23 @@ describe('process-owned rewind provenance', () => {
   })
 
   it.each([
-    { name: 'root fork', text: stop + start() + create() + stream(), accepted: true },
-    { name: 'foreign stream UUID', text: stop + start() + create() + stream(foreign), accepted: false },
-    { name: 'child agent', text: stop + start(true) + create() + stream(), accepted: false },
+    { name: 'root fork', text: start() + create() + stream(), accepted: true },
+    { name: 'foreign stream UUID', text: start() + create() + stream(foreign), accepted: false },
+    { name: 'child agent', text: start(true) + create() + stream(), accepted: false },
     { name: 'unconfirmed stop', text: start() + create() + stream(), accepted: false },
-    { name: 'no root creation', text: stop + create() + stream(), accepted: false },
-    { name: 'current conversation', text: stop + start() + create(old) + stream(old), accepted: false },
-    { name: 'created only', text: stop + start() + create(), accepted: false },
-    { name: 'child interleaved', text: stop + start() + start(true) + create() + stream(), accepted: false },
+    { name: 'no root creation', text: create() + stream(), accepted: false },
+    { name: 'current conversation', text: start() + create(old) + stream(old), accepted: false },
+    { name: 'created only', text: start() + create(), accepted: false },
+    { name: 'child interleaved', text: start() + start(true) + create() + stream(), accepted: false },
   ])('$name', ({ text, accepted }) => {
     const f = fixture()
     f.log.arm(old)
+    if (text !== start() + create() + stream() || accepted) {
+      f.append(stop + exit())
+      f.log.poll()
+      expect(f.log.rootExited).toBe(true)
+      f.log.textDelivered()
+    }
     f.append(text)
     expect(f.log.poll()).toEqual(accepted ? { from: old, to: next } : undefined)
   })
@@ -77,7 +84,10 @@ describe('process-owned rewind provenance', () => {
   it('preserves split lines and retries publication until acknowledged', () => {
     const f = fixture()
     f.log.arm(old)
-    const text = stop + start() + create() + stream()
+    f.append(stop + exit())
+    f.log.poll()
+    f.log.textDelivered()
+    const text = start() + create() + stream()
     for (const ch of text.slice(0, -1)) {
       f.append(ch)
       expect(f.log.poll()).toBeUndefined()
@@ -87,6 +97,28 @@ describe('process-owned rewind provenance', () => {
     expect(f.log.poll()).toEqual({ from: old, to: next })
     f.log.cancel()
     expect(f.log.poll()).toBeUndefined()
+  })
+
+  it.each(['no text', 'foreign exit', 'foreign cancel'])('root transition ownership: %s', (scope) => {
+    const f = fixture()
+    f.log.arm(old, 'owner')
+    f.append(stop + exit(scope === 'foreign exit' ? foreign : old))
+    f.log.poll()
+    if (scope !== 'no text') f.log.textDelivered()
+    f.log.cancel('other-request')
+    f.append(start() + create() + stream())
+    expect(f.log.poll()).toEqual(scope === 'foreign cancel' ? { from: old, to: next } : undefined)
+  })
+
+  it.each([next, null])('resume %s ignores an old stream and accepts only a fresh target', (target) => {
+    const f = fixture()
+    f.append(stream(next))
+    f.log.arm(old, 'resume', target)
+    f.append(stream(old))
+    expect(f.log.poll()).toBeUndefined()
+    f.log.cancel('foreign-request')
+    f.append(stream(next))
+    expect(f.log.poll()).toEqual({ from: old, to: next })
   })
 
   it('does not consume an older branch or a truncated log', () => {

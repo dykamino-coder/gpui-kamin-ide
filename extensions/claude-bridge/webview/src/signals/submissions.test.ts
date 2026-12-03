@@ -35,9 +35,9 @@ describe('submission transcript identity', () => {
       const id = local ? optimisticSubmission('tab', '/compact') : 'other-client'
       const refusal = { id, text: '/compact', state: 'cancelled' as const, rejected: true, snapshot, warning: 'Nothing to compact' }
       const shown = () => submissions.peek().get('tab')?.find(item => item.id === id)
-      expect(shouldToastDelivery(refusal, shown())).toBe(local)
+      expect(shouldToastDelivery(refusal, shown())).toBe(local && !snapshot)
       receiveSubmission('tab', refusal)
-      expect(storage.getItem('input-draft:tab')).toBe(local ? '/compact' : null)
+      expect(storage.getItem('input-draft:tab')).toBe(local && !snapshot ? '/compact' : null)
       storage.removeItem('input-draft:tab')
       expect(shouldToastDelivery(refusal, shown())).toBe(false)
       receiveSubmission('tab', { id, text: '/compact', state: 'cancelled', rejected: true })
@@ -222,7 +222,7 @@ describe('stale pending receipts settle from the transcript', () => {
     for (let i = 0; i < 300; i++) receiveSubmission('tab', { id: `foreign-${i}`, text: 'other', state: 'cancelled' })
     const refusal = { id, state: 'cancelled' as const, rejected: true, snapshot: true }
     receiveSubmission('tab', refusal)
-    expect(storage.getItem('input-draft:tab')).toBe('my pending command')
+    expect(storage.getItem('input-draft:tab')).toBeNull()
     storage.removeItem('input-draft:tab')
     receiveSubmission('tab', { id, state: 'queued' })
     receiveSubmission('tab', refusal)

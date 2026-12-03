@@ -5,6 +5,8 @@ import type { PtySession } from './types'
 import {
   cancelTerminalCommand,
   driverSettles,
+  driverNavigation,
+  terminalCommandProgress,
   refuseTerminalCommand,
   settleTerminalCommand,
 } from './terminal-command-receipts'
@@ -62,6 +64,73 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('retains root navigation ownership while admitting text and refusing another navigation after reload', () => {
+    const f = fixture(false)
+    f.session.engine = 'antigravity'
+    let owner = false
+    const deliveredText = vi.fn()
+    driverNavigation(f.session, () => (owner ? 'Навигация занята' : undefined), deliveredText)
+    driverSettles(f.session, () => {
+      owner = true
+    })
+    f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+      accepted?.()
+      return true
+    })
+    f.queue.submit('root', '/rewind')
+    terminalCommandProgress(f.session, 'root', 'Проверяем результат перемотки', true)
+    f.queue.replay()
+    f.queue.submit('other-client', '/resume')
+    expect(f.frames.at(-1)).toMatchObject({ id: 'other-client', rejected: true, warning: 'Навигация занята' })
+    f.queue.submit('text', 'new conversation text')
+    expect(deliveredText).toHaveBeenCalledOnce()
+    expect(f.mod.submit).toHaveBeenCalledTimes(2)
+    f.queue.replay()
+    expect(f.frames.filter((row) => row.id === 'root').at(-1)).toMatchObject({
+      snapshot: true,
+      warning: 'Проверяем результат перемотки',
+    })
+    expect(settleTerminalCommand(f.session, 'rewind', '', Date.now(), 'root')).toBe(true)
+    owner = false
+    f.queue.transcript([prompt('new conversation text', 'new-conversation-first-text')])
+    f.queue.submit('next', '/rewind')
+    expect(f.mod.submit).toHaveBeenCalledTimes(3)
+    f.queue.close()
+  })
+
+  it.each(['commit', 'refusal'] as const)(
+    'retries a queue-owned %s after socket publication fails without a second final outcome',
+    (result) => {
+      const f = fixture(false)
+      driverSettles(f.session)
+      f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+        accepted?.()
+        return true
+      })
+      f.queue.submit('command', '/compact')
+      const send = f.session.ws!.send
+      f.session.ws!.send = () => {
+        throw new Error('socket publication interrupted')
+      }
+      const complete = () =>
+        result === 'commit'
+          ? settleTerminalCommand(f.session, 'compact', '')
+          : refuseTerminalCommand(f.session, 'compact', 'CLI did not confirm')
+      expect(complete).toThrow('socket publication interrupted')
+      f.session.ws!.send = send
+      settleTerminalCommand(f.session, 'compact', '')
+      f.frames.length = 0
+      f.queue.replay()
+      replayTerminalCommandReceipts(f.session)
+      expect(f.frames.filter((row) => row.id === 'command')).toEqual([
+        expect.objectContaining(
+          result === 'commit' ? { committed: true, snapshot: true } : { rejected: true, snapshot: true },
+        ),
+      ])
+      f.queue.close()
+    },
+  )
+
   it('prioritizes an immediate clarification while preserving the ordinary next turn', () => {
     const f = fixture()
     const steer = vi.fn((_text, accepted) => {

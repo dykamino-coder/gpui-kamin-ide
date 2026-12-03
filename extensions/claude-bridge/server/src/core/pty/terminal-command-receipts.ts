@@ -25,6 +25,8 @@ export interface PendingCommand {
   awaitingHistory?: boolean
   /** Owning queue stores and publishes the final receipt, including replay. */
   onSettled?: (outcome: TerminalCommandOutcome) => void
+  onProgress?: (warning: string) => void
+  outcome?: TerminalCommandOutcome
 }
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -36,6 +38,33 @@ const settled = new WeakMap<PtySession, Record<string, unknown>[]>()
 /** A session observer serializes delivery until its completion/refusal arrives. */
 const delivered = new WeakMap<PtySession, (command: PendingCommand) => void>()
 const observers = new WeakSet<PtySession>()
+const admission = new WeakMap<PtySession, (source: SessionStartSource) => string | undefined>()
+const textDelivered = new WeakMap<PtySession, () => void>()
+
+export function driverNavigation(
+  session: PtySession,
+  check: (source: SessionStartSource) => string | undefined,
+  onText: () => void,
+): void {
+  admission.set(session, check)
+  textDelivered.set(session, onText)
+}
+
+export function terminalCommandAdmission(session: PtySession, text: string): string | undefined {
+  const command = sessionStartCommand(text, session)
+  return command && admission.get(session)?.(command.source)
+}
+
+export function terminalTextDelivered(session: PtySession): void {
+  textDelivered.get(session)?.()
+}
+
+export function terminalCommandProgress(session: PtySession, id: string, warning: string, allowText = false): void {
+  const item = pending.get(session)?.find((item) => item.id === id)
+  if (!item) return
+  item.awaitingHistory = allowText
+  item.onProgress?.(warning)
+}
 
 /** A driver that observes the native command's completion or cancellation. */
 export function driverSettles(session: PtySession, onDelivered?: (command: PendingCommand) => void): void {
@@ -66,12 +95,13 @@ export function trackTerminalCommand(
   text: string,
   createdAt: number,
   onSettled?: (outcome: TerminalCommandOutcome) => void,
+  onProgress?: (warning: string) => void,
 ): void {
   const command = sessionStartCommand(text, session)
   if (!command) return
   const list = pending.get(session) ?? []
   if (list.some((item) => item.id === id)) return
-  list.push({ id, text, createdAt, deliveredAt: Date.now(), onSettled, ...command })
+  list.push({ id, text, createdAt, deliveredAt: Date.now(), onSettled, onProgress, ...command })
   if (list.length > MAX_PENDING) list.shift()
   pending.set(session, list)
   delivered.get(session)?.(list[list.length - 1]!)
@@ -175,11 +205,12 @@ export function cancelTerminalCommand(session: PtySession, source: SessionStartS
   return true
 }
 
-/** Queue ownership and receipt ownership end together, before any client callback. */
+/** Retain ownership if durable publication fails, so the driver can retry. */
 function finish(session: PtySession, item: PendingCommand, outcome: TerminalCommandOutcome): void {
-  untrackTerminalCommand(session, item.id)
+  outcome = item.outcome ??= outcome
   if (item.onSettled) {
     item.onSettled(outcome)
+    untrackTerminalCommand(session, item.id)
     return
   }
   remember(session, {
@@ -192,11 +223,12 @@ function finish(session: PtySession, item: PendingCommand, outcome: TerminalComm
     ...outcome,
     createdAt: item.createdAt,
   })
+  untrackTerminalCommand(session, item.id)
 }
 
 function remember(session: PtySession, receipt: Record<string, unknown>): void {
   const done = settled.get(session) ?? []
-  done.push(receipt)
+  if (!done.some((item) => item.id === receipt.id)) done.push(receipt)
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
   sendToClient(session.ws, receipt)
@@ -221,6 +253,8 @@ export function closeTerminalCommands(session: PtySession): void {
     refuseTerminalCommand(session, item.source, 'Session ended before this command completed.', item.id)
   delivered.delete(session)
   observers.delete(session)
+  admission.delete(session)
+  textDelivered.delete(session)
 }
 
 /** Reattach: a client that missed a completion still learns it. */
