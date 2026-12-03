@@ -46170,7 +46170,8 @@ function handleServerMessage(msg, ctx) {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
-        ...engine ? { engine } : {}
+        ...engine ? { engine } : {},
+        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
       });
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(msg.codexCollaboration);
