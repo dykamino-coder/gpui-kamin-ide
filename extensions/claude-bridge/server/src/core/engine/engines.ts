@@ -120,7 +120,9 @@ export const AGY_PROMPT_READY = 'for shortcuts'
 // (live 02.12): a turn and the command menu ("esc to cancel"), a panel or a
 // picker ("↑/↓ Navigate … esc Exit", "↑/↓ Scroll … esc Close"); /rewind's
 // picker is named by its title.
-export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓|Rewind Conversation/
+export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓ (?:Navigate|Scroll)|Rewind Conversation/
+// Of those, the ones where arrows move a selection (menu, panel, picker).
+export const AGY_KEYS_NAVIGATE = /↑\/↓ (?:Navigate|Scroll)|Rewind Conversation/
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).

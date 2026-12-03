@@ -801,9 +801,9 @@ export class CodexSessionBinding {
 
   // ── Input ──────────────────────────────────────────────────────────────
 
-  submit(text: string, submissionId?: string, userText = text): void {
+  submit(text: string, submissionId?: string, userText = text, accepted?: () => void): void {
     this.delivering++
-    void this.deliver(text, submissionId, userText).finally(() => this.delivering--)
+    void this.deliver(text, submissionId, userText, accepted).finally(() => this.delivering--)
   }
 
   showStatus(text: string, submissionId?: string): void {
@@ -856,28 +856,34 @@ export class CodexSessionBinding {
   }
 
   /** Receipts carry `userText`: the client's identity of this submission. */
-  private async deliver(text: string, submissionId: string | undefined, userText: string): Promise<void> {
-    // Queued behind an app-server restart, then sent to the resumed thread.
-    if (this.recovering) await this.recovering
-    const account = await this.runtime.accountStatus()
-    if (!account.loggedIn) {
-      // A failed account read (proxy 407, untrusted CA, no route) is shown as
-      // such — never as "not signed in".
-      const message =
-        account.checkFailed && account.error
-          ? describeCodexError(account.error)
-          : (account.error && account.error.kind !== 'other' ? account.error : loginRequired()).message
-      this.receipt(userText, submissionId, 'uncertain', message)
-      sendToClient(this.session.ws, { type: 'codex:auth', sessionId: this.session.id, ...account })
-      this.appendSystem(message, 'error')
-      return
-    }
+  private async deliver(
+    text: string,
+    submissionId: string | undefined,
+    userText: string,
+    accepted?: () => void,
+  ): Promise<void> {
     try {
+      // Queued behind an app-server restart, then sent to the resumed thread.
+      if (this.recovering) await this.recovering
+      const account = await this.runtime.accountStatus()
+      if (!account.loggedIn) {
+        // A failed account read (proxy 407, untrusted CA, no route) is shown as
+        // such — never as "not signed in".
+        const message =
+          account.checkFailed && account.error
+            ? describeCodexError(account.error)
+            : (account.error && account.error.kind !== 'other' ? account.error : loginRequired()).message
+        this.receipt(userText, submissionId, 'uncertain', message)
+        sendToClient(this.session.ws, { type: 'codex:auth', sessionId: this.session.id, ...account })
+        this.appendSystem(message, 'error')
+        return
+      }
       // `/compact [instructions]` (typed, or the Compact button) compacts the
       // thread like codex's own command; sent as text it was a paid model turn
       // that compacted nothing. Codex compaction takes no instructions.
       if (isCompactCommand(text)) await this.agent.compact()
       else await this.agent.send(text, submissionId, () => this.turnContext())
+      accepted?.()
       this.receipt(userText, submissionId, 'read')
     } catch (error) {
       const info = classifyCodexError((error as Error).message)

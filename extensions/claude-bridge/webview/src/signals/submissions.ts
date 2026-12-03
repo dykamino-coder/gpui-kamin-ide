@@ -38,6 +38,9 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
       restoreRejectedInputDraft(tabId, data.text ?? existing?.text ?? '')
     removeLocalQueueItem(tabId, data.id)
   }
+  // The engine declined a command it was handed ("Nothing to compact yet"):
+  // the queue no longer waits for it.
+  if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
   const item: Submission = { text: '', timestamp: new Date().toISOString(), ...existing, ...data, warning: data.warning,
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []) }
   if (existing?.committed) item.committed = true
@@ -62,10 +65,14 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId, next.slice(-256)))
 }
 
-/** A delivery toast is for the view that sent the message, once per warning.
- *  A receipt this view never held (replayed after a reload, or sent from
- *  another view) or one repeating the warning already shown stays on its badge. */
+/** A delivery toast is for the view that sent the message, once per warning:
+ *  a refusal, a terminal fallback, an engine declining the message, or a
+ *  session that cannot confirm. A receipt this view never held (replayed after
+ *  a reload, or sent from another view) or one repeating the warning already
+ *  shown stays on its badge. */
 export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | undefined): boolean {
+  if (!data.warning) return false
+  if (!(data.rejected || data.state === 'fallback' || data.state === 'cancelled' || data.capable === false)) return false
   if (!data.id) return true
   return !!shown && shown.warning !== data.warning
 }

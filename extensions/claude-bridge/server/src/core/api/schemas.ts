@@ -325,10 +325,33 @@ export const user = z.object({
   cost: num,
   /** Plan-billed engines' API-equivalent cost, by engine id. */
   apiEquivalent: object,
+  /** Every engine's spend by engine id (dashboard/controllers/engine-spend.ts). */
+  costs: z.record(
+    str,
+    z.lazy(() => engineSpend),
+  ),
   engines: object,
   firstSeen: nullableString,
   lastSeen: nullableString,
   periodTokens: z.object({ d7: num, d30: num }),
+})
+
+export const engineSpend = z.object({
+  usd: num,
+  reportedUsd: num,
+  estimated: z.boolean(),
+  unpricedTokens: num,
+  unpricedModels: z.array(str),
+  pricesAsOf: nullableString,
+  note: str,
+  basis: str,
+})
+export const costSeries = z.object({
+  ready: z.boolean(),
+  building: num.optional(),
+  since: str,
+  engines: z.record(str, engineSpend),
+  hours: z.array(z.object({ hour: str, engine: str, usd: num })),
 })
 
 export const forceQuery = z.object({ force: z.enum(['true', 'false', '1', '0']).optional() })

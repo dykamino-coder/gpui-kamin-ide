@@ -56,8 +56,9 @@ export function UsageLimitsRow(): JSX.Element | null {
     const row = rowRef.current
     if (!row) return
     if (meters) {
-      fullWidth.current = row.scrollWidth
-      if (row.scrollWidth > row.clientWidth) setMeters(false)
+      fullWidth.current = [...row.children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+        + Math.max(0, row.children.length - 1) * 6 + 20
+      if (fullWidth.current > row.clientWidth) setMeters(false)
     } else if (row.clientWidth >= fullWidth.current) {
       setMeters(true)
     }
@@ -87,13 +88,13 @@ export function UsageLimitsRow(): JSX.Element | null {
       class="usage-limits-row"
       data-testid="usage-limits-row"
       style={`
-        display:flex;align-items:center;gap:6px;
+        display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;
         padding:5px 10px 0;min-height:${ROW_HEIGHT}px;
         max-width:800px;width:100%;margin:0 auto;box-sizing:border-box;
         font-size:10px;line-height:1;color:var(--text-muted);
         font-family:ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
         font-variant-numeric:tabular-nums;
-        white-space:nowrap;overflow:hidden;
+        white-space:nowrap;
       `}
     >
       {items.map(item => (

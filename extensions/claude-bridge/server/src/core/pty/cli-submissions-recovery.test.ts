@@ -217,14 +217,16 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
       f.queue.replay() // A newly attached client sees the authoritative receipt.
       expect(reconnected.at(-1)).toMatchObject({
         id: 'message',
-        state: where === 'ack-request' ? 'sending' : 'native',
+        state: 'sending',
       })
       await f.tick() // Restored acknowledgements must not invoke the handoff twice.
       f.queue.replay()
-      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'native' })
+      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'sending' })
       f.queue.submit('message', 'once')
       f.queue.action('message', 'push')
       f.finish()
+      f.queue.replay()
+      expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'native' })
       vi.advanceTimersByTime(1000)
       expect(f.writes).toEqual(['\x15', '\x1b[200~once\x1b[201~', '\r'])
       expect((await f.poll()).commands).toEqual([])

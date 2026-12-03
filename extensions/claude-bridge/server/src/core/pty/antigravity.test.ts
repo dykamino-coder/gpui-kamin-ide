@@ -1033,7 +1033,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
   }, 60000)
 
-  it('writes the cost agy reports for the conversation as bookkeeping lines of each increase', async () => {
+  it('writes the cumulative cost agy reports and derives each increase once', async () => {
     vi.stubEnv('FAKE_AGY_COST', '1')
     const cli = await start()
     for (const text of ['first text', 'second text']) {
@@ -1045,8 +1045,13 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         .toBe(`Fake response: ${text}`)
     }
     const costs = () => rows(cli.projection()).filter((row) => row.subtype === 'engine_cost')
-    // Each turn's status lines repeat the running total: one line per increase.
-    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.0125])
+    // Keep the native running total; readers derive increments per conversation.
+    await expect.poll(() => costs().map((row) => row.costUsd), { timeout: 15000 }).toEqual([0.0125, 0.025])
+    expect(costs().every((row) => row.costMode === 'cumulative')).toBe(true)
+    const { accumulateJsonlStats, resetJsonlStats } = await import('./session-jsonl-stats')
+    resetJsonlStats(cli.session)
+    for (const row of rows(cli.projection())) accumulateJsonlStats(cli.session, row)
+    expect(cli.session.engineCosts).toEqual({ antigravity: { usd: 0.025, estimated: true } })
     expect(costs().every((row) => row.engine === 'antigravity' && row.estimated === true)).toBe(true)
     // Bookkeeping: no conversation line hangs on it.
     const parents = new Set(rows(cli.projection()).map((row) => row.parentUuid))
@@ -1085,6 +1090,10 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect(counted().some((row) => parents.has(row.uuid))).toBe(false)
     const { engineContextOf } = await import('../../shared/engine-accounting')
     expect(counted().map((row) => engineContextOf(row))).toEqual([30100, 30200])
+    const { accumulateJsonlStats, resetJsonlStats } = await import('./session-jsonl-stats')
+    resetJsonlStats(cli.session)
+    for (const row of all) accumulateJsonlStats(cli.session, row)
+    expect(cli.session.contextTokens).toBe(30200)
   }, 60000)
 
   it("follows the new conversation agy's /clear starts instead of refusing its hooks", async () => {
@@ -1954,6 +1963,86 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     const before = usages().length
     cli.session.pty.write('hello\r')
     await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(before)
+  }, 40000)
+
+  it('follows the native conversation title in the tab and projected history', async () => {
+    vi.stubEnv('FAKE_AGY_TITLE', '1')
+    const cli = await start()
+    for (const text of ['first title', 'renamed title']) {
+      cli.session.pty.write(`${text}\r`)
+      await expect.poll(() => cli.session.sessionTitle, { timeout: 15000 }).toBe(`Conversation ${text}`)
+      expect(cli.messages.filter((m) => m.type === 'session:title').at(-1)?.title).toBe(`Conversation ${text}`)
+      expect(
+        rows(cli.projection())
+          .filter((r) => r.type === 'ai-title')
+          .at(-1)?.aiTitle,
+      ).toBe(`Conversation ${text}`)
+    }
+  }, 40000)
+
+  it('closes a long compact refusal before the next successful receipt (rev59-3)', async () => {
+    vi.stubEnv('FAKE_AGY_LONG_REFUSAL', '1')
+    const cli = await start()
+    const { trackTerminalCommand } = await import('./terminal-command-receipts')
+    trackTerminalCommand(cli.session, 'empty', '/compact', 1)
+    cli.session.pty.write('/compact\r')
+    const receipt = (id: string) => cli.messages.find((m) => m.type === 'session:submission' && m.id === id)
+    await expect.poll(() => receipt('empty'), { timeout: 15000 }).toMatchObject({ state: 'cancelled' })
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    trackTerminalCommand(cli.session, 'success', '/compact', 2)
+    cli.session.pty.write('/compact\r')
+    await expect.poll(() => receipt('success'), { timeout: 15000 }).toMatchObject({ committed: true })
+  }, 40000)
+
+  it('does not attribute an old refusal repaint to a successful compact (rev59-3)', async () => {
+    vi.stubEnv('FAKE_AGY_REFUSAL_REPAINT', '1')
+    const cli = await start()
+    const { trackTerminalCommand } = await import('./terminal-command-receipts')
+    trackTerminalCommand(cli.session, 'empty', '/compact', 1)
+    cli.session.pty.write('/compact\r')
+    const receipts = () => cli.messages.filter((m) => m.type === 'session:submission')
+    await expect
+      .poll(() => receipts(), { timeout: 15000 })
+      .toContainEqual(expect.objectContaining({ id: 'empty', state: 'cancelled' }))
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    trackTerminalCommand(cli.session, 'success', '/compact', 2)
+    cli.session.pty.write('/compact\r')
+    await expect
+      .poll(() => receipts().find((m) => m.id === 'success'), { timeout: 15000 })
+      .toMatchObject({ committed: true })
+  }, 40000)
+
+  it('accounts for the tokens of the native compaction step without inventing its model', async () => {
+    const cli = await start()
+    cli.session.pty.write('hello\r')
+    await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
+    cli.session.pty.write('/compact\r')
+    const compactUsage = () =>
+      rows(cli.projection())
+        .filter((row) => row.subtype === 'api_usage')
+        .at(-1)
+    await expect.poll(compactUsage, { timeout: 15000 }).toMatchObject({
+      engine: 'antigravity',
+      usageKind: 'service',
+      usage: { input_tokens: 3616, cache_read_input_tokens: 21378, output_tokens: 635 },
+    })
+    expect(compactUsage().model).toBeUndefined()
+  }, 40000)
+
+  it('shows the native quota countdown when the quota command has no reset date', async () => {
+    vi.stubEnv('FAKE_AGY_QUOTA_COUNTDOWN', '1')
+    const before = Date.now()
+    const cli = await start()
+    cli.session.pty.write('hello\r')
+    const windows = () => cli.messages.filter((m) => m.type === 'session:usage').at(-1)?.usage?.windows
+    await expect.poll(() => windows()?.every((w: any) => w.resetsAt), { timeout: 15000 }).toBe(true)
+    for (const w of windows()) {
+      const delay = w.id === 'seven_day' ? 3600_000 : 600_000
+      expect(Date.parse(w.resetsAt)).toBeGreaterThanOrEqual(before + delay)
+      expect(Date.parse(w.resetsAt)).toBeLessThanOrEqual(Date.now() + delay)
+    }
   }, 40000)
 
   it("compacts at Claude chats' point and makes it the context meter's 100%", async () => {

@@ -67,6 +67,10 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  /** Only commands with a driver-owned completion signal may wait for it. */
+  readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
+  /** A fresh ready prompt without a completion closes these commands as refused. */
+  readonly terminalCommandPromptFallback?: readonly string[]
   /** Files and reload syntax belong to the engine, never to the sync route. */
   readonly userConfiguration?: {
     validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void

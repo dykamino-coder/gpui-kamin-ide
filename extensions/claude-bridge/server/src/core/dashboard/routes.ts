@@ -18,6 +18,7 @@ import { registerUsageRoutes } from './controllers/usage'
 import { registerTokenRoutes } from './controllers/tokens'
 import { registerSessionRoutes } from './controllers/sessions'
 import { registerUserRoutes } from './controllers/users'
+import { registerCostRoutes } from './controllers/costs'
 import { registerTranscriptExportRoutes } from './controllers/transcripts-export'
 import { registerMcpReportRoutes } from './controllers/mcp-report'
 import { registerTerminalRoutes } from './controllers/terminal'
@@ -45,6 +46,7 @@ export function createDashboardRoutes(): Hono {
   registerTokenRoutes(api)
   registerSessionRoutes(api)
   registerUserRoutes(api)
+  registerCostRoutes(api)
   registerTranscriptExportRoutes(api)
   registerMcpReportRoutes(api)
   registerTerminalRoutes(api)

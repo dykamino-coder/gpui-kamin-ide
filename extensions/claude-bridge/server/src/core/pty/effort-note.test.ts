@@ -44,6 +44,25 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 describe('Claude effort changed during the chat', () => {
+  it('rev59-4: a failed Enter preserves the effort note for the next accepted message', () => {
+    const f = fakeSession('high')
+    noteEffortChanged(f.session)
+    const write = f.session.pty.write.bind(f.session.pty)
+    let failed = false
+    f.session.pty.write = (data) => {
+      if (data === '\r' && !failed) {
+        failed = true
+        throw new Error('closed')
+      }
+      write(data)
+    }
+    send(f.session, 'declined')
+    send(f.session, 'accepted')
+    expect(f.pasted()).toContain('Reasoning effort is now `high`')
+    send(f.session, 'after')
+    expect(f.pasted()).toBe('after')
+  })
+
   it('tells the model the new level with the next message, once', () => {
     const f = fakeSession('high')
     send(f.session, 'first')
