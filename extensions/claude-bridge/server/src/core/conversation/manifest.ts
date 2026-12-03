@@ -36,11 +36,6 @@ export interface ConversationSegment {
   engine: AgentEngineId
   /** Native session id (Claude conversation / codex thread); null until known. */
   nativeId: string | null
-  /** Earlier ids in this same native session lineage (e.g. /clear). */
-  previousNativeIds?: string[]
-  /** Exact unified-log ranges copied from this native session. Unlike segment
-   *  boundaries these do not include late writes from a leaving engine. */
-  ownRanges?: Array<{ from: number; to: number }>
   /** The segment engine's own settings directory (its transcript slug). */
   settingsDir: string
   model: string | null
@@ -60,9 +55,6 @@ export interface ConversationSegment {
    *  holds the conversation: its own turns and what Bridge delivered to it
    *  since (continuation.ts). Absent: where the next segment begins. */
   syncedTo?: number
-  /** Frozen before a native write: a retry must use the same summary and cut,
-   *  even if more turns have reached the log since a partial write. */
-  syncDelivery?: { from: number; to: number; nativeFrom: number; earlier?: string } | null
   /** Why the native session could not be brought up to date natively the last
    *  time it was tried (diagnostics; cleared once it is). */
   syncFallback?: string | null

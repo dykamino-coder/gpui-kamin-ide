@@ -853,36 +853,31 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
     expect((await import('./antigravity-home')).antigravityAccount().loggedIn).toBe(true)
   }, 60000)
 
-  it.each([false, true])(
-    'gives the first message of a new and resumed agy Bridge tools, missing startup status=%s',
-    async (missingStatus) => {
-      if (missingStatus) vi.stubEnv('FAKE_AGY_NO_INITIAL_STATUS', '1')
-      // agy loads its MCP servers for /mcp or while a turn is prepared, and that
-      // turn does not wait for them (fake-antigravity.mjs, as agy 1.5.20 live).
-      const { submitTextToSession } = await import('./session-io')
-      const first = async (resume?: PtySession) => {
-        const cli = await start({ resume, prompt: false })
-        // Sent at once, before agy's prompt: Bridge holds it until /mcp loaded the gateway.
-        submitTextToSession(cli.session, 'tool allow')
-        // A resumed chat already ends with the same answer: its turn ends with Stop.
-        await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
-        expect(chat(cli.projection()).at(-1)?.message.content?.[0]?.text).toBe('Fake response: tool allow')
-        expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
-        expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(
-          resume ? 'opened\nopened\n' : 'opened\n',
-        )
-        return cli
-      }
-      const cli = await first()
-      const exit = exited(cli.session)
-      cli.session.pty.write('/exit\r')
-      await exit
-      const resumed = await first(cli.session)
-      expect(JSON.stringify(chat(resumed.projection()))).not.toContain('No Bridge MCP tools')
-      expect(cli.messages.concat(resumed.messages).filter((m) => m.type === 'session:error')).toEqual([])
-    },
-    60000,
-  )
+  it('gives the first message of a new and of a resumed agy Bridge tools: /mcp loads them before it', async () => {
+    // agy loads its MCP servers for /mcp or while a turn is prepared, and that
+    // turn does not wait for them (fake-antigravity.mjs, as agy 1.5.20 live).
+    const { submitTextToSession } = await import('./session-io')
+    const first = async (resume?: PtySession) => {
+      const cli = await start({ resume, prompt: false })
+      // Sent at once, before agy's prompt: Bridge holds it until /mcp loaded the gateway.
+      submitTextToSession(cli.session, 'tool allow')
+      // A resumed chat already ends with the same answer: its turn ends with Stop.
+      await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
+      expect(chat(cli.projection()).at(-1)?.message.content?.[0]?.text).toBe('Fake response: tool allow')
+      expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
+      expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(
+        resume ? 'opened\nopened\n' : 'opened\n',
+      )
+      return cli
+    }
+    const cli = await first()
+    const exit = exited(cli.session)
+    cli.session.pty.write('/exit\r')
+    await exit
+    const resumed = await first(cli.session)
+    expect(JSON.stringify(chat(resumed.projection()))).not.toContain('No Bridge MCP tools')
+    expect(cli.messages.concat(resumed.messages).filter((m) => m.type === 'session:error')).toEqual([])
+  }, 60000)
 
   describe('when loading Bridge tools at the first prompt fails', () => {
     const writes = (session: PtySession) => {
@@ -903,27 +898,23 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', () =>
         launch.setAntigravityMcpLoadLimitForTests(undefined)
       }
     }
+    const notice = "Antigravity did not load Bridge's tools before your first message"
+
     for (const [mode, what] of [
       ['silent', 'no tools/list'],
       ['norow', 'no loaded server row'],
     ] as const) {
-      it(`returns the first message unsent when /mcp gives ${what} and the panel closes`, async () => {
+      it(`sends the first message with a notice when /mcp gives ${what} and the panel closes`, async () => {
         vi.stubEnv('FAKE_AGY_MCP_PANEL', mode)
         await withLimit(600, async () => {
           const { submitTextToSession } = await import('./session-io')
           const cli = await start({ prompt: false })
-          const seen = writes(cli.session)
-          const exit = exited(cli.session)
           submitTextToSession(cli.session, 'first text')
-          await exit
-          expect(seen.join('')).not.toContain('first text')
-          expect(cli.output()).not.toContain('turn-end')
+          await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end first text')
           expect(cli.messages).toContainEqual(
-            expect.objectContaining({ type: 'session:output', data: expect.stringContaining('first text') }),
+            expect.objectContaining({ type: 'session:output', data: expect.stringContaining(notice) }),
           )
-          expect(cli.messages).toContainEqual(
-            expect.objectContaining({ type: 'session:error', error: expect.stringContaining('tools were not loaded') }),
-          )
+          expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])
           expect(rows(path.join(cli.session.settingsDir, 'antigravity-diagnostic.jsonl'))).toContainEqual(
             expect.objectContaining({ reason: 'bridge tools not loaded before the first message', listed: 'false' }),
           )

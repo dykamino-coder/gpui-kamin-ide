@@ -72,7 +72,6 @@ export class AntigravityTranscript {
     private readonly diagnostic: (reason: string) => void,
     /** The slash commands agy puts before a request in one of its modes. */
     private readonly modeCommands: readonly string[] = [],
-    private readonly importedStep: (index: number) => boolean = () => false,
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
     try {
@@ -382,7 +381,6 @@ export class AntigravityTranscript {
       return
     }
     if (index !== null) {
-      if (this.importedStep(index)) return
       const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
       // agy's /rewind (live 1.5.20, 02.12) keeps the file and appends the new
       // message at the step_index of the message rewound to, then numbers on

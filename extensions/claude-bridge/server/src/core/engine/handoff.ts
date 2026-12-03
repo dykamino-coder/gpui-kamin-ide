@@ -558,8 +558,6 @@ export async function readHandoff(
     budgetBytes?: number
     /** Byte offset of the first line to read (a delta: what came after it). */
     from?: number
-    /** Exclusive byte boundary captured by the switch plan. */
-    to?: number
     /** Log line number of the line at `from` (the note points by line). */
     firstLine?: number
     /** Entries left out (the joining session's own, continuation.ts foreignTo). */
@@ -590,9 +588,8 @@ export async function readHandoff(
         /* torn line */
       }
     }
-    while (pos < (options.to ?? Infinity)) {
-      const length = Math.min(READ_CHUNK_BYTES, (options.to ?? Infinity) - pos)
-      const { bytesRead } = await fh.read(buf, 0, length, pos)
+    for (;;) {
+      const { bytesRead } = await fh.read(buf, 0, READ_CHUNK_BYTES, pos)
       if (bytesRead === 0) break
       pos += bytesRead
       let from = 0

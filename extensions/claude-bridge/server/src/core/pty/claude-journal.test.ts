@@ -22,7 +22,6 @@ import { noteRetiring, resetConversationSyncForTests, syncConversation } from '.
 import { SegmentPump } from '../conversation/segment-pump'
 import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
 import { claudeContinuation, claudeRecords, recordUuid, toolUseId } from './claude-journal'
-import { readJournalCursor } from './claude-journal-cursor'
 import { lastModelEntryForResume, repairTranscriptForResume } from './session-resume-helpers'
 
 let home = ''
@@ -403,9 +402,6 @@ describe('Claude transcript of the other engines turns', () => {
       ] as Array<[(r: Record<string, any>) => Record<string, unknown>, string[]]>) {
         const mine = union(ours, pick)
         const cli = union(theirs, pick)
-        // Native optional user field (also present in the installed CLI's
-        // serializer); this fixture contains only ordinary live prompts.
-        if (type === 'user') cli.add('isMeta')
         expect([...mine].filter((k) => !cli.has(k))).toEqual([])
         expect([...cli].filter((k) => !mine.has(k)).sort()).toEqual([...bound].sort())
       }
@@ -443,76 +439,6 @@ describe('Claude transcript of the other engines turns', () => {
     const [call, result] = claudeRecords(own, { sessionId: 's', cwd: '/c', model: 'claude-x', parent: null })
     expect((call!.message!.content as ContentBlock[])[0]).toMatchObject({ type: 'tool_use', name: 'Read' })
     expect((result!.message!.content as ContentBlock[])[0]).toMatchObject({ type: 'tool_result' })
-  })
-
-  it('reads only newly appended transcript bytes after a checkpoint, including after restart', async () => {
-    const settingsDir = path.join(home, 'segment')
-    const target = { engine: 'claude' as const, nativeId: U1, settingsDir, model: null }
-    const file = path.join(slugDirOf(settingsDir), `${U1}.jsonl`)
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, fixtureLines().join('\n') + '\n')
-    const context = { conversationId: 'c', log: '' }
-    await claudeContinuation.sync!(target, conversation(), context)
-    let bytes = 0
-    const nativeFds = new Set<number>()
-    const open = fs.openSync.bind(fs)
-    const read = fs.readSync.bind(fs)
-    const asyncOpen = fs.promises.open.bind(fs.promises)
-    const spies = [
-      vi.spyOn(fs, 'openSync').mockImplementation(((p: fs.PathLike, ...args: unknown[]) => {
-        const fd = Reflect.apply(open, fs, [p, ...args]) as number
-        if (String(p) === file) nativeFds.add(fd)
-        else nativeFds.delete(fd)
-        return fd
-      }) as typeof fs.openSync),
-      vi.spyOn(fs, 'readSync').mockImplementation(((fd: number, ...args: unknown[]) => {
-        const n = Reflect.apply(read, fs, [fd, ...args]) as number
-        if (nativeFds.has(fd)) bytes += n
-        return n
-      }) as typeof fs.readSync),
-      vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
-        const fh = await asyncOpen(...args)
-        if (String(args[0]) === file) {
-          const original = fh.read.bind(fh)
-          fh.read = (async (...a: unknown[]) => {
-            const result = (await Reflect.apply(original, fh, a)) as { bytesRead: number; buffer: Buffer }
-            bytes += result.bytesRead
-            return result
-          }) as typeof fh.read
-        }
-        return fh
-      }),
-    ]
-    try {
-      await claudeContinuation.sync!(target, conversation(), context)
-      expect(bytes).toBe(0)
-      const tail = JSON.stringify(entry('native-tail', 'user', 'новый ход', { sessionId: U1 })) + '\n'
-      fs.appendFileSync(file, tail)
-      await claudeContinuation.sync!(target, conversation(), context)
-      expect(bytes).toBe(Buffer.byteLength(tail))
-    } finally {
-      for (const spy of spies) spy.mockRestore()
-    }
-  })
-
-  it('recovers an append lost before checkpoint and repairs a torn UTF-8 tail', async () => {
-    const file = path.join(home, 'native.jsonl')
-    const first = JSON.stringify(entry('first', 'user', 'one')) + '\n'
-    fs.writeFileSync(file, first)
-    await readJournalCursor(file)
-    const next = JSON.stringify(entry('second', 'assistant', 'два')) + '\n'
-    fs.appendFileSync(file, Buffer.concat([Buffer.from(next), Buffer.from([0x7b, 0x22, 0xd0])]))
-    const recovered = await readJournalCursor(file)
-    expect(recovered.uuids).toEqual(['first', 'second'])
-    expect(recovered.parent).toBe('second')
-    expect(fs.readFileSync(file, 'utf8')).toBe(first + next)
-    expect((await readJournalCursor(file)).uuids).toEqual(['first', 'second'])
-    // Truncation and replacement invalidate the old native UUID index.
-    fs.writeFileSync(file, first)
-    expect((await readJournalCursor(file)).uuids).toEqual(['first'])
-    fs.renameSync(file, `${file}.old`)
-    fs.writeFileSync(file, next)
-    expect((await readJournalCursor(file)).uuids).toEqual(['second'])
   })
 
   it('removes a written session no engine went on to run', async () => {

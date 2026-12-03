@@ -41,7 +41,6 @@ import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
 import { antigravityTitle } from './antigravity-title'
-import { antigravityContinuation, hasAntigravitySteps, importedAntigravityStep } from './antigravity-journal'
 import { autoCompactThreshold } from './auto-compact'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
@@ -178,8 +177,8 @@ const abortedAs = <T>(signal: AbortSignal, value: T) =>
     if (signal.aborted) resolve(value)
     else signal.addEventListener('abort', () => resolve(value), { once: true })
   })
-export const ANTIGRAVITY_TOOLS_UNAVAILABLE =
-  'Your message was not sent because Bridge tools were not loaded in Antigravity. Start the chat again to retry.'
+const AGY_TOOLS_LATER =
+  "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n"
 
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
@@ -195,7 +194,6 @@ export const antigravityDriver: EngineDriver = {
   },
   resume: 'native',
   liveSource: 'transcript',
-  continuation: antigravityContinuation,
   // agy's effort is the variant named by its model id (antigravity-models.ts):
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
@@ -204,13 +202,11 @@ export const antigravityDriver: EngineDriver = {
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.
   hasNativeConversation(dir, id) {
-    if (hasAntigravitySteps(id)) return true
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     return !!input && fs.existsSync(input)
   },
   async prepareSegmentResume(segment) {
-    if (segment.nativeId && hasAntigravitySteps(segment.nativeId)) return true
     const { appDir } = prepareAntigravityHome()
     const input =
       segment.nativeId && validId(segment.nativeId)
@@ -219,7 +215,6 @@ export const antigravityDriver: EngineDriver = {
     return !!input && fs.existsSync(input)
   },
   async prepareNativeResume(dir, id) {
-    if (hasAntigravitySteps(id)) return
     const { appDir } = prepareAntigravityHome()
     const input = validId(id) ? savedTranscript(appDir, dir, id) : undefined
     if (!input || !fs.existsSync(input)) throw new Error('Antigravity native transcript is unavailable')
@@ -357,7 +352,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       id,
       diagnostic,
       AGY_MODE_COMMANDS,
-      (index) => importedAntigravityStep(id, index),
     )
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
@@ -785,7 +779,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // other state, a later `authenticating` is a refresh — or a stale status
   // run arriving late — and a failed refresh shows the sign-in link (`output`).
   let past = false
-  let initialPromptObserved = false
   let authTimer: NodeJS.Timeout | undefined
   const authenticating = () => {
     if (refused || past || authTimer) return
@@ -794,7 +787,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     authTimer.unref()
   }
   const started = () => {
-    initialPromptObserved = true
     past = true
     clearTimeout(authTimer)
     authTimer = undefined
@@ -889,26 +881,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // Ctrl+C stops the waits for the gateway, not the closing of the panel.
     const waiting = AbortSignal.any([ended, control.cancelled])
     const limit = mcpLoadMs ?? AGY_STARTUP_TIMEOUT_MS
-    const toolsUnavailable = (detail: Record<string, string>): PreparationOutcome => {
+    const toolsLater = (detail: Record<string, string>) => {
       diagnostic('bridge tools not loaded before the first message', detail)
-      refused = true
-      const held = control.held()
-      if (held.length)
-        sendToClient(session!.ws, {
-          type: 'session:output',
-          sessionId: session!.id,
-          data: `\r\n${AGY_NOT_SENT}\r\n${held.join('\r\n\r\n').replace(/\r?\n/g, '\r\n')}\r\n`,
-        })
-      sendToClient(session!.ws, { type: 'session:error', sessionId: session!.id, error: ANTIGRAVITY_TOOLS_UNAVAILABLE })
-      stopCli()
-      return 'drop'
+      sendToClient(session!.ws, { type: 'session:output', sessionId: session!.id, data: AGY_TOOLS_LATER })
     }
     const seen = await Promise.race([prompt, abortedAs(waiting, false)])
     if (over()) return 'drop'
     // Nothing typed yet, so the screen is agy's own.
     if (control.cancelled.aborted) return 'again'
     if (!seen) {
-      return toolsUnavailable({ prompt: 'not seen' })
+      // The message goes on, and agy loads the tools with that first turn for
+      // the next one (live turns 8–11).
+      toolsLater({ prompt: 'not seen' })
+      return 'done'
     }
     const listed = whenMcpToolsListed(session!, limit, waiting)
     const shown = nextOutput(AGY_MCP_LOADED, limit, waiting)
@@ -943,7 +928,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       return 'drop'
     }
     if (control.cancelled.aborted && !loaded) return 'again'
-    if (!loaded) return toolsUnavailable({ listed: 'false' })
+    if (!loaded) toolsLater({ listed: 'false' })
     return 'done'
   }
   let timer: NodeJS.Timeout | undefined
@@ -1146,17 +1131,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       void Promise.all([loadAntigravityDefaultModel(), loadAntigravityModels().catch(() => null)])
         .then(([id]) => defaultModel(id, false))
         .catch(() => diagnostic('default model unavailable'))
-    // Some real starts reach the editable footer without an idle Status hook.
-    // Bootstrap preparation from that settled prompt once; later turns still
-    // use their native state signals, never a stale footer from an earlier turn.
-    timer = setInterval(() => {
-      drain()
-      if (!initialPromptObserved && promptFooter.ready(0)) {
-        initialPromptObserved = true
-        started()
-        control?.nativeStatus('idle')
-      }
-    }, 100)
+    timer = setInterval(drain, 100)
     timer.unref()
     return session
   } catch (error) {
