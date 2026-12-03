@@ -24,6 +24,7 @@ import { nativeMedia } from '../conversation/media'
 import { createHash } from 'node:crypto'
 import type { ContentBlock } from '../../shared/jsonl-types'
 import type { CodexHost } from '../codex/codex-host'
+import { JsonRpcError, METHOD_NOT_FOUND } from '../codex/jsonrpc'
 import { codexRuntime } from '../codex/codex-runtime'
 import type {
   ContinuationContext,
@@ -170,16 +171,30 @@ export const CODEX_DELIVERY_BUDGET: DeliveryBudget = {
  * must not duplicate accepted items. IDs are native ResponseItem IDs, not
  * an in-memory RPC cache. A fresh thread advertises its path before the
  * first injection creates the rollout; it has no durable receipts yet. */
-async function inject(host: CodexHost, nativeId: string, items: readonly LogItem[], context: ContinuationContext) {
+async function inject(
+  host: CodexHost,
+  nativeId: string,
+  items: readonly LogItem[],
+  context: ContinuationContext,
+): Promise<ContinuationOutcome> {
   const injected = codexItems(await nativeMedia(items, context.log, context.conversationDir), context.earlier, true)
-  if (!injected.length) return
+  if (!injected.length) return { kind: 'delivered' }
   const read = await host.rpc.request<{ thread: { path: string | null } }>('thread/read', {
     threadId: nativeId,
     includeTurns: false,
   })
   const receipts = read.thread.path ? await codexReceipts.read(read.thread.path) : new Set<string>()
   const missing = injected.filter((item) => !receipts.has(item.id!))
-  if (missing.length) await host.rpc.request('thread/inject_items', { threadId: nativeId, items: missing })
+  try {
+    if (missing.length) await host.rpc.request('thread/inject_items', { threadId: nativeId, items: missing })
+  } catch (err) {
+    // Older app-servers lack this capability. A refused or failed write on a
+    // capable server is different: it must keep the current engine running.
+    if (err instanceof JsonRpcError && err.code === METHOD_NOT_FOUND)
+      return { kind: 'fallback', reason: 'no_native_sync' }
+    throw err
+  }
+  return { kind: 'delivered' }
 }
 
 export const codexContinuation: ConversationContinuation = {
@@ -211,8 +226,7 @@ export const codexContinuation: ConversationContinuation = {
           },
         },
       })
-      await inject(host, target.nativeId, items, context)
-      return { kind: 'delivered' }
+      return await inject(host, target.nativeId, items, context)
     } finally {
       try {
         await host.rpc.request('thread/unsubscribe', { threadId: target.nativeId })
@@ -228,7 +242,6 @@ export const codexContinuation: ConversationContinuation = {
     const owner = (await codexRuntime().host()).owner(target.nativeId)
     if (!owner)
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'the thread is not open in the session' }
-    await inject(owner, target.nativeId, items, context)
-    return { kind: 'delivered' }
+    return inject(owner, target.nativeId, items, context)
   },
 }

@@ -129,6 +129,9 @@ export interface EngineDriver {
   /** The chat's effort as this engine takes it after a switch; undefined: the
    *  engine's own default. */
   switchEffort(effort: string): string | undefined
+  /** Picks during a turn replace one desired settings record. Resolve that
+   * record through changeSettings and restart with it once the turn ends. */
+  readonly settingsAtIdle?: boolean
   /** Change the running chat's model or effort. The driver decides how: in
    *  place (a live CLI command, a per-turn setting) or by a restart with launch
    *  flags; the core does the bookkeeping and the restart. */

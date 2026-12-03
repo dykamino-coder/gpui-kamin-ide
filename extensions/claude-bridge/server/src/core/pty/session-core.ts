@@ -37,6 +37,7 @@ import {
   restartSegmentFresh,
   resumeLostInPlan,
   deliverOpened,
+  deliverSwitchTail,
   unifiedLogPath,
 } from '../conversation/conversation'
 import { holdConversationSync, nativeStoreFree, noteRetiring } from './conversation-sync'
@@ -965,25 +966,29 @@ export async function switchSessionEngine(
   const releaseSync = known ? holdConversationSync({ id: known.id, dir: known.dir }) : () => {}
   let stagedDir: string | undefined
   try {
+    old.segmentPump?.flush()
     const nativeId = known ? activeSegment(known).nativeId : old.cliConversationId
     const native = nativeTranscriptPath({ settingsDir: old.settingsDir, nativeId })
-    const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native, shownTurn)
-    if (stopped.timedOut) warnLog('Engine switch: native turn end timed out', { sessionId, engine: fromEngine })
-    // Flush only after the native writer has had its interruption grace period.
-    old.segmentPump?.flush()
-    let transcript: { file: string; nativeEnd: number } | undefined
-    if (stopped.entries.length && known) {
-      UnifiedLog.of(unifiedLogPath(known)).append(stopped.entries)
-    } else if (stopped.entries.length && native) {
-      // The leaving CLI remains the sole writer of its native file. Stage
-      // missing text separately until the first switch commits.
-      stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
-      const file = path.join(stagedDir, 'interrupted.jsonl')
-      if (fs.existsSync(native)) fs.copyFileSync(native, file)
-      else fs.writeFileSync(file, '')
-      const nativeEnd = fs.statSync(file).size
-      new UnifiedLog(file).append(stopped.entries)
-      transcript = { file, nativeEnd }
+    const settle = async () => {
+      const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native, shownTurn)
+      if (stopped.timedOut) warnLog('Engine switch: native turn end timed out', { sessionId, engine: fromEngine })
+      // Flush only after the native writer has had its interruption grace period.
+      old.segmentPump?.flush()
+      let transcript: { file: string; nativeEnd: number } | undefined
+      if (stopped.entries.length && known) {
+        UnifiedLog.of(unifiedLogPath(known)).append(stopped.entries)
+      } else if (stopped.entries.length && native) {
+        // The leaving CLI remains the sole writer of its native file. Stage
+        // missing text separately until the first switch commits.
+        stagedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-switch-'))
+        const file = path.join(stagedDir, 'interrupted.jsonl')
+        if (fs.existsSync(native)) fs.copyFileSync(native, file)
+        else fs.writeFileSync(file, '')
+        const nativeEnd = fs.statSync(file).size
+        new UnifiedLog(file).append(stopped.entries)
+        transcript = { file, nativeEnd }
+      }
+      return transcript
     }
     return await switchEngineHeld({
       old,
@@ -996,7 +1001,7 @@ export async function switchSessionEngine(
       userName,
       tokenId,
       t0,
-      transcript,
+      settle,
     })
   } finally {
     if (stagedDir) fs.rmSync(stagedDir, { recursive: true, force: true })
@@ -1005,7 +1010,7 @@ export async function switchSessionEngine(
 }
 
 interface EngineSwitchStep {
-  transcript?: { file: string; nativeEnd: number }
+  settle(): Promise<{ file: string; nativeEnd: number } | undefined>
   old: PtySession
   sessionId: string
   known: ConversationManifest | null
@@ -1028,7 +1033,6 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       nativeId: known ? activeSegment(known).nativeId : old.cliConversationId,
       settingsDir: old.settingsDir,
       model: old.model ?? null,
-      transcript: step.transcript,
     },
     target,
     driver: engineDriver(target.engine),
@@ -1036,9 +1040,6 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     // quick switch back): one writer at a time.
     storeFree: nativeStoreFree,
   })
-  // The first engine switch assigns a new logical chat id: what the leaving
-  // engine keeps per conversation moves to it.
-  if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
   const t1 = performance.now()
 
   const effort = switchedEffort(old.effort, target.engine)
@@ -1047,6 +1048,15 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
   const unused = async (err: unknown) => {
     if (plan) await discardSeeded(plan, continuation)
     throw err
+  }
+  const requireDelivery = () => {
+    if (plan?.continuation.reason === 'native_sync_failed' || plan?.continuation.reason === 'native_seed_failed')
+      throw new Error('The target engine could not accept the conversation. The current engine is still running.')
+  }
+  try {
+    requireDelivery()
+  } catch (err) {
+    return unused(err)
   }
   const session = await createSession(ws, userName, tokenId, {
     // The chat's launch context (the user's standing instructions, thinking
@@ -1088,11 +1098,24 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     }
     // Its native session is open now: the turns left to this moment go in.
     if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
+    requireDelivery()
+    if (sessions.get(session.id) !== session || session.state !== 'running')
+      throw new Error(
+        'The target engine exited before accepting the conversation. The current engine is still running.',
+      )
+    // Only a ready target which accepted the initial history may interrupt
+    // the source. It kept streaming throughout startup and initial delivery.
+    const transcript = await step.settle()
+    if (plan) {
+      if (transcript) plan.from.transcript = transcript
+      await deliverSwitchTail(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
+    }
 
-    // Commit: the conversation moves to the new segment; should that fail, the
-    // new session goes and the leaving engine keeps the chat.
+    // Commit only after both deliveries. Cleanup retains the source session
+    // on failure; only startup and initial-delivery failures preserve its turn.
     old.segmentPump?.flush()
     committed = plan ? commitSwitch(plan) : null
+    if (plan && !known) engineDriver(fromEngine).conversationAssigned?.(old, plan.ref.id)
   } catch (err) {
     destroySession(session.id, 'engine_switch')
     return unused(err)
@@ -1150,7 +1173,7 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
       bytes: contextBytes,
     })
   const engineNotice =
-    plan?.continuation.reason === 'native_sync_failed'
+    plan?.continuation.reason === 'native_sync_failed' || plan?.continuation.reason === 'no_native_sync'
       ? 'The agent could not save the transferred history in its native session. The history is included with your next message.'
       : undefined
   return { session, timings, contextBytes, carried, ...(engineNotice ? { engineNotice } : {}) }

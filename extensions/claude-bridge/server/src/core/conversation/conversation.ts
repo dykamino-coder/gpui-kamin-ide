@@ -682,6 +682,48 @@ export async function deliverOpened(
     await deliverOpened(plan, continuation, opened)
   }
 }
+
+/** The source kept producing while the target started. Deliver the final cut
+ * before committing, using the same source that will seed the unified log. */
+export async function deliverSwitchTail(
+  plan: SwitchPlan,
+  continuation: ConversationContinuation | undefined,
+  opened: string | null,
+): Promise<void> {
+  const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
+  const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
+  if (!file) return
+  const to = wholeLinesEnd(file)
+  const from = plan.segment.syncedTo ?? 0
+  if (to <= from) return
+  if (plan.continuation.delivery === 'block') {
+    // A pending block has not been consumed. Rebuild it including the tail;
+    // replacing it with only the new bytes would discard the initial history.
+    const prior = manifest ? lastNativeSegment(manifest, plan.segment.engine) : null
+    const start =
+      plan.continuation.session === 'resume' && prior !== null && manifest ? syncedEnd(manifest, prior, to) : 0
+    const handoff = await readHandoff(
+      file,
+      {
+        ...handoffSource(plan.ref.id, manifest, plan.from, plan.segment.engine),
+        ...(plan.continuation.session === 'resume' ? { delta: true } : {}),
+      },
+      {
+        from: start,
+        to,
+        firstLine: lineCountBefore(file, start),
+        ...(plan.continuation.session === 'resume' && plan.segment.nativeId
+          ? { skip: heldBy({ ...plan.segment, nativeId: plan.segment.nativeId }) }
+          : {}),
+      },
+    )
+    plan.segment.pendingContext = handoff?.text ?? null
+    plan.segment.contextBytes = handoff ? Buffer.byteLength(handoff.text) : 0
+    return
+  }
+  plan.segment.nativeDelivery = { file, from, to }
+  await deliverOpened(plan, continuation, opened ?? plan.segment.nativeId)
+}
 /** Hidden context for the active segment's next user turn (the history a new
  *  native session starts with). Taken once; null when there is none. */
 export function takeTurnContext(ref: ConversationRef): string | null {

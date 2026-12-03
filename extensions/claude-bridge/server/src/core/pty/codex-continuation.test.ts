@@ -44,11 +44,11 @@ function conversation(): LogItem[] {
   return entries.map((e, i) => ({ entry: e, offset: i, end: i + 1 }))
 }
 
-function setup(extra: Record<string, (p: any) => unknown> = {}) {
+function setup(extra: Record<string, (p: any) => unknown> = {}, canInject = true) {
   const proc = new FakeCodexProcess({
     'thread/start': () => ({ thread: { id: 'seeded-1', model: 'gpt-6', cwd: '/s', path: null }, model: 'gpt-6' }),
     'thread/resume': (p) => ({ thread: { id: p.threadId, model: 'gpt-6', cwd: '/s', path: null }, model: 'gpt-6' }),
-    'thread/inject_items': () => ({}),
+    ...(canInject ? { 'thread/inject_items': () => ({}) } : {}),
     'thread/read': () => ({ thread: { path: null } }),
     'thread/unsubscribe': () => ({ status: 'unsubscribed' }),
     ...extra,
@@ -153,6 +153,14 @@ describe('codex thread history of the other engines turns', () => {
     })
     host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
     await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toThrow('inject_items')
+  })
+  it.each(['sync', 'syncOpen'] as const)('declares an unavailable injection capability for %s', async (op) => {
+    const { host } = setup({}, false)
+    if (op === 'syncOpen') host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
+    expect(await codexContinuation[op]!(target, conversation(), context)).toEqual({
+      kind: 'fallback',
+      reason: 'no_native_sync',
+    })
   })
   it('starts no thread of its own: a chat codex never ran in gets its history in the session’s own new thread', () => {
     // No seed: the joining session starts its thread as any chat does (its

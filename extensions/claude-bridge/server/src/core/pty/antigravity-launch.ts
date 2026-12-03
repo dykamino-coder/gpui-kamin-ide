@@ -210,6 +210,7 @@ export const antigravityDriver: EngineDriver = {
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
+  settingsAtIdle: true,
   listModels: listAntigravityModels,
   // SessionStart names the conversation before agy writes its transcript: an
   // empty chat has nothing to resume yet.

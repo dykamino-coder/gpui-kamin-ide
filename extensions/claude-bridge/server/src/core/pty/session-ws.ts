@@ -97,7 +97,8 @@ export const SWITCH_RETURNED_WARNING =
   'Check the chat; your text is back in the input.'
 import { eventBus } from '../events/bus'
 import { sendSessionError as sendError, sendConfigurationError } from './session-error'
-import { EngineConfigurationError } from './engine-driver'
+import { EngineConfigurationError, type SettingsOutcome } from './engine-driver'
+import { deferSettings } from './deferred-settings'
 import { EngineDisabledError } from '../engine/engine-enablement'
 import { notifyToolListChanged, replaceRegisteredTools } from './mcp-tool-notify'
 import { normalizeHostDeclaration, sameHostDeclaration } from './host-declaration'
@@ -1316,102 +1317,117 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           const before = { model: session.model, effort: session.effort }
           // Success is reported only when a live command really reached the
           // CLI's stdin (INC-2026-0053): a lost write goes to the restart.
-          const outcome = await engineDriver(engineOrLegacy(session.engine)).changeSettings(
-            session,
-            isModel ? { model: value } : { effort: value },
-            (text) => writeInput(sessionId, text),
-          )
-          if (outcome.kind === 'refused') {
-            sendError(ws, outcome.reason)
-            return
-          }
-          if (outcome.kind === 'applied') {
-            // A live change reaches only this process; a respawn reads the
-            // choice back from here (INC-2026-0099, INC-2026-0053).
-            const conversationId = session.cliConversationId
-            if (conversationId && session.effort && session.effort !== before.effort)
-              rememberEffortSelection(conversationId, session.effort)
-            if (session.model && session.model !== before.model) {
-              if (conversationId) rememberModelSelection(conversationId, session.model)
-              if (session.conversation) noteSegmentModel(session.conversation, session.model)
-            }
-            ws.send(
-              JSON.stringify({
-                type: 'session:model-changed',
-                sessionId,
-                model: session.model,
-                effort: session.effort,
-                // An in-place change does not restart: no console to clear.
-                inPlace: true,
-              }),
-            )
-            debugLog('Model or effort changed in place', { sessionId, model: session.model, effort: session.effort })
-            return
-          }
-          // The client left while the driver decided: nobody waits for a restart.
-          if (socketGone || ws.readyState !== WS.OPEN) return
-          // A restart ends the CLI process: never in the middle of a turn.
-          const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
-          if (work === 'turn') {
-            sendError(ws, 'The model and effort can change when this turn ends.')
-            return
-          }
-          const reason = isModel ? 'model' : 'effort'
-          const operation = beginStartup(isModel ? 'model_restart' : 'effort_restart')
-          try {
-            const oldSessionId = sessionId
-            // Preserve the negotiated stream protocol across the PTY restart —
-            // the same client is still on this WS, it just won't re-handshake.
-            const preservedProto = session.streamProtocol ?? 0
-            // Remove old session from WS map
-            sessionWsMap.delete(oldSessionId)
-            authenticatedSessionId = null
-            const newSession = await restartWithSettings(
-              oldSessionId,
-              { model: outcome.model, effort: outcome.effort },
-              ws,
-              authenticatedUser!,
-              session.tokenId,
-            )
-            if (!ownsStartup(operation)) {
-              releaseLateSession(newSession, operation)
+          const applySettings = async (outcome: SettingsOutcome): Promise<void> => {
+            if (outcome.kind === 'refused') {
+              sendError(ws, outcome.reason)
               return
             }
-            newSession.streamProtocol = preservedProto
+            if (outcome.kind === 'applied') {
+              // A live change reaches only this process; a respawn reads the
+              // choice back from here (INC-2026-0099, INC-2026-0053).
+              const conversationId = session.cliConversationId
+              if (conversationId && session.effort && session.effort !== before.effort)
+                rememberEffortSelection(conversationId, session.effort)
+              if (session.model && session.model !== before.model) {
+                if (conversationId) rememberModelSelection(conversationId, session.model)
+                if (session.conversation) noteSegmentModel(session.conversation, session.model)
+              }
+              ws.send(
+                JSON.stringify({
+                  type: 'session:model-changed',
+                  sessionId,
+                  model: session.model,
+                  effort: session.effort,
+                  // An in-place change does not restart: no console to clear.
+                  inPlace: true,
+                }),
+              )
+              debugLog('Model or effort changed in place', { sessionId, model: session.model, effort: session.effort })
+              return
+            }
+            // The client left while the driver decided: nobody waits for a restart.
+            if (socketGone || ws.readyState !== WS.OPEN) return
+            // A restart ends the CLI process: never in the middle of a turn.
+            const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session)?.liveWork()
+            if (work === 'turn') {
+              sendError(ws, 'The model and effort can change when this turn ends.')
+              return
+            }
+            const reason = isModel ? 'model' : 'effort'
+            const operation = beginStartup(isModel ? 'model_restart' : 'effort_restart')
+            try {
+              const oldSessionId = sessionId
+              // Preserve the negotiated stream protocol across the PTY restart —
+              // the same client is still on this WS, it just won't re-handshake.
+              const preservedProto = session.streamProtocol ?? 0
+              // Remove old session from WS map
+              sessionWsMap.delete(oldSessionId)
+              authenticatedSessionId = null
+              const newSession = await restartWithSettings(
+                oldSessionId,
+                { model: outcome.model, effort: outcome.effort },
+                ws,
+                authenticatedUser!,
+                session.tokenId,
+              )
+              if (!ownsStartup(operation)) {
+                releaseLateSession(newSession, operation)
+                return
+              }
+              newSession.streamProtocol = preservedProto
 
-            // Update tracked session
-            authenticatedSessionId = newSession.id
-            sessionWsMap.set(newSession.id, ws)
-            authenticatedTokenId = session.tokenId
-            if (!tokenWsMap.has(session.tokenId)) tokenWsMap.set(session.tokenId, new Set())
-            tokenWsMap.get(session.tokenId)!.add(ws)
+              // Update tracked session
+              authenticatedSessionId = newSession.id
+              sessionWsMap.set(newSession.id, ws)
+              authenticatedTokenId = session.tokenId
+              if (!tokenWsMap.has(session.tokenId)) tokenWsMap.set(session.tokenId, new Set())
+              tokenWsMap.get(session.tokenId)!.add(ws)
 
-            // Notify client about the restart (include both effort + model for UI sync)
-            ws.send(
-              JSON.stringify({
-                type: 'session:restarted',
-                sessionId: newSession.id,
-                mcpTaskOwner: newSession.mcpEndpoint?.id,
-                effort: newSession.effort || outcome.effort,
-                model: newSession.model || outcome.model,
-              }),
-            )
+              // Notify client about the restart (include both effort + model for UI sync)
+              ws.send(
+                JSON.stringify({
+                  type: 'session:restarted',
+                  sessionId: newSession.id,
+                  mcpTaskOwner: newSession.mcpEndpoint?.id,
+                  effort: newSession.effort || outcome.effort,
+                  model: newSession.model || outcome.model,
+                }),
+              )
 
-            publishClaudePermissions(newSession)
-            debugLog(`Session restarted with new ${reason}`, {
-              oldSessionId,
-              newSessionId: newSession.id,
-              model: outcome.model,
-              effort: outcome.effort,
-            })
-          } catch (err) {
-            if (!ownsStartup(operation)) return
-            const errMsg = err instanceof Error ? err.message : String(err)
-            errorLog(`Failed to change ${reason}`, { error: errMsg })
-            sendError(ws, `Failed to change ${reason}: ${errMsg}`)
-          } finally {
-            if (startup === operation) startup = undefined
+              publishClaudePermissions(newSession)
+              debugLog(`Session restarted with new ${reason}`, {
+                oldSessionId,
+                newSessionId: newSession.id,
+                model: outcome.model,
+                effort: outcome.effort,
+              })
+            } catch (err) {
+              if (!ownsStartup(operation)) return
+              const errMsg = err instanceof Error ? err.message : String(err)
+              errorLog(`Failed to change ${reason}`, { error: errMsg })
+              sendError(ws, `Failed to change ${reason}: ${errMsg}`)
+            } finally {
+              if (startup === operation) startup = undefined
+            }
           }
+          const driver = engineDriver(engineOrLegacy(session.engine))
+          const change = isModel ? { model: value } : { effort: value }
+          if (
+            deferSettings(
+              session,
+              driver,
+              change,
+              () =>
+                !socketGone &&
+                ws.readyState === WS.OPEN &&
+                authenticatedSessionId === sessionId &&
+                getSession(sessionId) === session,
+              applySettings,
+            )
+          )
+            return
+          // A live change succeeds only if the CLI's stdin accepts it.
+          await applySettings(await driver.changeSettings(session, change, (text) => writeInput(sessionId, text)))
           break
         }
 
