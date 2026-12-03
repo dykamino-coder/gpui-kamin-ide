@@ -1828,7 +1828,12 @@ describe('Antigravity model and effort through its driver', () => {
   it('launches with the variant id only, never Claude flags, and its effort is the variant level', async () => {
     const cli = await start({ model: 'fake-pro-high' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--model', 'fake-pro-high'])
+    expect(argv).toEqual([
+      '--model',
+      'fake-pro-high',
+      '--log-file',
+      path.join(cli.session.settingsDir, 'cli-debug.log'),
+    ])
     expect(cli.session.effort).toBe('high')
     const { antigravityDriver } = await import('./antigravity-launch')
     // Another engine's level does not move agy's variant on a switch.
@@ -1916,7 +1921,14 @@ describe('Antigravity model and effort through its driver', () => {
     await done
     const resumed = await start({ resume: cli.session, model: null })
     const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--model', 'fake-pro-low', '--conversation', id])
+    expect(argv).toEqual([
+      '--model',
+      'fake-pro-low',
+      '--conversation',
+      id,
+      '--log-file',
+      path.join(resumed.session.settingsDir, 'cli-debug.log'),
+    ])
     expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
   }, 40000)
 
@@ -1959,7 +1971,7 @@ describe('Antigravity model and effort through its driver', () => {
     // status line of agy 1.5.21 has `model: null` before a turn).
     const cli = await start({ model: null, effort: 'low' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual([])
+    expect(argv).toEqual(['--log-file', path.join(cli.session.settingsDir, 'cli-debug.log')])
     // agy's default has a low variant: switched in place with `/effort`.
     await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-pro-low')
     expect(cli.session.effort).toBe('low')
@@ -2116,7 +2128,7 @@ describe('Antigravity permission modes, launch flags and native data', () => {
   ])(
     'launches %s as agy --mode %s, then the debug log and session flags, and reports the modes',
     async (mode, flag) => {
-      vi.stubEnv('BRIDGE_CLI_DEBUG_LOG', '1')
+      vi.stubEnv('BRIDGE_CLI_DEBUG_LOG', '')
       const cli = await start({ config: { permissionMode: mode, extraArgs: ['--add-dir', '/fake/extra'] } })
       const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
       expect(argv).toEqual([
@@ -2396,13 +2408,21 @@ describe('Antigravity permission modes, launch flags and native data', () => {
   it('runs agy own review by default and refuses a session flag that contradicts the picked mode', async () => {
     const plain = await start()
     const argv = JSON.parse(fs.readFileSync(path.join(plain.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--model', 'fake-google-model'])
+    expect(argv).toEqual([
+      '--model',
+      'fake-google-model',
+      '--log-file',
+      path.join(plain.session.settingsDir, 'cli-debug.log'),
+    ])
     await expect(
       start({
         dir: path.join(root, 'conflict'),
         config: { permissionMode: 'plan', extraArgs: ['--mode', 'auto'] },
       }),
     ).rejects.toThrow('Conflicting launch flags')
+    await expect(
+      start({ dir: path.join(root, 'foreign-log'), config: { extraArgs: ['--log-file=/tmp/foreign.log'] } }),
+    ).rejects.toThrow('The session owns its Antigravity log file.')
   }, 40000)
 
   it('keeps a mode picked before agy named the conversation for its cold resume', async () => {

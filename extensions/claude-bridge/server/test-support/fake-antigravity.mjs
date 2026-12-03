@@ -437,7 +437,30 @@ process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signe
 process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
+let forkAfterRewind = false
 async function turn(text) {
+  if (forkAfterRewind && !text.startsWith('/')) {
+    forkAfterRewind = false
+    id = randomUUID()
+    transcript = transcriptOf(id)
+    reported = reportedOf(transcript)
+    stepIndex = 0
+    turns = 0
+    createConversation()
+    // agy 1.5.21's per-process --log-file after a zero-history rewind.
+    // A child/foreign stream deliberately does not prove this root.
+    const stream = process.env.FAKE_AGY_REWIND_FORK === 'foreign' ? randomUUID() : id
+    fs.appendFileSync(
+      value('--log-file'),
+      [
+        'Stopping conversation stream',
+        'Starting new conversation (agent=false)',
+        `Created conversation ${id} (backend=BACKEND_TYPE_UNSPECIFIED)`,
+        `Starting conversation update stream for ${stream}`,
+        '',
+      ].join('\n'),
+    )
+  }
   if (text === '/skills' || text === '/skills reload') {
     if (text.endsWith(' reload')) {
       reloads++
@@ -722,6 +745,7 @@ process.stdin.on('data', (chunk) => {
       const chosen = userSteps[picker.choice]
       userSteps.splice(picker.choice)
       stepIndex = chosen.index
+      forkAfterRewind = !!process.env.FAKE_AGY_REWIND_FORK && chosen.index === 0
       line = chosen.text
       cursor = line.length
       picker = null

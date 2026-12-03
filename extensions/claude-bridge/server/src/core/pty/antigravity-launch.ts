@@ -57,6 +57,7 @@ import {
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
+import { AntigravityRewindLog } from './antigravity-rewind-log'
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
 import { bridgeToolName } from './antigravity-steps'
 import {
@@ -293,6 +294,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     | undefined
   let identityPublicationPending = false
   const identity = new AntigravityConversationIdentity()
+  const rewindLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   /** The token count this agy compacts at (set at launch from its model's window). */
   let compactAt = autoCompactThreshold(null)
   let inTurn = false
@@ -410,7 +412,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // and the boundary says it was asked for, as Claude's manual compaction.
     nextTranscript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     nextTranscript.rewound = () => {
-      if (session) settleTerminalCommandHistory(session, 'rewind', id)
+      if (session && settleTerminalCommandHistory(session, 'rewind', id)) rewindLog.cancel()
     }
     if (!session) throw new Error('Session not registered')
     // /clear starts an independent history; resuming the old one must not
@@ -1132,9 +1134,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const args: string[] = ['--settings', sessionSettings, ...modeFlags]
     if (config.model) args.push('--model', config.model)
     if (config.resumeConversationId) args.push('--conversation', config.resumeConversationId)
-    // Opt-in per-chat CLI log, as Claude's --debug-file (BRIDGE_CLI_DEBUG_LOG):
-    // agy otherwise logs every chat of the shared home into its own log directory.
-    if (process.env.BRIDGE_CLI_DEBUG_LOG) args.push('--log-file', cliDebugLogPath(settingsDir))
+    // This process's log is the provenance of a zero-history rewind's new root.
+    // Shared-home logs cannot establish which Bridge session owns that root.
+    if (extra.some((arg) => /^--log-file(?:=|$)/.test(arg)))
+      throw new Error('The session owns its Antigravity log file.')
+    fs.writeFileSync(cliDebugLogPath(settingsDir), '', { mode: 0o600 })
+    args.push('--log-file', cliDebugLogPath(settingsDir))
     args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     const write = pty.write.bind(pty)
@@ -1143,8 +1148,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     let rewindPicker: { id?: string; selected: boolean } | undefined
     let resumePicker: { id?: string; selected: boolean } | undefined
     pty.write = (data) => {
-      write(data)
       const text = typeof data === 'string' ? data : data.toString('utf8')
+      if (rewindPicker && !rewindPicker.selected && /[\r\n]/.test(text) && conversation)
+        rewindLog.arm(conversation.nativeId)
+      try {
+        write(data)
+      } catch (error) {
+        rewindLog.cancel()
+        throw error
+      }
       identity.input(text)
       // Only Enter confirms a selection in agy's picker. Esc/Ctrl+C close it
       // without selecting anything (interactive 1.5.20); arrows do neither.
@@ -1187,6 +1199,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       },
     })
     driverSettles(session, (command) => {
+      if (command.source !== 'rewind') rewindLog.cancel()
       if (command.source === 'compact') refusalScreen.delivered(command.id)
       if (command.source === 'rewind') rewindId = command.id
       if (command.source === 'resume') {
@@ -1235,7 +1248,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         rewindPicker = { id: rewindId, selected: false }
         const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
         if (closed && session && rewindPicker.id) {
-          if (!rewindPicker.selected) cancelTerminalCommand(session, 'rewind', rewindPicker.id)
+          if (!rewindPicker.selected) {
+            cancelTerminalCommand(session, 'rewind', rewindPicker.id)
+            rewindLog.cancel()
+          }
         }
         rewindPicker = undefined
       }
@@ -1266,7 +1282,21 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       void Promise.all([loadAntigravityDefaultModel(), loadAntigravityModels().catch(() => null)])
         .then(([id]) => defaultModel(id, false))
         .catch(() => diagnostic('default model unavailable'))
-    timer = setInterval(drain, 100)
+    timer = setInterval(() => {
+      try {
+        const fork = rewindLog.poll()
+        if (fork && conversation?.nativeId === fork.from) {
+          // adopt keeps the native source and projected journal together.
+          // A stale/child hook never authorizes this transition.
+          adopt({ conversationId: fork.to })
+          settleTerminalCommandHistory(session!, 'rewind', fork.from)
+          rewindLog.cancel()
+        }
+      } catch {
+        diagnostic('rewind provenance unavailable')
+      }
+      drain()
+    }, 100)
     timer.unref()
     return session
   } catch (error) {

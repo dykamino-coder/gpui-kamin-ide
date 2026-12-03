@@ -1264,6 +1264,49 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     90_000,
   )
 
+  it.each(['root', 'foreign'])(
+    'changes rewind identity only for the root proven by this process log (%s)',
+    async (stream) => {
+      await withChat(
+        { cwd: '/work/rewind-root' },
+        async ({ client, dir, sessionId }) => {
+          const { getSession } = await import('./session-core')
+          const { nativeTranscriptPath } = await import('../conversation/native-paths')
+          const session = getSession(sessionId)!
+          client.send({ type: 'session:submitText', data: 'first', submissionId: 'fork-first' })
+          await client.next(receipt('fork-first', (f) => f.state === 'read'))
+          await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end first'))
+          const before = session.cliConversationId!
+          const oldJournal = session.jsonlWatcher?.getFilePath()
+          client.send({ type: 'session:submitText', data: '/rewind', submissionId: 'fork-rewind' })
+          await client.next((f) => f.type === 'session:output' && String(f.data).includes('Rewind Conversation'))
+          client.send({ type: 'session:input', data: '\x1b[A\r' })
+          await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
+          expect(client.frames.some(receipt('fork-rewind', (f) => f.committed === true))).toBe(false)
+          client.send({ type: 'session:input', data: '\x15after fork\r' })
+          await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end after fork'))
+          if (stream === 'foreign') {
+            expect(session.cliConversationId).toBe(before)
+            expect(session.jsonlWatcher?.getFilePath()).toBe(oldJournal)
+            expect(client.frames.some(receipt('fork-rewind', (f) => f.committed === true))).toBe(false)
+          } else {
+            await client.next(receipt('fork-rewind', (f) => f.committed === true))
+            expect(session.cliConversationId).not.toBe(before)
+            const journal = nativeTranscriptPath({
+              settingsDir: session.settingsDir,
+              nativeId: session.cliConversationId,
+            })!
+            await expect.poll(() => session.jsonlWatcher?.getFilePath()).toBe(journal)
+            expect(journal).not.toBe(oldJournal)
+            await expect.poll(() => fs.readFileSync(journal, 'utf8')).toContain('Fake response: after fork')
+          }
+        },
+        { FAKE_AGY_REWIND_FORK: stream, FAKE_AGY_FILLED_PROMPT: '1' },
+      )
+    },
+    90_000,
+  )
+
   it('puts an idle chat to sleep and wakes it on the same agy conversation by the next message', async () => {
     const { getSession } = await import('./session-core')
     const { sweepIdleSessions } = await import('./session-hibernation')
