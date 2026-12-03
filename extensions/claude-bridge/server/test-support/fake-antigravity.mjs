@@ -432,8 +432,7 @@ const openPanelMode = () =>
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
 // A full-screen input frame, including the editing cursor. A bare `agy>` is
 // not the native CLI's completion of a redraw.
-const PROMPT =
-  '\r\n─────────────────────────\r\n> agy> \r\n─────────────────────────\r\n? for shortcuts Auto · Gemini 4 Neon · low\x1b[2A\r\x1b[7C'
+const PROMPT = `\r\n\x1b[J─────────────────────────\r\n> agy> \r\n─────────────────────────\r\n? for shortcuts ${args.includes('--mode') ? `${value('--mode')} · ` : ''}Gemini 4 Neon · low\x1b[2A\r\x1b[7C`
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
 process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
