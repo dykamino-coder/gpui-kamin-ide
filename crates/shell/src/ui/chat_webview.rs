@@ -38,7 +38,7 @@ pub fn stored_html(view_id: &str) -> Option<String> {
         .lock()
         .unwrap()
         .get(view_id)
-        .map(|(h, _)| h.clone())
+        .map(|(h, _)| format!("{}{h}", crate::host::webview_state::bootstrap(view_id)))
 }
 
 /// Версия страницы вью: растёт с каждой новой. Дёшево — без копии страницы.
@@ -100,18 +100,21 @@ pub fn stage_html(view_id: &str, html: String) -> String {
 ///
 /// Страница шлёт POST на `/__ipc`, его принимает `web/scheme.rs`.
 pub fn handle_inbound(body: String) {
+    let Ok(v) = serde_json::from_str::<Value>(&body) else {
+        return;
+    };
+    if v.get("__kaminState").and_then(Value::as_bool) == Some(true) {
+        crate::host::webview_state::receive(&v);
+        return;
+    }
     // Поток страницы отпускаем сразу: отправка расширению блокирующая.
     std::thread::spawn(move || {
-        let Ok(v) = serde_json::from_str::<Value>(&body) else {
-            return;
-        };
         let view_id = v
             .get("__view")
             .and_then(Value::as_str)
             .unwrap_or(CHAT_VIEW_ID)
             .to_string();
         if v.get("__kaminWebview").and_then(Value::as_bool) != Some(true) {
-            // __kaminState: персист getState/setState — след. итерация
             return;
         }
         // Первый inbound = скрипт вью жив → снять load-cover
@@ -160,14 +163,14 @@ pub fn vscode_api_shim(view_id: &str) -> String {
     // JSON-строка id (кавычки/эскейп) — безопасная вставка в JS
     let v = serde_json::Value::String(view_id.to_string()).to_string();
     let body = concat!(
-        "<script>(function(){var s=window.__kaminInitialState;var V=__VIEW__;",
+        "<script>(function(){var s=window.__kaminInitialState,n=0,d=window.__kaminDocument;var V=__VIEW__;",
         // Отправка — обычный POST на свой же хост: страницу отдал
         // `web/scheme.rs`, так что запрос свой и отдельный канал не нужен.
         "function P(o){o.__view=V;var s=JSON.stringify(o);",
         "fetch('/__ipc',{method:'POST',body:s})}",
         "var api={postMessage:function(m){P({__kaminWebview:true,msg:m})},",
         "getState:function(){return s},",
-        "setState:function(v){s=v;P({__kaminState:true,state:v});return v}};",
+        "setState:function(v){s=v;P({__kaminState:true,document:d,sequence:++n,state:v});return v}};",
         "window.acquireVsCodeApi=function(){return api};",
         // Доставка ДО подписки страницы теряется: ответы на стартовые invoke
         // (skills:list, get-config, tab:list) приходят, пока бандл ещё грузится,

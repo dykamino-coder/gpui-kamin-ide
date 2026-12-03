@@ -521,11 +521,11 @@ pub(crate) fn resize_pending(id: &str) -> Option<(bool, std::time::Instant)> {
 /// продолжают каждый кадр. Под драгом размер квантуется (`frame_size`).
 pub(crate) fn resize(id: &str, width: i32, height: i32, scale: f32) {
     let (width, height) = super::frame_size::for_drag(width, height);
+    super::frame_input::requested(id, width, height, scale);
     // Смена МАСШТАБА (не размера) — DPI доехал позже создания браузера
     // (загрузка под RDP): одного was_resized мало, CEF перечитывает scale
     // только по notify_screen_info_changed. Без него страница жила в чужом
     // масштабе до случайного пересоздания («вебвью вдвое меньше», прод).
-    // Уведомление — строго ПОСЛЕ set_wanted: колбэк screen_info читает SIZES.
     let scale_changed = wanted_size(id).is_some() && scale_of(id) != scale;
     let changed = set_wanted(id, width, height, scale);
     if scale_changed {

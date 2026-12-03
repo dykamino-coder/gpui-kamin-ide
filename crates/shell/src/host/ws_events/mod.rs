@@ -15,7 +15,8 @@ use smol::channel::Sender;
 use crate::host_link::ShellEvent;
 
 pub(crate) fn dispatch(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &Value) {
-    if status::handle(on_event_tx, channel, payload)
+    if crate::host::webview_html::handle(on_event_tx, channel, payload)
+        || status::handle(on_event_tx, channel, payload)
         || tree::handle(on_event_tx, channel, payload)
         || views::handle(on_event_tx, channel, payload)
         || shell::handle(on_event_tx, channel, payload)

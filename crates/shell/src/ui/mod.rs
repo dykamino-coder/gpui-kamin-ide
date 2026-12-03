@@ -7,6 +7,7 @@ pub mod appearance_frame;
 pub mod appearance_popover;
 pub mod browser_pane;
 pub mod chat_webview;
+
 pub mod command_palette;
 pub mod context_menu;
 pub mod contributed_tree;
@@ -43,6 +44,8 @@ pub mod tabs;
 pub mod toast_metrics;
 mod toast_timer;
 pub mod web_menu;
+#[cfg(test)]
+mod webview_audit_tests;
 pub mod ws_row;
 // Мапа для VSIX-иконок — задействуется вторым шагом (contributed-вклады)
 pub mod chat_switch_skeleton;

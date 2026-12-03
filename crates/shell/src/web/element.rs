@@ -68,9 +68,6 @@ pub fn web_view(id: &'static str, radius: f32) -> impl IntoElement {
             bounds
         },
         move |bounds: Bounds<Pixels>, _prepaint, window, _cx| {
-            // Где вью лежит на экране — нужно вводу. Своё начало у каждого
-            // вью: жёсткая привязка к одной области ломала бы всё, кроме
-            // браузера (чат, план, консоль — следующие фазы).
             remember_origin(id, &bounds);
             // Устройство окна нужно потоку CEF, чтобы открыть текстуру в
             // момент колбэка; запоминаем его отсюда, с потока отрисовки.
@@ -81,8 +78,8 @@ pub fn web_view(id: &'static str, radius: f32) -> impl IntoElement {
             // догона по размеру. Есть GPU — идём сюда.
             let scale_pre = window.scale_factor();
             let want = (
-                (f32::from(bounds.size.width) * scale_pre).round() as i32,
-                (f32::from(bounds.size.height) * scale_pre).round() as i32,
+                (f32::from(bounds.size.width).round() * scale_pre).round() as i32,
+                (f32::from(bounds.size.height).round() * scale_pre).round() as i32,
             );
             let _tex_started = std::time::Instant::now();
             let got = super::shared_texture::texture_for(id, window, want);
@@ -92,6 +89,7 @@ pub fn web_view(id: &'static str, radius: f32) -> impl IntoElement {
             super::page_frame::painted(id, None, want);
             if let Some(tex) = got {
                 let (tw, th) = tex.size();
+                super::frame_input::painted(id, Some((tw, th)), want, scale_pre);
                 // Кадр не того размера — просим ещё раз. Один запрос при
                 // быстром драге иногда теряется, и панель застывает.
                 let scale = window.scale_factor();
@@ -282,6 +280,7 @@ pub fn web_view(id: &'static str, radius: f32) -> impl IntoElement {
                 let want_w = (f32::from(bounds.size.width) * scale).round() as i32;
                 let want_h = (f32::from(bounds.size.height) * scale).round() as i32;
                 let frame = (isz.width.0, isz.height.0);
+                super::frame_input::painted(id, Some(frame), want, scale);
                 if super::frame_size::mismatch(id, frame, (want_w, want_h), scale) {
                     super::diag::cropped();
                     super::frame_size::nudge_if_lost(id);
@@ -347,6 +346,7 @@ pub fn web_view(id: &'static str, radius: f32) -> impl IntoElement {
                 super::diag::paint();
                 return;
             }
+            super::frame_input::painted(id, None, want, scale_pre);
             static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
             if WARNED.swap(false, std::sync::atomic::Ordering::Relaxed) {
                 println!("[cef] нет ни GPU-текстуры, ни software-кадра вью {id}");
