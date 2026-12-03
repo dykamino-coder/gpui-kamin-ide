@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import { visitLinesBackwards } from '../conversation/unified-log'
@@ -67,8 +68,7 @@ function size(file: string | null): number {
   }
 }
 
-function missingText(sessionId: string, file: string | null): JsonlEntry[] {
-  const shown = turns.get(sessionId)?.messages
+function missingText(sessionId: string, file: string | null, shown: Map<string, ShownMessage>): JsonlEntry[] {
   if (!shown?.size) return []
   const recorded = new Map<string, string[]>()
   if (file)
@@ -133,15 +133,68 @@ function missingText(sessionId: string, file: string | null): JsonlEntry[] {
   return entries
 }
 
+/** The client takes this cut from the very store the chat renders. Persist it
+ * before interrupting: retries, reconnects and a restarted server keep that cut. */
+function freezeShown(session: PtySession, snapshot: unknown): Map<string, ShownMessage> {
+  const input = snapshot as { turnId?: unknown; entries?: unknown } | undefined
+  if (!input || typeof input.turnId !== 'string' || !input.turnId || !Array.isArray(input.entries)) {
+    return new Map(
+      [...(turns.get(session.id)?.messages ?? [])].map(([id, message]) => [
+        id,
+        { ...message, blocks: new Map(message.blocks) },
+      ]),
+    )
+  }
+  const key = createHash('sha256').update(input.turnId).digest('hex')
+  const file = session.settingsDir ? path.join(session.settingsDir, '.bridge-switch-cut.json') : undefined
+  let entries = input.entries as JsonlEntry[]
+  if (file && fs.existsSync(file)) {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as { key: string; entries: JsonlEntry[] }
+    if (saved.key === key) entries = saved.entries
+  }
+  const shown = new Map<string, ShownMessage>()
+  const normalized: JsonlEntry[] = []
+  for (const entry of entries) {
+    if (entry?.type !== 'assistant' || entry.isSidechain || typeof entry.message?.id !== 'string') continue
+    const content = entry.message.content
+    const text =
+      typeof content === 'string'
+        ? content
+        : Array.isArray(content)
+          ? content
+              .filter((block) => block?.type === 'text' && typeof block.text === 'string')
+              .map((block) => (block.type === 'text' ? block.text : ''))
+              .join('')
+          : ''
+    const timestamp = entry.timestamp ?? new Date().toISOString()
+    const uuid = entry.uuid ?? entry.message.id
+    shown.set(entry.message.id, { uuid, timestamp, blocks: new Map([[0, text]]) })
+    normalized.push({
+      type: 'assistant',
+      uuid,
+      timestamp,
+      message: { id: entry.message.id, role: 'assistant', content: [{ type: 'text', text }] },
+    })
+  }
+  if (file) {
+    const temp = file + '.tmp'
+    fs.writeFileSync(temp, JSON.stringify({ key, entries: normalized }))
+    fs.renameSync(temp, file)
+  }
+  return shown
+}
+
 /** Stop through the driver's normal mechanism; its native writer gets a bounded
  * grace period before teardown. A silent or stuck CLI cannot lose shown text. */
 export async function settleSwitchTurn(
   session: PtySession,
   driver: EngineDriver,
   file: string | null,
+  snapshot?: unknown,
 ): Promise<{ entries: JsonlEntry[]; timedOut: boolean }> {
+  const shown = freezeShown(session, snapshot)
   const control = driver.switchTurn
-  if (!control?.working(session)) return { entries: missingText(session.id, file), timedOut: false }
+  if (!control?.working(session)) return { entries: missingText(session.id, file, shown), timedOut: false }
   let interrupted = false
   void Promise.resolve()
     .then(() => control.interrupt(session))
@@ -162,7 +215,7 @@ export async function settleSwitchTurn(
       stableSince = Date.now()
     }
     if (interrupted && !control.working(session) && Date.now() - stableSince >= 200)
-      return { entries: missingText(session.id, file), timedOut: false }
+      return { entries: missingText(session.id, file, shown), timedOut: false }
   }
-  return { entries: missingText(session.id, file), timedOut: true }
+  return { entries: missingText(session.id, file, shown), timedOut: true }
 }

@@ -1446,6 +1446,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               ws,
               authenticatedUser,
               session.tokenId,
+              msg.shownTurn,
             )
             if (!ownsStartup(operation)) {
               releaseLateSession(next, operation)

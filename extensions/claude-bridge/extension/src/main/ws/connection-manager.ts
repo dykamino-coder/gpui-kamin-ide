@@ -1450,13 +1450,13 @@ export class ConnectionManager {
    *  other engine continues this chat on that engine (same tab, same
    *  conversation): the server stops this engine and starts the other one
    *  with the conversation so far. */
-  changeModel(model: string, picked?: AgentEngine): void {
+  changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
     // The selector names the engine of the model it lists: one id can be
     // offered by two engines (Antigravity lists Claude models too). Without
     // it, the model stays on the chat's own engine.
     const engine = picked ?? this.getEngine()
     if (engine !== this.getEngine()) {
-      this.switchEngine(engine, model)
+      this.switchEngine(engine, model, shownTurn)
       return
     }
     this.chosenModel = model
@@ -1464,13 +1464,13 @@ export class ConnectionManager {
   }
 
   /** Continue the chat on `engine`; session:restarted reports the result. */
-  switchEngine(engine: AgentEngine, model: string): void {
+  switchEngine(engine: AgentEngine, model: string, shownTurn?: unknown): void {
     this.switchUndo ??= { engine: this.config.engine, chosenModel: this.chosenModel }
     this.chosenModel = model
     // A reconnect before the conversation is known creates the chat again:
     // on the engine it runs now.
     this.config = { ...this.config, engine }
-    this.send({ type: 'session:switch-engine', engine, model })
+    this.send({ type: 'session:switch-engine', engine, model, ...(shownTurn === undefined ? {} : { shownTurn }) })
   }
 
   /** What a pending engine switch changed in the tab; a refusal restores it. */

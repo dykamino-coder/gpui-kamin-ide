@@ -71,7 +71,7 @@ export type ClientMessage =
   | { type: 'session:codex-collaboration'; sessionId: string; mode: 'default' | 'plan' }
   | { type: 'session:change-effort'; effort: string }
   | { type: 'session:change-model'; model: string }
-  | { type: 'session:switch-engine'; engine: import('./types').AgentEngine; model: string }
+  | { type: 'session:switch-engine'; engine: import('./types').AgentEngine; model: string; shownTurn?: unknown }
   | { type: 'session:delete-data'; conversationId: string }
   | {
       type: 'hook:response'

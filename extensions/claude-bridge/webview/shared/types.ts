@@ -883,7 +883,7 @@ export interface KaminBridgeApi {
   onConsoleReset(callback: (tabId: string) => void): () => void
 
   // ─── Model ────────────────────────────────────────
-  changeModel(tabId: string, model: string, engine?: AgentEngine): void
+  changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void
 
   // ─── Agent engine (Claude / ChatGPT via codex) ─────
   requestCodexModels(tabId: string): void

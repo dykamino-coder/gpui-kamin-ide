@@ -13,6 +13,72 @@ afterEach(() => {
 })
 
 describe('switching an active turn', () => {
+  for (const from of ['claude', 'codex', 'antigravity']) {
+    for (const to of ['claude', 'codex', 'antigravity'].filter((engine) => engine !== from)) {
+      for (const point of ['before-first', 'middle', 'after-last', 'tool']) {
+        it(`${from} -> ${to}: freezes the feed at ${point}, including restart/retry`, async () => {
+          vi.useFakeTimers()
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-feed-'))
+          dirs.push(dir)
+          const session = { id: `${from}-${to}-${point}`, settingsDir: dir } as PtySession
+          let seed = 17
+          for (let trial = 0; trial < 12; trial++) {
+            seed = (seed * 48271) % 2147483647
+            const text = point === 'before-first' ? '' : 'generated answer '.repeat(20).slice(0, 1 + (seed % 339))
+            const snapshot = {
+              turnId: `user-${trial}`,
+              entries: [
+                {
+                  type: 'assistant',
+                  uuid: `shown-${trial}`,
+                  message: {
+                    id: `answer-${trial}`,
+                    content: [
+                      { type: 'text', text },
+                      ...(point === 'tool' ? [{ type: 'tool_use', id: 'read', name: 'Read', input: {} }] : []),
+                    ],
+                  },
+                },
+              ],
+            }
+            let working = true
+            const driver = {
+              switchTurn: {
+                working: () => working,
+                interrupt: () => {
+                  observeSwitchTurn({ type: 'session:activity', sessionId: session.id, isWorking: false })
+                  observeSwitchTurn({ type: 'session:activity', sessionId: session.id, isWorking: true })
+                  working = false
+                },
+              },
+            } as unknown as EngineDriver
+            const pending = settleSwitchTurn(session, driver, null, snapshot)
+            await vi.advanceTimersByTimeAsync(2500)
+            const result = await pending
+            expect(result.entries.flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []))).toEqual(
+              text ? [{ type: 'text', text }] : [],
+            )
+            expect(result.entries.every((e) => e.interruptedByUser)).toBe(true)
+            forgetSwitchTurn(session.id)
+            const retry = await settleSwitchTurn(session, driver, null, {
+              ...snapshot,
+              entries: [
+                {
+                  ...snapshot.entries[0],
+                  message: {
+                    id: `answer-${trial}`,
+                    content: [{ type: 'text', text: text + ' later' }],
+                  },
+                },
+              ],
+            })
+            expect(retry.entries).toEqual(result.entries)
+          }
+        })
+      }
+    }
+  }
+
   for (const engine of ['claude', 'codex', 'antigravity', 'test-driver']) {
     for (const recorded of [true, false]) {
       for (const timeout of [true, false]) {

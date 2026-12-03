@@ -156,6 +156,7 @@ export interface WsMsgSessionChangeModel {
 /** A model of the other engine picked in the chat: the conversation goes on
  *  there, in the same chat. Refused with `session:engine-switch-failed`. */
 export interface WsMsgSessionSwitchEngine {
+  shownTurn?: unknown
   type: 'session:switch-engine'
   engine: 'claude' | 'codex'
   model?: string

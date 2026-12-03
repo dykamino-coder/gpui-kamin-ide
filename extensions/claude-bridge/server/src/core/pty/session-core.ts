@@ -948,6 +948,7 @@ export async function switchSessionEngine(
   ws: WS,
   userName: string,
   tokenId: string,
+  shownTurn?: unknown,
 ): Promise<EngineSwitchResult> {
   const old = sessions.get(sessionId)
   if (!old) throw new Error('Session not found')
@@ -966,7 +967,7 @@ export async function switchSessionEngine(
   try {
     const nativeId = known ? activeSegment(known).nativeId : old.cliConversationId
     const native = nativeTranscriptPath({ settingsDir: old.settingsDir, nativeId })
-    const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native)
+    const stopped = await settleSwitchTurn(old, engineDriver(fromEngine), native, shownTurn)
     if (stopped.timedOut) warnLog('Engine switch: native turn end timed out', { sessionId, engine: fromEngine })
     // Flush only after the native writer has had its interruption grace period.
     old.segmentPump?.flush()
