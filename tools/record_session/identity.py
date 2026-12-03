@@ -1,6 +1,23 @@
 """Series boundaries require producer provenance, never action names."""
 
 import re
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
+
+
+def rounding_interval(t):
+    """Producer row times are milliseconds rounded to three decimal places."""
+    center = Decimal(str(t)) * 1_000_000
+    return (int((center - 500).to_integral_value(rounding=ROUND_FLOOR)),
+            int((center + 500).to_integral_value(rounding=ROUND_CEILING)))
+
+
+def exact_time(value, t):
+    # Bound the string before int(): corrupt files can exceed Python's digit limit.
+    if not nanoseconds(value) or len(value) > 21:
+        return False
+    timestamp = int(value)
+    lower, upper = rounding_interval(t)
+    return abs(timestamp) <= 2**64 - 1 and lower <= timestamp <= upper
 
 
 def nanoseconds(value):
@@ -21,7 +38,7 @@ def admit_origin(row, version):
         elif origin.get("kind") == "autonomous" and version >= 3:
             if isinstance(origin.get("source"), str) and origin["source"] and dispatch is None:
                 timestamp = origin.get("at_ns")
-                if nanoseconds(timestamp):
+                if exact_time(timestamp, row["t"]):
                     row["origin"] = origin
                     return True
     row["origin"] = {"kind": "unknown"}

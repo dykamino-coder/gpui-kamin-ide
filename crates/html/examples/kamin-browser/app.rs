@@ -26,7 +26,7 @@ pub struct Browser {
     pub preset_width: Option<u32>,
     pub viewport: (f32, f32),
     pub geometry: Option<(f32, f32, f32)>,
-    pub resize_request: Option<((f32, f32), crate::origin::Origin)>,
+    pub resize_request: Option<crate::resize_request::ResizeRequest>,
     pub stamp: Option<(SystemTime, u64)>,
     pub hud: crate::hud::Hud,
     #[cfg(feature = "why-profiler")]
@@ -93,6 +93,9 @@ impl Browser {
     }
 
     pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let start = crate::origin::ActionStart::current(window, crate::origin::Source::Navigation);
+        #[cfg(test)]
+        crate::origin::test_work("open");
         let path = match paths::absolute(&path) {
             Ok(path) => path,
             Err(error) => {
@@ -131,7 +134,7 @@ impl Browser {
             self.current = Some(path);
         }
         self.relayout(window, cx);
-        self.reload(window, cx);
+        self.reload_started(start, window, cx);
         if self.folder.is_some() {
             self.list_focus.focus(window, cx);
         }
@@ -163,10 +166,9 @@ impl Browser {
     }
 
     pub fn preset(&mut self, width: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let start =
+            crate::origin::ActionStart::current(window, crate::origin::Source::WindowGeometry);
         self.preset_width = Some(width);
-        if window.is_maximized() || window.is_fullscreen() {
-            crate::window::maximize_or_restore(window);
-        }
         let dims = viewport::preset_window(
             width,
             window.viewport_size().height.into(),
@@ -174,15 +176,16 @@ impl Browser {
             window.scale_factor(),
         );
         let current = window.viewport_size();
-        let tolerance = 1. / window.scale_factor();
+        let tolerance = 0.5 / window.scale_factor();
         self.resize_request = ((f32::from(current.width) - dims.0).abs() > tolerance
-            || (f32::from(current.height) - dims.1).abs() > tolerance)
-            .then(|| {
-                (
-                    dims,
-                    crate::origin::Origin::current(window, crate::origin::Source::WindowGeometry),
-                )
-            });
+            || (f32::from(current.height) - dims.1).abs() > tolerance
+            || window.is_maximized()
+            || window.is_fullscreen())
+        .then(|| crate::resize_request::ResizeRequest::new(dims, start));
+        // Restoring a maximized window can synchronously deliver intermediate bounds.
+        if window.is_maximized() || window.is_fullscreen() {
+            crate::window::maximize_or_restore(window);
+        }
         window.resize(size(px(dims.0), px(dims.1)));
         self.resize(window, cx);
     }

@@ -41,8 +41,7 @@ fn a_stop_writes_the_waiting_actions_and_the_end() {
     assert_eq!(r.ms(r.started - Duration::from_millis(5)), -5.);
     r.action(
         "press",
-        t0,
-        Origin::Dispatch(t0),
+        crate::origin::ActionStart::at(t0, Origin::Dispatch(t0)),
         json!({"target": {"tag": "a"}}),
     );
     r.load(json!({"cpu_core_pct": 1.5}));
@@ -125,16 +124,14 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     let draw = kamin_html::why::open_draw();
     r.action_input(
         "press",
-        before - ms(5),
+        crate::origin::ActionStart::at(before - ms(5), Origin::Dispatch(input.start)),
         Some(before - ms(10)),
-        Origin::Dispatch(input.start),
         json!({}),
     );
     r.action_input(
         "move",
-        before - ms(18),
+        crate::origin::ActionStart::at(before - ms(18), Origin::Dispatch(moved.start)),
         Some(before - ms(20)),
-        Origin::Dispatch(moved.start),
         json!({}),
     );
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
@@ -144,7 +141,11 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     journal::window_frame(true, Some((before, phases)));
     let end = Instant::now();
     // An action whose draw no frame has presented yet waits.
-    r.action("key", end, Origin::Dispatch(end), json!({}));
+    r.action(
+        "key",
+        crate::origin::ActionStart::at(end, Origin::Dispatch(end)),
+        json!({}),
+    );
     let frame = Row {
         draw_start: start,
         draw_end: end,

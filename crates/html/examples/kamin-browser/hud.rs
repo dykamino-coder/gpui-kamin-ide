@@ -11,6 +11,9 @@ mod record_identity_tests;
 #[path = "record_origin_tests.rs"]
 mod record_origin_tests;
 #[cfg(all(test, feature = "why-profiler"))]
+#[path = "record_start_tests.rs"]
+mod record_start_tests;
+#[cfg(all(test, feature = "why-profiler"))]
 #[path = "record_tests.rs"]
 mod record_tests;
 

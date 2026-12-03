@@ -1,7 +1,7 @@
 //! Capture dispatch identity at admission; join and count each candidate once.
 
 use super::{Recorder, join::Pending, merge, sample::Input};
-use crate::origin::Origin;
+use crate::origin::{ActionStart, Origin};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -101,18 +101,18 @@ impl Recorder {
         }
     }
 
-    pub fn action(&mut self, action: &str, at: Instant, origin: Origin, fields: Value) {
-        self.action_input(action, at, (self.os_time)(), origin, fields);
+    pub fn action(&mut self, action: &str, start: ActionStart, fields: Value) {
+        self.action_input(action, start, (self.os_time)(), fields);
     }
 
     pub fn action_input(
         &mut self,
         action: &str,
-        at: Instant,
+        start: ActionStart,
         os: Option<Instant>,
-        origin: Origin,
         fields: Value,
     ) {
+        let ActionStart { at, origin } = start;
         self.actions += 1;
         let mut line = json!({"action": action});
         merge(&mut line, fields);

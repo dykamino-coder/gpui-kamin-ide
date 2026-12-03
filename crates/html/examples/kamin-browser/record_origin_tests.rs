@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn stop(view: &Entity<Browser>, cx: &mut VisualTestContext) -> PathBuf {
+pub(super) fn stop(view: &Entity<Browser>, cx: &mut VisualTestContext) -> PathBuf {
     cx.update(|window, cx| {
         view.update(cx, |v, cx| {
             let path = v.hud.recorder.as_ref().unwrap().path.clone();
@@ -23,7 +23,7 @@ fn stop(view: &Entity<Browser>, cx: &mut VisualTestContext) -> PathBuf {
     })
 }
 
-fn summary(path: &PathBuf) -> Value {
+pub(super) fn summary(path: &PathBuf) -> Value {
     let output = Command::new("python")
         .args([
             "-I",
@@ -44,7 +44,7 @@ fn summary(path: &PathBuf) -> Value {
     value
 }
 
-fn frame(cx: &mut VisualTestContext) {
+pub(super) fn frame(cx: &mut VisualTestContext) {
     let handle = cx.update(|window, _| window.window_handle());
     cx.simulate_window_frame_request(handle, Default::default());
 }

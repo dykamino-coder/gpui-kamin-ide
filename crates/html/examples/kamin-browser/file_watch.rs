@@ -49,18 +49,17 @@ impl Browser {
                     while receiver.next().await.is_some() {
                         if this
                             .update_in(cx, |this, window, cx| {
+                                let start = crate::origin::ActionStart::new(
+                                    crate::origin::Origin::Autonomous(
+                                        crate::origin::Source::FileWatcher,
+                                    ),
+                                );
                                 if this
                                     .current
                                     .as_ref()
                                     .is_some_and(|path| paths::stamp(path) != this.stamp)
                                 {
-                                    this.reload_from(
-                                        crate::origin::Origin::Autonomous(
-                                            crate::origin::Source::FileWatcher,
-                                        ),
-                                        window,
-                                        cx,
-                                    );
+                                    this.reload_started(start, window, cx);
                                 }
                             })
                             .is_err()

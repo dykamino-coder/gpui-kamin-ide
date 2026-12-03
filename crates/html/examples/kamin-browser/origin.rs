@@ -45,3 +45,51 @@ impl Origin {
         Self::Autonomous(fallback)
     }
 }
+
+/// Capture before the producer does any work; recording never invents a late start.
+#[derive(Clone, Copy)]
+pub struct ActionStart {
+    pub at: Instant,
+    pub origin: Origin,
+}
+
+impl ActionStart {
+    pub fn current(window: &gpui::Window, fallback: Source) -> Self {
+        Self::new(Origin::current(window, fallback))
+    }
+
+    pub fn new(origin: Origin) -> Self {
+        Self {
+            at: match origin {
+                Origin::Dispatch(at) => at,
+                Origin::Autonomous(_) => Instant::now(),
+            },
+            origin,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn at(at: Instant, origin: Origin) -> Self {
+        Self { at, origin }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub static WORK: std::cell::RefCell<Option<(&'static str, Instant, std::time::Duration)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A one-shot expensive operation at a producer's first work boundary.
+#[cfg(test)]
+pub fn test_work(site: &'static str) {
+    WORK.with(|work| {
+        let mut work = work.borrow_mut();
+        if let Some((expected, began, elapsed)) = work.as_mut() {
+            if *expected == site && elapsed.is_zero() {
+                *began = Instant::now();
+                std::thread::sleep(std::time::Duration::from_millis(12));
+                *elapsed = began.elapsed();
+            }
+        }
+    });
+}

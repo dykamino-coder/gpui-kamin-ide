@@ -1,0 +1,58 @@
+"""Exact autonomous times must agree with the producer's rounded row time."""
+
+import random
+
+from test_regressions import RegressionTests
+
+
+class TimestampIntegrityTests(RegressionTests):
+    def record(self, timestamp):
+        origin = {"kind": "autonomous", "source": "timer"}
+        if timestamp is not None:
+            origin["at_ns"] = timestamp
+        self.write([
+            {"kind": "action", "t": 1, "dispatch_id": "1000100",
+             "origin": {"kind": "dispatch", "id": "1000100"}},
+            {"kind": "action", "t": 1, "origin": origin},
+            {"kind": "frame", "t": 2, "draw_start_id": "1000450"},
+        ], format_version=3)
+
+    def test_corrupt_exact_times_preserve_summary_and_never_claim_exact(self):
+        rng = random.Random(1381)
+        corrupt = [None, "-1000400", "+1000400", "9000400", "9" * 400,
+                   "9" * 5000, "0" * 5000 + "1000400", "18446744073709551616"]
+        corrupt += [str(1000400 + rng.randint(1, 100000) * 1000) for _ in range(40)]
+        for timestamp in corrupt:
+            with self.subTest(timestamp=str(timestamp)[:30]):
+                self.record(timestamp)
+                summary = self.summary()
+                self.assertNotEqual(summary["counts_status"], "exact")
+                self.assertEqual(len(summary["actions"]), 2)
+                self.assertEqual(summary["actions_unknown_origin"], 1)
+                self.assertTrue(any("session.jsonl:3:" in w for w in summary["warnings"]))
+
+    def test_lost_exact_time_covers_the_whole_rounding_interval(self):
+        self.record(None)
+        summary = self.summary()
+        self.assertEqual(summary["actions"][0]["series_status"], "uncertain_evidence_gap")
+        self.assertIsNone(summary["actions"][0]["series_frames"])
+        gap = summary["evidence_gaps"][0]
+        self.assertEqual(int(gap["from_ns"]), 999500)
+        self.assertEqual(int(gap["until_ns"]), 1000500)
+
+    def test_oversized_unquoted_integer_keeps_the_summary(self):
+        for digits in (400, 5000, 20000):
+            self.record("9" * digits)
+            raw = self.path.read_bytes().replace(('"' + '9' * digits + '"').encode(), ('9' * digits).encode())
+            self.path.write_bytes(raw)
+            summary = self.summary()
+            self.assertNotEqual(summary["counts_status"], "exact")
+            self.assertEqual(summary["actions_unknown_origin"], 1)
+            self.assertEqual(len(summary["actions"]), 2)
+            self.assertTrue(any("session.jsonl:3:" in w for w in summary["warnings"]))
+
+    def test_valid_times_inside_rounding_bin_remain_exact(self):
+        for timestamp in ("999501", "1000000", "1000400", "1000499"):
+            with self.subTest(timestamp=timestamp):
+                self.record(timestamp)
+                self.assertEqual(self.summary()["counts_status"], "exact")

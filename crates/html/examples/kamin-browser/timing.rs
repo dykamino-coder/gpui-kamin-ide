@@ -58,13 +58,12 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
                         }
                         entity.update(cx, |view, cx| {
                             if action == 0 {
+                                let start = crate::origin::ActionStart::new(
+                                    crate::origin::Origin::Autonomous(crate::origin::Source::Timer),
+                                );
                                 view.current = Some(path.clone());
                                 view.selected = index;
-                                view.reload_from(
-                                    crate::origin::Origin::Autonomous(crate::origin::Source::Timer),
-                                    window,
-                                    cx,
-                                );
+                                view.reload_started(start, window, cx);
                                 view.relayout(window, cx);
                                 journal.metadata(serde_json::json!({"plain": options.plain}));
                             } else {

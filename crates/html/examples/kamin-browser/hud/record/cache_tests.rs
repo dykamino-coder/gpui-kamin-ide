@@ -23,9 +23,8 @@ fn html_fallback_aggregates_once_per_frame_not_per_waiting_action() {
     for input in &inputs {
         r.action_input(
             "move",
-            t0,
+            crate::origin::ActionStart::at(t0, crate::origin::Origin::Dispatch(input.start)),
             None,
-            crate::origin::Origin::Dispatch(input.start),
             json!({}),
         );
     }

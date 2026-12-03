@@ -27,7 +27,12 @@ fn dense_candidates_count_only_linked_actions_and_unique_exact_dispatches() {
                 invalidated: n < 600,
             });
         }
-        r.action_input("move", start, None, Origin::Dispatch(id), json!({}));
+        r.action_input(
+            "move",
+            crate::origin::ActionStart::at(start, Origin::Dispatch(id)),
+            None,
+            json!({}),
+        );
     }
     // All handler times overlap all dispatches; only the captured identity can join them.
     let links = identity::Links::collect(&mut r.pending, &inputs, &Default::default());
@@ -79,9 +84,8 @@ fn window_links_preserve_all_html_candidates() {
         let id = if n < 76 { n / 2 } else { n - 38 };
         r.action_input(
             "move",
-            t0,
+            crate::origin::ActionStart::at(t0, Origin::Dispatch(inputs[id].start)),
             None,
-            Origin::Dispatch(inputs[id].start),
             json!({}),
         );
     }
@@ -157,7 +161,12 @@ fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_ha
         ("press", t0 + ms(7), press),
         ("move", t0 + ms(15), no_frame),
     ] {
-        r.action_input(name, at, None, Origin::Dispatch(input.start), json!({}));
+        r.action_input(
+            name,
+            crate::origin::ActionStart::at(at, Origin::Dispatch(input.start)),
+            None,
+            json!({}),
+        );
     }
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
     // The root's attempt begins in `update_rendering`, before the window draw.

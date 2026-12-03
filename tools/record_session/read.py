@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import re
 
-from .identity import admit_origin
+from .identity import admit_origin, rounding_interval
 
 
 def number(value):
@@ -53,7 +53,8 @@ def read_session(path):
                     continue
                 try:
                     line = raw.decode("utf-8")
-                    row = json.loads(line)
+                    # Keep corrupt oversized integers inspectable without Python's digit-limit error.
+                    row = json.loads(line, parse_int=lambda n: int(n) if len(n) <= 128 else n)
                 except (json.JSONDecodeError, UnicodeDecodeError) as error:
                     if not raw.endswith(b"\n"):
                         warnings.append(f"{file.name}:{line_number}: incomplete final JSON line omitted")
@@ -88,7 +89,9 @@ def read_session(path):
                 if row["kind"] == "action" and not admit_origin(row, header["format"]):
                     warnings.append(f"{file.name}:{line_number}: action origin is unproven; "
                                     "valid dispatch identity or autonomous source/at_ns unavailable")
+                    lower, upper = rounding_interval(row["t"])
                     gaps.append({"from_t": row["t"], "until_t": row["t"],
+                                 "from_ns": str(lower), "until_ns": str(upper),
                                  "reason": "unknown action origin"})
                 if (row["kind"] == "queue_dropped" or
                     row["kind"] == "skipped" and (row.get("lost_entries", 0) > 0 or row.get("draws_past_bound", 0) > 0) or

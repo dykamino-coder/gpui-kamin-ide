@@ -36,6 +36,8 @@ mod origin;
 mod page;
 #[path = "kamin-browser/paths.rs"]
 mod paths;
+#[path = "kamin-browser/resize_request.rs"]
+mod resize_request;
 #[path = "kamin-browser/selector.rs"]
 mod selector;
 #[cfg(feature = "why-profiler")]

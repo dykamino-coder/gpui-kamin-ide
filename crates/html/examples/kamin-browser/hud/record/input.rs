@@ -5,7 +5,7 @@
 
 use super::Recorder;
 use crate::app::Browser;
-use crate::origin::{Origin, Source};
+use crate::origin::{ActionStart, Source};
 use gpui::{
     Context, DispatchPhase, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, ScrollDelta, ScrollWheelEvent, Styled, Window,
@@ -58,6 +58,9 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                         if !b.hud.recording() {
                             return;
                         }
+                        let start = ActionStart::current(window, Source::GestureInertia);
+                        #[cfg(test)]
+                        crate::origin::test_work("wheel");
                         let delta = match e.delta {
                             ScrollDelta::Pixels(p) => {
                                 json!({"px": [f32::from(p.x), f32::from(p.y)]})
@@ -66,12 +69,11 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                         };
                         let at = [f32::from(e.position.x), f32::from(e.position.y)];
                         let target = b.pointed(e.position, window, cx).as_ref().map(element);
-                        b.record(window, Source::GestureInertia, |r, now, dispatch| {
+                        b.record(start, |r, start| {
                             r.action_input(
                                 "wheel",
-                                now,
+                                start,
                                 (r.os_time)(),
-                                dispatch,
                                 json!({"at": at, "delta": delta, "target": target}),
                             )
                         })
@@ -122,14 +124,9 @@ impl Drop for crate::hud::Hud {
 
 impl Browser {
     /// Run `f` on the recorder when a session records.
-    pub fn record(
-        &mut self,
-        window: &Window,
-        fallback: Source,
-        f: impl FnOnce(&mut Recorder, Instant, Origin),
-    ) {
+    pub fn record(&mut self, start: ActionStart, f: impl FnOnce(&mut Recorder, ActionStart)) {
         if let Some(r) = self.hud.recorder.as_mut() {
-            f(r, Instant::now(), Origin::current(window, fallback));
+            f(r, start);
         }
     }
 
@@ -152,17 +149,18 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let now = Instant::now();
+        let start = ActionStart::current(window, Source::ApplicationInput);
         let Some(_) = self.hud.recorder.as_ref() else {
             return;
         };
         let at = [f32::from(position.x), f32::from(position.y)];
+        #[cfg(test)]
+        crate::origin::test_work("pointer");
         let pointed = self.pointed(position, window, cx);
         let Some(r) = self.hud.recorder.as_mut() else {
             return;
         };
         let os = (r.os_time)();
-        let dispatch = Origin::current(window, Source::ApplicationInput);
         let key = pointed.as_ref().map(|e| e.key);
         if key != r.under {
             let out = r.under;
@@ -170,26 +168,27 @@ impl Browser {
             let target = pointed.as_ref().map(element);
             r.action_input(
                 "hover",
-                now,
+                start,
                 os,
-                dispatch,
                 json!({"at": at, "out": out, "in": target, "derived": true}),
             );
         }
         r.action_input(
             action,
-            now,
+            start,
             os,
-            dispatch,
             json!({"at": at, "target": pointed.as_ref().map(element)}),
         );
     }
 
     /// A key the browser saw (its own shortcuts included).
     pub fn record_key(&mut self, event: &gpui::KeyDownEvent, window: &Window) {
+        let start = ActionStart::current(window, Source::ApplicationInput);
+        #[cfg(test)]
+        crate::origin::test_work("key");
         let key = event.keystroke.unparse();
-        self.record(window, Source::ApplicationInput, |r, now, dispatch| {
-            r.action_input("key", now, (r.os_time)(), dispatch, json!({"key": key}))
+        self.record(start, |r, start| {
+            r.action_input("key", start, (r.os_time)(), json!({"key": key}))
         });
     }
 

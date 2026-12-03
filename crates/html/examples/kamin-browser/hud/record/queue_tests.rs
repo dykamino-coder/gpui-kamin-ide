@@ -77,8 +77,7 @@ fn a_stop_while_the_disk_is_behind_writes_its_last_actions() {
         let at = Instant::now();
         r.action(
             "key",
-            at,
-            crate::origin::Origin::Dispatch(at),
+            crate::origin::ActionStart::at(at, crate::origin::Origin::Dispatch(at)),
             json!({"key": key}),
         );
     }

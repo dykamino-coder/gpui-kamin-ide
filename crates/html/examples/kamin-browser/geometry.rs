@@ -5,6 +5,8 @@ use gpui::{Context, Window, px, size};
 
 impl Browser {
     pub fn resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let observed =
+            crate::origin::ActionStart::current(window, crate::origin::Source::WindowGeometry);
         let dims = window.viewport_size();
         let geometry = (
             f32::from(dims.width),
@@ -13,35 +15,24 @@ impl Browser {
         );
         let changed = self.geometry != Some(geometry);
         self.geometry = Some(geometry);
+        let start = changed
+            .then(|| crate::resize_request::observe(&mut self.resize_request, geometry, observed));
+        #[cfg(test)]
+        crate::origin::test_work("resize");
         self.relayout(window, cx);
-        // A platform resize may arrive after the dispatch that requested it.
-        let requested = changed.then(|| self.resize_request.take()).flatten();
         #[cfg(feature = "why-profiler")]
-        if changed {
+        if let Some(start) = start {
             if let Some(r) = self.hud.recorder.as_mut() {
-                let origin = requested
-                    .filter(|((w, h), _)| {
-                        let tolerance = 1. / window.scale_factor();
-                        (w - geometry.0).abs() <= tolerance && (h - geometry.1).abs() <= tolerance
-                    })
-                    .map(|(_, origin)| origin)
-                    .unwrap_or_else(|| {
-                        crate::origin::Origin::current(
-                            window,
-                            crate::origin::Source::WindowGeometry,
-                        )
-                    });
                 r.action(
                     "resize",
-                    std::time::Instant::now(),
-                    origin,
+                    start,
                     serde_json::json!({"viewport": [self.viewport.0, self.viewport.1],
                         "scale": window.scale_factor()}),
                 );
             }
         }
         #[cfg(not(feature = "why-profiler"))]
-        let _ = requested;
+        let _ = start;
     }
 
     /// Recompute page/chrome layout without inventing a window event.
