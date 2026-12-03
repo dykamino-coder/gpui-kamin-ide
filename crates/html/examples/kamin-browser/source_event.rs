@@ -37,6 +37,7 @@ pub async fn receive<T>(source: Source, event: impl Future<Output = T>) -> Recei
     Received::new(source, event.await)
 }
 
+#[cfg(any(feature = "why-profiler", test))]
 pub fn timer(
     executor: &gpui::BackgroundExecutor,
     duration: std::time::Duration,
