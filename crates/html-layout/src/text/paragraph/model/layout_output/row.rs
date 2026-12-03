@@ -76,7 +76,8 @@ impl RowOutput {
 
     fn publish(&self, bounds: Bounds<Pixels>, window: &Window) {
         let node = self.node.as_ref().unwrap();
-        let mut output = node.text.as_ref().unwrap().borrow_mut();
+        let text: &RefCell<crate::layout::fragment::flow::TextOutput> = node.text.as_ref().unwrap();
+        let mut output = text.borrow_mut();
         output.inline.clear();
         let parts: Vec<_> = self
             .pieces
@@ -163,7 +164,8 @@ impl Wrap for RowPiece {
     }
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> LayoutId {
         let id = self.child.request_layout(window, cx);
-        *self.slot.borrow_mut() = Some(Node::capture(id, window));
+        let slot: &RefCell<Option<Node>> = &self.slot;
+        *slot.borrow_mut() = Some(Node::capture(id, window));
         id
     }
 }

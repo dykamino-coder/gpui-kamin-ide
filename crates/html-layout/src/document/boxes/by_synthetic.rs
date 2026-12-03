@@ -39,10 +39,11 @@ impl BySynthetic {
         let Some(key) = self.owners.remove(&id) else {
             return;
         };
-        if let Some((_, owners)) = self.sources.get_mut(&key) {
+        let sources: &mut HashMap<usize, (Key, Vec<BoxId>)> = &mut self.sources;
+        if let Some((_, owners)) = sources.get_mut(&key) {
             owners.retain(|owner| *owner != id);
             if owners.is_empty() {
-                self.sources.remove(&key);
+                sources.remove(&key);
             }
         }
     }

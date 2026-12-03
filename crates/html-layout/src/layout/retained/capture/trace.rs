@@ -66,6 +66,7 @@ pub fn inline_route(
         return;
     };
     let boxes = opts.cx.doc().boxes.borrow();
+    let capture: &super::LayoutCapture = capture;
     let mut captured = capture.0.borrow_mut();
     for piece in pieces {
         if let crate::text::inline::Piece::Text { text, style } = piece

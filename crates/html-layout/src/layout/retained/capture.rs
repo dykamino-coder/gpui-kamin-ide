@@ -144,6 +144,7 @@ pub fn element_identity(
         .then(|| opts.cx.doc().boxes.borrow().element_box(element))
         .flatten();
     if let (Some(owner), Some(capture)) = (owner, &opts.frag.layout_capture) {
+        let capture: &LayoutCapture = capture;
         capture
             .0
             .borrow_mut()
@@ -186,6 +187,7 @@ pub fn wrap(
         return inner;
     }
     if let (Some(owner), Some(capture)) = (owner, &capture) {
+        let capture: &LayoutCapture = capture;
         capture.0.borrow_mut().trace.wrapped(owner);
     }
     Marker {
@@ -216,6 +218,7 @@ impl Hooks for Marker {
 
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, LayoutId) {
         if let (Some(owner), Some(capture)) = (self.owner, &self.capture) {
+            let capture: &LayoutCapture = capture;
             capture.0.borrow_mut().trace.requested(owner);
         }
         let id = self.inner.request_layout(window, cx);
