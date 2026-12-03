@@ -149,20 +149,59 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     }
   })
 
-  it.each(['Bash', 'PowerShell'])('uses the existing open-socket RPC for a main-version %s host', async (name) => {
-    session.ws = { readyState: 1 } as PtySession['ws']
-    mock.call.mockClear()
-    try {
-      const response = await request('tools/call', {
-        name,
-        arguments: { command: 'legacy host', run_in_background: true },
-      })
-      expect(rpcResult(await response.text())).toMatchObject({ content: [{ text: 'ordinary result' }] })
-      expect(mock.call).toHaveBeenCalled()
-    } finally {
-      ready()
-    }
-  })
+  it.each(
+    ['Bash', 'PowerShell'].flatMap((name) =>
+      [false, true].flatMap((background) => [false, true].map((offline) => ({ name, background, offline }))),
+    ),
+  )(
+    'preserves main-host Tasks: $name background=$background initiallyOffline=$offline',
+    async ({ name, background, offline }) => {
+      session.ws = { readyState: offline ? 0 : 1 } as PtySession['ws']
+      mock.call.mockClear()
+      const grace = TASK_LIMITS.foregroundGraceMs
+      TASK_LIMITS.foregroundGraceMs = 0
+      try {
+        const response = await request('tools/call', {
+          name,
+          arguments: { command: 'legacy host', run_in_background: background },
+        })
+        const handle = rpcResult(await response.text())
+        expect(handle).toMatchObject({ resultType: 'task', status: 'working', taskId: expect.any(String) })
+        expect((await (await request('tasks/get', { taskId: handle.taskId })).json()).result.status).toBe('working')
+        // A previously persisted, unoffered task also drains to an old host.
+        if (offline) session.ws = { readyState: 1 } as PtySession['ws']
+        await vi.waitFor(() =>
+          expect(mock.send).toHaveBeenCalledWith(
+            session.ws,
+            expect.objectContaining({
+              type: 'mcp:call',
+              requestId: handle.taskId,
+              taskOwner: session.mcpEndpoint!.id,
+              input: { command: 'legacy host', run_in_background: background },
+            }),
+          ),
+        )
+        expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, handle.taskId))?.delivery).toBeUndefined()
+        expect(
+          await tasks.settleMcpTask(session, {
+            type: 'mcp:response',
+            requestId: handle.taskId,
+            taskOwner: session.mcpEndpoint!.id,
+            result: 'main host output',
+          }),
+        ).toBe(true)
+        expect((await (await request('tasks/get', { taskId: handle.taskId })).json()).result).toMatchObject({
+          taskId: handle.taskId,
+          status: 'completed',
+          result: { content: [{ text: 'main host output' }] },
+        })
+        expect(mock.call).not.toHaveBeenCalled()
+      } finally {
+        TASK_LIMITS.foregroundGraceMs = grace
+        ready()
+      }
+    },
+  )
 
   it.each(['running', 'indeterminate'] as const)(
     'reconciles accepted %s commands with bounded identifier-only traffic',
@@ -189,6 +228,15 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       expect(Buffer.byteLength(JSON.stringify(frames))).toBeLessThan(5000)
       const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)
       expect(record?.status).toBe(state === 'running' ? 'working' : 'indeterminate')
+      if (state === 'indeterminate') {
+        await tasks.receiveMcpReceipt(session, {
+          requestId: id,
+          taskOwner: session.mcpEndpoint!.id,
+          executorId,
+          state: 'running',
+        })
+        expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.status).toBe('indeterminate')
+      }
       await settle({
         type: 'mcp:response',
         requestId: id,
@@ -199,14 +247,68 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
     },
   )
 
-  it('does not issue an outcome on response enqueue or its first retrieval, including restart', async () => {
+  it.each(
+    ['tasks/get', 'BashOutput', 'KillShell', 'subscription'].flatMap((route) =>
+      [false, true].map((read) => ({ route, read })),
+    ),
+  )('issues only a consumed $route response (read=$read)', async ({ route, read }) => {
     const id = await create()
-    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'unread outcome' })
+    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'factual outcome' })
+    const response =
+      route === 'subscription'
+        ? await request('subscriptions/listen', { notifications: { taskIds: [id] } })
+        : route === 'tasks/get'
+          ? await request(route, { taskId: id })
+          : await request('tools/call', { name: route, arguments: { bash_id: id } })
     expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeUndefined()
-    await (await request('tasks/get', { taskId: id })).text()
-    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeUndefined()
-    await (await request('tasks/get', { taskId: id })).text()
-    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toEqual(expect.any(String))
+    if (read && route === 'subscription') {
+      const reader = response.body!.getReader()
+      await reader.read() // subscription acknowledgement
+      expect(new TextDecoder().decode((await reader.read()).value)).toContain('factual outcome')
+      await reader.cancel()
+    } else if (read) expect(await response.text()).toContain('factual outcome')
+    else await response.body!.cancel()
+    await vi.waitFor(async () =>
+      expect(!!(await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBe(read),
+    )
+  })
+
+  it.each(['tasks/get', 'subscription'] as const)(
+    'does not issue a later result when an older working snapshot is consumed through %s',
+    async (route) => {
+      const id = await create()
+      const response =
+        route === 'tasks/get'
+          ? await request(route, { taskId: id })
+          : await request('subscriptions/listen', { notifications: { taskIds: [id] } })
+      await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'later fact' })
+      if (route === 'tasks/get') expect(await response.text()).toContain('working')
+      else {
+        const reader = response.body!.getReader()
+        await reader.read()
+        expect(new TextDecoder().decode((await reader.read()).value)).toContain('working')
+        await reader.cancel()
+      }
+      expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeUndefined()
+      expect(await (await request('tasks/get', { taskId: id })).text()).toContain('later fact')
+      await vi.waitFor(async () =>
+        expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeDefined(),
+      )
+    },
+  )
+
+  it('returns factual output even if recording its delivery fails', async () => {
+    const id = await create()
+    await settle({ type: 'mcp:response', requestId: id, taskOwner: session.mcpEndpoint!.id, result: 'readable fact' })
+    const issue = vi.spyOn(tasks.mcpTasks, 'issue').mockRejectedValue(new Error('synthetic disk fault'))
+    try {
+      const response = await request('tasks/get', { taskId: id })
+      expect(response.status).toBe(200)
+      expect((await response.json()).result.result.content[0].text).toBe('readable fact')
+      expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.resultIssuedAt).toBeUndefined()
+    } finally {
+      issue.mockRestore()
+    }
   })
 
   it('continues delivery after another task persistence failure', async () => {
@@ -603,7 +705,6 @@ describe('durable admission and issued retention through the actual HTTP handler
         expect((await (await request('tasks/get', { taskId: id })).json()).result.result.content[0].text).toBe(
           'issued-' + i,
         )
-        await (await request('tasks/get', { taskId: id })).json()
         await vi.waitFor(async () => expect((await tasks.mcpTasks.get(owner, id))?.resultIssuedAt).toBeDefined())
       }
       expect((await tasks.mcpTasks.get(owner, protectedId))?.result).toEqual(protectedResult)
@@ -614,6 +715,58 @@ describe('durable admission and issued retention through the actual HTTP handler
       })
     },
   )
+
+  it('bounds retained bytes through hundreds of actual inline foreground results and a second conversation', async () => {
+    const original = session
+    const second = {
+      ...session,
+      id: 'second-foreground-pty',
+      ws: { readyState: 1 },
+      mcpEndpoint: await tasks.mcpIdentity('synthetic-user', '/synthetic/second-foreground'),
+    } as PtySession
+    mock.sessions = [original, second]
+    tasks.registerMcpExecutor(second, executorId)
+    const bytes = () => (tasks.mcpTasks as unknown as { bytes: number }).bytes
+    const initialBytes = bytes()
+    TASK_LIMITS.bytes = initialBytes + TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 512_000
+    TASK_LIMITS.perOwner = 8
+    const output = 'inline output '.repeat(4000)
+    let lastId = ''
+    mock.send.mockImplementation((ws, frame) => {
+      if (frame.type === 'mcp:call' && frame.input?.command?.startsWith('inline-')) {
+        lastId = frame.requestId
+        const target = mock.sessions.find((candidate) => candidate.ws === ws)!
+        void tasks.settleMcpTask(target, {
+          type: 'mcp:response',
+          requestId: frame.requestId,
+          taskOwner: frame.taskOwner,
+          executorId,
+          result: output,
+        })
+      }
+      return true
+    })
+    try {
+      for (let index = 0; index < 240; index++) {
+        session = index % 7 === 0 ? second : original
+        const name = index % 2 === 0 ? 'Bash' : 'PowerShell'
+        const response = await request('tools/call', { name, arguments: { command: 'inline-' + index } })
+        expect(response.status).toBe(200)
+        expect(rpcResult(await response.text())).toMatchObject({ resultType: 'complete', content: [{ text: output }] })
+        await vi.waitFor(async () => {
+          const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, lastId)
+          expect(record?.resultIssuedAt).toBeDefined()
+          expect(record?.result?.content).toBeUndefined()
+        })
+        expect(bytes()).toBeLessThan(initialBytes + 512_000)
+      }
+      expect((await tasks.mcpTasks.get(original.mcpEndpoint!.id, protectedId))?.result).toEqual(protectedResult)
+    } finally {
+      mock.send.mockReturnValue(true)
+      session = original
+      mock.sessions = [session]
+    }
+  }, 60_000)
 
   it('refuses explicit background before dispatch when unread bytes fill storage', async () => {
     TASK_LIMITS.bytes = 1

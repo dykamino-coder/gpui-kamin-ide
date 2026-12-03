@@ -292,7 +292,7 @@ export class McpTaskStore {
     const task = this.records.get(id) ?? this.retiring.get(id)
     // Eviction releases payload capacity, not the executor's right to obtain
     // its lost ACK. Keep a small durable proof until the executor confirms it.
-    if (task?.delivery && !task.delivery.outcomeAcknowledged) {
+    if (task?.delivery && !taskPending(task) && !task.delivery.outcomeAcknowledged) {
       const handle = await fs.open(this.receiptPath(task.owner, id, task.delivery.executorId), 'a', 0o600)
       try {
         await handle.sync()
@@ -376,6 +376,16 @@ export class McpTaskStore {
       send(structuredClone(task))
     })
   }
+  /** Legacy hosts accept server-owned Tasks, but cannot deduplicate replays. */
+  offerLegacy(owner: string, id: string, send: (task: TaskRecord) => boolean): Promise<void> {
+    return this.run(async () => {
+      const previous = this.records.get(id)
+      if (!previous || previous.owner !== owner || !taskPending(previous) || previous.delivered) return
+      const task = { ...previous, delivered: true }
+      await this.store(task)
+      if (!send(structuredClone(task))) await this.store({ ...task, delivered: false })
+    })
+  }
   private metadata(task: TaskRecord): TaskRecord {
     const { result, ...metadata } = task
     return {
@@ -398,7 +408,7 @@ export class McpTaskStore {
     return this.bytes
   }
   /** Retention counts are cleanup targets, not admission limits. Only outcomes
-   * explicitly retrieved twice by a client can be evicted; internal reads and executor
+   * delivered to a client can be evicted; internal reads and executor
    * acknowledgements do not grant that permission. */
   private async reclaimIssued(incoming: TaskRecord): Promise<void> {
     const reservation = this.cost(incoming, Buffer.byteLength(JSON.stringify(incoming)))
@@ -420,20 +430,16 @@ export class McpTaskStore {
       }
     }
   }
-  /** A repeated explicit get acknowledges the previous retrieval. Merely
-   * enqueueing a response/notification is never proof of client observation. */
-  retrieve(owner: string, id: string): Promise<TaskRecord | undefined> {
+  /** Called by the HTTP consumer boundary, never by response enqueueing. */
+  issue(owner: string, id: string, releaseResult = false): Promise<void> {
     return this.run(async () => {
       const previous = this.records.get(id)
-      if (!previous || previous.owner !== owner) return undefined
+      if (!previous || previous.owner !== owner || taskPending(previous)) return
+      if (previous.resultIssuedAt && !releaseResult) return
       const task = await this.read(previous)
-      if (!taskPending(task) && !task.resultIssuedAt) {
-        const timestamp = new Date(this.now()).toISOString()
-        if (task.resultFetchedAt) task.resultIssuedAt = timestamp
-        else task.resultFetchedAt = timestamp
-        await this.store(task)
-      }
-      return task
+      task.resultIssuedAt ??= new Date(this.now()).toISOString()
+      delete task.resultFetchedAt
+      await this.store(releaseResult ? this.metadata(task) : task)
     })
   }
   private checkActive(owner: string): void {

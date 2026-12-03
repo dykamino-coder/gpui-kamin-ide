@@ -54,6 +54,38 @@ export const STALLED_KEEPALIVE_TICKS = 3
 export const MAX_PENDING_SESSIONS = 1024
 const encoder = new TextEncoder()
 
+export interface DeliveryFrame {
+  bytes: Uint8Array
+  delivered?: () => Promise<void>
+}
+
+/** No prefetch: acknowledge a frame only when the HTTP consumer pulls it.
+ * Bookkeeping failure cannot replace a factual response with an error. */
+export function deliveredByteStream(source: ReadableStream<DeliveryFrame>): ReadableStream<Uint8Array> {
+  const reader = source.getReader()
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const frame = await reader.read()
+        if (frame.done) {
+          controller.close()
+          return
+        }
+        controller.enqueue(frame.value.bytes)
+        try {
+          await frame.value.delivered?.()
+        } catch (error) {
+          warnLog('MCP result delivery bookkeeping failed', { error: String(error) })
+        }
+      },
+      cancel(reason) {
+        return reader.cancel(reason)
+      },
+    },
+    { highWaterMark: 0 },
+  )
+}
+
 export const TOOLS_LIST_CHANGED = 'notifications/tools/list_changed'
 
 /** Outcome of one change announcement. */
@@ -63,7 +95,7 @@ interface NotificationStream {
   readonly id: number
   /** Announce a change: send now if the reader has room, else coalesce. */
   notify(): 'sent' | 'coalesced' | 'closed'
-  task(task: Record<string, unknown>): void
+  task(task: Record<string, unknown>, delivered?: () => Promise<void>): void
   close(): void
 }
 
@@ -120,21 +152,21 @@ export function openToolNotificationStream(
   let closed = false
   // A change the reader has not received yet (queue was full). At most one.
   let dirty = false
-  const taskUpdates = new Map<string, { bytes: Uint8Array }>()
+  const taskUpdates = new Map<string, DeliveryFrame>()
   let stalledTicks = 0
   let timer: ReturnType<typeof setInterval> | null = null
-  let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null
+  let ctrl: ReadableStreamDefaultController<DeliveryFrame> | null = null
 
   const onAbort = (): void => finish('request-aborted')
 
   /** Enqueue only when the reader has room; never grows the queue past its
    *  high-water mark. */
-  const offer = (chunk: Uint8Array): boolean => {
+  const offer = (bytes: Uint8Array, delivered?: () => Promise<void>): boolean => {
     if (closed || !ctrl) return false
     const room = ctrl.desiredSize
     if (room === null || room <= 0) return false
     try {
-      ctrl.enqueue(chunk)
+      ctrl.enqueue({ bytes, delivered })
       return true
     } catch {
       finish('enqueue-failed')
@@ -160,9 +192,9 @@ export function openToolNotificationStream(
       // Controlled shutdown completes the subscriptions/listen request. A
       // disconnected/stalled reader instead reconnects and fetches task state.
       if (subscription && ['session-gone', 'replaced-or-teardown'].includes(reason)) {
-        ctrl?.enqueue(
-          encoder.encode(frame({ jsonrpc: '2.0', id: subscription.id, result: { resultType: 'complete' } })),
-        )
+        ctrl?.enqueue({
+          bytes: encoder.encode(frame({ jsonrpc: '2.0', id: subscription.id, result: { resultType: 'complete' } })),
+        })
       }
       ctrl?.close()
     } catch {
@@ -183,7 +215,7 @@ export function openToolNotificationStream(
       dirty = true
       return 'coalesced'
     },
-    task(task) {
+    task(task, delivered) {
       const taskId = String(task.taskId)
       if (!subscription?.taskIds?.includes(taskId) || closed) return
       const bytes = encoder.encode(
@@ -193,14 +225,14 @@ export function openToolNotificationStream(
           params: { ...task, _meta: { 'io.modelcontextprotocol/subscriptionId': subscription.id } },
         }),
       )
-      if (offer(bytes)) {
+      if (offer(bytes, delivered)) {
         taskUpdates.delete(taskId)
-      } else taskUpdates.set(taskId, { bytes })
+      } else taskUpdates.set(taskId, { bytes, delivered })
     },
     close: () => finish('replaced-or-teardown'),
   }
 
-  const body = new ReadableStream<Uint8Array>(
+  const body = new ReadableStream<DeliveryFrame>(
     {
       start(controller) {
         ctrl = controller
@@ -245,7 +277,7 @@ export function openToolNotificationStream(
         stalledTicks = 0
         if (dirty && offer(listFrame)) dirty = false
         for (const [taskId, update] of taskUpdates) {
-          if (!offer(update.bytes)) break
+          if (!offer(update.bytes, update.delivered)) break
           taskUpdates.delete(taskId)
         }
       },
@@ -266,7 +298,7 @@ export function openToolNotificationStream(
   streams.set(sessionId, handle)
   debugLog('MCP notification stream opened', { sessionId, streamId: id })
 
-  return new Response(body, {
+  return new Response(deliveredByteStream(body), {
     status: 200,
     headers: {
       'Content-Type': 'text/event-stream',
@@ -282,8 +314,12 @@ export function openToolNotificationStream(
  *  `sent` — written to the live stream; `coalesced` — the reader is behind and
  *  already owes one notification; `pending` — no stream, flushed when the next
  *  one opens; `dropped` — no stream and the pending cap is reached (logged). */
-export function notifyTaskChanged(sessionId: string, task: Record<string, unknown>): void {
-  streams.get(sessionId)?.task(task)
+export function notifyTaskChanged(
+  sessionId: string,
+  task: Record<string, unknown>,
+  delivered?: () => Promise<void>,
+): void {
+  streams.get(sessionId)?.task(task, delivered)
 }
 
 export function notifyToolListChanged(sessionId: string): NotifyResult {

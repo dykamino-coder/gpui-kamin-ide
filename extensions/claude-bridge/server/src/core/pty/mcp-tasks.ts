@@ -72,9 +72,6 @@ export function resolveMcpEndpoint(id: string): PtySession | undefined {
   return starting && !starting.teardown ? starting : undefined
 }
 const executors = new WeakMap<PtySession['ws'], string>()
-export function supportsMcpTaskReceipts(session: PtySession): boolean {
-  return executors.has(session.ws)
-}
 /** The identity belongs to the host's persistent journal, never to a socket. */
 export function registerMcpExecutor(session: PtySession, executorId: string): void {
   if (!/^[a-f0-9-]{36}$/.test(executorId)) throw new Error('Invalid MCP executor identity')
@@ -84,9 +81,27 @@ export function registerMcpExecutor(session: PtySession, executorId: string): vo
 async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
   if (session.ws.readyState !== 1) return
   const executorId = executors.get(session.ws)
+  if (!executorId) {
+    if (task.cancelRequested)
+      sendToClient(session.ws, { type: 'mcp:cancel', requestId: task.taskId, taskOwner: task.owner })
+    else
+      await mcpTasks.offerLegacy(task.owner, task.taskId, (offered) => {
+        const sent = sendToClient(session.ws, {
+          type: 'mcp:call',
+          requestId: offered.taskId,
+          toolName: offered.toolName,
+          input: offered.input,
+          taskOwner: offered.owner,
+          ...(offered.background ? { taskDeadlineMs: taskDeadline(offered) } : {}),
+        })
+        if (sent) traceSent(offered.taskId)
+        return sent
+      })
+    return
+  }
   // Old, already delivered calls cannot safely be replayed on upgrade. Keep
   // their outcome unresolved until that original executor answers.
-  if (!executorId || (task.delivered && !task.delivery) || (task.delivery && task.delivery.executorId !== executorId)) {
+  if ((task.delivered && !task.delivery) || (task.delivery && task.delivery.executorId !== executorId)) {
     if (task.cancelRequested)
       sendToClient(session.ws, { type: 'mcp:cancel', requestId: task.taskId, taskOwner: task.owner })
     return
@@ -152,8 +167,8 @@ export async function receiveMcpReceipt(
   const changed = await mcpTasks.update(receipt.taskOwner, receipt.requestId, (task) => {
     if (task.delivery?.executorId !== receipt.executorId) return
     task.delivery.accepted = true
-    task.delivery.uncertain = receipt.state === 'indeterminate'
-    task.status = receipt.state === 'indeterminate' ? 'indeterminate' : 'working'
+    task.delivery.uncertain ||= receipt.state === 'indeterminate'
+    if (task.delivery.uncertain) task.status = 'indeterminate'
   })
   if (changed) notifyMcpTask(session.id, changed)
 }
@@ -316,5 +331,9 @@ export async function settleMcpTask(
 }
 
 export function notifyMcpTask(sessionId: string, task: TaskRecord): void {
-  notifyTaskChanged(sessionId, taskView(task))
+  notifyTaskChanged(
+    sessionId,
+    taskView(task),
+    taskPending(task) ? undefined : () => mcpTasks.issue(task.owner, task.taskId),
+  )
 }
