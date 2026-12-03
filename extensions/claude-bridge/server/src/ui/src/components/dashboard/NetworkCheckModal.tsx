@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   networkErrorDetail,
-  networkAddressLabel,
+  networkRowsByHost,
   networkProxyLabel,
   networkRowsByPriority,
   type NetworkRow,
@@ -13,42 +13,74 @@ import styles from './NetworkCheckModal.module.css'
 
 const proxyLabel = networkProxyLabel
 
-function AddressRow({ row }: { row: NetworkRow }) {
+type RowStatus = 'reachable' | 'unconfirmed' | 'unavailable' | 'running' | 'queued' | 'idle'
+const rowStatus = (row: NetworkRow): RowStatus =>
+  row.state === 'done'
+    ? row.result?.reachable
+      ? row.result.serviceConfirmed === false
+        ? 'unconfirmed'
+        : 'reachable'
+      : 'unavailable'
+    : row.state
+// One line per host: the worst operation decides the mark.
+const severity: RowStatus[] = ['unavailable', 'running', 'queued', 'unconfirmed', 'idle', 'reachable']
+const statusLabel: Record<RowStatus, string> = {
+  reachable: 'Reachable',
+  unconfirmed: 'Generic response; service not confirmed',
+  unavailable: 'Unavailable',
+  idle: 'Not checked',
+  running: 'Checking',
+  queued: 'Checking',
+}
+const statusIcon: Record<RowStatus, string> = {
+  reachable: 'fa-check',
+  unconfirmed: 'fa-circle-question',
+  unavailable: 'fa-xmark',
+  running: 'fa-spinner fa-spin',
+  queued: 'fa-spinner fa-spin',
+  idle: 'fa-circle',
+}
+
+function OperationDetail({ row }: { row: NetworkRow }) {
+  const result = row.result
+  const label = statusLabel[rowStatus(row)]
+  return (
+    <>
+      <strong>
+        {result
+          ? result.reachable
+            ? `${result.serviceConfirmed === false ? `${label} · ` : ''}${result.elapsedMs} ms${result.status !== null ? ` · HTTP ${result.status}` : ''}`
+            : networkErrorDetail(result)
+          : label}
+      </strong>
+      <span>
+        {row.purpose}
+        {!row.notice && (
+          <>
+            {' · '}
+            {row.required ? 'Required' : 'Optional'}
+          </>
+        )}
+      </span>
+      {!row.notice && (
+        <span>
+          {row.method} {new URL(row.url).pathname} · Expected HTTP {row.expectedStatuses.join(', ')}
+        </span>
+      )}
+    </>
+  )
+}
+
+function AddressRow({ host, rows }: { host: string; rows: NetworkRow[] }) {
   const [open, setOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const tooltip = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ top: 0, left: 0 })
-  const result = row.result
-  const status =
-    row.state === 'done'
-      ? result?.reachable
-        ? result.serviceConfirmed === false
-          ? 'unconfirmed'
-          : 'reachable'
-        : 'unavailable'
-      : row.state
-  const icon =
-    status === 'reachable'
-      ? 'fa-check'
-      : status === 'unconfirmed'
-        ? 'fa-circle-question'
-        : status === 'unavailable'
-          ? 'fa-xmark'
-          : status === 'running' || status === 'queued'
-            ? 'fa-spinner fa-spin'
-            : 'fa-circle'
-  const label =
-    status === 'reachable'
-      ? 'Reachable'
-      : status === 'unconfirmed'
-        ? 'Generic response; service not confirmed'
-        : status === 'unavailable'
-          ? 'Unavailable'
-          : status === 'idle'
-            ? 'Not checked'
-            : 'Checking'
-  const host = networkAddressLabel(row)
+  const first = rows[0]
+  const status = severity.find((value) => rows.some((row) => rowStatus(row) === value)) ?? 'idle'
+  const label = statusLabel[status]
+  const result = (rows.find((row) => row.result?.certificate) ?? first).result
   useEffect(() => {
     if (!open) return
     const place = () => {
@@ -70,12 +102,12 @@ function AddressRow({ row }: { row: NetworkRow }) {
     }
   }, [open])
   return (
-    <div class={styles.row} data-network-row={row.id}>
+    <div class={styles.row} data-network-row={first.id}>
       <button
         ref={button}
-        class={`${styles.address} ${row.required ? '' : styles.optional}`}
+        class={`${styles.address} ${rows.some((row) => row.required) ? '' : styles.optional}`}
         aria-label={`${host}: ${label}`}
-        aria-describedby={`${row.id}-detail`}
+        aria-describedby={`${first.id}-detail`}
         aria-expanded={open}
         onMouseEnter={() => setOpen(true)}
         onMouseLeave={() => {
@@ -91,36 +123,25 @@ function AddressRow({ row }: { row: NetworkRow }) {
           setOpen(!pinned)
         }}
       >
-        <i class={`fa-solid ${icon} ${styles.status}`} data-network-status={status} aria-hidden="true" />
+        <i class={`fa-solid ${statusIcon[status]} ${styles.status}`} data-network-status={status} aria-hidden="true" />
         <span>{host}</span>
       </button>
-      <div ref={tooltip} id={`${row.id}-detail`} role="tooltip" hidden={!open} class={styles.tooltip} style={position}>
-        <strong>
-          {result
-            ? result.reachable
-              ? `${result.serviceConfirmed === false ? `${label} · ` : ''}${result.elapsedMs} ms${result.status !== null ? ` · HTTP ${result.status}` : ''}`
-              : networkErrorDetail(result)
-            : label}
-        </strong>
+      <div
+        ref={tooltip}
+        id={`${first.id}-detail`}
+        role="tooltip"
+        hidden={!open}
+        class={styles.tooltip}
+        style={position}
+      >
+        {rows.map((row) => (
+          <OperationDetail key={row.id} row={row} />
+        ))}
         <span>
-          {row.purpose}
-          {!row.notice && (
-            <>
-              {' · '}
-              {row.required ? 'Required' : 'Optional'}
-            </>
-          )}
+          {first.route.applies ? `Via ${first.route.address}` : 'Direct'} · {first.route.source} · TLS verification{' '}
+          {first.route.tlsVerify ? 'on' : 'off'}
         </span>
-        <span>
-          {row.route.applies ? `Via ${row.route.address}` : 'Direct'} · {row.route.source} · TLS verification{' '}
-          {row.route.tlsVerify ? 'on' : 'off'}
-        </span>
-        {row.route.chain && <span>{row.route.chain}</span>}
-        {!row.notice && (
-          <span>
-            {row.method} {new URL(row.url).pathname} · Expected HTTP {row.expectedStatuses.join(', ')}
-          </span>
-        )}
+        {first.route.chain && <span>{first.route.chain}</span>}
         {result?.checkedAt && <span>Checked: {new Date(result.checkedAt).toLocaleString()}</span>}
         {result?.certificate && (
           <span>
@@ -133,7 +154,6 @@ function AddressRow({ row }: { row: NetworkRow }) {
     </div>
   )
 }
-
 export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [snapshot, setSnapshot] = useState<NetworkSnapshot | null>(null)
@@ -228,8 +248,8 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
                   )}
                   <h3 id={`network-${group.id}`}>{group.name}</h3>
                 </div>
-                {networkRowsByPriority(group.rows).map((row) => (
-                  <AddressRow key={row.id} row={row} />
+                {networkRowsByHost(networkRowsByPriority(group.rows)).map((entry) => (
+                  <AddressRow key={entry.host} host={entry.host} rows={entry.rows} />
                 ))}
               </section>
             ))}
@@ -241,8 +261,8 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
               <h3 id={`network-${group.id}`}>
                 <i class="fa-solid fa-server" aria-hidden="true" /> {group.name}
               </h3>
-              {networkRowsByPriority(group.rows).map((row) => (
-                <AddressRow key={row.id} row={row} />
+              {networkRowsByHost(networkRowsByPriority(group.rows)).map((entry) => (
+                <AddressRow key={entry.host} host={entry.host} rows={entry.rows} />
               ))}
             </section>
           ))}

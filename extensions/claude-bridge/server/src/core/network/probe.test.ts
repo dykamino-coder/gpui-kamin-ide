@@ -349,10 +349,21 @@ it('retains the readable reason from a Squid ERR_ACCESS_DENIED CONNECT page', as
   expect(result.error).not.toMatch(/<|private-script/)
   expect(networkErrorDetail(result)).toContain('HTTP 403')
 })
-it.each([false, true])('only confirms a service with non-generic evidence, generic=%s', async (genericResponse) => {
-  expect(await probeAddress({ ...target(address('401')), genericResponse }, route(false))).toMatchObject({
-    reachable: true,
-    serviceConfirmed: !genericResponse,
-    status: 401,
-  })
-})
+it.each([
+  [false, true, true],
+  [true, true, true],
+  [false, false, true],
+  [true, false, false],
+])(
+  'confirms a service by its reply or by a verified certificate, generic=%s verified=%s',
+  async (genericResponse, verified, serviceConfirmed) => {
+    const transport = verified
+      ? route(false)
+      : { ...route(false), tlsVerify: false, tlsOptions: () => ({ rejectUnauthorized: false, ca: [] }) }
+    expect(await probeAddress({ ...target(address('401')), genericResponse }, transport)).toMatchObject({
+      reachable: true,
+      serviceConfirmed,
+      status: 401,
+    })
+  },
+)

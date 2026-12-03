@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import {
   networkRowsByPriority,
   networkAddressLabel,
+  networkRowsByHost,
   networkProxyLabel,
   networkErrorDetail,
   type NetworkRow,
@@ -93,4 +94,15 @@ it('derives unchecked, running and completed headings from the run state', () =>
 })
 it.each(['HTTP_BODY_LIMIT', 'ECONNRESET', 'ETIMEDOUT'])('includes HTTP status in a failed-body tooltip: %s', (code) => {
   expect(networkErrorDetail({ ...row('auth', true, false).result!, status: 401, code })).toContain('HTTP 401')
+})
+
+it('shows one line per host and keeps every operation of that host', () => {
+  const rows = ['usercode', 'token', 'oauth'].map((id) => ({ ...row(id, true), url: `https://auth.openai.com/${id}` }))
+  const other = { ...row('models', true), url: 'https://chatgpt.com/backend-api/codex/models' }
+  expect(
+    networkRowsByHost([rows[0]!, other, rows[1]!, rows[2]!]).map((entry) => [entry.host, entry.rows.length]),
+  ).toEqual([
+    ['auth.openai.com', 3],
+    ['chatgpt.com', 1],
+  ])
 })
