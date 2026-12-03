@@ -17,6 +17,7 @@ import type { ConversationManifest, ConversationSegment } from './manifest'
 import { lineEngine } from '../../shared/engine-accounting'
 import { buildHandoff, type HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, type LogItem } from './unified-log'
+import { MediaUnavailable } from './media'
 
 /** An engine's native session of one conversation. */
 export interface NativeSession {
@@ -195,16 +196,48 @@ export function fitDelivery(
     if (tokens > budget.tokens) break
     cut = start
   }
-  // A digest cannot carry pixels. Keep the whole atomic call/result group
-  // containing media, even when its encoded bytes exceed the text budget.
-  const hasImage = (content: string | readonly ContentBlock[] | undefined): boolean =>
-    Array.isArray(content) &&
-    content.some(
-      (b) => b.type === 'image' || b.type === 'attachment' || (b.type === 'tool_result' && hasImage(b.content)),
-    )
-  const firstImage = items.findIndex((item) => hasImage(item.entry.message?.content))
-  if (firstImage >= 0) cut = Math.min(cut, starts.filter((start) => start <= firstImage).at(-1) ?? 0)
   return { earlier: items.slice(0, cut), items: items.slice(cut) }
+}
+
+/** Media has its own identity and allowance; it never moves the text cut.
+ * Oversized units use the lossless Read carrier in nativeMedia. */
+function addressMedia(items: readonly LogItem[], tokens: number): { text: LogItem[]; media: LogItem[] } {
+  const text: LogItem[] = []
+  const media: LogItem[] = []
+  for (const item of items) {
+    const content = item.entry.message?.content
+    if (!Array.isArray(content) || !isTurnEntry(item.entry)) {
+      text.push(item)
+      continue
+    }
+    const extract = (blocks: ContentBlock[], prefix = ''): ContentBlock[] =>
+      blocks.flatMap((block, i) => {
+        const key = `${prefix}${i}`
+        if (block.type === 'tool_result' && Array.isArray(block.content))
+          return [{ ...block, content: extract(block.content, `${key}.`) }]
+        if (block.type !== 'image' && block.type !== 'attachment') return [block]
+        const cost = block.source.type === 'base64' ? Math.max(256, Math.ceil(block.source.data.length / 4)) : 256
+        media.push({
+          ...item,
+          entry: {
+            ...item.entry,
+            type: 'user',
+            uuid: `${item.entry.uuid}:media:${key}`,
+            bridgeMedia: { cost, tokens },
+            message: { role: 'user', content: [block] },
+          } as JsonlEntry,
+        })
+        return []
+      })
+    const ordinary = extract(content)
+    if (ordinary.length)
+      text.push({ ...item, entry: { ...item.entry, message: { ...item.entry.message!, content: ordinary } } })
+  }
+  return { text, media }
+}
+
+function mergeMedia(text: readonly LogItem[], media: readonly LogItem[]): LogItem[] {
+  return [...text, ...media].sort((a, b) => a.offset - b.offset)
 }
 
 /** Index of the latest segment of `engine` that has a native session. */
@@ -297,6 +330,15 @@ export function prepareDelivery(
   source: HandoffSource,
   budget: DeliveryBudget | undefined,
 ): { items: LogItem[]; earlier?: string } {
+  return deliveryParts(target, items, source, budget).delivery
+}
+
+function deliveryParts(
+  target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
+  items: readonly LogItem[],
+  source: HandoffSource,
+  budget: DeliveryBudget | undefined,
+) {
   // Compaction changes the model's context, not the archived conversation.
   // A boundary alone is not a receipt: only its completed summary supersedes
   // the prefix. Preserve file order (native compact timestamps can go back).
@@ -312,13 +354,20 @@ export function prepareDelivery(
     }
   })
   const context = items.slice(start)
-  const fit = fitDelivery(target ? foreignTo(target, context) : context, budget)
-  if (!hasTurns(fit.earlier)) return { items: fit.items }
-  const digest = buildHandoff(
-    fit.earlier.map((i) => i.entry),
-    { ...source, delta: false, earlier: true },
-  )
-  return { items: fit.items, ...(digest ? { earlier: digest.text } : {}) }
+  const foreign = target ? foreignTo(target, context) : context
+  const units = budget ? addressMedia(foreign, budget.tokens) : { text: foreign, media: [] }
+  const fit = fitDelivery(units.text, budget)
+  const digest = hasTurns(fit.earlier)
+    ? buildHandoff(
+        fit.earlier.map((i) => i.entry),
+        { ...source, delta: false, earlier: true },
+      )
+    : null
+  return {
+    nativeFrom: fit.items[0]?.offset ?? items.at(-1)?.end ?? 0,
+    ...(budget ? { mediaFrom: context[0]?.offset ?? 0, mediaBudget: budget.tokens } : {}),
+    delivery: { items: mergeMedia(fit.items, units.media), ...(digest ? { earlier: digest.text } : {}) },
+  }
 }
 
 /** Freeze the cut before touching the native store, not after it succeeds. */
@@ -331,24 +380,31 @@ export function prepareSegmentDelivery(
   persist: () => void,
 ): { items: LogItem[]; earlier?: string } {
   if (!segment.syncDelivery) {
-    const delivery = prepareDelivery(target, items, source, budget)
+    const parts = deliveryParts(target, items, source, budget)
+    const { delivery } = parts
     // A service row needs no receipt. Freezing it would bound every later
     // retry to a range that cannot deliver anything.
     if (!hasTurns(delivery.items) && !delivery.earlier) return delivery
     segment.syncDelivery = {
       from: items[0]?.offset ?? 0,
       to: items.at(-1)?.end ?? 0,
-      nativeFrom: delivery.items[0]?.offset ?? items.at(-1)?.end ?? 0,
+      nativeFrom: parts.nativeFrom,
+      ...(parts.mediaFrom !== undefined ? { mediaFrom: parts.mediaFrom, mediaBudget: parts.mediaBudget } : {}),
       ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
     }
     persist()
     return delivery
   }
   const cut = segment.syncDelivery
+  const foreign = foreignTo(
+    target,
+    items.filter((item) => item.offset >= cut.from && item.end <= cut.to),
+  )
+  const units = cut.mediaFrom === undefined ? { text: foreign, media: [] } : addressMedia(foreign, cut.mediaBudget!)
   return {
-    items: foreignTo(
-      target,
-      items.filter((item) => item.offset >= cut.nativeFrom && item.end <= cut.to),
+    items: mergeMedia(
+      units.text.filter((item) => item.offset >= cut.nativeFrom),
+      units.media.filter((item) => item.offset >= cut.mediaFrom!),
     ),
     ...(cut.earlier ? { earlier: cut.earlier } : {}),
   }
@@ -373,6 +429,7 @@ export async function syncNative(
   try {
     return await write.call(continuation, target, items, context)
   } catch (err) {
+    if (err instanceof MediaUnavailable) throw err
     return { kind: 'fallback', reason: 'native_sync_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }
@@ -388,6 +445,7 @@ export async function seedNative(
   try {
     return await continuation.seed(target, items, context)
   } catch (err) {
+    if (err instanceof MediaUnavailable) throw err
     return { kind: 'fallback', reason: 'native_seed_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }

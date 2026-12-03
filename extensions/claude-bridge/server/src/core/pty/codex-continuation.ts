@@ -32,7 +32,8 @@ import type {
   DeliveryBudget,
 } from '../conversation/continuation'
 import { contentText, portableTurns } from '../conversation/portable-turns'
-import { visitLinesBackwards, type LogItem } from '../conversation/unified-log'
+import type { LogItem } from '../conversation/unified-log'
+import { codexReceipts } from './codex-receipts'
 import { engineDescriptor } from '../engine/engines'
 
 type Text = { type: 'input_text' | 'output_text'; text: string }
@@ -176,27 +177,8 @@ async function inject(host: CodexHost, nativeId: string, items: readonly LogItem
     threadId: nativeId,
     includeTurns: false,
   })
-  const pending = new Set(injected.map((item) => item.id!))
-  if (read.thread.path) {
-    try {
-      visitLinesBackwards(
-        read.thread.path,
-        (line) => {
-          try {
-            const row = JSON.parse(line)
-            if (row.type === 'response_item' && typeof row.payload?.id === 'string') pending.delete(row.payload.id)
-          } catch {
-            /* other/torn journal rows carry no accepted item */
-          }
-          return pending.size === 0
-        },
-        true,
-      )
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-  }
-  const missing = injected.filter((item) => pending.has(item.id!))
+  const receipts = read.thread.path ? await codexReceipts.read(read.thread.path) : new Set<string>()
+  const missing = injected.filter((item) => !receipts.has(item.id!))
   if (missing.length) await host.rpc.request('thread/inject_items', { threadId: nativeId, items: missing })
 }
 

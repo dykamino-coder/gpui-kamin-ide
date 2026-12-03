@@ -23,6 +23,7 @@ import { SegmentPump } from '../conversation/segment-pump'
 import { UnifiedLog, readLogEntries, type LogItem } from '../conversation/unified-log'
 import { claudeContinuation, claudeRecords, recordUuid, toolUseId } from './claude-journal'
 import { readJournalCursor } from './claude-journal-cursor'
+import { withContextBlock } from '../engine/handoff'
 import { lastModelEntryForResume, repairTranscriptForResume } from './session-resume-helpers'
 
 let home = ''
@@ -56,7 +57,12 @@ const entry = (uuid: string, type: 'user' | 'assistant', content: string | Conte
 function conversation(): LogItem[] {
   const codex = { engine: 'codex' }
   const entries: JsonlEntry[] = [
-    entry(U1, 'user', 'Read the notes.\n\n<bridge-context>\nhidden history\n</bridge-context>', codex),
+    entry(
+      U1,
+      'user',
+      withContextBlock('Read the notes.', '<bridge-context>\nhidden history\n</bridge-context>'),
+      codex,
+    ),
     entry('r1', 'assistant', [{ type: 'thinking', thinking: 'GPT reasoning, unsigned for Claude' }], codex),
     entry(
       'call_1:tool_use',
@@ -190,10 +196,17 @@ describe('Claude transcript of the other engines turns', () => {
       // A tool Claude does not have: told as text, call and result.
       { uuid: recordUuid('g1'), type: 'assistant', blocks: [{ text: '[tool view_file] {"AbsolutePath":"/w/a.txt"}' }] },
       { uuid: recordUuid('g2'), type: 'assistant', blocks: [{ text: '[view_file result] alpha' }] },
+      {
+        uuid: recordUuid('g3'),
+        type: 'assistant',
+        blocks: [{ text: '[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}' }],
+      },
     ])
-    // The gateway call is the one Claude itself makes; the cut call is gone.
+    // The gateway call remains native; the interrupted call remains visible as text.
     expect(back.some((e) => JSON.stringify(e).includes('mcp__user-tools__Read'))).toBe(true)
-    expect(back.some((e) => JSON.stringify(e).includes('Bash'))).toBe(false)
+    expect(back.some((e) => JSON.stringify(e).includes('[tool mcp_bridge_Bash interrupted; result unavailable]'))).toBe(
+      true,
+    )
     expect(back.some((e) => JSON.stringify(e).includes('GPT reasoning'))).toBe(true)
     // One parent chain, as the CLI walks it.
     back.forEach((e, i) => expect(e.parentUuid).toBe(i === 0 ? null : back[i - 1]!.uuid))
@@ -291,7 +304,7 @@ describe('Claude transcript of the other engines turns', () => {
       .map((l) => JSON.parse(l) as JsonlEntry)
     const uuids = lines.map((l) => l.uuid)
     expect(new Set(uuids).size).toBe(uuids.length)
-    expect(lines).toHaveLength(fixtureLines().length + 7)
+    expect(lines).toHaveLength(fixtureLines().length + 8)
     // One chain from the newest record back to the first, each parent before it.
     lines.forEach((l, i) => expect(l.parentUuid).toBe(i === 0 ? null : lines[i - 1]!.uuid))
   })

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +19,7 @@ import { opensToWrite } from '../conversation/continuation'
 import { portableTurns } from '../conversation/portable-turns'
 import type { LogItem } from '../conversation/unified-log'
 import { codexContinuation, codexItems } from './codex-continuation'
+import { withContextBlock } from '../engine/handoff'
 
 const entry = (uuid: string, type: 'user' | 'assistant', content: string | ContentBlock[], extra = {}) =>
   ({ type, uuid, parentUuid: null, message: { role: type, content }, ...extra }) as JsonlEntry
@@ -25,7 +27,7 @@ const entry = (uuid: string, type: 'user' | 'assistant', content: string | Conte
 /** A conversation as the unified log holds it after Claude and Gemini turns. */
 function conversation(): LogItem[] {
   const entries: JsonlEntry[] = [
-    entry('u1', 'user', 'Read the notes.\n\n<bridge-context>\nhidden history\n</bridge-context>'),
+    entry('u1', 'user', withContextBlock('Read the notes.', '<bridge-context>\nhidden history\n</bridge-context>')),
     entry('a0', 'assistant', [{ type: 'thinking', thinking: 'Claude reasoning, signed for Claude' }]),
     entry('a1', 'assistant', [
       { type: 'text', text: 'Reading.' },
@@ -83,13 +85,20 @@ describe('codex thread history of the other engines turns', () => {
       },
       { type: 'function_call_output', call_id: 'toolu_1', output: 'FALCON' },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'The notes say FALCON.' }] },
-      // A tool codex does not have: told as text; the cut call is gone.
+      // Unknown and interrupted calls retain everything the user saw.
       {
         type: 'message',
         role: 'assistant',
         content: [{ type: 'output_text', text: '[tool view_file] {"AbsolutePath":"/w/a"}' }],
       },
       { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '[view_file result] alpha' }] },
+      {
+        type: 'message',
+        role: 'assistant',
+        content: [
+          { type: 'output_text', text: '[tool mcp_bridge_Bash interrupted; result unavailable] {"command":"ls"}' },
+        ],
+      },
     ])
   })
 
@@ -323,9 +332,9 @@ it.each(['absent', 'empty', 'partial'].flatMap((initial) => ['open', 'background
 it.each(['EACCES', 'EIO'])('does not inject without readable receipts on %s', async (code) => {
   const { proc, host } = setup({ 'thread/read': () => ({ thread: { path: '/unreadable-rollout.jsonl' } }) })
   const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
-  const read = vi.spyOn(fs, 'openSync').mockImplementationOnce(() => {
-    throw Object.assign(new Error('cannot read durable receipts'), { code })
-  })
+  const read = vi
+    .spyOn(fsp, 'open')
+    .mockRejectedValueOnce(Object.assign(new Error('cannot read durable receipts'), { code }))
   try {
     await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toMatchObject({ code })
     expect(proc.requests('thread/inject_items')).toHaveLength(0)

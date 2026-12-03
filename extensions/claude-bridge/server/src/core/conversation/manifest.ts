@@ -62,7 +62,14 @@ export interface ConversationSegment {
   syncedTo?: number
   /** Frozen before a native write: a retry must use the same summary and cut,
    *  even if more turns have reached the log since a partial write. */
-  syncDelivery?: { from: number; to: number; nativeFrom: number; earlier?: string } | null
+  syncDelivery?: {
+    from: number
+    to: number
+    nativeFrom: number
+    mediaFrom?: number
+    mediaBudget?: number
+    earlier?: string
+  } | null
   /** Why the native session could not be brought up to date natively the last
    *  time it was tried (diagnostics; cleared once it is). */
   syncFallback?: string | null

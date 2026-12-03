@@ -18,6 +18,9 @@
 // ============================================================================
 
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createHmac, randomBytes } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import { engineDescriptor, engineDisplayName } from './engines'
@@ -39,21 +42,49 @@ export interface HandoffTurn {
  *  later handoffs leave it out (it repeats what the log already holds). */
 export const CONTEXT_TAG = 'bridge-context'
 
-/** The block runs from its first opening tag to the LAST closing one: its
- *  history can quote an earlier block (an answer that repeated its prompt). */
+// Native transcripts preserve text but have no Bridge metadata channel. A
+// persistent local signature distinguishes our appended context from literal
+// user markup, including after a server restart.
+function signingKey(create: boolean): Buffer | null {
+  const file = path.join(os.homedir(), '.kamin-bridge', 'context-signing-key')
+  try {
+    return fs.readFileSync(file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    if (!create) return null
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  try {
+    fs.writeFileSync(file, randomBytes(32), { flag: 'wx', mode: 0o600 })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+  return fs.readFileSync(file)
+}
+
+/** Only authenticated, length-delimited context added by Bridge is hidden. */
 export function withoutContextBlocks(text: string): string {
-  const open = `<${CONTEXT_TAG}>`
-  const close = `</${CONTEXT_TAG}>`
-  const start = text.indexOf(open)
-  if (start < 0) return text
-  const end = text.lastIndexOf(close)
-  if (end < start) return text
-  return `${text.slice(0, start)}\n${text.slice(end + close.length)}`.trim()
+  const marker = /\n\n<!-- bridge-context hmac=([a-f0-9]{64}) length=(\d+) -->\n/g
+  if (!text.includes('<!-- bridge-context hmac=')) return text
+  const key = signingKey(false)
+  if (!key) return text
+  let match: RegExpExecArray | null
+  while ((match = marker.exec(text))) {
+    const length = Number(match[2])
+    if (!Number.isSafeInteger(length)) continue
+    const start = match.index + match[0].length
+    const block = text.slice(start, start + length)
+    if (block.length !== length || createHmac('sha256', key).update(block).digest('hex') !== match[1]) continue
+    text = text.slice(0, match.index) + text.slice(start + length)
+    marker.lastIndex = match.index
+  }
+  return text
 }
 
 /** A user message with Bridge's hidden context after it. */
 export function withContextBlock(text: string, block: string): string {
-  return `${text}\n\n${block}`
+  const signature = createHmac('sha256', signingKey(true)!).update(block).digest('hex')
+  return `${text}\n\n<!-- bridge-context hmac=${signature} length=${block.length} -->\n${block}`
 }
 
 export interface HandoffSource {

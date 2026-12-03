@@ -8,8 +8,9 @@
 // in the unified log: provider signatures and side chains. Readable reasoning
 // is delivered as attributed text. A call to a tool the target lacks is told as
 // assistant text, call and result. A call whose result the items do not hold
-// (a turn cut by the switch) is left out, as are Bridge's hidden context
-// blocks. Images stay image blocks; each driver writes them in its own form.
+// (a turn cut by the switch) is preserved as attributed interrupted-call text,
+// as are its full arguments. Only authenticated Bridge context is left out.
+// Images stay image blocks; each driver writes them in its own form.
 
 import { createHash } from 'node:crypto'
 import type { AgentEngineId } from '../../shared/agent-events'
@@ -90,7 +91,12 @@ export function portableTurns(
       if (b.type === 'text') {
         const own = withoutContextBlocks(b.text).trim()
         if (own) blocks.push({ type: 'text', text: own })
-      } else if (b.type === 'tool_use' && b.id && results.has(b.id)) {
+      } else if (b.type === 'tool_use' && (!b.id || !results.has(b.id))) {
+        blocks.push({
+          type: 'text',
+          text: `[tool ${b.name} interrupted; result unavailable] ${JSON.stringify(b.input ?? {})}`,
+        })
+      } else if (b.type === 'tool_use' && b.id) {
         const name = ownEngine ? b.name : gatewayToolFor(b.name, target)
         if (name) {
           answered.add(b.id)

@@ -1076,22 +1076,22 @@ async function switchEngineHeld(step: EngineSwitchStep): Promise<EngineSwitchRes
     host: old.host,
   }).catch(unused)
   const t2 = performance.now()
-  // The engine could not resume its earlier session and started a new one
-  // (a codex thread it no longer has): that one gets the whole conversation.
-  if (plan?.segment.nativeId && (session.resumeNotFound || session.resumedOnFreshThread)) {
-    await discardSeeded(plan, continuation)
-    await resumeLostInPlan(plan, 'native_session_lost', continuation)
-    session.resumeNotFound = false
-    session.resumedOnFreshThread = false
-  }
-  // Its native session is open now: the turns left to this moment go in.
-  if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
-
-  // Commit: the conversation moves to the new segment; should that fail, the
-  // new session goes and the leaving engine keeps the chat.
-  old.segmentPump?.flush()
   let committed: ReturnType<typeof commitSwitch> | null
   try {
+    // The engine could not resume its earlier session and started a new one
+    // (a codex thread it no longer has): that one gets the whole conversation.
+    if (plan?.segment.nativeId && (session.resumeNotFound || session.resumedOnFreshThread)) {
+      await discardSeeded(plan, continuation)
+      await resumeLostInPlan(plan, 'native_session_lost', continuation)
+      session.resumeNotFound = false
+      session.resumedOnFreshThread = false
+    }
+    // Its native session is open now: the turns left to this moment go in.
+    if (plan) await deliverOpened(plan, continuation, engineDriver(target.engine).openedNativeId?.(session) ?? null)
+
+    // Commit: the conversation moves to the new segment; should that fail, the
+    // new session goes and the leaving engine keeps the chat.
+    old.segmentPump?.flush()
     committed = plan ? commitSwitch(plan) : null
   } catch (err) {
     destroySession(session.id, 'engine_switch')

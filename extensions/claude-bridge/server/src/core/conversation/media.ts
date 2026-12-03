@@ -10,6 +10,14 @@ import type { LogItem } from './unified-log'
 
 export const MEDIA_URI = 'bridge-media://'
 
+/** A text fallback cannot acknowledge pixels that have never been read. */
+export class MediaUnavailable extends Error {
+  constructor(cause: unknown) {
+    super(`Attachment delivery is pending: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+    this.name = 'MediaUnavailable'
+  }
+}
+
 export async function mediaData(block: Extract<ContentBlock, { type: 'image' | 'attachment' }>) {
   const source = block.source
   if (source.type === 'base64') return source
@@ -39,29 +47,37 @@ export async function nativeMedia(
   log: string,
   conversationDir?: string,
 ): Promise<LogItem[]> {
-  const blocks = async (content: string | ContentBlock[]): Promise<string | ContentBlock[]> => {
+  const blocks = async (
+    content: string | ContentBlock[],
+    allowance?: { cost: number; tokens: number },
+  ): Promise<string | ContentBlock[]> => {
     if (typeof content === 'string') return content
     return Promise.all(
       content.map(async (block): Promise<ContentBlock> => {
-        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content) }
+        if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, allowance) }
         if (block.type !== 'image' && block.type !== 'attachment') return block
-        const source = await mediaData(block)
-        // Claude's native image limit is 5 MiB. Use the same carrier for every
-        // driver when bytes exceed it, so the shared Read path stays available.
-        if (
-          block.type === 'image' &&
-          source.media_type.startsWith('image/') &&
-          Buffer.byteLength(source.data, 'base64') <= 5 * 1024 * 1024
-        )
-          return { type: 'image', source }
-        if (!conversationDir && !log) throw new Error('Media sidecar needs a conversation journal')
-        const key = createHash('sha256').update(source.media_type).update('\0').update(source.data).digest('hex')
-        const dir = path.join(conversationDir ?? path.dirname(log), 'media')
-        fs.mkdirSync(dir, { recursive: true })
-        fs.writeFileSync(path.join(dir, `${key}.json`), JSON.stringify(source), { mode: 0o600 })
-        return {
-          type: 'text',
-          text: `Attachment (${source.media_type}, ${Buffer.byteLength(source.data, 'base64')} bytes). Read the complete original data with Bridge Read: {"file_path":"${MEDIA_URI}${key}"}. For large data use byte_offset and byte_limit to read successive chunks.`,
+        try {
+          const source = await mediaData(block)
+          // Claude's native image limit is 5 MiB. Use the same carrier for every
+          // driver when bytes exceed it, so the shared Read path stays available.
+          if (
+            block.type === 'image' &&
+            source.media_type.startsWith('image/') &&
+            Buffer.byteLength(source.data, 'base64') <= 5 * 1024 * 1024 &&
+            (!allowance || Math.max(allowance.cost, Math.ceil(source.data.length / 4)) <= allowance.tokens)
+          )
+            return { type: 'image', source }
+          if (!conversationDir && !log) throw new Error('Media sidecar needs a conversation journal')
+          const key = createHash('sha256').update(source.media_type).update('\0').update(source.data).digest('hex')
+          const dir = path.join(conversationDir ?? path.dirname(log), 'media')
+          fs.mkdirSync(dir, { recursive: true })
+          fs.writeFileSync(path.join(dir, `${key}.json`), JSON.stringify(source), { mode: 0o600 })
+          return {
+            type: 'text',
+            text: `Attachment (${source.media_type}, ${Buffer.byteLength(source.data, 'base64')} bytes). Read the complete original data with Bridge Read: {"file_path":"${MEDIA_URI}${key}"}. For large data use byte_offset and byte_limit to read successive chunks.`,
+          }
+        } catch (error) {
+          throw new MediaUnavailable(error)
         }
       }),
     )
@@ -76,7 +92,13 @@ export async function nativeMedia(
               message: {
                 ...item.entry.message,
                 ...(item.entry.message.content !== undefined
-                  ? { content: await blocks(item.entry.message.content) }
+                  ? {
+                      content: await blocks(
+                        item.entry.message.content,
+                        (item.entry as typeof item.entry & { bridgeMedia?: { cost: number; tokens: number } })
+                          .bridgeMedia,
+                      ),
+                    }
                   : {}),
               },
             }
