@@ -71,10 +71,11 @@ export function taskDeadline(task: TaskRecord): number {
 export class McpTaskStore {
   private records = new Map<string, TaskRecord>()
   private sizes = new Map<string, number>()
-  private bytes = 0
   private tail: Promise<unknown> = Promise.resolve()
   private queued = 0
   private loaded = false
+  private unreadable = new Set<string>()
+  private pendingDeletion = new Set<string>()
   private inlineOwners = new Map<string, string>()
   /** Full records kept only in memory: a foreground command that settles
    *  within the grace window never touches the disk. `persist` writes one when
@@ -103,19 +104,33 @@ export class McpTaskStore {
     return result
   }
   private async load(): Promise<void> {
-    if (this.loaded) return
-    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
-    const files = (await fs.readdir(this.directory)).filter((name) => /^[a-f0-9-]{36}\.json$/.test(name))
-    const loaded = new Map<string, TaskRecord>()
-    const sizes = new Map<string, number>()
-    let bytes = 0
-    for (const name of files) {
+    if (!this.loaded) {
+      await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
+      for (const name of await fs.readdir(this.directory))
+        if (/^[a-f0-9-]{36}\.json$/.test(name)) this.unreadable.add(name)
+      this.loaded = true
+    }
+    for (const name of this.unreadable) {
       const file = path.join(this.directory, name)
+      let size: number
+      let text: string
       try {
-        const size = (await fs.stat(file)).size
+        size = (await fs.stat(file)).size
+        text = size > TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192 ? '' : await fs.readFile(file, 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          this.unreadable.delete(name)
+          continue
+        }
+        // Unreadable is not corrupt. Retain the original name and retry on the
+        // next operation, without preventing healthy neighbours from running.
+        errorLog('Task record read failed; will retry', { file, error: String(error) })
+        continue
+      }
+      try {
         if (size > TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192)
           throw new Error('Task storage byte capacity exceeded')
-        const task = JSON.parse(await fs.readFile(file, 'utf8')) as TaskRecord
+        const task = JSON.parse(text) as TaskRecord
         if (
           !task ||
           task.taskId + '.json' !== name ||
@@ -135,13 +150,14 @@ export class McpTaskStore {
           !['working', 'completed', 'failed', 'cancelled'].includes(task.status)
         )
           throw new Error('Invalid task record')
-        loaded.set(task.taskId, this.metadata(task))
-        sizes.set(task.taskId, size)
-        bytes += size
+        if (this.now() >= Date.parse(task.createdAt) + task.ttlMs) this.pendingDeletion.add(task.taskId)
+        else this.index(task, size)
+        this.unreadable.delete(name)
       } catch (error) {
         errorLog('Task record unavailable; isolating from delivery', { file, error: String(error) })
         try {
           await fs.rename(file, file + '.invalid')
+          this.unreadable.delete(name)
         } catch (quarantineError) {
           errorLog('Task record quarantine failed; retained for retry after restart', {
             file,
@@ -150,18 +166,20 @@ export class McpTaskStore {
         }
       }
     }
-    if (loaded.size > TASK_LIMITS.retained || bytes > TASK_LIMITS.bytes)
-      throw new Error('Task storage capacity exceeded')
-    this.records = loaded
-    this.sizes = sizes
-    this.bytes = bytes
-    this.loaded = true
   }
   private async expire(): Promise<void> {
     for (const [id, task] of this.records) {
       if (this.now() < Date.parse(task.createdAt) + task.ttlMs) continue
+      this.memory.delete(id)
+      this.records.delete(id)
+      this.sizes.delete(id)
+      this.wake(id)
+      this.pendingDeletion.add(id)
+    }
+    for (const id of this.pendingDeletion) {
       try {
         await this.remove(id)
+        this.pendingDeletion.delete(id)
       } catch (error) {
         errorLog('Task expiry failed; will retry', { taskId: id, error: String(error) })
       }
@@ -173,7 +191,6 @@ export class McpTaskStore {
         if (error.code !== 'ENOENT') throw error
       })
     this.records.delete(id)
-    this.bytes -= this.sizes.get(id) ?? 0
     this.sizes.delete(id)
     this.wake(id)
   }
@@ -233,7 +250,6 @@ export class McpTaskStore {
   }
   private index(task: TaskRecord, size: number): void {
     this.records.set(task.taskId, this.metadata(task))
-    this.bytes += size - (this.sizes.get(task.taskId) ?? 0)
     this.sizes.set(task.taskId, size)
     if (task.status !== 'working') this.wake(task.taskId)
   }

@@ -309,6 +309,33 @@ describe('dashboard terminal shared console integration', () => {
     expect(h.setters[8]!.mock.calls.at(-1)![0]).toContain('/status')
   })
 
+  it.each(['early', 'connecting', 'connected'])(
+    'coalesces identical launches while %s and permits explicit Reconnect',
+    async (state) => {
+      dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
+      h.stateOverrides = { 0: 'error' }
+      const tree = Terminal()
+      const command = h.window.listeners.get('terminal:command')!
+      button(tree, 'Usage').props.onClick()
+      if (state !== 'early') await vi.dynamicImportSettled()
+      if (state === 'connected') h.ws.onopen()
+      const first = h.ws
+      button(tree, 'Usage').props.onClick()
+      command({ detail: { command: 'usage' } })
+      if (first) {
+        expect(h.ws).toBe(first)
+        expect(first.close).not.toHaveBeenCalled()
+      }
+      await vi.dynamicImportSettled()
+      const active = h.ws
+      expect(active.url).toContain('command=usage')
+      expect(h.setters[8]!.mock.calls.at(-1)![0]).toContain('/status')
+      button(tree, 'Reconnect').props.onClick()
+      expect(h.ws).not.toBe(active)
+      expect(active.close).toHaveBeenCalledTimes(1)
+    },
+  )
+
   it('retains the latest early launch and its usage hint across Reconnect', async () => {
     dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
     h.stateOverrides = { 0: 'error' }

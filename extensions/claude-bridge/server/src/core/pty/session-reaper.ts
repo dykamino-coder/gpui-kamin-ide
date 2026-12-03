@@ -8,6 +8,8 @@ import { debugLog, warnLog } from '../logging'
 import { sessions, destroySession } from './session-core'
 import { mcpTasks } from './mcp-tasks'
 import { hasInflightMcpCall } from './session-mcp-call'
+import { sessionCliControl } from './session-cli-control'
+import type { PtySession, SessionAgentInput } from '../types/pty'
 
 // ---------------------------------------------------------------------------
 // Constants (exported so unit tests can assert against them without
@@ -68,6 +70,7 @@ export interface ReapableSession {
   isSubAgent?: boolean
   createdAt: Date
   lastActivityAt: Date
+  agentInput?: SessionAgentInput
 }
 
 export function decideReap(
@@ -80,6 +83,10 @@ export function decideReap(
 
   if (session.state === 'starting' && ageMs > STARTUP_TIMEOUT_MS) return 'startup_timeout'
   if (session.state === 'exited' || session.state === 'exiting') return null
+
+  // A model turn outlives its individual tools. Use the driver's turn boundary,
+  // including queued submissions, rather than treating the gaps as idle time.
+  if (session.agentInput?.liveWork?.() || sessionCliControl(session as PtySession)?.liveWork()) return null
 
   // A pending MCP call means the session is actively running a tool
   // (Bash/Grep/etc.) — `lastActivityAt` doesn't tick during execution,

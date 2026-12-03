@@ -54,16 +54,54 @@ const TOKEN_HASH_RE = /^[a-f0-9]{16}$/
  */
 function recoverSnapshot(destination: string): string {
   const previous = `${destination}.previous`
-  if (!fs.existsSync(previous)) return destination
-  if (!fs.existsSync(destination)) fs.renameSync(previous, destination)
-  else {
-    try {
-      fs.rmSync(previous, { recursive: true, force: true })
-    } catch (error) {
-      warnLog('Configuration recovery cleanup deferred', { destination, error: String(error) })
-    }
+  // Older publishers named the backup after their candidate. Only backups,
+  // never candidates, contain a previously published snapshot.
+  const parent = path.dirname(destination)
+  const prefix = `${path.basename(destination)}.candidate-`
+  const legacy = fs.existsSync(parent)
+    ? fs
+        .readdirSync(parent)
+        .filter((name) => name.startsWith(prefix) && name.endsWith('.previous'))
+        .map((name) => path.join(parent, name))
+    : []
+  if (!fs.existsSync(destination)) {
+    if (fs.existsSync(previous)) fs.renameSync(previous, destination)
+    else if (legacy.length === 1) fs.renameSync(legacy[0]!, destination)
+    else if (legacy.length > 1) throw new Error(`Ambiguous configuration backups: ${destination}`)
   }
+  if (fs.existsSync(destination))
+    for (const backup of [previous, ...legacy]) {
+      try {
+        fs.rmSync(backup, { recursive: true, force: true })
+      } catch (error) {
+        warnLog('Configuration recovery cleanup deferred', { destination, error: String(error) })
+      }
+    }
   return destination
+}
+
+/** The only enumeration boundary for externally visible project snapshots. */
+export function publishedProjects(hash: string): Array<{ directory: string; projectPath: string }> {
+  if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
+  const root = path.join(resolveSyncBase(), 'projects', hash)
+  if (!fs.existsSync(root)) return []
+  const keys = new Set<string>()
+  for (const name of fs.readdirSync(root)) {
+    const key = name.slice(0, 16)
+    if (
+      TOKEN_HASH_RE.test(key) &&
+      (name === key ||
+        name === `${key}.previous` ||
+        (name.startsWith(`${key}.candidate-`) && name.endsWith('.previous')))
+    )
+      keys.add(key)
+  }
+  return [...keys].sort().flatMap((key) => {
+    const directory = recoverSnapshot(path.join(root, key))
+    if (!fs.existsSync(directory)) return []
+    const marker = path.join(directory, '_projectPath.txt')
+    return [{ directory, projectPath: fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : key }]
+  })
 }
 
 /** Hash a project path for storage keying */

@@ -20,6 +20,53 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 describe('durable bounded task lifecycle', () => {
+  it.each(['stat', 'readFile'] as const)(
+    'retries %s failures without quarantining valid records',
+    async (operation) => {
+      const unavailable = await store.create('owner', 'Bash', {})
+      const healthy = await store.create('other', 'Bash', {})
+      const original = fs[operation].bind(fs)
+      let blocked = true
+      vi.spyOn(fs, operation).mockImplementation((async (file: any, ...args: any[]) => {
+        if (blocked && String(file).endsWith(unavailable.taskId + '.json')) throw new Error('temporary EIO')
+        return (original as any)(file, ...args)
+      }) as any)
+      store = new McpTaskStore(directory, () => clock)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        expect((await store.working()).map((task) => task.taskId)).toEqual([healthy.taskId])
+        expect(await fs.readdir(directory)).not.toContain(unavailable.taskId + '.json.invalid')
+      }
+      blocked = false
+      expect((await store.working()).map((task) => task.taskId)).toContain(unavailable.taskId)
+      expect(await store.get('owner', unavailable.taskId)).toMatchObject({ status: 'working' })
+    },
+  )
+
+  it.each([false, true])('expiry visibility and quota do not depend on unlink (restart=%s)', async (restart) => {
+    const expired = await store.create('owner', 'Bash', {})
+    const original = fs.unlink.bind(fs)
+    vi.spyOn(fs, 'unlink').mockImplementation(async (file) => {
+      if (String(file).endsWith(expired.taskId + '.json')) throw new Error('temporary unlink failure')
+      return original(file)
+    })
+    clock += TASK_LIMITS.ttlMs
+    if (restart) store = new McpTaskStore(directory, () => clock)
+    const retained = TASK_LIMITS.retained
+    try {
+      TASK_LIMITS.retained = 1
+      for (let attempt = 0; attempt < 3; attempt++) {
+        expect(await store.get('owner', expired.taskId)).toBeUndefined()
+        expect(await store.commands('owner')).toEqual([])
+      }
+      expect(await store.create('owner', 'Bash', {})).toMatchObject({ status: 'working' })
+    } finally {
+      TASK_LIMITS.retained = retained
+    }
+    vi.restoreAllMocks()
+    await store.working()
+    expect(await fs.readdir(directory)).not.toContain(expired.taskId + '.json')
+  })
+
   it('loads healthy tasks independently of corrupt neighbours in any order', async () => {
     const healthy = await store.create('owner', 'Bash', {})
     for (const invalid of ['null', '{', JSON.stringify({ ...healthy, input: [] })]) {
