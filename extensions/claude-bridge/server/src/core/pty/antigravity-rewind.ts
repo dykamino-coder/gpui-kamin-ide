@@ -79,9 +79,15 @@ export class AntigravityRewind {
           // Small native terminals page one item at a time. In larger ones
           // the native > marker, rather than our key count, identifies it.
           const items = rows.filter((line) => /^\s*(?:> )?\S/.test(line) && !/^\s*(?:\[|\()/.test(line))
-          const index =
-            page &&
-            (page[1] === page[2] ? Number(page[1]) : selected ? Number(page[1]) + items.indexOf(selected) : undefined)
+          const index = page
+            ? page[1] === page[2]
+              ? Number(page[1])
+              : selected
+                ? Number(page[1]) + items.indexOf(selected)
+                : undefined
+            : picker && selected
+              ? items.indexOf(selected) + 1
+              : undefined
           request.selection =
             selected?.includes('(current)') || (page && index === Number(page[3]))
               ? 'current'

@@ -121,14 +121,14 @@ describe('owned native rewind lifecycle', () => {
     }
   })
 
-  it('uses the selected marker on a multi-item page', async () => {
+  it.each(['  [1-3 of 3 items]', ''])('uses the selected marker on a complete list (%s)', async (page) => {
     const finish = vi.fn()
     const rewind = new AntigravityRewind(vi.fn(), finish)
     rewind.delivered('one', old)
     await tick()
     rewind.output(
       paint(
-        'Rewind Conversation\n\n  First\n    (2m ago)\n> Second\n    (1m ago)\n  (current)\n  [1-3 of 3 items]\n\nKeyboard: ↑↓ Navigate enter Select esc Cancel',
+        `Rewind Conversation\n\n  First\n    (2m ago)\n> Second\n    (1m ago)\n  (current)\n${page}\n\nKeyboard: ↑↓ Navigate enter Select esc Cancel`,
       ),
     )
     await tick()
