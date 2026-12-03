@@ -93,13 +93,11 @@ fn file_prompt(
         .name("viewer-file-dialog".into())
         .spawn(move || {
             let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() };
-            let result = initialized
-                .map_err(|error| error.to_string())
-                .map(|()| {
-                    let result = Received::new(Source::Navigation, file(owner));
-                    unsafe { CoUninitialize() };
-                    result
-                });
+            let result = initialized.map_err(|error| error.to_string()).map(|()| {
+                let result = Received::new(Source::Navigation, file(owner));
+                unsafe { CoUninitialize() };
+                result
+            });
             let _ = sender
                 .send(result.unwrap_or_else(|error| Received::new(Source::Navigation, Err(error))));
         })

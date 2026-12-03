@@ -6,6 +6,14 @@ from .identity import nanoseconds
 
 MAX_INTEGER = 2**64 - 1
 MAX_TIME_MS = MAX_INTEGER / 1_000_000
+NUMERIC_FIELDS = frozenset((
+    "t", "seq", "format", "part", "draw", "last_seq", "lines", "bytes", "actions",
+    "frames", "queue_dropped", "failed_lines", "lost_entries", "draws_past_bound",
+    "layout_calls", "logical_cores", "refresh_hz", "scale", "node",
+    "out", "candidates", "linked", "dispatches", "x", "y",
+))
+NUMERIC_GROUPS = frozenset(("phases_ms", "nodes", "draws", "at", "delta", "bounds",
+                            "css", "page_viewport"))
 
 
 def number(value):
@@ -32,6 +40,9 @@ def invalid_numeric(value, path=()):
             error = invalid_numeric(child, (*path, index))
             if error:
                 return error
+    elif value is not None and (key in NUMERIC_FIELDS or key.endswith(("_t", "_ms", "_bytes", "_pct"))
+                                or any(p in NUMERIC_GROUPS for p in path)) and not number(value):
+        return ".".join(map(str, path))
     elif isinstance(value, (int, float)) and not isinstance(value, bool):
         time = key == "t" or key.endswith("_t")
         signed = time or any(p in ("at", "delta", "bounds", "x", "y") for p in path)

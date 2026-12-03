@@ -37,7 +37,7 @@ class NumericIntegrityTests(RegressionTests):
         rng = random.Random(138107)
         for index, row in enumerate(rows):
             for path in paths(row):
-                values = [1e308, float("nan"), float("inf"), -1e308,
+                values = ["NaN", "1e308", True, 1e308, float("nan"), float("inf"), -1e308,
                           10 ** rng.randint(25, 120)]
                 if path[-1] not in ("t", "draw_start_t", "start_t", "end_t", "cpu_from_t", "cpu_until_t"):
                     values.append(-1)
