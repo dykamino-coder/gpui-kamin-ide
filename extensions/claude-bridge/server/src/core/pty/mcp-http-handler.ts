@@ -350,14 +350,15 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
   const sid: string = sessionId
   // Helper: return JSON response with Mcp-Session-Id header (required by Streamable HTTP spec)
   function jsonResponse(data: unknown, status = 200, delivered?: () => Promise<void>): Response {
-    const res = c.json(data, status as 200)
+    const text = JSON.stringify(data)
+    const res = c.newResponse(text, status as 200, { 'Content-Type': 'application/json' })
     if (!modern) res.headers.set('Mcp-Session-Id', sid)
     if (delivered)
       return new Response(
         deliveredByteStream(
           new ReadableStream<DeliveryFrame>({
             start(controller) {
-              controller.enqueue({ bytes: new TextEncoder().encode(JSON.stringify(data)), delivered })
+              controller.enqueue({ bytes: new TextEncoder().encode(text), delivered })
               controller.close()
             },
           }),
@@ -693,7 +694,11 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       const hooks = codexToolCall(session, toolName, toolInput)
       const denied = hooks && (await beforeTool(hooks))
       if (denied) return jsonResponse(jsonRpcResponse(body.id, hookToolError(denied)))
-      const finish = async (result: unknown) => jsonRpcResponse(body.id, hooks ? await hooks.after(result) : result)
+      const finish = async (result: unknown, onUnmodified?: () => void) => {
+        const output = hooks ? await hooks.after(result) : result
+        if (output === result) onUnmodified?.()
+        return jsonRpcResponse(body.id, output)
+      }
 
       // Project session tools read Bridge-side transcripts, so they run here and
       // never reach the client host. Same SSE envelope and size cap as forwarded
@@ -734,10 +739,16 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
           Date.now() - reqStart,
           false,
         )
+        const original = { ...taskShell }
+        const result = truncateMcpResult(original, toolName)
+        let complete = false
+        const response = await finish(result, () => {
+          complete = result === original
+        })
         return jsonResponse(
-          await finish(truncateMcpResult({ ...taskShell }, toolName)),
+          response,
           200,
-          shellOutcome ? () => mcpTasks.issue(shellOutcome!.owner, shellOutcome!.taskId) : undefined,
+          shellOutcome && complete ? () => mcpTasks.issue(shellOutcome!.owner, shellOutcome!.taskId) : undefined,
         )
       }
 
@@ -809,9 +820,11 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
                   })
                 const cancellation = stopping ? await stopping : undefined
                 if (cancellation) task = await mcpTasks.get(owner, taskId)
-                if (task && !['working', 'indeterminate'].includes(task.status)) directOutcome = task
                 if (task?.status === 'completed' && task.result) {
-                  const response = await finish(truncateMcpResult(task.result, toolName))
+                  const result = truncateMcpResult(task.result, toolName)
+                  const response = await finish(result, () => {
+                    if (result === task!.result) directOutcome = task
+                  })
                   logMcpRequest(
                     session,
                     `tools/call:${toolName}`,
@@ -824,13 +837,18 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
                   return response
                 }
                 if (task?.status === 'failed' && task.error) {
+                  directOutcome = task
                   return jsonRpcError(body.id, task.error.code, task.error.message)
                 }
-                return await finish({
+                const result = {
                   ...(task ? taskView(task) : handle),
                   resultType: 'task',
                   ...(cancellation ? { content: cancellation.content, isError: cancellation.isError } : {}),
+                }
+                const response = await finish(result, () => {
+                  if (task && !taskPending(task)) directOutcome = task
                 })
+                return response
               } finally {
                 traceEnd(taskId)
                 release()

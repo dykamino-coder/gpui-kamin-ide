@@ -76,6 +76,38 @@ it.each(
   expect(visits).toBeLessThanOrEqual(2 * count + 4)
 })
 
+it.each(
+  ['bytes', 'global-count', 'owner-count'].flatMap((pressure) =>
+    [false, true].map((restart) => ({ pressure, restart })),
+  ),
+)(
+  'evicts issued background bodies in the exhausted scope: $pressure restart=$restart',
+  async ({ pressure, restart }) => {
+    const first = await store.create('first', 'Bash', { run_in_background: true })
+    const second = await store.create('second', 'Bash', { run_in_background: true })
+    const unread = await store.create('unread', 'Bash', { run_in_background: true })
+    for (const task of [first, second, unread]) await store.settle(task.owner, task.taskId, 'output'.repeat(8000))
+    // Issuance order deliberately differs from creation and directory order.
+    await store.issue(second.owner, second.taskId)
+    clock++
+    await store.issue(first.owner, first.taskId)
+    if (restart) store = new McpTaskStore(directory, () => clock)
+    await store.get(unread.owner, unread.taskId) // load the recovered index
+    if (pressure === 'bytes')
+      TASK_LIMITS.bytes =
+        (store as unknown as { bytes: number }).bytes + TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8191
+    if (pressure === 'global-count') TASK_LIMITS.retained = 3
+    if (pressure === 'owner-count') TASK_LIMITS.perOwner = 1
+    const owner = pressure === 'owner-count' ? first.owner : 'new-conversation'
+    await expect(store.create(owner, 'Bash', {})).resolves.toMatchObject({ status: 'working' })
+    expect(await store.get(unread.owner, unread.taskId)).toMatchObject({ result: { content: expect.any(Array) } })
+    const evicted = pressure === 'owner-count' ? first : second
+    const retained = pressure === 'owner-count' ? second : first
+    expect(await store.get(evicted.owner, evicted.taskId)).toBeUndefined()
+    expect(await store.get(retained.owner, retained.taskId)).toMatchObject({ result: { content: expect.any(Array) } })
+  },
+)
+
 it.each(['unread', 'delivered'] as const)('protects client issuance across restart after %s', async (boundary) => {
   const task = await store.create('owner', 'Bash', {})
   await store.settle('owner', task.taskId, 'factual output')

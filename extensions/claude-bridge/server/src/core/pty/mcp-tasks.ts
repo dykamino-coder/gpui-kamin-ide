@@ -92,7 +92,7 @@ async function dispatch(task: TaskRecord, session: PtySession): Promise<void> {
           toolName: offered.toolName,
           input: offered.input,
           taskOwner: offered.owner,
-          ...(offered.background ? { taskDeadlineMs: taskDeadline(offered) } : {}),
+          ...(offered.input.run_in_background === true ? { taskDeadlineMs: taskDeadline(offered) } : {}),
         })
         if (sent) traceSent(offered.taskId)
         return sent
@@ -161,7 +161,7 @@ export async function receiveMcpReceipt(
     !previous?.delivery ||
     previous.delivery.executorId !== receipt.executorId ||
     !taskPending(previous) ||
-    (previous.delivery.accepted && previous.delivery.uncertain === (receipt.state === 'indeterminate'))
+    (previous.delivery.accepted && (previous.delivery.uncertain || receipt.state === 'running'))
   )
     return
   const changed = await mcpTasks.update(receipt.taskOwner, receipt.requestId, (task) => {
@@ -195,13 +195,14 @@ async function drainOnce(): Promise<void> {
   try {
     for (let task of await mcpTasks.working()) {
       try {
-        if (Date.now() >= taskDeadline(task) && !task.cancelRequested) {
+        const legacyUnresolved = task.delivered && !task.delivery && task.status === 'working'
+        if (Date.now() >= taskDeadline(task) && (!task.cancelRequested || legacyUnresolved)) {
           task = (await mcpTasks.update(task.owner, task.taskId, (record) => {
             record.cancelRequested = true
             if (!record.delivered) {
               record.status = 'cancelled'
               record.input = {}
-            }
+            } else if (legacyUnresolved) record.status = 'indeterminate'
           }))!
           const session = resolveMcpEndpoint(task.owner)
           if (session) notifyMcpTask(session.id, task)

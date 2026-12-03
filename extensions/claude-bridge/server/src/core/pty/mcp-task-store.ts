@@ -86,6 +86,8 @@ export class McpTaskStore {
   private records = new Map<string, TaskRecord>()
   private sizes = new Map<string, number>()
   private owners = new Map<string, Set<string>>()
+  private issued = new Map<string, string>()
+  private latestIssuedAt = ''
   private activeOwners = new Map<string, number>()
   private activeCount = 0
   private bytes = 0
@@ -416,19 +418,25 @@ export class McpTaskStore {
       this.records.size >= TASK_LIMITS.retained || this.bytes + reservation > TASK_LIMITS.bytes
     const ownerPressure = () => (this.owners.get(incoming.owner)?.size ?? 0) >= TASK_LIMITS.perOwner
     if (!globalPressure() && !ownerPressure()) return
-    // Sets preserve publication order. Each candidate is visited once and each
-    // removal updates counters; never rescan history inside this loop.
-    const candidates = (this.owners.get(incoming.owner) ?? new Set<string>()).values()
-    for (const id of candidates) {
-      if (!globalPressure() && !ownerPressure()) break
-      const task = this.records.get(id)!
-      if (taskPending(task) || !task.resultIssuedAt) continue
+    const evict = async (id: string) => {
       try {
-        await this.remove(task.taskId)
+        await this.remove(id)
       } catch (error) {
-        errorLog('Issued task eviction failed; retained for retry', { taskId: task.taskId, error: String(error) })
+        errorLog('Issued task eviction failed; retained for retry', { taskId: id, error: String(error) })
       }
     }
+    // Owner pressure visits only that owner's records; global pressure uses a
+    // separate issuance index, including bodies belonging to other owners.
+    if (ownerPressure())
+      for (const id of this.owners.get(incoming.owner) ?? []) {
+        if (!ownerPressure()) break
+        if (this.issued.has(id)) await evict(id)
+      }
+    if (globalPressure())
+      for (const id of this.issued.keys()) {
+        if (!globalPressure()) break
+        await evict(id)
+      }
   }
   /** Called by the HTTP consumer boundary, never by response enqueueing. */
   issue(owner: string, id: string, releaseResult = false): Promise<void> {
@@ -486,20 +494,28 @@ export class McpTaskStore {
     return size
   }
   private index(task: TaskRecord, size: number): void {
-    this.unindex(task.taskId, this.records.get(task.taskId)?.owner === task.owner)
+    const issued = !taskPending(task) && task.resultIssuedAt
+    this.unindex(task.taskId, this.records.get(task.taskId)?.owner === task.owner, !!issued)
     this.records.set(task.taskId, this.metadata(task))
     this.sizes.set(task.taskId, size)
     let owner = this.owners.get(task.owner)
     if (!owner) this.owners.set(task.owner, (owner = new Set()))
     owner.add(task.taskId)
     this.bytes += this.cost(task, size)
+    if (issued && !this.issued.has(task.taskId)) {
+      this.issued.set(task.taskId, issued)
+      // Normal issuance appends in O(1). Recovery (or a clock adjustment) may
+      // encounter older timestamps; sort here, never on task admission.
+      if (issued < this.latestIssuedAt) this.issued = new Map([...this.issued].sort((a, b) => a[1].localeCompare(b[1])))
+      if (issued > this.latestIssuedAt) this.latestIssuedAt = issued
+    }
     if (task.status === 'working') {
       this.activeCount++
       this.activeOwners.set(task.owner, (this.activeOwners.get(task.owner) ?? 0) + 1)
     } else this.nextExpiry = Math.min(this.nextExpiry, Date.parse(task.lastUpdatedAt) + task.ttlMs)
     if (task.status !== 'working') this.wake(task.taskId)
   }
-  private unindex(id: string, preserveOwner = false): void {
+  private unindex(id: string, preserveOwner = false, preserveIssued = false): void {
     const task = this.records.get(id)
     if (!task) return
     this.bytes -= this.cost(task, this.sizes.get(id)!)
@@ -516,6 +532,7 @@ export class McpTaskStore {
     }
     this.records.delete(id)
     this.sizes.delete(id)
+    if (!preserveIssued) this.issued.delete(id)
   }
   /** Keeps a record that is not on disk in memory; any other goes to disk. */
   private async store(task: TaskRecord): Promise<void> {
