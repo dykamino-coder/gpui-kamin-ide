@@ -1,4 +1,5 @@
-import type { EngineAdminDriver } from './admin-driver'
+import type { EngineAdminDriver, EngineAuthObservation } from './admin-driver'
+import type { ClaudeAuthResult } from './engine-auth'
 import type { EngineCardDetails } from '../../shared/dashboard-engines'
 import { DEFAULT_SESSION_MODEL } from '../config'
 import { tlsVerificationEnabled } from '../proxy/outbound-tls'
@@ -20,18 +21,35 @@ async function network(claude = false): Promise<EngineCardDetails> {
   return { network: value, observedAt: { network: observationTime() } }
 }
 
-export const claudeCardDriver: EngineAdminDriver = {
-  async account(fresh) {
-    const monitor = (await import('./engine-auth')).claudeAuth()
-    const status = await monitor.status({ fresh })
+// Local account metadata is part of the same auth observation. Reusing the
+// monitor's cached result must reuse both the enriched data and its read time.
+const claudeAccounts = new WeakMap<ClaudeAuthResult, Promise<EngineAuthObservation>>()
+
+function claudeAccount(status: ClaudeAuthResult): Promise<EngineAuthObservation> {
+  const cached = claudeAccounts.get(status)
+  if (cached) return cached
+  const read = (async () => {
     const { loadDashboardAccount } = await import('../dashboard/controllers/account')
     const account = status.loggedIn ? await loadDashboardAccount(false, status.account ?? {}) : {}
     return {
       loggedIn: status.loggedIn,
-      error: status.loggedIn === null ? 'Claude auth status check failed; try refreshing' : null,
-      observedAt: status.observedAt,
+      error: null,
+      observedAt: observationTime(),
       snapshot: claudeSnapshot(account, null),
     }
+  })().catch((error: unknown) => {
+    claudeAccounts.delete(status)
+    throw error
+  })
+  claudeAccounts.set(status, read)
+  return read
+}
+
+export const claudeCardDriver: EngineAdminDriver = {
+  async account(fresh) {
+    const monitor = (await import('./engine-auth')).claudeAuth()
+    const status = await monitor.status({ fresh })
+    return claudeAccount(status)
   },
   async details(fresh) {
     const defaultModel = DEFAULT_SESSION_MODEL

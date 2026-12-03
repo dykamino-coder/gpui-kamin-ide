@@ -15,6 +15,21 @@ afterEach(() => {
 })
 
 describe('Claude card refresh', () => {
+  it('caches the complete local account observation with its original read time', async () => {
+    const probe = vi.fn(async () => ({ loggedIn: true, account: { email: 'test@example.com' } }))
+    setClaudeAuthForTests(new ClaudeAuthMonitor({ probe }))
+    const first = await claudeCardDriver.account(true)
+    vi.mocked(loadDashboardAccount).mockResolvedValueOnce({ email: 'new@example.com', plan: 'Pro' })
+    const cached = await claudeCardDriver.account(false)
+    expect(cached).toEqual(first)
+    expect(loadDashboardAccount).toHaveBeenCalledTimes(1)
+    const refreshed = await claudeCardDriver.account(true)
+    expect(refreshed.snapshot?.email).toBe('new@example.com')
+    expect(Date.parse(refreshed.observedAt!)).toBeGreaterThan(Date.parse(first.observedAt!))
+    expect(loadDashboardAccount).toHaveBeenCalledTimes(2)
+    expect(probe).toHaveBeenCalledTimes(2)
+  })
+
   it.each([false, true])('reuses one auth probe when loggedIn=%s, including a normal CLI exit 1', async (loggedIn) => {
     const probe = vi.fn(() =>
       runClaudeAuthStatus(async () => {
