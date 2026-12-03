@@ -1,8 +1,10 @@
-//! A layout pass can serve another scroll and publishes rebalanced fragments atomically.
+//! Geometry is published atomically; paint replay belongs to the next adapter.
 use super::*;
 use gpui::{Context, Render, TestAppContext, VisualTestContext};
 mod axes;
+mod inline_boxes;
 mod owners;
+mod publication;
 mod text_tests;
 use axes::frame;
 struct Page {
@@ -15,7 +17,9 @@ impl Render for Page {
     }
 }
 #[gpui::test]
-fn document_pass_serves_clamp_band_and_columns_without_a_recording_frame(cx: &mut TestAppContext) {
+fn document_pass_publishes_clamp_band_and_columns_without_a_recording_frame(
+    cx: &mut TestAppContext,
+) {
     check_document_pass(cx, "", "<!doctype html>");
 }
 
@@ -54,11 +58,12 @@ fn check_document_pass(cx: &mut TestAppContext, style: &str, doctype: &str) {
         .update(|window, cx| {
             page.update(cx, |page, cx| {
                 page.doc.band_work().build_all.set(true);
-                page.doc.ensure_layout_pass(
+                page.doc.layout_pass_timed(
                     &page.opts,
                     &ElementPlace::of_view(cx.entity_id()),
                     window,
                     cx,
+                    &mut Default::default(),
                 )
             })
         })
@@ -70,34 +75,15 @@ fn check_document_pass(cx: &mut TestAppContext, style: &str, doctype: &str) {
         "lines and ink exist before painting: {counts:?}"
     );
     let storage = pass.record_storage();
-    vcx.update(|window, cx| {
+    assert!(!pass.replay_available());
+    vcx.update(|_, cx| {
         page.update(cx, |page, _| {
             page.doc.set_root_scroll_offset(axes::initial_scroll(style))
         });
-        window.set_solved_layout(Some(pass.serve()));
     });
-    gpui::take_solved_misses();
-    let before = gpui::layout_work();
     frame(vcx);
-    let work = gpui::layout_work().since(&before);
-    let misses = gpui::take_solved_misses();
-    assert!(misses.is_empty(), "all reads exist: {misses:#?}");
-    assert_eq!(
-        work.solved_misses
-            + work.nodes_created
-            + work.measures_performed
-            + work.measures_probed
-            + work.layouts,
-        0,
-        "{work:?}"
-    );
     let served = vcx.update(|window, _| window.painted_sequence());
     let scroll = vcx.update(|_, cx| page.read(cx).doc.root_scroll_offset());
-    assert!(
-        scroll.is_some_and(|(x, y)| x != 0. || y != 0.),
-        "{style}: {scroll:?}"
-    );
-    vcx.update(|window, _| window.set_solved_layout(None));
     frame(vcx);
     frame(vcx);
     let fresh = vcx.update(|window, _| window.painted_sequence());
@@ -112,27 +98,13 @@ fn check_document_pass(cx: &mut TestAppContext, style: &str, doctype: &str) {
         "the fresh frame draws text: {fresh:?}"
     );
     axes::assert_paint(&served, &fresh);
-    vcx.update(|window, _| window.set_solved_layout(Some(pass.serve())));
     for offset in [0., 700., 1400., 700.] {
         vcx.update(|_, cx| {
             page.update(cx, |page, _| {
                 page.doc.set_root_scroll_offset(axes::scroll(style, offset))
             })
         });
-        gpui::take_solved_misses();
-        let before = gpui::layout_work();
         frame(vcx);
-        let work = gpui::layout_work().since(&before);
-        assert_eq!(
-            work.nodes_created
-                + work.measures_performed
-                + work.measures_probed
-                + work.layouts
-                + work.solved_misses,
-            0,
-            "{work:?}"
-        );
-        assert!(gpui::take_solved_misses().is_empty());
         assert_eq!(
             pass.record_storage(),
             storage,
@@ -195,7 +167,7 @@ fn geometry_queries_keep_whole_publications_across_column_rebalancing(cx: &mut T
                 page.doc.state.boxes.borrow().box_of(id),
                 old.fragments()
                     .iter()
-                    .map(|f| (f.owner, f.number, old.bounds(f)))
+                    .map(|f| (f.owner(), f.number(), old.bounds(f)))
                     .collect::<Vec<_>>()
             );
             let reads = gpui::layout_work().since(&before);
@@ -224,6 +196,16 @@ fn geometry_queries_keep_whole_publications_across_column_rebalancing(cx: &mut T
                 .ensure_layout_pass(&page.opts, &place, window, cx)
                 .unwrap();
             assert!(!Rc::ptr_eq(&old, &new));
+            assert!(
+                old.fragments()
+                    .iter()
+                    .all(|fragment| new.bounds(fragment).is_none())
+            );
+            assert!(
+                new.fragments()
+                    .iter()
+                    .all(|fragment| old.bounds(fragment).is_none())
+            );
             assert_ne!(
                 page.doc.node_geometry(id),
                 old_rects,

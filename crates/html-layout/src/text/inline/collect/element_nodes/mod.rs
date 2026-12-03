@@ -139,7 +139,12 @@ pub(super) async fn collect_element(
     }
     // Box identity of the edge spacers (moved to the outermost visual fragments after
     // bidi reordering): the node number, so every build gives the box the same style.
-    let box_id = if mlead != 0.0 || lead != 0.0 || trail != 0.0 || mtrail != 0.0 {
+    let box_id = if gpui::document_layout_naming()
+        || mlead != 0.0
+        || lead != 0.0
+        || trail != 0.0
+        || mtrail != 0.0
+    {
         u32::try_from(e.node_id).unwrap_or(u32::MAX).max(1)
     } else {
         0
@@ -192,6 +197,20 @@ pub(super) async fn collect_element(
     let box_marker = |start: bool| {
         let mut style = merged.clone();
         style.reset_context.spacer_edge = Some((box_id, start, own_rtl));
+        // Empty markers carry the box's own border edges, independently of
+        // descendant paint bands and the edge spacers' advance.
+        let padding = merged.reset_box_layout.padding;
+        let border = merged.borders();
+        let px = crate::style::values::value::px_lossy_zero;
+        style.inline_decoration.physical_padding = Some(physical_sides::project(
+            inherited,
+            [
+                px(padding.top) + px(border.top),
+                px(padding.right) + px(border.right),
+                px(padding.bottom) + px(border.bottom),
+                px(padding.left) + px(border.left),
+            ],
+        ));
         piece(String::new(), style)
     };
     if box_id != 0 {

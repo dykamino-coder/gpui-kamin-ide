@@ -75,18 +75,17 @@ fn query_inline(
         page.update(cx, |page, cx| {
             let id = subject(&page.doc.nodes).unwrap();
             assert!(page.doc.node_geometry(id).is_empty());
-            let pass = page
+            let rectangles = page
                 .doc
-                .ensure_layout_pass(
+                .current_node_geometry(
+                    id,
                     &page.opts,
                     &ElementPlace::of_view(cx.entity_id()),
                     window,
                     cx,
                 )
                 .unwrap();
-            assert!(pass.text_output_count().0 > 1);
             let before = gpui::layout_work();
-            let rectangles = page.doc.node_geometry(id);
             assert!(
                 rectangles.len() > 1,
                 "wrapped inline fragments: {rectangles:?}"
@@ -96,7 +95,18 @@ fn query_inline(
                     .iter()
                     .all(|rect| rect.size.width > px(0.) && rect.size.height > px(0.))
             );
-            assert_eq!(page.doc.node_geometry(id), rectangles);
+            assert_eq!(
+                page.doc
+                    .current_node_geometry(
+                        id,
+                        &page.opts,
+                        &ElementPlace::of_view(cx.entity_id()),
+                        window,
+                        cx
+                    )
+                    .unwrap(),
+                rectangles
+            );
             let work = gpui::layout_work().since(&before);
             assert_eq!(
                 work.nodes_created + work.measures_performed + work.measures_probed + work.layouts,

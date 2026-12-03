@@ -103,7 +103,7 @@ pub(crate) fn route_pieces(
                 .with_ligature_breaking(false)
                 .with_runs(runs);
             return measured(
-                crate::text::paragraph::Paragraph::document_styled_text(text, &pieces),
+                crate::text::paragraph::Paragraph::document_styled_text(text, &pieces, opts),
                 opts,
                 flow,
             );

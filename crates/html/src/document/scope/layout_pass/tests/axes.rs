@@ -63,12 +63,11 @@ fn vertical_document_pass_serves_the_complete_paint_sequence(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn sideways_document_pass_refuses_without_publishing(cx: &mut TestAppContext) {
-    let (_guard, _reader) = crate::why::test_reader();
+fn sideways_geometry_is_available_without_paint_replay(cx: &mut TestAppContext) {
     let mut app = cx.clone();
     let (page, vcx) = app.add_window_view(|_, _| Page {
         doc: Document::builder(
-            "<body><div style='writing-mode:sideways-lr'>nested paragraph</div></body>",
+            "<body><div id='subject' style='writing-mode:sideways-lr'>nested paragraph</div></body>",
             "",
         )
         .build_for_view(true)
@@ -83,37 +82,24 @@ fn sideways_document_pass_refuses_without_publishing(cx: &mut TestAppContext) {
     });
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {
-            let before = gpui::layout_work();
+            let pass = page
+                .doc
+                .ensure_layout_pass(
+                    &page.opts,
+                    &ElementPlace::of_view(cx.entity_id()),
+                    window,
+                    cx,
+                )
+                .expect("geometry does not require replay support");
+            assert!(!pass.replay_available());
             assert!(
-                page.doc
-                    .ensure_layout_pass(
-                        &page.opts,
-                        &ElementPlace::of_view(cx.entity_id()),
-                        window,
-                        cx,
-                    )
-                    .is_none()
-            );
-            let work = gpui::layout_work().since(&before);
-            assert_eq!(
-                work.nodes_created + work.layouts + work.measures_performed,
-                0
-            );
-            assert!(
-                page.doc
-                    .node_geometry(subject(&page.doc.nodes).unwrap_or(0))
+                !page
+                    .doc
+                    .node_geometry(subject(&page.doc.nodes).unwrap())
                     .is_empty()
             );
         })
     });
-    let journal = crate::why::take();
-    assert!(
-        journal
-            .journal
-            .causes
-            .iter()
-            .any(|cause| cause.code == "document_layout.refused_sideways_lr")
-    );
     frame(vcx);
     assert!(!vcx.update(|window, _| window.painted_sequence()).is_empty());
 }

@@ -1,0 +1,119 @@
+//! Border-box geometry belongs to each inline box, including empty boxes.
+
+use super::*;
+
+pub(super) fn query(cx: &TestAppContext, contents: &str) -> Vec<gpui::Bounds<gpui::Pixels>> {
+    let mut app = TestAppContext::build_with_text_system(
+        cx.dispatcher.clone(),
+        None,
+        std::sync::Arc::new(crate::test_glyphs::GlyphTextSystem),
+    );
+    let html =
+        format!("<body style='margin:0;width:300px;font:16px/20px sans-serif'>{contents}</body>");
+    let (page, vcx) = app.add_window_view(|_, _| Page {
+        doc: Document::builder(&html, "").build_for_view(true).unwrap(),
+        opts: RenderOpts {
+            text: gpui::TextStyle {
+                font_size: px(16.).into(),
+                ..Default::default()
+            },
+            viewport: (320., 100.),
+            normal_line_height: 1.2,
+            cx: Default::default(),
+            frag: Default::default(),
+        },
+    });
+    vcx.update(|window, cx| {
+        page.update(cx, |page, cx| {
+            let node = subject(&page.doc.nodes).unwrap();
+            page.doc
+                .current_node_geometry(
+                    node,
+                    &page.opts,
+                    &ElementPlace::of_view(cx.entity_id()),
+                    window,
+                    cx,
+                )
+                .unwrap()
+        })
+    })
+}
+
+#[gpui::test]
+fn inline_box_includes_nested_text_in_one_line_box(cx: &mut TestAppContext) {
+    let plain = query(cx, "<span id='subject'>abc</span>");
+    let nested = query(
+        cx,
+        "<span id='subject'>a<b style='font-weight:normal'>b</b>c</span>",
+    );
+    assert_eq!(plain.len(), 1);
+    assert_eq!(
+        nested, plain,
+        "nested inline style runs do not split their parent box"
+    );
+}
+
+#[gpui::test]
+fn empty_inline_border_has_its_own_box(cx: &mut TestAppContext) {
+    let empty = query(cx, "before<span id='subject'></span>after");
+    let bordered = query(
+        cx,
+        "before<span id='subject' style='border:2px solid red'></span>after",
+    );
+    assert_eq!(empty.len(), 1);
+    assert_eq!(bordered.len(), 1);
+    assert_eq!(empty[0].size.width, px(0.));
+    assert_eq!(bordered[0].size.width, px(4.));
+    assert_eq!(bordered[0].size.height, empty[0].size.height + px(4.));
+}
+
+#[gpui::test]
+fn parent_inline_uses_its_own_metrics(cx: &mut TestAppContext) {
+    let plain = query(cx, "<span id='subject'>abc</span>");
+    let nested = query(
+        cx,
+        "<span id='subject'>a<b style='font-size:40px'>b</b>c</span>",
+    );
+    assert_eq!(nested.len(), 1);
+    assert_eq!(nested[0].size.height, plain[0].size.height);
+}
+
+#[gpui::test]
+fn inline_box_bidi_runs_remain_separate(cx: &mut TestAppContext) {
+    let rects = query(cx, "<span id='subject'>abc אבג def</span>");
+    assert_eq!(
+        rects.len(),
+        3,
+        "a mixed-direction inline has three physical parts: {rects:?}"
+    );
+    assert!(
+        rects
+            .iter()
+            .all(|r| r.origin.y == rects[0].origin.y && r.size.height == rects[0].size.height)
+    );
+    assert!(rects.iter().all(|r| r.size.width > px(0.)));
+}
+
+#[gpui::test]
+fn physical_box_dimensions_are_exact_in_all_writing_modes(cx: &mut TestAppContext) {
+    for mode in [
+        "horizontal-tb",
+        "vertical-rl",
+        "vertical-lr",
+        "sideways-rl",
+        "sideways-lr",
+    ] {
+        let rects = query(
+            cx,
+            &format!("<div id='subject' style='width:30px;height:40px;writing-mode:{mode}'></div>"),
+        );
+        assert_eq!(
+            rects,
+            [gpui::Bounds::new(
+                point(px(0.), px(0.)),
+                gpui::size(px(30.), px(40.))
+            )],
+            "{mode}"
+        );
+    }
+}

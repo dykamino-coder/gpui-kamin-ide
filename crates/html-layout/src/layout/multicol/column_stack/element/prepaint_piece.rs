@@ -75,6 +75,7 @@ impl ColumnStack {
         // сжалась бы, а не продолжилась в следующей колонке.
         let at = point(x, if clone { y } else { y - px(f.from) });
         let laid = layout_frag(el, at, (col_w, full_h), kid.par.rtl_root_in_ltr, window, cx);
+        self.publish_slice(f, Bounds::new(point(x, y), gpui::size(laid.width, px(f.h))));
         let mapping = self
             .static_places
             .as_ref()

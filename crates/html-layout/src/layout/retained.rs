@@ -7,6 +7,7 @@ test_pub_mod! { mod fragments; }
 pub mod capture;
 mod ink;
 pub mod pass;
+pub mod physical;
 
 pub(crate) use fragments::FragmentTarget;
 pub use fragments::InlineFragments;

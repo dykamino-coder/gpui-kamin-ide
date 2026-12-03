@@ -38,6 +38,16 @@ fn dropping_one_document_does_not_change_another_documents_fragments(cx: &mut Te
                 .ensure_layout_pass(&page.opts, &place, window, cx)
                 .unwrap();
             assert!(!Rc::ptr_eq(&a, &b));
+            assert!(
+                a.fragments()
+                    .iter()
+                    .all(|fragment| b.bounds(fragment).is_none())
+            );
+            assert!(
+                b.fragments()
+                    .iter()
+                    .all(|fragment| a.bounds(fragment).is_none())
+            );
             let id = subject(&page.doc.nodes).unwrap();
             let rectangles = page.doc.node_geometry(id);
             assert!(!rectangles.is_empty());

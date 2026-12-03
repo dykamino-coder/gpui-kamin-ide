@@ -66,6 +66,7 @@ pub(super) fn column_stack_div(
             }),
             opts.cx.deferred.paint.clone(),
         )
+        .with_publication(opts)
         .with_deferred(deferred)
         .with_replay(
             opts.frag.paged.is_none()

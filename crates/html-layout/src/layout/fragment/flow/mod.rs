@@ -17,7 +17,7 @@ pub(crate) mod inline;
 mod line_growth;
 mod measurements;
 mod text;
-pub(crate) use text::TextOutput;
+pub(crate) use text::{InlineMetrics, TextOutput};
 mod normalize;
 mod row_lines;
 pub(crate) mod soft_keep;

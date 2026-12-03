@@ -1,30 +1,140 @@
-//! Prepaint publishes references to canonical geometry, without painting or retaining elements.
+//! Collect physical output from completed layout trees, independently of prepaint visits.
 
-use super::pass::BoxFragment;
 use crate::{
     dom::BoxId,
     hooks::{Hooks, IntoHooked},
+    layout::fragment::geometry::Node,
 };
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
+mod cuts;
+mod output;
+pub use output::Candidate;
 
 #[derive(Clone, Debug, Default)]
 pub struct LayoutCapture(Rc<RefCell<Captured>>);
 
 #[derive(Debug, Default)]
 struct Captured {
-    fragments: Vec<BoxFragment>,
-    index: HashMap<(BoxId, u32, (u64, u16)), usize>,
+    paths: HashMap<(BoxId, u32), Rc<Vec<u64>>>,
+    nodes: HashMap<(BoxId, u32), Probe>,
+    trees: HashMap<gpui::LayoutTreeId, HashSet<(BoxId, u32)>>,
+    cuts: HashMap<Vec<u64>, cuts::Cut>,
+    #[cfg(feature = "engine-test-support")]
+    reverse_visits: bool,
+}
+
+#[derive(Debug)]
+struct Probe {
+    node: Node,
+    bounds: Option<Bounds<Pixels>>,
+    version: Option<gpui::LayoutSpace>,
 }
 
 impl LayoutCapture {
-    pub fn take(&self) -> Vec<BoxFragment> {
-        let captured = std::mem::take(&mut *self.0.borrow_mut());
-        captured.fragments
+    #[cfg(feature = "engine-test-support")]
+    pub fn reverse_output_visits(&self) {
+        self.0.borrow_mut().reverse_visits = true;
+    }
+
+    /// Runs after layout calculation/placement, including trees owned by nested adapters.
+    pub fn observer(&self) -> Rc<dyn Fn(&Window)> {
+        let capture = self.clone();
+        Rc::new(move |window| {
+            let mut captured = capture.0.borrow_mut();
+            let Captured { trees, nodes, .. } = &mut *captured;
+            let Some(keys) = trees.get(&window.layout_tree_id()) else {
+                return;
+            };
+            for key in keys {
+                let Some(probe) = nodes.get_mut(key) else {
+                    continue;
+                };
+                if probe.node.id_in(window).is_some() {
+                    probe.bounds = probe.node.read(window).map(|layout| {
+                        probe.version = Some(layout.space);
+                        Bounds::new(
+                            layout.normal.origin + layout.relative_offset,
+                            layout.normal.size,
+                        )
+                    });
+                }
+            }
+        })
+    }
+
+    fn register(&self, owner: BoxId, number: u32, id: LayoutId, window: &Window) {
+        let mut captured = self.0.borrow_mut();
+        captured
+            .trees
+            .entry(window.layout_tree_id())
+            .or_default()
+            .insert((owner, number));
+        captured.nodes.insert(
+            (owner, number),
+            Probe {
+                node: Node::capture(id, window),
+                bounds: None,
+                version: None,
+            },
+        );
+    }
+
+    /// Seal the still-live producer tree before accepting any of its physical parts.
+    pub fn seal(&self, window: &Window) -> Result<(), String> {
+        for probe in self.0.borrow().nodes.values() {
+            if probe.node.id_in(window).is_none() {
+                continue;
+            }
+            let layout = probe
+                .node
+                .read(window)
+                .ok_or("final layout output was invalidated")?;
+            if probe.version != Some(layout.space)
+                || probe.bounds
+                    != Some(Bounds::new(
+                        layout.normal.origin + layout.relative_offset,
+                        layout.normal.size,
+                    ))
+            {
+                return Err("physical layout changed after its final calculation".into());
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "engine-test-support")]
+    pub fn discard_final_output(&self) {
+        if let Some(probe) = self.0.borrow_mut().nodes.values_mut().next() {
+            probe.bounds = None;
+        }
+    }
+
+    #[cfg(feature = "engine-test-support")]
+    pub fn recompute_with_changed_size(&self, window: &mut Window, cx: &mut App) {
+        let root = self
+            .0
+            .borrow()
+            .nodes
+            .values()
+            .find_map(|probe| probe.node.read(window).map(|layout| layout.space.root));
+        if let Some(root) = root {
+            window.compute_layout(
+                root,
+                gpui::size(
+                    gpui::AvailableSpace::Definite(gpui::px(117.)),
+                    gpui::AvailableSpace::MaxContent,
+                ),
+                cx,
+            );
+        }
     }
 }
 
-/// The fragment root built by a specialized copy path also owns its whole subtree.
 pub fn build(
     opts: &crate::layout::options::RenderOpts,
     node: u64,
@@ -44,16 +154,41 @@ pub fn identity(
     let owner = gpui::document_layout_naming()
         .then(|| opts.cx.doc().boxes.borrow().box_of(node))
         .flatten();
+    identity_with_owner(opts, node, owner)
+}
+
+pub fn element_identity(
+    opts: &crate::layout::options::RenderOpts,
+    element: &crate::dom::Element,
+) -> (gpui::LayoutIdentity, Option<BoxId>, u32) {
+    let owner = gpui::document_layout_naming()
+        .then(|| opts.cx.doc().boxes.borrow().element_box(element))
+        .flatten();
+    identity_with_owner(opts, element.node_id, owner)
+}
+
+fn identity_with_owner(
+    opts: &crate::layout::options::RenderOpts,
+    node: u64,
+    owner: Option<BoxId>,
+) -> (gpui::LayoutIdentity, Option<BoxId>, u32) {
     let (identity, number) = if let Some(owner) = owner {
         let key = (u64::from(owner.generation) << 32) | u64::from(owner.slot);
-        gpui::enter_layout_fragment_path(key, &opts.frag.fragment_path)
+        let identity = gpui::enter_layout_fragment_path(key, &opts.frag.fragment_path);
+        if let Some(capture) = &opts.frag.layout_capture {
+            capture
+                .0
+                .borrow_mut()
+                .paths
+                .insert((owner, identity.1), opts.frag.fragment_path.clone());
+        }
+        identity
     } else {
         (gpui::enter_layout_identity(node), 0)
     };
     (identity, owner, number)
 }
 
-/// The same transparent marker is built in recording and serving modes.
 pub fn wrap(
     inner: AnyElement,
     owner: Option<BoxId>,
@@ -91,40 +226,18 @@ impl Hooks for Marker {
 
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, LayoutId) {
         let id = self.inner.request_layout(window, cx);
+        if !gpui::solved_layout_measure()
+            && let (Some(owner), Some(capture)) = (self.owner, &self.capture)
+        {
+            capture.register(owner, self.number, id, window);
+        }
         (id, id)
     }
-    fn prepaint(
-        &mut self,
-        bounds: Bounds<Pixels>,
-        id: &mut LayoutId,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if !gpui::solved_layout_measure()
-            && let (Some(owner), Some(capture), Some(geometry)) = (
-                self.owner,
-                &self.capture,
-                window.solved_fragment(*id, bounds.origin),
-            )
-        {
-            let fragment = BoxFragment {
-                owner,
-                number: self.number,
-                geometry,
-            };
-            let layout_capture: &LayoutCapture = capture;
-            let mut captured = layout_capture.0.borrow_mut();
-            let key = (owner, self.number, geometry.node_key());
-            if let Some(&index) = captured.index.get(&key) {
-                captured.fragments[index] = fragment;
-            } else {
-                let index = captured.fragments.len();
-                captured.index.insert(key, index);
-                captured.fragments.push(fragment);
-            }
-        }
+
+    fn prepaint(&mut self, _: Bounds<Pixels>, _: &mut LayoutId, window: &mut Window, cx: &mut App) {
         self.inner.prepaint(window, cx);
     }
+
     fn paint(
         &mut self,
         _: Bounds<Pixels>,

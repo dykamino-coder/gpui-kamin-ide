@@ -8,14 +8,18 @@ use gpui::{
 };
 
 impl Paragraph {
-    pub fn document_styled_text(text: StyledText, pieces: &[Piece]) -> AnyElement {
+    pub fn document_styled_text(
+        text: StyledText,
+        pieces: &[Piece],
+        opts: &crate::layout::options::RenderOpts,
+    ) -> AnyElement {
         if !gpui::document_layout_naming() {
             return text.into_any_element();
         }
         StyledOutput {
             layout: text.layout().clone(),
             child: text.into_any_element(),
-            node: text_node(pieces),
+            node: text_node(pieces, opts),
             align: TextAlign::Left,
         }
         .hooked()
@@ -63,6 +67,7 @@ impl Wrap for StyledOutput {
         output.ink = None;
         let super::TextOutput {
             spans,
+            metrics,
             lines,
             inline,
             ink,
@@ -108,17 +113,44 @@ impl Wrap for StyledOutput {
                     size(width + bleed * 2., height + bleed * 2.),
                 );
                 *ink = Some(ink.map_or(row_ink, |old| old.union(&row_ink)));
-                for (range, node) in spans.iter() {
+                for ((range, node), metrics) in spans.iter().zip(metrics.iter()) {
                     let a = range.start.max(base + start);
                     let b = range.end.min(base + end);
-                    if a < b {
+                    if a < b
+                        || range.is_empty()
+                            && range.start >= base + start
+                            && range.start <= base + end
+                    {
                         let left = shaped.x_for_index(a - base) - x;
                         let right = shaped.x_for_index(b - base) - x;
                         inline.push((
                             *node,
                             Bounds::new(
-                                row.origin + point(left.min(right), px(0.)),
-                                size((right - left).abs(), height),
+                                row.origin
+                                    + point(
+                                        left.min(right)
+                                            - px(if a == range.start {
+                                                metrics.edges[3]
+                                            } else {
+                                                0.
+                                            }),
+                                        (height - shaped.ascent - shaped.descent) / 2.
+                                            + shaped.ascent
+                                            - px(metrics.ascent + metrics.edges[0]),
+                                    ),
+                                size(
+                                    (right - left).abs()
+                                        + px(if a == range.start {
+                                            metrics.edges[3]
+                                        } else {
+                                            0.
+                                        })
+                                        + px(if b == range.end { metrics.edges[1] } else { 0. }),
+                                    px(metrics.ascent
+                                        + metrics.descent
+                                        + metrics.edges[0]
+                                        + metrics.edges[2]),
+                                ),
                             ),
                         ));
                     }

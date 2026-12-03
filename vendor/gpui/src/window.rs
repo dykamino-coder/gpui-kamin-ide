@@ -1555,6 +1555,8 @@ pub struct Window {
     pub(crate) solved: std::cell::RefCell<Option<crate::solved::Session>>,
     // KaminIDE patch: uncropped document prepaint between frames.
     pub(crate) layout_prepaint_active: bool,
+    // KaminIDE patch: final layout publication is independent of element visitation.
+    pub(crate) final_layout_observer: Option<Rc<dyn Fn(&Window)>>,
     /// KaminIDE patch: the key space and clip chain of hit entries painted now (`hit_entries`).
     pub(crate) hit_space: u64,
     /// KaminIDE patch: the effect of the live group paint_group opens now
@@ -2542,6 +2544,7 @@ impl Window {
             scroll_interest_margin: Pixels::ZERO,
             solved: Default::default(),
             layout_prepaint_active: false,
+            final_layout_observer: None,
             hit_space: 0,
             live_reach: None,
             hit_clip: None,
@@ -7374,6 +7377,7 @@ impl Window {
         layout_engine.compute_layout(layout_id, available_space, self, cx);
         self.layout_engine = Some(layout_engine);
         self.solved_computed(layout_id);
+        self.notify_final_layout();
     }
 
     /// KaminIDE patch: дробное абсолютное место корня отдельного дерева
@@ -7388,6 +7392,7 @@ impl Window {
             .as_mut()
             .unwrap()
             .set_root_origin(layout_id, origin, scale_factor);
+        self.notify_final_layout();
     }
 
     /// Place a laid out subtree at its final absolute origin before rounding.
@@ -7402,6 +7407,7 @@ impl Window {
             .as_mut()
             .unwrap()
             .set_placed_origin(layout_id, origin, scale_factor);
+        self.notify_final_layout();
     }
 
     /// KaminIDE patch: cap the margin-box inline size of a child of a layout

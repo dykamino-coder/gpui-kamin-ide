@@ -161,6 +161,7 @@ impl ColumnStack {
             gpui::Style::default(),
             move |known, available, window, cx| {
                 let mut probe = ColumnStack {
+                    publication: None,
                     paint: paint.clone(),
                     children: Vec::new(),
                     deferred: None,

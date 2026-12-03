@@ -1,17 +1,31 @@
 //! Validate candidates before atomically replacing the accepted box-slot publication.
 
 use super::BoxTree;
-use crate::layout::retained::pass::{BoxFragment, LayoutInputs, LayoutPass, PassFragments};
-use gpui::AcceptedLayout;
+use crate::layout::retained::capture::Candidate;
+use crate::layout::retained::pass::{LayoutInputs, LayoutPass, PassFragments};
 use std::rc::Rc;
 #[cfg(test)]
 mod tests;
 
 impl BoxTree {
+    /// Explain a rejected candidate before any accepted slot is changed.
+    pub fn layout_publication_error(&self, candidate: &Candidate) -> Option<String> {
+        let present: std::collections::HashSet<_> = candidate.geometry.owners().collect();
+        candidate
+            .required
+            .iter()
+            .find(|owner| !present.contains(owner))
+            .map(|owner| {
+                let source = self
+                    .get(*owner)
+                    .map(|record| (record.source, &record.origin));
+                format!("required box has no physical fragment: {owner:?}; source {source:?}")
+            })
+    }
     /// Reuse only the pass for these owner epochs and external inputs.
     pub fn layout_pass(&self, inputs: &LayoutInputs) -> Option<Rc<LayoutPass>> {
         let pass = &self.slot(self.first)?.pass.as_ref()?.pass;
-        (pass.inputs == *inputs && pass.owners == self.layout_root_keys()).then(|| pass.clone())
+        (pass.inputs == *inputs && pass.revision == self.geometry_revision).then(|| pass.clone())
     }
 
     /// All validation precedes mutation. A rejected candidate leaves every old slot intact.
@@ -20,11 +34,24 @@ impl BoxTree {
         &mut self,
         owners: Vec<super::LayoutOwnerKey>,
         inputs: LayoutInputs,
-        geometry: AcceptedLayout,
-        mut fragments: Vec<BoxFragment>,
+        candidate: Candidate,
     ) -> Option<Rc<LayoutPass>> {
+        let Candidate {
+            geometry,
+            mut fragments,
+            required,
+            lines,
+            ink,
+        } = candidate;
+        let present: std::collections::HashSet<_> = geometry.owners().collect();
         if owners.is_empty()
             || owners != self.layout_root_keys()
+            || required.iter().any(|owner| !present.contains(owner))
+            || geometry.owners().any(|owner| self.get(owner).is_none())
+            || lines
+                .iter()
+                .any(|line| geometry.bounds(line.geometry).is_none())
+            || ink.iter().any(|id| geometry.bounds(*id).is_none())
             || fragments
                 .iter()
                 .any(|f| self.get(f.owner).is_none() || geometry.bounds(f.geometry).is_none())
@@ -33,10 +60,13 @@ impl BoxTree {
         }
         fragments.sort_by_key(|f| (f.owner.slot, f.owner.generation, f.number));
         let pass = Rc::new(LayoutPass {
+            revision: self.geometry_revision,
             owners,
             inputs,
             geometry,
             fragments,
+            lines,
+            ink,
         });
         let ids: Vec<_> = self.iter().map(|(id, _)| id).collect();
         for id in ids {
@@ -75,36 +105,42 @@ impl BoxTree {
 
     /// Accepted geometry of the DOM node, synchronously and without a frame.
     pub fn node_geometry(&self, node: u64) -> Vec<gpui::Bounds<gpui::Pixels>> {
-        let boxes = self
-            .box_of(node)
+        self.box_of(node)
             .and_then(|id| self.slot(id))
             .and_then(|slot| slot.pass.as_ref())
-            .map_or_else(Vec::new, PassFragments::geometry);
-        if !boxes.is_empty() {
-            return boxes;
+            .map_or_else(Vec::new, PassFragments::geometry)
+    }
+
+    /// The obligation is derived from input boxes, before consulting any produced output.
+    pub fn layout_manifest(&self, nodes: &[crate::dom::Node]) -> Vec<crate::dom::BoxId> {
+        use crate::{dom::Node, style::computed::Display};
+        let mut required = Vec::new();
+        let mut first = self.first;
+        if let Some(root) = self.get(first)
+            && root.origin == super::source::Source::Root
+        {
+            required.push(first);
+            first = root.first;
         }
-        let Some(pass) = self.slot(self.first).and_then(|slot| slot.pass.as_ref()) else {
-            return Vec::new();
-        };
-        let mut fragments = Vec::new();
-        pass.pass.geometry.visit_outputs(|identity, value| {
-            if let Some(text) = crate::layout::fragment::flow::FlowOutputs::text(value) {
-                for (index, (source, bounds)) in text.inline.iter().enumerate() {
-                    let mut id = self.box_of(*source);
-                    while let Some(owner) = id.and_then(|id| self.get(id)) {
-                        if owner.source == node {
-                            fragments.push((
-                                (identity.owner, identity.fragment, identity.local, index),
-                                *bounds,
-                            ));
-                            break;
-                        }
-                        id = owner.parent.is_some().then_some(owner.parent);
-                    }
+        let mut pending = vec![(nodes, first)];
+        while let Some((nodes, mut id)) = pending.pop() {
+            for node in nodes {
+                let Node::Element(element) = node else {
+                    continue;
+                };
+                let Some(record) = self.get(id) else { continue };
+                let current = id;
+                id = record.next;
+                let display = element.style.used().reset_box_layout.display;
+                if display == Some(Display::None) {
+                    continue;
                 }
+                if display != Some(Display::Contents) {
+                    required.push(current);
+                }
+                pending.push((&element.children, record.first));
             }
-        });
-        fragments.sort_by_key(|(key, _)| *key);
-        fragments.into_iter().map(|(_, bounds)| bounds).collect()
+        }
+        required
     }
 }

@@ -65,6 +65,8 @@ pub struct BoxTree {
     epoch: u64,
     /// Publication number for the layout epochs (`Epochs`).
     clock: u32,
+    /// Advances at geometry-affecting writes; clean reads never walk root owners.
+    geometry_revision: u64,
     finished: Option<(u64, crate::text::inline::normalization::Inputs)>,
     /// The flows the last publication walked, until a frame prepares them.
     visited: finish::Visited,

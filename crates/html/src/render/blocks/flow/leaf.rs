@@ -137,7 +137,7 @@ pub(in crate::render::blocks::flow) fn try_build(
         return None;
     }
     let identity = gpui::document_layout_naming()
-        .then(|| crate::layout::retained::capture::identity(opts, e.node_id));
+        .then(|| crate::layout::retained::capture::element_identity(opts, e));
     crate::work::add!(RebuiltNodes, 1);
     let merged = merged_style(e, inherited, opts);
     if !straight(e, &merged) {
@@ -187,7 +187,7 @@ pub(in crate::render::blocks::flow) async fn generic(
     opts: &RenderOpts,
 ) -> AnyElement {
     let identity = gpui::document_layout_naming()
-        .then(|| crate::layout::retained::capture::identity(opts, e.node_id));
+        .then(|| crate::layout::retained::capture::element_identity(opts, e));
     let entered = opts.inner(|cx| cx.contracts.reflow_depth += 1);
     let built = stk
         .run(|stk| dispatch_element(stk, e, *merged, inherited, &entered, None, None))

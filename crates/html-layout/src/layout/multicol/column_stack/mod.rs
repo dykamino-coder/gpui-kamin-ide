@@ -15,6 +15,7 @@ mod lead;
 pub(crate) mod oof;
 mod paginate;
 mod placement;
+mod publication;
 
 #[test_pub(
     item,
@@ -97,6 +98,7 @@ pub(crate) struct ColumnStack {
     /// The engine of the columns taken from the measure (`Recipe::take_measured`):
     /// prepaint and paint of the children run in it.
     pub(crate) measured_layout: Option<gpui::RetainedLayout>,
+    pub(crate) publication: Option<(crate::layout::retained::capture::LayoutCapture, std::rc::Rc<Vec<u64>>)>,
 }
 
 impl ColumnStack {
@@ -165,6 +167,7 @@ impl ColumnStack {
             discard: false,
             replay: false,
             measured_layout: None,
+            publication: None,
         }
     }
 

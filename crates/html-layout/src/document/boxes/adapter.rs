@@ -4,6 +4,15 @@ use super::{BoxTree, source::Source};
 use crate::dom::Node;
 
 impl BoxTree {
+    /// Render copies keep their authored source; anonymous flows keep their own box.
+    pub fn element_box(&self, element: &crate::dom::Element) -> Option<crate::dom::BoxId> {
+        if Source::authored(element) {
+            self.box_of(element.node_id)
+        } else {
+            self.flow_of(&element.children)
+        }
+    }
+
     /// Raw text is distinct from CSS Text normalization (direction, shadows, hashing).
     pub(crate) fn raw_text(&self, nodes: &[Node]) -> Option<super::inline::InlineContent> {
         let record = self.get(self.flow_of(nodes)?)?;

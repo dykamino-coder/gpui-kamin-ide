@@ -50,6 +50,7 @@ impl Paragraph {
         let mut output = published_text.borrow_mut();
         let crate::layout::fragment::flow::TextOutput {
             spans,
+            metrics,
             lines,
             inline,
             ink,
@@ -99,17 +100,19 @@ impl Paragraph {
                 size(row.size.width + bleed * 2., row.size.height + bleed * 2.),
             ));
             *ink = Some(ink.map_or(row_ink, |old| old.union(&row_ink)));
-            for (range, node) in spans.iter() {
+            for ((range, node), metrics) in spans.iter().zip(metrics.iter()) {
                 let a = range.start.max(line.range.start);
                 let b = range.end.min(
                     line.range.start + self.text[line.range.clone()].trim_end_matches('\n').len(),
                 );
-                if a >= b {
+                let empty = range.is_empty()
+                    && range.start >= line.range.start
+                    && range.start <= line.range.end;
+                if a >= b && !empty {
                     continue;
                 }
-                let (left, right) = if !placed.is_empty() {
-                    let mut left = px(f32::INFINITY);
-                    let mut right = px(f32::NEG_INFINITY);
+                let mut intervals = Vec::new();
+                if !placed.is_empty() && !empty {
                     for &(s, e, rtl, x) in &placed {
                         let (a, b) = (a.max(s), b.min(e));
                         if a < b {
@@ -118,21 +121,23 @@ impl Paragraph {
                             } else {
                                 logical(a) - logical(s)
                             };
-                            left = left.min(x + lo);
-                            right = right.max(x + lo + logical(b) - logical(a));
+                            intervals.push((a, b, x + lo, x + lo + logical(b) - logical(a)));
                         }
                     }
-                    (left, right)
                 } else if self.wrap.rtl && step == px(0.) {
-                    self.visual_extent_rtl(&segs, a, b, line)
+                    let (left, right) = self.visual_extent_rtl(&segs, a, b, line);
+                    intervals.push((a, b, left, right));
                 } else if self.wrap.rtl {
-                    (
+                    intervals.push((
+                        a,
+                        b,
                         line.width + expansion - logical(b),
                         line.width + expansion - logical(a),
-                    )
+                    ));
                 } else {
-                    (logical(a), logical(b))
-                };
+                    intervals.push((a, b, logical(a), logical(b)));
+                }
+                intervals.sort_by_key(|&(a, b, _, _)| (a, b));
                 let (rx, ry) = self
                     .prepared()
                     .relatives
@@ -143,13 +148,44 @@ impl Paragraph {
                     .shifts
                     .first(a)
                     .map_or(px(0.), |i| self.shift_spans[i].1);
-                inline.push((
-                    *node,
-                    map(Bounds::new(
-                        point(start + left + px(rx), top + px(ry) + dy),
-                        size((right - left).max(px(0.)), self.line_height),
-                    )),
-                ));
+                for (a, b, left, right) in intervals {
+                    let (start_edge, end_edge) = if metrics.rtl { (1, 3) } else { (3, 1) };
+                    let start_edge = if a == range.start {
+                        metrics.edges[start_edge]
+                    } else {
+                        0.
+                    };
+                    let end_edge = if b == range.end {
+                        metrics.edges[end_edge]
+                    } else {
+                        0.
+                    };
+                    let (left_edge, right_edge) = if metrics.rtl {
+                        (end_edge, start_edge)
+                    } else {
+                        (start_edge, end_edge)
+                    };
+                    inline.push((
+                        *node,
+                        map(Bounds::new(
+                            point(
+                                start + left + px(rx - left_edge),
+                                top + px(self.line_base(&line.range)
+                                    - metrics.ascent
+                                    - metrics.edges[0]
+                                    + ry)
+                                    + dy,
+                            ),
+                            size(
+                                (right - left).max(px(0.)) + px(left_edge + right_edge),
+                                px(metrics.ascent
+                                    + metrics.descent
+                                    + metrics.edges[0]
+                                    + metrics.edges[2]),
+                            ),
+                        )),
+                    ));
+                }
             }
             if self.lines_reversed {
                 y -= line_step(i + 1);

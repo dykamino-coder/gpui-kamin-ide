@@ -21,7 +21,7 @@ impl Document {
             std::rc::Rc<kamin_layout::layout::retained::pass::LayoutPass>,
             [std::time::Duration; 4],
         ),
-        &'static str,
+        String,
     > {
         let mut phases = Default::default();
         let pass = self.layout_pass_timed(opts, place, window, cx, &mut phases)?;

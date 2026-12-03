@@ -1,10 +1,10 @@
-//! Accepted document fragments on permanent box slots, published as one transaction.
+//! Physical document publication. Paint replay and intrinsic answers are not retained here.
 
+use super::physical::{FragmentId, PhysicalFragments};
 use crate::{document::boxes::LayoutOwnerKey, dom::BoxId};
-use gpui::{AcceptedLayout, Bounds, Pixels, SolvedFragment, TextStyle};
+use gpui::{Bounds, Pixels, TextStyle};
 use std::{ops::Range, rc::Rc};
 
-/// External layout inputs. Scroll, paint epochs and frame clocks are absent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutInputs {
     pub viewport: (f32, f32),
@@ -13,47 +13,77 @@ pub struct LayoutInputs {
     pub scale: f32,
     pub fonts: u64,
     pub images: u64,
+    pub resources: u64,
 }
 
-/// A fragment refers to the pass's canonical geometry, never a second rectangle.
+/// Constructed only by the physical producer. Copying cannot change its publication.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxFragment {
-    pub owner: BoxId,
-    pub number: u32,
-    pub geometry: SolvedFragment,
+    pub(crate) owner: BoxId,
+    pub(crate) number: u32,
+    pub(crate) geometry: FragmentId,
+}
+
+impl BoxFragment {
+    pub fn owner(&self) -> BoxId {
+        self.owner
+    }
+    pub fn number(&self) -> u32 {
+        self.number
+    }
+}
+
+#[derive(Debug)]
+pub struct LineFragment {
+    pub(crate) geometry: FragmentId,
+    pub(crate) range: Range<usize>,
+}
+
+impl LineFragment {
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
+    }
 }
 
 #[derive(Debug)]
 pub struct LayoutPass {
+    pub(crate) revision: u64,
     pub(crate) owners: Vec<LayoutOwnerKey>,
     pub(crate) inputs: LayoutInputs,
-    pub(crate) geometry: AcceptedLayout,
+    pub(crate) geometry: PhysicalFragments,
     pub(crate) fragments: Vec<BoxFragment>,
+    pub(crate) lines: Vec<LineFragment>,
+    pub(crate) ink: Vec<FragmentId>,
 }
 
 impl LayoutPass {
-    /// Number of line fragments and conservative ink bounds produced before any paint.
     pub fn text_output_count(&self) -> (usize, usize) {
-        let mut counts = (0, 0);
-        self.geometry.visit_outputs(|_, value| {
-            if let Some(text) = crate::layout::fragment::flow::FlowOutputs::text(value) {
-                counts.0 += text.lines.len();
-                counts.1 += usize::from(text.ink.is_some());
-            }
-        });
-        counts
+        (self.lines.len(), self.ink.len())
     }
-    /// Canonical recording storage, excluding the owner-local fragment references.
+    pub fn lines(&self) -> &[LineFragment] {
+        &self.lines
+    }
+    pub fn line_bounds(&self, line: &LineFragment) -> Option<Bounds<Pixels>> {
+        self.geometry.bounds(line.geometry)
+    }
+    pub fn ink_bounds(&self) -> impl Iterator<Item = Bounds<Pixels>> + '_ {
+        self.ink.iter().filter_map(|id| self.geometry.bounds(*id))
+    }
     pub fn record_storage(&self) -> [usize; 4] {
         [
-            self.geometry.nodes(),
-            self.geometry.answers(),
-            self.geometry.outputs(),
-            self.geometry.table_bytes(),
+            self.geometry.len(),
+            0,
+            self.lines.len(),
+            self.geometry.storage_bytes()
+                + self.fragments.capacity() * std::mem::size_of::<BoxFragment>()
+                + self.lines.capacity() * std::mem::size_of::<LineFragment>()
+                + self.ink.capacity() * std::mem::size_of::<FragmentId>()
+                + self.owners.capacity() * std::mem::size_of::<LayoutOwnerKey>(),
         ]
     }
-    pub fn serve(&self) -> gpui::SolvedMode {
-        self.geometry.serve()
+    /// PR1 publishes geometry independently of the future paint replay adapter.
+    pub fn replay_available(&self) -> bool {
+        false
     }
     pub fn fragments(&self) -> &[BoxFragment] {
         &self.fragments
@@ -61,25 +91,26 @@ impl LayoutPass {
     pub fn bounds(&self, fragment: &BoxFragment) -> Option<Bounds<Pixels>> {
         self.geometry.bounds(fragment.geometry)
     }
+    pub fn local_bounds(&self, fragment: &BoxFragment) -> Option<Bounds<Pixels>> {
+        self.geometry.local_bounds(fragment.geometry)
+    }
+    pub fn structural_address(&self, fragment: &BoxFragment) -> Option<Vec<(u64, u32)>> {
+        self.geometry.structural_address(fragment.geometry)
+    }
     pub fn owners(&self) -> &[LayoutOwnerKey] {
         &self.owners
     }
     #[cfg(feature = "heap-report")]
     pub(crate) fn heap(&self, ops: &mut kamin_heap::Ops<'_>) -> usize {
-        let mut bytes = ops.at("layout/document-pass", |ops| {
+        ops.at("layout/document-pass", |ops| {
             ops.buffer(self.owners.as_ptr(), self.owners.capacity())
                 + ops.buffer(self.fragments.as_ptr(), self.fragments.capacity())
-        });
-        self.geometry.heap_report(&mut |path, pointer, size| {
-            if pointer.is_null() || ops.once(pointer) {
-                bytes += ops.at(path, |ops| ops.block(pointer, size));
-            }
-        });
-        bytes
+                + ops.buffer(self.lines.as_ptr(), self.lines.capacity())
+                + ops.buffer(self.ink.as_ptr(), self.ink.capacity())
+        }) + self.geometry.heap(ops)
     }
 }
 
-/// Owner-local slot: future subtree publication can replace this range alone.
 #[derive(Clone, Debug)]
 pub(crate) struct PassFragments {
     pub(crate) pass: Rc<LayoutPass>,

@@ -130,6 +130,9 @@ impl BoxTree {
     /// `intrinsic` up to the first box with an external contribution. The walk stops
     /// at an ancestor that already has this epoch: O(changed + depth).
     pub(super) fn propagate(&mut self, clock: u32, changed: &[(BoxId, Change)]) {
+        if changed.iter().any(|(_, change)| *change != Change::Paint) {
+            self.geometry_revision = self.geometry_revision.wrapping_add(1);
+        }
         for &(id, change) in changed {
             let Some(record) = self.arena.record_mut(id) else {
                 continue;
@@ -205,6 +208,7 @@ impl BoxTree {
 
     /// Remove a box with its whole subtree; the keys of their slots no longer resolve.
     pub(super) fn remove_subtree(&mut self, id: BoxId) {
+        self.geometry_revision = self.geometry_revision.wrapping_add(1);
         let mut pending = vec![id];
         while let Some(id) = pending.pop() {
             let Some(record) = self.arena.remove(id) else {

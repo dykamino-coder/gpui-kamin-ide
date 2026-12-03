@@ -83,6 +83,7 @@ struct Slot {
 
 /// Таблица запросов картинок документа.
 pub struct ImageStore {
+    changes: crate::resources::change::ChangeStamp,
     services: ImageServices,
     /// SVG rasters by content (markup, request, fonts, the resources they
     /// read), shared by the revisions of one document (`continuing`).
@@ -115,6 +116,7 @@ impl Default for ImageStore {
 impl ImageStore {
     pub fn new(services: ImageServices, base: Option<Url>, policy: ResourcePolicy) -> Self {
         Self {
+            changes: Default::default(),
             services,
             rasters: Arc::default(),
             base,
@@ -187,7 +189,7 @@ impl ImageStore {
         if allowed {
             self.enqueue(id);
         }
-        self.revision += 1;
+        self.changed();
         id
     }
 
@@ -216,6 +218,9 @@ impl ImageStore {
         for &id in &queued {
             self.enqueue(id);
         }
+        if !queued.is_empty() {
+            self.changed();
+        }
         queued.len()
     }
 
@@ -233,12 +238,26 @@ impl ImageStore {
         }
         self.by_request.clear();
         self.queue.clear();
-        self.revision += 1;
+        self.changed();
     }
 
     fn entry(&self, id: ImageId) -> Option<&Entry> {
         let cell = self.slots.get(id.slot as usize)?;
         (cell.generation == id.generation).then_some(cell.entry.as_ref()?)
+    }
+
+    pub(crate) fn connect_changes(&self, parent: &crate::resources::change::ChangeStamp) {
+        parent.depend_on(&self.changes);
+    }
+
+    #[cfg(feature = "heap-report")]
+    pub(crate) fn changes_heap(&self, ops: &mut kamin_heap::Ops<'_>) -> usize {
+        self.changes.heap(ops)
+    }
+
+    fn changed(&mut self) {
+        self.revision += 1;
+        self.changes.changed();
     }
 
     fn entry_mut(&mut self, id: ImageId) -> Option<&mut Entry> {

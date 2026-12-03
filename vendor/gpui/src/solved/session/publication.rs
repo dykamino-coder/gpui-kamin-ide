@@ -38,6 +38,10 @@ impl Session {
                         value: outputs,
                         report: leaf.heap_reporter(),
                     });
+                } else {
+                    // KaminIDE patch: an offered output is a publication obligation.
+                    record.flow_output_mismatches += 1;
+                    count(|work| work.flow_output_mismatches += 1);
                 }
             }
         }
