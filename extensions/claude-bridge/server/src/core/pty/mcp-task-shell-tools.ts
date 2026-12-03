@@ -12,7 +12,7 @@
 // ============================================================================
 
 import { cancelMcpTask, mcpTasks } from './mcp-tasks'
-import type { TaskRecord } from './mcp-task-store'
+import { taskPending, type TaskRecord } from './mcp-task-store'
 import type { PtySession } from './types'
 
 export interface ShellToolResult {
@@ -47,6 +47,11 @@ function resultText(task: TaskRecord): string {
 function describe(task: TaskRecord): ShellToolResult {
   const label = `${task.toolName} task ${task.taskId}`
   switch (task.status) {
+    case 'indeterminate':
+      return text(
+        `${label} has an indeterminate outcome: the executor cannot confirm whether it is still running or finished${task.cancelRequested ? ' (stop requested)' : ''}. It will not be executed again; awaiting a factual executor result.`,
+        true,
+      )
     case 'working':
       return text(
         `${label} is still running${task.cancelRequested ? ' (stop requested)' : ''}. Its output arrives with the task's completion notification; KillShell with this id stops it.`,
@@ -76,7 +81,7 @@ export async function requestTaskCancellation(
 ): Promise<ShellToolResult> {
   try {
     const task = await cancel(session, id)
-    if (task && task.status !== 'working') outcome?.(task)
+    if (task && !taskPending(task)) outcome?.(task)
     return task
       ? describe(task)
       : text(`Cancellation not accepted for server task ${id}: task or owner not found.`, true)
@@ -110,8 +115,8 @@ export async function runTaskShellTool(
     if (task.toolName !== 'Bash' && task.toolName !== 'PowerShell') {
       return text(`Server task ${id} is not a shell command.`, true)
     }
-    if (toolName === 'BashOutput' || task.status !== 'working') {
-      if (task.status !== 'working') deps.outcome?.(task)
+    if (toolName === 'BashOutput' || !taskPending(task)) {
+      if (!taskPending(task)) deps.outcome?.(task)
       return describe(task)
     }
     return await requestTaskCancellation(session, id, deps.cancel, deps.outcome)

@@ -40,17 +40,7 @@ export class McpTaskExecutor {
   async offer(msg: Offer, transport: Transport & { execute: (offer: Offer) => Promise<void> }): Promise<void> {
     if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return
     const claim = await this.journal.claim(msg.taskOwner, msg.requestId)
-    if (claim.state === 'acknowledged') return
-    if (claim.state === 'completed') {
-      this.deliver(claim.outcome, transport)
-      return
-    }
-    if (transport.current()) {
-      try { transport.send({ type: 'mcp:receipt', sessionId: transport.sessionId,
-        taskOwner: msg.taskOwner, requestId: msg.requestId, executorId: msg.executorId!,
-        state: claim.state === 'indeterminate' ? 'indeterminate' : 'running' }) }
-      catch (error) { console.warn('[Bridge] MCP receipt delivery failed; next offer retries', error) }
-    }
+    this.announce(msg, claim, transport)
     if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId)
     if (claim.state !== 'new') return
     // A claim committed across a disconnect is still owned here, but must not
@@ -60,6 +50,23 @@ export class McpTaskExecutor {
     } catch (error) {
       this.journal.abandon(msg.taskOwner, msg.requestId)
       throw error
+    }
+  }
+  async status(msg: Extract<ServerMessage, { type: 'mcp:task-status' }>, transport: Transport): Promise<void> {
+    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return
+    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport)
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId)
+  }
+  private announce(msg: { taskOwner?: string; requestId: string; executorId?: string }, claim: import('./mcp-executor-journal').ExecutionClaim, transport: Transport): void {
+    if (claim.state === 'completed') {
+      this.deliver(claim.outcome, transport)
+      return
+    }
+    if (transport.current()) {
+      try { transport.send({ type: 'mcp:receipt', sessionId: transport.sessionId,
+        taskOwner: msg.taskOwner!, requestId: msg.requestId, executorId: msg.executorId!,
+        state: claim.state === 'indeterminate' ? 'indeterminate' : claim.state === 'acknowledged' ? 'acknowledged' : 'running' }) }
+      catch (error) { console.warn('[Bridge] MCP receipt delivery failed; next offer retries', error) }
     }
   }
 

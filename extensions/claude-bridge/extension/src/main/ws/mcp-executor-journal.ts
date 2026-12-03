@@ -28,17 +28,25 @@ export class McpExecutorJournal {
     this.tail = result.catch(() => {})
     return result
   }
-  private async write(name: string, value: unknown): Promise<void> {
+  private async write(name: string, value: unknown, exclusive = false): Promise<boolean> {
     const target = path.join(this.directory, name)
     const temporary = target + '.' + randomUUID() + '.tmp'
     const file = await fs.open(temporary, 'wx', 0o600)
     try {
       try { await file.writeFile(JSON.stringify(value)); await file.sync() } finally { await file.close() }
-      await fs.rename(temporary, target)
+      if (exclusive) {
+        // Publish a complete, synced receipt without replacing another process's
+        // claim. A random temporary file alone does not exclude other hosts.
+        try { await fs.link(temporary, target) } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false
+          throw error
+        }
+      } else await fs.rename(temporary, target)
       if (process.platform !== 'win32') {
         const directory = await fs.open(this.directory, 'r')
         try { await directory.sync() } finally { await directory.close() }
       }
+      return true
     } finally {
       await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
     }
@@ -48,8 +56,8 @@ export class McpExecutorJournal {
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
     try { this.identity = JSON.parse(await fs.readFile(path.join(this.directory, 'identity.json'), 'utf8')) } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      this.identity = randomUUID()
-      await this.write('identity.json', this.identity)
+      await this.write('identity.json', randomUUID(), true)
+      this.identity = JSON.parse(await fs.readFile(path.join(this.directory, 'identity.json'), 'utf8'))
     }
     if (typeof this.identity !== 'string' || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error('Invalid MCP executor identity')
     const entries = new Map<string, Entry>()
@@ -78,24 +86,47 @@ export class McpExecutorJournal {
     }
   }
   id(): Promise<string> { return this.run(async () => this.identity!) }
+  private async lookup(key: string): Promise<ExecutionClaim | undefined> {
+    if (this.unreadable.has(key)) {
+      await this.retryReads()
+      if (this.unreadable.has(key)) return { state: 'indeterminate' }
+    }
+    const pending = this.unsaved.get(key)
+    if (pending) await this.saveOutcome(key, pending.taskOwner!, pending.requestId, pending)
+    const existing = this.entries.get(key)
+    if (existing?.state === 'acknowledged') return { state: 'acknowledged' }
+    if (existing?.state === 'completed') return { state: 'completed', outcome: existing.outcome! }
+    if (existing) return { state: this.active.has(key) ? 'running' : 'indeterminate' }
+    return undefined
+  }
+  status(owner: string, requestId: string): Promise<ExecutionClaim> {
+    return this.run(async () => {
+      const key = this.key(owner, requestId)
+      // Another process may have published the outcome since our last read.
+      if (!this.active.has(key) && !this.unsaved.has(key)) this.unreadable.add(key)
+      return await this.lookup(key) ?? { state: 'indeterminate' }
+    })
+  }
   claim(owner: string, requestId: string): Promise<ExecutionClaim> {
     return this.run(async () => {
       const key = this.key(owner, requestId)
-      if (this.unreadable.has(key)) {
-        await this.retryReads()
-        if (this.unreadable.has(key)) return { state: 'indeterminate' }
-      }
-      const pending = this.unsaved.get(key)
-      if (pending) await this.saveOutcome(key, owner, requestId, pending)
-      const existing = this.entries.get(key)
-      if (existing?.state === 'acknowledged') return { state: 'acknowledged' }
-      if (existing?.state === 'completed') return { state: 'completed', outcome: existing.outcome! }
-      if (existing) return { state: this.active.has(key) ? 'running' : 'indeterminate' }
+      const existing = await this.lookup(key)
+      if (existing) return existing
       const reservation = EXECUTOR_LIMITS.resultBytes + 4096
-      const reserved = [...this.entries.values()].reduce((bytes, entry) => bytes + (entry.state === 'running' ? reservation : Buffer.byteLength(JSON.stringify(entry))), this.unreadable.size * reservation)
+      let temporaryBytes = 0
+      for (const name of await fs.readdir(this.directory)) {
+        if (!name.endsWith('.tmp')) continue
+        try { temporaryBytes += (await fs.stat(path.join(this.directory, name))).size } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
+      }
+      const reserved = [...this.entries.values()].reduce((bytes, entry) => bytes + (entry.state === 'running' ? reservation : Buffer.byteLength(JSON.stringify(entry))), this.unreadable.size * reservation + temporaryBytes)
       if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error('MCP executor journal is full; awaiting acknowledgement or available storage')
       const entry: Entry = { owner, requestId, state: 'running' }
-      await this.write(key + '.json', entry)
+      if (!await this.write(key + '.json', entry, true)) {
+        this.unreadable.add(key)
+        return await this.lookup(key) ?? { state: 'indeterminate' }
+      }
       this.entries.set(key, entry)
       this.active.set(key, undefined)
       return { state: 'new' }

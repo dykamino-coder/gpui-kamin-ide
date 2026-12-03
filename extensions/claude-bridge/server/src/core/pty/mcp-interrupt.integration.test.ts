@@ -79,15 +79,28 @@ function onFrame(frame: Frame): boolean {
   if (host.running.has(frame.requestId)) return true
   const controller = new AbortController()
   host.running.set(frame.requestId, controller)
-  const completion = runForegroundCommand(
-    String(frame.input?.command),
-    process.execPath,
-    60_000,
-    ['-e'],
-    process.env,
-    controller.signal,
-    (chunk) => host.output.set(frame.requestId, (host.output.get(frame.requestId) ?? '') + chunk),
-  )
+  // A receipt-capable host confirms ownership before execution. Without this
+  // handshake a full offer remains retryable, including the exit/settlement gap.
+  const accepted = frame.taskOwner
+    ? tasks.receiveMcpReceipt(session, {
+        requestId: frame.requestId,
+        taskOwner: frame.taskOwner,
+        executorId: frame.executorId!,
+        state: 'running',
+      })
+    : Promise.resolve()
+  const completion = accepted
+    .then(() =>
+      runForegroundCommand(
+        String(frame.input?.command),
+        process.execPath,
+        60_000,
+        ['-e'],
+        process.env,
+        controller.signal,
+        (chunk) => host.output.set(frame.requestId, (host.output.get(frame.requestId) ?? '') + chunk),
+      ),
+    )
     .then(async (result) => {
       host.running.delete(frame.requestId)
       const outcome = {

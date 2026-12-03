@@ -12624,10 +12624,8 @@ async function findBashAsync() {
   return bashLookupInFlight;
 }
 function shellTimeout(input, context) {
-  if (typeof context?.taskDeadlineMs === "number" && Number.isFinite(context.taskDeadlineMs)) {
-    return Math.max(1, Math.min(context.taskDeadlineMs - Date.now(), 864e5));
-  }
-  return typeof input.timeout === "number" && Number.isFinite(input.timeout) ? Math.max(1, Math.min(input.timeout, 18e5)) : 15e5;
+  const requested = typeof input.timeout === "number" && Number.isFinite(input.timeout) ? Math.max(1, Math.min(input.timeout, 18e5)) : 15e5;
+  return typeof context?.taskDeadlineMs === "number" && Number.isFinite(context.taskDeadlineMs) ? Math.max(1, Math.min(requested, context.taskDeadlineMs - Date.now())) : requested;
 }
 function warmShell(kind, shell2, flags, env4, cwd, scriptPath) {
   return () => {
@@ -44914,7 +44912,22 @@ var McpTaskExecutor = class {
   async offer(msg, transport) {
     if (!transport.current() || !msg.taskOwner || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
     const claim = await this.journal.claim(msg.taskOwner, msg.requestId);
-    if (claim.state === "acknowledged") return;
+    this.announce(msg, claim, transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+    if (claim.state !== "new") return;
+    try {
+      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
+    } catch (error) {
+      this.journal.abandon(msg.taskOwner, msg.requestId);
+      throw error;
+    }
+  }
+  async status(msg, transport) {
+    if (!transport.current() || msg.taskOwner !== transport.owner || msg.executorId !== await this.id() || !transport.current()) return;
+    this.announce(msg, await this.journal.status(msg.taskOwner, msg.requestId), transport);
+    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
+  }
+  announce(msg, claim, transport) {
     if (claim.state === "completed") {
       this.deliver(claim.outcome, transport);
       return;
@@ -44927,19 +44940,11 @@ var McpTaskExecutor = class {
           taskOwner: msg.taskOwner,
           requestId: msg.requestId,
           executorId: msg.executorId,
-          state: claim.state === "indeterminate" ? "indeterminate" : "running"
+          state: claim.state === "indeterminate" ? "indeterminate" : claim.state === "acknowledged" ? "acknowledged" : "running"
         });
       } catch (error) {
         console.warn("[Bridge] MCP receipt delivery failed; next offer retries", error);
       }
-    }
-    if (msg.cancelRequested) this.cancel(msg.taskOwner, msg.requestId);
-    if (claim.state !== "new") return;
-    try {
-      await transport.execute({ ...msg, cancelRequested: msg.cancelRequested || !transport.current() });
-    } catch (error) {
-      this.journal.abandon(msg.taskOwner, msg.requestId);
-      throw error;
     }
   }
   complete(outcome) {
@@ -44990,7 +44995,7 @@ var McpExecutorJournal = class {
     });
     return result;
   }
-  async write(name, value) {
+  async write(name, value, exclusive = false) {
     const target = import_node_path23.default.join(this.directory, name);
     const temporary = target + "." + (0, import_node_crypto4.randomUUID)() + ".tmp";
     const file = await import_node_fs18.promises.open(temporary, "wx", 384);
@@ -45001,7 +45006,14 @@ var McpExecutorJournal = class {
       } finally {
         await file.close();
       }
-      await import_node_fs18.promises.rename(temporary, target);
+      if (exclusive) {
+        try {
+          await import_node_fs18.promises.link(temporary, target);
+        } catch (error) {
+          if (error.code === "EEXIST") return false;
+          throw error;
+        }
+      } else await import_node_fs18.promises.rename(temporary, target);
       if (process.platform !== "win32") {
         const directory = await import_node_fs18.promises.open(this.directory, "r");
         try {
@@ -45010,6 +45022,7 @@ var McpExecutorJournal = class {
           await directory.close();
         }
       }
+      return true;
     } finally {
       await import_node_fs18.promises.unlink(temporary).catch((error) => {
         if (error.code !== "ENOENT") throw error;
@@ -45023,8 +45036,8 @@ var McpExecutorJournal = class {
       this.identity = JSON.parse(await import_node_fs18.promises.readFile(import_node_path23.default.join(this.directory, "identity.json"), "utf8"));
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
-      this.identity = (0, import_node_crypto4.randomUUID)();
-      await this.write("identity.json", this.identity);
+      await this.write("identity.json", (0, import_node_crypto4.randomUUID)(), true);
+      this.identity = JSON.parse(await import_node_fs18.promises.readFile(import_node_path23.default.join(this.directory, "identity.json"), "utf8"));
     }
     if (typeof this.identity !== "string" || !/^[a-f0-9-]{36}$/.test(this.identity)) throw new Error("Invalid MCP executor identity");
     const entries2 = /* @__PURE__ */ new Map();
@@ -45053,24 +45066,48 @@ var McpExecutorJournal = class {
   id() {
     return this.run(async () => this.identity);
   }
+  async lookup(key2) {
+    if (this.unreadable.has(key2)) {
+      await this.retryReads();
+      if (this.unreadable.has(key2)) return { state: "indeterminate" };
+    }
+    const pending2 = this.unsaved.get(key2);
+    if (pending2) await this.saveOutcome(key2, pending2.taskOwner, pending2.requestId, pending2);
+    const existing = this.entries.get(key2);
+    if (existing?.state === "acknowledged") return { state: "acknowledged" };
+    if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
+    if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
+    return void 0;
+  }
+  status(owner, requestId) {
+    return this.run(async () => {
+      const key2 = this.key(owner, requestId);
+      if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
+      return await this.lookup(key2) ?? { state: "indeterminate" };
+    });
+  }
   claim(owner, requestId) {
     return this.run(async () => {
       const key2 = this.key(owner, requestId);
-      if (this.unreadable.has(key2)) {
-        await this.retryReads();
-        if (this.unreadable.has(key2)) return { state: "indeterminate" };
-      }
-      const pending2 = this.unsaved.get(key2);
-      if (pending2) await this.saveOutcome(key2, owner, requestId, pending2);
-      const existing = this.entries.get(key2);
-      if (existing?.state === "acknowledged") return { state: "acknowledged" };
-      if (existing?.state === "completed") return { state: "completed", outcome: existing.outcome };
-      if (existing) return { state: this.active.has(key2) ? "running" : "indeterminate" };
+      const existing = await this.lookup(key2);
+      if (existing) return existing;
       const reservation = EXECUTOR_LIMITS.resultBytes + 4096;
-      const reserved = [...this.entries.values()].reduce((bytes, entry2) => bytes + (entry2.state === "running" ? reservation : Buffer.byteLength(JSON.stringify(entry2))), this.unreadable.size * reservation);
+      let temporaryBytes = 0;
+      for (const name of await import_node_fs18.promises.readdir(this.directory)) {
+        if (!name.endsWith(".tmp")) continue;
+        try {
+          temporaryBytes += (await import_node_fs18.promises.stat(import_node_path23.default.join(this.directory, name))).size;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      }
+      const reserved = [...this.entries.values()].reduce((bytes, entry2) => bytes + (entry2.state === "running" ? reservation : Buffer.byteLength(JSON.stringify(entry2))), this.unreadable.size * reservation + temporaryBytes);
       if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
       const entry = { owner, requestId, state: "running" };
-      await this.write(key2 + ".json", entry);
+      if (!await this.write(key2 + ".json", entry, true)) {
+        this.unreadable.add(key2);
+        return await this.lookup(key2) ?? { state: "indeterminate" };
+      }
       this.entries.set(key2, entry);
       this.active.set(key2, void 0);
       return { state: "new" };
@@ -47930,20 +47967,20 @@ var ConnectionManager = class _ConnectionManager {
       cancelMcpCall(this.mcpCallCtx(), msg.requestId, msg.taskOwner);
       return;
     }
-    if (msg.type === "mcp:call") {
+    if (msg.type === "mcp:call" || msg.type === "mcp:task-status") {
       if (msg.executorId) {
         const sessionId = this.mcpSessionId;
         const owner = this.mcpTaskOwner;
         const socket = this.ws;
         if (!sessionId) return;
-        void this.taskExecutor.offer(msg, {
+        const transport = {
           owner,
           sessionId,
           current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner && this.state.status === "authenticated",
           send: (frame) => this.send(frame),
-          execute: (offer) => handleMcpCall(this.mcpCallCtx(), offer),
           deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome)
-        }).catch((error) => {
+        };
+        void (msg.type === "mcp:task-status" ? this.taskExecutor.status(msg, transport) : this.taskExecutor.offer(msg, { ...transport, execute: (offer) => handleMcpCall(this.mcpCallCtx(), offer) })).catch((error) => {
           console.warn("[Bridge] Durable MCP offer/outcome will be retried", error);
           this.reportMcpDeliveryFailure();
         });

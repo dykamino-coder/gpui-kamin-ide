@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
 import { EXECUTOR_LIMITS, McpExecutorJournal } from './mcp-executor-journal'
 import { McpTaskExecutor } from './mcp-task-executor'
 import type { McpOutcome } from './mcp-result-outbox'
@@ -20,6 +23,99 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 const outcome = (requestId = 'task'): Extract<McpOutcome, { type: 'mcp:response' }> => ({ type: 'mcp:response', requestId, result: { exitCode: 0, content: [{ type: 'text', text: 'effect committed' }] } })
+
+it('allows exactly one independent process to execute the same receipt key', async () => {
+  const fixture = path.join(directory, 'journal.mjs')
+  const effect = path.join(directory, 'effect.txt')
+  await build({ entryPoints: [fileURLToPath(new URL('./mcp-executor-journal.ts', import.meta.url))], bundle: true, platform: 'node', format: 'esm', outfile: fixture })
+  const source = `
+    import { McpExecutorJournal } from ${JSON.stringify(pathToFileURL(fixture).href)};
+    import { appendFile } from 'node:fs/promises';
+    const journal = new McpExecutorJournal(${JSON.stringify(directory)});
+    const identity = await journal.id();
+    process.once('message', async () => {
+      try {
+        const claim = await journal.claim('owner', 'same-task');
+        if (claim.state === 'new') await appendFile(${JSON.stringify(effect)}, 'executed\\n');
+        process.send({ state: claim.state, identity });
+      } catch (error) { console.error(error); process.exitCode = 1; }
+      finally { process.disconnect(); }
+    });
+    process.send('ready');
+  `
+  const children = Array.from({ length: 2 }, () => spawn(process.execPath, ['--input-type=module', '--eval', source], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] }))
+  try {
+    const ready = children.map(child => new Promise<void>((resolve, reject) => {
+      child.once('message', message => message === 'ready' ? resolve() : reject(new Error('Unexpected child message')))
+      child.once('error', reject)
+      child.once('exit', code => { if (code) reject(new Error('Child exited: ' + code)) })
+    }))
+    const exited = children.map(child => new Promise<void>((resolve, reject) => {
+      let errors = ''
+      child.stderr!.on('data', data => { errors += String(data) })
+      child.once('exit', code => code === 0 ? resolve() : reject(new Error(errors || 'Child exited: ' + code)))
+    }))
+    await Promise.all(ready)
+    const results = children.map(child => new Promise<{ state: string; identity: string }>(resolve => child.once('message', resolve)))
+    for (const child of children) child.send('claim')
+    const claims = await Promise.all(results)
+    await Promise.all(exited)
+    expect(claims.map(claim => claim.identity)).toEqual([claims[0]!.identity, claims[0]!.identity])
+    expect(claims.filter(claim => claim.state === 'new')).toHaveLength(1)
+    expect(claims.find(claim => claim.state !== 'new')?.state).toBe('indeterminate')
+    expect(await fs.readFile(effect, 'utf8')).toBe('executed\n')
+  } finally {
+    for (const child of children) if (child.exitCode === null) child.kill()
+  }
+}, 15_000)
+
+it.each(['simultaneous', 'winner-running', 'winner-completed'] as const)(
+  'excludes independent journal instances at the final receipt key: %s', async order => {
+    const other = new McpExecutorJournal(directory)
+    const [firstId, secondId] = await Promise.all([journal.id(), other.id()])
+    expect(firstId).toBe(secondId)
+    const first = journal.claim('owner', 'task')
+    if (order !== 'simultaneous') await first
+    if (order === 'winner-completed') await journal.complete('owner', outcome())
+    const claims = await Promise.all([first, other.claim('owner', 'task')])
+    expect(claims.filter(claim => claim.state === 'new')).toHaveLength(1)
+    expect(claims.find(claim => claim.state !== 'new')?.state).toBe(order === 'winner-completed' ? 'completed' : 'indeterminate')
+    if (order !== 'winner-completed') await (claims[0]?.state === 'new' ? journal : other).complete('owner', outcome())
+    expect(await other.status('owner', 'task')).toMatchObject({ state: 'completed', outcome: outcome() })
+  },
+)
+
+it.each([false, true])('counts orphan temporary bytes after restart=%s without deleting another writer', async restart => {
+  await journal.id()
+  EXECUTOR_LIMITS.bytes = EXECUTOR_LIMITS.resultBytes + 8192
+  const orphan = path.join(directory, 'interrupted-receipt.tmp')
+  await fs.writeFile(orphan, Buffer.alloc(8193))
+  if (restart) journal = new McpExecutorJournal(directory)
+  await expect(journal.claim('owner', 'task')).rejects.toThrow('journal is full')
+  expect((await fs.stat(orphan)).size).toBe(8193)
+  await fs.unlink(orphan)
+  expect(await journal.claim('owner', 'task')).toEqual({ state: 'new' })
+})
+
+it.each(['running', 'completed', 'acknowledged', 'missing'] as const)(
+  'answers status without admitting or re-executing a %s command', async state => {
+    const executor = new McpTaskExecutor(journal)
+    const executorId = await executor.id()
+    if (state !== 'missing') await journal.claim('owner', 'task')
+    if (state === 'completed' || state === 'acknowledged') await journal.complete('owner', outcome())
+    if (state === 'acknowledged') await journal.acknowledge('owner', 'task')
+    const send = vi.fn()
+    const deliver = vi.fn(async (value: McpOutcome) => value)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const before = await fs.readdir(directory)
+    for (let retry = 0; retry < 5; retry++)
+      await executor.status({ type: 'mcp:task-status', taskOwner: 'owner', requestId: 'task', executorId },
+        { owner: 'owner', sessionId: 's', current: () => true, send, deliver })
+    expect(await fs.readdir(directory)).toEqual(before)
+    if (state === 'completed') expect(deliver).toHaveBeenCalledWith(expect.objectContaining(outcome()))
+    else expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ state: state === 'missing' ? 'indeterminate' : state }))
+  },
+)
 
 it.each(['running', 'completed', 'acknowledged'] as const)(
   'keeps the executor identity and %s execution fact across every restart', async state => {
@@ -50,7 +146,7 @@ it.each(['claim', 'outcome', 'acknowledgement'] as const)(
     await journal.id()
     if (stage !== 'claim') await journal.claim('owner', 'task')
     if (stage === 'acknowledgement') await journal.complete('owner', outcome())
-    const rename = vi.spyOn(fs, 'rename').mockRejectedValueOnce(new Error('disk unavailable'))
+    const rename = vi.spyOn(fs, stage === 'claim' ? 'link' : 'rename').mockRejectedValueOnce(new Error('disk unavailable'))
     if (stage === 'claim') {
       await expect(journal.claim('owner', 'task')).rejects.toThrow('disk unavailable')
       rename.mockRestore()

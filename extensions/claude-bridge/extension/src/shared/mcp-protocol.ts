@@ -128,6 +128,7 @@ export type ServerMessage =
   | { type: 'commands:output'; id: string; output: string }
   | { type: 'commands:stop-shell'; id: string; owner: string }
   | { type: 'mcp:cancel'; requestId: string; taskOwner?: string }
+  | { type: 'mcp:task-status'; requestId: string; taskOwner: string; executorId: string; cancelRequested?: boolean }
   | { type: 'mcp:receipt-ack'; sessionId: string; requestId: string; taskOwner: string; executorId: string }
   | {
       type: 'mcp:result-ack'

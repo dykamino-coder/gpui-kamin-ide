@@ -1806,19 +1806,20 @@ export class ConnectionManager {
       cancelMcpCall(this.mcpCallCtx(), msg.requestId, msg.taskOwner)
       return
     }
-    if (msg.type === 'mcp:call') {
+    if (msg.type === 'mcp:call' || msg.type === 'mcp:task-status') {
       if (msg.executorId) {
         const sessionId = this.mcpSessionId
         const owner = this.mcpTaskOwner
         const socket = this.ws
         if (!sessionId) return
-        void this.taskExecutor.offer(msg, {
+        const transport = {
           owner, sessionId,
           current: () => this.ws === socket && this.mcpSessionId === sessionId && this.mcpTaskOwner === owner && this.state.status === 'authenticated',
-          send: (frame) => this.send(frame),
-          execute: (offer) => runMcpCall(this.mcpCallCtx(), offer),
-          deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome),
-        }).catch((error) => {
+          send: (frame: ClientMessage) => this.send(frame),
+          deliver: (outcome: Extract<ClientMessage, { type: 'mcp:response' | 'mcp:denied' }>) => this.mcpResults.deliver(sessionId, outcome),
+        }
+        void (msg.type === 'mcp:task-status' ? this.taskExecutor.status(msg, transport)
+          : this.taskExecutor.offer(msg, { ...transport, execute: (offer) => runMcpCall(this.mcpCallCtx(), offer) })).catch((error) => {
           console.warn('[Bridge] Durable MCP offer/outcome will be retried', error)
           this.reportMcpDeliveryFailure()
         })

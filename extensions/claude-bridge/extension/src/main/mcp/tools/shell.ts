@@ -126,15 +126,15 @@ async function findBashAsync(): Promise<string> {
 }
 
 /**
- * PowerShell tool — Windows preview. Uses pwsh or powershell.exe.
+ * Caller execution duration, independently capped by the server's task deadline.
  */
-function shellTimeout(input: Record<string, unknown>, context?: ToolCallContext): number {
-  if (typeof context?.taskDeadlineMs === 'number' && Number.isFinite(context.taskDeadlineMs)) {
-    return Math.max(1, Math.min(context.taskDeadlineMs - Date.now(), 86_400_000))
-  }
-  return typeof input.timeout === 'number' && Number.isFinite(input.timeout)
+export function shellTimeout(input: Record<string, unknown>, context?: ToolCallContext): number {
+  const requested = typeof input.timeout === 'number' && Number.isFinite(input.timeout)
     ? Math.max(1, Math.min(input.timeout, 1_800_000))
     : 1_500_000
+  return typeof context?.taskDeadlineMs === 'number' && Number.isFinite(context.taskDeadlineMs)
+    ? Math.max(1, Math.min(requested, context.taskDeadlineMs - Date.now()))
+    : requested
 }
 
 /** Flags of native Claude Code's PowerShell tool (2.1.177): no profile, no

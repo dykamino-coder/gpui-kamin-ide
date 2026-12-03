@@ -26,6 +26,118 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 
+it.each(
+  [200, 2000].flatMap((count) => ['owner-count', 'global-count', 'bytes'].map((pressure) => ({ count, pressure }))),
+)('bounds admission visits with $count owner and foreign records under $pressure', async ({ count, pressure }) => {
+  TASK_LIMITS.perOwner = count + 2
+  TASK_LIMITS.retained = 2 * count + 3
+  for (let index = 0; index < count; index++) {
+    const task = await store.create('owner', 'Bash', {}, { durable: false })
+    await store.settle('owner', task.taskId, 'done')
+    if (index === count - 1) {
+      await store.retrieve('owner', task.taskId)
+      await store.retrieve('owner', task.taskId)
+    }
+    const foreign = await store.create('foreign', 'Bash', {}, { durable: false })
+    await store.settle('foreign', foreign.taskId, 'unread foreign result')
+  }
+  // Count actual iterator visits, rather than wall time on the shared machine.
+  let visits = 0
+  const records = (store as unknown as { records: Map<string, unknown> }).records
+  const values = records.values.bind(records)
+  const keys = records.keys.bind(records)
+  vi.spyOn(records, 'values').mockImplementation(function* () {
+    for (const value of values()) {
+      visits++
+      yield value
+    }
+    return undefined
+  })
+  vi.spyOn(records, 'keys').mockImplementation(function* () {
+    for (const key of keys()) {
+      visits++
+      yield key
+    }
+    return undefined
+  })
+  const get = records.get.bind(records)
+  vi.spyOn(records, 'get').mockImplementation((key) => {
+    visits++
+    return get(key)
+  })
+  await store.create('owner', 'Bash', {}, { durable: false })
+  expect(visits).toBeLessThanOrEqual(8)
+  visits = 0
+  if (pressure === 'owner-count') TASK_LIMITS.perOwner = count
+  if (pressure === 'global-count') TASK_LIMITS.retained = 2 * count + 1
+  if (pressure === 'bytes') TASK_LIMITS.bytes = (store as unknown as { bytes: number }).bytes + 1
+  const admission = store.create('owner', 'Bash', {}, { durable: false })
+  if (pressure === 'bytes') await expect(admission).rejects.toThrow()
+  else await admission
+  expect(visits).toBeLessThanOrEqual(2 * count + 4)
+})
+
+it.each(['first-get', 'repeated-get'] as const)(
+  'protects client issuance across restart after %s',
+  async (boundary) => {
+    const task = await store.create('owner', 'Bash', {})
+    await store.settle('owner', task.taskId, 'factual output')
+    await store.retrieve('owner', task.taskId)
+    if (boundary === 'repeated-get') await store.retrieve('owner', task.taskId)
+    store = new McpTaskStore(directory, () => clock)
+    TASK_LIMITS.perOwner = 1
+    await store.create('owner', 'Bash', {})
+    expect(await store.get('owner', task.taskId)).toEqual(
+      boundary === 'first-get' ? expect.objectContaining({ status: 'completed' }) : undefined,
+    )
+  },
+)
+
+it.each(['result-first', 'cancel-first', 'restart-first'] as const)(
+  'releases uncertain active quota without fabricating an outcome: %s',
+  async (order) => {
+    TASK_LIMITS.activePerOwner = 1
+    const task = await store.create('owner', 'Bash', {})
+    await store.update('owner', task.taskId, (record) => {
+      record.delivery = { executorId: 'executor', accepted: true, uncertain: true }
+      record.delivered = true
+      record.status = 'indeterminate'
+    })
+    if (order === 'restart-first') store = new McpTaskStore(directory, () => clock)
+    const next = await store.create('owner', 'Bash', {})
+    expect(next.status).toBe('working')
+    expect((await store.get('owner', task.taskId))?.status).toBe('indeterminate')
+    if (order === 'cancel-first')
+      await store.update('owner', task.taskId, (record) => {
+        record.cancelRequested = true
+      })
+    await store.settle('owner', task.taskId, 'successful effect', undefined, 'executor')
+    await store.update('owner', task.taskId, (record) => {
+      record.status = 'cancelled'
+    })
+    expect(await store.get('owner', task.taskId)).toMatchObject({
+      status: 'completed',
+      result: { content: [{ text: 'successful effect' }] },
+    })
+  },
+)
+
+it('retries expired settled-reservation deletion without requiring restart', async () => {
+  const task = await store.create('owner', 'Bash', {})
+  await store.settle('owner', task.taskId, 'done')
+  const unlink = fs.unlink.bind(fs)
+  const fault = vi.spyOn(fs, 'unlink').mockImplementation(async (file) => {
+    if (String(file).endsWith('.settled')) throw Object.assign(new Error('temporary EIO'), { code: 'EIO' })
+    return unlink(file)
+  })
+  clock += TASK_LIMITS.ttlMs
+  expect(await store.get('owner', task.taskId)).toBeUndefined()
+  expect((await fs.readdir(directory)).some((name) => name.endsWith('.settled'))).toBe(true)
+  fault.mockRestore()
+  expect(await store.get('owner', task.taskId)).toBeUndefined()
+  expect(await fs.readdir(directory)).toEqual([])
+})
+
 it.each(['owner-count', 'global-count', 'bytes'] as const)(
   'reclaims only issued results through long conversations, restart and %s pressure',
   async (pressure) => {
@@ -39,7 +151,8 @@ it.each(['owner-count', 'global-count', 'bytes'] as const)(
       const task = await store.create('owner', 'Bash', {})
       issued.push(task.taskId)
       await store.settle('owner', task.taskId, pressure === 'bytes' ? 'x'.repeat(TASK_LIMITS.resultBytes / 2) : 'done')
-      await store.markIssued('owner', task.taskId)
+      await store.retrieve('owner', task.taskId)
+      await store.retrieve('owner', task.taskId)
       if (i % 71 === 0) store = new McpTaskStore(directory, () => clock)
     }
     expect((await store.get('owner', unread.taskId))?.result?.content).toEqual([
@@ -205,7 +318,8 @@ it.each(['expiry', 'issued-eviction', 'confirmed-before-eviction'] as const)(
       expect(await store.acknowledgeOutcome('owner', task.taskId, 'executor')).toBe(true)
     if (boundary === 'expiry') clock += task.ttlMs
     else {
-      await store.markIssued('owner', task.taskId)
+      await store.retrieve('owner', task.taskId)
+      await store.retrieve('owner', task.taskId)
       await store.create('owner', 'Bash', {})
     }
     expect(await store.get('owner', task.taskId)).toBeUndefined()

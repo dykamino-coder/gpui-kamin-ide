@@ -63,7 +63,7 @@ interface NotificationStream {
   readonly id: number
   /** Announce a change: send now if the reader has room, else coalesce. */
   notify(): 'sent' | 'coalesced' | 'closed'
-  task(task: Record<string, unknown>, issued?: () => void): void
+  task(task: Record<string, unknown>): void
   close(): void
 }
 
@@ -120,7 +120,7 @@ export function openToolNotificationStream(
   let closed = false
   // A change the reader has not received yet (queue was full). At most one.
   let dirty = false
-  const taskUpdates = new Map<string, { bytes: Uint8Array; issued?: () => void }>()
+  const taskUpdates = new Map<string, { bytes: Uint8Array }>()
   let stalledTicks = 0
   let timer: ReturnType<typeof setInterval> | null = null
   let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null
@@ -183,7 +183,7 @@ export function openToolNotificationStream(
       dirty = true
       return 'coalesced'
     },
-    task(task, issued) {
+    task(task) {
       const taskId = String(task.taskId)
       if (!subscription?.taskIds?.includes(taskId) || closed) return
       const bytes = encoder.encode(
@@ -195,8 +195,7 @@ export function openToolNotificationStream(
       )
       if (offer(bytes)) {
         taskUpdates.delete(taskId)
-        issued?.()
-      } else taskUpdates.set(taskId, { bytes, issued })
+      } else taskUpdates.set(taskId, { bytes })
     },
     close: () => finish('replaced-or-teardown'),
   }
@@ -248,7 +247,6 @@ export function openToolNotificationStream(
         for (const [taskId, update] of taskUpdates) {
           if (!offer(update.bytes)) break
           taskUpdates.delete(taskId)
-          update.issued?.()
         }
       },
       cancel() {
@@ -284,8 +282,8 @@ export function openToolNotificationStream(
  *  `sent` — written to the live stream; `coalesced` — the reader is behind and
  *  already owes one notification; `pending` — no stream, flushed when the next
  *  one opens; `dropped` — no stream and the pending cap is reached (logged). */
-export function notifyTaskChanged(sessionId: string, task: Record<string, unknown>, issued?: () => void): void {
-  streams.get(sessionId)?.task(task, issued)
+export function notifyTaskChanged(sessionId: string, task: Record<string, unknown>): void {
+  streams.get(sessionId)?.task(task)
 }
 
 export function notifyToolListChanged(sessionId: string): NotifyResult {

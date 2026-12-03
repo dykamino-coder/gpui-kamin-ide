@@ -58,7 +58,7 @@ describe('background task execution policy', () => {
     }
   })
   it.each([bashExecute, powerShellExecute])(
-    'waits for full task output beyond the foreground timeout',
+    'preserves the caller timeout for durable background commands',
     async (execute) => {
       const signal = new AbortController().signal
       const onOutput = vi.fn()
@@ -70,7 +70,7 @@ describe('background task execution policy', () => {
         { command: 'synthetic', run_in_background: true, timeout: 1 },
         { signal, taskDeadlineMs: deadline, onOutput, cwd: '/session project' },
       )
-      expect(mock.foreground.mock.lastCall?.[2]).toBeGreaterThan(22 * 3600_000)
+      expect(mock.foreground.mock.lastCall?.[2]).toBe(1)
       expect(mock.foreground.mock.lastCall?.slice(5, 8)).toEqual([signal, onOutput, '/session project'])
       expect(typeof mock.foreground.mock.lastCall?.[8]).toBe('function')
       // The command reaches the shell through a script file, never as argv.
@@ -80,6 +80,25 @@ describe('background task execution policy', () => {
       expect(mock.foreground.mock.lastCall?.[2]).toBe(1_800_000)
     },
   )
+  for (const [name, execute] of [['Bash', bashExecute], ['PowerShell', powerShellExecute]] as const)
+    for (const background of [false, true])
+      it.each([
+        { timeout: 500, deadline: 86_400_000, expected: 500 },
+        { timeout: undefined, deadline: 86_400_000, expected: 1_500_000 },
+        { timeout: 99_000_000, deadline: 86_400_000, expected: 1_800_000 },
+        { timeout: 500, deadline: 200, expected: 200 },
+        { timeout: 500, deadline: -1, expected: 1 },
+        { timeout: 0, deadline: 86_400_000, expected: 1 },
+        { timeout: NaN, deadline: 86_400_000, expected: 1_500_000 },
+      ])(`${name} background=${background} applies caller limit and independent deadline: %j`, async ({ timeout, deadline, expected }) => {
+        const now = Date.now()
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+        mock.foreground.mockResolvedValue({ content: [{ type: 'text', text: 'done' }] })
+        try {
+          await execute({ command: 'synthetic', timeout, run_in_background: background }, { taskDeadlineMs: now + deadline })
+          expect(mock.foreground.mock.lastCall?.[2]).toBe(expected)
+        } finally { clock.mockRestore() }
+      })
   it('keeps reading new output after the window passes its cap and reports dropped output', async () => {
     const proc = Object.assign(new EventEmitter(), {
       stdout: new PassThrough(),
