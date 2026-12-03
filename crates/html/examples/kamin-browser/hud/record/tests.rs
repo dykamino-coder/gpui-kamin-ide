@@ -29,6 +29,27 @@ pub(super) fn kinds(lines: &[Value]) -> Vec<&str> {
     lines.iter().map(|l| l["kind"].as_str().unwrap()).collect()
 }
 
+pub(crate) fn summary(path: &std::path::Path) -> Value {
+    let output = std::process::Command::new("python")
+        .args([
+            "-I",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/record-session.py"),
+        ])
+        .arg(path)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["counts_status"], "exact", "{value}");
+    assert_eq!(value["warnings"], serde_json::json!([]), "{value}");
+    value
+}
+
 pub(super) fn never() -> Option<Instant> {
     None
 }

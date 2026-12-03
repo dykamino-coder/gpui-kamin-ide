@@ -70,6 +70,8 @@ mod system;
 mod tests;
 #[cfg(all(test, feature = "why-profiler"))]
 pub use tests::JOURNAL;
+#[cfg(all(test, feature = "why-profiler"))]
+pub(crate) use tests::summary;
 #[path = "record/storage.rs"]
 mod storage;
 #[path = "record/writer.rs"]

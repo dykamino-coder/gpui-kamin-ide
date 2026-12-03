@@ -1,15 +1,14 @@
 //! Follow real producer paths through the repository reader, without fixture actions.
 
+pub(super) use super::record::summary;
 use super::record_tests::{draw, open, read};
 use crate::{app::Browser, hud::record::JOURNAL};
 use gpui::{
     Entity, Modifiers, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext, point,
     px, size,
 };
-use serde_json::Value;
 use std::{
     path::PathBuf,
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -21,27 +20,6 @@ pub(super) fn stop(view: &Entity<Browser>, cx: &mut VisualTestContext) -> PathBu
             path
         })
     })
-}
-
-pub(super) fn summary(path: &PathBuf) -> Value {
-    let output = Command::new("python")
-        .args([
-            "-I",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/record-session.py"),
-        ])
-        .arg(path)
-        .arg("--json")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(value["counts_status"], "exact", "{value}");
-    assert_eq!(value["warnings"], serde_json::json!([]), "{value}");
-    value
 }
 
 pub(super) fn frame(cx: &mut VisualTestContext) {

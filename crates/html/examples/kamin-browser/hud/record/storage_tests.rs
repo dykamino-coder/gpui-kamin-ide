@@ -111,5 +111,5 @@ fn writer_nanosecond_grid_remains_exact_in_the_repository_reader() {
         }
     }
     let path = r.stop().unwrap();
-    crate::hud::record_origin_tests::summary(&path);
+    super::tests::summary(&path);
 }
