@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../pty/types'
 import { listSession, clearSession } from './registry'
-import { antigravityUserHooks, registerAntigravityHooks } from './antigravity-hooks'
+import { antigravityUserHooks, registerAntigravityHooks, withAntigravityUserHooks } from './antigravity-hooks'
 
 const state = vi.hoisted(() => ({ root: '', dispatch: vi.fn() }))
 vi.mock('./dispatcher', () => ({ dispatchHook: state.dispatch }))
@@ -40,6 +40,16 @@ afterEach(() => {
   clearSession('bob')
   fs.rmSync(state.root, { recursive: true, force: true })
 })
+
+it.each(['Status', 'PreInvocation', 'PostInvocation'])(
+  'preserves absent %s output without printing empty JSON',
+  async (event) => {
+    const own = session()
+    expect(await withAntigravityUserHooks(own, event, {}, () => undefined)).toBeUndefined()
+    const answer = { injectSteps: [{ systemMessage: { systemMessage: 'native context' } }] }
+    expect(await withAntigravityUserHooks(own, event, {}, () => answer)).toEqual(answer)
+  },
+)
 
 it('keeps an unchanged consumed once hook across a changed upload and preserves plugin ownership', async () => {
   write('user/settings.json', {
