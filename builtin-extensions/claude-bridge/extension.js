@@ -44232,10 +44232,21 @@ var aliases = {
   rewind: ["undo"],
   usage: ["quota"]
 };
-var ANTIGRAVITY_CHAT_COMMANDS = commands2.flatMap(([name, description]) => [
-  { name: `/${name}`, description },
-  ...(aliases[name] ?? []).map((alias) => ({ name: `/${alias}`, description }))
-]);
+var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
+var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
+  name,
+  description,
+  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
+  completion: completions[name]
+}));
+var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
+  )
+);
+var ANTIGRAVITY_CHAT_COMMANDS = ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+  (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+);
 
 // src/shared/types.ts
 var AGENT_ENGINES = ["claude", "codex", "antigravity"];
@@ -45108,6 +45119,10 @@ var ReconnectOutbox = class {
   }
   has(id) {
     return this.held.has(id);
+  }
+  steer(id) {
+    const item = this.held.get(id);
+    if (item) item.action = "steer";
   }
   /** All held messages in the order they were written; the outbox is empty after. */
   take() {
@@ -47185,12 +47200,15 @@ var ConnectionManager = class _ConnectionManager {
   /** The chat is back: send what waited for it, in order, into the same conversation only. */
   flushOutbox() {
     for (const held of this.outbox.take()) {
-      if (!this.identityHold && this.conversationId === held.conversationId) this.submitText(held.text, held.id);
-      else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
+      if (!this.identityHold && this.conversationId === held.conversationId) {
+        this.submitText(held.text, held.id);
+        if (held.action) this.submissionAction(held.id, held.action);
+      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
     }
   }
   submissionAction(id, action) {
     if (this.outbox.has(id)) {
+      if (action === "steer") this.outbox.steer(id);
       const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
       if (held) this.window.webContents.send("session:submission", this.tabId, { id, text: held.text, state: "cancelled", cancelable: false });
       return;
