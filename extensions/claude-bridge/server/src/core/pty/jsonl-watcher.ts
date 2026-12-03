@@ -1,3 +1,4 @@
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 // ============================================================================
 // JSONL File Watcher — discovers and tails Claude Code session JSONL files
 //
@@ -42,21 +43,11 @@ import {
 import { debugLog } from '../logging'
 import { noteAppended } from '../engine/transcript-digest'
 
-// Cheap pre-filter before JSON.parse — skips ~60-80% of lines on sessions
-// with heavy file-history-snapshot logging (Write/Edit tool heavy sessions).
-export const SKIP_LINE_MARKER = '"type":"file-history-snapshot"'
-
-/** Parse a single JSONL line into a `JsonlEntry`. Skips empty lines and
- *  the `file-history-snapshot` hot-path bytes without ever invoking
- *  JSON.parse. Returns `null` on malformed JSON (caller drops it).
- *
- *  Extracted as a pure helper so the line-by-line decision tree can be
- *  unit-tested without spinning up a watcher or the FS. */
+/** Parse transcript records without confusing nested payloads with bookkeeping. */
 export function parseJsonlLine(line: string): JsonlEntry | null {
-  if (!line || !line.trim()) return null
-  if (line.includes(SKIP_LINE_MARKER)) return null
   try {
-    return JSON.parse(line) as JsonlEntry
+    const parsed: unknown = JSON.parse(line)
+    return isTranscriptRecord(parsed) ? (parsed as JsonlEntry) : null
   } catch {
     return null
   }
@@ -570,16 +561,16 @@ export class JsonlWatcher {
           abort.abort()
           break
         }
-        if (line.text.includes(SKIP_LINE_MARKER)) {
-          readTo = line.end
-          if (batch.length === 0) delivered = readTo
-          continue
-        }
         let parsed: Tagged
         try {
           parsed = JSON.parse(line.text) as Tagged
         } catch {
           if (!line.terminated) break // torn tail — the live tail delivers it
+          readTo = line.end
+          if (batch.length === 0) delivered = readTo
+          continue
+        }
+        if (!isTranscriptRecord(parsed)) {
           readTo = line.end
           if (batch.length === 0) delivered = readTo
           continue
@@ -1030,7 +1021,7 @@ export class JsonlWatcher {
       const lineEnd = start + nl + 1
       const text = buf.toString('utf8', a, nl)
       a = nl + 1
-      if (!text.trim() || text.includes(SKIP_LINE_MARKER)) continue
+      if (!text.trim()) continue
       let parsed: JsonlEntry
       try {
         parsed = JSON.parse(text) as JsonlEntry
@@ -1038,6 +1029,7 @@ export class JsonlWatcher {
         continue
       }
       if (!parsed.uuid) continue
+      if (!isTranscriptRecord(parsed)) continue
       const tagged = parsed as Tagged
       tagged._pos = thisLineStart
       tagged._posEnd = lineEnd
@@ -1221,10 +1213,6 @@ export class JsonlWatcher {
       const bounds: number[] = []
       let endPos = 0
       for await (const line of readJsonlLines(filePath, { signal, end: stat.size })) {
-        if (line.text.includes(SKIP_LINE_MARKER)) {
-          endPos = line.end
-          continue
-        }
         let parsed: JsonlEntry
         try {
           parsed = JSON.parse(line.text) as JsonlEntry
@@ -1235,6 +1223,7 @@ export class JsonlWatcher {
           continue
         }
         endPos = line.end
+        if (!isTranscriptRecord(parsed)) continue
         if (parsed.type === 'system' && (parsed as { subtype?: string }).subtype === 'compact_boundary') {
           bounds.push(idx.length)
         }
@@ -1524,7 +1513,7 @@ export class JsonlWatcher {
     try {
       if (this.tail?.filePath !== filePath) {
         this.tail?.close()
-        this.tail = new TranscriptTail(filePath, SKIP_LINE_MARKER, TAIL_BATCH_BYTES)
+        this.tail = new TranscriptTail(filePath, TAIL_BATCH_BYTES)
       }
       const tail = this.tail
       // One positional read on the held descriptor (jsonl-tail.ts). Metadata

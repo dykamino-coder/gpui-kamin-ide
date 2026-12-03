@@ -1,3 +1,4 @@
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 // ============================================================================
 // Bounded replay pipeline: transcript file → WebSocket.
 //
@@ -105,6 +106,7 @@ export async function loadBatch(
     } catch {
       continue
     }
+    if (!isTranscriptRecord(parsed)) continue
     parsed._pos = idx.start(k)
     parsed._posEnd = idx.end(k)
     parsed._ord = ordBase + k

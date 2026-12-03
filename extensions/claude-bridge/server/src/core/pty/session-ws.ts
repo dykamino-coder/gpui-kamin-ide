@@ -57,7 +57,7 @@ import { chooseEngineForNewChat, mainAgentRefusal } from '../engine/engine-auth'
 import { codexRuntime } from '../codex/codex-runtime'
 import { streamFileChunks, waitForDrain, type DrainOutcome } from './download-backpressure'
 import { fingerprintTranscript, canResume, isRecordBoundary, recordUuidMatches } from './jsonl-fingerprint'
-import { SKIP_LINE_MARKER } from './jsonl-watcher'
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 import { readJsonlLines } from './jsonl-lines'
 import { readHistoryPage } from './jsonl-page'
 import type { JsonlEntry } from '../../shared/jsonl-types'
@@ -1763,13 +1763,13 @@ export function attachSessionWebSocket(_server: HttpServer): void {
                   abort.abort()
                   break
                 }
-                if (line.text.includes(SKIP_LINE_MARKER)) continue
                 let r: JsonlEntry
                 try {
                   r = JSON.parse(line.text) as JsonlEntry
                 } catch {
                   continue
                 }
+                if (!isTranscriptRecord(r)) continue
                 const ts = r.timestamp
                 if (!ts) continue // ts-less rows can't be placed on the range axis
                 if ((r as { subtype?: string }).subtype === 'compact_boundary') continue
