@@ -23,6 +23,7 @@ type Request = {
 export class AntigravityNavigation {
   private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
   private request?: Request
+  private pending?: string
   private disposed = false
   private frame = ''
 
@@ -51,12 +52,11 @@ export class AntigravityNavigation {
       request.opened = true
       request.returnedAt = undefined
       request.proof = undefined
-      this.started(request.id, request.from, request.target)
     })
   }
 
   get occupied(): boolean {
-    return !!this.request
+    return !!this.request || this.pending !== undefined
   }
 
   resize(cols: number, rows: number): void {
@@ -64,16 +64,24 @@ export class AntigravityNavigation {
   }
 
   delivered(id: string, from: string, target?: string): void {
+    // Capture the journal boundary before xterm's asynchronous parse queue.
+    // Never re-arm at menu entry: the process may already have finished.
+    if (this.occupied) {
+      this.finish(id, 'busy', from, from, true)
+      return
+    }
+    this.pending = id
+    this.started(id, from, target)
     this.terminal.write('', () => {
       if (this.disposed) return
-      if (this.occupied || this.terminal.buffer.active.type === 'alternate') {
+      this.pending = undefined
+      if (this.terminal.buffer.active.type === 'alternate') {
         this.finish(id, 'busy', from, from, true)
         return
       }
       this.request = { id, from, target, opened: false, deliveredAt: Date.now() }
-      // A direct UUID resume has no picker. List/rewind observations start at
-      // their own alternate-screen entry, discarding late previous results.
-      if (this.kind === 'resume' && target) this.started(id, from, target)
+      // Parsing has caught up with the screen at delivery. A foreign panel
+      // cannot become this request's selection.
       this.progress(id, false)
     })
   }
@@ -94,7 +102,7 @@ export class AntigravityNavigation {
         buffer.type === 'normal' &&
         (changed || request.returnedFromPicker) &&
         antigravityPromptFrame(lines) &&
-        (request.opened || request.target)
+        (request.opened || request.target || !request.from)
       ) {
         // A cached composer at delivery is not a fresh return to input.
         request.returnedAt ??= Date.now()
@@ -126,7 +134,9 @@ export class AntigravityNavigation {
     if (!request || request.result || request.from !== proof.from) return
     if (!request.opened && !request.target) return
     if (this.kind === 'resume' && (request.target ? proof.to !== request.target : proof.to === request.from)) return
-    if (this.kind === 'rewind' && proof.to !== proof.from && !request.textDelivered) return
+    // A root proof includes the CLI's own message-delivery record. Its editor
+    // can contain prefilled text which never passed through our input shadow.
+    if (this.kind === 'rewind' && proof.to !== proof.from) this.textDelivered()
     request.proof = proof
   }
 
@@ -144,7 +154,8 @@ export class AntigravityNavigation {
         const to = request.proof.to
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
-        const deadline = now - request.deliveredAt >= 120_000
+        const interacting = this.terminal.buffer.active.type === 'alternate' || (request.root && !request.textDelivered)
+        const deadline = !interacting && now - request.deliveredAt >= 120_000
         const quiet =
           returned && drained && !(request.root && !request.textDelivered) && now - request.returnedAt! >= 5000
         if (!deadline && !quiet) return
@@ -158,6 +169,7 @@ export class AntigravityNavigation {
   dispose(): void {
     this.disposed = true
     this.request = undefined
+    this.pending = undefined
     this.terminal.dispose()
   }
 }

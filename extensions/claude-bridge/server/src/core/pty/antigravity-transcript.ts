@@ -188,6 +188,11 @@ export class AntigravityTranscript {
           anchored.set(anchor, list)
         }
       }
+      // A syntactically complete prefix is still not the full source. Keep
+      // the existing projection and cursor until every known native entry is
+      // represented; a format migration must never masquerade as a rewind.
+      if ([...existingNative.keys()].some((identity) => !byIdentity.has(identity)))
+        throw new Error('Full native transcript incomplete for migration')
       const remap = (uuid: string | null) => (uuid && byIdentity.get(origins.get(uuid)!)?.uuid) || uuid
       const byUuid = new Map(existing.map((entry) => [entry.uuid, entry]))
       const chain = new Set<string>()

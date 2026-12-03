@@ -26,7 +26,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.delivered('owner', old)
       await tick()
       expect(nav.occupied).toBe(true)
-      expect(started).not.toHaveBeenCalled()
+      expect(started).toHaveBeenCalledExactlyOnceWith('owner', old, undefined)
       expect(finish).not.toHaveBeenCalled()
       nav.confirm({ from: old, to: next }) // previous request's late journal
       nav.output((kind === 'rewind' ? picker('[BUG] (current)') : list) + composer)
@@ -52,12 +52,24 @@ describe('process-journal navigation lifecycle', () => {
         nav.poll('before', Date.now() + 1000, false)
         nav.poll('after', Date.now() + 120010, false)
         nav.poll('again', Date.now() + 130000, false)
-        expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, state !== 'unopened')
-        expect(nav.occupied).toBe(false)
-        if (state === 'open') {
-          nav.output(composer)
+        if (state === 'open' || state === 'root-awaiting-text') {
+          expect(finish).not.toHaveBeenCalled()
+          expect(nav.occupied).toBe(true)
+          if (state === 'open') nav.output(composer)
           await tick()
+          nav.confirm({ from: old, to: state === 'open' ? old : next })
+          nav.poll('after')
+          expect(finish).toHaveBeenCalledExactlyOnceWith(
+            'owner',
+            state === 'open' ? 'applied' : 'new-conversation',
+            old,
+            state === 'open' ? old : next,
+            true,
+          )
+        } else {
+          expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, state !== 'unopened')
         }
+        expect(nav.occupied).toBe(false)
         nav.delivered('next', old)
         await tick()
         expect(nav.occupied).toBe(true)
@@ -131,7 +143,7 @@ describe('process-journal navigation lifecycle', () => {
         nav.output(kind === 'rewind' ? picker() : list)
         nav.delivered('foreign-picker', old)
         await tick()
-        expect(started).not.toHaveBeenCalled()
+        expect(started).toHaveBeenCalledExactlyOnceWith('foreign-picker', old, undefined)
         expect(finish).toHaveBeenCalledWith('foreign-picker', 'busy', old, old, true)
         nav.output(composer)
         nav.delivered('owner', old)
@@ -172,15 +184,13 @@ describe('process-journal navigation lifecycle', () => {
       await tick()
       nav.rootExited()
       expect(progress).toHaveBeenLastCalledWith('root', true)
-      nav.confirm({ from: old, to: next })
-      nav.poll('', Date.now() + 9999)
+      nav.poll('', Date.now() + 130000)
       expect(finish).not.toHaveBeenCalled()
       nav.delivered('busy', old)
       await tick()
       expect(finish).toHaveBeenCalledWith('busy', 'busy', old, old, true)
-      nav.textDelivered()
+      nav.confirm({ from: old, to: next }) // native message sent; no keyboard shadow
       expect(progress).toHaveBeenLastCalledWith('root', false)
-      nav.confirm({ from: old, to: next })
       nav.poll('')
       expect(finish).toHaveBeenLastCalledWith('root', 'new-conversation', old, next, true)
       expect(nav.occupied).toBe(false)
@@ -255,6 +265,39 @@ describe('process-journal navigation lifecycle', () => {
       }
     },
   )
+  it('reserves the journal synchronously before parsing a fast picker and ignores duplicate delivery', async () => {
+    const started = vi.fn(),
+      finish = vi.fn()
+    const nav = new AntigravityNavigation('rewind', started, finish)
+    try {
+      nav.delivered('first', old)
+      expect(started).toHaveBeenCalledExactlyOnceWith('first', old, undefined)
+      nav.delivered('second', old)
+      expect(started).toHaveBeenCalledTimes(1)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('second', 'busy', old, old, true)
+      nav.output(picker() + composer)
+      await tick()
+      nav.confirm({ from: old, to: old })
+      nav.poll('')
+      expect(finish).toHaveBeenLastCalledWith('first', 'applied', old, old, true)
+    } finally {
+      nav.dispose()
+    }
+  })
+  it('settles a first rewind without a native UUID when the CLI returns to input', async () => {
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
+    try {
+      nav.delivered('first-command', '')
+      nav.output(composer)
+      await tick()
+      nav.poll('', Date.now() + 5010)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('first-command', 'unconfirmed', '', '', false)
+      expect(nav.occupied).toBe(false)
+    } finally {
+      nav.dispose()
+    }
+  })
   it('a late event cannot settle the next request', async () => {
     const finish = vi.fn()
     const nav = new AntigravityNavigation('rewind', vi.fn(), finish)

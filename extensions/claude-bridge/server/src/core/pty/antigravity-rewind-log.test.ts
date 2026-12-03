@@ -12,6 +12,7 @@ const exit = (id = old) => `server.go:1351] Stream goroutine exited for ${id}, s
 const start = (agent = false) => `conversation_manager.go:836] Starting new conversation (agent=${agent})\n`
 const create = (id = next) => `server.go:1269] Created conversation ${id} (backend=BACKEND_TYPE_UNSPECIFIED)\n`
 const stream = (id = next) => `server.go:1287] Starting conversation update stream for ${id}\n`
+const sent = (id = next) => `server.go:1901] Sending user message to conversation ${id} (items=1, media=0)\n`
 const selected = (id = next) => `conversation_manager.go:1282] Streaming conversation ${id}\n`
 const rewind = (id = old, step = 3) =>
   `conversation_manager.go:2215] Rewinding conversation ${id} to step ${step} (conversationOnly=false)\n`
@@ -62,9 +63,8 @@ describe('process-owned rewind provenance', () => {
       f.append(stop + exit())
       f.log.poll()
       expect(f.log.rootExited).toBe(true)
-      f.log.textDelivered()
     }
-    f.append(text)
+    f.append(text + sent())
     expect(f.log.poll()).toEqual(accepted ? { from: old, to: next } : undefined)
   })
 
@@ -87,8 +87,7 @@ describe('process-owned rewind provenance', () => {
     f.log.arm(old)
     f.append(stop + exit())
     f.log.poll()
-    f.log.textDelivered()
-    const text = start() + create() + stream()
+    const text = start() + create() + stream() + sent()
     for (const ch of text.slice(0, -1)) {
       f.append(ch)
       expect(f.log.poll()).toBeUndefined()
@@ -105,9 +104,8 @@ describe('process-owned rewind provenance', () => {
     f.log.arm(old, 'owner')
     f.append(stop + exit(scope === 'foreign exit' ? foreign : old))
     f.log.poll()
-    if (scope !== 'no text') f.log.textDelivered()
     f.log.cancel('other-request')
-    f.append(start() + create() + stream())
+    f.append(start() + create() + stream() + (scope === 'no text' ? sent(foreign) : sent()))
     expect(f.log.poll()).toEqual(scope === 'foreign cancel' ? { from: old, to: next } : undefined)
   })
 

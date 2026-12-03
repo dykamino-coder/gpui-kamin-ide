@@ -1184,18 +1184,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pty.write = (data) => {
       const text = typeof data === 'string' ? data : data.toString('utf8')
       write(data)
-      identity.input(text, () => {
-        // The same delivered PTY input serves chat, terminal and reconnecting
-        // clients. Read preceding process output before consuming this turn.
-        try {
-          rewindLog.poll()
-          if (rewindLog.rootExited) rewind.rootExited()
-        } catch {
-          diagnostic('rewind provenance unavailable at text delivery')
-        }
-        rewindLog.textDelivered()
-        rewind.textDelivered()
-      })
+      identity.input(text)
     }
     pty.onExit(stop)
     session = {
@@ -1229,7 +1218,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     )
     driverSettles(session, (command) => {
       if (command.source === 'compact') refusalScreen.delivered(command.id)
-      if (command.source === 'rewind' && conversation) rewind.delivered(command.id, conversation.nativeId)
+      if (command.source === 'rewind') rewind.delivered(command.id, conversation?.nativeId ?? '')
       if (command.source === 'resume') {
         resume.delivered(command.id, conversation?.nativeId ?? '', command.target)
       }

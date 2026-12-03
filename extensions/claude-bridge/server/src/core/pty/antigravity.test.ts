@@ -692,6 +692,25 @@ describe('Antigravity transcript projection', () => {
     expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
   })
 
+  it('retains the projection and cursor until a valid full-source prefix catches up', () => {
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    const first = stepLine('USER_INPUT', { step_index: 0, content: 'first' }),
+      second = stepLine('USER_INPUT', { step_index: 1, content: 'second' })
+    fs.writeFileSync(preview, first + second)
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    const before = fs.readFileSync(output, 'utf8'),
+      cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
+    fs.writeFileSync(full, first)
+    expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow(/Full native transcript/)
+    expect(fs.readFileSync(output, 'utf8')).toBe(before)
+    expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
+    fs.appendFileSync(full, second)
+    new AntigravityTranscript(full, output, 'native', () => {}).drain()
+    expect(chat(output).map((row) => row.message.content[0].text)).toEqual(['first', 'second'])
+  })
+
   it('projects a repeated step line once', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')

@@ -7,6 +7,7 @@ const active = new RegExp(`Streaming conversation (${UUID})(?:\\s|$)`, 'i')
 const rewinding = new RegExp(`Rewinding conversation (${UUID}) to step (\\d+) \\(conversationOnly=false\\)`, 'i')
 const exited = new RegExp(`Stream goroutine exited for (${UUID}), sending completion signal`, 'i')
 const reverted = new RegExp(`Reverted conversation (${UUID}) to step (\\d+), reverted URIs:`, 'i')
+const sent = new RegExp(`Sending user message to conversation (${UUID}) \\(items=`, 'i')
 
 /** One CLI process owns this file. A confirmed rewind may replace its root
  * conversation; hooks alone cannot distinguish that root from a child agent.
@@ -20,7 +21,7 @@ export class AntigravityRewindLog {
   private owner: string | undefined
   private stopped = false
   private exited = false
-  private deliveredText = false
+  private streamed = false
   private resumeTarget: string | null | undefined
   private starting = false
   private candidate: string | undefined
@@ -45,7 +46,7 @@ export class AntigravityRewindLog {
     this.tail = ''
     this.stopped = false
     this.exited = false
-    this.deliveredText = false
+    this.streamed = false
     this.resumeTarget = undefined
     this.starting = false
     this.candidate = undefined
@@ -56,10 +57,6 @@ export class AntigravityRewindLog {
 
   get rootExited(): boolean {
     return this.stopped && this.exited && this.step === undefined
-  }
-
-  textDelivered(): void {
-    if (this.rootExited) this.deliveredText = true
   }
 
   private size(): number {
@@ -123,7 +120,6 @@ export class AntigravityRewindLog {
         } else if (this.reverted && streaming.test(line)) {
           if (streaming.exec(line)![1]!.toLowerCase() === this.from) {
             this.result = { from: this.from, to: this.from }
-            return this.result
           }
           this.reverted = false
         } else if (line.includes('Stopping conversation stream')) {
@@ -132,9 +128,10 @@ export class AntigravityRewindLog {
           this.candidate = undefined
           this.step = undefined
           this.reverted = false
-        } else if (this.rootExited && this.deliveredText && line.includes('Starting new conversation (agent=false)')) {
+        } else if (this.rootExited && line.includes('Starting new conversation (agent=false)')) {
           this.starting = true
           this.candidate = undefined
+          this.streamed = false
         } else if (line.includes('Starting new conversation (agent=true)')) {
           this.starting = false
           this.candidate = undefined
@@ -144,11 +141,13 @@ export class AntigravityRewindLog {
         } else if (this.candidate && streaming.test(line)) {
           const to = streaming.exec(line)![1]!.toLowerCase()
           if (to === this.candidate && to !== this.from) {
-            this.result = { from: this.from, to }
-            return this.result
+            this.streamed = true
+          } else {
+            // A different stream does not identify the selected root.
+            this.candidate = undefined
           }
-          // A different stream does not identify the selected root.
-          this.candidate = undefined
+        } else if (this.streamed && this.candidate && sent.exec(line)?.[1]?.toLowerCase() === this.candidate) {
+          this.result = { from: this.from, to: this.candidate }
         }
       }
     } finally {
