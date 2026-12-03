@@ -93,6 +93,17 @@ afterEach(async () => {
   for (const res of responses.splice(0)) res.destroy()
   await tick()
 })
+it.each(['manual', undefined] as const)(
+  'uses diagnostic redirect policy %s while preserving the CLI default',
+  async (redirect) => {
+    const { startNativeMitm } = await import('./native-mitm')
+    mocks.fetch.mockResolvedValue(new Response('refused', { status: 401 }))
+    await startNativeMitm({ ptySessionId: 'redirect-policy', onEntryUpdate: vi.fn(), redirect })
+    const res = request()
+    await waitFor(() => expect(res.writableFinished).toBe(true))
+    expect(mocks.fetch.mock.calls[0]?.[1]).toMatchObject({ redirect: redirect || 'follow' })
+  },
+)
 
 it('late-old-generation-error cannot close the replacement shared pool', async () => {
   const { startNativeMitm } = await import('./native-mitm')
