@@ -1,10 +1,11 @@
-//! The owner's actions a session records: pointer moves (thinned), hover in
+//! The owner's actions a session records: every pointer move, hover in
 //! and out of page elements, presses, wheel turns, keys, resizes and page
 //! opens; a session's start and end in the panel. The window's listeners
-//! exist only while a session records.
+//! exist from the first paint; the recorder gates admission.
 
 use super::Recorder;
 use crate::app::Browser;
+use crate::origin::{ActionStart, Source};
 use gpui::{
     Context, DispatchPhase, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, ScrollDelta, ScrollWheelEvent, Styled, Window,
@@ -35,6 +36,9 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
             window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
                     let _ = v.update(cx, |b, cx| {
+                        if !b.hud.recording() {
+                            return;
+                        }
                         b.record_pointer("press", e.position, window, cx)
                     });
                 }
@@ -48,15 +52,31 @@ pub fn listeners(cx: &mut Context<Browser>) -> impl IntoElement {
                 }
             });
             let v = view;
-            window.on_mouse_event(move |e: &ScrollWheelEvent, phase, _, cx| {
+            window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
-                    let delta = match e.delta {
-                        ScrollDelta::Pixels(p) => json!({"px": [f32::from(p.x), f32::from(p.y)]}),
-                        ScrollDelta::Lines(l) => json!({"lines": [l.x, l.y]}),
-                    };
-                    let at = [f32::from(e.position.x), f32::from(e.position.y)];
-                    let _ = v.update(cx, |b, _| {
-                        b.record(|r, now| r.action("wheel", now, json!({"at": at, "delta": delta})))
+                    let _ = v.update(cx, |b, cx| {
+                        if !b.hud.recording() {
+                            return;
+                        }
+                        let start = ActionStart::current(window, Source::GestureInertia);
+                        #[cfg(test)]
+                        crate::origin::test_work("wheel");
+                        let delta = match e.delta {
+                            ScrollDelta::Pixels(p) => {
+                                json!({"px": [f32::from(p.x), f32::from(p.y)]})
+                            }
+                            ScrollDelta::Lines(l) => json!({"lines": [l.x, l.y]}),
+                        };
+                        let at = [f32::from(e.position.x), f32::from(e.position.y)];
+                        let target = b.pointed(e.position, window, cx).as_ref().map(element);
+                        b.record(start, |r, start| {
+                            r.action_input(
+                                "wheel",
+                                start,
+                                (r.os_time)(),
+                                json!({"at": at, "delta": delta, "target": target}),
+                            )
+                        })
                     });
                 }
             });
@@ -78,9 +98,9 @@ impl crate::hud::Hud {
 
     /// End the session after writing its last frames, draws and waiting
     /// actions; its last part.
-    pub fn stop_record(&mut self) -> Option<std::path::PathBuf> {
+    pub fn stop_record(&mut self) -> Option<Result<std::path::PathBuf, String>> {
         let r = self.recorder.as_mut()?;
-        r.frames(self.frames.drain(true), &std::mem::take(&mut self.panel));
+        r.last_frames(self.frames.drain(true), &std::mem::take(&mut self.panel));
         let path = self.recorder.take().map(Recorder::stop);
         self.watch();
         path
@@ -104,9 +124,9 @@ impl Drop for crate::hud::Hud {
 
 impl Browser {
     /// Run `f` on the recorder when a session records.
-    pub fn record(&mut self, f: impl FnOnce(&mut Recorder, Instant)) {
+    pub fn record(&mut self, start: ActionStart, f: impl FnOnce(&mut Recorder, ActionStart)) {
         if let Some(r) = self.hud.recorder.as_mut() {
-            f(r, Instant::now());
+            f(r, start);
         }
     }
 
@@ -129,47 +149,56 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let now = Instant::now();
-        let Some(r) = self.hud.recorder.as_mut() else {
+        let start = ActionStart::current(window, Source::ApplicationInput);
+        let Some(_) = self.hud.recorder.as_ref() else {
             return;
         };
-        let moved = action == "move";
-        if moved && !r.thin_move(now) {
-            return;
-        }
         let at = [f32::from(position.x), f32::from(position.y)];
+        #[cfg(test)]
+        crate::origin::test_work("pointer");
         let pointed = self.pointed(position, window, cx);
         let Some(r) = self.hud.recorder.as_mut() else {
             return;
         };
+        let os = (r.os_time)();
         let key = pointed.as_ref().map(|e| e.key);
         if key != r.under {
             let out = r.under;
             r.under = key;
             let target = pointed.as_ref().map(element);
-            r.action("hover", now, json!({"at": at, "out": out, "in": target}));
-        }
-        if !moved {
-            r.action(
-                action,
-                now,
-                json!({"at": at, "target": pointed.as_ref().map(element)}),
+            r.action_input(
+                "hover",
+                start,
+                os,
+                json!({"at": at, "out": out, "in": target, "derived": true}),
             );
-        } else {
-            r.action("move", now, json!({"at": at}));
         }
+        r.action_input(
+            action,
+            start,
+            os,
+            json!({"at": at, "target": pointed.as_ref().map(element)}),
+        );
     }
 
     /// A key the browser saw (its own shortcuts included).
-    pub fn record_key(&mut self, event: &gpui::KeyDownEvent) {
+    pub fn record_key(&mut self, event: &gpui::KeyDownEvent, window: &Window) {
+        let start = ActionStart::current(window, Source::ApplicationInput);
+        #[cfg(test)]
+        crate::origin::test_work("key");
         let key = event.keystroke.unparse();
-        self.record(|r, now| r.action("key", now, json!({"key": key})));
+        self.record(start, |r, start| {
+            r.action_input("key", start, (r.os_time)(), json!({"key": key}))
+        });
     }
 
     /// Start or stop a session (button and F9).
     pub fn toggle_record(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(saved) = self.hud.stop_record() {
-            self.hud.note = Some(format!("RECORD saved {}", saved.display()));
+            self.hud.note = Some(match saved {
+                Ok(path) => format!("RECORD saved {}", path.display()),
+                Err(error) => format!("RECORD FAILED (incomplete file): {error}"),
+            });
         } else {
             let header = super::header(self.current.as_deref(), self.viewport, window, cx);
             match Recorder::start(header) {
@@ -180,9 +209,9 @@ impl Browser {
                 Err(error) => self.hud.note = Some(format!("RECORD failed: {error}")),
             }
         }
-        if self.hud_task.is_none() && self.hud.recorder.is_some() {
-            self.hud_task = Some(crate::hud::start(window, cx));
+        self.sync_hud_timer(window, cx);
+        if self.hud.visible {
+            cx.notify();
         }
-        cx.notify();
     }
 }

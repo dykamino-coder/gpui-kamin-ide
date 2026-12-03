@@ -4285,6 +4285,13 @@ impl Window {
         }
     }
 
+    // KaminIDE patch: recording handlers capture identity before end_input journals it.
+    /// Exact monotonic start of the input dispatch currently calling a handler.
+    #[cfg(feature = "profiler")]
+    pub fn input_dispatch_start(&self) -> Option<profiler::Instant> {
+        self.window_profiler.input_dispatch_start()
+    }
+
     /// Returns a snapshot of the current input-latency histograms.
     #[cfg(feature = "profiler")]
     pub fn input_latency_snapshot(&self) -> profiler::InputLatencySnapshot {

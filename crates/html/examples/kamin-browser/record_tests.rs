@@ -16,13 +16,13 @@ use std::{path::PathBuf, time::Duration};
 const PAGE: &str = "<style>body{margin:0}a{display:block;width:200px;height:60px;color:#00f}\
     a:hover{color:#f00;text-decoration:underline}</style><a id=l class=go href=#x>link</a>";
 
-fn draw(cx: &mut VisualTestContext) {
+pub(super) fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
 /// A window on `PAGE`, its draws made with the engine journal on (F4)
 /// before the session starts; the draw the session starts at.
-fn open(cx: &mut TestAppContext) -> (Entity<Browser>, &mut VisualTestContext, u64) {
+pub(super) fn open(cx: &mut TestAppContext) -> (Entity<Browser>, &mut VisualTestContext, u64) {
     let (view, cx) = cx.add_window_view(|window, cx| {
         let fonts = FontContext::new(cx.text_system().clone());
         Browser::new(None, fonts, window, cx)
@@ -49,7 +49,7 @@ fn open(cx: &mut TestAppContext) -> (Entity<Browser>, &mut VisualTestContext, u6
     (view, cx, first)
 }
 
-fn read(path: &PathBuf) -> (String, Vec<Value>) {
+pub(super) fn read(path: &PathBuf) -> (String, Vec<Value>) {
     let text = std::fs::read_to_string(path).unwrap();
     let _ = std::fs::remove_file(path);
     let lines = text
@@ -105,6 +105,7 @@ fn a_session_records_actions_with_their_element_and_the_engine_answer(cx: &mut T
     let press = action("press").unwrap_or_else(|| panic!("a press: {text}"));
     assert_eq!(press["target"]["tag"], "a", "{text}");
     let wheel = action("wheel").unwrap_or_else(|| panic!("a wheel: {text}"));
+    assert_eq!(wheel["target"]["id"], "l", "{text}");
     assert!(action("release").is_some(), "{text}");
     // Draws from before the session are not its own.
     assert!(kind("rebuild").count() > 0, "{text}");
@@ -144,4 +145,71 @@ fn a_closed_window_ends_its_session(cx: &mut TestAppContext) {
     let end = lines.last().unwrap();
     assert_eq!(end["kind"], "end", "{text}");
     assert!(lines.iter().any(|l| l["action"] == "hover"), "{text}");
+}
+
+#[gpui::test]
+fn hidden_recording_restarts_sampling_without_notifying_the_panel(cx: &mut TestAppContext) {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (view, cx, _) = open(cx);
+    cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_hud(window, cx)));
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(view.read(cx).hud.panel.is_empty()));
+    let first = cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            let path = v.hud.recorder.as_ref().unwrap().path.clone();
+            v.toggle_record(window, cx);
+            assert!(v.hud_task.is_none());
+            path
+        })
+    });
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    cx.update(|window, cx| view.update(cx, |v, cx| v.toggle_record(window, cx)));
+    cx.executor().advance_clock(Duration::from_millis(1100));
+    cx.run_until_parked();
+    let second = cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            let path = v.hud.recorder.as_ref().unwrap().path.clone();
+            v.toggle_record(window, cx);
+            path
+        })
+    });
+    for path in [first, second] {
+        let (_, rows) = read(&path);
+        assert!(rows.iter().any(|r| r["kind"] == "load"), "{rows:?}");
+    }
+}
+
+#[gpui::test]
+fn fast_pointer_transitions_keep_targets_and_dispatch_relationship(cx: &mut TestAppContext) {
+    let _one = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (view, cx, _) = open(cx);
+    let left = cx.update(|_, cx| 1200. - view.read(cx).viewport.0);
+    let inside = point(px(left + 20.), px(viewport::TOOLBAR_HEIGHT + 20.));
+    let outside = point(px(left + 300.), px(viewport::TOOLBAR_HEIGHT + 100.));
+    for position in [inside, outside, inside] {
+        cx.simulate_mouse_move(position, None, Modifiers::default());
+    }
+    let path = cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            let path = v.hud.recorder.as_ref().unwrap().path.clone();
+            v.toggle_record(window, cx);
+            path
+        })
+    });
+    let (_, rows) = read(&path);
+    let moves: Vec<_> = rows.iter().filter(|r| r["action"] == "move").collect();
+    assert_eq!(moves.len(), 3, "{rows:?}");
+    assert_eq!(moves[2]["target"]["id"], "l");
+    let hovers: Vec<_> = rows.iter().filter(|r| r["action"] == "hover").collect();
+    assert_eq!(hovers.len(), 3, "{rows:?}");
+    for hover in hovers {
+        assert_eq!(hover["derived"], true);
+        assert!(
+            moves
+                .iter()
+                .any(|m| m["dispatch_id"] == hover["dispatch_id"])
+        );
+    }
 }

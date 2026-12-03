@@ -218,6 +218,17 @@ pub enum SerializedHangContributor {
         /// How many other events in the interval contain this one.
         depth: usize,
     },
+    /// Zero-duration attribution, never foreground work.
+    InputFrame {
+        /// The window invalidated by the dispatch.
+        window_id: u64,
+        /// The dispatch's start since app startup.
+        input_start_ms: f64,
+        /// The responding draw's start since app startup.
+        start_ms: f64,
+        /// Containing events; the attribution itself consumes no time.
+        depth: usize,
+    },
     /// A window draw.
     Draw {
         /// The window that was drawn.
@@ -372,6 +383,16 @@ impl SerializedHangContributor {
                 caused_invalidation: timing.caused_invalidation,
                 depth,
             },
+            ForegroundEvent::InputFrame {
+                window_id,
+                input_start,
+                draw_start,
+            } => Self::InputFrame {
+                window_id: window_id.as_u64(),
+                input_start_ms: since_startup(*input_start),
+                start_ms: since_startup(*draw_start),
+                depth,
+            },
             ForegroundEvent::Draw(timing) => Self::Draw {
                 window_id: timing.window_id.as_u64(),
                 start_ms: since_startup(timing.draw_start),
@@ -453,7 +474,12 @@ impl HangIncident {
             if spend < frame_budget {
                 return None;
             }
-            contributors = snapshot.events.clone();
+            contributors = snapshot
+                .events
+                .iter()
+                .filter(|event| !matches!(event, ForegroundEvent::InputFrame { .. }))
+                .copied()
+                .collect();
             HangTrigger::Budget
         } else {
             HangTrigger::Threshold
