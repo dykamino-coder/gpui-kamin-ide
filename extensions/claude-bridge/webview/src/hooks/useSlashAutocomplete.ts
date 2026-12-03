@@ -1,18 +1,21 @@
 import { useState, useCallback } from 'preact/hooks'
 import { SLASH_COMMANDS, type SlashCommand } from '../components/chat-header/slash-commands'
 import { installedSkills } from '../signals/ui'
+import { engineInfo } from '../signals/agent'
+import { activeTabId, tabs } from '../signals/tabs'
 
-// Memoize the merged command list so we don't rebuild the array + Set on every
-// keystroke. Keyed by the skills-signal reference — installedSkills is
-// replaced whole-array when the list changes, so identity is enough.
-const builtInSet = new Set(SLASH_COMMANDS.map(c => c.name))
+// Cache both snapshots: switching engines must replace the native catalog even
+// when the installed skills have not changed.
+let cachedBuiltInsRef: readonly SlashCommand[] | null = null
 let cachedSkillsRef: SlashCommand[] | null = null
 let cachedMerged: SlashCommand[] = SLASH_COMMANDS.slice()
-function getMergedCommands(skills: SlashCommand[]): SlashCommand[] {
-  if (cachedSkillsRef === skills) return cachedMerged
+function getMergedCommands(builtIns: readonly SlashCommand[], skills: SlashCommand[]): SlashCommand[] {
+  if (cachedBuiltInsRef === builtIns && cachedSkillsRef === skills) return cachedMerged
+  cachedBuiltInsRef = builtIns
   cachedSkillsRef = skills
+  const builtInSet = new Set(builtIns.map(c => c.name))
   const dedup = skills.filter(s => !builtInSet.has(s.name))
-  cachedMerged = dedup.length === 0 ? SLASH_COMMANDS.slice() : [...SLASH_COMMANDS, ...dedup]
+  cachedMerged = [...builtIns, ...dedup]
   return cachedMerged
 }
 
@@ -46,9 +49,9 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
     }
 
     const query = value.toLowerCase()
-    // Merged list (built-ins + dedup'd skills) is memoized per skills snapshot
-    // so we don't rebuild the 280+-item array on every keystroke.
-    const all = getMergedCommands(installedSkills.value)
+    const tab = tabs.value.find(tab => tab.id === activeTabId.value)
+    const builtIns = engineInfo(tab?.engine).slashCommands ?? SLASH_COMMANDS
+    const all = getMergedCommands(builtIns, installedSkills.value)
     // Match against full name OR the short skill slug (trailing segment after
     // the last `:` for plugin-namespaced commands). Lets users type
     // `/env-setup` and still find `/plugin:mcp-pipes@ai-hub:env-setup`.

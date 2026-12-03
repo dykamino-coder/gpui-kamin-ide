@@ -1027,7 +1027,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     const { getSession } = await import('./session-core')
     await withChat({ cwd: '/work/project', model: 'fake-google-model' }, async ({ client, sessionId }) => {
       const modes = await client.next((f) => f.type === 'session:claude-permissions' && f.available?.includes('plan'))
-      expect(modes.available).toEqual(['default', 'plan'])
+      expect(modes.available).toEqual(['default', 'acceptEdits', 'plan'])
 
       // agy names the conversation at start but writes nothing until the first
       // turn: the mode change restarts the chat afresh, not on a missing conversation.
@@ -1179,7 +1179,9 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(waiting.state).toBe('queued')
       expect(await storedRequests(sessionId)).toEqual(['first'])
       client.send({ type: 'session:input', data: '\x1b' })
-      await client.next(receipt('p-rewind', (f) => f.committed === true))
+      const cancelled = await client.next(receipt('p-rewind', (f) => f.state === 'cancelled'))
+      expect(cancelled.committed).toBeUndefined()
+      expect(cancelled.rejected).toBeUndefined()
       await client.next(
         receipt('p-2', (f) => f.state === 'read'),
         20_000,
@@ -1298,7 +1300,9 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       client.send({ type: 'session:input', data: '\x1b[A' })
       await new Promise((resolve) => setTimeout(resolve, 200))
       client.send({ type: 'session:input', data: '\x1b' })
-      await client.next(receipt('a-rewind', (f) => f.committed === true))
+      const cancelled = await client.next(receipt('a-rewind', (f) => f.state === 'cancelled'))
+      expect(cancelled.committed).toBeUndefined()
+      expect(cancelled.rejected).toBeUndefined()
       const at = client.frames.length
       client.send({ type: 'session:submitText', data: 'after the picker', submissionId: 'a-2' })
       await client.next(

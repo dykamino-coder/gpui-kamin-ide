@@ -1950,7 +1950,11 @@ export class ConnectionManager {
       noteClaudePermissions: (value, id) => {
         // Only an engine with session permission modes has them (an engine
         // with collaboration modes reports those through noteCollaboration).
-        if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) this.claudePermissions = value
+        if (id === undefined || (id === this.getSessionId() && this.engineModes() === 'session')) {
+          this.claudePermissions = value
+          const info = ConnectionManager.engines.find(info => info.id === this.getEngine())
+          if (info?.workspacePermissionsFollowMode && value?.selected) this.setPermissionMode(value.selected)
+        }
       },
       noteCollaboration: (value, id) => { if (!id || id === this.getSessionId()) this.codexCollaboration = value },
       noteEngines: (engines) => { if (engines.length) ConnectionManager.engines = engines },

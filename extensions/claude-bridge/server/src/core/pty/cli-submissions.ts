@@ -375,21 +375,23 @@ export class CliSubmissions {
     const command = SLASH_COMMAND.test(item.userText)
     if (command) {
       item.state = 'fallback'
+      let settled = false
       trackTerminalCommand(this.session, item.id, item.userText, item.createdAt, (outcome) => {
+        settled = true
         // This queue owns the final outcome and its replay retention.
         if ('committed' in outcome) {
           item.committed = true
           item.warning = undefined
         } else {
           item.state = 'cancelled'
-          item.rejected = true
-          item.warning = outcome.warning
+          item.rejected = 'rejected' in outcome || undefined
+          item.warning = 'warning' in outcome ? outcome.warning : undefined
         }
         if (this.dispatching === item.id) this.dispatching = undefined
         this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
         this.emit(item)
       })
-      if (item.committed || item.rejected) return
+      if (settled) return
       if (!sessionStartCommand(item.userText, this.session)) item.committed = true
       if (this.dispatching === item.id) this.dispatching = undefined
       this.emit(item)

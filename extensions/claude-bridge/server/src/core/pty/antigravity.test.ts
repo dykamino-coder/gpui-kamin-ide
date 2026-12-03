@@ -1915,35 +1915,41 @@ describe('Antigravity model and effort through its driver', () => {
 })
 
 describe('Antigravity permission modes, launch flags and native data', () => {
-  it('launches the picked mode as agy --mode, then the debug log and the session flags, and reports the modes', async () => {
-    vi.stubEnv('BRIDGE_CLI_DEBUG_LOG', '1')
-    const cli = await start({ config: { permissionMode: 'plan', extraArgs: ['--add-dir', '/fake/extra'] } })
-    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual([
-      '--mode',
-      'plan',
-      '--model',
-      'fake-google-model',
-      '--log-file',
-      path.join(cli.session.settingsDir, 'cli-debug.log'),
-      '--add-dir',
-      '/fake/extra',
-    ])
-    const { AGY_PERMISSION_MODES } = await import('./antigravity-launch')
-    expect(cli.session.permissionModes).toEqual(AGY_PERMISSION_MODES)
-    const { publishClaudePermissions } = await import('./claude-permissions')
-    publishClaudePermissions(cli.session)
-    expect(cli.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
-      available: ['default', 'plan'],
-      selected: 'plan',
-      requested: 'plan',
-    })
-    const { engineModeChangeBlocker } = await import('./permission-modes')
-    expect(engineModeChangeBlocker(cli.session, 'bypassPermissions')).toBe('This engine has no such permission mode.')
-    // agy's accept-edits would change nothing for gateway tools: not offered.
-    expect(engineModeChangeBlocker(cli.session, 'acceptEdits')).toBe('This engine has no such permission mode.')
-    expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
-  }, 40000)
+  it.each([
+    ['plan', 'plan'],
+    ['acceptEdits', 'accept-edits'],
+  ])(
+    'launches %s as agy --mode %s, then the debug log and session flags, and reports the modes',
+    async (mode, flag) => {
+      vi.stubEnv('BRIDGE_CLI_DEBUG_LOG', '1')
+      const cli = await start({ config: { permissionMode: mode, extraArgs: ['--add-dir', '/fake/extra'] } })
+      const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+      expect(argv).toEqual([
+        '--mode',
+        flag,
+        '--model',
+        'fake-google-model',
+        '--log-file',
+        path.join(cli.session.settingsDir, 'cli-debug.log'),
+        '--add-dir',
+        '/fake/extra',
+      ])
+      const { AGY_PERMISSION_MODES } = await import('./antigravity-launch')
+      expect(cli.session.permissionModes).toEqual(AGY_PERMISSION_MODES)
+      const { publishClaudePermissions } = await import('./claude-permissions')
+      publishClaudePermissions(cli.session)
+      expect(cli.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
+        available: ['default', 'acceptEdits', 'plan'],
+        selected: mode,
+        requested: mode,
+      })
+      const { engineModeChangeBlocker } = await import('./permission-modes')
+      expect(engineModeChangeBlocker(cli.session, 'bypassPermissions')).toBe('This engine has no such permission mode.')
+      expect(engineModeChangeBlocker(cli.session, 'acceptEdits')).toBeUndefined()
+      expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
+    },
+    40000,
+  )
 
   it("publishes the account's quota windows to the chat's limits row, at start and after a turn", async () => {
     const cli = await start()
@@ -2079,12 +2085,11 @@ describe('Antigravity permission modes, launch flags and native data', () => {
       .toBe(point)
   }, 60000)
 
-  it('resumes in default a conversation whose stored mode agy does not offer', async () => {
+  it('resumes a conversation in its confirmed acceptEdits mode', async () => {
     const cli = await start()
     cli.session.pty.write('hello\r')
     await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
     const id = cli.session.cliConversationId!
-    // acceptEdits, as an older build kept it for this conversation.
     const { retainModeSelection } = await import('./permission-selections')
     retainModeSelection('fixture', id, 'acceptEdits', [cli.session.settingsDir, id])
     const done = exited(cli.session)
@@ -2093,14 +2098,13 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     const resumed = await start({ resume: cli.session })
     const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
     expect(argv).toContain('--conversation')
-    expect(argv).not.toContain('--mode')
+    expect(argv.slice(argv.indexOf('--mode'), argv.indexOf('--mode') + 2)).toEqual(['--mode', 'accept-edits'])
     expect(resumed.session.state).toBe('running')
-    // The mode the chat shows is the one it runs, not the stale pick.
     const { publishClaudePermissions } = await import('./claude-permissions')
     publishClaudePermissions(resumed.session)
     expect(resumed.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
-      available: ['default', 'plan'],
-      selected: 'default',
+      available: ['default', 'acceptEdits', 'plan'],
+      selected: 'acceptEdits',
     })
   }, 40000)
 

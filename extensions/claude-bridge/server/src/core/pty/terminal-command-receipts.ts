@@ -11,7 +11,7 @@ import { engineDriver } from './engine-drivers'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
-export type TerminalCommandOutcome = { committed: true } | { rejected: true; warning: string }
+export type TerminalCommandOutcome = { committed: true } | { rejected: true; warning: string } | { cancelled: true }
 
 export interface PendingCommand {
   id: string
@@ -35,7 +35,7 @@ const settled = new WeakMap<PtySession, Record<string, unknown>[]>()
 const delivered = new WeakMap<PtySession, (command: PendingCommand) => void>()
 const observers = new WeakSet<PtySession>()
 
-/** A driver that reports when its CLI ran these commands (agy: /rewind's picker closed). */
+/** A driver that observes the native command's completion or cancellation. */
 export function driverSettles(session: PtySession, onDelivered?: (command: PendingCommand) => void): void {
   observers.add(session)
   if (onDelivered) delivered.set(session, onDelivered)
@@ -124,6 +124,14 @@ export function refuseTerminalCommand(
     list?.findIndex((item) => item.source === source && (commandId === undefined || item.id === commandId)) ?? -1
   if (index < 0) return false
   finish(session, list![index]!, { rejected: true, warning: reason })
+  return true
+}
+
+/** Dismissing a native picker is final, but neither a commit nor a refusal. */
+export function cancelTerminalCommand(session: PtySession, source: SessionStartSource): boolean {
+  const item = pending.get(session)?.find((item) => item.source === source)
+  if (!item) return false
+  finish(session, item, { cancelled: true })
   return true
 }
 

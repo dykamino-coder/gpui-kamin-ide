@@ -21,6 +21,7 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
+import { ANTIGRAVITY_CHAT_COMMANDS } from './antigravity-chat-commands'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
@@ -89,6 +90,11 @@ export interface EngineChatTraits {
   readonly consoleWaitsForOutput: boolean
   /** The limits row says when the server has no plan windows for a chat. */
   readonly saysNoPlanLimits: boolean
+  /** Native interactive commands. Absent: the legacy Claude catalog. An empty
+   *  list deliberately offers no built-ins; installed skills remain available. */
+  readonly slashCommands?: readonly { name: string; description: string }[]
+  /** The native CLI delegates permission enforcement to the client gateway. */
+  readonly workspacePermissionsFollowMode?: boolean
 }
 
 // Names found in the official 1.5.20 binary, meaning inferred from the name
@@ -325,6 +331,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       newChats: 'New chats run the Antigravity CLI',
       cliName: 'Antigravity CLI',
       modes: 'session',
+      workspacePermissionsFollowMode: true,
+      slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
       reportsEffort: true,
       consoleModeHint: null,
       consoleWaitsForOutput: false,

@@ -12,7 +12,7 @@ import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
-import { forgetClaudeMode, isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
+import { isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
 import {
@@ -42,7 +42,12 @@ import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } fro
 import { AntigravityTranscript } from './antigravity-transcript'
 import { antigravityTitle } from './antigravity-title'
 import { autoCompactThreshold } from './auto-compact'
-import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
+import {
+  cancelTerminalCommand,
+  driverSettles,
+  refuseTerminalCommand,
+  settleTerminalCommand,
+} from './terminal-command-receipts'
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
@@ -104,11 +109,11 @@ const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcr
  *  its only tools are the Bridge gateway's and the mode is what the gateway's
  *  PreToolUse gate does with them: `plan` runs only read-only tools (their
  *  MCP readOnlyHint), `default` passes every tool to the client's permission
- *  policy. agy's accept-edits would change nothing there — the client's
- *  workspace policy already decides whether an edit asks — so it is not
- *  offered as a mode of its own. */
+ *  policy. The registry tells the client to apply the confirmed mode to that
+ *  policy too: accept-edits permits edits but still asks for other tools. */
 const AGY_MODE_FLAGS: Readonly<Record<string, readonly string[]>> = {
   default: [],
+  acceptEdits: ['--mode', 'accept-edits'],
   plan: ['--mode', 'plan'],
 }
 /** What the gateway tells agy when plan mode refuses a tool. */
@@ -1018,24 +1023,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pendingEffort = config.model ? undefined : config.effort
     // A resumed conversation runs the permission mode last picked in it.
     if (!config.permissionMode && config.resumeConversationId) {
-      const restored = restoredClaudeMode(
+      config.permissionMode = restoredClaudeMode(
         launch.tokenId,
         config.resumeConversationId,
         settingsDir,
         host.followCompactLinks,
       )
-      // A pick agy no longer offers (acceptEdits, kept by an older build)
-      // resumes in default instead of failing the chat.
-      // The stale pick is dropped, so the next resume neither warns again nor
-      // shows it: the chat runs, and reports, default.
-      if (restored && !Object.hasOwn(AGY_MODE_FLAGS, restored)) {
-        warnLog('Antigravity resumes a stored mode it does not offer in default', { mode: restored.slice(0, 32) })
-        try {
-          forgetClaudeMode(launch.tokenId, config.resumeConversationId)
-        } catch {
-          /* unreadable store: the warning repeats on the next resume */
-        }
-      } else config.permissionMode = restored
     }
     if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))
       throw new Error(`Unsupported Antigravity permission mode: ${config.permissionMode.slice(0, 32)}`)
@@ -1054,8 +1047,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     const write = pty.write.bind(pty)
+    let rewindPicker: { selected: boolean } | undefined
     pty.write = (data) => {
-      identity.input(typeof data === 'string' ? data : data.toString('utf8'))
+      const text = typeof data === 'string' ? data : data.toString('utf8')
+      identity.input(text)
+      // Only Enter confirms a selection in agy's picker. Esc/Ctrl+C close it
+      // without selecting anything (interactive 1.5.20); arrows do neither.
+      if (rewindPicker && /[\r\n]/.test(text)) rewindPicker.selected = true
       write(data)
     }
     pty.onExit(stop)
@@ -1111,17 +1109,19 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       }
     })
     prepareAtFirstPrompt(session, (control) => loadBridgeTools(prompt, control))
-    // agy's /rewind opens its "Rewind Conversation" picker (live 1.5.20); the
-    // command has run once agy's prompt footer is back, whether a message was
-    // picked (the next one forks the projection) or Esc closed it.
+    // The prompt returning closes the picker, not necessarily a rewind. Only
+    // its confirmed selection commits; dismissal must not restore a draft.
     void (async () => {
-      while (!cliLife.signal.aborted)
-        if (
-          (await nextOutput(AGY_REWIND_PICKER, REWIND_WATCH_MS, cliLife.signal)) &&
-          (await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)) &&
-          session
-        )
-          settleTerminalCommand(session, 'rewind', nativeId)
+      while (!cliLife.signal.aborted) {
+        if (!(await nextOutput(AGY_REWIND_PICKER, REWIND_WATCH_MS, cliLife.signal))) continue
+        rewindPicker = { selected: false }
+        const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
+        if (closed && session) {
+          if (rewindPicker.selected) settleTerminalCommand(session, 'rewind', nativeId)
+          else cancelTerminalCommand(session, 'rewind')
+        }
+        rewindPicker = undefined
+      }
     })()
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
