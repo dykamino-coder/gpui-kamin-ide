@@ -24,9 +24,10 @@ def exact_time(value, t):
         return False
     micros = (abs(timestamp) + 500) // 1000 * (-1 if timestamp < 0 else 1)
     emitted = Decimal(micros).scaleb(-3)
-    # Past the integer precision of the display f64, only at_ns owns time.
+    # Millisecond f64 spacing exceeds the microsecond grid at 2**43 ms.
+    # Beyond that display precision, only at_ns owns time.
     # Admission derives the row time below; no float round trip is authoritative.
-    return abs(micros) > 2**53 or emitted == observed
+    return abs(micros) >= (2**43) * 1000 or emitted == observed
 
 
 def nanoseconds(value):

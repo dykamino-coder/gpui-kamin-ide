@@ -1,12 +1,21 @@
 """Exact autonomous times must agree with the producer's rounded row time."""
 
 import random
+from decimal import Decimal
 from record_session.identity import exact_time
 
 from test_regressions import RegressionTests
 
 
 class TimestampIntegrityTests(RegressionTests):
+    def test_millisecond_display_precision_cannot_reject_nanosecond_authority(self):
+        for offset in range(-100, 101):
+            micros = (2**43) * 1000 + offset
+            for sign in (-1, 1):
+                with self.subTest(offset=offset, sign=sign):
+                    display = Decimal(str(sign * micros / 1000))
+                    self.assertTrue(exact_time(str(sign * micros * 1000), display))
+
     def test_exact_time_uses_producer_grid_and_half_away_from_zero(self):
         for t, ns in [(1.0004, "1000400"), (0, "500"), (1, "1000500"),
                       (-1, "-1000500"), (-0.0004, "-400")]:

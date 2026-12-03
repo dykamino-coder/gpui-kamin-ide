@@ -86,7 +86,13 @@ fn writer_nanosecond_grid_remains_exact_in_the_repository_reader() {
     // Windows Instant cannot precede uptime zero; shift the test origin forward.
     r.started += Duration::from_nanos(u64::MAX);
     let mut grid = vec![0, 1, 499, 500, 501, 999, 1000, 125_000_500, u64::MAX];
-    for boundary in [1_u64 << 32, 1 << 53, 1 << 63, u64::MAX - 1000] {
+    for boundary in [
+        1_u64 << 32,
+        1 << 53,
+        (1 << 43) * 1_000_000,
+        1 << 63,
+        u64::MAX - 1000,
+    ] {
         grid.extend((0..=1000).step_by(100).map(|n| boundary.saturating_add(n)));
     }
     for nanos in grid {
