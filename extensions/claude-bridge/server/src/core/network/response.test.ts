@@ -117,6 +117,26 @@ it('extracts only bounded sanitized diagnostic fields and preserves MITM upstrea
   expect(serviceReason({ ...diagnostic, body: '<html>secret</html>' })).toBe('')
 })
 
+it.each([
+  ['<title>Access &amp; policy denied</title><p>ERR_ACCESS_DENIED</p>', 'Access & policy denied · ERR_ACCESS_DENIED'],
+  ['<p> </p><p><b>Access</b>&nbsp;denied &#40;policy&#x29;</p>', 'Access denied (policy)'],
+  ['<script><p>secret</p></script><style><p>secret</p></style><!--<p>secret</p>--><p>Denied</p>', 'Denied'],
+  ['<html><h1>Unstructured error</h1></html>', ''],
+])('extracts readable HTML denial diagnostics: %s', (body, expected) => {
+  expect(serviceReason({ ...response(403, {}), headers: { 'content-type': 'text/html; charset=utf-8' }, body })).toBe(
+    expected,
+  )
+})
+it('bounds HTML denial diagnostics before exposing them', () => {
+  const reason = serviceReason({
+    ...response(403, {}),
+    headers: { 'content-type': 'text/html' },
+    body: `<title>Access denied</title><p>${'x'.repeat(1000)}</p>`,
+  })
+  expect(reason).toHaveLength(600)
+  expect(reason).not.toContain('<')
+})
+
 it('requires ChatGPT producer evidence and marks generic Google denials explicitly', () => {
   const models = rows.find((row) => new URL(row.url).hostname === 'chatgpt.com')!
   const answer = response(401, { detail: 'Unauthorized' })

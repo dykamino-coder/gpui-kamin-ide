@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { expect, it, vi } from 'vitest'
 import { ADMIN_ENGINES } from '../engine/engines'
 import { NetworkCheck, networkInventory, type NetworkInventory } from './check'
-import type { NetworkEndpoint, NetworkResult } from '../../shared/network-check'
+import { networkProxyLabel, type NetworkEndpoint, type NetworkResult } from '../../shared/network-check'
 import type { NetworkTransport } from './transport'
 import { registerNetworkCheckRoutes } from '../dashboard/controllers/network-check'
 
@@ -73,15 +73,18 @@ it('uses identical idle/running/completed row contracts for every registry engin
   })
   const service = new NetworkCheck(inventory, probe, 6, 1000)
   const idle = await service.get()
+  expect(networkProxyLabel(idle)).toBe('Not checked')
   expect(idle.groups.map((group) => group.rows[0]?.state)).toEqual(ADMIN_ENGINES.map(() => 'idle'))
   const [first, second] = await Promise.all([service.start(), service.start()])
   expect(first.id).toBe(second.id)
   expect((await service.start()).id).toBe(first.id)
   await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(ADMIN_ENGINES.length))
   expect(first.groups.every((group) => group.rows[0]?.state === 'running')).toBe(true)
+  expect(networkProxyLabel(first)).toBe('Checking routes…')
   release()
   await vi.waitFor(() => expect(first.running).toBe(false))
   expect(first.finishedAt).toBeTruthy()
+  expect(networkProxyLabel(first)).toBe('Direct connection')
   expect(first.groups.every((group) => group.rows[0]?.result === result && group.rows[0]?.state === 'done')).toBe(true)
   expect((await service.start()).id).not.toBe(first.id)
 })
@@ -111,7 +114,7 @@ it('summarizes actual mixed routes and replaces them only on the next run', asyn
       transport: { ...transport, proxy: index === 1 ? proxy : undefined, source: 'Environment: ALL_PROXY' },
     }))
   const service = new NetworkCheck(items, async () => result)
-  expect((await service.get()).currentProxy.pending).toBe(true)
+  expect(networkProxyLabel(await service.get())).toBe('Not checked')
   const snapshot = await service.start()
   await vi.waitFor(() => expect(snapshot.running).toBe(false))
   proxy = ''
@@ -121,7 +124,7 @@ it('summarizes actual mixed routes and replaces them only on the next run', asyn
   expect(JSON.stringify(refreshed)).not.toContain('secret')
   const next = await service.start()
   await vi.waitFor(() => expect(next.running).toBe(false))
-  expect(next.currentProxy).toMatchObject({ enabled: false, applies: false, mixed: false, pending: false })
+  expect(next.currentProxy).toMatchObject({ enabled: false, applies: false, mixed: false })
   expect(next.groups.every((group) => !group.rows[0]?.route.applies)).toBe(true)
 })
 it('invalidates completed results when account mode changes the origin inventory', async () => {
@@ -135,6 +138,8 @@ it('invalidates completed results when account mode changes the origin inventory
   url = 'https://api-key.test/'
   const refreshed = await service.get()
   expect(refreshed.id).toBeNull()
+  expect(refreshed.running).toBe(false)
+  expect(networkProxyLabel(refreshed)).toBe('Not checked')
   expect(refreshed.finishedAt).toBeNull()
   expect(
     refreshed.groups.every((group) =>

@@ -24,7 +24,7 @@ export async function networkInventory(): Promise<NetworkInventory[]> {
   )
 }
 
-function proxySummary(routes: NetworkRoute[], pending = false): NetworkRoute {
+function proxySummary(routes: NetworkRoute[]): NetworkRoute {
   const enabled = routes.filter((route) => route.applies)
   return {
     enabled: enabled.length > 0,
@@ -33,7 +33,6 @@ function proxySummary(routes: NetworkRoute[], pending = false): NetworkRoute {
     applies: enabled.length > 0,
     tlsVerify: routes.every((route) => route.tlsVerify),
     mixed: enabled.length > 0 && enabled.length < routes.length,
-    pending,
   }
 }
 
@@ -75,7 +74,7 @@ export class NetworkCheck {
         startedAt: null,
         finishedAt: null,
         groups,
-        currentProxy: proxySummary([], true),
+        currentProxy: proxySummary([]),
       },
     }
   }

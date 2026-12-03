@@ -77,11 +77,19 @@ it('distinguishes visible and accessible device authorization operations', () =>
     'auth.openai.com · Token exchange',
   ])
 })
-it('names actual direct, mixed, proxy and pending routes', () => {
-  expect(networkProxyLabel({ ...route, enabled: false, applies: false })).toBe('Direct connection')
-  expect(networkProxyLabel({ ...route, mixed: true })).toBe('Mixed: direct and proxy proxy.example:8080')
-  expect(networkProxyLabel(route)).toBe('On proxy.example:8080')
-  expect(networkProxyLabel({ ...route, pending: true })).toBe('Checking routes…')
+it('derives unchecked, running and completed headings from the run state', () => {
+  const snapshot = { id: null, running: false, currentProxy: route }
+  expect(networkProxyLabel(snapshot)).toBe('Not checked')
+  expect(networkProxyLabel({ ...snapshot, running: true })).toBe('Checking routes…')
+  const completed = { ...snapshot, id: 'completed' }
+  expect(networkProxyLabel(completed)).toBe('On proxy.example:8080')
+  expect(networkProxyLabel({ ...completed, running: true })).toBe('Checking routes…')
+  expect(networkProxyLabel({ ...completed, currentProxy: { ...route, enabled: false, applies: false } })).toBe(
+    'Direct connection',
+  )
+  expect(networkProxyLabel({ ...completed, currentProxy: { ...route, mixed: true } })).toBe(
+    'Mixed: direct and proxy proxy.example:8080',
+  )
 })
 it.each(['HTTP_BODY_LIMIT', 'ECONNRESET', 'ETIMEDOUT'])('includes HTTP status in a failed-body tooltip: %s', (code) => {
   expect(networkErrorDetail({ ...row('auth', true, false).result!, status: 401, code })).toContain('HTTP 401')

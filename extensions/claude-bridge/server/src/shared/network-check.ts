@@ -27,7 +27,6 @@ export interface NetworkRoute {
   tlsVerify: boolean
   chain?: string
   mixed?: boolean
-  pending?: boolean
 }
 export interface NetworkCertificate {
   subject: string
@@ -85,8 +84,10 @@ export function networkAddressLabel(row: NetworkEndpoint): string {
   return row.displayLabel ? `${host} · ${row.displayLabel}` : host
 }
 
-export function networkProxyLabel(route: NetworkRoute): string {
-  if (route.pending) return 'Checking routes…'
+export function networkProxyLabel(snapshot: Pick<NetworkSnapshot, 'id' | 'running' | 'currentProxy'>): string {
+  if (snapshot.running) return 'Checking routes…'
+  if (snapshot.id === null) return 'Not checked'
+  const route = snapshot.currentProxy
   if (route.mixed) return `Mixed: direct and proxy ${route.address}`
   return route.applies ? `On ${route.address}` : 'Direct connection'
 }

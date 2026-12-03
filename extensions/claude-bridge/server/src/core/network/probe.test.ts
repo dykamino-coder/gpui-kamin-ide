@@ -339,6 +339,16 @@ it.each(['length', 'chunked', 'close'])('shows a sanitized CONNECT denial body, 
   expect(result.error).not.toContain('private-token')
   expect(networkErrorDetail(result)).toContain('HTTP 502')
 })
+it('retains the readable reason from a Squid ERR_ACCESS_DENIED CONNECT page', async () => {
+  const body =
+    '<!DOCTYPE html><html><head><title>ERROR: The requested URL could not be retrieved</title></head><body><p>The following error was encountered:</p><div id="error"><p><b>Access Denied.</b> ERR_ACCESS_DENIED</p></div><script>private-script</script></body></html>'
+  denial = `HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
+  const result = await check(address(), { ...route(true), proxy: `http://127.0.0.1:${proxyPort}` })
+  expect(result).toMatchObject({ reachable: false, stage: 'Proxy CONNECT', status: 403, code: '403' })
+  expect(result.error).toContain('Access Denied. ERR_ACCESS_DENIED')
+  expect(result.error).not.toMatch(/<|private-script/)
+  expect(networkErrorDetail(result)).toContain('HTTP 403')
+})
 it.each([false, true])('only confirms a service with non-generic evidence, generic=%s', async (genericResponse) => {
   expect(await probeAddress({ ...target(address('401')), genericResponse }, route(false))).toMatchObject({
     reachable: true,

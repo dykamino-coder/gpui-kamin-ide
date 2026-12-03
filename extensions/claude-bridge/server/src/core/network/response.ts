@@ -82,6 +82,28 @@ export function serviceAnswered(endpoint: NetworkEndpoint, response: ServiceResp
   })
 }
 
+function htmlReason(body: string): string {
+  // Страницы отказа Squid содержат причину в title/абзацах; код и разметка не нужны в подсказке.
+  const html = body.replace(/<!--[^]*?-->|<script\b[^]*?<\/script\s*>|<style\b[^]*?<\/style\s*>/gi, '')
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+  return [...html.matchAll(/<(title|p)\b[^>]*>([^]*?)<\/\1\s*>/gi)]
+    .map((match) =>
+      match[2]!
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (entity, name: string) => {
+          if (!name.startsWith('#')) return entities[name.toLowerCase()] || entity
+          const code = name[1]?.toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1))
+          return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' '
+        })
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(' · ')
+    .slice(0, 600)
+}
+
 /** Only error fields, never arbitrary account data or successful response bodies. */
 export function serviceReason(response: ServiceResponse): string {
   try {
@@ -99,7 +121,8 @@ export function serviceReason(response: ServiceResponse): string {
     ].filter((part): part is string | number => typeof part === 'string' || typeof part === 'number')
     return fields.join(' · ')
   } catch {
-    // A bounded plain-text gateway error is useful, but HTML is not displayed.
-    return response.headers['content-type']?.startsWith('text/plain') ? response.body : ''
+    const contentType = response.headers['content-type']?.toLowerCase() || ''
+    if (contentType.startsWith('text/html')) return htmlReason(response.body)
+    return contentType.startsWith('text/plain') ? response.body : ''
   }
 }

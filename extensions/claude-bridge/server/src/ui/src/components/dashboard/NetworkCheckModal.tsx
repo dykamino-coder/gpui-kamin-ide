@@ -205,7 +205,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
         </button>
       </div>
       <div class={styles.body}>
-        <div class={styles.proxy}>Proxy: {snapshot ? proxyLabel(snapshot.currentProxy) : 'Loading…'}</div>
+        <div class={styles.proxy}>Proxy: {snapshot ? proxyLabel(snapshot) : 'Loading…'}</div>
         {error && (
           <p role="alert" class={styles.requestError}>
             {error} <button onClick={() => void request(failedMethod.current)}>Retry</button>
