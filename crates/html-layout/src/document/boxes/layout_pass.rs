@@ -25,18 +25,37 @@ impl BoxTree {
                     .map(|record| (record.source, &record.origin));
                 let mut pending = vec![nodes];
                 let mut element = None;
+                let sources: Vec<_> = std::iter::once(*owner)
+                    .chain(self.ancestors(*owner))
+                    .filter_map(|id| self.get(id).map(|record| record.source))
+                    .collect();
+                let mut context = Vec::new();
                 while let Some(nodes) = pending.pop() {
                     for node in nodes {
                         if let crate::dom::Node::Element(e) = node {
                             if Some(e.node_id) == source.map(|s| s.0) {
                                 element = Some((&e.tag, &e.attrs));
                             }
+                            if let Some(depth) = sources.iter().position(|id| *id == e.node_id) {
+                                context.push((depth, format!(
+                                    "{} {:?} layout={:?} text={:?} writing={:?} selection={:?} children={:?}", e.tag, e.attrs,
+                                    e.style.used().reset_box_layout,
+                                    e.style.used().inh.text_flow,
+                                    e.style.used().inh.writing,
+                                    e.style.used().tree.selection,
+                                    (depth == 0).then(|| e.children.iter().filter_map(|n| match n {
+                                        crate::dom::Node::Element(c) => Some(format!("{} {:?}", c.tag, c.style.used().reset_box_layout)),
+                                        _ => None,
+                                    }).collect::<Vec<_>>())
+                                )));
+                            }
                             pending.push(&e.children);
                         }
                     }
                 }
+                context.sort_by_key(|(depth, _)| *depth);
                 format!(
-                    "required box has no physical fragment: {owner:?}; source {source:?}; element {element:?}"
+                    "required box has no physical fragment: {owner:?}; source {source:?}; element {element:?}; ancestors {context:?}"
                 )
             })
     }
