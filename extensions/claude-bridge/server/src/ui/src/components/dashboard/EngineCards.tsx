@@ -151,7 +151,10 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
                       {window.usedPercent}%<span class={styles.srOnly}> used</span>
                     </span>
                   </div>
-                  <strong>{window.label}</strong>
+                  <strong>
+                    {window.label.replace(/ limit$/, '')}
+                    {/ limit$/.test(window.label) && <span class={styles.srOnly}> limit</span>}
+                  </strong>
                   <div class={styles.scope}>
                     {window.scope}
                     {window.expired
