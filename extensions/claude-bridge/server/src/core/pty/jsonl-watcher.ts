@@ -222,6 +222,7 @@ export class JsonlWatcher {
   private discoveryTimer: ReturnType<typeof setInterval> | null = null
   private discoveryTimeout: ReturnType<typeof setTimeout> | null = null
   private tailTimer: ReturnType<typeof setInterval> | null = null
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null
   /** Optional native fs.watch handle — used when available to avoid polling. */
   private tailWatcher: fs.FSWatcher | null = null
   // Compaction detection is handled by the process-wide shared scanner (one
@@ -230,6 +231,7 @@ export class JsonlWatcher {
   private compactionSub: CompactionSub | null = null
   private compactionUnsub: (() => void) | null = null
   private stopped = false
+  private started = false
   /** Wall-clock of `start()`, the zero for `timing()`. */
   private startedAt = 0
   private filePath: string | null = null
@@ -318,6 +320,8 @@ export class JsonlWatcher {
 
   /** A server-owned transcript has a known path even before its first write. */
   start(fixedTranscript?: string): void {
+    if (this.stopped || this.started) return
+    this.started = true
     this.fixedTranscript = fixedTranscript
     this.startedAt = Date.now()
     this.timing('watcher.start')
@@ -598,6 +602,7 @@ export class JsonlWatcher {
 
   stop(): void {
     this.stopped = true
+    this.cancelDebounce()
     if (this.indexAnnounce) clearTimeout(this.indexAnnounce)
     this.indexAnnounce = null
     this.tail?.close()
@@ -862,6 +867,7 @@ export class JsonlWatcher {
    * Stops polling old file, reads new file from beginning.
    */
   private switchToFile(newPath: string, reason: TranscriptSwitchReason = 'discovered'): void {
+    this.cancelDebounce()
     // Revoke A's readers/searches before callbacks can announce B's identity.
     this.stopSubagentWatchers()
     // Stop current polling + native watcher
@@ -1353,6 +1359,7 @@ export class JsonlWatcher {
   }): void {
     if (history) this.history = history
     if (this.stopped || !this.filePath) return
+    this.cancelDebounce()
     // Stop the live tail BEFORE re-reading from byte 0 (like switchToFile does):
     // otherwise the running poller/watcher and this full replay both parse any
     // line the CLI appends during the reattach window, double-folding it into
@@ -1415,7 +1422,14 @@ export class JsonlWatcher {
     this.replayAll()
   }
 
+  private cancelDebounce(): void {
+    if (this.debounceTimer) clearTimeout(this.debounceTimer)
+    this.debounceTimer = null
+  }
+
   private startPolling(): void {
+    if (this.stopped) return
+    this.cancelDebounce()
     // Clear previous timers/watchers if any (from switchToFile)
     if (this.tailTimer) {
       clearInterval(this.tailTimer)
@@ -1433,11 +1447,10 @@ export class JsonlWatcher {
     // of a write. Slight debounce because editors can emit several events per
     // save; also guards against re-entrant reads.
     try {
-      let debounceTimer: ReturnType<typeof setTimeout> | null = null
       const schedule = () => {
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null
+        this.cancelDebounce()
+        this.debounceTimer = setTimeout(() => {
+          this.debounceTimer = null
           if (this.stopped) return
           void this.checkForNewContent()
         }, 20)

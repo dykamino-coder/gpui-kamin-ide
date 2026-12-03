@@ -48,6 +48,9 @@ export class SubagentJsonlWatcher {
   private filePath: string
   private sendEntries: (entries: JsonlEntry[]) => boolean | void | SendOutcome
   private stopped = false
+  private started = false
+  private discovering = false
+  private tailing = false
   private lastOffset = 0
   private reading = false
   // Last time this file grew (or was first read). The parent watcher retires
@@ -76,7 +79,8 @@ export class SubagentJsonlWatcher {
   }
 
   async start(): Promise<void> {
-    if (this.stopped) return
+    if (this.stopped || this.started) return
+    this.started = true
     const exists = await pathExists(this.filePath)
     if (this.stopped) return
     if (exists) {
@@ -84,20 +88,25 @@ export class SubagentJsonlWatcher {
       return
     }
     this.discoveryTimer = setInterval(() => {
-      if (this.stopped) return
+      if (this.stopped || this.discovering) return
+      this.discovering = true
       void (async () => {
-        const exists = await pathExists(this.filePath)
-        if (this.stopped) return
-        if (exists) {
-          if (this.discoveryTimer) {
-            clearInterval(this.discoveryTimer)
-            this.discoveryTimer = null
+        try {
+          const exists = await pathExists(this.filePath)
+          if (this.stopped) return
+          if (exists) {
+            if (this.discoveryTimer) {
+              clearInterval(this.discoveryTimer)
+              this.discoveryTimer = null
+            }
+            if (this.discoveryTimeout) {
+              clearTimeout(this.discoveryTimeout)
+              this.discoveryTimeout = null
+            }
+            void this.startTailing()
           }
-          if (this.discoveryTimeout) {
-            clearTimeout(this.discoveryTimeout)
-            this.discoveryTimeout = null
-          }
-          void this.startTailing()
+        } finally {
+          this.discovering = false
         }
       })()
     }, DISCOVERY_POLL_MS)
@@ -159,7 +168,9 @@ export class SubagentJsonlWatcher {
   }
 
   private async startTailing(): Promise<void> {
-    if (this.stopped) return
+    if (this.stopped || this.tailing) return
+    // Claim ownership before tail-only setup yields to stat/history reads.
+    this.tailing = true
     if (this.options.tailOnly && this.options.startOffset === undefined) {
       const { size } = await fsp.stat(this.filePath)
       if (this.stopped) return
