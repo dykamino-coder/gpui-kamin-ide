@@ -92,15 +92,20 @@ class SessionTests(unittest.TestCase):
         self.assertIsNone(action["load_after"])
         self.assertEqual(action["target"]["source"], "not recorded")
 
-    def test_bad_header_complete_json_and_sequence_fail_clearly(self):
-        for text in ('{"kind":"header","format":1}\n',
-                     json.dumps(self.header) + "\n{bad}\n",
+    def test_unsupported_header_fails_clearly(self):
+        self.path.write_text('{"kind":"header","format":1}\n', encoding="utf-8")
+        with self.assertRaises(ValueError):
+            read_session(self.path)
+
+    def test_corrupt_json_and_sequence_preserve_surviving_summary(self):
+        for text in (json.dumps(self.header) + "\n{bad}\n",
                      json.dumps(self.header) + '\n{"kind":"load","t":1,"seq":2}\n'
                      '{"kind":"load","t":2,"seq":1}\n'):
             with self.subTest(text=text):
                 self.path.write_text(text, encoding="utf-8")
-                with self.assertRaises(ValueError):
-                    read_session(self.path)
+                summary = build_summary(read_session(self.path))
+                self.assertEqual(summary["counts_status"], "surviving_evidence_only")
+                self.assertTrue(any(f"{self.path.name}:" in w for w in summary["warnings"]))
 
     def test_root_span_and_dirty_wait_are_in_slow_list_even_with_short_draw(self):
         self.write([{"kind": "frame", "t": 200, "draw_start_t": 195,

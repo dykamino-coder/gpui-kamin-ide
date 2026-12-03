@@ -105,7 +105,12 @@ fn file_watcher_reload_reaches_reader_as_an_autonomous_action(cx: &mut TestAppCo
     let neighbor = directory.join("neighbor.css");
     std::fs::write(&neighbor, "before").unwrap();
     std::fs::write(&html, "<p>before</p>").unwrap();
-    cx.update(|window, cx| view.update(cx, |v, cx| v.open(html.clone(), window, cx)));
+    // Windows notifications preserve on-disk case, independently of the open path.
+    #[cfg(target_os = "windows")]
+    let opened = directory.join("WATCHED.HTML");
+    #[cfg(not(target_os = "windows"))]
+    let opened = html.clone();
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open(opened, window, cx)));
     frame(cx);
     let before = cx.update(|_, cx| view.read(cx).stamp);
     let (noticed, received) = std::sync::mpsc::channel();

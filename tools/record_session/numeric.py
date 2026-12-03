@@ -3,7 +3,7 @@
 import math
 from decimal import Decimal
 
-from .identity import nanoseconds
+from .identity import exact_time, nanoseconds
 
 MAX_INTEGER = 2**64 - 1
 MAX_TIME_MS = Decimal(MAX_INTEGER) / 1_000_000
@@ -20,6 +20,8 @@ NULLABLE = frozenset(("os_t", "phases_from_t", "dirty_to_present_ms", "input_del
                       "handling_ms", "cpu_core_pct", "cpu_machine_pct", "cpu_from_t",
                       "cpu_until_t", "refresh_hz", "from_t", "until_t", "private_bytes",
                       "working_bytes", "memory_bytes", "os_event_clock_step_ms"))
+OBJECTS = frozenset(("input", "response"))
+OBJECT_LISTS = frozenset(("root_intervals", "invalidated_by"))
 
 
 def number(value):
@@ -36,8 +38,19 @@ def invalid_numeric(value, path=()):
     if path[:1] == ("origin",) or path == ("dispatch_id",):
         return None
     key = next((p for p in reversed(path) if isinstance(p, str)), "")
-    if key in ("from_ns", "until_ns", "draw_start_id") and value is not None:
+    location = ".".join(map(str, path))
+    if key in ("from_ns", "until_ns", "draw_start_id"):
+        if value is None and key != "draw_start_id":
+            return None
         return None if nanoseconds(value) else ".".join(map(str, path))
+    if path and isinstance(path[-1], str):
+        if path == ("action",) and not isinstance(value, str):
+            return location
+        if key in OBJECTS and value is not None and not isinstance(value, dict):
+            return location
+        if key in OBJECT_LISTS and (not isinstance(value, list)
+                                   or any(not isinstance(item, dict) for item in value)):
+            return location
     group = key in NUMERIC_GROUPS and isinstance(path[-1], str) if path else False
     # A group's shape is part of the schema; its leaves are numeric scalars.
     group = group and (key != "nodes" or path == ("nodes",))
@@ -53,10 +66,18 @@ def invalid_numeric(value, path=()):
     if scalar and not (value is None and key in NULLABLE) and not number(value):
         return ".".join(map(str, path))
     if isinstance(value, dict):
+        if not path:
+            if value.get("kind") in ("action", "frame", "rebuild", "load", "checkpoint") and "t" not in value:
+                return "t"
+            if value.get("kind") == "rebuild" and "draw" not in value:
+                return "draw"
         for key, child in value.items():
             error = invalid_numeric(child, (*path, key))
             if error:
                 return error
+        if (not path and "draw_start_id" in value and "draw_start_t" in value
+                and not exact_time(value["draw_start_id"], value["draw_start_t"])):
+            return "draw_start_id/draw_start_t"
     elif isinstance(value, list):
         for index, child in enumerate(value):
             error = invalid_numeric(child, (*path, index))

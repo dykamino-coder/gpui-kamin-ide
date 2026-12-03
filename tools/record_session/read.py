@@ -57,14 +57,18 @@ def read_session(path):
                     warnings.append(f"{file.name}:{line_number}: invalid numeric literal; row omitted")
                     lost = unbounded_loss = True
                     continue
-                except (json.JSONDecodeError, UnicodeDecodeError) as error:
+                except (json.JSONDecodeError, UnicodeDecodeError):
                     if not raw.endswith(b"\n"):
                         warnings.append(f"{file.name}:{line_number}: incomplete final JSON line omitted")
                         interrupted = True
                         break
-                    raise ValueError(f"{file.name}:{line_number}: invalid JSON") from error
+                    warnings.append(f"{file.name}:{line_number}: invalid JSON; row omitted")
+                    lost = unbounded_loss = True
+                    continue
                 if not isinstance(row, dict) or not isinstance(row.get("kind"), str):
-                    raise ValueError(f"{file.name}:{line_number}: expected an object with kind")
+                    warnings.append(f"{file.name}:{line_number}: expected an object with kind; row omitted")
+                    lost = unbounded_loss = True
+                    continue
                 invalid = invalid_numeric(row)
                 if "t" in row and not number(row["t"]):
                     invalid = "t"
@@ -86,12 +90,12 @@ def read_session(path):
                         raise ValueError(f"{file.name}: header differs between session parts")
                     header = row
                     continue
-                if row["kind"] in ("action", "frame", "rebuild", "load") and "t" not in row:
-                    raise ValueError(f"{file.name}:{line_number}: missing t")
                 seq = row.get("seq")
                 if seq is not None:
                     if not isinstance(seq, int) or isinstance(seq, bool) or seq <= previous_seq:
-                        raise ValueError(f"{file.name}:{line_number}: non-increasing seq")
+                        warnings.append(f"{file.name}:{line_number}: non-increasing seq; row omitted")
+                        lost = unbounded_loss = True
+                        continue
                     if seq != previous_seq + 1:
                         lost = unbounded_loss = True
                         warnings.append(f"Missing sender seq {previous_seq + 1}..{seq - 1}")
@@ -150,7 +154,8 @@ def read_session(path):
         gaps.append({"from_t": None, "until_t": None, "reason": "unbounded storage loss"})
     if interrupted:
         checkpoints = [r for r in rows if r["kind"] == "checkpoint"]
-        frontier = max(checkpoints, key=lambda r: int(r.get("from_ns", round(r["t"] * 1_000_000))), default={})
+        frontier = max(checkpoints, key=lambda r: int(r["from_ns"]) if r.get("from_ns") is not None
+                       else round(r["t"] * 1_000_000), default={})
         gaps.append({"from_t": frontier.get("t"), "from_ns": frontier.get("from_ns"),
                      "until_t": None, "reason": "interrupted tail"})
     return {"header": native_numbers(header), "files": [file.name for _, file in files], "rows": rows,

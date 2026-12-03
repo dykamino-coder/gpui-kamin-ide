@@ -16,6 +16,18 @@ class TimestampIntegrityTests(RegressionTests):
                     display = Decimal(str(sign * micros / 1000))
                     self.assertTrue(exact_time(str(sign * micros * 1000), display))
 
+    def test_integer_conversion_and_division_display_rounding(self):
+        for boundary in (2**53, (2**43) * 1000, (2**63) // 1000, (2**64 - 1) // 1000):
+            for offset in range(-100, 101):
+                micros = boundary + offset
+                if micros * 1000 > 2**64 - 1:
+                    continue
+                for sign in (-1, 1):
+                    # This models the two binary steps used only for display.
+                    display = Decimal(str(sign * float(micros) / 1000))
+                    self.assertTrue(exact_time(str(sign * micros * 1000), display),
+                                    (micros, sign, display))
+
     def test_exact_time_uses_producer_grid_and_half_away_from_zero(self):
         for t, ns in [(1.0004, "1000400"), (0, "500"), (1, "1000500"),
                       (-1, "-1000500"), (-0.0004, "-400")]:
