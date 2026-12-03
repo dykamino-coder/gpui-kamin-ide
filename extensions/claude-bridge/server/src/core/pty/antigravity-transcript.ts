@@ -103,9 +103,18 @@ export class AntigravityTranscript {
           if (parent) this.before.set(Number(index), parent === '-' ? null : parent)
         }
     } catch (error) {
-      if (fs.existsSync(`${output}.cursor`) || fs.existsSync(output)) throw error
+      // Older empty projections have no cursor until their first committed step.
+      // Only that empty state is recoverable; never reset uncommitted history.
+      if (
+        fs.existsSync(`${output}.cursor`) ||
+        (fs.existsSync(output) &&
+          (fs.statSync(output).size > 0 ||
+            (fs.existsSync(`${output}.steps`) && fs.statSync(`${output}.steps`).size > 0)))
+      )
+        throw error
       fs.writeFileSync(output, '', { mode: 0o600 })
       fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
+      this.saveCursor()
     }
     this.position = this.cursor.input
   }

@@ -567,6 +567,49 @@ describe('Antigravity transcript projection', () => {
     expect(JSON.stringify(out)).not.toContain('rewound')
   })
 
+  it.each(['missing', 'empty', 'unfinished'])(
+    'resumes an empty projection with %s input before its first turn',
+    (inputState) => {
+      const input = path.join(root, 'transcript.jsonl'),
+        output = path.join(root, 'projected.jsonl')
+      const line = stepLine('USER_INPUT', { content: 'first after empty resume' })
+      if (inputState !== 'missing') fs.writeFileSync(input, inputState === 'empty' ? '' : line.slice(0, -1))
+      new AntigravityTranscript(input, output, 'native', () => {}).drain()
+      expect(JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))).toMatchObject({
+        input: 0,
+        output: 0,
+        parent: null,
+      })
+      const resumed = new AntigravityTranscript(input, output, 'native', () => {})
+      fs.writeFileSync(input, line)
+      resumed.drain()
+      resumed.drain()
+      expect(rows(output)).toHaveLength(1)
+      expect(rows(output)[0].message.content).toEqual([{ type: 'text', text: 'first after empty resume' }])
+    },
+  )
+
+  it('recovers a legacy empty projection without its cursor', () => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(output, '')
+    fs.writeFileSync(`${output}.steps`, '')
+    const resumed = new AntigravityTranscript(input, output, 'native', () => {})
+    fs.writeFileSync(input, stepLine('USER_INPUT', { content: 'legacy resume' }))
+    resumed.drain()
+    expect(rows(output)).toHaveLength(1)
+  })
+
+  it.each(['projection', 'steps', 'cursor'])('preserves a damaged %s rather than resetting its history', (damaged) => {
+    const input = path.join(root, 'transcript.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    const file = damaged === 'projection' ? output : `${output}.${damaged}`
+    fs.writeFileSync(output, '')
+    fs.writeFileSync(file, 'damaged history')
+    expect(() => new AntigravityTranscript(input, output, 'native', () => {})).toThrow()
+    expect(fs.readFileSync(file, 'utf8')).toBe('damaged history')
+  })
+
   it('keeps split UTF-8, reports broken lines and resumes from the committed offset with pending calls', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')
