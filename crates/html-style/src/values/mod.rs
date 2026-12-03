@@ -48,6 +48,7 @@ pub type IccProfiles = HashMap<String, Vec<u8>>;
 /// Поля пишет его разбор, читают разбор, сборка кадра и фазы GPUI; состояния
 /// фаз раскладки и текста держит верхний `DocState`.
 pub struct DocumentValues {
+    resources: crate::resources::change::ChangeStamp,
     initial_styles: style_storage::InitialStyles,
     /// Группы used-стадии, выведенные из общих групп правками раскладки.
     pub derived: crate::style::computed::DerivedGroups,
@@ -138,6 +139,7 @@ impl DocumentValues {
     ) -> Rc<Self> {
         let next = Self::with_initial(media, fonts, previous.initial_styles.clone());
         next.images.replace(previous.images.borrow().continuing());
+        next.images.borrow().connect_changes(&next.resources);
         next.element_states.continuing(&previous.element_states);
         next
     }
@@ -150,6 +152,7 @@ impl DocumentValues {
         initial_styles: style_storage::InitialStyles,
     ) -> Rc<Self> {
         let doc = Rc::new_cyclic(|this| Self {
+            resources: Default::default(),
             this: this.clone(),
             initial_styles,
             derived: Default::default(),
@@ -186,6 +189,7 @@ impl DocumentValues {
             readiness: Default::default(),
         });
         doc.install_font_facts(None);
+        doc.images.borrow().connect_changes(&doc.resources);
         doc.root.borrow_mut().resolve_units(doc.values());
         doc
     }
@@ -235,15 +239,5 @@ impl DocumentValues {
     /// берут запасные значения спецификаций (`font_facts::Detached`).
     pub fn detached(media: Media) -> Rc<Self> {
         Self::new(media, |_| Rc::new(font_facts::Detached))
-    }
-
-    /// Режим quirks документа (HTML §13.2.6.4.1).
-    pub fn quirks(&self) -> bool {
-        self.quirks.get()
-    }
-
-    /// Носитель документа.
-    pub fn media(&self) -> Media {
-        self.media.get()
     }
 }

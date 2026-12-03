@@ -4,6 +4,22 @@ use super::{BoxTree, source::Source};
 use crate::dom::Node;
 
 impl BoxTree {
+    /// Inline boundary tokens are live arena slots plus one, never DOM node ids.
+    /// Resolve their full generation before storing a physical output.
+    pub(crate) fn marker_box(&self, marker: u32) -> Option<crate::dom::BoxId> {
+        self.arena.id_at(marker.checked_sub(1)?)
+    }
+
+    /// Render copies keep their authored source; anonymous flows keep their own box.
+    pub(crate) fn element_box(&self, element: &crate::dom::Element) -> Option<crate::dom::BoxId> {
+        if Source::authored(element) {
+            self.box_of(element.node_id)
+        } else {
+            self.flow_of(&element.children)
+                .or_else(|| self.by_synthetic.get(element, |id| self.get(id)))
+        }
+    }
+
     /// Raw text is distinct from CSS Text normalization (direction, shadows, hashing).
     pub(crate) fn raw_text(&self, nodes: &[Node]) -> Option<super::inline::InlineContent> {
         let record = self.get(self.flow_of(nodes)?)?;

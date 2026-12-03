@@ -46,6 +46,15 @@ pub(super) fn place_seq(
                 );
             }
             Kind::Strut(h) => {
+                // The shortcut still produces a border box, even without ink.
+                slots[k] = Slot {
+                    x: x0 + ml,
+                    y: y + mt,
+                    avail: cbw,
+                    i: (cbw - ml - mr).max(0.0),
+                    b: (h - mt - mb).max(0.0),
+                    ..Default::default()
+                };
                 y += h;
             }
             Kind::Piece { table, rtl } => {

@@ -218,6 +218,9 @@ impl Args {
                         | Mode::Edit
                         | Mode::Pointer
                         | Mode::HoverScroll
+                        | Mode::LayoutPass
+                        | Mode::LayoutRecord
+                        | Mode::DocumentLayout
                 ))
         {
             return Err("memory audit requires at least five unchanged warm frames".into());

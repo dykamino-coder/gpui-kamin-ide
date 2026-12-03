@@ -7,6 +7,13 @@ use std::cell::RefCell;
 pub(crate) struct Cursor(RefCell<Option<Token>>);
 
 impl Cursor {
+    pub(crate) fn snapshot(&self) -> Option<Token> {
+        self.0.borrow().clone()
+    }
+
+    pub(crate) fn restore(&self, token: Option<Token>) {
+        *self.0.borrow_mut() = token;
+    }
     pub(crate) fn state(&self) -> Option<InlineState> {
         self.0.borrow().as_ref().and_then(|token| match &token.fc {
             FcState::Inline(state) => Some(state.clone()),
@@ -17,7 +24,7 @@ impl Cursor {
         self.state().map_or(0, |state| state.text_pos)
     }
     pub(crate) fn reset(&self) {
-        *self.0.borrow_mut() = None;
+        self.restore(None);
     }
     pub(crate) fn consumed(&self) -> f32 {
         self.0.borrow().as_ref().map_or(0.0, |t| t.consumed)
@@ -29,6 +36,6 @@ impl Cursor {
     pub(crate) fn resume_at(&self, state: InlineState, consumed: f32) {
         let mut token = Token::new(FcState::Inline(state));
         token.consumed = consumed;
-        *self.0.borrow_mut() = Some(token);
+        self.restore(Some(token));
     }
 }

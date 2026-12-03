@@ -49,27 +49,31 @@ pub(super) fn paginate_of(
             inner.tree.fragment_clip_ancestor = false;
             {
                 let b = |first: bool, part: usize| {
+                    let mut opts = opts.clone();
+                    super::fragment_address(&mut opts, c2.node_id, part, false);
                     side_margin_wrap(
-                        build_copy(
-                            &opts,
-                            col_vert,
-                            col_rl,
-                            line_col_w,
-                            &[],
-                            None,
-                            &merged,
-                            &c2,
-                            0.0,
-                            0.0,
-                            None,
-                            0.0,
-                            &inner,
-                            false,
-                            first,
-                            part,
-                            false,
-                            &Default::default(),
-                        ),
+                        crate::layout::retained::capture::build(&opts, c2.node_id, || {
+                            build_copy(
+                                &opts,
+                                col_vert,
+                                col_rl,
+                                line_col_w,
+                                &[],
+                                None,
+                                &merged,
+                                &c2,
+                                0.0,
+                                0.0,
+                                None,
+                                0.0,
+                                &inner,
+                                false,
+                                first,
+                                part,
+                                false,
+                                &Default::default(),
+                            )
+                        }),
                         &c2,
                         col_vert,
                     )

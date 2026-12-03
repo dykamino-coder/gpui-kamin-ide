@@ -19,7 +19,7 @@ fn enabled() -> bool {
 }
 
 /// Отчёт сейчас: владельцы, их сумма и счётчик живой кучи до обхода.
-fn report(doc: &kamin_html::Document, window: &gpui::Window, cx: &App) -> Value {
+fn report(view: &View, window: &gpui::Window, cx: &App) -> Value {
     let live = super::allocations::Snapshot::read().live;
     let mut sink = |path: &'static str, pointer: *const u8, bytes: usize| {
         #[cfg(all(windows, any(feature = "allocation-audit", feature = "heap-profile")))]
@@ -28,7 +28,14 @@ fn report(doc: &kamin_html::Document, window: &gpui::Window, cx: &App) -> Value 
         let _ = (path, pointer, bytes);
     };
     let mut ops = Ops::with_sink(&mut sink);
-    doc.heap_report(&mut ops);
+    view.doc.heap_report(&mut ops);
+    if let Some(record) = &view.layout_record {
+        record.heap_report(&mut |path, pointer, bytes| {
+            if pointer.is_null() || ops.once(pointer) {
+                ops.at(path, |ops| ops.block(pointer, bytes));
+            }
+        });
+    }
     // Блок, который документ уже назвал (раскладка строки в его замерах), не
     // считается второй раз.
     window.heap_report(cx, &mut |path, pointer, bytes| {
@@ -89,8 +96,7 @@ pub(super) fn attach(
     mode: &mut Value,
 ) -> Result<()> {
     if enabled() {
-        mode["memory_owners"] =
-            window.update(cx, |view, window, cx| report(&view.doc, window, cx))?;
+        mode["memory_owners"] = window.update(cx, |view, window, cx| report(view, window, cx))?;
     }
     // Capture retention immediately after collecting the labeled holders.
     #[cfg(any(feature = "allocation-audit", feature = "heap-profile"))]

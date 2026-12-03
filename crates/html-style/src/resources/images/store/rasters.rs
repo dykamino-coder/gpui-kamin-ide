@@ -123,7 +123,7 @@ impl ImageStore {
                 fonts,
                 ..Rasters::default()
             });
-            self.revision += 1;
+            self.changed();
         }
     }
     pub fn rasterize_svg(&self, markup: &str, request: RasterRequest) -> Option<Arc<CpuRaster>> {

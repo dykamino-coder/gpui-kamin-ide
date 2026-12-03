@@ -8,6 +8,9 @@ impl HeapSize for BoxTree {
         self.arena.heap_size(ops)
             + self.flows.heap_size(ops)
             + self.by_node.heap_size(ops)
+            + ops.at("document/box-sources", |ops| {
+                self.by_synthetic.heap_size(ops)
+            })
             + self
                 .finished
                 .as_ref()
@@ -21,6 +24,24 @@ impl HeapSize for BoxRecord {
         ops.at("document/box-sources", |ops| self.origin.heap_size(ops))
             + ops.at("text/box-ifc", |ops| {
                 self.inline.heap_size(ops) + self.prepared.heap_size(ops)
+            })
+            + ops.at("layout/box-slots", |ops| {
+                self.layout_slot.as_ref().map_or(0, |slot| {
+                    let mut bytes = ops.block(
+                        (&**slot as *const crate::layout::retained::LayoutSlot).cast(),
+                        size_of::<crate::layout::retained::LayoutSlot>(),
+                    );
+                    if let Some(inline) = &slot.inline {
+                        bytes += ops.block(
+                            (&**inline as *const crate::layout::retained::InlineFragments).cast(),
+                            size_of::<crate::layout::retained::InlineFragments>(),
+                        ) + inline.heap(ops);
+                    }
+                    if let Some(pass) = &slot.pass {
+                        bytes += pass.heap(ops);
+                    }
+                    bytes
+                })
             })
     }
 }

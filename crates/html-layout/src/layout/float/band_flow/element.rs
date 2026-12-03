@@ -8,6 +8,7 @@ use crate::layout::cx::deferred::Deferred;
 use gpui::{AnyElement, App, AvailableSpace, Bounds, LayoutId, Pixels, Window, px, size};
 use std::cell::RefCell;
 use std::rc::Rc;
+mod configuration;
 
 #[test_pub(item, fields(plan, fill_inline))]
 pub(crate) struct BandFlow {
@@ -25,10 +26,8 @@ pub(crate) struct BandFlow {
     pub(super) clamp: Option<(u64, crate::text::clamp::ClampMeasure)>,
     pub(super) fragment: Option<super::fragment::FragmentFlow>,
     pub(super) positioning: Option<Rc<crate::layout::positioned::containing_block::Positioning>>,
-    /// The rects of the kids this frame skipped (`cull`), offered as ink.
     pub(super) culled: Option<Bounds<Pixels>>,
 }
-
 impl BandFlow {
     #[test_pub]
     pub(crate) fn new(kids: Vec<Kid>, contain_floats: bool, cx: &LayoutCx) -> Self {
@@ -53,17 +52,12 @@ impl BandFlow {
     /// Take the plans of earlier frames and keep this frame's
     /// (`reuse::band_plan`); a fragmented or clamped host measures every frame.
     pub(crate) fn keep(mut self, keep: Option<crate::layout::reuse::band_plan::KeptBand>) -> Self {
-        if let Some(keep) = keep.filter(|_| self.fragment.is_none() && self.clamp.is_none()) {
+        if let Some(keep) = keep.filter(|_| {
+            !gpui::document_layout_naming() && self.fragment.is_none() && self.clamp.is_none()
+        }) {
             self.intrinsic.set(keep.intrinsic());
             self.plan = Rc::new(super::cache::Plans::kept(keep));
         }
-        self
-    }
-
-    /// Host block direction and line-left edge (Writing Modes 4 §6.4).
-    pub fn vertical(mut self, wm: crate::style::computed::writing_mode::WritingMode) -> Self {
-        self.vert = Some(wm.block_rl());
-        self.inline_up = wm.sideways_lr();
         self
     }
 }
@@ -83,6 +77,7 @@ impl Hooks for BandFlow {
         let build = self.build;
         let measured = Rc::new(RefCell::new(Default::default()));
         let output = measured.clone();
+        let published = measured.clone();
         let (context, inline_up) = (window.element_layout_context(), self.inline_up);
         let style = gpui::Style {
             flex_shrink: 0.0,
@@ -201,7 +196,12 @@ impl Hooks for BandFlow {
                 measured
             })
         };
-        super::cache::PlanOutputs::offer(&self.plan, window);
+        super::cache::PlanOutputs::offer(
+            &self.plan,
+            self.fragment.as_ref().map(|f| f.node.clone()),
+            published,
+            window,
+        );
         let id = window.request_measured_layout_with_box(style, measure);
         if let Some((_, clamp)) = &self.clamp {
             clamp.lift(id, measured);

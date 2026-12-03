@@ -44,7 +44,6 @@ impl ElementPlace {
             view: Some(view),
         }
     }
-
 }
 
 impl Window {
@@ -146,11 +145,13 @@ impl Window {
         );
         self.invalidator.set_phase(DrawPhase::Prepaint);
         self.read_states.active = true;
+        let layouts = super::retained_layout::ReadLayouts::enter();
         let result = super::with_temporary_element_arena(|| {
             crate::text_system::with_layouts_sealed(|| {
                 self.with_nested_layout(|window| window.with_element_place(place, |w| f(w, cx)))
             })
         });
+        drop(layouts);
         self.read_states.active = false;
         self.invalidator.set_phase(DrawPhase::None);
         result
@@ -159,7 +160,10 @@ impl Window {
     /// Bounds of every laid out node of the subtree `root` in the active
     /// engine, depth first, relative to the layout root: two passes placed a
     /// subtree the same if they give equal lists.
-    pub fn subtree_layout_bounds(&mut self, root: crate::LayoutId) -> Vec<crate::Bounds<crate::Pixels>> {
+    pub fn subtree_layout_bounds(
+        &mut self,
+        root: crate::LayoutId,
+    ) -> Vec<crate::Bounds<crate::Pixels>> {
         if let Some(index) = root.stub_index() {
             return self.solved_subtree_bounds(index);
         }

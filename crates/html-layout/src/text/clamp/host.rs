@@ -59,6 +59,7 @@ impl ClampHost {
 mod flow;
 pub use flow::ClampFlow;
 mod measure;
+mod outputs;
 use measure::measure;
 
 impl Hooks for ClampHost {
@@ -71,6 +72,7 @@ impl Hooks for ClampHost {
         let build = self.build.clone();
         let cache = self.plan.clone();
         let fragment = self.fragment.clone();
+        outputs::offer(&self.plan, self.fragment.as_ref(), window);
         let id = window.request_measured_layout_with_box(
             self.style.clone(),
             move |known, available, used_box, window, cx| {

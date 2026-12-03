@@ -180,7 +180,10 @@ pub fn collect(
     atom: &mut dyn FnMut(&Element, &atom_parent::AtomCx) -> Option<Piece>,
     cx: &crate::layout::cx::LayoutCx,
 ) -> Vec<Piece> {
-    let prepared = cx.doc().boxes.borrow().normalized(children, inherited);
+    // A normalized string omits inline box boundaries. Physical output needs them.
+    let prepared = (!gpui::document_layout_naming())
+        .then(|| cx.doc().boxes.borrow().normalized(children, inherited))
+        .flatten();
     if let Some(text) = prepared {
         let mut pieces = text
             .items()

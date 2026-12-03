@@ -55,15 +55,17 @@ impl Paragraph {
         axis: StackAxis,
         keep: (usize, usize),
     ) -> Self {
-        self.fragment = flow.filter(|f| f.lines).map(|f| LineFlow {
-            node: FlowNode::new(f, axis),
-            keep,
+        self.fragment = flow.filter(|f| f.lines).map(|f| {
+            Box::new(LineFlow {
+                node: FlowNode::new(f, axis),
+                keep,
+            })
         });
         self
     }
 
     pub(super) fn publish_fragment_lines(&self, pads: &[(f32, f32)], height: f32) {
-        if let Some(LineFlow { node, keep }) = &self.fragment {
+        if let Some(LineFlow { node, keep }) = self.fragment.as_deref() {
             // CSS Break 3 section 4.1: break between line boxes. The same
             // padding accounts for atoms, emphasis and ruby in the box size.
             let mut geometry = FlowGeometry::lines(pads.iter().map(|(a, b)| height + a + b));
@@ -130,38 +132,6 @@ impl Paragraph {
                 });
             geometry.keep_lines(keep.0, keep.1);
             *node.geometry.borrow_mut() = geometry;
-        }
-    }
-}
-
-/// The line boxes a paragraph's measure publishes to its fragmentation flow
-/// (`publish_fragment_lines`), as the outputs of its measured leaf in a
-/// solved-layout mode (`gpui::LeafOutputs`): a served frame runs no measure,
-/// and the flow's readers (column breaks, pagination) read the recorded lines.
-pub(super) struct LineFlowOutputs(pub(super) FlowNode);
-
-type PublishedLines = (
-    FlowGeometry,
-    Vec<(usize, f32)>,
-    Vec<crate::layout::fragment::flow::ContentLine>,
-);
-
-impl gpui::LeafOutputs for LineFlowOutputs {
-    fn outputs(&self) -> Option<Rc<dyn std::any::Any>> {
-        let node = &self.0;
-        let lines: PublishedLines = (
-            node.geometry.borrow().clone(),
-            node.starts.borrow().clone(),
-            node.content.borrow().clone(),
-        );
-        Some(Rc::new(lines))
-    }
-
-    fn inherit(&self, outputs: &Rc<dyn std::any::Any>) {
-        if let Some((geometry, starts, content)) = outputs.downcast_ref::<PublishedLines>() {
-            *self.0.geometry.borrow_mut() = geometry.clone();
-            *self.0.starts.borrow_mut() = starts.clone();
-            *self.0.content.borrow_mut() = content.clone();
         }
     }
 }
