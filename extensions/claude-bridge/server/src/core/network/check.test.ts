@@ -107,6 +107,24 @@ it('summarizes every driver proxy and refreshes settings without rewriting histo
   expect(refreshed.groups[1]?.rows[0]?.route.address).toBe('proxy.test:8080')
   expect(JSON.stringify(refreshed)).not.toContain('secret')
 })
+it('invalidates completed results when account mode changes the origin inventory', async () => {
+  let url = 'https://subscription.test/'
+  const items = async () =>
+    (await inventory()).map((group) => ({ ...group, endpoints: [{ ...group.endpoints[0]!, url }] }))
+  const service = new NetworkCheck(items, async () => result, 6, 1000, currentProxy)
+  const completed = await service.start()
+  await vi.waitFor(() => expect(completed.running).toBe(false))
+  expect((await service.get()).id).toBe(completed.id)
+  url = 'https://api-key.test/'
+  const refreshed = await service.get()
+  expect(refreshed.id).toBeNull()
+  expect(refreshed.finishedAt).toBeNull()
+  expect(
+    refreshed.groups.every((group) =>
+      group.rows.every((row) => row.url === url && row.state === 'idle' && row.result === null),
+    ),
+  ).toBe(true)
+})
 it('exposes only admin GET/POST and coalesces repeated POST requests', async () => {
   let release = () => {}
   const barrier = new Promise<void>((resolve) => {

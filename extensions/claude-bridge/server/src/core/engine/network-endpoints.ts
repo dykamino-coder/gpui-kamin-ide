@@ -48,7 +48,7 @@ export function antigravityEndpoints(state: Record<string, unknown>): NetworkEnd
 export const claudeNetwork: EngineNetworkDriver = {
   endpoints: async () => [
     endpoint('api.anthropic.com', 'Model API, usage limits and account flags'),
-    endpoint('claude.ai', 'Account sign-in using the authorization code flow'),
+    endpoint('claude.com', 'Account sign-in using the authorization code flow'),
     endpoint('platform.claude.com', 'Exchange and refresh the account token'),
   ],
   transport: async () => (await import('../network/transport')).claudeTransport(),
