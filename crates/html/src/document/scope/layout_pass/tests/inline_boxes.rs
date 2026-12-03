@@ -138,6 +138,20 @@ fn atomic_inline_boxes_publish_their_physical_dimensions(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn list_items_publish_their_physical_boxes(cx: &mut TestAppContext) {
+    for float in ["none", "left"] {
+        let rects = query(
+            cx,
+            &format!(
+                "<ul style='margin:0;padding:0;list-style:none'><li id='subject' style='float:{float};width:30px;height:40px'>item</li></ul>"
+            ),
+        );
+        assert_eq!(rects.len(), 1, "{float}");
+        assert_eq!(rects[0].size, gpui::size(px(30.), px(40.)), "{float}");
+    }
+}
+
+#[gpui::test]
 fn physical_box_dimensions_are_exact_in_all_writing_modes(cx: &mut TestAppContext) {
     for mode in [
         "horizontal-tb",
