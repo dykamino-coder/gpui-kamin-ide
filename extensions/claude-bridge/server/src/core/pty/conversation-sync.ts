@@ -94,7 +94,8 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
     const { engineDriver } = await import('./engine-drivers')
     const log = unifiedLogPath(ref)
     const running = activeSegment(manifest)
-    for (const { segment, from } of idleNativeSessions(manifest, UnifiedLog.of(log).size())) {
+    const snapshotEnd = UnifiedLog.of(log).size()
+    for (const { segment, from: initialFrom } of idleNativeSessions(manifest, snapshotEnd)) {
       const continuation = engineDriver(segment.engine).continuation
       if (!continuation?.sync) continue
       await nativeStoreFree(segment.settingsDir)
@@ -105,66 +106,73 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
         settingsDir: segment.settingsDir,
         model: segment.model,
       }
-      const to = segment.syncDelivery?.to ?? UnifiedLog.of(log).size()
-      const all = readLogOutside(log, segment.syncDelivery?.from ?? from, to, nativeLogRanges(manifest, target))
-      const items = wholeTurns(all)
-      const through = items.length === all.length ? to : (items.at(-1)?.end ?? from)
-      if (items.length === 0) {
-        if (through > from) {
+      let from = initialFrom
+      while (from < snapshotEnd) {
+        const to = Math.min(segment.syncDelivery?.to ?? snapshotEnd, snapshotEnd)
+        const all = readLogOutside(log, segment.syncDelivery?.from ?? from, to, nativeLogRanges(manifest, target))
+        const items = wholeTurns(all)
+        const through = items.length === all.length ? to : (items.at(-1)?.end ?? from)
+        if (items.length === 0) {
+          if (through > from) {
+            segment.syncedTo = through
+            segment.syncDelivery = null
+            saveManifest(manifest)
+            from = through
+            continue
+          }
+          break
+        }
+        const delivery = prepareSegmentDelivery(
+          segment,
+          target,
+          items,
+          {
+            conversationId: manifest.id,
+            engine: running.engine,
+            model: running.model,
+            engines: [...new Set(manifest.segments.map((s) => s.engine))],
+            target: segment.engine,
+          },
+          continuation.budget,
+          () => saveManifest(manifest),
+        )
+        // Only the session's own late entries since: nothing to write.
+        const outcome =
+          hasTurns(delivery.items) || delivery.earlier
+            ? await nativeSerialized(target, () =>
+                syncNative(continuation, target, delivery.items, {
+                  conversationId: manifest.id,
+                  conversationDir: manifest.dir,
+                  log,
+                  ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
+                }),
+              )
+            : ({ kind: 'delivered' } as const)
+        if (outcome.kind === 'delivered') {
           segment.syncedTo = through
           segment.syncDelivery = null
-          saveManifest(manifest)
+          segment.syncFallback = null
+        } else {
+          if (segment.syncFallback !== outcome.reason)
+            warnLog('Conversation: native session not synced', {
+              id: manifest.id,
+              engine: segment.engine,
+              reason: outcome.reason,
+              ...(outcome.detail ? { error: outcome.detail } : {}),
+            })
+          segment.syncFallback = outcome.reason
         }
-        continue
-      }
-      const delivery = prepareSegmentDelivery(
-        segment,
-        target,
-        items,
-        {
+        lifecycleLog('native_sync', {
           conversationId: manifest.id,
-          engine: running.engine,
-          model: running.model,
-          engines: [...new Set(manifest.segments.map((s) => s.engine))],
-          target: segment.engine,
-        },
-        continuation.budget,
-        () => saveManifest(manifest),
-      )
-      // Only the session's own late entries since: nothing to write.
-      const outcome =
-        hasTurns(delivery.items) || delivery.earlier
-          ? await nativeSerialized(target, () =>
-              syncNative(continuation, target, delivery.items, {
-                conversationId: manifest.id,
-                conversationDir: manifest.dir,
-                log,
-                ...(delivery.earlier ? { earlier: delivery.earlier } : {}),
-              }),
-            )
-          : ({ kind: 'delivered' } as const)
-      if (outcome.kind === 'delivered') {
-        segment.syncedTo = through
-        segment.syncDelivery = null
-        segment.syncFallback = null
-      } else {
-        if (segment.syncFallback !== outcome.reason)
-          warnLog('Conversation: native session not synced', {
-            id: manifest.id,
-            engine: segment.engine,
-            reason: outcome.reason,
-            ...(outcome.detail ? { error: outcome.detail } : {}),
-          })
-        segment.syncFallback = outcome.reason
+          engine: segment.engine,
+          delivery: outcome.kind === 'delivered' ? 'native' : 'block',
+          ...(outcome.kind === 'fallback' ? { fallback: outcome.reason } : {}),
+          entries: items.length,
+        })
+        saveManifest(manifest)
+        if (outcome.kind !== 'delivered' || through <= from) break
+        from = through
       }
-      lifecycleLog('native_sync', {
-        conversationId: manifest.id,
-        engine: segment.engine,
-        delivery: outcome.kind === 'delivered' ? 'native' : 'block',
-        ...(outcome.kind === 'fallback' ? { fallback: outcome.reason } : {}),
-        entries: items.length,
-      })
-      saveManifest(manifest)
     }
   })
 }

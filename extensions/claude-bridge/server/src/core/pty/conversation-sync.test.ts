@@ -247,8 +247,8 @@ describe('background sync of the other engines', () => {
     const ids = (items: unknown) => (items as Array<{ entry: { uuid: string } }>).map((item) => item.entry.uuid)
     expect(ids(holder.sync.mock.calls[1]![1])).toEqual(ids(original[1]))
     expect(holder.sync.mock.calls[1]![2]).toEqual(original[2])
-    await syncConversation(ref)
     expect(uuids()).toEqual(['grown'])
+    expect(holder.sync).toHaveBeenCalledTimes(3)
   })
 
   it('a switch readies a session for resume only after a write into it ended', async () => {

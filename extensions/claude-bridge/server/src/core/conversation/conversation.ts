@@ -399,7 +399,7 @@ async function resumeHeld(
   if (opensToWrite(driver?.continuation)) {
     // Its engine takes the turns once the joining session has the native
     // session open (deliverOpened), which builds the block only if it cannot.
-    segment.nativeDelivery = { from: start, to: readTo }
+    segment.nativeDelivery = { from: start, to: size }
     return { segment, continuation: { session: 'resume', delivery: 'native' } }
   }
   const outcome = await syncNative(driver?.continuation, native, delivery.items, {
@@ -595,6 +595,9 @@ export async function deliverOpened(
   const nativeId = session === 'resume' ? plan.segment.nativeId : opened
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
   const log = range.file ?? unifiedLogPath(plan.ref)
+  // Retry the durable cut unchanged, then drain the rest of the plan's
+  // snapshot before the joining session accepts its first user turn.
+  const through = Math.min(plan.segment.syncDelivery?.to ?? range.to, range.to)
   // Only when the native delivery fails: the same turns as the hidden block
   // with the first user turn — the delta to a resumed session (without its
   // own entries), the whole conversation to a new one.
@@ -627,8 +630,8 @@ export async function deliverOpened(
   }
   const outcome = await nativeSerialized(target, () => {
     const items = manifest
-      ? readLogOutside(log, range.from, range.to, nativeLogRanges(manifest, target))
-      : readLogEntries(log, range.from, range.to)
+      ? readLogOutside(log, range.from, through, nativeLogRanges(manifest, target))
+      : readLogEntries(log, range.from, through)
     const delivery = prepareSegmentDelivery(
       plan.segment,
       target,
@@ -655,13 +658,13 @@ export async function deliverOpened(
     const index = saved && session === 'resume' ? lastNativeSegment(saved, target.engine) : null
     const prior = saved && index !== null ? saved.segments[index] : undefined
     if (outcome.kind === 'delivered') {
-      plan.segment.syncedTo = range.to
+      plan.segment.syncedTo = through
       plan.segment.pendingContext = null
       plan.segment.contextBytes = 0
       plan.segment.syncDelivery = null
       // The session it started holds the conversation now: the segment's.
       if (session === 'fresh') plan.segment.nativeId = nativeId
-      if (prior) Object.assign(prior, { syncedTo: range.to, syncFallback: null, syncDelivery: null })
+      if (prior) Object.assign(prior, { syncedTo: through, syncFallback: null, syncDelivery: null })
     } else {
       if (outcome.detail)
         warnLog('Conversation: native delivery failed, the history goes as a hidden block', {
@@ -674,6 +677,10 @@ export async function deliverOpened(
     if (saved) saveManifest(saved)
   })
   if (outcome.kind === 'fallback') await block(outcome.reason)
+  else if (through > range.from && through < range.to) {
+    plan.segment.nativeDelivery = { ...range, from: through }
+    await deliverOpened(plan, continuation, opened)
+  }
 }
 /** Hidden context for the active segment's next user turn (the history a new
  *  native session starts with). Taken once; null when there is none. */

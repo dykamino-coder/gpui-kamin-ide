@@ -30,7 +30,7 @@ import {
   unifiedLogPath,
 } from './conversation'
 import { activeSegment, loadManifest, resetManifestCacheForTests } from './manifest'
-import { UnifiedLog } from './unified-log'
+import { UnifiedLog, readLogEntries } from './unified-log'
 import { foreignTo } from './continuation'
 import { UnknownEngineError } from '../engine/engines'
 import { archivedTranscriptPath } from '../pty/transcript-archive'
@@ -492,6 +492,32 @@ describe('engine switch: return to the engine its own session', () => {
     await deliverOpened(back, { syncOpen }, null)
     expect(back.continuation).toEqual({ session: 'resume', delivery: 'native' })
     expect(back.segment.pendingContext).toBeNull()
+  })
+
+  it('an opened session retries a frozen cut and then receives the remaining planned tail', async () => {
+    const syncOpen = vi.fn(async () => ({ kind: 'delivered' as const }))
+    const { back: initial, manifest, chat, plan } = await planReturn({ continuation: { syncOpen } })
+    const range = initial.segment.nativeDelivery!
+    const rows = readLogEntries(unifiedLogPath(initial.ref), range.from, range.to)
+    const cut = rows.find((item) => item.entry.uuid === 'c1')!
+    manifest.segments[0]!.syncDelivery = { from: range.from, to: cut.end, nativeFrom: range.from }
+    const back = (await planSwitch({
+      manifest,
+      sessionsDir: chat.sessionsDir,
+      from: { engine: 'codex', nativeId: 'thread-1', settingsDir: plan.segment.settingsDir, model: null },
+      target: { engine: 'claude', model: null },
+      driver: { continuation: { syncOpen } },
+    }))!
+    expect(back.segment.nativeDelivery!.to).toBe(range.to)
+    await deliverOpened(back, { syncOpen }, null)
+    expect(syncOpen).toHaveBeenCalledTimes(2)
+    const ids = syncOpen.mock.calls.map((call) =>
+      (call as unknown as [unknown, Array<{ entry: { uuid: string } }>])[1].map((item) => item.entry.uuid),
+    )
+    expect(ids[0]).toContain('c1')
+    expect(ids[0]).not.toContain('c4')
+    expect(ids[1]).toEqual(['c2', 'c3', 'c4'])
+    expect(back.segment.syncedTo).toBe(range.to)
   })
 
   it('an engine that cannot continue a native session starts a new one with the whole conversation', async () => {
