@@ -1,5 +1,5 @@
 export interface ContentBlock {
-  type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'image'
+  type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'image' | 'tool_reference'
   source?: { type: 'base64'; media_type: string; data: string }
   text?: string
   thinking?: string
@@ -13,6 +13,7 @@ export interface ContentBlock {
   content?: string | ContentBlock[]
   is_error?: boolean
   tool_use_id?: string
+  tool_name?: string
   /** Set by trimHeavyToolResults when a fat tool_result body was truncated
    *  in-memory: the ORIGINAL char count, so the "N chars" label stays honest
    *  even though `content` now holds only a prefix. Absent = untrimmed. */
