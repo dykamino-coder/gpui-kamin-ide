@@ -30,7 +30,7 @@ export class McpExecutorJournal {
   }
   private async write(name: string, value: unknown, exclusive = false): Promise<boolean> {
     const target = path.join(this.directory, name)
-    const temporary = target + '.' + randomUUID() + '.tmp'
+    const temporary = target + '.' + process.pid + '.' + randomUUID() + '.tmp'
     const file = await fs.open(temporary, 'wx', 0o600)
     try {
       try { await file.writeFile(JSON.stringify(value)); await file.sync() } finally { await file.close() }
@@ -51,9 +51,29 @@ export class McpExecutorJournal {
       await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
     }
   }
+  private async removeAbandonedWrites(): Promise<void> {
+    for (const name of await fs.readdir(this.directory)) {
+      const temporary = /^(?:identity|[a-f0-9]{64})\.json\.(?:(\d+)\.)?[a-f0-9-]{36}\.tmp$/.exec(name)
+      if (!temporary) continue
+      if (temporary[1]) {
+        try { process.kill(Number(temporary[1]), 0); continue } catch (error) {
+          // Another live writer keeps its staging file. Permission denial is
+          // also evidence of a live process; other failures reach the caller.
+          if ((error as NodeJS.ErrnoException).code === 'EPERM') continue
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+        }
+      }
+      // Pre-PID staging names have no recoverable owner. They cannot be a
+      // receipt: only the exclusively published final key authorizes work.
+      await fs.unlink(path.join(this.directory, name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    }
+  }
   private async load(): Promise<void> {
     if (this.loaded) return
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
+    await this.removeAbandonedWrites()
     try { this.identity = JSON.parse(await fs.readFile(path.join(this.directory, 'identity.json'), 'utf8')) } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       await this.write('identity.json', randomUUID(), true)

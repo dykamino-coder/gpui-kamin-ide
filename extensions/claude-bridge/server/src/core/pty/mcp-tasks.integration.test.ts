@@ -238,7 +238,7 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
       const record = await tasks.mcpTasks.get(session.mcpEndpoint!.id, id)
       expect(record?.status).toBe(state === 'running' ? 'working' : 'indeterminate')
       if (state === 'indeterminate') {
-        const update = vi.spyOn(tasks.mcpTasks, 'update')
+        const save = vi.spyOn(tasks.mcpTasks as unknown as { store(task: unknown): Promise<void> }, 'store')
         await tasks.receiveMcpReceipt(session, {
           requestId: id,
           taskOwner: session.mcpEndpoint!.id,
@@ -246,9 +246,9 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
           state: 'running',
         })
         expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.status).toBe('indeterminate')
-        expect(update).not.toHaveBeenCalled()
+        expect(save).not.toHaveBeenCalled()
         expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.lastUpdatedAt).toBe(record?.lastUpdatedAt)
-        update.mockRestore()
+        save.mockRestore()
       }
       await settle({
         type: 'mcp:response',
@@ -257,6 +257,63 @@ describe('MCP Tasks HTTP / WS lifecycle', () => {
         result: 'factual success',
       })
       expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, id))?.status).toBe('completed')
+    },
+  )
+
+  it.each([
+    ['running', 'running'],
+    ['indeterminate', 'indeterminate'],
+    ['running', 'indeterminate'],
+    ['indeterminate', 'running'],
+  ] as const)(
+    'serializes duplicate receipts without refreshing or publishing unchanged state: %s then %s',
+    async (first, second) => {
+      const id = await create()
+      const owner = session.mcpEndpoint!.id
+      await vi.waitFor(() =>
+        expect(mock.send.mock.calls.some(([, frame]) => frame.type === 'mcp:call' && frame.requestId === id)).toBe(
+          true,
+        ),
+      )
+      const save = vi.spyOn(tasks.mcpTasks as unknown as { store(task: { taskId: string }): Promise<void> }, 'store')
+      const notifications = await import('./mcp-tool-notify')
+      const notify = vi.spyOn(notifications, 'notifyTaskChanged')
+      await Promise.all(
+        Array.from({ length: 20 }, (_, i) =>
+          tasks.receiveMcpReceipt(session, {
+            requestId: id,
+            taskOwner: owner,
+            executorId,
+            state: i === 0 ? first : second,
+          }),
+        ),
+      )
+      const expectedChanges = first === 'running' && second === 'indeterminate' ? 2 : 1
+      expect(save.mock.calls.filter(([task]) => task.taskId === id)).toHaveLength(expectedChanges)
+      expect(notify.mock.calls.filter(([, task]) => task.taskId === id)).toHaveLength(expectedChanges)
+      const before = await tasks.mcpTasks.get(owner, id)
+      save.mockClear()
+      notify.mockClear()
+      await Promise.all(
+        ['running', 'indeterminate'].map((state) =>
+          tasks.receiveMcpReceipt(session, {
+            requestId: id,
+            taskOwner: owner,
+            executorId: 'wrong-executor',
+            state: state as 'running' | 'indeterminate',
+          }),
+        ),
+      )
+      await tasks.receiveMcpReceipt(session, { requestId: id, taskOwner: owner, executorId, state: second })
+      expect(save).not.toHaveBeenCalled()
+      expect(notify).not.toHaveBeenCalled()
+      expect((await tasks.mcpTasks.get(owner, id))?.lastUpdatedAt).toBe(before?.lastUpdatedAt)
+      save.mockRestore()
+      await settle({ type: 'mcp:response', requestId: id, taskOwner: owner, result: 'factual success' })
+      notify.mockClear()
+      await tasks.receiveMcpReceipt(session, { requestId: id, taskOwner: owner, executorId, state: 'running' })
+      expect(notify).not.toHaveBeenCalled()
+      notify.mockRestore()
     },
   )
 

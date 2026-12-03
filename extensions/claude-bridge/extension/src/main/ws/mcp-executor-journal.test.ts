@@ -85,16 +85,45 @@ it.each(['simultaneous', 'winner-running', 'winner-completed'] as const)(
   },
 )
 
-it.each([false, true])('counts orphan temporary bytes after restart=%s without deleting another writer', async restart => {
+it.each(['empty', 'partial', 'synced', 'published'] as const)('cleans staging left by a crashed writer at %s without losing final receipts', async phase => {
   await journal.id()
   EXECUTOR_LIMITS.bytes = EXECUTOR_LIMITS.resultBytes + 8192
-  const orphan = path.join(directory, 'interrupted-receipt.tmp')
-  await fs.writeFile(orphan, Buffer.alloc(8193))
-  if (restart) journal = new McpExecutorJournal(directory)
-  await expect(journal.claim('owner', 'task')).rejects.toThrow('journal is full')
-  expect((await fs.stat(orphan)).size).toBe(8193)
-  await fs.unlink(orphan)
+  // The process exits immediately after the selected persistence boundary.
+  const child = spawn(process.execPath, ['--input-type=module', '--eval', `
+    import { open, link } from 'node:fs/promises';
+    import { createHash, randomUUID } from 'node:crypto';
+    const target = ${JSON.stringify(directory)} + '/' + createHash('sha256').update(JSON.stringify(['owner', 'old'])).digest('hex') + '.json';
+    const temporary = target + '.' + process.pid + '.' + randomUUID() + '.tmp';
+    const file = await open(temporary, 'wx');
+    if (${JSON.stringify(phase)} !== 'empty') await file.writeFile(JSON.stringify({ owner: 'owner', requestId: 'old', state: 'acknowledged' }).padEnd(8193));
+    if (${JSON.stringify(phase)} === 'synced' || ${JSON.stringify(phase)} === 'published') await file.sync();
+    await file.close();
+    if (${JSON.stringify(phase)} === 'published') await link(temporary, target);
+  `], { stdio: ['ignore', 'ignore', 'pipe'] })
+  await new Promise<void>((resolve, reject) => { child.once('error', reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error('Crash fixture failed: ' + code))) })
+  journal = new McpExecutorJournal(directory)
   expect(await journal.claim('owner', 'task')).toEqual({ state: 'new' })
+  expect((await fs.readdir(directory)).filter(name => name.endsWith('.tmp'))).toEqual([])
+  if (phase === 'published') expect(await journal.status('owner', 'old')).toEqual({ state: 'acknowledged' })
+})
+
+it('preserves a live writer staging file while removing legacy staging and retries failed cleanup', async () => {
+  await journal.id()
+  const live = path.join(directory, 'identity.json.' + process.pid + '.11111111-1111-4111-8111-111111111111.tmp')
+  const legacy = path.join(directory, 'identity.json.22222222-2222-4222-8222-222222222222.tmp')
+  await fs.writeFile(live, 'writer still publishing')
+  await fs.writeFile(legacy, Buffer.alloc(8193))
+  const unlink = fs.unlink.bind(fs)
+  const fault = vi.spyOn(fs, 'unlink').mockImplementation(async file => {
+    if (String(file) === legacy) throw Object.assign(new Error('cleanup EIO'), { code: 'EIO' })
+    return unlink(file)
+  })
+  journal = new McpExecutorJournal(directory)
+  await expect(journal.id()).rejects.toThrow('cleanup EIO')
+  fault.mockRestore()
+  await journal.id()
+  expect(await fs.readFile(live, 'utf8')).toBe('writer still publishing')
+  await expect(fs.stat(legacy)).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
 it.each(['running', 'completed', 'acknowledged', 'missing'] as const)(

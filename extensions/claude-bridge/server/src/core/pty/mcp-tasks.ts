@@ -156,21 +156,22 @@ export async function receiveMcpReceipt(
       })
     return
   }
-  const previous = await mcpTasks.get(receipt.taskOwner, receipt.requestId)
-  if (
-    !previous?.delivery ||
-    previous.delivery.executorId !== receipt.executorId ||
-    !taskPending(previous) ||
-    (previous.delivery.accepted && (previous.delivery.uncertain || receipt.state === 'running'))
-  )
-    return
+  let accepted = false
   const changed = await mcpTasks.update(receipt.taskOwner, receipt.requestId, (task) => {
-    if (task.delivery?.executorId !== receipt.executorId) return
+    // Compare and mutate under the store's queue: another receipt may have
+    // committed while this one was waiting. No-op receipts neither write nor
+    // refresh retention, and terminal records are never published again.
+    if (
+      task.delivery?.executorId !== receipt.executorId ||
+      (task.delivery.accepted && (task.delivery.uncertain || receipt.state === 'running'))
+    )
+      return false
+    accepted = true
     task.delivery.accepted = true
     task.delivery.uncertain ||= receipt.state === 'indeterminate'
     if (task.delivery.uncertain) task.status = 'indeterminate'
   })
-  if (changed) notifyMcpTask(session.id, changed)
+  if (accepted && changed) notifyMcpTask(session.id, changed)
 }
 let drainRequested = false
 /** Runs the drain now; a request that arrives during a drain runs it once more

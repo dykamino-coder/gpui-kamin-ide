@@ -26,6 +26,69 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 
+it('recovers 5,000 randomly dated issued results with bounded comparisons and no live index copying', async () => {
+  const count = 5000
+  TASK_LIMITS.retained = count + 2
+  TASK_LIMITS.perOwner = count + 2
+  const tasks = Array.from({ length: count }, (_, i) => ({
+    taskId: randomUUID(),
+    owner: 'owner-' + (i % 7),
+    toolName: 'Bash',
+    input: {},
+    status: 'completed',
+    createdAt: new Date(clock - count + i).toISOString(),
+    lastUpdatedAt: new Date(clock).toISOString(),
+    ttlMs: TASK_LIMITS.ttlMs,
+    resultIssuedAt: new Date(clock - count + i).toISOString(),
+    result: { content: [{ type: 'text', text: 'issued' }] },
+  }))
+  // Fixed Fisher-Yates order: neither directory order nor owner order is chronological.
+  let seed = 1407
+  const shuffled = [...tasks]
+  for (let i = count - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const j = seed % (i + 1)
+    ;[shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!]
+  }
+  const files = new Map(shuffled.map((task) => [path.join(directory, task.taskId + '.json'), JSON.stringify(task)]))
+  vi.spyOn(fs, 'readdir').mockResolvedValue(shuffled.map((task) => task.taskId + '.json') as never)
+  vi.spyOn(fs, 'stat').mockImplementation(
+    async (file) => ({ size: Buffer.byteLength(files.get(String(file))!) }) as never,
+  )
+  vi.spyOn(fs, 'readFile').mockImplementation(async (file) => files.get(String(file)) as never)
+  const compare = String.prototype.localeCompare
+  let comparisons = 0
+  String.prototype.localeCompare = function (other) {
+    comparisons++
+    return compare.call(this, other)
+  }
+  try {
+    await store.get(tasks[0]!.owner, tasks[0]!.taskId)
+  } finally {
+    String.prototype.localeCompare = compare
+  }
+  expect(comparisons).toBeLessThan(count * Math.ceil(Math.log2(count)) * 4)
+  const issued = (store as unknown as { issued: { keys(): IterableIterator<string> } }).issued
+  expect([...issued.keys()]).toEqual(tasks.map((task) => task.taskId))
+  // A backwards clock may insert in the middle; no iterator over the retained
+  // index is allowed just to insert one record (the reviewed Map spread did so).
+  let copied = 0
+  const iterate = Map.prototype[Symbol.iterator]
+  vi.spyOn(Map.prototype, Symbol.iterator).mockImplementation(function* (this: Map<unknown, unknown>) {
+    for (const entry of iterate.call(this)) {
+      copied++
+      yield entry
+    }
+    return undefined
+  })
+  clock -= count / 2
+  const fresh = await store.create('fresh-owner', 'Bash', {}, { durable: false })
+  await store.settle(fresh.owner, fresh.taskId, 'fresh')
+  await store.issue(fresh.owner, fresh.taskId)
+  expect(copied).toBe(0)
+  expect([...issued.keys()].indexOf(fresh.taskId)).toBe(count / 2 + 1)
+})
+
 it.each(
   [200, 2000].flatMap((count) => ['owner-count', 'global-count', 'bytes'].map((pressure) => ({ count, pressure }))),
 )('bounds admission visits with $count owner and foreign records under $pressure', async ({ count, pressure }) => {

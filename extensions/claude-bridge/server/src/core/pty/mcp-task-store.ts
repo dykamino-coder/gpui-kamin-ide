@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
+import { McpTaskIssuedIndex } from './mcp-task-issued-index'
 import { errorLog } from '../logging'
 
 // Sized for one server's ceiling of about 50 Bridge sessions. Commands run on the
@@ -86,8 +87,7 @@ export class McpTaskStore {
   private records = new Map<string, TaskRecord>()
   private sizes = new Map<string, number>()
   private owners = new Map<string, Set<string>>()
-  private issued = new Map<string, string>()
-  private latestIssuedAt = ''
+  private issued = new McpTaskIssuedIndex()
   private activeOwners = new Map<string, number>()
   private activeCount = 0
   private bytes = 0
@@ -173,6 +173,7 @@ export class McpTaskStore {
       }
     }
     const recoveredOwners = new Set<string>()
+    const recoveredIssued: [string, string][] = []
     for (const name of this.unreadable) {
       const file = path.join(this.directory, name)
       let size: number
@@ -245,7 +246,8 @@ export class McpTaskStore {
           )
             throw new TaskAdmissionError('active_owner')
         }
-        this.index(task, size)
+        this.index(task, size, false)
+        if (!taskPending(task) && task.resultIssuedAt) recoveredIssued.push([task.taskId, task.resultIssuedAt])
         recoveredOwners.add(task.owner)
         this.unreadable.delete(name)
         this.scheduleMaintenance(task.taskId, async () => {
@@ -256,6 +258,7 @@ export class McpTaskStore {
         errorLog('Task recovery admission deferred; will retry', { file, error: String(error) })
       }
     }
+    this.issued.restore(recoveredIssued)
     // Directory enumeration is unrelated to admission order. Rebuild the owner
     // order only when recovering records, never on the ordinary admission path.
     for (const owner of recoveredOwners) {
@@ -493,7 +496,7 @@ export class McpTaskStore {
       throw new TaskAdmissionError('retained_bytes')
     return size
   }
-  private index(task: TaskRecord, size: number): void {
+  private index(task: TaskRecord, size: number, indexIssued = true): void {
     const issued = !taskPending(task) && task.resultIssuedAt
     this.unindex(task.taskId, this.records.get(task.taskId)?.owner === task.owner, !!issued)
     this.records.set(task.taskId, this.metadata(task))
@@ -502,13 +505,7 @@ export class McpTaskStore {
     if (!owner) this.owners.set(task.owner, (owner = new Set()))
     owner.add(task.taskId)
     this.bytes += this.cost(task, size)
-    if (issued && !this.issued.has(task.taskId)) {
-      this.issued.set(task.taskId, issued)
-      // Normal issuance appends in O(1). Recovery (or a clock adjustment) may
-      // encounter older timestamps; sort here, never on task admission.
-      if (issued < this.latestIssuedAt) this.issued = new Map([...this.issued].sort((a, b) => a[1].localeCompare(b[1])))
-      if (issued > this.latestIssuedAt) this.latestIssuedAt = issued
-    }
+    if (issued && indexIssued) this.issued.set(task.taskId, issued)
     if (task.status === 'working') {
       this.activeCount++
       this.activeOwners.set(task.owner, (this.activeOwners.get(task.owner) ?? 0) + 1)
@@ -763,15 +760,19 @@ export class McpTaskStore {
       }
     })
   }
-  update(owner: string, id: string, change: (task: TaskRecord) => void): Promise<TaskRecord | undefined> {
+  update(owner: string, id: string, change: (task: TaskRecord) => void | false): Promise<TaskRecord | undefined> {
     return this.run(() => this.change(owner, id, change))
   }
-  private async change(owner: string, id: string, change: (task: TaskRecord) => void): Promise<TaskRecord | undefined> {
+  private async change(
+    owner: string,
+    id: string,
+    change: (task: TaskRecord) => void | false,
+  ): Promise<TaskRecord | undefined> {
     const previous = this.records.get(id)
     if (!previous || previous.owner !== owner) return undefined
     if (!taskPending(previous)) return this.read(previous)
     const task = structuredClone(this.memory.get(id) ?? previous)
-    change(task)
+    if (change(task) === false) return undefined
     // Every terminal path releases input, including execution deadlines.
     if (task.status !== 'working' && typeof previous.input.command === 'string') task.command = previous.input.command
     task.lastUpdatedAt = new Date(this.now()).toISOString()
