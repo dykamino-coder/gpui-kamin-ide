@@ -206,7 +206,9 @@ export const codexContinuation: ConversationContinuation = {
     // Reserve before the first await: a foreground session cannot join this
     // thread while its background delivery is in progress. The conversation's
     // native-session queue serializes this with switching.
-    const detach = host.attach(target.nativeId, { onNotification() {}, onExit() {} })
+    // This reservation runs no model turn and owns no visible event stream.
+    // Delivery is acknowledged by inject_items and durable rollout receipts.
+    const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
     try {
       await host.rpc.request('thread/resume', {
         threadId: target.nativeId,

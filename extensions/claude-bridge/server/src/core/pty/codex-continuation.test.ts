@@ -271,7 +271,7 @@ it('uses durable native receipts after acceptance followed by a failed response'
       return {}
     },
   })
-  const detach = host.attach(target.nativeId, { onNotification() {}, onExit() {} })
+  const detach = host.attach(target.nativeId, { onNotification() {}, onGap() {}, onExit() {} })
   try {
     await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toThrow('response lost')
     expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
