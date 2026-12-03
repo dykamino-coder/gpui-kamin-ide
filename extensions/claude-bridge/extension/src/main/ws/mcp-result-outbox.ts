@@ -29,11 +29,13 @@ export class McpResultOutbox {
       type: 'mcp:response', requestId: outcome.requestId, taskOwner: outcome.taskOwner,
       result: { isError: true, content: [{ type: 'text', text: `Error: ${reason}. The tool may already have completed; inspect its effects before retrying. For reads, request a smaller range or narrower query.` }] },
     })
-    try { frame = JSON.stringify({ ...outcome, sessionId }) } catch {
+    try { frame = JSON.stringify({ ...outcome, sessionId }) } catch (error) {
+      if (outcome.executorId) return Promise.reject(error)
       outcome = failure('Tool result cannot be serialized')
       frame = JSON.stringify({ ...outcome, sessionId })
     }
     if (Buffer.byteLength(frame) > MCP_RESULT_LIMITS.frameBytes || this.bytes + Buffer.byteLength(frame) > payloadBudget) {
+      if (outcome.executorId) return Promise.reject(new Error('Durable MCP result awaits transport capacity'))
       outcome = failure('Tool result exceeds the bounded delivery byte budget')
       frame = JSON.stringify({ ...outcome, sessionId })
     }

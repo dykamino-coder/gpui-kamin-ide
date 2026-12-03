@@ -23,6 +23,9 @@ function fixture(tab = 'parent') {
   const frames: any[] = []
   const socket = { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)), removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn() }
   const internal = manager as any
+  // These tests exercise legacy calls; durable executor/journal behaviour has
+  // its own disk-backed fixture in mcp-executor-journal.test.ts.
+  internal.announceExecutor = vi.fn()
   internal.ws = socket
   internal.dispatchMessage({ type: 'session:created', sessionId: tab })
   manager.setPermissionMode('ask')

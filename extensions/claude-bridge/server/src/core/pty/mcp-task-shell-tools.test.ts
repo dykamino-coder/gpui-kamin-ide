@@ -36,6 +36,16 @@ describe('taskIdArgument', () => {
 })
 
 describe('runTaskShellTool', () => {
+  it.each(['BashOutput', 'KillShell'])('reports an indeterminate outcome explicitly through %s', async (name) => {
+    const record = task({ status: 'indeterminate' })
+    const d = { get: vi.fn(async () => record), cancel: vi.fn(async () => ({ ...record, cancelRequested: true })) }
+    const result = await runTaskShellTool(session, name, { bash_id: TASK_ID }, d)
+    expect(result?.isError).toBe(true)
+    expect(result?.content[0]?.text).toContain('indeterminate outcome')
+    expect(result?.content[0]?.text).toContain('will not be executed again')
+    expect(d.cancel).toHaveBeenCalledTimes(name === 'KillShell' ? 1 : 0)
+  })
+
   it.each(['get', 'cancel'] as const)('keeps storage %s failures in the server namespace', async (operation) => {
     const d = deps(task())
     d[operation].mockRejectedValueOnce(new Error('storage unavailable'))
