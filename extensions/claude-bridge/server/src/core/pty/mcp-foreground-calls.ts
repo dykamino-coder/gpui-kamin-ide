@@ -5,6 +5,7 @@
 // cancellation of exactly those calls.
 import type { PtySession } from './types'
 import { interruptPendingForSession } from './session-mcp-call'
+import { errorLog } from '../logging'
 
 type RpcId = string | number
 interface ForegroundCall {
@@ -34,8 +35,8 @@ export function cancelForegroundCalls(sessionId: string, rpcId?: RpcId): number 
     cancelled++
     try {
       call.cancel()
-    } catch {
-      /* one failed cancel must not keep the others running */
+    } catch (error) {
+      errorLog('Foreground cancellation failed', { sessionId, rpcId: call.rpcId, error: String(error) })
     }
   }
   return cancelled

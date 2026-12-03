@@ -44,6 +44,8 @@ export interface TaskRecord {
   hiddenFromCommands?: boolean
   cancelRequested?: boolean
   delivered?: boolean
+  delivery?: { executorId: string; accepted?: boolean; uncertain?: boolean; outcomeAcknowledged?: boolean }
+  resultIssuedAt?: string
   result?: Record<string, unknown>
   error?: { code: number; message: string }
 }
@@ -53,7 +55,8 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
     input: _input,
     toolName: _tool,
     delivered: _delivered,
-    cancelRequested: _cancel,
+    delivery: _delivery,
+    resultIssuedAt: _issued,
     executionDeadlineMs: _deadline,
     background: _background,
     command: _command,
@@ -61,7 +64,12 @@ export function taskView(task: TaskRecord): Record<string, unknown> {
     hiddenFromCommands: _hidden,
     ...view
   } = task
-  return view
+  return {
+    ...view,
+    ...(_delivery?.uncertain
+      ? { statusMessage: 'Executor restarted before recording an outcome; execution remains unresolved.' }
+      : {}),
+  }
 }
 
 export function taskDeadline(task: TaskRecord): number {
@@ -78,6 +86,34 @@ export class McpTaskStore {
   private reservationOwners = new Map<string, string>()
   private settledReservations = new Set<string>()
   private pendingDeletion = new Set<string>()
+  private retiring = new Map<string, TaskRecord>()
+  private pendingPublication = new Set<string>()
+  // Maintenance never runs in the request serialization tail. In particular a
+  // stuck repair for one owner cannot hold another owner's reads hostage.
+  private maintenance = new Map<string, () => Promise<void>>()
+  private maintaining = false
+  private scheduleMaintenance(key: string, work: () => Promise<void>): void {
+    this.maintenance.set(key, work)
+    if (this.maintaining) return
+    this.maintaining = true
+    const timer = setTimeout(async () => {
+      await this.maintain()
+    }, 100)
+    timer.unref()
+  }
+  private async maintain(): Promise<void> {
+    for (const [key, work] of this.maintenance) {
+      try {
+        await work()
+        if (this.maintenance.get(key) === work) this.maintenance.delete(key)
+      } catch (error) {
+        errorLog('Task metadata maintenance failed; will retry', { key, error: String(error) })
+      }
+    }
+    this.maintaining = false
+    const next = this.maintenance.entries().next().value
+    if (next) this.scheduleMaintenance(next[0], next[1])
+  }
   private inlineOwners = new Map<string, string>()
   /** Full records kept only in memory: a foreground command that settles
    *  within the grace window never touches the disk. `persist` writes one when
@@ -119,11 +155,7 @@ export class McpTaskStore {
       this.loaded = true
       for (const id of this.reservationOwners.keys()) {
         if (this.unreadable.has(`${id}.json`)) continue
-        try {
-          await this.removeOwner(id)
-        } catch (error) {
-          errorLog('Orphan task reservation cleanup failed', { taskId: id, error: String(error) })
-        }
+        this.scheduleMaintenance(id, () => this.removeOwner(id))
       }
     }
     for (const name of this.unreadable) {
@@ -181,7 +213,8 @@ export class McpTaskStore {
         }
         continue
       }
-      if (this.now() >= Date.parse(task.createdAt) + task.ttlMs) {
+      if (task.status !== 'working' && this.now() >= Date.parse(task.lastUpdatedAt) + task.ttlMs) {
+        this.retiring.set(task.taskId, task)
         this.pendingDeletion.add(task.taskId)
         this.unreadable.delete(name)
         continue
@@ -212,13 +245,18 @@ export class McpTaskStore {
         !this.reservationOwners.has(task.taskId) ||
         (task.status !== 'working' && !this.settledReservations.has(task.taskId))
       )
-        await this.repairReservation(task)
+        this.scheduleMaintenance(task.taskId, async () => {
+          // A queued repair may outlive eviction or a newer version.
+          const current = this.records.get(task.taskId)
+          if (current) await this.repairReservation(current)
+        })
     }
   }
   private async expire(): Promise<void> {
     for (const [id, task] of this.records) {
-      if (this.now() < Date.parse(task.createdAt) + task.ttlMs) continue
+      if (task.status === 'working' || this.now() < Date.parse(task.lastUpdatedAt) + task.ttlMs) continue
       this.memory.delete(id)
+      this.retiring.set(id, task)
       this.records.delete(id)
       this.sizes.delete(id)
       this.wake(id)
@@ -234,14 +272,92 @@ export class McpTaskStore {
     }
   }
   private async remove(id: string): Promise<void> {
+    const task = this.records.get(id) ?? this.retiring.get(id)
+    // Eviction releases payload capacity, not the executor's right to obtain
+    // its lost ACK. Keep a small durable proof until the executor confirms it.
+    if (task?.delivery && !task.delivery.outcomeAcknowledged) {
+      const handle = await fs.open(this.receiptPath(task.owner, id, task.delivery.executorId), 'a', 0o600)
+      try {
+        await handle.sync()
+      } finally {
+        await handle.close()
+      }
+      await this.syncDirectory()
+    }
     if (!this.memory.delete(id))
       await fs.unlink(path.join(this.directory, `${id}.json`)).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
       })
-    await this.removeOwner(id)
     this.records.delete(id)
     this.sizes.delete(id)
+    this.retiring.delete(id)
     this.wake(id)
+    try {
+      await this.removeOwner(id)
+    } catch (error) {
+      this.pendingDeletion.add(id)
+      errorLog('Removed task reservation cleanup failed; will retry', { taskId: id, error: String(error) })
+    }
+  }
+  private receiptPath(owner: string, id: string, executorId: string): string {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid task receipt identity')
+    const hash = createHash('sha256')
+      .update(JSON.stringify([owner, executorId]))
+      .digest('hex')
+    return path.join(this.directory, `${id}.${hash}.receipt`)
+  }
+  acknowledgesRetired(owner: string, id: string, executorId: string): Promise<boolean> {
+    return this.run(async () => {
+      try {
+        await fs.stat(this.receiptPath(owner, id, executorId))
+        return true
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+        throw error
+      }
+    })
+  }
+  acknowledgeOutcome(owner: string, id: string, executorId: string): Promise<boolean> {
+    return this.run(async () => {
+      const previous = this.records.get(id)
+      if (previous) {
+        if (previous.owner !== owner || previous.status === 'working' || previous.delivery?.executorId !== executorId)
+          return false
+        if (!previous.delivery.outcomeAcknowledged) {
+          const task = await this.read(previous)
+          task.delivery!.outcomeAcknowledged = true
+          await this.store(task)
+        }
+      }
+      // Also remove a proof left by a failed payload deletion. ENOENT makes a
+      // repeated confirmation safe when the final receipt ACK itself was lost.
+      await fs.unlink(this.receiptPath(owner, id, executorId)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      await this.syncDirectory()
+      return true
+    })
+  }
+  /** Check and send in the settlement tail: an old snapshot must never offer
+   * execution after the final ACK has allowed the host to forget its receipt. */
+  offer(owner: string, id: string, executorId: string, send: (task: TaskRecord) => void): Promise<void> {
+    return this.run(async () => {
+      const previous = this.records.get(id)
+      if (
+        !previous ||
+        previous.owner !== owner ||
+        previous.status !== 'working' ||
+        (previous.delivered && !previous.delivery) ||
+        (previous.delivery && previous.delivery.executorId !== executorId)
+      )
+        return
+      let task = previous
+      if (!previous.delivery) {
+        task = { ...previous, delivered: true, delivery: { executorId } }
+        await this.store(task)
+      }
+      send(structuredClone(task))
+    })
   }
   private metadata(task: TaskRecord): TaskRecord {
     const { result, ...metadata } = task
@@ -259,12 +375,42 @@ export class McpTaskStore {
   private cost(task: TaskRecord, size: number): number {
     // Input is released on settlement, but the full original command is retained.
     const maximumRecord = TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192
-    return task.status === 'working' ? Math.max(size, maximumRecord) : size
+    return task.status === 'working' ? Math.max(size, maximumRecord) : size + (task.resultIssuedAt ? 0 : 64)
   }
   private accountedBytes(): number {
     let bytes = 0
     for (const [id, task] of this.records) bytes += this.cost(task, this.sizes.get(id)!)
     return bytes
+  }
+  /** Retention counts are cleanup targets, not admission limits. Only outcomes
+   * actually enqueued to a client can be evicted; internal reads and executor
+   * acknowledgements do not grant that permission. */
+  private async reclaimIssued(incoming: TaskRecord): Promise<void> {
+    const reservation = this.cost(incoming, Buffer.byteLength(JSON.stringify(incoming)))
+    const candidates = [...this.records.values()]
+      .filter((task) => task.status !== 'working' && task.resultIssuedAt)
+      .sort((a, b) => Date.parse(a.lastUpdatedAt) - Date.parse(b.lastUpdatedAt))
+    for (const task of candidates) {
+      const ownerFull =
+        [...this.records.values()].filter((record) => record.owner === incoming.owner).length >= TASK_LIMITS.perOwner
+      const countFull = this.records.size >= TASK_LIMITS.retained
+      const bytesFull = this.accountedBytes() + reservation > TASK_LIMITS.bytes
+      if (!countFull && !bytesFull && (!ownerFull || task.owner !== incoming.owner)) continue
+      try {
+        await this.remove(task.taskId)
+      } catch (error) {
+        errorLog('Issued task eviction failed; retained for retry', { taskId: task.taskId, error: String(error) })
+      }
+    }
+  }
+  markIssued(owner: string, id: string): Promise<void> {
+    return this.run(async () => {
+      const previous = this.records.get(id)
+      if (!previous || previous.owner !== owner || previous.status === 'working' || previous.resultIssuedAt) return
+      const task = await this.read(previous)
+      task.resultIssuedAt = new Date(this.now()).toISOString()
+      await this.store(task)
+    })
   }
   private checkActive(owner: string): void {
     const working = [...this.records.values()].filter((task) => task.status === 'working')
@@ -348,6 +494,8 @@ export class McpTaskStore {
       })
       if (!published && newReservation) await this.removeOwner(task.taskId)
     }
+    // The result is readable even if auxiliary metadata fails. The caller does
+    // not acknowledge settlement until the durable capacity release succeeds.
     this.index(task, size)
     if (task.status !== 'working') await this.repairReservation(task)
   }
@@ -373,8 +521,14 @@ export class McpTaskStore {
     } catch (error) {
       // The path is known before the in-memory reservation exists.
       await fs.unlink(file).catch((cleanupError: NodeJS.ErrnoException) => {
-        if (cleanupError.code !== 'ENOENT')
+        if (cleanupError.code !== 'ENOENT') {
           errorLog('Task reservation rollback failed', { file, error: String(cleanupError) })
+          this.scheduleMaintenance(file, async () => {
+            await fs.unlink(file).catch((retryError: NodeJS.ErrnoException) => {
+              if (retryError.code !== 'ENOENT') throw retryError
+            })
+          })
+        }
       })
       throw error
     }
@@ -391,22 +545,18 @@ export class McpTaskStore {
     }
   }
   private async repairReservation(task: TaskRecord): Promise<void> {
+    await this.reserveOwner(task)
+    if (task.status === 'working' || this.settledReservations.has(task.taskId)) return
+    const prefix = path.join(this.directory, `${task.taskId}.${this.ownerHash(task.owner)}`)
     try {
-      await this.reserveOwner(task)
-      if (task.status === 'working' || this.settledReservations.has(task.taskId)) return
-      const prefix = path.join(this.directory, `${task.taskId}.${this.ownerHash(task.owner)}`)
-      try {
-        await fs.rename(prefix + '.owner', prefix + '.settled')
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-        // A previous rename may have succeeded before directory sync failed.
-        await fs.stat(prefix + '.settled')
-      }
-      await this.syncDirectory()
-      this.settledReservations.add(task.taskId)
+      await fs.rename(prefix + '.owner', prefix + '.settled')
     } catch (error) {
-      errorLog('Task reservation metadata repair failed; will retry', { taskId: task.taskId, error: String(error) })
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      // A previous rename may have succeeded before directory sync failed.
+      await fs.stat(prefix + '.settled')
     }
+    await this.syncDirectory()
+    this.settledReservations.add(task.taskId)
   }
   private async removeOwner(id: string): Promise<void> {
     const hash = this.reservationOwners.get(id)
@@ -447,10 +597,6 @@ export class McpTaskStore {
       const inputBytes = Buffer.byteLength(JSON.stringify(input))
       if (inputBytes > TASK_LIMITS.inputBytes) throw new TaskAdmissionError('input_bytes')
       this.checkActive(owner)
-      const all = [...this.records.values()]
-      if (all.length >= TASK_LIMITS.retained) throw new TaskAdmissionError('retained_global')
-      if (all.filter((task) => task.owner === owner).length >= TASK_LIMITS.perOwner)
-        throw new TaskAdmissionError('retained_owner')
       const timestamp = new Date(this.now()).toISOString()
       const task: TaskRecord = {
         taskId: randomUUID(),
@@ -468,6 +614,7 @@ export class McpTaskStore {
         executionDeadlineMs:
           this.now() + (input.run_in_background === true ? TASK_LIMITS.backgroundExecutionMs : TASK_LIMITS.executionMs),
       }
+      await this.reclaimIssued(task)
       if (options.durable === false) this.hold(task)
       else await this.save(task)
       return structuredClone(task)
@@ -514,7 +661,7 @@ export class McpTaskStore {
   }
   hasWorkingOwner(owner: string): boolean {
     return [...this.records.values()].some(
-      (task) => task.owner === owner && task.status === 'working' && this.now() < taskDeadline(task) + 60_000,
+      (task) => task.owner === owner && task.status === 'working' && !task.delivery?.uncertain,
     )
   }
   working(): Promise<TaskRecord[]> {
@@ -559,46 +706,66 @@ export class McpTaskStore {
     await this.store(task)
     return structuredClone(task)
   }
-  settle(owner: string, id: string, result: unknown, denied?: string): Promise<TaskRecord | undefined> {
-    return this.update(owner, id, (task) => {
-      if (task.cancelRequested) {
-        task.status = 'cancelled'
-        task.input = {}
-        return
+  settle(
+    owner: string,
+    id: string,
+    result: unknown,
+    denied?: string,
+    executorId?: string,
+    publish?: (task: TaskRecord) => void,
+  ): Promise<TaskRecord | undefined> {
+    return this.run(async () => {
+      const previous = this.records.get(id)
+      if (!previous || previous.owner !== owner || (previous.delivery && previous.delivery.executorId !== executorId))
+        return undefined
+      if (previous.status === 'working') this.pendingPublication.add(id)
+      if (previous.status !== 'working' && !this.memory.has(id)) {
+        // Retry the durability boundary even when JSON was published by an
+        // earlier attempt. An ACK can never precede this marker's sync.
+        await this.repairReservation(previous)
       }
-      if (denied) {
-        task.status = 'failed'
-        task.error = { code: -32000, message: denied.slice(0, 1024) }
-        task.input = {}
-        return
-      }
-      let normalized =
-        result &&
-        typeof result === 'object' &&
-        !Array.isArray(result) &&
-        Array.isArray((result as Record<string, unknown>).content)
-          ? (result as Record<string, unknown>)
-          : {
-              content: [
-                {
-                  type: 'text',
-                  text: typeof result === 'string' ? result : (JSON.stringify(result) ?? ''),
-                },
-              ],
-            }
-      if (Buffer.byteLength(JSON.stringify(normalized)) > TASK_LIMITS.resultBytes)
-        normalized = {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: 'Tool result exceeded task storage limit; narrow the command output.',
-            },
-          ],
+      const settled = await this.change(owner, id, (task) => {
+        if (denied) {
+          task.status = 'failed'
+          task.error = { code: -32000, message: denied.slice(0, 1024) }
+          task.input = {}
+          return
         }
-      task.status = 'completed'
-      task.result = { ...normalized, resultType: 'complete' }
-      task.input = {}
+        let normalized =
+          result &&
+          typeof result === 'object' &&
+          !Array.isArray(result) &&
+          Array.isArray((result as Record<string, unknown>).content)
+            ? (result as Record<string, unknown>)
+            : {
+                content: [
+                  {
+                    type: 'text',
+                    text: typeof result === 'string' ? result : (JSON.stringify(result) ?? ''),
+                  },
+                ],
+              }
+        if (Buffer.byteLength(JSON.stringify(normalized)) > TASK_LIMITS.resultBytes)
+          normalized = {
+            isError: normalized.isError,
+            exitCode: normalized.exitCode,
+            outputTruncated: true,
+            content: [
+              {
+                type: 'text',
+                text: 'Tool result exceeded task storage limit; narrow the command output.',
+              },
+            ],
+          }
+        task.status = 'completed'
+        task.result = { ...normalized, resultType: 'complete' }
+        task.input = {}
+      })
+      if (settled && this.pendingPublication.has(id)) {
+        publish?.(settled)
+        this.pendingPublication.delete(id)
+      }
+      return settled
     })
   }
 }

@@ -57,6 +57,7 @@ function describe(task: TaskRecord): ShellToolResult {
       const code = task.result?.exitCode
       return text(
         `${label} finished${typeof code === 'number' ? ` with code ${code}` : failed ? ' with an error' : ''}.${output ? `\n\n${output}` : ' (no output)'}`,
+        failed,
       )
     }
     case 'cancelled':
@@ -71,9 +72,11 @@ export async function requestTaskCancellation(
   session: PtySession,
   id: string,
   cancel: typeof cancelMcpTask = cancelMcpTask,
+  outcome?: (task: TaskRecord) => void,
 ): Promise<ShellToolResult> {
   try {
     const task = await cancel(session, id)
+    if (task && task.status !== 'working') outcome?.(task)
     return task
       ? describe(task)
       : text(`Cancellation not accepted for server task ${id}: task or owner not found.`, true)
@@ -93,6 +96,7 @@ export async function runTaskShellTool(
   deps: {
     get: (owner: string, id: string) => Promise<TaskRecord | undefined>
     cancel: typeof cancelMcpTask
+    outcome?: (task: TaskRecord) => void
   } = { get: (owner, id) => mcpTasks.get(owner, id), cancel: cancelMcpTask },
 ): Promise<ShellToolResult | null> {
   if (toolName !== 'BashOutput' && toolName !== 'KillShell') return null
@@ -106,8 +110,11 @@ export async function runTaskShellTool(
     if (task.toolName !== 'Bash' && task.toolName !== 'PowerShell') {
       return text(`Server task ${id} is not a shell command.`, true)
     }
-    if (toolName === 'BashOutput' || task.status !== 'working') return describe(task)
-    return await requestTaskCancellation(session, id, deps.cancel)
+    if (toolName === 'BashOutput' || task.status !== 'working') {
+      if (task.status !== 'working') deps.outcome?.(task)
+      return describe(task)
+    }
+    return await requestTaskCancellation(session, id, deps.cancel, deps.outcome)
   } catch {
     return text(
       `Unable to ${toolName === 'KillShell' ? 'request cancellation of' : 'read'} server task ${id}: task storage failed; retry this call.`,

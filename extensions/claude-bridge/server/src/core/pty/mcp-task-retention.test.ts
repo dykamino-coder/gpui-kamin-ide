@@ -11,11 +11,14 @@ let clock: number
 let store: McpTaskStore
 const limits = { ...TASK_LIMITS }
 beforeEach(async () => {
+  vi.useFakeTimers()
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kamin-retention-contract-'))
   clock = Date.now()
   store = new McpTaskStore(directory, () => clock)
 })
 afterEach(async () => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   Object.assign(TASK_LIMITS, limits)
   if (!directory.startsWith(path.join(os.tmpdir(), 'kamin-retention-contract-')))
@@ -23,11 +26,38 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 
-it.each(['completed', 'failed', 'cancelled'] as const)(
+it.each(['owner-count', 'global-count', 'bytes'] as const)(
+  'reclaims only issued results through long conversations, restart and %s pressure',
+  async (pressure) => {
+    if (pressure === 'global-count') TASK_LIMITS.retained = 8
+    if (pressure === 'bytes') TASK_LIMITS.bytes = 2 * (TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192)
+    const unread = await store.create('owner', 'Bash', {})
+    await store.settle('owner', unread.taskId, 'must remain readable')
+    const issued: string[] = []
+    for (let i = 0; i < 301; i++) {
+      clock++
+      const task = await store.create('owner', 'Bash', {})
+      issued.push(task.taskId)
+      await store.settle('owner', task.taskId, pressure === 'bytes' ? 'x'.repeat(TASK_LIMITS.resultBytes / 2) : 'done')
+      await store.markIssued('owner', task.taskId)
+      if (i % 71 === 0) store = new McpTaskStore(directory, () => clock)
+    }
+    expect((await store.get('owner', unread.taskId))?.result?.content).toEqual([
+      { type: 'text', text: 'must remain readable' },
+    ])
+    expect(await store.get('owner', issued[0]!)).toBeUndefined()
+    store = new McpTaskStore(directory, () => clock)
+    await expect(store.create('owner', 'Bash', {})).resolves.toHaveProperty('status', 'working')
+    expect((await store.get('owner', issued.at(-1)!))?.status).toBe('completed')
+  },
+  60_000,
+)
+
+it.each(['completed', 'failed', 'cancel-requested'] as const)(
   'preserves unread %s outcomes through actual owner pressure, restart and TTL',
   async (status) => {
     const first = await store.create('owner', 'Bash', {})
-    if (status === 'cancelled')
+    if (status === 'cancel-requested')
       await store.update('owner', first.taskId, (t) => {
         t.cancelRequested = true
       })
@@ -42,14 +72,11 @@ it.each(['completed', 'failed', 'cancelled'] as const)(
       const task = await store.create('owner', 'Bash', {})
       await store.settle('owner', task.taskId, 'later output')
     }
-    await expect(store.create('owner', 'Bash', {})).rejects.toMatchObject({
-      reason: 'retained_owner',
-    })
+    await expect(store.create('owner', 'Bash', {})).resolves.toHaveProperty('taskId')
     store = new McpTaskStore(directory, () => clock)
     const before = await store.get('owner', first.taskId)
-    expect(before?.status).toBe(status)
-    if (status === 'completed')
-      expect(before?.result?.content).toEqual([{ type: 'text', text: 'unread original output' }])
+    expect(before?.status).toBe(status === 'cancel-requested' ? 'completed' : status)
+    if (status !== 'failed') expect(before?.result?.content).toEqual([{ type: 'text', text: 'unread original output' }])
     if (status === 'failed') expect(before?.error?.message).toBe('original denial')
     expect(await store.settle('owner', first.taskId, 'duplicate must not replace output')).toEqual(before)
     expect(await store.get('other', first.taskId)).toBeUndefined()
@@ -86,15 +113,13 @@ it('preserves the first unread result at the actual global retained limit', asyn
   const lastOwner = 'owner-' + ((TASK_LIMITS.retained - 1) % 20)
   const last = await store.create(lastOwner, 'PowerShell', {})
   await store.settle(lastOwner, last.taskId, 'last result')
-  await expect(store.create('fresh', 'Bash', {})).rejects.toMatchObject({
-    reason: 'retained_global',
-  })
+  await expect(store.create('fresh', 'Bash', {})).resolves.toHaveProperty('taskId')
   const release = await store.acquireInline('fresh')
   release()
   store = new McpTaskStore(directory, () => clock)
   expect((await store.get('owner-0', first.taskId))?.result?.content).toEqual([{ type: 'text', text: 'result-0' }])
   expect((await store.get(lastOwner, last.taskId))?.result?.content).toEqual([{ type: 'text', text: 'last result' }])
-  expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json'))).toHaveLength(TASK_LIMITS.retained)
+  expect((await fs.readdir(directory)).filter((name) => name.endsWith('.json'))).toHaveLength(TASK_LIMITS.retained + 1)
 }, 60_000)
 
 it('reserves worst-case terminal bytes across restart so admitted results can settle', async () => {
@@ -164,3 +189,37 @@ it('retains other results and an unsettled record through a failed atomic write'
   expect((await store.get('owner', old.taskId))?.result?.content).toEqual([{ type: 'text', text: 'old output' }])
   expect((await store.settle('owner', next.taskId, 'next output'))?.status).toBe('completed')
 })
+
+it.each(['expiry', 'issued-eviction', 'confirmed-before-eviction'] as const)(
+  'reconciles lost executor acknowledgements through %s and restart',
+  async (boundary) => {
+    TASK_LIMITS.perOwner = 1
+    const task = await store.create('owner', 'Bash', {})
+    const send = vi.fn()
+    await store.offer('owner', task.taskId, 'executor', send)
+    expect(send).toHaveBeenCalledOnce()
+    await store.settle('owner', task.taskId, 'factual success', undefined, 'executor')
+    expect(await store.acknowledgeOutcome('other', task.taskId, 'executor')).toBe(false)
+    expect(await store.acknowledgeOutcome('owner', task.taskId, 'other')).toBe(false)
+    if (boundary === 'confirmed-before-eviction')
+      expect(await store.acknowledgeOutcome('owner', task.taskId, 'executor')).toBe(true)
+    if (boundary === 'expiry') clock += task.ttlMs
+    else {
+      await store.markIssued('owner', task.taskId)
+      await store.create('owner', 'Bash', {})
+    }
+    expect(await store.get('owner', task.taskId)).toBeUndefined()
+    store = new McpTaskStore(directory, () => clock)
+    expect(await store.acknowledgesRetired('owner', task.taskId, 'executor')).toBe(
+      boundary !== 'confirmed-before-eviction',
+    )
+    expect(await store.acknowledgesRetired('other', task.taskId, 'executor')).toBe(false)
+    expect(await store.acknowledgesRetired('owner', task.taskId, 'other')).toBe(false)
+    await store.offer('owner', task.taskId, 'executor', send)
+    expect(send).toHaveBeenCalledOnce()
+    expect(await store.acknowledgeOutcome('owner', task.taskId, 'executor')).toBe(true)
+    store = new McpTaskStore(directory, () => clock)
+    expect(await store.acknowledgesRetired('owner', task.taskId, 'executor')).toBe(false)
+    expect(await store.acknowledgeOutcome('owner', task.taskId, 'executor')).toBe(true)
+  },
+)

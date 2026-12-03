@@ -13,6 +13,7 @@ type Frame = {
   type: string
   requestId: string
   taskOwner?: string
+  executorId?: string
   input?: { command?: string }
 }
 type RunForeground = (
@@ -59,6 +60,7 @@ const host = {
   acks: [] as boolean[],
 }
 let runForegroundCommand: RunForeground
+const executorId = '22222222-2222-4222-8222-222222222222'
 
 // Parent plus a child of its own: the kill must take the tree, not one PID.
 const LONG = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',windowsHide:true});console.log('pids='+process.pid+','+c.pid);setInterval(()=>{},1000)`
@@ -74,6 +76,7 @@ function onFrame(frame: Frame): boolean {
     return true
   }
   if (frame.type !== 'mcp:call') return true
+  if (host.running.has(frame.requestId)) return true
   const controller = new AbortController()
   host.running.set(frame.requestId, controller)
   const completion = runForegroundCommand(
@@ -87,7 +90,13 @@ function onFrame(frame: Frame): boolean {
   )
     .then(async (result) => {
       host.running.delete(frame.requestId)
-      const outcome = { type: 'mcp:response' as const, requestId: frame.requestId, taskOwner: frame.taskOwner, result }
+      const outcome = {
+        type: 'mcp:response' as const,
+        requestId: frame.requestId,
+        taskOwner: frame.taskOwner,
+        executorId: frame.executorId,
+        result,
+      }
       host.acks.push(
         frame.taskOwner ? await tasks.settleMcpTask(session, outcome) : calls.settleMcpResult(session.id, outcome),
       )
@@ -134,6 +143,17 @@ function rpcResult(text: string) {
     .filter((line) => line.startsWith('data: '))
     .map((line) => JSON.parse(line.slice(6)))
   return data.length ? data[data.length - 1].result : JSON.parse(text).result
+}
+function expectTaskInterruption(result: ReturnType<typeof rpcResult>) {
+  if (result.resultType === 'task') {
+    expect(result).toMatchObject({ status: 'working', cancelRequested: true })
+    expect(result.content[0].text).toContain('stop requested')
+  } else {
+    // The executor may finish before the interrupted HTTP waiter reads storage.
+    // In that ordering the response must contain its factual outcome.
+    expect(result).toMatchObject({ resultType: 'complete', isError: true })
+    expect(result.content[0].text).toContain('[Command cancelled; termination requested]')
+  }
 }
 function alive(pid: number): boolean {
   try {
@@ -198,6 +218,7 @@ beforeAll(async () => {
     calls.sendMcpCall(session, tool, input, signal),
   )
   tasks.startMcpTaskDelivery(() => mock.sessions)
+  tasks.registerMcpExecutor(session, executorId)
 })
 afterEach(async () => {
   // The HTTP interrupt and process exit precede the host's persisted outcome.
@@ -231,9 +252,13 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
       expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
 
       const result = rpcResult(await run.pending)
-      expect(result.isError).toBe(true)
-      expect(result.content[0].text).toContain('Interrupted by user')
-      expect(result.taskId).toBeUndefined()
+      if (mode === 'task') {
+        expectTaskInterruption(result)
+      } else {
+        expect(result.isError).toBe(true)
+        expect(result.content[0].text).toContain('Interrupted by user')
+        expect(result.taskId).toBeUndefined()
+      }
       expect(host.cancels).toContainEqual(
         mode === 'task'
           ? { type: 'mcp:cancel', requestId: run.requestId, taskOwner: session.mcpEndpoint!.id }
@@ -243,8 +268,8 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
       await vi.waitFor(() => expect(host.acks).toEqual([true]))
       if (mode === 'task') {
         const task = await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId)
-        expect(task).toMatchObject({ status: 'cancelled' })
-        expect(task!.background).toBeFalsy()
+        expect(task).toMatchObject({ status: 'completed', cancelRequested: true })
+        expect(task!.result).toMatchObject({ isError: true })
       } else expect(calls.pendingMcpCalls.has(run.requestId)).toBe(false)
 
       const next = rpcResult(await (await bash(mode, QUICK, 12)).text())
@@ -260,7 +285,9 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
       const run = await startLong(round % 2 ? 'task' : 'legacy', 100 + round)
       foreground.interruptSessionToolCalls(session)
       expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
-      expect(rpcResult(await run.pending).content[0].text).toContain('Interrupted by user')
+      const result = rpcResult(await run.pending)
+      if (round % 2) expectTaskInterruption(result)
+      else expect(result.content[0].text).toContain('Interrupted by user')
       survivors.push(...run.pids.filter(alive))
       // The interrupt response and process exit can precede Node's close event
       // that removes the host entry. Wait for that asynchronous bookkeeping;
@@ -284,7 +311,9 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
 
       expect((await post(mode, 'notifications/cancelled', { requestId: 21 })).status).toBe(202)
       expect(await deadWithin(run.pids, KILL_LIMIT_MS)).toBeLessThan(KILL_LIMIT_MS)
-      expect(rpcResult(await run.pending).content[0].text).toContain('Interrupted by user')
+      const result = rpcResult(await run.pending)
+      if (mode === 'task') expectTaskInterruption(result)
+      else expect(result.content[0].text).toContain('Interrupted by user')
     },
     30_000,
   )
