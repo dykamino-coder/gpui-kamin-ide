@@ -12,7 +12,7 @@ function fixture() {
   const session = {
     id: 'control',
     state: 'running',
-    pty: { write },
+    pty: { write, onData: vi.fn(() => ({ dispose() {} })) },
     ws: { readyState: 1, bufferedAmount: 0, send: (s: string) => frames.push(JSON.parse(s)) },
   } as unknown as PtySession
   const mod = {
@@ -37,7 +37,6 @@ describe('interactive CLI control', () => {
       let wait: string | undefined = 'CLI is waiting for your action'
       const f = fixture()
       f.control.close()
-      f.session.pty.onData = vi.fn(() => ({ dispose() {} }))
       f.session.engine = driver.id
       const control = new SessionCliControl(f.session, undefined, undefined, {
         holdQueue: true,
