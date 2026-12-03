@@ -5,7 +5,9 @@
 // (https://code.claude.com/docs/en/statusline). `rate_limits.five_hour` and
 // `rate_limits.seven_day` (2.1.80+; claude.ai Pro/Max, after the first API
 // response) carry `used_percentage` and `resets_at`; `context_window`
-// (2.1.6+) carries `used_percentage` and `context_window_size`.
+// carries `total_input_tokens` and `context_window_size`. Since 2.1.336,
+// `used_percentage` is relative to the auto-compact window, so derive the
+// full-window context fill from tokens instead (Bridge applies its own threshold).
 //
 // The session's settings.json declares a status-line command that keeps only
 // those fields and writes them atomically next to the settings; the server
@@ -46,9 +48,11 @@ process.stdin.on('end', () => {
         rate_limits[name] = { used_percentage: value.used_percentage, resets_at: value.resets_at };
     }
     const cw = data.context_window || {};
+    const size = Number.isSafeInteger(cw.context_window_size) && cw.context_window_size > 0 ? cw.context_window_size : null;
+    const tokens = cw.total_input_tokens;
     const context = {
-      used_percentage: pct(cw.used_percentage) ? cw.used_percentage : null,
-      size: Number.isSafeInteger(cw.context_window_size) && cw.context_window_size > 0 ? cw.context_window_size : null,
+      used_percentage: size !== null && Number.isSafeInteger(tokens) && tokens >= 0 && tokens <= size ? tokens / size * 100 : null,
+      size,
     };
     const word = v => typeof v === 'string' && /^[A-Za-z0-9._:@/\[\]-]{1,160}$/.test(v) ? v : null;
     const version = typeof data.version === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.-]{1,32})?$/.test(data.version) ? data.version : null;
