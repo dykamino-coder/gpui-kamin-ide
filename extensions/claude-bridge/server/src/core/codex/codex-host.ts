@@ -16,6 +16,7 @@
 import type { CodexExit } from './app-server'
 import { CodexAppServer, type CodexAppServerOptions } from './app-server'
 import { JsonRpcError, METHOD_NOT_FOUND, type JsonRpcConnection } from './jsonrpc'
+import { warnLog } from '../logging'
 
 /** What the host needs from a process; CodexAppServer in production, a fake in tests. */
 export interface CodexProcess {
@@ -27,10 +28,19 @@ export interface CodexProcess {
 
 export interface ThreadSink {
   onNotification(method: string, params: unknown, emittedAtMs: unknown): void
+  onGap(dropped: number): void
   onExit(exit: CodexExit): void
 }
 
-type Frame = { method: string; params: unknown; emittedAtMs: unknown }
+type Frame = { method: string; params: unknown; emittedAtMs: unknown; order: number }
+type EarlyThread = {
+  frames: Frame[]
+  dropped: number
+  historyLost: boolean
+  nextOrder: number
+  started?: Frame
+  completion?: Frame
+}
 
 const DECLINED = 'Bridge does not let codex run this itself; Bridge tools are the only way to act.'
 
@@ -67,13 +77,17 @@ export interface CodexHostOptions {
   maxBufferedThreads?: number
 }
 
-/** Why a host was replaced: the terminal signed in to another account (or key),
- *  or it signed out and no account is left. */
-export type RetireReason = 'account-changed' | 'signed-out'
+/** Why new threads moved to another host: authentication changed, or bounded
+ * history can no longer establish an unknown thread's lifecycle. */
+export type RetireReason = 'account-changed' | 'signed-out' | 'buffer-overflow'
 
 export class CodexHost {
   private readonly sinks = new Map<string, ThreadSink>()
-  private readonly early = new Map<string, Frame[]>()
+  private readonly early = new Map<string, EarlyThread>()
+  // A single conservative tombstone bounds memory even if arbitrarily many
+  // unknown threads arrive. Missing history after eviction cannot look idle.
+  private earlyEvicted = false
+  private exit: CodexExit | undefined
   private readonly retired = new Set<string>()
   private readonly hostListeners = new Set<(method: string, params: unknown) => void>()
   private idleTimer: NodeJS.Timeout | undefined
@@ -96,10 +110,11 @@ export class CodexHost {
       // Exit without close(): the app-server died under its threads.
       if (!this.closed) this.exitedUnexpectedly = true
       this.closed = true
+      this.exit = exit
       clearTimeout(this.idleTimer)
       for (const sink of [...this.sinks.values()]) sink.onExit(exit)
       this.sinks.clear()
-      this.early.clear()
+      // Pending attachments must still receive their completion and exit.
       for (const listener of this.closeListeners) listener()
     })
   }
@@ -114,6 +129,12 @@ export class CodexHost {
 
   get alive(): boolean {
     return !this.closed && !this.process.exited
+  }
+
+  /** Once IDs have been evicted, only retained histories can be trusted.
+   * New conversations need a fresh host; attached conversations keep running. */
+  get acceptsNewThreads(): boolean {
+    return !this.earlyEvicted
   }
 
   get threadCount(): number {
@@ -184,6 +205,7 @@ export class CodexHost {
   }
 
   private route(method: string, params: unknown, emittedAtMs: unknown): void {
+    if (this.closed) return
     const threadId = (params as { threadId?: unknown } | undefined)?.threadId
     const id =
       typeof threadId === 'string' ? threadId : method === 'thread/started' ? (params as any)?.thread?.id : undefined
@@ -197,19 +219,39 @@ export class CodexHost {
       return
     }
     if (this.retired.has(id)) return
-    let frames = this.early.get(id)
-    if (!frames) {
-      const maxThreads = this.options.maxBufferedThreads ?? 32
-      if (this.early.size >= maxThreads) this.early.delete(this.early.keys().next().value!)
-      frames = []
-      this.early.set(id, frames)
+    let pending = this.early.get(id)
+    if (!pending) {
+      const historyLost = this.earlyEvicted
+      const maxThreads = Math.max(1, this.options.maxBufferedThreads ?? 32)
+      if (this.early.size >= maxThreads) {
+        const evicted = this.early.keys().next().value!
+        this.early.delete(evicted)
+        this.earlyEvicted = true
+        warnLog('Codex early history evicted; attachment without retained history will be refused', {
+          threadId: evicted,
+        })
+      }
+      pending = { frames: [], dropped: 0, historyLost, nextOrder: 0 }
+      this.early.set(id, pending)
     }
-    if (frames.length < (this.options.maxBufferedPerThread ?? 1_000)) frames.push({ method, params, emittedAtMs })
+    const frame = { method, params, emittedAtMs, order: pending.nextOrder++ }
+    if (pending.frames.length < Math.max(0, this.options.maxBufferedPerThread ?? 1_000)) pending.frames.push(frame)
+    else if (method === 'turn/started' || method === 'turn/completed') {
+      const boundary = method === 'turn/started' ? 'started' : 'completion'
+      if (pending[boundary]) pending.dropped++
+      pending[boundary] = frame
+    } else pending.dropped++
   }
 
   /** Routes the thread's notifications to `sink`, replaying any that arrived first. */
   attach(threadId: string, sink: ThreadSink): () => void {
-    if (!this.alive) throw new Error('codex host is closed')
+    const pending = this.early.get(threadId)
+    if (!this.alive && !pending) throw new Error('codex host is closed')
+    if (
+      pending?.historyLost ||
+      (!pending && this.earlyEvicted && !this.retired.has(threadId) && !this.sinks.has(threadId))
+    )
+      throw new Error('codex early history was evicted; reopen the conversation to recover its state')
     // One writer per thread: a second session on a live thread would interleave
     // turns on the same rollout (field lesson: a duplicate broke the thread).
     const owner = this.sinks.get(threadId)
@@ -217,10 +259,18 @@ export class CodexHost {
     clearTimeout(this.idleTimer)
     this.idleTimer = undefined
     this.retired.delete(threadId)
-    this.sinks.set(threadId, sink)
-    const frames = this.early.get(threadId) ?? []
+    if (this.alive) this.sinks.set(threadId, sink)
     this.early.delete(threadId)
-    for (const f of frames) sink.onNotification(f.method, f.params, f.emittedAtMs)
+    for (const f of pending?.frames ?? []) sink.onNotification(f.method, f.params, f.emittedAtMs)
+    if (pending?.dropped) sink.onGap(pending.dropped)
+    // Retain both boundaries: replaying only completion B after a retained
+    // start A would leave A apparently running. Original order also preserves
+    // an unfinished C that starts after B completes.
+    const boundaries = [pending?.started, pending?.completion].filter((f): f is Frame => !!f)
+    for (const f of boundaries.sort((a, b) => a.order - b.order)) {
+      sink.onNotification(f.method, f.params, f.emittedAtMs)
+    }
+    if (this.exit) sink.onExit(this.exit)
     return () => this.detach(threadId, sink)
   }
 
@@ -228,7 +278,13 @@ export class CodexHost {
     if (this.sinks.get(threadId) !== sink) return
     this.sinks.delete(threadId)
     this.retired.add(threadId)
-    if (this.retired.size > 1_000) this.retired.delete(this.retired.values().next().value!)
+    if (this.retired.size > 1_000) {
+      this.retired.delete(this.retired.values().next().value!)
+      // Once a tombstone is forgotten, an unknown ID may be an old thread.
+      // Stop admitting new histories on this host rather than resurrecting it.
+      this.earlyEvicted = true
+      warnLog('Codex detached-thread history evicted; new threads require a fresh host')
+    }
     if (this.sinks.size === 0 && this.alive) this.armClose(this.retireGraceMs ?? this.options.idleCloseMs ?? 5 * 60_000)
   }
 
@@ -293,7 +349,13 @@ export class CodexHostRegistry {
 
   acquire(home: string): Promise<CodexHost> {
     const existing = this.hosts.get(home)
-    if (existing) return existing.then((host) => (host.alive ? host : this.restart(home, existing)))
+    if (existing)
+      return existing.then((host) => {
+        if (!host.alive) return this.restart(home, existing)
+        if (host.acceptsNewThreads) return host
+        if (this.hosts.get(home) === existing) this.replace(home, RETIRE_GRACE_MS, 'buffer-overflow')
+        return this.acquire(home)
+      })
     const paused = this.pausedUntil(home)
     if (paused) return Promise.reject(new CodexRestartPausedError(this.history.get(home)!.crashes.length, paused))
     return this.launch(home)

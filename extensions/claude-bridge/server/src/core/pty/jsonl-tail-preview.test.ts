@@ -13,12 +13,14 @@ function bigTranscript(file: string): { lines: number } {
   let n = 0
   while (rows.join('\n').length < 900_000) {
     n++
-    rows.push(JSON.stringify({
-      type: n % 2 ? 'user' : 'assistant',
-      uuid: `u-${String(n)}`,
-      timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString(),
-      message: { role: n % 2 ? 'user' : 'assistant', content: 'x'.repeat(400) },
-    }))
+    rows.push(
+      JSON.stringify({
+        type: n % 2 ? 'user' : 'assistant',
+        uuid: `u-${String(n)}`,
+        timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString(),
+        message: { role: n % 2 ? 'user' : 'assistant', content: 'x'.repeat(400) },
+      }),
+    )
     // Every 10th row is uuid-less bookkeeping — the kind the preview must skip.
     if (n % 10 === 0) rows.push(JSON.stringify({ type: 'system', subtype: 'turn_duration', content: '' }))
   }
@@ -40,7 +42,14 @@ describe('JsonlWatcher — tail preview', () => {
     const file = join(dir, 'big.jsonl')
     bigTranscript(file)
     const batches: Tagged[][] = []
-    const w = new JsonlWatcher(Date.now(), (es) => { batches.push(es as Tagged[]); return true }, () => {})
+    const w = new JsonlWatcher(
+      Date.now(),
+      (es) => {
+        batches.push(es as Tagged[])
+        return true
+      },
+      () => {},
+    )
     watchers.push(w)
     ;(w as unknown as { filePath: string }).filePath = file
     return { w, batches }
@@ -57,6 +66,26 @@ describe('JsonlWatcher — tail preview', () => {
     // The tail, not the head.
     const nums = first.map((e) => Number(String(e.uuid).slice(2)))
     expect(Math.min(...nums)).toBeGreaterThan(100)
+  })
+
+  it('classifies arbitrary JSON values before accessing transcript fields', async () => {
+    const { w, batches } = setup()
+    const preview = w as unknown as {
+      filePath: string
+      emitTailPreview(size: number, live: () => boolean, signal: AbortSignal): Promise<void>
+    }
+    const rows = [
+      null,
+      false,
+      7,
+      'text',
+      { type: 'file-history-snapshot', uuid: 'skip' },
+      { type: 'assistant', uuid: 'accepted' },
+    ]
+    const content = 'x'.repeat(600_000) + '\n' + rows.map((row) => JSON.stringify(row) + '\n').join('')
+    writeFileSync(preview.filePath, content)
+    await preview.emitTailPreview(Buffer.byteLength(content), () => true, new AbortController().signal)
+    expect(batches.flat().map((row) => row.uuid)).toEqual(['accepted'])
   })
 
   it('previews only uuid-bearing records', async () => {
@@ -86,7 +115,11 @@ describe('JsonlWatcher — tail preview', () => {
     await new Promise((r) => setTimeout(r, 2500))
     expect(batches.length).toBeGreaterThan(1)
     const previewMax = Math.max(...batches[0]!.map((e) => e._ord ?? -1))
-    const laterOrds = batches.slice(1).flat().map((e) => e._ord ?? -1).filter((o) => o >= 0)
+    const laterOrds = batches
+      .slice(1)
+      .flat()
+      .map((e) => e._ord ?? -1)
+      .filter((o) => o >= 0)
     expect(laterOrds.length).toBeGreaterThan(0)
     expect(Math.min(...laterOrds)).toBeGreaterThan(previewMax)
   })

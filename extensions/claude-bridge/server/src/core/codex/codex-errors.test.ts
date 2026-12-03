@@ -64,6 +64,7 @@ describe('classifyCodexError', () => {
   it('says whether an account is left when the Codex terminal replaced the chat’s app-server', () => {
     const expired = 'unexpected status 401 Unauthorized: token expired'
     expect(describeCodexErrorOnHost(expired, undefined)).toBe(describeCodexError(classifyCodexError(expired)))
+    expect(describeCodexErrorOnHost(expired, 'buffer-overflow')).toBe(describeCodexError(classifyCodexError(expired)))
     expect(describeCodexErrorOnHost(expired, 'account-changed')).toBe(`${ACCOUNT_CHANGED} (${expired})`)
     // logout: no new account to continue on.
     const out = describeCodexErrorOnHost(expired, 'signed-out')

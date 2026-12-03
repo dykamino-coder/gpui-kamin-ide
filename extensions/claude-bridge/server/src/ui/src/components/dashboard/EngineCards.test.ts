@@ -345,7 +345,7 @@ it('keeps every limit and observation visible above one collapsed metadata block
     expect(text(details[0])).not.toContain('5-hour limit')
     expect(nodes(card).filter((n) => n.props.role === 'progressbar')).toHaveLength(2)
     expect(text(card)).toContain('23% used')
-    expect(text(card).match(/Observed /g)).toHaveLength(1)
+    expect(text(card).match(/Observed/g)).toHaveLength(1)
     expect(text(card)).toContain('Usage: refresh failed')
     expect(nodes(card).some((n) => n.type === 'dt' && text(n) === 'Quotas')).toBe(false)
   }

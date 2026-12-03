@@ -391,6 +391,9 @@ export function Terminal() {
   }
 
   async function runQuickCommand(command: QuickCommand) {
+    // Inventory can render buttons before its selection effect has run.
+    // Synchronize from the same selection that produced this command.
+    if (engineRef.current !== (selected?.id ?? null)) selectEngine(selected?.id ?? null)
     if ('exit' in command) {
       sendExit()
       return

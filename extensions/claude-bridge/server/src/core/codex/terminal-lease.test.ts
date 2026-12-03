@@ -37,7 +37,7 @@ it('keeps the shared app-server and its chats running while a Codex terminal is 
   runtime.onAccountChange(changed)
   try {
     const host = await runtime.host()
-    const detach = host.attach('chat-thread', { onNotification: () => {}, onExit: () => {} })
+    const detach = host.attach('chat-thread', { onNotification: () => {}, onGap: () => {}, onExit: () => {} })
     const release = await runtime.acquireTerminal()
     // The console no longer stops the app-server or takes its lock.
     expect(processes[0]!.exited).toBeUndefined()
@@ -68,7 +68,7 @@ it('moves new chats and the account to a new app-server as soon as the terminal 
   runtime.onAccountChange(changed)
   try {
     const host = await runtime.host()
-    const detach = host.attach('chat-thread', { onNotification: () => {}, onExit: () => {} })
+    const detach = host.attach('chat-thread', { onNotification: () => {}, onGap: () => {}, onExit: () => {} })
     const release = await runtime.acquireTerminal()
     // The sign-in happens in the console some time after it opened.
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -122,7 +122,7 @@ it('takes a half-written auth.json for no change, and tells a terminal logout fr
   const { runtime, processes } = fakeRuntime(home, () => ({ type: 'chatgpt', email: 'a@example.test' }))
   try {
     const host = await runtime.host()
-    const detach = host.attach('chat-thread', { onNotification: () => {}, onExit: () => {} })
+    const detach = host.attach('chat-thread', { onNotification: () => {}, onGap: () => {}, onExit: () => {} })
     const release = await runtime.acquireTerminal()
     await new Promise((resolve) => setTimeout(resolve, 100))
     // codex rewriting the file: read mid-write it is no JSON.

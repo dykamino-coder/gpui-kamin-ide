@@ -134,6 +134,35 @@ describe('independent Antigravity conversations stay resumable', () => {
 })
 
 describe('resume by id stays within the caller token', () => {
+  it('uses transcript ancestry independently of nested metadata', async () => {
+    for (const kind of ['nested UUID', 'nested timestamp', 'shared transcript']) {
+      const helpers = await freshHelpers()
+      const { SESSIONS_BASE } = await import('./session-settings')
+      const settingsDir = path.join(SESSIONS_BASE, `${TOKEN}-C_Projects_app`, SESSION)
+      const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+      fs.mkdirSync(dir, { recursive: true })
+      const base = { type: 'assistant', uuid: CONV, timestamp: '2026-12-03T02:00:00Z' }
+      const candidate =
+        kind === 'shared transcript'
+          ? base
+          : {
+              type: 'user',
+              uuid: SESSION,
+              ...(kind === 'nested UUID'
+                ? { payload: { uuid: CONV } }
+                : { payload: { timestamp: '2026-12-03T01:00:00Z' } }),
+            }
+      const original = path.join(dir, 'base.jsonl')
+      const newest = path.join(dir, 'newest.jsonl')
+      fs.writeFileSync(original, JSON.stringify(base) + '\n')
+      fs.writeFileSync(newest, JSON.stringify(candidate) + '\n')
+      fs.utimesSync(original, 100, 100)
+      fs.utimesSync(newest, 200, 200)
+      expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe(
+        kind === 'shared transcript' ? 'newest' : null,
+      )
+    }
+  })
   const OTHER = '8a07ae2d-9d0f-4c1e-9a55-000000000002'
 
   it('does not hand out another token settings dir for a known conversation id', async () => {
