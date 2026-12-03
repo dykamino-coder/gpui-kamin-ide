@@ -16,12 +16,31 @@ vi.mock('../auth/tokens', () => ({
 }))
 
 import { createSyncRoutes, getUserSyncDir, tokenHash } from './routes'
-import { getProjectSyncDir } from './storage'
+import { getProjectSyncDir, prepareSyncStorage, publishedFileRoot } from './storage'
 
 afterAll(() => fs.rmSync(syncBase, { recursive: true, force: true }))
 afterEach(() => vi.restoreAllMocks())
 
 describe('sync route isolation', () => {
+  it.each(['user', 'project'])('addressed %s resolution never enumerates, including absent roots', (kind) => {
+    const hash = tokenHash('constant-cost-' + kind)
+    const target = kind === 'user' ? getUserSyncDir(hash) : getProjectSyncDir(hash, '/target')
+    const parent = path.dirname(target)
+    fs.mkdirSync(parent, { recursive: true })
+    const entries = vi.spyOn(fs, 'readdirSync')
+    for (const count of [0, 10, 100]) {
+      for (let i = 0; i < count; i++)
+        fs.mkdirSync(path.join(parent, i.toString(16).padStart(16, '0')), { recursive: true })
+      for (const state of ['absent', 'published', 'backup']) {
+        fs.rmSync(target, { recursive: true, force: true })
+        if (state !== 'absent') fs.mkdirSync(target + (state === 'backup' ? '.previous' : ''), { recursive: true })
+        entries.mockClear()
+        expect(kind === 'user' ? getUserSyncDir(hash) : getProjectSyncDir(hash, '/target')).toBe(target)
+        expect(publishedFileRoot(hash, path.join(target, 'CLAUDE.md'))).toBe(target)
+        expect(entries).not.toHaveBeenCalled()
+      }
+    }
+  })
   it.each(['user', 'project'])(
     'recovers only the addressed %s legacy backup before the first partial POST',
     async (kind) => {
@@ -34,6 +53,7 @@ describe('sync route isolation', () => {
       const backup = destination + '.candidate-first-post.previous'
       fs.mkdirSync(path.join(backup, 'skills', 'retained'), { recursive: true })
       fs.writeFileSync(path.join(backup, 'skills', 'retained', 'SKILL.md'), 'retained skill')
+      prepareSyncStorage(syncBase)
       const response = await createSyncRoutes().request(`/api/sync/${hash}/${kind}`, {
         method: 'POST',
         headers: { Authorization: 'Bearer owner-secret', 'Content-Type': 'application/json' },
