@@ -9,7 +9,6 @@ import { replaceSkillsOverlay } from './skills-snapshot'
 import { userConfigSnapshot } from './user-config-snapshot'
 import { sessionInstructions } from './session-instructions'
 import { sessionToolCatalog } from './mcp-session-catalog'
-import { warnLog } from '../logging'
 import {
   prepareAntigravityHooks,
   registerAntigravityHooks,
@@ -344,6 +343,7 @@ export function refreshAntigravityUserConfiguration(session: PtySession): boolea
 }
 
 const nativeReloadPending = new WeakSet<PtySession>()
+const activeGenerations = new WeakMap<PtySession, object>()
 
 /** Own the immutable generation until it is applied, replaced, or cancelled. */
 export function prepareAntigravityUserConfiguration(session: PtySession) {
@@ -352,11 +352,13 @@ export function prepareAntigravityUserConfiguration(session: PtySession) {
   let disposed = false
   let applied = false
   let changed = false
+  const publication = { fingerprint: undefined as string | undefined, cleanup: [] as string[] }
   return {
     activate() {
       if (disposed) throw new Error('Configuration generation was disposed')
       invalidateAntigravityHookPolicy(session, prepared.hooks)
       active = true
+      activeGenerations.set(session, prepared)
     },
     apply() {
       if (disposed) throw new Error('Configuration generation was disposed')
@@ -367,9 +369,8 @@ export function prepareAntigravityUserConfiguration(session: PtySession) {
           const tools = availableAgentTools(session)
           for (const agent of prepared.agents)
             convertAgent(agent.file, agent.relative, agent.source, tools, session.mcpEndpoint)
-          changed = applyGeneration(session, prepared)
+          changed = applyGeneration(session, prepared, publication)
           applied = true
-          if (changed && session.state === 'running') nativeReloadPending.add(session)
         } catch (error) {
           failAntigravityHookPolicy(session, error)
           throw error
@@ -382,28 +383,47 @@ export function prepareAntigravityUserConfiguration(session: PtySession) {
     },
     dispose() {
       if (disposed) return
-      disposed = true
-      if (active) releaseAntigravityHookPolicy(session)
-      const pointer = path.join(session.settingsDir, '.agents')
-      if (!fs.existsSync(pointer) || fs.realpathSync(pointer) !== prepared.workspace)
-        fs.rmSync(prepared.stage, { recursive: true, force: true })
+      try {
+        const pointer = path.join(session.settingsDir, '.agents')
+        if (!fs.existsSync(pointer) || fs.realpathSync(pointer) !== prepared.workspace)
+          fs.rmSync(prepared.stage, { recursive: true, force: true })
+        disposed = true
+        if (active && activeGenerations.get(session) === prepared) {
+          activeGenerations.delete(session)
+          releaseAntigravityHookPolicy(session)
+        }
+      } catch (error) {
+        failAntigravityHookPolicy(session, error)
+        throw error
+      }
     },
   }
 }
 
-function applyGeneration(session: PtySession, prepared: ReturnType<typeof prepareGeneration>): boolean {
+function applyGeneration(
+  session: PtySession,
+  prepared: ReturnType<typeof prepareGeneration>,
+  publication: { fingerprint?: string; cleanup: string[] },
+): boolean {
   const { settingsDir } = session
   const hash = crypto.createHash('sha256')
   walk(prepared.workspace, (file, relative) => hash.update(JSON.stringify([relative, fs.readFileSync(file, 'utf8')])))
   hash.update(JSON.stringify([...prepared.hooks.sourceByMatcher.entries()]))
-  const fingerprint = hash.digest('hex')
+  const fingerprint = (publication.fingerprint ??= hash.digest('hex'))
   const pointer = path.join(settingsDir, '.agents')
   const revisionFile = path.join(pointer, '.bridge-config-revision')
   const previousGeneration = fs.existsSync(pointer) ? path.dirname(fs.realpathSync(pointer)) : undefined
   const aliases: { file: string; backup?: string }[] = []
   let published = false
+  const cleanup = () => {
+    while (publication.cleanup.length) {
+      fs.rmSync(publication.cleanup[0]!, { recursive: true, force: true })
+      publication.cleanup.shift()
+    }
+  }
   try {
     if (fs.existsSync(revisionFile) && fs.readFileSync(revisionFile, 'utf8') === fingerprint) {
+      cleanup()
       registerAntigravityHooks(session, prepared.hooks)
       return false
     }
@@ -439,7 +459,8 @@ function applyGeneration(session: PtySession, prepared: ReturnType<typeof prepar
       }
     }
     const nextPointer = path.join(prepared.stage, 'pointer')
-    fs.symlinkSync(prepared.workspace, nextPointer, process.platform === 'win32' ? 'junction' : 'dir')
+    if (!fs.existsSync(nextPointer))
+      fs.symlinkSync(prepared.workspace, nextPointer, process.platform === 'win32' ? 'junction' : 'dir')
     const legacy = path.join(prepared.stage, 'previous')
     const needsBackup =
       fs.existsSync(pointer) && (!fs.lstatSync(pointer).isSymbolicLink() || process.platform === 'win32')
@@ -451,21 +472,20 @@ function applyGeneration(session: PtySession, prepared: ReturnType<typeof prepar
       throw error
     }
     published = true
-    registerAntigravityHooks(session, prepared.hooks)
+    // Publication creates reload debt before hooks or reclamation can fail.
+    if (session.state === 'running') nativeReloadPending.add(session)
     // Only reclaim a generation created directly inside this session's directory.
-    try {
-      if (
-        previousGeneration &&
-        path.dirname(previousGeneration) === settingsDir &&
-        path.basename(previousGeneration).startsWith('.agy-config-') &&
-        previousGeneration !== prepared.stage
-      )
-        fs.rmSync(previousGeneration, { recursive: true, force: true })
-      fs.rmSync(legacy, { recursive: true, force: true })
-      for (const alias of aliases) if (alias.backup) fs.rmSync(alias.backup, { recursive: true, force: true })
-    } catch {
-      warnLog('Antigravity configuration published; previous generation cleanup deferred')
-    }
+    if (
+      previousGeneration &&
+      path.dirname(previousGeneration) === settingsDir &&
+      path.basename(previousGeneration).startsWith('.agy-config-') &&
+      previousGeneration !== prepared.stage
+    )
+      publication.cleanup.push(previousGeneration)
+    publication.cleanup.push(legacy)
+    for (const alias of aliases) if (alias.backup) publication.cleanup.push(alias.backup)
+    cleanup()
+    registerAntigravityHooks(session, prepared.hooks)
     return true
   } finally {
     if (!published)
@@ -473,7 +493,6 @@ function applyGeneration(session: PtySession, prepared: ReturnType<typeof prepar
         fs.rmSync(alias.file, { recursive: true, force: true })
         if (alias.backup) fs.renameSync(alias.backup, alias.file)
       }
-    if (!fs.existsSync(pointer) || fs.realpathSync(pointer) !== prepared.workspace)
-      fs.rmSync(prepared.stage, { recursive: true, force: true })
+    // The accepted snapshot belongs to its owner until dispose succeeds.
   }
 }

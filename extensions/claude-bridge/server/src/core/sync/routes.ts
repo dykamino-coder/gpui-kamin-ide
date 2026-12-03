@@ -243,10 +243,10 @@ function refreshUserConfigurations(tokenHash: string, projectPath?: string, tele
               if (session.ws)
                 sendToClient(session.ws, {
                   type: 'session:error',
-                  error: `Configuration was not applied; retry synchronization: ${String(error)}`,
+                  error: `Configuration was not applied; retrying at idle: ${String(error)}`,
                   fatal: false,
                 })
-              return false
+              throw error
             }
           },
           prepared?.dispose,

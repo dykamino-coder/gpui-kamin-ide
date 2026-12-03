@@ -264,6 +264,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   let control: SessionCliControl | undefined
   let transcript: AntigravityTranscript | undefined
   let nativeId: string | undefined
+  let identityPublicationPending = false
   let nextTitlePoll = 0
   const identity = new AntigravityConversationIdentity()
   /** The token count this agy compacts at (set at launch from its model's window). */
@@ -285,8 +286,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       { mode: 0o600 },
     )
   }
-  const drain = () => {
-    if (failed) return
+  const drain = (required = false) => {
     try {
       transcript?.drain()
       if (transcript && nativeId && session && Date.now() >= nextTitlePoll) {
@@ -297,7 +297,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           publishSessionTitle(session, title)
         }
       }
-    } catch {
+      failed = false
+    } catch (error) {
       failed = true
       diagnostic('transcript projection stopped; native file retained')
       warnLog('Antigravity transcript projection stopped', { sessionId: launch.sessionId })
@@ -307,16 +308,17 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
           sessionId: session.id,
           error: 'Antigravity transcript projection stopped; inspect the native console.',
         })
+      if (required) throw error
     }
   }
   const watch = () => {
     if (!committed || watching || !session || !transcript) return
-    watching = true
     attachSessionJsonlWatcher(session, { ...config, deferTranscript: false }, 0, {
       engine: 'antigravity',
       fixedTranscript: transcript.output,
       recordCompactLink: host.recordCompactLink,
     })
+    watching = true
   }
   // The conversation agy runs, from any hook or status line that names it.
   // Its transcript is where agy keeps every conversation's
@@ -328,14 +330,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (nativeId === id) return
+    if (nativeId === id && !identityPublicationPending) return
+    identityPublicationPending = true
     // agy's /clear runs a new conversation in the same process (live 1.5.20);
     // its next hook or status line names it. The chat follows it, as a Claude
     // chat follows the CLI's new transcript after /clear: the conversation
     // left keeps its projection, the new one gets its own.
     const left = nativeId
     if (left) {
-      drain()
+      drain(true)
       diagnostic('native conversation changed')
     }
     const input = checkedTranscript(
@@ -343,10 +346,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       id,
       path.join(appDir, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl'),
     )
-    nativeId = id
-    nextTitlePoll = 0
     fs.writeFileSync(pointer(settingsDir, id), JSON.stringify({ path: input }), { mode: 0o600 })
-    transcript = new AntigravityTranscript(
+    const nextTranscript = new AntigravityTranscript(
       input,
       nativeTranscriptPath({ settingsDir, nativeId: id })!,
       id,
@@ -356,10 +357,25 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
     // and the boundary says it was asked for, as Claude's manual compaction.
-    transcript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
+    nextTranscript.compactTrigger = () => (session && settleTerminalCommand(session, 'compact', id) ? 'manual' : 'auto')
     if (!session) throw new Error('Session not registered')
-    declareConversationIdentity(session, id, host.recordCompactLink)
-    if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(transcript.output)
+    // /clear starts an independent history; resuming the old one must not
+    // follow a compaction link to this new conversation.
+    declareConversationIdentity(session, id, host.recordCompactLink, false)
+    if (left && watching && !session.conversation) session.jsonlWatcher?.followFixedTranscript?.(nextTranscript.output)
+    const previousTranscript = transcript
+    transcript = nextTranscript
+    try {
+      watch()
+      drain(true)
+    } catch (error) {
+      transcript = previousTranscript
+      throw error
+    }
+    nativeId = id
+    nextTitlePoll = 0
+    identity.committed()
+    identityPublicationPending = false
     // The new conversation is the receipt of a terminal-delivered /clear, as
     // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
     // without it the chat's queue kept /clear pending (live 02.12).
@@ -374,8 +390,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         diagnostic('permission mode not kept', { error: (error as Error).message.slice(0, 120) })
       }
     }
-    watch()
-    drain()
   }
   // Заметка хода в истории чата (тот же вид system-записи, что у ChatGPT);
   // без журнала — сообщением сессии, чтобы ошибка не терялась.
@@ -455,16 +469,23 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     if (!session) throw new Error('Session not registered')
     // Children share the authenticated relay, but never the parent's turn state.
     if (!identity.accepts(nativeId, event, payload, inTurn)) {
+      if (identityPublicationPending && event === 'PostToolUse')
+        return { overwriteResult: 'Conversation publication pending; retry' }
       if (event !== 'PreToolUse') return undefined
     } else {
       try {
         adopt(payload)
       } catch (error) {
-        // Bridge's own fixed message says which check refused the payload.
-        // The event itself is still handled: the tool gate below does not depend
-        // on the conversation, and a lost working state or turn end would hang the chat.
         diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
+        if (event === 'PreToolUse') return { decision: 'deny', reason: 'Conversation publication pending; retry' }
+        if (event === 'PostToolUse') return { overwriteResult: 'Conversation publication pending; retry' }
+        return undefined
       }
+    }
+    if (identityPublicationPending) {
+      if (event === 'PreToolUse') return { decision: 'deny', reason: 'Conversation publication pending; retry' }
+      if (event === 'PostToolUse') return { overwriteResult: 'Conversation publication pending; retry' }
+      return undefined
     }
     switch (event) {
       case 'PreToolUse': {
@@ -1055,8 +1076,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     const write = pty.write.bind(pty)
     pty.write = (data) => {
-      identity.input(typeof data === 'string' ? data : data.toString('utf8'))
       write(data)
+      identity.input(typeof data === 'string' ? data : data.toString('utf8'))
     }
     pty.onExit(stop)
     session = {
