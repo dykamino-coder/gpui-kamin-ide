@@ -6,6 +6,17 @@ use super::*;
 mod tests;
 
 impl Session {
+    pub(super) fn validate_mode(mode: &SolvedMode) {
+        assert!(!matches!(mode, SolvedMode::Record(layout) if layout.0.borrow().sealed),
+            "an accepted layout is immutable");
+        assert!(!matches!(mode, SolvedMode::Serve(layout) if layout.0.borrow().outputs_only),
+            "physical output transport cannot serve replay");
+    }
+
+    pub(crate) fn recording_replay(&self) -> bool {
+        !self.serving() && !self.mode.layout().0.borrow().outputs_only
+    }
+
     pub(super) fn discard_probe(&self, identity: u64) -> bool {
         // Legacy frame identities may use any bit; only document names reserve probes.
         super::super::identity::Names::is_probe(identity)

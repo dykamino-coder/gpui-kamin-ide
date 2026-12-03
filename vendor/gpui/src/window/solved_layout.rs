@@ -95,7 +95,7 @@ impl Window {
     pub(super) fn solved_computed(&self, id: LayoutId) {
         let mut session = self.solved.borrow_mut();
         let (Some(session), Some(engine)) = (
-            session.as_mut().filter(|s| !s.serving()),
+            session.as_mut().filter(|s| s.recording_replay()),
             self.layout_engine.as_ref(),
         ) else {
             return;
@@ -106,7 +106,7 @@ impl Window {
 
     /// Recording: keep `value`, the answer of a read of the node `id`.
     pub(super) fn solved_keep<T: Clone + 'static>(&self, id: LayoutId, read: Read, args: u64, value: &T) {
-        if let Some(session) = self.solved.borrow().as_ref().filter(|s| !s.serving())
+        if let Some(session) = self.solved.borrow().as_ref().filter(|s| s.recording_replay())
             && let Some(key) = session.recorded_key(self.current_tree(), id)
         {
             session.keep_answer(key, read, args, Box::new(value.clone()));
@@ -239,7 +239,7 @@ impl Window {
     /// Recording: the flex lines of the parent of `child`, with the identity
     /// of each item (a serving frame names its own stubs for them).
     pub(super) fn solved_keep_flex(&self, child: LayoutId, layout: Option<&crate::FlexLayout>) {
-        if !self.solved_layout_recording() {
+        if !self.solved.borrow().as_ref().is_some_and(Session::recording_replay) {
             return;
         }
         let value = layout.map(|layout| {

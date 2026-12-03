@@ -43,8 +43,7 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn new(mode: SolvedMode) -> Self {
-        assert!(!matches!(&mode, SolvedMode::Record(layout) if layout.0.borrow().sealed),
-            "an accepted layout is immutable");
+        Self::validate_mode(&mode);
         Self {
             mode,
             next_outputs: None,
@@ -81,6 +80,7 @@ impl Session {
 
     /// A node of engine tree `tree` was laid out (again) with `node`.
     pub(crate) fn solved(&mut self, tree: u64, id: LayoutId, node: SolvedNode) {
+        if !self.recording_replay() { return; }
         if let Some((identity, pass)) = self.ids.get_mut(&(tree, id)) {
             *pass = pass.saturating_add(1);
             let key = (*identity, *pass);
@@ -93,7 +93,7 @@ impl Session {
     }
 
     pub(crate) fn keep_answer(&self, (node, pass): (u64, u16), read: Read, args: u64, value: Box<dyn Any>) {
-        if self.discard_probe(node) { return; }
+        if !self.recording_replay() || self.discard_probe(node) { return; }
         let key = AnswerKey { node, pass, read, args };
         self.mode.layout().0.borrow_mut().answers.insert(key, value);
     }

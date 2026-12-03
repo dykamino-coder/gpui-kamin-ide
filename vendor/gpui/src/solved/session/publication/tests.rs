@@ -31,3 +31,9 @@ fn intrinsic_probes_do_not_accumulate_record_transport() {
     session.end_frame();
     assert_eq!((layout.nodes(), layout.answers(), layout.outputs()), (0, 0, 0));
 }
+
+#[test]
+#[should_panic(expected = "physical output transport cannot serve replay")]
+fn physical_output_transport_refuses_replay() {
+    Session::new(SolvedMode::Serve(SolvedLayout::physical_outputs()));
+}

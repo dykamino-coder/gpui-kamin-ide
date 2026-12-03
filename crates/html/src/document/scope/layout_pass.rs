@@ -63,7 +63,7 @@ impl Document {
             let inputs = self.layout_inputs(opts, window);
             let owners: Vec<kamin_layout::document::boxes::LayoutOwnerKey> =
                 self.state.boxes.borrow().layout_root_keys();
-            let candidate = SolvedLayout::document();
+            let candidate = SolvedLayout::physical_outputs();
             let required = self.state.boxes.borrow().layout_manifest(&self.nodes);
             let mut opts = opts.clone();
             opts.frag.layout_capture = Some(capture.clone());

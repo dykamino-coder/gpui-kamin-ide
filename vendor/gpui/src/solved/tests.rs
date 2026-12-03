@@ -168,3 +168,23 @@ fn an_unwound_layout_prepaint_restores_the_window(cx: &mut TestAppContext) {
     frame(cx);
     assert!(!paint(cx).is_empty());
 }
+
+#[crate::test]
+fn a_physical_pass_keeps_leaf_outputs_without_replay_tables(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, _| PassPage);
+    frame(cx);
+    let fresh = paint(cx);
+    let record = SolvedLayout::physical_outputs();
+    cx.update(|window, cx| {
+        window.with_layout_prepaint(&crate::ElementPlace::default(), Some(record.clone()), cx, |w, cx| {
+            let mut root = view.clone().into_any_element();
+            root.prepaint_as_root(point(px(0.), px(0.)), crate::size(
+                crate::AvailableSpace::Definite(px(240.)),
+                crate::AvailableSpace::Definite(px(300.)),
+            ), w, cx);
+        });
+        assert_eq!(window.painted_sequence(), fresh);
+    });
+    assert!(record.outputs() > 0, "physical pass lost leaf outputs");
+    assert_eq!((record.nodes(), record.answers()), (0, 0), "unused replay tables were retained");
+}

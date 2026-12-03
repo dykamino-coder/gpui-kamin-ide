@@ -52,6 +52,7 @@ pub(crate) struct AnswerKey {
 #[derive(Default)]
 pub(crate) struct Record {
     pub(crate) sealed: bool,
+    pub(crate) outputs_only: bool,
     pub(crate) names: Option<Rc<RefCell<super::identity::Names>>>,
     pub(crate) flow_output_mismatches: u64,
     pub(crate) nodes: FxHashMap<(u64, u16), SolvedNode>,
@@ -100,6 +101,13 @@ impl SolvedLayout {
     pub fn document() -> Self {
         let layout = Self::default();
         layout.0.borrow_mut().names = Some(Rc::default());
+        layout
+    }
+
+    /// Temporary leaf transport for a physical-fragment producer, without replay data.
+    pub fn physical_outputs() -> Self {
+        let layout = Self::document();
+        layout.0.borrow_mut().outputs_only = true;
         layout
     }
 
