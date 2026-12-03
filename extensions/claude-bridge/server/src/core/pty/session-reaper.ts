@@ -86,7 +86,8 @@ export function decideReap(
 
   // A model turn outlives its individual tools. Use the driver's turn boundary,
   // including queued submissions, rather than treating the gaps as idle time.
-  if (session.agentInput?.liveWork?.() || sessionCliControl(session as PtySession)?.liveWork()) return null
+  const work = session.agentInput?.liveWork?.() ?? sessionCliControl(session as PtySession)?.liveWork()
+  if (work === 'turn' || work === 'submission') return null
 
   // A pending MCP call means the session is actively running a tool
   // (Bash/Grep/etc.) — `lastActivityAt` doesn't tick during execution,

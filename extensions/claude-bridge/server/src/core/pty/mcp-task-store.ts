@@ -220,9 +220,12 @@ export class McpTaskStore {
   private checkActive(owner: string): void {
     const working = [...this.records.values()].filter((task) => task.status === 'working')
     const inlines = [...this.inlineOwners.values()]
-    if (working.length + inlines.length >= TASK_LIMITS.active) throw new TaskAdmissionError('active_global')
+    // An unreadable record may belong to any owner and may still be working.
+    // Reserve its slot until retry classifies it; recovery cannot create capacity.
+    const unknown = this.unreadable.size
+    if (working.length + inlines.length + unknown >= TASK_LIMITS.active) throw new TaskAdmissionError('active_global')
     if (
-      working.filter((task) => task.owner === owner).length + inlines.filter((id) => id === owner).length >=
+      working.filter((task) => task.owner === owner).length + inlines.filter((id) => id === owner).length + unknown >=
       TASK_LIMITS.activePerOwner
     )
       throw new TaskAdmissionError('active_owner')

@@ -125,6 +125,47 @@ function decodeLine(bytes: Buffer): string {
   return bytes.toString('utf8', 0, n)
 }
 
+/** Bounded reverse scan for ancestry lookups. A truncated window or oversized
+ * record cannot establish ancestry: callers must retain the requested resume ID.
+ * LF framing happens before UTF-8 decoding, including across read boundaries. */
+export async function* readJsonlLinesBackwards(
+  filePath: string,
+  maxBytes = 8 * 1024 * 1024,
+  maxLineBytes = 1024 * 1024,
+): AsyncGenerator<string> {
+  const fd = await fsp.open(filePath, 'r')
+  try {
+    let pos = (await fd.stat()).size
+    const floor = Math.max(0, pos - maxBytes)
+    let carry = Buffer.alloc(0)
+    while (pos > floor) {
+      const start = Math.max(floor, pos - 64 * 1024)
+      const chunk = Buffer.allocUnsafe(pos - start)
+      const { bytesRead } = await fd.read(chunk, 0, chunk.length, start)
+      if (bytesRead !== chunk.length) throw new Error('Transcript changed during reverse scan')
+      let end = chunk.length
+      for (let i = chunk.length - 1; i >= 0; i--) {
+        if (chunk[i] !== 0x0a) continue
+        const length = end - i - 1 + carry.length
+        if (length > maxLineBytes) throw new Error('Transcript ancestry record exceeds scan limit')
+        const line = decodeLine(Buffer.concat([chunk.subarray(i + 1, end), carry], length))
+        carry = Buffer.alloc(0)
+        end = i
+        if (line.trim()) yield line
+      }
+      if (end + carry.length > maxLineBytes) throw new Error('Transcript ancestry record exceeds scan limit')
+      carry = Buffer.concat([chunk.subarray(0, end), carry])
+      pos = start
+      await yieldToEventLoop()
+    }
+    if (floor > 0) throw new Error('Transcript ancestry exceeds scan budget')
+    const line = decodeLine(carry)
+    if (line.trim()) yield line
+  } finally {
+    await fd.close()
+  }
+}
+
 /** Read `[start, end)` of a file into one Buffer (bounded by the caller). */
 export async function readRange(filePath: string, start: number, end: number): Promise<Buffer> {
   const len = Math.max(0, end - start)

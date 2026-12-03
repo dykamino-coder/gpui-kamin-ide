@@ -20,6 +20,37 @@ afterEach(async () => {
   await fs.rm(directory, { recursive: true, force: true })
 })
 describe('durable bounded task lifecycle', () => {
+  it.each([
+    ['create', 'owner'],
+    ['inline', 'owner'],
+    ['create', 'global'],
+    ['inline', 'global'],
+  ] as const)('reserves unreadable active slots before %s admission at the %s limit', async (admission, limit) => {
+    const limits = { ...TASK_LIMITS }
+    TASK_LIMITS.activePerOwner = 2
+    TASK_LIMITS.active = limit === 'global' ? 2 : 10
+    try {
+      const hidden = await store.create('owner', 'Bash', {})
+      const visible = await store.create('owner', 'Bash', {})
+      const read = fs.readFile.bind(fs)
+      let blocked = true
+      vi.spyOn(fs, 'readFile').mockImplementation((async (file: any, ...args: any[]) => {
+        if (blocked && String(file).endsWith(hidden.taskId + '.json')) throw new Error('temporary EIO')
+        return (read as any)(file, ...args)
+      }) as any)
+      store = new McpTaskStore(directory, () => clock)
+      const owner = limit === 'global' ? 'other' : 'owner'
+      const attempt = () => (admission === 'create' ? store.create(owner, 'Bash', {}) : store.acquireInline(owner))
+      await expect(attempt()).rejects.toThrow()
+      blocked = false
+      expect(await store.working()).toHaveLength(2)
+      await store.settle('owner', visible.taskId, 'done')
+      if (admission === 'create') await expect(store.create('owner', 'Bash', {})).resolves.toBeDefined()
+      else (await store.acquireInline('owner'))()
+    } finally {
+      Object.assign(TASK_LIMITS, limits)
+    }
+  })
   it.each(['stat', 'readFile'] as const)(
     'retries %s failures without quarantining valid records',
     async (operation) => {

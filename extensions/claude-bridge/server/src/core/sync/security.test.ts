@@ -1,7 +1,7 @@
 import 'reflect-metadata'
 import fs from 'fs'
 import path from 'path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 const syncBase = vi.hoisted(() => {
   const value = `${(process.env.TMPDIR || '/tmp').replace(/\/$/, '')}/bridge-sync-security-${process.pid}-${Date.now()}`
@@ -19,8 +19,70 @@ import { createSyncRoutes, getUserSyncDir, tokenHash } from './routes'
 import { getProjectSyncDir } from './storage'
 
 afterAll(() => fs.rmSync(syncBase, { recursive: true, force: true }))
+afterEach(() => vi.restoreAllMocks())
 
 describe('sync route isolation', () => {
+  it.each(['user', 'project'])('file reads recover only the addressed %s root', async (kind) => {
+    const hash = tokenHash('owner-secret')
+    const target = kind === 'user' ? getUserSyncDir(hash) : getProjectSyncDir(hash, '/isolated-target')
+    fs.mkdirSync(target, { recursive: true })
+    fs.writeFileSync(path.join(target, 'CLAUDE.md'), 'target')
+    const broken = getProjectSyncDir(hash, '/broken-neighbour-' + kind)
+    for (const suffix of ['one', 'two']) {
+      fs.mkdirSync(`${broken}.candidate-${suffix}.previous`, { recursive: true })
+      fs.writeFileSync(path.join(`${broken}.candidate-${suffix}.previous`, 'CLAUDE.md'), suffix)
+    }
+    const entries = vi.spyOn(fs, 'readdirSync')
+    const app = createSyncRoutes()
+    for (const count of [0, 10, 100]) {
+      for (let i = 0; i < count; i++)
+        fs.mkdirSync(getProjectSyncDir(hash, `/neighbour-${kind}-${i}`), { recursive: true })
+      entries.mockClear()
+      const response = await app.request(
+        `/api/sync/${hash}/file?path=${encodeURIComponent(path.join(target, 'CLAUDE.md'))}`,
+        {
+          headers: { Authorization: 'Bearer owner-secret' },
+        },
+      )
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ content: 'target' })
+      expect(entries).not.toHaveBeenCalled()
+      for (const suffix of ['one', 'two'])
+        expect(fs.readFileSync(path.join(`${broken}.candidate-${suffix}.previous`, 'CLAUDE.md'), 'utf8')).toBe(suffix)
+    }
+    const inventory = await app.request(`/api/sync/${hash}/status`, {
+      headers: { Authorization: 'Bearer owner-secret' },
+    })
+    expect(inventory.status).toBe(200)
+    expect(fs.readFileSync(path.join(target, 'CLAUDE.md'), 'utf8')).toBe('target')
+  })
+
+  it.each(['project', 'owner'])('rejects a linked %s directory at every publication reader', async (kind) => {
+    const hash = tokenHash('owner-secret')
+    const root = getProjectSyncDir(hash, '/linked-' + kind)
+    const outside = path.join(syncBase, 'outside-' + kind)
+    fs.mkdirSync(outside, { recursive: true })
+    fs.writeFileSync(path.join(outside, 'CLAUDE.md'), 'outside-secret')
+    const link = kind === 'project' ? root : path.dirname(root)
+    // The owner case uses a distinct owner so other fixtures remain intact.
+    const ownHash = kind === 'owner' ? tokenHash('different-secret') : hash
+    const actualLink = kind === 'owner' ? path.join(syncBase, 'projects', ownHash) : link
+    fs.mkdirSync(path.dirname(actualLink), { recursive: true })
+    fs.symlinkSync(outside, actualLink, 'junction')
+    try {
+      const { publishedProjects, publishedFileRoot } = await import('./storage')
+      if (kind === 'owner') {
+        expect(() => publishedProjects(ownHash)).toThrow()
+        expect(() => publishedFileRoot(ownHash, path.join(actualLink, '1234567890abcdef', 'CLAUDE.md'))).toThrow()
+      } else {
+        expect(publishedProjects(hash).some((project) => project.directory === root)).toBe(false)
+        expect(() => publishedFileRoot(hash, path.join(root, 'CLAUDE.md'))).toThrow()
+      }
+      expect(fs.readFileSync(path.join(outside, 'CLAUDE.md'), 'utf8')).toBe('outside-secret')
+    } finally {
+      fs.unlinkSync(actualLink)
+    }
+  })
   it.each(['published', 'stable-backup', 'legacy-backup'])(
     'all readers expose only the published snapshot (%s)',
     async (state) => {

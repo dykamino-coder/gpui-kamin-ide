@@ -31,6 +31,18 @@ describe('background task reaper ownership', () => {
     expect(decideReap({ ...session, state: 'starting' }, now)).toBe('startup_timeout')
     state.working = false
   })
+  it.each([null, 'status-unknown', 'turn', 'submission'])('reaps only unprotected sessions (%s)', (work) => {
+    for (const old of [false, true])
+      for (const tool of [false, true]) {
+        state.turn = work
+        state.working = tool
+        expect(decideReap({ ...session, createdAt: old ? new Date(0) : session.createdAt }, now)).toBe(
+          tool || work === 'turn' || work === 'submission' ? null : old ? 'max_lifetime' : 'idle_timeout',
+        )
+      }
+    state.turn = null
+    state.working = false
+  })
   it.each(['pty', 'agent'] as const)('keeps %s turns through tool gaps until the turn ends', (driver) => {
     let seed = 91
     for (let i = 0; i < 100; i++) {

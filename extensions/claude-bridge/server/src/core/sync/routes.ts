@@ -14,7 +14,14 @@ import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
 import { engineDriver } from '../pty/engine-drivers'
 import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
-import { getProjectSyncDir, getUserSyncDir, publishedProjects, prepareSyncStorage, resolveSyncBase } from './storage'
+import {
+  getProjectSyncDir,
+  getUserSyncDir,
+  publishedProjects,
+  publishedFileRoot,
+  prepareSyncStorage,
+  resolveSyncBase,
+} from './storage'
 
 export { getProjectSyncDir, getUserSyncDir } from './storage'
 import { writePluginModuleTree } from './plugin-modules'
@@ -677,17 +684,12 @@ export function createSyncRoutes(): Hono {
 
     const abs = path.resolve(q)
     // Sandbox: must be inside syncBase and tied to this tokenId
-    const roots = [getUserSyncDir(tokenId), ...publishedProjects(tokenId).map((project) => project.directory)]
-    if (!roots.some((root) => abs.startsWith(root + path.sep))) {
-      return c.json({ error: 'Path outside sync sandbox' }, 403)
-    }
     try {
+      const root = publishedFileRoot(tokenId, abs)
+      if (!root) return c.json({ error: 'Path outside sync sandbox' }, 403)
       const real = fs.realpathSync(abs)
-      const allowedRoots = roots.filter((root) => fs.existsSync(root)).map((root) => fs.realpathSync(root))
-      const insideRealRoot = allowedRoots.some((root) => {
-        const relative = path.relative(root, real)
-        return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
-      })
+      const relative = path.relative(fs.realpathSync(root), real)
+      const insideRealRoot = relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
       if (!insideRealRoot) return c.json({ error: 'Path outside sync sandbox' }, 403)
       const stat = fs.statSync(real)
       if (stat.isDirectory()) return c.json({ error: 'Is a directory' }, 400)

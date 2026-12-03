@@ -438,10 +438,10 @@ export function Terminal() {
   }
 
   function selectEngine(id: TerminalEngine | null) {
+    setEngine(id)
     if (engineRef.current === id) return
     sendExit()
     engineRef.current = id
-    setEngine(id)
     setShowAccount(false)
     setAccountError('')
   }
