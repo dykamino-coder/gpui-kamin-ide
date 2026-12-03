@@ -95,7 +95,7 @@ describe('codex thread history of the other engines turns', () => {
 
   it('writes into the thread the joining session has open, before its first turn, without running one', async () => {
     const { proc, host } = setup()
-    host.attach('thread-1', { onNotification() {}, onExit() {} })
+    host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
     expect(await codexContinuation.syncOpen!(target, conversation(), context)).toEqual({ kind: 'delivered' })
     expect(proc.requests('thread/inject_items')).toEqual([
       { threadId: 'thread-1', items: codexItems(conversation(), undefined, true) },
@@ -112,7 +112,7 @@ describe('codex thread history of the other engines turns', () => {
     const started = [...procs]
     const registry = new CodexHostRegistry(async () => new CodexHost(started.shift()!))
     const old = await registry.acquire('/home')
-    old.attach('thread-1', { onNotification() {}, onExit() {} })
+    old.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
     // A sign-in change in the Codex terminal: new chats get a new app-server,
     // the chat's thread stays on the old one.
     registry.replace('/home', 30_000)
@@ -142,7 +142,7 @@ describe('codex thread history of the other engines turns', () => {
         throw new Error('thread/inject_items not implemented')
       },
     })
-    host.attach('thread-1', { onNotification() {}, onExit() {} })
+    host.attach('thread-1', { onNotification() {}, onGap() {}, onExit() {} })
     await expect(codexContinuation.syncOpen!(target, conversation(), context)).rejects.toThrow('inject_items')
   })
   it('starts no thread of its own: a chat codex never ran in gets its history in the session’s own new thread', () => {

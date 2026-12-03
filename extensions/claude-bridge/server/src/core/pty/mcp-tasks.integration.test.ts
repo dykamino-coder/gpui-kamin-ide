@@ -94,6 +94,32 @@ afterAll(async () => {
   await fs.rm(mock.home, { recursive: true, force: true })
 })
 describe('MCP Tasks HTTP / WS lifecycle', () => {
+  it('continues delivery after another task persistence failure', async () => {
+    const first = await tasks.mcpTasks.create(session.mcpEndpoint!.id, 'Bash', { command: 'blocked' })
+    const second = await tasks.mcpTasks.create(session.mcpEndpoint!.id, 'Bash', { command: 'healthy' })
+    const update = tasks.mcpTasks.update.bind(tasks.mcpTasks)
+    const spy = vi.spyOn(tasks.mcpTasks, 'update').mockImplementation(async (owner, id, change) => {
+      if (id === first.taskId) throw new Error('synthetic record unavailable')
+      return update(owner, id, change)
+    })
+    try {
+      mock.send.mockClear()
+      await expect
+        .poll(
+          () =>
+            mock.send.mock.calls.some(
+              ([, message]) => message.type === 'mcp:call' && message.requestId === second.taskId,
+            ),
+          { timeout: 3000 },
+        )
+        .toBe(true)
+      expect((await tasks.mcpTasks.get(second.owner, second.taskId))?.delivered).toBe(true)
+    } finally {
+      spy.mockRestore()
+      await tasks.mcpTasks.settle(first.owner, first.taskId, 'done')
+      await tasks.mcpTasks.settle(second.owner, second.taskId, 'done')
+    }
+  })
   it('advertises immediate background Tasks only for opted-in clients', async () => {
     const discovery = (await (await request('server/discover')).json()).result
     expect(discovery).toMatchObject({

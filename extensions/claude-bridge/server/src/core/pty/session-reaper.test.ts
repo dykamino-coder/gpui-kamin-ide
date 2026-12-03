@@ -25,10 +25,23 @@ describe('background task reaper ownership', () => {
     state.working = false
     expect(decideReap(session, now)).toBe('idle_timeout')
   })
-  it('preserves the absolute lifetime and startup bounds during a task', () => {
+  it('preserves startup bounds during a task', () => {
     state.working = true
-    expect(decideReap({ ...session, createdAt: new Date(0) }, now)).toBe('max_lifetime')
     expect(decideReap({ ...session, state: 'starting' }, now)).toBe('startup_timeout')
+    state.working = false
+  })
+  it('defers all running-session deadlines until every tool owner releases', () => {
+    let seed = 13
+    for (let i = 0; i < 100; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      state.working = !!(seed & 1)
+      const inflight = !!(seed & 2)
+      const old = !!(seed & 4)
+      const candidate = { ...session, createdAt: old ? new Date(0) : session.createdAt, isSubAgent: !!(seed & 8) }
+      expect(decideReap(candidate, now, () => inflight)).toBe(
+        state.working || inflight ? null : old ? 'max_lifetime' : 'idle_timeout',
+      )
+    }
     state.working = false
   })
 })
