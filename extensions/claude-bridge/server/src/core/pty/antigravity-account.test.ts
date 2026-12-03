@@ -49,6 +49,8 @@ it('keeps the token-file guess out of chat admission: only an observed sign-in c
 // The card reads agy's model list, default model and quotas with short agy
 // commands; this unit test runs no agy (antigravity.test.ts runs the fake one).
 vi.mock('./antigravity-catalog', () => ({
+  antigravityModelObservation: () => null,
+  loadAntigravityModelObservation: () => Promise.reject(new Error('not run here')),
   lastAntigravityModels: () => null,
   cachedAntigravityModels: () => null,
   loadAntigravityModels: () => Promise.reject(new Error('not run here')),
