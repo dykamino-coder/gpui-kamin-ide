@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 /**
  * INC-2026-0070: after the Bridge container was recreated a Chat tab could
@@ -35,6 +38,7 @@ vi.mock('../../incident-diagnostics', async (importOriginal) => {
 
 import { ConnectionManager } from './connection-manager'
 import { conversationRef } from './conversation-ref'
+import { TranscriptMirror } from './transcript-mirror'
 import { formatIncidentLine, normalizeConversationIdentity } from '../../incident-diagnostics'
 import type { ConnectionConfig } from '../../shared/types'
 import type { BrowserWindow } from '@kaminide/host-compat'
@@ -48,7 +52,7 @@ const detached: Array<[string, string]> = []
 
 function manager(stored?: string) {
   const m = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' } as ConnectionConfig,
-    { webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab', stored)
+    { isDestroyed: () => false, webContents: { send: vi.fn() } } as unknown as BrowserWindow, 'tab', stored)
   managers.push(m)
   const frames: Array<Record<string, unknown>> = []
   const socket = {
@@ -81,6 +85,54 @@ afterEach(() => {
 })
 
 describe('INC-2026-0070 conversation identity across reconnects', () => {
+  it.each([true, false])('defers future history and reopens both mirrors (explicit reset: %s)', async (reset) => {
+    const cache = await mkdtemp(path.join(tmpdir(), 'bridge-identity-'))
+    vi.stubEnv('KAMIN_CACHE_DIR', cache)
+    const mirrors: TranscriptMirror[] = []
+    try {
+      const { m, internal } = manager(A)
+      internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+      internal.dispatchMessage({ type: 'session:conversation-id', sessionId: 'live', conversationId: A, revision: 1 })
+      const a = { uuid: 'a', type: 'user', message: { content: 'A_ONLY' }, _pos: 0, _posEnd: 100 }
+      const b = { uuid: 'b', type: 'user', message: { content: 'B_ONLY' }, _pos: 0, _posEnd: 100 }
+      const stamp = { sessionId: 'live', conversationId: B, revision: 2 }
+      internal.dispatchMessage({ type: 'jsonl:entries', entries: [a], sessionId: 'live', conversationId: A, revision: 1 })
+      internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head-a', sessionId: 'live', conversationId: A, revision: 1 })
+      const mirrorA = internal.mirror as TranscriptMirror
+      mirrors.push(mirrorA)
+      if (reset) internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true, ...stamp })
+      internal.dispatchMessage({ type: 'jsonl:entries', entries: [b], ...stamp })
+      internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', replayComplete: true, fileHead: 'head-b', ...stamp })
+      expect(m.getConversationId()).toBe(A)
+      expect(internal.cachedJsonlEntries).toEqual([a])
+      internal.dispatchMessage({ type: 'session:conversation-id', ...stamp })
+      expect(m.getConversationId()).toBe(B)
+      expect(internal.cachedJsonlEntries).toEqual([b])
+      internal.dispatchMessage({ type: 'jsonl:status', status: 'watching', compacted: true, sessionId: 'live', conversationId: A, revision: 1 })
+      internal.dispatchMessage({ type: 'jsonl:entries', entries: [a], sessionId: 'live', conversationId: A, revision: 1 })
+      expect(internal.cachedJsonlEntries).toEqual([b])
+      mirrors.push(internal.mirror)
+      for (const mirror of mirrors) {
+        await (mirror as any).queue
+        await mirror.close()
+      }
+      const reopenedA = new TranscriptMirror(path.join(cache, 'transcripts'), A)
+      const reopenedB = new TranscriptMirror(path.join(cache, 'transcripts'), B)
+      expect(await reopenedA.readTail(10)).toEqual([a])
+      expect(await reopenedB.readTail(10)).toEqual([b])
+      expect(await reopenedA.readCursor()).toMatchObject({ head: 'head-a', lastUuid: 'a' })
+      expect(await reopenedB.readCursor()).toMatchObject({ head: 'head-b', lastUuid: 'b' })
+    } finally {
+      for (const m of managers.splice(0)) m.disconnect({ endSession: true })
+      for (const mirror of mirrors) {
+        await (mirror as any).queue
+        await mirror.close()
+      }
+      vi.unstubAllEnvs()
+      await rm(cache, { recursive: true, force: true })
+    }
+  })
+
   it('acknowledges the adopted identity version and ignores delayed older announcements', () => {
     const { m, internal, frames } = manager(A)
     internal.dispatchMessage({ type: 'session:created', sessionId: 'live' })

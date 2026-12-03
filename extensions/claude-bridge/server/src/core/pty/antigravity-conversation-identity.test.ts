@@ -4,6 +4,9 @@ import { AntigravityConversationIdentity } from './antigravity-conversation-iden
 describe('Antigravity terminal conversation identity', () => {
   it.each([
     '/cler\x1bODa\r',
+    '/clear😀\x7f\r',
+    '/clear😀\x1b[D\x1b[3~\r',
+    '😀/clear\x01\x1b[3~\x05\r',
     '/cler\x1b[Da\x1b[I\r',
     '\x1b[O/clear\x1b[1;3R\r',
     '\x1b]7501;?\x07/clear\r',
@@ -23,6 +26,15 @@ describe('Antigravity terminal conversation identity', () => {
     const identity = new AntigravityConversationIdentity()
     for (const ch of input) identity.input(ch)
     expect(identity.accepts('parent', 'PreInvocation', { conversationId: 'child' }, false)).toBe(false)
+  })
+
+  it('keeps a candidate repeatable until its owner commits the transition', () => {
+    const identity = new AntigravityConversationIdentity()
+    identity.input('/clear\r')
+    const candidate = { conversationId: 'next', agent_state: 'idle' }
+    expect(identity.accepts('parent', 'Status', candidate, false)).toBe(true)
+    // The first pointer write failed: the same native notification must retry.
+    expect(identity.accepts('parent', 'Status', candidate, false)).toBe(true)
   })
 
   it('follows an edited clear and a new parent announced after thirty seconds', () => {
