@@ -7,7 +7,7 @@ use crate::{
 use gpui::LayoutIdentity;
 
 /// Inner scopes leave before the fragment owner (struct fields drop in order).
-pub struct FlowIdentity {
+struct FlowIdentity {
     _run: Option<RunIdentity>,
     _fragment: LayoutIdentity,
 }
@@ -26,7 +26,7 @@ pub fn flow_identity(
     opts: &RenderOpts,
     owner: Option<BoxId>,
     nodes: &[Node],
-) -> Option<FlowIdentity> {
+) -> Option<impl Sized> {
     if !gpui::document_layout_naming() {
         return None;
     }

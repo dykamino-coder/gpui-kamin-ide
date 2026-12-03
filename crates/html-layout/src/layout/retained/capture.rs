@@ -15,7 +15,8 @@ mod output;
 mod trace;
 pub use flow::flow_identity;
 pub use output::Candidate;
-pub use trace::{inline_route, inline_span};
+pub use trace::inline_route;
+pub(crate) use trace::inline_span;
 
 #[derive(Clone, Debug, Default)]
 pub struct LayoutCapture(Rc<RefCell<Captured>>);

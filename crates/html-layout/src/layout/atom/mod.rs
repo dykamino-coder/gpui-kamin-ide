@@ -34,20 +34,6 @@ use raw::atom_element_raw;
 /// `width: min-content` раскладывался по max-content: доли `1fr 2fr 1fr 1fr`
 /// при базах по 2ch раздавались, вторая дорожка выходила 4ch
 /// (`grid-lanes-intrinsic-sizing-cols-002-fr`; css-sizing-3 §5.1).
-pub fn atom_element(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<AnyElement> {
-    if !gpui::document_layout_naming() {
-        return atom_element_contents(e, inherited, opts);
-    }
-    let (_identity, owner, number) = crate::layout::retained::capture::element_identity(opts, e);
-    let built = atom_element_contents(e, inherited, opts)?;
-    Some(crate::layout::retained::capture::wrap(
-        built,
-        owner,
-        number,
-        opts.frag.layout_capture.clone(),
-    ))
-}
-
 /// Build the body when the caller owns the atomic piece publication boundary.
 pub fn atom_element_contents(
     e: &Element,

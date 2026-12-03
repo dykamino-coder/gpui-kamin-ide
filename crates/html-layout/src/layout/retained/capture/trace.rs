@@ -61,7 +61,7 @@ impl Trace {
     }
 }
 
-pub fn inline_span(opts: &crate::layout::options::RenderOpts, owner: BoxId) {
+pub(crate) fn inline_span(opts: &crate::layout::options::RenderOpts, owner: BoxId) {
     if kamin_style::journal::enabled()
         && let Some(capture) = &opts.frag.layout_capture
     {
