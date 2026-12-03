@@ -157,7 +157,7 @@
 .rings {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px 8px;
+  gap: 14px 4px;
 }
 .limit {
   min-width: 0;
@@ -170,6 +170,7 @@
 }
 .limit strong {
   margin-top: 8px;
+  white-space: nowrap;
 }
 .ring {
   position: relative;
