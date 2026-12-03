@@ -47,6 +47,25 @@ export function prepareSyncStorage(target = resolveSyncBase(), legacy = resolveL
 
 const TOKEN_HASH_RE = /^[a-f0-9]{16}$/
 
+/** Publication uses a stable sibling so a fresh process can recover it.
+ * Callers serialize configuration operations with the per-user snapshot lock.
+ * The two publication renames are synchronous: no reader in this process can
+ * enter between them. Recovery errors propagate instead of exposing empty data.
+ */
+function recoverSnapshot(destination: string): string {
+  const previous = `${destination}.previous`
+  if (!fs.existsSync(previous)) return destination
+  if (!fs.existsSync(destination)) fs.renameSync(previous, destination)
+  else {
+    try {
+      fs.rmSync(previous, { recursive: true, force: true })
+    } catch (error) {
+      warnLog('Configuration recovery cleanup deferred', { destination, error: String(error) })
+    }
+  }
+  return destination
+}
+
 /** Hash a project path for storage keying */
 function projectHash(projectPath: string): string {
   return crypto.createHash('sha256').update(projectPath).digest('hex').slice(0, 16)
@@ -55,11 +74,11 @@ function projectHash(projectPath: string): string {
 /** Get the user sync directory for a given token hash */
 export function getUserSyncDir(hash: string): string {
   if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
-  return path.join(resolveSyncBase(), 'users', hash)
+  return recoverSnapshot(path.join(resolveSyncBase(), 'users', hash))
 }
 
 /** Get the project sync directory for a given token hash + project path */
 export function getProjectSyncDir(hash: string, projectPath: string): string {
   if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
-  return path.join(resolveSyncBase(), 'projects', hash, projectHash(projectPath))
+  return recoverSnapshot(path.join(resolveSyncBase(), 'projects', hash, projectHash(projectPath)))
 }

@@ -154,6 +154,10 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     }
   }
 
+  onGap(droppedEvents: number): void {
+    this.events.emit({ kind: 'stream.gap', threadId: this.threadId ?? '', at: Date.now(), droppedEvents })
+  }
+
   onExit(exit: CodexExit): void {
     this.activeTurnId = null
     this.releaseIdle()
