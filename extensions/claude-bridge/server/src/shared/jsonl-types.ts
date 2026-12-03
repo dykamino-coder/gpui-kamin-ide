@@ -156,7 +156,10 @@ export interface JsonlEntry {
   }
   interruptedByUser?: boolean
   /** Text recovered from streaming; keyed by the original message.id. */
-  bridgeRecovery?: { shownText: string }
+  bridgeRecovery?: {
+    shownText: string
+    origin?: { messageId: string; sourceUuid: string; start: number; end: number }
+  }
   bridgeRecoveryMatched?: number
   skippedByUser?: boolean
   attachment?: {

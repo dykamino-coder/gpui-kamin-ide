@@ -115,7 +115,15 @@ function missingText(sessionId: string, file: string | null, shown: Map<string, 
       timestamp: message.timestamp,
       sessionId,
       interruptedByUser: true,
-      bridgeRecovery: { shownText: text },
+      bridgeRecovery: {
+        shownText: text,
+        origin: {
+          messageId: id,
+          sourceUuid: message.uuid,
+          start: text.length - missing.length,
+          end: text.length,
+        },
+      },
       message: { id, role: 'assistant', content: [{ type: 'text', text: missing }] },
     })
   }

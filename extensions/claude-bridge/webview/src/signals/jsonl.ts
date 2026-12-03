@@ -288,13 +288,17 @@ export function applyStreamingEntry(tabId: string, entry: JsonlEntryData): void 
 // is mutated in place immediately (cheap) and a single new-ref snapshot is
 // flushed per frame, so a burst of deltas costs one re-render instead of N.
 const dirtyStreamTabs = new Set<string>()
-let streamFlushHandle: ReturnType<typeof requestAnimationFrame> | ReturnType<typeof setTimeout> | null = null
+let streamFlushHandle: ReturnType<typeof setTimeout> | null = null
+let streamFrameHandle: ReturnType<typeof requestAnimationFrame> | null = null
 const rafAvailable = typeof requestAnimationFrame === 'function'
 
 function scheduleStreamFlush(): void {
   if (streamFlushHandle !== null) return
   const run = (): void => {
+    if (streamFlushHandle !== null) clearTimeout(streamFlushHandle)
+    if (streamFrameHandle !== null) cancelAnimationFrame(streamFrameHandle)
     streamFlushHandle = null
+    streamFrameHandle = null
     if (dirtyStreamTabs.size === 0) return
     const nextMap = new Map(jsonlEntriesByTab.value)
     let changed = false
@@ -324,7 +328,10 @@ function scheduleStreamFlush(): void {
     dirtyStreamTabs.clear()
     if (changed) { jsonlEntriesByTab.value = nextMap; ensureStubSweeper() }
   }
-  streamFlushHandle = rafAvailable ? requestAnimationFrame(run) : setTimeout(run, 16)
+  // Hidden windows can receive every delta while Chrome suspends their rAF.
+  // Publish without waiting for a frame; either path cancels the other.
+  streamFlushHandle = setTimeout(run, rafAvailable ? 50 : 16)
+  if (rafAvailable) streamFrameHandle = requestAnimationFrame(run)
 }
 
 /** Apply an incremental text/thinking append to an existing streaming stub

@@ -116,7 +116,23 @@ export function cutTornTail(file: string): void {
 /** Uuids the log holds: an entry copied again (a pump position saved late
  *  before a crash, a compaction successor that repeats its history) is not
  *  appended twice. */
-function uuidsIn(file: string, recovered: Map<string, { shown: string; matched: number }>): Set<string> {
+type LineRange = { offset: number; end: number }
+
+function textOf(entry: JsonlEntry): string {
+  const content = entry.message?.content
+  return typeof content === 'string'
+    ? content
+    : (content
+        ?.filter((b) => b.type === 'text')
+        .map((b) => b.text)
+        .join('') ?? '')
+}
+
+function uuidsIn(
+  file: string,
+  recovered: Map<string, { shown: string; matched: number }>,
+  assistantRows: Map<string, LineRange[]>,
+): Set<string> {
   const out = new Set<string>()
   let fd: number | undefined
   try {
@@ -125,6 +141,7 @@ function uuidsIn(file: string, recovered: Map<string, { shown: string; matched: 
     let carry = ''
     const decoder = new StringDecoder('utf8')
     let pos = 0
+    let lineOffset = 0
     for (;;) {
       const n = fs.readSync(fd, buf, 0, SCAN_CHUNK, pos)
       if (n === 0) break
@@ -135,11 +152,17 @@ function uuidsIn(file: string, recovered: Map<string, { shown: string; matched: 
       const text = decoded.slice(0, nl + 1)
       carry = decoded.slice(nl + 1)
       for (const m of text.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
-      if (text.includes('"bridgeRecovery'))
-        for (const line of text.split('\n')) {
-          if (!line.includes('"bridgeRecovery')) continue
+      for (const line of text.split('\n').slice(0, -1)) {
+        const offset = lineOffset
+        lineOffset += Buffer.byteLength(line) + 1
+        if (/"type"\s*:\s*"assistant"/.test(line)) {
           try {
             const entry = JSON.parse(line) as JsonlEntry
+            if (entry.message?.id) {
+              const rows = assistantRows.get(entry.message.id) ?? []
+              rows.push({ offset, end: lineOffset })
+              assistantRows.set(entry.message.id, rows)
+            }
             if (entry.message?.id && entry.bridgeRecovery)
               recovered.set(entry.message.id, { shown: entry.bridgeRecovery.shownText, matched: 0 })
             if (entry.message?.id && entry.bridgeRecoveryMatched !== undefined) {
@@ -150,6 +173,7 @@ function uuidsIn(file: string, recovered: Map<string, { shown: string; matched: 
             /* invalid records are not receipts */
           }
         }
+      }
     }
     for (const m of carry.matchAll(/"uuid":"([^"]+)"/g)) out.add(m[1]!)
   } catch {
@@ -171,11 +195,14 @@ export class UnifiedLog {
   private segment = new Set<string>()
   private readonly seen: Set<string>
   private readonly recovered = new Map<string, { shown: string; matched: number }>()
+  // Keep offsets, not hundreds of MB of assistant text. Recovery reads only
+  // rows of its provider message, including rows from an earlier segment.
+  private readonly assistantRows = new Map<string, LineRange[]>()
 
   constructor(readonly file: string) {
     cutTornTail(file)
     this.last = lastUuidIn(file)
-    this.seen = uuidsIn(file, this.recovered)
+    this.seen = uuidsIn(file, this.recovered, this.assistantRows)
   }
   /** The shared writer of `file` (see `writers`). */
   static of(file: string): UnifiedLog {
@@ -207,13 +234,42 @@ export class UnifiedLog {
   append(entries: readonly JsonlEntry[]): void {
     if (entries.length === 0) return
     const lines: string[] = []
+    const pending = new Map<string, JsonlEntry[]>()
+    const indexed: { id: string; range: LineRange }[] = []
+    let offset = this.size()
     for (const raw of entries) {
       const e = { ...(raw as Entry) }
       if (e.uuid && this.seen.has(e.uuid)) continue
       const messageKey = e.message?.id ? e.message.id : null
-      if (messageKey && e.bridgeRecovery)
-        this.recovered.set(messageKey, { shown: e.bridgeRecovery.shownText, matched: 0 })
-      else if (messageKey && this.recovered.has(messageKey) && e.message) {
+      if (messageKey && e.bridgeRecovery && e.message) {
+        const shown = e.bridgeRecovery.shownText
+        const existing = [
+          ...(this.assistantRows.get(messageKey) ?? []).flatMap((range) =>
+            readLogEntries(this.file, range.offset, range.end).map(({ entry }) => textOf(entry)),
+          ),
+          ...(pending.get(messageKey) ?? []).map(textOf),
+        ].join('')
+        const covered = existing.startsWith(shown) ? shown.length : shown.startsWith(existing) ? existing.length : 0
+        const start = e.bridgeRecovery.origin?.start ?? shown.length - textOf(e).length
+        const skip = Math.max(0, covered - start)
+        const matched = this.recovered.get(messageKey)?.matched ?? covered
+        this.recovered.set(messageKey, { shown, matched })
+        e.bridgeRecoveryMatched = matched
+        const remaining = textOf(e).slice(skip)
+        // The canonical row can precede recovery, including in this same batch.
+        // No second visible row or native import is needed for a covered range.
+        if (!remaining) continue
+        e.bridgeRecovery = {
+          ...e.bridgeRecovery,
+          origin: {
+            messageId: messageKey,
+            sourceUuid: e.bridgeRecovery.origin?.sourceUuid ?? e.uuid ?? messageKey,
+            start: start + Math.min(skip, textOf(e).length),
+            end: shown.length,
+          },
+        }
+        e.message = { ...e.message, content: [{ type: 'text', text: remaining }] }
+      } else if (messageKey && this.recovered.has(messageKey) && e.message) {
         const state = this.recovered.get(messageKey)!
         const shown = state.shown
         const content = e.message.content
@@ -261,11 +317,26 @@ export class UnifiedLog {
         this.segment.add(e.uuid)
         if (!offChain(e)) this.last = e.uuid
       }
-      lines.push(JSON.stringify(e))
+      const line = JSON.stringify(e)
+      lines.push(line)
+      const end = offset + Buffer.byteLength(line) + 1
+      if (e.type === 'assistant' && messageKey) {
+        // Until the append is committed these rows are read from this batch.
+        const rows = pending.get(messageKey) ?? []
+        rows.push(e)
+        pending.set(messageKey, rows)
+        indexed.push({ id: messageKey, range: { offset, end } })
+      }
+      offset = end
     }
     if (lines.length === 0) return
     fs.mkdirSync(path.dirname(this.file), { recursive: true })
     fs.appendFileSync(this.file, lines.join('\n') + '\n')
+    for (const { id, range } of indexed) {
+      const rows = this.assistantRows.get(id) ?? []
+      rows.push(range)
+      this.assistantRows.set(id, rows)
+    }
     noteAppended(this.file)
   }
 

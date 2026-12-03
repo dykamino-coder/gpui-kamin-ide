@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PtySession } from './types'
 import type { EngineDriver } from './engine-driver'
 import { forgetSwitchTurn, observeSwitchTurn, settleSwitchTurn } from './switch-turn'
+import { UnifiedLog, readLogEntries } from '../conversation/unified-log'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -77,4 +78,73 @@ describe('the delivery owner preserves what either client has already seen', () 
     expect((await settleSwitchTurn(session, driver, null, { turnId: 'next-user', entries: [] })).entries).toEqual([])
     forgetSwitchTurn(session.id)
   })
+})
+
+describe('cut, native commit and recovery are order independent', () => {
+  for (const from of ['claude', 'codex', 'antigravity']) {
+    for (const to of ['claude', 'codex', 'antigravity'].filter((engine) => engine !== from)) {
+      for (const order of ['native-first', 'recovery-first', 'split-native']) {
+        for (const restart of [false, true]) {
+          it(`${from} -> ${to}: ${order}, restart=${restart}`, async () => {
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-order-'))
+            dirs.push(dir)
+            const session = { id: `${from}-${to}-${order}`, settingsDir: dir } as PtySession
+            const text = '001 Новая строка. 002 Ещё один фрагмент.'
+            observeSwitchTurn({ type: 'streaming:entry', sessionId: session.id, entry: assistant(text) })
+            // The switching client is behind, and the current engine's native
+            // journal does not contain the old engine's already committed row.
+            const recovery = (
+              await settleSwitchTurn(session, driver, null, {
+                turnId: 'user-turn',
+                entries: [assistant(text.slice(0, 4))],
+              })
+            ).entries
+            forgetSwitchTurn(session.id)
+            const native = { ...assistant(text), uuid: 'native', engine: from }
+            const split = Math.floor(text.length / 2)
+            const chunk = (uuid: string, value: string) => ({
+              ...native,
+              uuid,
+              message: { ...native.message, content: [{ type: 'text' as const, text: value }] },
+            })
+            const deliveries =
+              order === 'native-first'
+                ? [[native], recovery, recovery]
+                : order === 'recovery-first'
+                  ? [recovery, [native], recovery, [native]]
+                  : [[chunk('first', text.slice(0, split))], recovery, [chunk('last', text.slice(split))], recovery]
+            const file = path.join(dir, 'unified.jsonl')
+            let log = new UnifiedLog(file)
+            for (const entries of deliveries) {
+              if (restart) log = new UnifiedLog(file)
+              log.append(entries as never)
+            }
+            const rows = readLogEntries(file).map(({ entry }) => entry)
+            expect(
+              rows
+                .map((row) => {
+                  const content = row.message?.content
+                  return typeof content === 'string'
+                    ? content
+                    : (content?.map((block) => (block.type === 'text' ? block.text : '')).join('') ?? '')
+                })
+                .join(''),
+            ).toBe(text)
+            // Same words from a different provider message are a distinct turn.
+            log.append([
+              {
+                ...assistant(text),
+                uuid: 'another-turn',
+                message: {
+                  ...native.message,
+                  id: 'another-provider-message',
+                },
+              },
+            ])
+            expect(readLogEntries(file).at(-1)?.entry.message?.id).toBe('another-provider-message')
+          })
+        }
+      }
+    }
+  }
 })
