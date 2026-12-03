@@ -35,9 +35,12 @@
 //!
 //! Built and tested without `why-profiler`; only `input` (listeners, F9) needs it.
 
-// The panel's listeners and F9: the only part that needs `why-profiler`.
+#[cfg(test)]
+#[path = "record/cache_tests.rs"]
+mod cache_tests;
 #[path = "record/identity.rs"]
 mod identity;
+// The panel's listeners and F9: the only part that needs `why-profiler`.
 #[cfg(feature = "why-profiler")]
 #[path = "record/input.rs"]
 pub mod input;
@@ -189,7 +192,7 @@ impl Recorder {
         // slowdown): they wait for room instead of being dropped, as the
         // `end` line does; the writer is joined next anyway.
         self.writer.wait_for_room();
-        self.answer(&[], &identity::Links::default(), true);
+        self.answer(&[], &Default::default(), true);
         let t = self.ms(Instant::now());
         let path = (self.writer).finish(
             json!({"t": t, "actions": self.actions, "frames": self.frames, "stopped_by": how}),

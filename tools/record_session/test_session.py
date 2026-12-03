@@ -73,7 +73,7 @@ class SessionTests(unittest.TestCase):
         second = self.path.with_name("session-test.part2.jsonl")
         third = self.path.with_name("session-test.part3.jsonl")
         self.write([{"kind": "cut", "part": 2, "dropped_lines": 20},
-                    {"kind": "action", "seq": 21, "t": 10, "action": "key"}], second)
+                    {"kind": "action", "seq": 21, "t": 10, "action": "key", "dispatch_id": "10000000"}], second)
         self.write([{"kind": "frame", "seq": 23, "t": 11}], third)
         with third.open("a", encoding="utf-8") as output:
             output.write('{"kind":')

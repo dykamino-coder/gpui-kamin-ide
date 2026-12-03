@@ -17,8 +17,8 @@ class RegressionTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "session.jsonl"
 
-    def write(self, rows):
-        prefix = [{"kind": "header", "format": 2}, *rows]
+    def write(self, rows, format_version=2):
+        prefix = [{"kind": "header", "format": format_version}, *rows]
         raw = b"".join((json.dumps(r) + "\n").encode() for r in prefix)
         end = {"kind": "end", "lines": len(prefix), "bytes": len(raw), "part": 0,
                "actions": sum(r["kind"] == "action" for r in rows)}
@@ -31,7 +31,7 @@ class RegressionTests(unittest.TestCase):
     def test_deleted_terminal_action_or_frame_is_incomplete(self):
         lines = self.write([{"kind": "frame", "seq": 1, "t": 10},
                             {"kind": "action", "seq": 2, "t": 11,
-                             "action": "key", "key": "f9"}])
+                             "action": "key", "key": "f9", "dispatch_id": "11000000"}])
         for removed in ((2,), (1, 2)):
             with self.subTest(removed=removed):
                 self.path.write_bytes(b"".join(l for i, l in enumerate(lines) if i not in removed))
@@ -82,7 +82,7 @@ class RegressionTests(unittest.TestCase):
         self.assertIsNone(last["load_after"])
 
     def test_render_return_is_not_confirmed_presentation_and_reason_is_explicit(self):
-        self.write([{"kind": "action", "t": 0, "action": "key",
+        self.write([{"kind": "action", "t": 0, "action": "key", "dispatch_id": "0",
                      "response": {"total_ms": 200, "frame_t": 200}},
                     {"kind": "frame", "t": 200, "draw_ms": 1, "present_ms": 199}])
         result = self.summary()
@@ -94,8 +94,8 @@ class RegressionTests(unittest.TestCase):
         self.write([{"kind": "load", "t": 9, "cpu_from_t": 0},
                     {"kind": "load", "t": 25, "cpu_from_t": 15},
                     {"kind": "load", "t": 35, "cpu_from_t": 25},
-                    {"kind": "action", "t": 10, "action": "key"},
-                    {"kind": "action", "t": 20, "action": "key"}])
+                    {"kind": "action", "t": 10, "action": "key", "dispatch_id": "10000000"},
+                    {"kind": "action", "t": 20, "action": "key", "dispatch_id": "20000000"}])
         self.assertEqual(self.summary()["actions"][0]["load_after"]["t"], 35)
 
     def test_slow_repeat_submission_is_separate_with_missing_reason_code(self):
@@ -107,7 +107,7 @@ class RegressionTests(unittest.TestCase):
                          "DRAW_TIMING_UNAVAILABLE")
 
     def test_lossless_rotation_and_empty_rotated_tail(self):
-        lines = self.write([{"kind": "action", "seq": 1, "t": 1, "action": "key"}])
+        lines = self.write([{"kind": "action", "seq": 1, "t": 1, "action": "key", "dispatch_id": "1000000"}])
         second = self.path.with_name("session.part1.jsonl")
         prefix = lines[:-1]
         more = [(json.dumps(r) + "\n").encode() for r in [
@@ -131,10 +131,10 @@ class RegressionTests(unittest.TestCase):
             {"kind": "frame", "t": 16, "draw_start_t": 15},
             {"kind": "action", "t": 20, "action": "key", "dispatch_id": "20000000", "input": {"start_t": 20}},
             {"kind": "action", "t": 30, "action": "resize"},
-            {"kind": "action", "t": 40, "action": "key", "key": "f9"}])
+            {"kind": "action", "t": 40, "action": "key", "key": "f9", "dispatch_id": "40000000"}])
         result = self.summary()
-        self.assertEqual(result["dispatches"], 3)
-        self.assertEqual(result["actions_without_dispatch"], 2)
+        self.assertEqual(result["dispatches"], 4)
+        self.assertEqual(result["actions_without_dispatch"], 1)
         self.assertEqual([a["series_frames"] for a in result["actions"][:3]], [0, 0, 1])
 
     def test_unknown_draw_submission_is_not_counted_as_repeat(self):
@@ -145,8 +145,8 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(result["slow_unpaired_submissions"][0]["why"][0]["code"], "DRAW_TIMING_UNAVAILABLE")
 
     def test_cpu_after_skips_empty_sample_but_keeps_nearest_memory(self):
-        self.write([{"kind": "action", "t": 1, "action": "move"},
-                    {"kind": "action", "t": 2, "action": "key"},
+        self.write([{"kind": "action", "t": 1, "action": "move", "dispatch_id": "1000000"},
+                    {"kind": "action", "t": 2, "action": "key", "dispatch_id": "2000000"},
                     {"kind": "load", "t": 3, "cpu_core_pct": None, "private_bytes": 7},
                     {"kind": "load", "t": 5, "cpu_from_t": 3, "cpu_core_pct": 25}])
         item = self.summary()["actions"][0]

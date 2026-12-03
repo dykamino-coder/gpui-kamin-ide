@@ -83,9 +83,9 @@ def read_session(path):
                         lost = unbounded_loss = True
                         warnings.append(f"Missing sender seq {previous_seq + 1}..{seq - 1}")
                     previous_seq = seq
-                dispatch_evidenced = (row.get("input") is not None or
-                                       row.get("no_response") == "dispatch journal entry unavailable")
-                if row["kind"] == "action" and dispatch_evidenced and row.get("dispatch_id") is None:
+                # Only geometry notifications prove independence from physical input.
+                standalone = row.get("action") == "resize" and row.get("input") is None
+                if row["kind"] == "action" and row.get("dispatch_id") is None and not standalone:
                     raise ValueError(f"{file.name}:{line_number}: recording lacks exact dispatch identity; "
                                      "legacy format 2 input cannot be summarized reliably")
                 if (row["kind"] == "queue_dropped" or

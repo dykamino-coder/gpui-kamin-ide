@@ -31,6 +31,7 @@ pub struct Pending {
 }
 
 type Frame<'a> = (Row, Vec<&'a Draw>);
+type FrameCounts = std::collections::HashMap<Instant, (usize, usize, usize)>;
 
 fn within(at: Instant, (start, end): (Instant, Instant)) -> bool {
     start <= at && at <= end
@@ -61,9 +62,19 @@ impl Recorder {
         inputs.extend(s.inputs.iter().copied());
         self.window_links.extend(s.frame_inputs);
         let links = Links::collect(&mut self.pending, &inputs, &self.window_links);
+        // Share one aggregate between the frame and every waiting action.
+        let counts: FrameCounts = frames
+            .iter()
+            .map(|(row, own)| {
+                (
+                    row.draw_start,
+                    links.for_frame(row.draw_start, own.iter().map(|d| d.draw)),
+                )
+            })
+            .collect();
         self.frames += frames.len() as u64;
         for (row, own) in &frames {
-            self.line(self.frame_line(row, own, &inputs, panel, &links));
+            self.line(self.frame_line(row, own, &inputs, panel, counts[&row.draw_start]));
         }
         for d in draws.iter().filter(|d| d.records != [0; 4]) {
             self.line(self.rebuild_line(d));
@@ -76,7 +87,7 @@ impl Recorder {
         }
         // Frame attribution must see all pending actions before answer removes
         // them; reversing this order loses invalidated_by.actions in the file.
-        self.answer(&frames, &links, false);
+        self.answer(&frames, &counts, false);
         self.inputs = s.inputs;
         if s.skipped > 0 || s.lost > 0 || more > 0 {
             let at = Instant::now();
@@ -105,10 +116,9 @@ impl Recorder {
     pub(super) fn invalidated_by(
         &self,
         row: &Row,
-        own: &[&Draw],
         inputs: &[Input],
         panel: &[(Instant, Instant)],
-        links: &Links,
+        (candidates, actions, dispatches): (usize, usize, usize),
     ) -> Vec<Value> {
         let Some(dirty) = row.dirty_at else {
             return Vec::new();
@@ -118,8 +128,6 @@ impl Recorder {
         let input = (inputs.iter())
             .filter(|i| i.invalidated && overlaps((i.start, i.end)))
             .count();
-        let (candidates, actions, dispatches) =
-            links.for_frame(row.draw_start, own.iter().map(|d| d.draw));
         let ticks = panel.iter().filter(|span| overlaps(**span)).count();
         let first_known = (panel.iter().any(|span| within(dirty, *span)))
             || inputs
@@ -147,7 +155,7 @@ impl Recorder {
     }
 
     /// Write the actions whose frame is known; all of them when `last`.
-    pub(super) fn answer(&mut self, frames: &[Frame<'_>], links: &Links, last: bool) {
+    pub(super) fn answer(&mut self, frames: &[Frame<'_>], counts: &FrameCounts, last: bool) {
         let pending = std::mem::take(&mut self.pending);
         let window_frames: std::collections::HashMap<_, _> =
             frames.iter().map(|f| (f.0.draw_start, f)).collect();
@@ -183,9 +191,8 @@ impl Recorder {
                     continue;
                 }
             };
-            let (candidates, linked, dispatches) = frame.map_or((0, 0, 0), |(row, own)| {
-                links.for_frame(row.draw_start, own.iter().map(|d| d.draw))
-            });
+            let (candidates, linked, dispatches) =
+                frame.map_or((0, 0, 0), |(row, _)| counts[&row.draw_start]);
             let mut line = self.action_line(p, frame.filter(|_| missing.is_none()), missing);
             if line["response"].is_object() {
                 line["response"]["link_source"] = json!(if window_frame.is_some() {

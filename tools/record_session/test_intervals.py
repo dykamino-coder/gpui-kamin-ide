@@ -1,9 +1,39 @@
 """Action windows retain precision independently of the session audit."""
 
 from test_regressions import RegressionTests
+from itertools import product
 
 
 class IntervalTests(RegressionTests):
+    def test_action_identity_requires_structural_proof(self):
+        inputs = ({}, {"input": None}, {"input": {"start_t": 1}})
+        identities = ({}, {"dispatch_id": None}, {"dispatch_id": "1000000"})
+        actions = ("key", "move", "hover", "press", "release", "wheel", "open", "resize", "unknown")
+        for action, inp, identity, version in product(actions, inputs, identities, (1, 2, 3)):
+            with self.subTest(action=action, input=inp, identity=identity, version=version):
+                row = {"kind": "action", "t": 1, "action": action, **inp, **identity}
+                self.write([row], format_version=version)
+                if version != 2:
+                    with self.assertRaises(ValueError):
+                        self.summary()
+                elif identity.get("dispatch_id") is not None or action == "resize" and inp.get("input") is None:
+                    result = self.summary()
+                    self.assertEqual(result["counts_status"], "exact")
+                    self.assertEqual(result["dispatches"], int(bool(identity.get("dispatch_id"))))
+                else:
+                    with self.assertRaisesRegex(ValueError, "session.jsonl:2:.*exact dispatch identity"):
+                        self.summary()
+
+    def test_reviewed_legacy_f9_rows_are_refused_regardless_of_reason(self):
+        for t, draw in ((51252.170, 14), (47094.220, 9)):
+            for reason in (None, "the session ended before a frame presented its draw", "other text"):
+                with self.subTest(t=t, reason=reason):
+                    self.write([{"kind": "action", "t": t, "action": "key", "key": "f9",
+                                 "draw": draw, "dispatch_id": None, "input": None,
+                                 "response": None, "no_response": reason}])
+                    with self.assertRaisesRegex(ValueError, "session.jsonl:2:.*exact dispatch identity"):
+                        self.summary()
+
     def test_frame_boundary_retains_nanoseconds(self):
         self.write([{"kind": "action", "t": 1, "action": "move", "dispatch_id": "1000001"},
                     {"kind": "frame", "t": 2, "draw_start_t": 1, "draw_start_id": "1000001"},

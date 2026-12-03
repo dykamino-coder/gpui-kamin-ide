@@ -7,6 +7,11 @@ use std::{
     time::Instant,
 };
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static FRAME_COUNT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Default)]
 pub(super) struct Counts {
     pub candidates: usize,
@@ -61,6 +66,8 @@ impl Links {
         window: Instant,
         draws: impl Iterator<Item = u64>,
     ) -> (usize, usize, usize) {
+        #[cfg(test)]
+        FRAME_COUNT_CALLS.with(|calls| calls.set(calls.get() + 1));
         let window = self.1.get(&window);
         let mut candidates = window.map_or(0, |w| w.counts.candidates);
         let mut linked = window.map_or(0, |w| w.counts.linked);
