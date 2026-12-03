@@ -90,6 +90,7 @@ fn serve(
     stop: &AtomicBool,
     resolves: &Mutex<std::sync::mpsc::Sender<String>>,
 ) {
+    let generation = stream.local_addr().unwrap().to_string();
     let Ok(mut ws) = tungstenite::accept(stream) else {
         return;
     };
@@ -118,7 +119,19 @@ fn serve(
             let view = params.first().and_then(Value::as_str).unwrap_or_default();
             let _ = resolves.lock().unwrap().send(view.to_string());
             if view == CHAT_VIEW_ID {
-                let html = json!({ "id": view, "html": CHAT_HTML });
+                let html = json!({ "id": view, "provider": "fake-host", "generation": generation,
+                    "revision": 1, "html": CHAT_HTML });
+                if send(
+                    &mut ws,
+                    RpcFrame::Evt {
+                        channel: "kamin:webviewView:identity".into(),
+                        payload: html.clone(),
+                    },
+                )
+                .is_err()
+                {
+                    return;
+                }
                 let event = RpcFrame::Evt {
                     channel: "kamin:webviewView:html".into(),
                     payload: html,

@@ -109,7 +109,7 @@ export class Webviews {
   registerWebviewViewProvider(viewId: string, provider: WebviewViewProvider, extensionRoot?: string): { dispose: () => void } {
     const registration = { provider, extensionRoot, generation: randomUUID() }
     if (this.viewProviders.get(viewId)?.extensionRoot !== extensionRoot) this.viewStates.delete(viewId)
-    this.disposeFromRenderer(viewId)
+    if (this.viewProviders.has(viewId)) this.disposeFromRenderer(viewId)
     this.viewProviders.set(viewId, registration)
     return { dispose: () => {
       if (this.viewProviders.get(viewId) !== registration) return
