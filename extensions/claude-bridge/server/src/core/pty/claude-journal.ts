@@ -12,8 +12,8 @@
 // the keys of real CLI records, the image block of a real tool result) and
 // carry the envelope (version, cwd, git branch, entry point) of the session's
 // last real record. Assistant records are finished Messages API turns (`msg_`
-// id, a stop reason): the resume repair (jsonl-repair.ts) cuts a transcript
-// after any assistant record that is not. Their usage is the honest size of
+// id, a stop reason). The resume repair also preserves the CLI's explicitly
+// aborted real responses without changing their stop reason. Usage is the honest size of
 // the context at that record, by the estimate the CLI applies itself
 // (claude-tokens.ts estimateTokens), so the CLI compacts on its own threshold.
 //
