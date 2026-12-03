@@ -11,9 +11,15 @@ import { antigravityDriver } from './antigravity-launch'
 import type { EngineDriver } from './engine-driver'
 
 const DRIVERS: { readonly [K in AgentEngineId]: EngineDriver } = {
-  claude: claudeDriver,
-  codex: codexDriver,
-  antigravity: antigravityDriver,
+  get claude() {
+    return claudeDriver
+  },
+  get codex() {
+    return codexDriver
+  },
+  get antigravity() {
+    return antigravityDriver
+  },
 }
 
 export function engineDriver(engine: AgentEngineId): EngineDriver {

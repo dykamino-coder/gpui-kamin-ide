@@ -613,8 +613,7 @@ export function useBridgeListeners(
       if (data.rejected && !tabs.peek().some(tab => tab.id === tabId)) return
       const shown = data.id ? submissions.peek().get(tabId)?.find(item => item.id === data.id) : undefined
       receiveSubmission(tabId, data)
-      if (data.warning && (data.rejected || data.state === 'fallback' || data.capable === false) && shouldToastDelivery(data, shown))
-        showToast({ type: 'info', title: 'Message delivery', message: data.warning })
+      if (shouldToastDelivery(data, shown)) showToast({ type: 'info', title: 'Message delivery', message: data.warning })
     })
 
     const unsubSessionActivity = bridge.onSessionActivity((tabId: string, data) => {

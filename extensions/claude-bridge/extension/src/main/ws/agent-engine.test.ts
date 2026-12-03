@@ -38,6 +38,11 @@ afterEach(() => {
 })
 
 describe('agent engine on the client connection', () => {
+  it.each([undefined, '00000000-0000-4000-8000-000000000001'])('rev59-11: restores effort in the initial CLI launch frame (%s)', async stored => {
+    const f = manager({ effort: 'high' } as Partial<ConnectionConfig>, stored)
+    await f.internal.startSession(f.socket)
+    expect(f.frames[0]).toMatchObject({ effort: 'high' })
+  })
   it('sends the engine of a new chat and keeps older clients engine-less', async () => {
     const codex = manager({ engine: 'codex' })
     await codex.internal.startSession(codex.socket)

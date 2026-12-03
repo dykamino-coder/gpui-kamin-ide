@@ -11,7 +11,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 export interface SessionAgentInput {
   /** A whole user message; the engine sends receipts itself, carrying
    *  `userText` (what the user wrote, without Bridge's hidden context). */
-  submit(text: string, submissionId?: string, userText?: string): void
+  submit(text: string, submissionId?: string, userText?: string, accepted?: () => void): void
   /** Show cached engine status without submitting a model turn. */
   showStatus?(text: string, submissionId?: string): void
   /** Raw terminal input. Only Ctrl+C (interrupt) has a meaning; false = ignored. */
@@ -96,6 +96,8 @@ export interface PtySession {
   contextTokens: number
   /** Cumulative API throughput: input + cache_read + cache_write + output. */
   totalTokens: number
+  /** Costs reported by each CLI, distinct from Bridge's token-price estimate. */
+  engineCosts?: Record<string, { usd: number; estimated: boolean }>
   /** MCP HTTP request log for debugging (last N entries) */
   mcpLog: McpLogEntry[]
   /** Whether MCP initialize succeeded */
@@ -119,6 +121,10 @@ export interface PtySession {
    *  (session-io.ts writeInputToSession): a driver whose engine reports no
    *  end for an interrupted turn ends it on its next idle state. */
   onUserInterrupt?: () => void
+  /** The driver's word that a menu, panel or picker of the CLI has the keys:
+   *  an arrow typed in the console moves its selection and recalls no draft
+   *  into the prompt (session-input-coordinator.ts). */
+  arrowsNavigate?: () => boolean
   /** Open only between `destroySession()` and the finalizer. The CLI fires
    *  `SessionEnd` while it is already exiting, so its relay call has to keep
    *  resolving after the session stopped taking normal work; everything else

@@ -9,8 +9,8 @@ import {
   submitCoordinatedText,
 } from './session-input-coordinator'
 import { ProgramStatusParser, type ProgramStatus } from './program-status'
-import { CliSubmissions, type CarriedSubmission } from './cli-submissions'
-import { replayTerminalCommandReceipts } from './terminal-command-receipts'
+import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from './cli-submissions'
+import { replayTerminalCommandReceipts, terminalCommandPromptReady } from './terminal-command-receipts'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 
@@ -129,6 +129,7 @@ export class SessionCliControl {
   }
 
   private onProgramStatus(state: ProgramStatus): void {
+    if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
     // Pair a main PTY working/done cycle with the mod turn that was active
     // when it started. A delayed done cannot release a newer mod turn.
     if (state === 'working' && this.oscWorkingTurnId === null) {
@@ -269,13 +270,18 @@ export class SessionCliControl {
     return this.submissions?.retire() ?? { moved: [], returned: [] }
   }
 
+  close(): void {
+    this.submissions?.close()
+    controls.delete(this.session)
+  }
+
   /** `text` goes to the CLI; `userText` is what the user wrote (receipts,
    *  routing): a hidden history block may quote a command or a mention. */
-  submit(text: string, submissionId?: string, userText = text): boolean {
+  submit(text: string, submissionId?: string, userText = text, prepare?: PrepareSubmission): boolean {
     this.markSubmission()
     // Commands, mentions and attachments too: the queue types them at the
     // CLI's prompt in the user's order, never into the CLI's own queue.
-    if (submissionId && this.holdQueue) return this.submissions!.submit(submissionId, text, userText)
+    if (submissionId && this.holdQueue) return this.submissions!.submit(submissionId, text, userText, prepare)
     const input = getSessionInputSnapshot(this.session)
     // Engine submit intentionally does not expand mentions, pastes or native commands.
     if (
@@ -284,10 +290,22 @@ export class SessionCliControl {
         (input.rawInputDirty || input.activeKind || input.queuedSubmissions || input.pendingMaintenance.length))
     )
       return false
-    if (submissionId) return this.submissions?.submit(submissionId, text, userText) ?? false
+    if (submissionId) return this.submissions?.submit(submissionId, text, userText, prepare) ?? false
     // Older clients retain native mid-turn semantics, including their queue mirror.
     if (this.busy()) return false
-    return this.mod?.submit(text, () => submitCoordinatedText(this.session, text)) ?? false
+    const prepared = prepare?.()
+    const engineText = prepared?.text ?? text
+    return (
+      this.mod?.submit(
+        engineText,
+        () =>
+          submitCoordinatedText(this.session, engineText, (sent) => {
+            if (sent) prepared?.accepted()
+          }),
+        undefined,
+        prepared?.accepted,
+      ) ?? false
+    )
   }
 
   interrupt(): boolean {

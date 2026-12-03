@@ -171,6 +171,10 @@ export const api = {
     const pct = res.headers.get('X-Stats-Building')
     return { list: (await res.json()) as UserSummary[], building: pct == null ? null : Number(pct) }
   },
+  getCosts: (days: number, engine: string = 'all') =>
+    fetchJson<CostSeries>(
+      `/api/dashboard/costs?days=${days}&timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}${engine === 'all' ? '' : `&engine=${engine}`}`,
+    ),
   getUserRequests: (userName: string, limit = 50) =>
     fetchJson<RequestLogEntry[]>(`/api/dashboard/users/${encodeURIComponent(userName)}/requests?limit=${limit}`),
 
@@ -241,7 +245,9 @@ export interface UserEngineSummary {
 }
 
 import type { EngineRateLimits } from '../../../shared/engine-rate-limits'
+import type { CostSeries, EngineSpend } from '../../../shared/engine-spend'
 export type { EngineRateLimits, EngineLimitBucket, EngineLimitWindow } from '../../../shared/engine-rate-limits'
+export type { CostSeries, EngineSpend } from '../../../shared/engine-spend'
 
 export interface EngineCostSummary {
   apiEquivalentUsd: number
@@ -263,6 +269,8 @@ export interface UserSummary {
   /** Engines a plan bills, by engine id: API-equivalent list price of their
    *  tokens and the tokens of models without a published price. */
   apiEquivalent?: Record<string, EngineCostSummary>
+  /** Every engine's spend, one shape for all (absent on older servers). */
+  costs?: Record<string, EngineSpend>
   /** The same totals per engine (absent on older servers). */
   engines?: Record<string, UserEngineSummary>
   firstSeen: string | null

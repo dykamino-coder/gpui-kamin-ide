@@ -1,4 +1,5 @@
 import type { PtySession } from './types'
+import type { PrepareSubmission } from './cli-submissions'
 import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
 import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
 
@@ -20,6 +21,7 @@ interface QueuedSubmission {
   /** A user message's outcome: true once Enter reached the CLI, false when it
    *  was dropped before that (Ctrl+C, a failed preparation, teardown). */
   written?: (sent: boolean) => void
+  prepare?: PrepareSubmission
 }
 
 /** Drops queued messages, telling each sender it was not sent. */
@@ -52,6 +54,7 @@ interface SessionInputState {
   rawInputDirty: boolean
   rawPasteMode: boolean
   rawEscape: string
+  rawEscapeNavigating: boolean
   rawControlString: boolean
   lastRawInputAt: number
   queue: QueuedSubmission[]
@@ -101,6 +104,7 @@ function inputState(session: PtySession): SessionInputState {
       rawInputDirty: false,
       rawPasteMode: false,
       rawEscape: '',
+      rawEscapeNavigating: false,
       rawControlString: false,
       lastRawInputAt: 0,
       queue: [],
@@ -185,8 +189,24 @@ export function isTerminalResponseInput(data: string): boolean {
   return data.length > 0 && /^(?:\x1b\[(?:[IO]|[?>]?[\d;]*c|[\d;]+R)|\x1b\]7501;\?(?:\x07|\x1b\\))+$/.test(data)
 }
 
-function updateRawInputState(state: SessionInputState, data: string): void {
+function updateRawInputState(state: SessionInputState, data: string, navigating = false): void {
+  if (Date.now() - state.lastRawInputAt > 1000) {
+    state.rawEscape = ''
+    state.rawControlString = false
+  }
   for (const ch of data) {
+    // Edit controls always belong to the composer, even after an incomplete escape.
+    if (ch === '\x15' || ch === '\x03') {
+      state.rawEscape = ''
+      state.rawControlString = false
+      state.rawPasteMode = false
+      state.rawInputDirty = false
+      continue
+    }
+    if (state.rawEscape && !state.rawControlString) {
+      const continues = state.rawEscape === '\x1b' ? '[O]'.includes(ch) : ch >= ' ' && ch <= '~'
+      if (!continues || state.rawEscape.length > 64) state.rawEscape = ''
+    }
     if (state.rawControlString) {
       if (ch === '\x07' || (state.rawEscape === '\x1b' && ch === '\\')) {
         state.rawControlString = false
@@ -207,9 +227,10 @@ function updateRawInputState(state: SessionInputState, data: string): void {
         if (sequence === '\x1b[200~') state.rawPasteMode = true
         else if (sequence === '\x1b[201~') state.rawPasteMode = false
         // Up/history can restore text whose length the server cannot observe.
-        else if (sequence === '\x1b[A' || state.rawPasteMode) state.rawInputDirty = true
+        else if ((sequence === '\x1b[A' && !state.rawEscapeNavigating && !navigating) || state.rawPasteMode)
+          state.rawInputDirty = true
       } else if (state.rawEscape.startsWith('\x1bO') && state.rawEscape.length === 3) {
-        if (ch === 'A' || state.rawPasteMode) state.rawInputDirty = true
+        if ((ch === 'A' && !state.rawEscapeNavigating && !navigating) || state.rawPasteMode) state.rawInputDirty = true
         state.rawEscape = ''
       } else if (!state.rawEscape.startsWith('\x1b[') || state.rawEscape.length > 64) {
         if (ch >= ' ' && ch !== '\x7f') state.rawInputDirty = true
@@ -219,6 +240,7 @@ function updateRawInputState(state: SessionInputState, data: string): void {
     }
     if (ch === '\x1b') {
       state.rawEscape = ch
+      state.rawEscapeNavigating = navigating
       continue
     }
     if (state.rawPasteMode) {
@@ -243,8 +265,9 @@ function writeRawNow(session: PtySession, state: SessionInputState, data: string
   if (session.state !== 'running') return
   cancelMaintenanceTimer(state)
   session.pty.write(data)
+  // Up recalls history into the prompt only when the prompt has the keys.
+  updateRawInputState(state, data, session.arrowsNavigate?.())
   state.lastRawInputAt = Date.now()
-  updateRawInputState(state, data)
   schedulePendingMaintenance(session, state, 'raw-input-cleared')
 }
 
@@ -287,6 +310,23 @@ function finishSubmission(
 function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
   if (session.state !== 'running') return
   cancelMaintenanceTimer(state)
+  if (queued.prepare) {
+    const prepared = queued.prepare()
+    if (Buffer.byteLength(prepared.text) > 131_072) {
+      queued.written?.(false)
+      const next = state.queue.shift()
+      if (next) startSubmission(session, state, next)
+      else schedulePendingMaintenance(session, state, 'queue-drained')
+      return
+    }
+    queued.text = prepared.text
+    const written = queued.written
+    queued.written = (sent) => {
+      if (sent) prepared.accepted()
+      written?.(sent)
+    }
+    queued.prepare = undefined
+  }
 
   const active: ActiveSubmission = {
     ...queued,
@@ -332,6 +372,9 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
           active.fired = true
           state.promptReady = false
           submitted = true
+          const written = active.written
+          active.written = undefined
+          written?.(true)
           if (active.kind === 'maintenance' && active.maintenanceKey) {
             const pending = state.pendingMaintenance.get(active.maintenanceKey)
             // Enter, rather than a timer or cancellation, commits this revision.
@@ -413,11 +456,16 @@ export function writeCoordinatedInput(session: PtySession, data: string): void {
   }
 }
 
-export function submitCoordinatedText(session: PtySession, text: string, written?: (sent: boolean) => void): void {
+export function submitCoordinatedText(
+  session: PtySession,
+  text: string,
+  written?: (sent: boolean) => void,
+  prepare?: PrepareSubmission,
+): void {
   if (session.state !== 'running') return written?.(false)
   const state = inputState(session)
   cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text, written }
+  const queued: QueuedSubmission = { kind: 'user', text, written, prepare }
   // A running PTY is not necessarily a CLI that can consume bracketed paste.
   // After its first prompt, retain native mid-turn queuing even while busy.
   if (!state.promptObserved || state.active || state.preparation) {
@@ -606,7 +654,11 @@ export function clearSessionInputState(session: PtySession): void {
   cancelMaintenanceTimer(state)
   state.preparing?.ended.abort()
   state.preparation = null
-  if (state.active) disposeActiveTimers(state.active)
+  const active = state.active
+  state.active = null
+  const queued = state.queue.splice(0)
+  state.bufferedRawInput = []
+  if (active) disposeActiveTimers(active)
   for (const pending of state.pendingMaintenance.values()) {
     pending.dispose?.()
     recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {
@@ -614,4 +666,6 @@ export function clearSessionInputState(session: PtySession): void {
     })
   }
   sessionInputStates.delete(session)
+  active?.written?.(false)
+  for (const item of queued) item.written?.(false)
 }

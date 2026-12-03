@@ -155,6 +155,8 @@ export interface ConnectionConfig {
   engine?: AgentEngine
   /** Model the new chat should start on (a GPT id for a codex chat). */
   model?: string
+  /** Restored per-tab effort, applied before the first model request. */
+  effort?: string
 }
 
 export interface ConnectionState {

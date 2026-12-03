@@ -17,7 +17,7 @@ const input = vi.hoisted(() => ({
 vi.mock('./session-input-coordinator', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./session-input-coordinator')>()),
   getSessionInputSnapshot: () => input,
-  submitCoordinatedText: vi.fn(),
+  submitCoordinatedText: vi.fn((_session, _text, written) => written?.(true)),
 }))
 vi.mock('./session-io', () => ({ sendToClient: (ws: any, frame: any) => ws.send(frame) }))
 

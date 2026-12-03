@@ -25,6 +25,7 @@ export interface PtySessionInfo {
   compactCount?: number
   totalTokens?: number
   contextTokens?: number
+  engineCosts?: Record<string, { usd: number; estimated: boolean }>
   model?: string | null
   // Live resource use over the session's process tree (Linux only; merged from
   // the sessions REST endpoint on a 5s poll). null when unknown / non-Linux.

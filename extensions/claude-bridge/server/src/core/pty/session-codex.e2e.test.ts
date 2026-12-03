@@ -1990,7 +1990,7 @@ describe('engine switch inside one chat', () => {
       expect(join.restarted).toMatchObject({ type: 'session:restarted' })
       expect(join.restarted.engineSwitch.contextBytes).toBeGreaterThan(0)
       const mark = client.frames.length
-      await say(client, '/fake-recall EGRET-1', 'e2')
+      await say(client, 'recall EGRET-1', 'e2')
       expect(text(await answerAfter(client, mark, 'recall:'))).toContain('noted: EGRET-1')
     } finally {
       client.send({ type: 'session:end' })
@@ -2362,7 +2362,7 @@ describe('engine switch inside one chat', () => {
       engine: 'codex',
     })
     mark = again.frames.length
-    await say(again, '/fake-recall 9001', 'l3')
+    await say(again, 'recall 9001', 'l3')
     expect(text(await after(again, mark)((e) => e.type === 'assistant' && text(e).startsWith('recall:')))).toContain(
       'noted: 9001',
     )

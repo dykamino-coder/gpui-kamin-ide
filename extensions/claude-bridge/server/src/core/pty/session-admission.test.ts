@@ -52,6 +52,7 @@ vi.mock('./session-io', () => ({
   attachStartupAutoResponder: vi.fn(),
   attachOutputDebounce: vi.fn(),
   clearInputThrottle: vi.fn(),
+  closeTerminalQueue: vi.fn(),
 }))
 vi.mock('../proxy/native-mitm', () => ({ startNativeMitm: vi.fn() }))
 vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: h.stream }))
@@ -67,6 +68,7 @@ beforeEach(async () => {
     const exits = new Set<(event: { exitCode: number }) => void>()
     return {
       pid: 1,
+      onData: vi.fn(() => ({ dispose() {} })),
       onExit: vi.fn((callback: (event: { exitCode: number }) => void) => {
         exits.add(callback)
         return { dispose: () => exits.delete(callback) }
