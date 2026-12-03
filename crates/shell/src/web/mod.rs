@@ -1,7 +1,6 @@
 //! CEF lifecycle (`plan/101-cef.md`); кадры и элементы — в соседних модулях.
 //!
 //! Дети CEF запускают наш exe: [`exit_if_child_process`] идёт до сайдкара/окна.
-
 #[cfg(debug_assertions)]
 mod acceptance;
 mod availability;
@@ -34,6 +33,7 @@ mod drag;
 mod element;
 mod focus;
 mod frame_input;
+mod frame_input_timer;
 mod frame_size;
 mod frames;
 mod gpu_mode;

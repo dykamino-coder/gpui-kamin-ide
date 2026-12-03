@@ -12,6 +12,7 @@ struct Snapshot {
     state: Option<Value>,
 }
 static STATES: LazyLock<Mutex<HashMap<String, Snapshot>>> = LazyLock::new(Default::default);
+pub(crate) const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
 
 pub(crate) fn bootstrap(id: &str) -> String {
     let mut states = STATES.lock().unwrap();
@@ -42,6 +43,16 @@ pub(crate) fn receive(message: &Value) {
     let Some(sequence) = message.get("sequence").and_then(Value::as_u64) else {
         return;
     };
+    if message
+        .get("state")
+        .is_some_and(|state| state.to_string().len() > MAX_SNAPSHOT_BYTES)
+    {
+        crate::web::startup_log(format!(
+            "[wv:state-rejected] view={} reason=snapshot-too-large limit={MAX_SNAPSHOT_BYTES}",
+            serde_json::json!(id)
+        ));
+        return;
+    }
     let mut states = STATES.lock().unwrap();
     let Some(snapshot) = states.get_mut(id) else {
         return;

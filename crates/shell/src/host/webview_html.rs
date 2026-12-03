@@ -21,6 +21,8 @@ pub(crate) struct HtmlCache {
 enum Job {
     Load(String, Stamp, Sender<ShellEvent>),
     Save(String, Stamp, String),
+    #[cfg(test)]
+    Pause(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
 
 fn owner() -> &'static (Arc<HtmlCache>, mpsc::Sender<Job>) {
@@ -33,21 +35,31 @@ fn owner() -> &'static (Arc<HtmlCache>, mpsc::Sender<Job>) {
             #[cfg(test)]
             root: std::env::temp_dir().join(format!("kamin-html-owner-{}", std::process::id())),
         });
-        let worker = cache.clone();
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            for job in rx {
-                let result = match job {
-                    Job::Load(id, stamp, tx) => worker.load(&id, &stamp, &tx),
-                    Job::Save(id, stamp, html) => worker.save(&id, &stamp, &html),
-                };
-                if let Err(error) = result {
-                    eprintln!("[wv:html-cache] {error}");
-                }
-            }
-        });
+        let tx = start_worker(cache.clone());
         (cache, tx)
     })
+}
+
+fn start_worker(worker: Arc<HtmlCache>) -> mpsc::Sender<Job> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for job in rx {
+            let result = match job {
+                Job::Load(id, stamp, tx) => worker.load(&id, &stamp, &tx),
+                Job::Save(id, stamp, html) => worker.save(&id, &stamp, &html),
+                #[cfg(test)]
+                Job::Pause(entered, resume) => {
+                    let _ = entered.send(());
+                    let _ = resume.recv();
+                    Ok(())
+                }
+            };
+            if let Err(error) = result {
+                eprintln!("[wv:html-cache] {error}");
+            }
+        }
+    });
+    tx
 }
 
 impl HtmlCache {
@@ -98,6 +110,9 @@ impl HtmlCache {
     }
 
     fn load(&self, id: &str, stamp: &Stamp, tx: &Sender<ShellEvent>) -> Result<(), String> {
+        if self.current.lock().unwrap().get(id) != Some(stamp) {
+            return Ok(());
+        }
         let path = self.path(id, &stamp.provider);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
@@ -127,8 +142,10 @@ impl HtmlCache {
         let result = (|| {
             std::fs::create_dir_all(path.parent().unwrap())?;
             std::fs::write(&tmp, snapshot.to_string())?;
-            let current = self.current.lock().unwrap();
-            if current.get(id) == Some(stamp) {
+            // Один worker сохраняет порядок rename. Никогда не держим
+            // current через I/O: принятый HTML публикуется независимо от диска.
+            let still_current = self.current.lock().unwrap().get(id) == Some(stamp);
+            if still_current {
                 std::fs::rename(&tmp, &path)?;
             }
             Ok::<_, std::io::Error>(())

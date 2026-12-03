@@ -26,6 +26,11 @@ fn host_audit_state_survives_document_rebuild_and_rejects_stale_writes() {
     stage_html(id, format!("{}<form>first</form>", vscode_api_shim(id)));
     let (_, first) = document(id);
     send(first, 2, json!({"draft": "</script>\u{2028}"}));
+    send(
+        first,
+        3,
+        json!("я".repeat(crate::host::webview_state::MAX_SNAPSHOT_BYTES / 2)),
+    );
     send(first, 1, json!({"draft": "late"}));
     stage_html(id, format!("{}<form>second</form>", vscode_api_shim(id)));
     let (html, second) = document(id);

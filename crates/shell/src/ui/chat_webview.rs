@@ -170,7 +170,10 @@ pub fn vscode_api_shim(view_id: &str) -> String {
         "fetch('/__ipc',{method:'POST',body:s})}",
         "var api={postMessage:function(m){P({__kaminWebview:true,msg:m})},",
         "getState:function(){return s},",
-        "setState:function(v){s=v;P({__kaminState:true,document:d,sequence:++n,state:v});return v}};",
+        "setState:function(v){var j=JSON.stringify(v);",
+        "if(j!==undefined&&new TextEncoder().encode(j).length>__STATE_LIMIT__){",
+        "throw new RangeError('KaminIDE setState: snapshot exceeds __STATE_LIMIT__ UTF-8 bytes')}",
+        "s=v;P({__kaminState:true,document:d,sequence:++n,state:j===undefined?undefined:JSON.parse(j)});return v}};",
         "window.acquireVsCodeApi=function(){return api};",
         // Доставка ДО подписки страницы теряется: ответы на стартовые invoke
         // (skills:list, get-config, tab:list) приходят, пока бандл ещё грузится,
@@ -191,5 +194,8 @@ pub fn vscode_api_shim(view_id: &str) -> String {
         ".catch(function(){})})};",
         "})();</script>"
     );
-    body.replace("__VIEW__", &v)
+    body.replace("__VIEW__", &v).replace(
+        "__STATE_LIMIT__",
+        &crate::host::webview_state::MAX_SNAPSHOT_BYTES.to_string(),
+    )
 }
