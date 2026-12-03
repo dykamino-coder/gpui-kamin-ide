@@ -81,12 +81,6 @@ export function decideReap(
   if (session.state === 'starting' && ageMs > STARTUP_TIMEOUT_MS) return 'startup_timeout'
   if (session.state === 'exited' || session.state === 'exiting') return null
 
-  // max_lifetime is an absolute upper bound — even an inflight tool
-  // can't keep a session alive past 24h. Anything else is preempted
-  // by the inflight-MCP guard below.
-  const maxLifetimeMs = DEFAULT_MAX_LIFETIME_MIN * 60_000
-  if (ageMs > maxLifetimeMs) return 'max_lifetime'
-
   // A pending MCP call means the session is actively running a tool
   // (Bash/Grep/etc.) — `lastActivityAt` doesn't tick during execution,
   // so without this guard a 5-min build inside a sub-agent would be
@@ -94,6 +88,9 @@ export function decideReap(
   // in the main session would die at the 30-min idle limit.
   if (hasInflightCall(session.id) || (session.mcpEndpoint && mcpTasks.hasWorkingOwner(session.mcpEndpoint.id)))
     return null
+
+  const maxLifetimeMs = DEFAULT_MAX_LIFETIME_MIN * 60_000
+  if (ageMs > maxLifetimeMs) return 'max_lifetime'
 
   const idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MIN * 60_000
   const effectiveIdleMs = session.isSubAgent ? SUB_AGENT_IDLE_TIMEOUT_MS : idleTimeoutMs

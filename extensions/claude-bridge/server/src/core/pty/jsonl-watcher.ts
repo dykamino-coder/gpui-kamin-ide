@@ -1028,8 +1028,8 @@ export class JsonlWatcher {
       } catch {
         continue
       }
-      if (!parsed.uuid) continue
       if (!isTranscriptRecord(parsed)) continue
+      if (!parsed.uuid) continue
       const tagged = parsed as Tagged
       tagged._pos = thisLineStart
       tagged._posEnd = lineEnd

@@ -34,6 +34,36 @@ async function started(
 }
 
 describe('CodexAgentSession', () => {
+  it('preserves the latest running state across arbitrary pre-attachment turn boundaries', async () => {
+    let seed = 123
+    const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+    for (let sample = 0; sample < 30; sample++) {
+      const proc = new FakeCodexProcess({ 'thread/start': () => thread('t1') })
+      const host = new CodexHost(proc, { maxBufferedPerThread: 1 + Math.floor(random() * 5) })
+      const count = 5 + Math.floor(random() * 12)
+      const running = sample % 2 === 0
+      for (let i = 0; i < count; i++) {
+        proc.notify('turn/started', { threadId: 't1', turn: { id: `u${i}` } })
+        for (let j = 0; j < Math.floor(random() * 5); j++)
+          proc.notify('item/agentMessage/delta', { threadId: 't1', delta: 'text' })
+        if (i < count - 1 || !running)
+          proc.notify('turn/completed', { threadId: 't1', turn: { id: `u${i}`, status: 'completed' } })
+      }
+      await flush()
+      const session = await CodexAgentSession.start({ host, cwd: '/w' })
+      expect(session.running).toBe(running)
+      const events: AgentEvent[] = []
+      session.events.subscribe((event) => events.push(event))
+      expect(events.some((event) => event.kind === 'stream.gap')).toBe(true)
+      if (running) {
+        proc.notify('turn/completed', { threadId: 't1', turn: { id: `u${count - 1}`, status: 'completed' } })
+        await flush()
+        expect(session.running).toBe(false)
+      }
+      await host.close()
+    }
+  })
+
   it('retains the actual failed turn and exit after a pre-subscription event gap', async () => {
     const { host } = setup()
     const session = await CodexAgentSession.start({ host, cwd: '/w' })
