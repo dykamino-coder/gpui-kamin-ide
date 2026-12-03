@@ -1,68 +1,71 @@
-// Sources: Claude's official network-config, Codex CODEX_HOSTS, the pinned agy
-// 1.5.20 binary's URL constants and Google's enterprise network allowlist.
-// Updates are optional: a running CLI does not require its package registry.
+// Runtime origins only; image installation and disabled services are excluded.
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import type { NetworkEndpoint } from '../../shared/network-check'
 import type { NetworkTransport } from '../network/transport'
 
 export interface EngineNetworkDriver {
-  endpoints: readonly NetworkEndpoint[]
+  endpoints: () => Promise<readonly NetworkEndpoint[]>
   transport: () => Promise<NetworkTransport>
 }
 
-function endpoint(host: string, purpose: string, required = true): NetworkEndpoint {
-  return { url: `https://${host}/`, purpose, required }
+function endpoint(host: string, purpose: string): NetworkEndpoint {
+  return { url: `https://${host}/`, purpose, required: true }
 }
-const npm = endpoint('registry.npmjs.org', 'CLI package updates', false)
+
+async function accountState(file: string): Promise<Record<string, unknown>> {
+  try {
+    const value: unknown = JSON.parse(await readFile(file, 'utf8'))
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+  } catch {
+    // Missing, rotating or unreadable credentials never imply a signed-in mode.
+    return {}
+  }
+}
+
+export function codexEndpoints(state: Record<string, unknown>): NetworkEndpoint[] {
+  if (typeof state.OPENAI_API_KEY === 'string' && state.OPENAI_API_KEY.trim())
+    return [endpoint('api.openai.com', 'Model API using the configured API key')]
+  return [
+    endpoint('auth.openai.com', 'Device sign-in and token refresh'),
+    endpoint('chatgpt.com', 'Subscription models and account limits'),
+  ]
+}
+
+export function antigravityEndpoints(state: Record<string, unknown>): NetworkEndpoint[] {
+  const endpoints = [
+    endpoint('accounts.google.com', 'Google account sign-in'),
+    endpoint('oauth2.googleapis.com', 'Exchange and refresh the Google account token'),
+    endpoint('www.googleapis.com', 'Google account and token information'),
+  ]
+  // Use the CLI's persisted discriminator, never email or token presence.
+  // Unknown modes must not advertise unrelated inference backends.
+  if (state.auth_method === 'consumer')
+    endpoints.push(endpoint('daily-cloudcode-pa.googleapis.com', 'Personal account models and limits'))
+  return endpoints
+}
 
 export const claudeNetwork: EngineNetworkDriver = {
-  endpoints: [
+  endpoints: async () => [
     endpoint('api.anthropic.com', 'Model API, usage limits and account flags'),
-    endpoint('claude.ai', 'Account sign-in'),
-    endpoint('platform.claude.com', 'Token exchange and refresh'),
-    endpoint('claude.com', 'Browser sign-in redirects', false),
-    endpoint('sso.claude.com', 'Organization SSO, when used', false),
-    endpoint('hcaptcha.com', 'Browser sign-in challenge, when requested', false),
-    endpoint('downloads.claude.ai', 'Native CLI updates', false),
-    npm,
-    endpoint('http-intake.logs.us5.datadoghq.com', 'Telemetry; disabled by Bridge', false),
-    endpoint('browser-intake-us5-datadoghq.com', 'Error reports; disabled by Bridge', false),
+    endpoint('claude.ai', 'Account sign-in using the authorization code flow'),
+    endpoint('platform.claude.com', 'Exchange and refresh the account token'),
   ],
   transport: async () => (await import('../network/transport')).claudeTransport(),
 }
 export const codexNetwork: EngineNetworkDriver = {
-  endpoints: [
-    endpoint('auth.openai.com', 'Device sign-in and token refresh'),
-    endpoint('chatgpt.com', 'Subscription model API and account limits'),
-    endpoint('api.openai.com', 'API-key model API'),
-    npm,
-  ],
+  endpoints: async () => {
+    const { defaultCodexHome } = await import('../codex/codex-home')
+    return codexEndpoints(await accountState(path.join(defaultCodexHome(), 'auth.json')))
+  },
   transport: async () => (await import('../network/transport')).codexTransport(),
 }
 export const antigravityNetwork: EngineNetworkDriver = {
-  endpoints: [
-    endpoint('accounts.google.com', 'Google account sign-in'),
-    endpoint('oauth2.googleapis.com', 'Token exchange and refresh'),
-    endpoint('www.googleapis.com', 'Account and token information'),
-    endpoint('daily-cloudcode-pa.googleapis.com', 'Personal account models and limits'),
-    endpoint('cloudcode-pa.googleapis.com', 'Cloud account discovery and model API'),
-    endpoint('aicode.googleapis.com', 'Model API, according to account mode'),
-    endpoint('businessaicode.googleapis.com', 'Enterprise discovery and model API'),
-    endpoint('businessaicode.us.rep.googleapis.com', 'Enterprise model API, US region'),
-    endpoint('businessaicode.eu.rep.googleapis.com', 'Enterprise model API, EU region'),
-    endpoint('aiplatform.googleapis.com', 'Vertex model API, when configured'),
-    endpoint('aiplatform.us.rep.googleapis.com', 'Vertex model API, US region'),
-    endpoint('aiplatform.eu.rep.googleapis.com', 'Vertex model API, EU region'),
-    endpoint('discoveryengine.googleapis.com', 'Enterprise license discovery'),
-    endpoint('us-discoveryengine.googleapis.com', 'Enterprise discovery, US region'),
-    endpoint('eu-discoveryengine.googleapis.com', 'Enterprise discovery, EU region'),
-    endpoint('play.googleapis.com', 'Telemetry', false),
-    endpoint(
-      'antigravity-cli-auto-updater-974169037036.us-central1.run.app',
-      'CLI update check; disabled by Bridge',
-      false,
-    ),
-    endpoint('storage.googleapis.com', 'CLI update downloads; automatic updates disabled', false),
-  ],
+  endpoints: async () => {
+    const { defaultAntigravityHome } = await import('../pty/antigravity-home')
+    return antigravityEndpoints(
+      await accountState(path.join(defaultAntigravityHome(), '.gemini/antigravity-cli/antigravity-oauth-token')),
+    )
+  },
   transport: async () => (await import('../network/transport')).antigravityTransport(),
 }
-export const bridgeEndpoints = [npm, endpoint('storage.googleapis.com', 'Image-time CLI installation', false)]

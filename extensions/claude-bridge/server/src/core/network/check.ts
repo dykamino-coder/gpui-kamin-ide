@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { ADMIN_ENGINES } from '../engine/engines'
-import { bridgeEndpoints } from '../engine/network-endpoints'
-import { bridgeTransport, publicRoute, type NetworkTransport } from './transport'
+import { publicRoute, type NetworkTransport } from './transport'
 import { probeAddress } from './probe'
 import type { NetworkGroup, NetworkRoute, NetworkSnapshot } from '../../shared/network-check'
 
@@ -14,18 +13,15 @@ export interface NetworkInventory {
 }
 
 export async function networkInventory(): Promise<NetworkInventory[]> {
-  return [
-    ...(await Promise.all(
-      ADMIN_ENGINES.map(async (engine) => ({
-        id: engine.id,
-        name: engine.displayName,
-        icon: engine.icon,
-        endpoints: engine.network.endpoints,
-        transport: await engine.network.transport(),
-      })),
-    )),
-    { id: 'bridge', name: 'Bridge', icon: null, endpoints: bridgeEndpoints, transport: bridgeTransport() },
-  ]
+  return Promise.all(
+    ADMIN_ENGINES.map(async (engine) => ({
+      id: engine.id,
+      name: engine.displayName,
+      icon: engine.icon,
+      endpoints: await engine.network.endpoints(),
+      transport: await engine.network.transport(),
+    })),
+  )
 }
 
 function proxySummary(inventory: NetworkInventory[]): NetworkRoute {
@@ -85,6 +81,13 @@ export class NetworkCheck {
   async get(): Promise<NetworkSnapshot> {
     if (this.pending) return this.pending
     if (this.snapshot) {
+      if (!this.snapshot.running) {
+        const prepared = await this.prepare()
+        const addresses = (snapshot: NetworkSnapshot) =>
+          snapshot.groups.map((group) => [group.id, group.rows.map((row) => row.url)])
+        if (JSON.stringify(addresses(prepared.snapshot)) !== JSON.stringify(addresses(this.snapshot)))
+          this.snapshot = prepared.snapshot
+      }
       // Proxy settings may change between runs; show the current route while
       // retaining the route actually used beside each historical result.
       this.snapshot.currentProxy = this.currentProxy?.() ?? proxySummary(await this.inventory())

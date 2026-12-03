@@ -34,9 +34,9 @@ const inventory = async (): Promise<NetworkInventory[]> =>
     endpoints: [{ url: 'https://example.test/', purpose: 'Test model', required: true }],
   }))
 
-it('declares a sourced inventory for every registry driver and Bridge', async () => {
+it('declares runtime origins for every registry driver without installation services', async () => {
   const groups = await networkInventory()
-  expect(groups.map((group) => group.id)).toEqual([...ADMIN_ENGINES.map((engine) => engine.id), 'bridge'])
+  expect(groups.map((group) => group.id)).toEqual(ADMIN_ENGINES.map((engine) => engine.id))
   for (const group of groups) {
     expect(group.endpoints.length).toBeGreaterThan(0)
     for (const endpoint of group.endpoints) {
