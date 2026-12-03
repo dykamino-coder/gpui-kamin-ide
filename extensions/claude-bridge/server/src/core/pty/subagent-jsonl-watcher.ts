@@ -12,7 +12,7 @@
 import fs from 'fs'
 import fsp from 'fs/promises'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import { SKIP_LINE_MARKER } from './jsonl-watcher'
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 import { readJsonlLines } from './jsonl-lines'
 import { readHistoryPage } from './jsonl-page'
 import {
@@ -238,9 +238,9 @@ export class SubagentJsonlWatcher {
   async readEntries(offset: number): Promise<Tagged[]> {
     const out: Tagged[] = []
     for await (const line of readJsonlLines(this.filePath, { start: offset })) {
-      if (line.text.includes(SKIP_LINE_MARKER)) continue
       try {
         const e = JSON.parse(line.text) as Tagged
+        if (!isTranscriptRecord(e)) continue
         e._pos = line.start
         e._posEnd = line.end
         out.push(e)
@@ -317,13 +317,13 @@ export class SubagentJsonlWatcher {
           if (!complete) break // torn write: re-read once complete
         }
         batchEnd = line.end
-        if (line.text.includes(SKIP_LINE_MARKER)) continue
         let parsed: Tagged
         try {
           parsed = JSON.parse(line.text) as Tagged
         } catch {
           continue
         }
+        if (!isTranscriptRecord(parsed)) continue
         parsed._pos = line.start
         parsed._posEnd = line.end
         batch.push(parsed)

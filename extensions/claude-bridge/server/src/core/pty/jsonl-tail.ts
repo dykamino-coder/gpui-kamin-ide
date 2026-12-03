@@ -1,3 +1,4 @@
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 // ============================================================================
 // Live tail of one transcript: one open descriptor, one read per pass.
 //
@@ -46,7 +47,6 @@ export class TranscriptTail {
 
   constructor(
     readonly filePath: string,
-    private readonly skipMarker: string,
     private readonly batchBytes: number,
   ) {}
 
@@ -142,13 +142,14 @@ export class TranscriptTail {
       if (text.endsWith('\r')) text = text.slice(0, -1)
       from = nl + 1
       endPos = end
-      if (!text.trim() || text.includes(this.skipMarker)) continue
+      if (!text.trim()) continue
       let parsed: JsonlEntry
       try {
         parsed = JSON.parse(text) as JsonlEntry
       } catch {
         continue // terminated but malformed: it will never complete
       }
+      if (!isTranscriptRecord(parsed)) continue
       const tagged = parsed as JsonlEntry & { _pos?: number; _posEnd?: number }
       tagged._pos = start
       tagged._posEnd = end

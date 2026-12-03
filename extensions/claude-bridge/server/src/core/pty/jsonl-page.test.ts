@@ -110,3 +110,14 @@ describe('bounded history pages', () => {
     expect(page.endPos).toBe(Buffer.byteLength(first + huge))
   })
 })
+
+it('filters only top-level snapshots in history pages', async () => {
+  const file = await fixture()
+  const content =
+    line({ type: 'user', uuid: 'nested', payload: { type: 'file-history-snapshot' } }) +
+    '{"type": "file-history-snapshot", "uuid": "skip"}\n'
+  await writeFile(file, content)
+  const page = await readHistoryPage(file, Infinity)
+  expect(page.records.map((r) => r.uuid)).toEqual(['nested'])
+  expect(page.endPos).toBe(Buffer.byteLength(content))
+})

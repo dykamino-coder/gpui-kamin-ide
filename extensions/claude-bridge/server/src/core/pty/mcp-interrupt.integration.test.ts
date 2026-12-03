@@ -310,3 +310,23 @@ describe('INC-2026-0096: interrupt stops the running host command', () => {
     expect(await deadWithin(pids, 3000)).toBeLessThan(3000)
   }, 30_000)
 })
+
+it('reports a rejected durable cancellation without claiming the task stopped', async () => {
+  const run = await startLong('task', 41)
+  const update = vi.spyOn(tasks.mcpTasks, 'update').mockRejectedValueOnce(new Error('fixture disk full'))
+  try {
+    expect(foreground.interruptSessionToolCalls(session)).toBe(1)
+    const result = rpcResult(await run.pending)
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('Cancellation not accepted')
+    expect(result.content[0].text).toContain('fixture disk full')
+    expect(result.content[0].text).toContain(run.requestId)
+    expect(host.cancels).toEqual([])
+    expect(run.pids.every(alive)).toBe(true)
+    expect((await tasks.mcpTasks.get(session.mcpEndpoint!.id, run.requestId))?.cancelRequested).toBeFalsy()
+  } finally {
+    update.mockRestore()
+    await tasks.cancelMcpTask(session, run.requestId)
+    await deadWithin(run.pids, KILL_LIMIT_MS)
+  }
+}, 30_000)
