@@ -35,7 +35,7 @@ import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
 import type { UserSummary } from '../../services/api-client'
-import { cases, snapshot, expectSnapshot, newer, older } from '../../signals/engine-snapshot.test-fixtures'
+import { cases, snapshot, expectSnapshot, newer, older } from '../../../test-fixtures/engine-snapshots'
 
 type Node = { type: string | ((props: any) => unknown); props: any }
 function nodes(node: any): Node[] {

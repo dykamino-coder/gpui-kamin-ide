@@ -163,7 +163,7 @@ import { dashboardEngines } from '../../signals/engines'
 import { ADMIN_ENGINES } from '../../../../core/engine/engines'
 import { api } from '../../services/api-client'
 import { EngineCard } from '../dashboard/EngineCards'
-import { cases, snapshot, expectSnapshot } from '../../signals/engine-snapshot.test-fixtures'
+import { cases, snapshot, expectSnapshot } from '../../../test-fixtures/engine-snapshots'
 import type { DashboardEngine } from '../../../../shared/dashboard-engines'
 
 beforeEach(() => {

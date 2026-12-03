@@ -26,8 +26,6 @@ export function mergeEngineSnapshots(incoming: DashboardEngine[], addressed?: st
     const oldSnapshot = base.details?.accountSnapshot
     const snapshot = next.details?.accountSnapshot
     const merged = {
-      email: null,
-      plan: null,
       windows: [],
       observedAt: null,
       errors: [],

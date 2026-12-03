@@ -1,6 +1,6 @@
 import { expect } from 'vitest'
-import { ADMIN_ENGINES } from '../../../core/engine/engines'
-import type { DashboardEngine, EngineObservationGroup } from '../../../shared/dashboard-engines'
+import { ADMIN_ENGINES } from '../../core/engine/engines'
+import type { DashboardEngine, EngineObservationGroup } from '../../shared/dashboard-engines'
 
 export const older = '2026-12-03T01:00:00.000Z'
 export const newer = '2026-12-03T02:00:00.000Z'
