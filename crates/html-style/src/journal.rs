@@ -15,8 +15,8 @@ use std::panic::Location;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// Version of the journal's shape and codes for protocol readers. 2: the
-/// rebuild ledger by draw and frame geometry; `sticky.geometry` is no cause.
-pub const SCHEMA: u32 = 2;
+/// rebuild ledger by draw and frame geometry. 3: complete layout coverage.
+pub const SCHEMA: u32 = 3;
 /// Causes kept between two takes; later ones are only counted.
 const CAUSES: usize = 512;
 /// Examples kept per cache miss reason between two takes.
@@ -121,6 +121,7 @@ pub struct CacheStats {
 /// What was recorded since the last take.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Journal {
+    pub layout_coverage: Vec<LayoutCoverage>,
     pub causes: Vec<Cause>,
     /// Causes past the bound, not kept.
     pub dropped: u64,
@@ -134,6 +135,7 @@ pub struct Journal {
 impl Journal {
     const fn new() -> Self {
         Self {
+            layout_coverage: Vec::new(),
             causes: Vec::new(),
             dropped: 0,
             caches: BTreeMap::new(),
@@ -146,6 +148,7 @@ impl Journal {
 
     pub fn is_empty(&self) -> bool {
         self.causes.is_empty()
+            && self.layout_coverage.is_empty()
             && self.dropped == 0
             && self.caches.is_empty()
             && self.scroll_animation_frames == 0
@@ -154,10 +157,12 @@ impl Journal {
     }
 }
 
+mod caches;
+mod coverage;
 mod frames;
 mod geometry;
 mod rebuild;
-pub use {frames::*, geometry::*, rebuild::*};
+pub use {caches::*, coverage::*, frames::*, geometry::*, rebuild::*};
 
 fn with(f: impl FnOnce(&mut Journal)) {
     f(&mut JOURNAL.lock());
@@ -191,42 +196,6 @@ pub fn note_at(
             false => j.dropped += 1,
         });
     }
-}
-
-/// Count a hit of `cache`.
-#[inline]
-pub fn cache_hit(cache: &'static str) {
-    if enabled() && kept_here() {
-        with(|j| j.caches.entry(cache).or_default().hits += 1);
-    }
-}
-
-/// Count a miss of `cache` for `reason`, made at the caller.
-#[track_caller]
-#[inline]
-pub fn cache_miss(cache: &'static str, reason: &'static str, detail: impl FnOnce() -> String) {
-    if enabled() && kept_here() {
-        let site = Location::caller();
-        let detail = detail();
-        with(|j| {
-            let stats = j.caches.entry(cache).or_default();
-            let count = stats.misses.entry(reason).or_default();
-            *count += 1;
-            if *count as usize <= EXAMPLES {
-                stats.examples.push(Cause {
-                    code: reason,
-                    detail,
-                    site,
-                });
-            }
-        });
-    }
-}
-
-/// Bytes the process-wide caches hold now, by cache name (memory owners
-/// outside any document; kept whether or not the journal records).
-pub fn caches_held() -> Vec<(&'static str, usize)> {
-    crate::cache::held().collect()
 }
 
 /// Everything recorded since the last take.

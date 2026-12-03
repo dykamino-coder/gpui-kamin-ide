@@ -113,11 +113,15 @@ pub(super) fn build_text_columns(
     // Разрез по жёсткому разрыву оставляет сам <br> в начале хвоста
     // (нулевая длина ставит его после разреза) — новая колонка
     // начиналась бы с пустой строки.
-    for part in parts.iter_mut().skip(1) {
+    for index in 1..parts.len() {
+        let (before, after) = parts.split_at_mut(index);
+        let part = &mut after[0];
         while let Some(first) = part.first() {
             match first {
                 Node::Element(e) if e.tag == "br" => {
-                    part.remove(0);
+                    // The consumed break belongs to the preceding column's
+                    // last line; moving it preserves its own zero-width box.
+                    before[index - 1].push(part.remove(0));
                 }
                 Node::Text(t) if t.trim_matches(css_ws).is_empty() => {
                     part.remove(0);

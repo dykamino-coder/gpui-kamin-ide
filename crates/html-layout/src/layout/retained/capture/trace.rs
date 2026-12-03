@@ -9,6 +9,7 @@ pub(super) struct Trace(HashMap<BoxId, Entry>);
 #[derive(Debug, Default)]
 struct Entry {
     counts: [usize; 3],
+    inline: [usize; 3],
     site: Option<&'static std::panic::Location<'static>>,
     route: Option<&'static str>,
 }
@@ -51,6 +52,29 @@ impl Trace {
     pub(super) fn route(&self, owner: BoxId) -> Option<&'static str> {
         self.0.get(&owner).and_then(|entry| entry.route)
     }
+
+    pub(super) fn inline(&self, owner: BoxId) -> [usize; 3] {
+        self.0
+            .get(&owner)
+            .map(|entry| entry.inline)
+            .unwrap_or_default()
+    }
+}
+
+pub fn inline_span(opts: &crate::layout::options::RenderOpts, owner: BoxId) {
+    if kamin_style::journal::enabled()
+        && let Some(capture) = &opts.frag.layout_capture
+    {
+        let capture: &super::LayoutCapture = capture;
+        capture
+            .0
+            .borrow_mut()
+            .trace
+            .0
+            .entry(owner)
+            .or_default()
+            .inline[2] += 1;
+    }
 }
 
 /// Identify the last inline producer stage without retaining a second geometry tree.
@@ -71,10 +95,14 @@ pub fn inline_route(
     for piece in pieces {
         if let crate::text::inline::Piece::Text { text, style } = piece
             && text.is_empty()
-            && let Some((marker, _, _)) = style.reset_context.spacer_edge
+            && let Some((marker, start, _)) = style.reset_context.spacer_edge
             && let Some(owner) = boxes.marker_box(marker)
         {
-            captured.trace.0.entry(owner).or_default().route = Some(route);
+            let entry = captured.trace.0.entry(owner).or_default();
+            entry.route = Some(route);
+            if route == "text_output" {
+                entry.inline[usize::from(!start)] += 1;
+            }
         }
     }
 }

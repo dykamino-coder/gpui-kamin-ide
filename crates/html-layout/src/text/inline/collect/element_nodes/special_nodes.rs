@@ -30,6 +30,9 @@ pub(super) async fn special_node(
     {
         return true;
     }
+    if matches!(e.tag.as_str(), "br" | "wbr") {
+        super::box_marker::break_box(e, inherited, cx, out);
+    }
     if e.tag == "br" {
         // Blink inline_items_builder.cc:58-62 suppresses forced breaks
         // in ruby columns, including bases, until they can be fragmented.

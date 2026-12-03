@@ -114,6 +114,7 @@ impl Document {
                     .accept()
                     .ok_or("FlowNode state differs from its canonical output")?,
                 required,
+                &self.nodes,
             )?;
             if let Some(reason) = self
                 .state

@@ -30,6 +30,7 @@ fn text_node(pieces: &[Piece], opts: &crate::layout::options::RenderOpts) -> Flo
             } else if let Some(index) = open.iter().rposition(|&(node, _)| node == owner) {
                 let (node, start) = open.remove(index);
                 box_spans.push((start..at, node));
+                crate::layout::retained::capture::inline_span(opts, node);
             }
         } else {
             at += text.len();

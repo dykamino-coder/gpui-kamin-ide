@@ -29,3 +29,38 @@ pub(super) fn marker(
         style,
     }
 }
+
+/// The same input address is used by paragraph and word-row formatters.
+pub(super) fn named_id(e: &crate::dom::Element, cx: &crate::text::inline::CollectCx) -> u32 {
+    if !gpui::document_layout_naming() {
+        return 0;
+    }
+    cx.layout
+        .doc()
+        .boxes
+        .borrow()
+        .element_box(e)
+        .and_then(|id| id.slot.checked_add(1))
+        .unwrap_or(0)
+}
+
+/// Break controls own an empty inline box before the control's text offset.
+pub(super) fn break_box(
+    e: &crate::dom::Element,
+    inherited: &BoxStyle,
+    cx: &crate::text::inline::CollectCx,
+    out: &mut Vec<Piece>,
+) {
+    let id = named_id(e, cx);
+    if id == 0 {
+        return;
+    }
+    let style = crate::style::cascade::materialize::box_style(
+        inherited,
+        &e.style,
+        cx.layout.doc().frame_values(),
+    );
+    for start in [true, false] {
+        out.push(marker(&style, inherited, id, start, style.wm().rtl()));
+    }
+}

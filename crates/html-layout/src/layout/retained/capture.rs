@@ -13,7 +13,7 @@ mod cuts;
 mod output;
 mod trace;
 pub use output::Candidate;
-pub use trace::inline_route;
+pub use trace::{inline_route, inline_span};
 
 #[derive(Clone, Debug, Default)]
 pub struct LayoutCapture(Rc<RefCell<Captured>>);

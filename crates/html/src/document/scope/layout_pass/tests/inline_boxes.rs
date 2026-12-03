@@ -3,10 +3,20 @@
 use super::*;
 
 mod axes;
+mod coverage;
 mod mixed_row;
 mod table_parts;
 
 pub(super) fn query(cx: &TestAppContext, contents: &str) -> Vec<gpui::Bounds<gpui::Pixels>> {
+    query_result(cx, contents).unwrap()
+}
+
+fn query_result(
+    cx: &TestAppContext,
+    contents: &str,
+) -> Result<Vec<gpui::Bounds<gpui::Pixels>>, String> {
+    let _journal = kamin_style::journal::subscribe_thread();
+    let _ = kamin_style::journal::take();
     let mut app = TestAppContext::build_with_text_system(
         cx.dispatcher.clone(),
         None,
@@ -43,7 +53,10 @@ pub(super) fn query(cx: &TestAppContext, contents: &str) -> Vec<gpui::Bounds<gpu
                     window,
                     cx,
                 )
-                .unwrap()
+                .map_err(|error| {
+                    let coverage = kamin_style::journal::take().layout_coverage;
+                    format!("{coverage:?}; {error:?}")
+                })
         })
     })
 }

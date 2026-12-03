@@ -44,13 +44,12 @@ impl LayoutCapture {
         tree: &BoxTree,
         outputs: AcceptedLayout,
         required: Vec<BoxId>,
+        nodes: &[crate::dom::Node],
     ) -> Result<Candidate, String> {
         let captured = self.0.borrow();
         let mut parts = Vec::new();
         for (&(owner, number), probe) in &captured.nodes {
-            let bounds = probe
-                .bounds
-                .ok_or("required box has no final layout output")?;
+            let Some(bounds) = probe.bounds else { continue };
             let path = captured
                 .paths
                 .get(&(owner, number))
@@ -140,7 +139,10 @@ impl LayoutCapture {
                 kind,
             });
         }
-        missing::record(&captured, &required, &parts, &inline_owners);
+        missing::record(tree, nodes, &captured, &required, &parts, &inline_owners);
+        if captured.nodes.values().any(|probe| probe.bounds.is_none()) {
+            return Err("registered box has no final layout output; see layout_coverage".into());
+        }
         parts.sort_by(|a, b| {
             (
                 tree.ancestors(a.owner).count(),

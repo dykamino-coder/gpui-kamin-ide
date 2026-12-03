@@ -116,6 +116,23 @@ fn retrying_a_fragment_outside_its_construction_scope_reuses_its_name() {
 }
 
 #[test]
+fn nested_producers_share_ordinals_without_aliasing_their_outputs() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let _frame = begin(names);
+    let build = || {
+        let _outer = fragment(42, 0);
+        let first = element();
+        let second = { let _inner = fragment(42, 0); element() };
+        let third = element();
+        assert_ne!(first, second);
+        assert_ne!(second, third);
+        assert_ne!(first, third);
+        [first, second, third]
+    };
+    assert_eq!(build(), build(), "a rebuilt fragment keeps all local names");
+}
+
+#[test]
 fn acceptance_releases_probe_names_and_records_without_renumbering_fragments() {
     use crate::solved::{SolvedLayout, SolvedNode};
     use crate::solved::record::{AnswerKey, Output, Read};

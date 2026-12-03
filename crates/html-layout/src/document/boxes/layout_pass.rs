@@ -4,6 +4,7 @@ use super::BoxTree;
 use crate::layout::retained::capture::Candidate;
 use crate::layout::retained::pass::{LayoutInputs, LayoutPass, PassFragments};
 use std::rc::Rc;
+mod labels;
 #[cfg(test)]
 mod tests;
 
@@ -176,7 +177,9 @@ impl BoxTree {
                 if display != Some(Display::Contents) {
                     required.push(current);
                 }
-                pending.push((&element.children, record.first));
+                if !crate::layout::box_kind::replaced_tag(element) {
+                    pending.push((&element.children, record.first));
+                }
             }
         }
         required

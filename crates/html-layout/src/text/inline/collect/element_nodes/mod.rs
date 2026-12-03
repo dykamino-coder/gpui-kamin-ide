@@ -139,11 +139,7 @@ pub(super) async fn collect_element(
     }
     // The document formatter addresses synthetic and authored boxes alike.
     let box_id = if gpui::document_layout_naming() {
-        doc.boxes
-            .borrow()
-            .element_box(e)
-            .and_then(|id| id.slot.checked_add(1))
-            .unwrap_or(0)
+        box_marker::named_id(e, cx)
     } else if mlead != 0.0 || lead != 0.0 || trail != 0.0 || mtrail != 0.0 {
         u32::try_from(e.node_id).unwrap_or(u32::MAX).max(1)
     } else {

@@ -194,6 +194,11 @@ pub(super) fn finish_column_stack(
 
 /// Прямые OOF хоста, которые рисует исходная native-раскладка его колонок.
 pub(super) fn native_flows(opts: &RenderOpts, merged: &BoxStyle, col_vert: bool) -> Vec<u64> {
+    // A cached native source belongs to its construction pass. It cannot
+    // provide named outputs for this pass; build the positioned child here.
+    if gpui::document_layout_naming() {
+        return Vec::new();
+    }
     opts.cx
         .position
         .geometry

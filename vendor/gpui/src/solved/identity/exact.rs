@@ -80,11 +80,21 @@ pub(super) fn request() -> u64 {
 }
 pub(super) struct Entered;
 impl Drop for Entered {
-    fn drop(&mut self) { with(|frame| { frame.stack.pop(); }); }
+    fn drop(&mut self) { with(|frame| {
+        let exited = frame.stack.pop().unwrap();
+        if let Some(parent) = frame.stack.iter_mut().rev().find(|scope| scope.key == exited.key) {
+            parent.created = parent.created.max(exited.created);
+            parent.requested = parent.requested.max(exited.requested);
+        }
+    }); }
 }
 fn push(frame: &mut Frame, node: u64, key: u64, measure: bool) -> Entered {
     let measure = measure || frame.stack.last().is_some_and(|scope| scope.measure);
-    frame.stack.push(Scope { node, key, created: 0, requested: 0, measure });
+    // Nested producers of one fragment share its local ordinal space. Once the
+    // outer scope ends, a later rebuild starts again at the same stable names.
+    let (created, requested) = frame.stack.iter().rev().find(|scope| scope.key == key)
+        .map_or((0, 0), |scope| (scope.created, scope.requested));
+    frame.stack.push(Scope { node, key, created, requested, measure });
     Entered
 }
 pub(super) fn fragment(owner: u64, fragment: u32) -> Entered {

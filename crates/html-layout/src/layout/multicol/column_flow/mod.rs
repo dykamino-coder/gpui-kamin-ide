@@ -58,7 +58,7 @@ fn column_flow_in(
     // `OutOfFlowLayoutPart::LayoutFragmentainerDescendants`). Текстовый путь
     // знает только строки — такой поток идёт стопкой со статическими местами.
     if e.children.iter().any(|n| {
-        matches!(n, Node::Element(c) if c.inline && matches!(
+        matches!(n, Node::Element(c) if matches!(
             c.style.used().reset_positioned.position,
             Some(crate::style::computed::Position::Absolute | crate::style::computed::Position::Fixed)
         ))
