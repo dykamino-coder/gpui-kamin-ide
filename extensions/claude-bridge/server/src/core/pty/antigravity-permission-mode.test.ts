@@ -1,0 +1,39 @@
+import { describe, expect, it, vi } from 'vitest'
+import { antigravityPermissionMode } from './antigravity-permission-mode'
+import { CommandRefusalScreen } from './command-refusal-screen'
+
+describe('native Antigravity permission footer', () => {
+  it.each([
+    ['? for shortcuts             plan · Gemini 4 Neon · low', 'plan'],
+    ['? for shortcuts   accept-edits · Gemini 4 Neon', 'acceptEdits'],
+    ['? for shortcuts       auto · Gemini 4 Neon', 'auto'],
+    ['Plan mode: research & plan only (shift+tab to cycle)', undefined],
+    ['The previous mode was plan · Gemini 4 Neon', undefined],
+    ['? for shortcuts       Gemini 4 Neon', undefined],
+    ['? for shortcuts       au', undefined],
+  ])('reads only a complete native footer: %s', (line, mode) => {
+    expect(antigravityPermissionMode([line])).toBe(mode)
+  })
+
+  it('observes rendered incremental mode changes, withholding a split repaint', async () => {
+    const observe = vi.fn()
+    const screen = new CommandRefusalScreen('refusal', vi.fn(), 'for shortcuts', (lines) => {
+      const mode = antigravityPermissionMode(lines)
+      if (mode) observe(mode)
+    })
+    try {
+      screen.output('? for shortcuts       plan · Gemini')
+      await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['plan'])
+      screen.output('\r\x1b[22C\x1b[Kauto · Gemini')
+      await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['auto'])
+      observe.mockClear()
+      screen.output('\x1b[2J\x1b[HPlan mode: research & plan only\r\n')
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(observe).not.toHaveBeenCalled()
+      screen.output('? for shortcuts       accept-edits · Gemini')
+      await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['acceptEdits'])
+    } finally {
+      screen.dispose()
+    }
+  })
+})

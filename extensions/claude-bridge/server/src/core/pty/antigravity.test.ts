@@ -1998,6 +1998,7 @@ describe('Antigravity permission modes, launch flags and native data', () => {
   it.each([
     ['plan', 'plan'],
     ['acceptEdits', 'accept-edits'],
+    ['auto', 'auto'],
   ])(
     'launches %s as agy --mode %s, then the debug log and session flags, and reports the modes',
     async (mode, flag) => {
@@ -2019,7 +2020,7 @@ describe('Antigravity permission modes, launch flags and native data', () => {
       const { publishClaudePermissions } = await import('./claude-permissions')
       publishClaudePermissions(cli.session)
       expect(cli.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
-        available: ['default', 'acceptEdits', 'plan'],
+        available: ['default', 'acceptEdits', 'auto', 'plan'],
         selected: mode,
         requested: mode,
       })
@@ -2241,7 +2242,7 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     const { publishClaudePermissions } = await import('./claude-permissions')
     publishClaudePermissions(resumed.session)
     expect(resumed.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
-      available: ['default', 'acceptEdits', 'plan'],
+      available: ['default', 'acceptEdits', 'auto', 'plan'],
       selected: 'acceptEdits',
     })
   }, 40000)

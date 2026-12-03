@@ -12,7 +12,9 @@ import { HOOK_RELAY_TOKEN_ENV } from '../hooks/proxy-rewriter'
 import { devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
-import { isClaudeMode, restoredClaudeMode, retainModeSelection } from './permission-selections'
+import { restoredEngineMode, retainModeSelection } from './permission-selections'
+import { observeEngineMode } from './permission-modes'
+import { antigravityPermissionMode } from './antigravity-permission-mode'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
 import {
@@ -116,6 +118,7 @@ const pointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcr
 const AGY_MODE_FLAGS: Readonly<Record<string, readonly string[]>> = {
   default: [],
   acceptEdits: ['--mode', 'accept-edits'],
+  auto: ['--mode', 'auto'],
   plan: ['--mode', 'plan'],
 }
 /** What the gateway tells agy when plan mode refuses a tool. */
@@ -400,7 +403,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // A mode picked before agy named the conversation (a new chat, an engine
     // switch, an empty chat started afresh) is kept for its cold resume too.
     const mode = session.launchConfig?.permissionMode
-    if (mode && mode !== 'default' && isClaudeMode(mode)) {
+    if (mode && mode !== 'default' && AGY_PERMISSION_MODES.includes(mode)) {
       try {
         retainModeSelection(session.tokenId, session.conversation?.id ?? id, mode, [settingsDir, id])
       } catch (error) {
@@ -844,12 +847,22 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // still loads only cancels that step, the panel stays and takes the message
   // (live turn 12). The message goes on when agy's prompt footer is back.
   const refusalScreen = new CommandRefusalScreen(
-    AGY_NOTHING_TO_COMPACT,
+    /^\s*(?:>\s*)?Nothing\s+to\s+compact\s+yet\.?\s*$/,
     (id) => {
       if (session)
         refuseTerminalCommand(session, 'compact', `Antigravity: ${AGY_NOTHING_TO_COMPACT.toLowerCase()}.`, id)
     },
     AGY_PROMPT_READY,
+    (lines) => {
+      const mode = antigravityPermissionMode(lines)
+      if (session && mode) {
+        try {
+          observeEngineMode(session, mode)
+        } catch (error) {
+          warnLog('antigravity-mode', String(error))
+        }
+      }
+    },
   )
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
@@ -1057,11 +1070,12 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pendingEffort = config.model ? undefined : config.effort
     // A resumed conversation runs the permission mode last picked in it.
     if (!config.permissionMode && config.resumeConversationId) {
-      config.permissionMode = restoredClaudeMode(
+      config.permissionMode = restoredEngineMode(
         launch.tokenId,
         config.resumeConversationId,
         settingsDir,
         host.followCompactLinks,
+        AGY_PERMISSION_MODES,
       )
     }
     if (config.permissionMode && !Object.hasOwn(AGY_MODE_FLAGS, config.permissionMode))

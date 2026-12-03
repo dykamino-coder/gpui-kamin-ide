@@ -2,6 +2,25 @@ import { describe, expect, it, vi } from 'vitest'
 import { CommandRefusalScreen } from './command-refusal-screen'
 
 describe('command refusal screen', () => {
+  it.each(['Nothing to compact yet.', '> Nothing to compact yet.'])(
+    'recognizes native refusal form %s',
+    async (text) => {
+      const refused = vi.fn()
+      const screen = new CommandRefusalScreen(
+        /^\s*(?:>\s*)?Nothing\s+to\s+compact\s+yet\.?\s*$/,
+        refused,
+        '? for shortcuts',
+      )
+      try {
+        screen.delivered('native')
+        screen.output(`${text}\r\n? for shortcuts`)
+        await expect.poll(() => refused.mock.calls).toEqual([['native']])
+      } finally {
+        screen.dispose()
+      }
+    },
+  )
+
   it('recognizes a fresh toast at the same screen position after disappearance', async () => {
     const refused = vi.fn()
     const screen = new CommandRefusalScreen('Nothing to compact yet', refused, 'agy> ')

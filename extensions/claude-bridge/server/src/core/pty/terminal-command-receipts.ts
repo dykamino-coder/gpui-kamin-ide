@@ -95,7 +95,9 @@ export function awaitTerminalCommandHistory(
   source: SessionStartSource,
   conversationId: string,
 ): void {
-  const item = pending.get(session)?.findLast((item) => item.source === source && !item.awaitingHistory)
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && !item.awaitingHistory)
   if (!item) return
   item.target = conversationId.toLowerCase()
   item.awaitingHistory = true
@@ -107,9 +109,9 @@ export function settleTerminalCommandHistory(
   source: SessionStartSource,
   conversationId: string,
 ): boolean {
-  const item = pending
-    .get(session)
-    ?.findLast((item) => item.source === source && item.awaitingHistory && item.target === conversationId.toLowerCase())
+  const item = [...(pending.get(session) ?? [])]
+    .reverse()
+    .find((item) => item.source === source && item.awaitingHistory && item.target === conversationId.toLowerCase())
   if (!item) return false
   finish(session, item, { committed: true })
   return true
