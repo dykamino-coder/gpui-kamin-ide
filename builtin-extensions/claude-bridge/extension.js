@@ -46835,10 +46835,17 @@ var ConnectionManager = class _ConnectionManager {
       next: id,
       reason: !previous ? "discovered" : previous === id ? "confirmed" : "changed"
     });
-    if (previous && previous !== id && this.mirror) {
-      void this.mirror.close();
+    if (previous && previous !== id) {
+      if (this.mirror) void this.mirror.close();
       this.mirror = null;
       this.mirrorHead = null;
+      this.cachedJsonlEntries = [];
+      this.cachedSubagentEntries.clear();
+      this.cachedJsonlStatus = null;
+      this.cachedStreamingEntry = null;
+      this.lastSegmentIndex = null;
+      this.batcher.clear();
+      this.window.webContents.send("jsonl-status", this.tabId, { status: "searching", compacted: true });
     }
     this.conversationId = id;
     this.ensureMirror();
@@ -47517,6 +47524,7 @@ var ConnectionManager = class _ConnectionManager {
         id
       });
   }
+  deferredHistory = [];
   dispatchMessage(msg) {
     if (this.disposed) return;
     if (msg.type === "session:handoff") {
@@ -47536,6 +47544,16 @@ var ConnectionManager = class _ConnectionManager {
     }
     if (msg.type === "session:output" && this.state.status !== "authenticated") return;
     if (this.identityHold && msg.type !== "session:created" && msg.type !== "session:error") return;
+    if ((msg.type === "jsonl:entries" || msg.type === "jsonl:status" || msg.type === "jsonl:subagent-entries") && msg.revision !== void 0) {
+      if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return;
+      const current = this.conversationIdentityRevision;
+      if (!current || current.sessionId !== msg.sessionId || msg.revision > current.revision) {
+        this.deferredHistory.push(msg);
+        if (this.deferredHistory.length > 256) this.deferredHistory.shift();
+        return;
+      }
+      if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return;
+    }
     if (msg.type === "session:created" || msg.type === "session:restarted") this.mcpTaskOwner = msg.mcpTaskOwner;
     if (msg.type === "commands:request") {
       this.send({
@@ -47773,6 +47791,11 @@ var ConnectionManager = class _ConnectionManager {
         void handleHookExecute(this.mcpCallCtx(), m);
       }
     });
+    if (msg.type === "session:conversation-id") {
+      const deferred = this.deferredHistory;
+      this.deferredHistory = [];
+      for (const frame of deferred) this.dispatchMessage(frame);
+    }
   }
   /** Build the McpCallCtx bag once — wraps the bits of class state the
    *  pipeline helpers need to peek at. */

@@ -160,9 +160,12 @@ export type ServerMessage =
       toolName: string
       input: Record<string, unknown>
     }
-  | { type: 'jsonl:entries'; entries: unknown[] }
+  | { type: 'jsonl:entries'; entries: unknown[]; sessionId?: string; conversationId?: string; revision?: number }
   | {
       type: 'jsonl:status'
+      sessionId?: string
+      conversationId?: string
+      revision?: number
       status: string
       filePath?: string
       error?: string
@@ -221,6 +224,9 @@ export type ServerMessage =
     }
   | {
       type: 'jsonl:subagent-entries'
+      sessionId?: string
+      conversationId?: string
+      revision?: number
       agentName: string
       entries: unknown[]
       agentId?: string

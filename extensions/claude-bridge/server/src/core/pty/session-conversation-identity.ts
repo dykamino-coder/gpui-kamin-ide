@@ -10,6 +10,11 @@ interface ConversationIdentity {
 
 const identities = new WeakMap<PtySession, ConversationIdentity>()
 
+export function conversationIdentityStamp(session: PtySession) {
+  const identity = identities.get(session)
+  return identity ? { sessionId: session.id, conversationId: identity.conversationId, revision: identity.revision } : {}
+}
+
 function announce(session: PtySession, identity: ConversationIdentity): void {
   sendToClient(session.ws, {
     type: 'session:conversation-id',
@@ -31,10 +36,11 @@ export function declareConversationIdentity(
   session: PtySession,
   conversationId: string,
   recordSuccessor?: (previous: string, next: string) => void,
+  successor = true,
 ): void {
   conversationId = session.conversation?.id ?? conversationId
   const previous = session.cliConversationId
-  if (previous && previous !== conversationId) {
+  if (successor && previous && previous !== conversationId) {
     ;(session.conversationAliases ??= []).push(previous)
     recordSuccessor?.(previous, conversationId)
   }

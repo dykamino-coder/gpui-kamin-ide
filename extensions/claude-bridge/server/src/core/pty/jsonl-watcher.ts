@@ -130,6 +130,8 @@ interface RetiredSubagent {
   nextCheckAt: number
 }
 
+type SubagentSender = (agentName: string, entries: JsonlEntry[], agentId?: string) => boolean | void | SendOutcome
+
 // ---------------------------------------------------------------------------
 // Slug computation — must match Claude CLI's xfA()
 // ---------------------------------------------------------------------------
@@ -199,11 +201,7 @@ export class JsonlWatcher {
   // `boolean | void`, NOT void: the subagent watcher must see a dropped frame to
   // avoid advancing its offset past lines the client never got (the 6.3.25 rule).
   // Typing this `void` silently discarded that signal all the way down.
-  private sendSubagentEntries?: (
-    agentName: string,
-    entries: JsonlEntry[],
-    agentId?: string,
-  ) => boolean | void | SendOutcome
+  private sendSubagentEntries?: SubagentSender
   // Live dashboard-stat hooks: onReplayReset fires once at the start of every
   // full replay; onStatsEntry fires for every parsed entry (replay + tail).
   private onReplayReset?: () => void
@@ -268,6 +266,8 @@ export class JsonlWatcher {
   private subagentWatchers = new Map<string, SubagentJsonlWatcher>()
   private retiredSubagents = new Map<string, RetiredSubagent>()
   private scanningSubagents = false
+  // A file switch invalidates discoveries as well as already running readers.
+  private subagentGeneration = 0
   private subagentScanTimer: ReturnType<typeof setInterval> | null = null
   private loggedScanSkip = false
 
@@ -287,11 +287,12 @@ export class JsonlWatcher {
     onUserEntry?: (entry: JsonlEntry) => void,
     settingsDir?: string,
     onConversationId?: (conversationId: string, reason?: TranscriptSwitchReason) => void,
-    sendSubagentEntries?: (agentName: string, entries: JsonlEntry[], agentId?: string) => boolean | void | SendOutcome,
+    sendSubagentEntries?: SubagentSender,
     onReplayReset?: () => void,
     onStatsEntry?: (entry: JsonlEntry) => void,
     writable?: () => boolean,
     private history?: { mode?: 'paged'; cursor?: { head: string; pos: number; lastPos?: number; lastUuid?: string } },
+    private captureSubagentSender?: () => SubagentSender,
   ) {
     this.writable = writable
     this.sessionCreatedAt = sessionCreatedAt
@@ -342,15 +343,21 @@ export class JsonlWatcher {
    */
   async scanSubagents(): Promise<void> {
     if (this.stopped || !this.sendSubagentEntries || this.scanningSubagents) return
+    const generation = this.subagentGeneration
+    const live = () => !this.stopped && generation === this.subagentGeneration
+    // Capture the owner's sender BEFORE discovery performs its first await.
+    const send = this.captureSubagentSender?.() ?? this.sendSubagentEntries
     this.scanningSubagents = true
     try {
-      await this.scanSubagentFiles()
+      await this.scanSubagentFiles(live, send)
     } finally {
       this.scanningSubagents = false
+      // A switch/selection during an awaited discovery owes the new owner a scan.
+      if (!this.stopped && !live()) void this.scanSubagents()
     }
   }
 
-  private async scanSubagentFiles(): Promise<void> {
+  private async scanSubagentFiles(live: () => boolean, send: SubagentSender): Promise<void> {
     // Paged clients explicitly subscribe to the reader they opened. Directory
     // discovery must not replay hundreds of unrelated transcripts in the background.
     if (this.history?.mode === 'paged' && !this.activeSubagentId) return
@@ -369,7 +376,7 @@ export class JsonlWatcher {
         } catch {
           continue
         }
-        if (this.stopped) return
+        if (!live()) return
         w.stop()
         this.retiredSubagents.set(p, {
           offset: w.getLastOffset(),
@@ -384,6 +391,7 @@ export class JsonlWatcher {
       }
     }
 
+    if (!live()) return
     if (!this.filePath || !this.slugDir) {
       if (!this.loggedScanSkip) {
         this.loggedScanSkip = true
@@ -407,13 +415,14 @@ export class JsonlWatcher {
       }
       return
     }
+    if (!live()) return
     if (!this.loggedScanSkip) {
       this.loggedScanSkip = true
       console.log(`[subagent] scan: ${files.length} files in ${subagentsDir}`)
     }
     try {
       for (const file of files) {
-        if (this.stopped) return
+        if (!live()) return
         if (!file.endsWith('.jsonl')) continue
         if (this.history?.mode === 'paged' && file !== `${this.activeSubagentId}.jsonl`) continue
         const jsonlPath = path.join(subagentsDir, file)
@@ -428,7 +437,7 @@ export class JsonlWatcher {
         } catch {
           continue
         }
-        if (this.stopped) return
+        if (!live()) return
 
         let startOffset: number | undefined
         if (retired) {
@@ -455,13 +464,14 @@ export class JsonlWatcher {
         let agentName = agentId // fallback: file hash
         try {
           if ((await fsp.stat(metaPath)).size > 64 * 1024) throw new Error('Oversized agent metadata')
+          if (!live()) return
           const raw = await fsp.readFile(metaPath, 'utf-8')
           const meta = JSON.parse(raw)
           if (meta.agentType) agentName = meta.agentType
         } catch {
           /* use fallback name */
         }
-        if (this.stopped) return
+        if (!live()) return
         if (this.history?.mode === 'paged' && agentId !== this.activeSubagentId) continue
 
         console.log(`[subagent] watcher start: ${agentName} (${path.basename(jsonlPath)})`)
@@ -469,8 +479,9 @@ export class JsonlWatcher {
           agentName,
           jsonlPath,
           (entries) => {
+            if (!live()) return false
             console.log(`[subagent] send ${agentName}: ${entries.length} entries`)
-            return this.sendSubagentEntries!(agentName, entries, agentId)
+            return send(agentName, entries, agentId)
           },
           { startOffset, tailOnly: this.history?.mode === 'paged' },
         )
@@ -496,6 +507,13 @@ export class JsonlWatcher {
 
   private activeSubagentId: string | null = null
 
+  private stopSubagentWatchers(): void {
+    this.subagentGeneration++
+    for (const watcher of this.subagentWatchers.values()) watcher.stop()
+    this.subagentWatchers.clear()
+    this.retiredSubagents.clear()
+  }
+
   selectSubagent(agentId: string | null): void {
     if (agentId !== null && !/^[a-zA-Z0-9_-]{1,160}$/.test(agentId)) return
     // Download/selection commands use the bare hash; deliveries and filenames
@@ -503,9 +521,7 @@ export class JsonlWatcher {
     if (agentId !== null && !agentId.startsWith('agent-')) agentId = `agent-${agentId}`
     if (this.activeSubagentId === agentId) return
     this.activeSubagentId = agentId
-    for (const watcher of this.subagentWatchers.values()) watcher.stop()
-    this.subagentWatchers.clear()
-    this.retiredSubagents.clear()
+    this.stopSubagentWatchers()
     void this.scanSubagents()
   }
 
@@ -620,11 +636,7 @@ export class JsonlWatcher {
       this.subagentScanTimer = null
     }
     // Stop all subagent watchers
-    for (const watcher of this.subagentWatchers.values()) {
-      watcher.stop()
-    }
-    this.subagentWatchers.clear()
-    this.retiredSubagents.clear()
+    this.stopSubagentWatchers()
   }
 
   // -------------------------------------------------------------------------
@@ -850,6 +862,8 @@ export class JsonlWatcher {
    * Stops polling old file, reads new file from beginning.
    */
   private switchToFile(newPath: string, reason: TranscriptSwitchReason = 'discovered'): void {
+    // Revoke A's readers/searches before callbacks can announce B's identity.
+    this.stopSubagentWatchers()
     // Stop current polling + native watcher
     if (this.tailTimer) {
       clearInterval(this.tailTimer)
@@ -1365,9 +1379,7 @@ export class JsonlWatcher {
     this.reading = false
     // Recreate only the selected reader for paged clients; old clients still
     // receive the legacy discovery replay. Never open unselected transcripts.
-    for (const w of this.subagentWatchers.values()) w.stop()
-    this.subagentWatchers.clear()
-    this.retiredSubagents.clear()
+    this.stopSubagentWatchers()
     void this.scanSubagents()
     void this.readInitialContent()
   }

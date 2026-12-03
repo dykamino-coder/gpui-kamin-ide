@@ -1,0 +1,141 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { tmpdir } from 'node:os'
+import { setTimeout as settle } from 'node:timers/promises'
+import { ConnectionManager } from '../src/main/ws/connection-manager'
+import { attachSessionJsonlWatcher } from '../../server/src/core/pty/session-jsonl-wiring'
+import type { JsonlWatcher } from '../../server/src/core/pty/jsonl-watcher'
+import type { PtySession, SessionConfig } from '../../server/src/core/pty/types'
+import type { BrowserWindow } from '@kaminide/host-compat'
+import type { ConnectionConfig } from '../src/shared/types'
+
+vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
+vi.mock('../src/main/mcp/permission-manager', () => ({ PermissionManager: class {} }))
+vi.mock('../src/main/mcp/executor', () => ({ executeTool: vi.fn() }))
+vi.mock('../../server/src/core/pty/session-input-coordinator', () => ({}))
+vi.mock('../../server/src/core/logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
+vi.mock('../../server/src/core/logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
+vi.mock('../../server/src/core/pty/scheduled-wakeup', () => ({ noteScheduledWakeups: vi.fn() }))
+vi.mock('../../server/src/core/pty/session-cli-control', () => ({ sessionCliControl: () => undefined }))
+vi.mock('../../server/src/core/pty/session-stats-recorder', () => ({ handleJsonlUserEntry: vi.fn() }))
+vi.mock('../../server/src/core/pty/session-jsonl-stats', () => ({ accumulateJsonlStats: vi.fn(), resetJsonlStats: vi.fn() }))
+vi.mock('../../server/src/core/conversation/conversation', () => ({ segmentSubagentsDir: vi.fn(), startSegmentPump: vi.fn() }))
+vi.mock('../../server/src/core/pty/conversation-sync', () => ({ scheduleConversationSync: vi.fn() }))
+vi.mock('../../server/src/core/stats/database/lifecycle', () => ({ getDb: async () => { throw new Error('No stats database in this test') } }))
+vi.mock('../../server/src/core/stats/database/session-owners', () => ({ writeSessionToken: vi.fn() }))
+
+const A = '00000000-0000-4000-8000-000000000001'
+const B = '00000000-0000-4000-8000-000000000002'
+
+function deferred() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
+
+it.each([
+  { phase: 'read', paged: false },
+  { phase: 'read', paged: true },
+  { phase: 'discovery', paged: false },
+  { phase: 'discovery', paged: true },
+])('keeps late subagent A out of B after a real-file $phase crosses the main-file switch (paged: $paged)', async ({ phase, paged }) => {
+  const dir = await fsp.mkdtemp(path.join(tmpdir(), 'subagent-owner-'))
+  vi.stubEnv('KAMIN_CACHE_DIR', path.join(dir, 'cache'))
+  const entered = deferred()
+  const release = deferred()
+  const closed = deferred()
+  const publish = vi.fn()
+  const manager = new ConnectionManager(
+    { serverUrl: 'ws://synthetic', token: 'synthetic' } as ConnectionConfig,
+    { isDestroyed: () => false, webContents: { send: publish } } as unknown as BrowserWindow,
+    'tab', A,
+  )
+  const client = manager as any
+  client.dispatchMessage({ type: 'session:created', sessionId: 'live' })
+  const frames: any[] = []
+  const session = {
+    id: 'live', state: 'exited', settingsDir: dir,
+    ws: { readyState: 1, bufferedAmount: 0, send: (raw: string) => {
+      const frame = JSON.parse(raw)
+      frames.push(frame)
+      client.dispatchMessage(frame)
+    } },
+  } as unknown as PtySession
+  const fileA = path.join(dir, `${A}.jsonl`)
+  const fileB = path.join(dir, `${B}.jsonl`)
+  const child = (id: string) => path.join(dir, id, 'subagents', 'agent-one.jsonl')
+  try {
+    await fsp.writeFile(fileA, '')
+    await fsp.writeFile(fileB, '')
+    await fsp.mkdir(path.dirname(child(A)), { recursive: true })
+    await fsp.writeFile(child(A), JSON.stringify({ type: 'assistant', uuid: 'A_ONLY', message: { content: 'late A' } }) + '\n')
+    const metaA = child(A).replace('.jsonl', '.meta.json')
+    await fsp.writeFile(metaA, JSON.stringify({ agentType: 'worker' }))
+    const open = fsp.open.bind(fsp)
+    vi.spyOn(fsp, 'open').mockImplementation(async (...args: Parameters<typeof fsp.open>) => {
+      const fd = await open(...args)
+      if (String(args[0]) === child(A) && phase === 'read') {
+        const read = fd.read.bind(fd)
+        vi.spyOn(fd, 'read').mockImplementation(async (...readArgs: any[]) => {
+          const result = await (read as any)(...readArgs)
+          entered.resolve()
+          await release.promise
+          return result
+        })
+        const close = fd.close.bind(fd)
+        vi.spyOn(fd, 'close').mockImplementation(async () => { await close(); closed.resolve() })
+      }
+      return fd
+    })
+    const readFile = fsp.readFile.bind(fsp)
+    vi.spyOn(fsp, 'readFile').mockImplementation(async (...args: any[]) => {
+      const result = await (readFile as any)(...args)
+      if (String(args[0]) === metaA && phase === 'discovery') {
+        entered.resolve()
+        await release.promise
+      }
+      return result
+    })
+    attachSessionJsonlWatcher(session, { history: paged ? { mode: 'paged' } : undefined } as SessionConfig, 0, { fixedTranscript: fileA, recordCompactLink: vi.fn() })
+    const watcher = session.jsonlWatcher as JsonlWatcher
+    // Keep the real fixed-file discovery and public switch, but isolate its
+    // native subagent directory from the user's ~/.claude/projects tree.
+    ;(watcher as any).slugDir = dir
+    if (paged) watcher.selectSubagent('one')
+    await entered.promise
+    expect(manager.getConversationId()).toBe(A)
+    expect(watcher.followFixedTranscript(fileB)).toBe(true)
+    expect(manager.getConversationId()).toBe(B)
+    const boundary = publish.mock.calls.length
+    release.resolve()
+    if (phase === 'read') await closed.promise
+    await vi.waitFor(() => expect((watcher as any).scanningSubagents).toBe(false))
+    const stale = (watcher as any).subagentWatchers.get(child(A))
+    if (stale) await vi.waitFor(() => expect(stale.getLastOffset()).toBeGreaterThan(0))
+    client.batcher.flushSubagent()
+    expect.soft(client.cachedSubagentEntries.size).toBe(0)
+    expect.soft(publish.mock.calls.slice(boundary).filter(([channel]) => channel === 'jsonl-subagent-entries')).toEqual([])
+    expect.soft(frames.filter(f => f.type === 'jsonl:subagent-entries' && f.conversationId === B)).toEqual([])
+    expect((watcher as any).subagentWatchers.has(child(A))).toBe(false)
+
+    // A new owner still gets its own child, even with the same agent filename.
+    await fsp.mkdir(path.dirname(child(B)), { recursive: true })
+    await fsp.writeFile(child(B), JSON.stringify({ type: 'assistant', uuid: 'B_ONLY', message: { content: 'own B' } }) + '\n')
+    await watcher.scanSubagents()
+    await vi.waitFor(() => expect(client.cachedSubagentEntries.size).toBe(1))
+    client.batcher.flushSubagent()
+    expect([...client.cachedSubagentEntries.values()].flatMap((slot: any) => slot.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
+    expect(frames.filter(f => f.type === 'jsonl:subagent-entries' && f.conversationId === B).flatMap(f => f.entries.map((entry: any) => entry.uuid))).toEqual(['B_ONLY'])
+    expect(publish.mock.calls.slice(boundary).filter(([channel]) => channel === 'jsonl-subagent-entries')).toHaveLength(1)
+  } finally {
+    release.resolve()
+    session.jsonlWatcher?.stop()
+    manager.disconnect({ endSession: true })
+    await settle(30)
+    expect(path.resolve(dir).startsWith(path.resolve(tmpdir()) + path.sep)).toBe(true)
+    await fsp.rm(dir, { recursive: true, force: true })
+  }
+}, 10_000)
