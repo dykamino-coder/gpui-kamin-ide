@@ -25,7 +25,21 @@ impl Paragraph {
             },
         };
         let map = |rect: Bounds<Pixels>| match matrix {
-            None => rect,
+            None => {
+                if let Some(frame) = self.paint_context.frame() {
+                    let thickness = if frame.ccw {
+                        rect.size.width
+                    } else {
+                        rect.size.height
+                    };
+                    Bounds::new(
+                        self.paint_context.map(rect, thickness).origin,
+                        size(rect.size.height, rect.size.width),
+                    )
+                } else {
+                    rect
+                }
+            }
             Some(matrix) => {
                 let convert = |p: gpui::Point<Pixels>| {
                     let p = matrix.apply(point(p.x * scale, p.y * scale));

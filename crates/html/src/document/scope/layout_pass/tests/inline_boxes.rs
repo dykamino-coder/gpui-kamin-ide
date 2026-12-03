@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod axes;
+
 pub(super) fn query(cx: &TestAppContext, contents: &str) -> Vec<gpui::Bounds<gpui::Pixels>> {
     let mut app = TestAppContext::build_with_text_system(
         cx.dispatcher.clone(),
@@ -25,6 +27,11 @@ pub(super) fn query(cx: &TestAppContext, contents: &str) -> Vec<gpui::Bounds<gpu
     });
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {
+            kamin_layout::text::metrics::install_vprobe(
+                |_, size| (size * 1.025, size * 0.275, size * 0.698),
+                &page.doc.state.text,
+                page.doc.state.values(),
+            );
             let node = subject(&page.doc.nodes).unwrap();
             page.doc
                 .current_node_geometry(

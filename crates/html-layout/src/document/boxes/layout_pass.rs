@@ -45,12 +45,13 @@ impl BoxTree {
         } = candidate;
         let present: std::collections::HashSet<_> = geometry.owners().collect();
         if owners.is_empty()
+            || !geometry.well_formed()
             || owners != self.layout_root_keys()
             || required.iter().any(|owner| !present.contains(owner))
             || geometry.owners().any(|owner| self.get(owner).is_none())
-            || lines
-                .iter()
-                .any(|line| geometry.bounds(line.geometry).is_none())
+            || lines.iter().any(|line| {
+                line.range.start > line.range.end || geometry.bounds(line.geometry).is_none()
+            })
             || ink.iter().any(|id| geometry.bounds(*id).is_none())
             || fragments
                 .iter()

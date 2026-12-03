@@ -8,13 +8,13 @@ pub(crate) use address::AddressBuilder;
 
 /// An unforgeable reference into one accepted publication. Copying preserves provenance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FragmentId {
+pub(crate) struct FragmentId {
     generation: u64,
     index: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PhysicalFragment {
+pub(crate) struct PhysicalFragment {
     owner: BoxId,
     size: Size<Pixels>,
     placement: u32,
@@ -30,7 +30,7 @@ struct Placement {
 }
 
 #[derive(Debug)]
-pub struct PhysicalFragments {
+pub(crate) struct PhysicalFragments {
     generation: u64,
     fragments: Vec<PhysicalFragment>,
     placements: Vec<Placement>,
@@ -97,27 +97,14 @@ impl PhysicalFragments {
         ))
     }
 
-    pub fn local_bounds(&self, id: FragmentId) -> Option<Bounds<Pixels>> {
+    #[cfg(test)]
+    fn local_bounds(&self, id: FragmentId) -> Option<Bounds<Pixels>> {
         let fragment = self.fragment(id)?;
         Some(Bounds::new(Point::default(), fragment.size))
     }
 
-    pub fn offset(&self, id: FragmentId) -> Option<Point<Pixels>> {
-        let fragment = self.fragment(id)?;
-        Some(self.placements[fragment.placement as usize].offset)
-    }
-
-    pub fn parent(&self, id: FragmentId) -> Option<FragmentId> {
-        let fragment = self.fragment(id)?;
-        let placement = self.placements[fragment.placement as usize].parent?;
-        // Placements and fragments are allocated together, in parent-before-child order.
-        Some(FragmentId {
-            generation: self.generation,
-            index: placement,
-        })
-    }
-
-    pub fn structural_address(&self, id: FragmentId) -> Option<Vec<(u64, u32)>> {
+    #[cfg(test)]
+    fn structural_address(&self, id: FragmentId) -> Option<Vec<(u64, u32)>> {
         Some(address::resolve(
             &self.addresses,
             self.fragment(id)?.address,
@@ -127,8 +114,25 @@ impl PhysicalFragments {
     pub fn len(&self) -> usize {
         self.fragments.len()
     }
-    pub fn is_empty(&self) -> bool {
-        self.fragments.is_empty()
+    /// Validate publication-owned links, before any box slot receives this result.
+    pub(crate) fn well_formed(&self) -> bool {
+        self.fragments.len() == self.placements.len()
+            && address::well_formed(&self.addresses)
+            && self.fragments.iter().enumerate().all(|(index, fragment)| {
+                let Some(placement) = self.placements.get(fragment.placement as usize) else {
+                    return false;
+                };
+                let origin = match placement.parent {
+                    Some(parent) if (parent as usize) < index => {
+                        self.placements[parent as usize].origin + placement.offset
+                    }
+                    Some(_) => return false,
+                    None => placement.offset,
+                };
+                fragment.placement as usize == index
+                    && (fragment.address as usize) < self.addresses.len()
+                    && placement.origin == origin
+            })
     }
     pub(crate) fn owners(&self) -> impl Iterator<Item = BoxId> + '_ {
         self.fragments.iter().map(|fragment| fragment.owner)
@@ -140,7 +144,7 @@ impl PhysicalFragments {
         self.addresses.shrink_to_fit();
     }
 
-    pub fn storage_bytes(&self) -> usize {
+    pub(crate) fn storage_bytes(&self) -> usize {
         self.fragments.capacity() * std::mem::size_of::<PhysicalFragment>()
             + self.placements.capacity() * std::mem::size_of::<Placement>()
             + self.addresses.capacity() * std::mem::size_of::<address::Address>()
@@ -156,11 +160,5 @@ impl PhysicalFragments {
     }
 }
 
-impl PhysicalFragment {
-    pub fn owner(&self) -> BoxId {
-        self.owner
-    }
-    pub fn address(&self) -> u32 {
-        self.address
-    }
-}
+#[cfg(test)]
+mod tests;

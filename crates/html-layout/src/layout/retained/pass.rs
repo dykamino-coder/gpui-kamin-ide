@@ -34,15 +34,9 @@ impl BoxFragment {
 }
 
 #[derive(Debug)]
-pub struct LineFragment {
+pub(crate) struct LineFragment {
     pub(crate) geometry: FragmentId,
     pub(crate) range: Range<usize>,
-}
-
-impl LineFragment {
-    pub fn range(&self) -> Range<usize> {
-        self.range.clone()
-    }
 }
 
 #[derive(Debug)]
@@ -60,15 +54,6 @@ impl LayoutPass {
     pub fn text_output_count(&self) -> (usize, usize) {
         (self.lines.len(), self.ink.len())
     }
-    pub fn lines(&self) -> &[LineFragment] {
-        &self.lines
-    }
-    pub fn line_bounds(&self, line: &LineFragment) -> Option<Bounds<Pixels>> {
-        self.geometry.bounds(line.geometry)
-    }
-    pub fn ink_bounds(&self) -> impl Iterator<Item = Bounds<Pixels>> + '_ {
-        self.ink.iter().filter_map(|id| self.geometry.bounds(*id))
-    }
     pub fn record_storage(&self) -> [usize; 4] {
         [
             self.geometry.len(),
@@ -81,21 +66,11 @@ impl LayoutPass {
                 + self.owners.capacity() * std::mem::size_of::<LayoutOwnerKey>(),
         ]
     }
-    /// PR1 publishes geometry independently of the future paint replay adapter.
-    pub fn replay_available(&self) -> bool {
-        false
-    }
     pub fn fragments(&self) -> &[BoxFragment] {
         &self.fragments
     }
     pub fn bounds(&self, fragment: &BoxFragment) -> Option<Bounds<Pixels>> {
         self.geometry.bounds(fragment.geometry)
-    }
-    pub fn local_bounds(&self, fragment: &BoxFragment) -> Option<Bounds<Pixels>> {
-        self.geometry.local_bounds(fragment.geometry)
-    }
-    pub fn structural_address(&self, fragment: &BoxFragment) -> Option<Vec<(u64, u32)>> {
-        self.geometry.structural_address(fragment.geometry)
     }
     pub fn owners(&self) -> &[LayoutOwnerKey] {
         &self.owners

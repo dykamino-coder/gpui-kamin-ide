@@ -38,7 +38,7 @@ impl Paragraph {
                 .as_ref()
                 .is_some_and(|info| !info.names.is_empty())
         });
-        if (!self.emph_spans.is_empty() || inline_anchor)
+        if (!self.emph_spans.is_empty() || inline_anchor || self.layout_flow.is_some())
             && self.run_metrics.len() != self.runs.len()
         {
             self.refresh_run_metrics(window);

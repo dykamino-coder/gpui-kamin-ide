@@ -75,7 +75,6 @@ fn check_document_pass(cx: &mut TestAppContext, style: &str, doctype: &str) {
         "lines and ink exist before painting: {counts:?}"
     );
     let storage = pass.record_storage();
-    assert!(!pass.replay_available());
     vcx.update(|_, cx| {
         page.update(cx, |page, _| {
             page.doc.set_root_scroll_offset(axes::initial_scroll(style))

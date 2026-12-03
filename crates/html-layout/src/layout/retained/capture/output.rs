@@ -66,12 +66,6 @@ impl LayoutCapture {
                 kind: Kind::Box,
             });
         }
-        let box_outputs: HashSet<_> = captured
-            .nodes
-            .iter()
-            .filter(|(_, probe)| probe.bounds.is_some())
-            .map(|(&(owner, _), _)| owner)
-            .collect();
         let mut text = Vec::new();
         outputs.visit_outputs(|identity, output| {
             if let Some(output) = crate::layout::fragment::flow::FlowOutputs::text(output) {
@@ -121,18 +115,17 @@ impl LayoutCapture {
                 }
             }
         });
-        #[cfg(feature = "engine-test-support")]
-        if captured.reverse_visits {
-            parts.reverse();
-            text.reverse();
-        }
+        // The inline formatter owns these border boxes. Paint-only wrappers
+        // (including empty border overlays) may still use unrotated coordinates.
+        let inline_owners: HashSet<_> = text
+            .iter()
+            .filter(|part| matches!(part.6, Kind::Box))
+            .map(|part| part.4)
+            .collect();
+        parts.retain(|part| !inline_owners.contains(&part.owner));
         text.sort_by(|a, b| (&a.0, &a.1, &a.2, &a.3).cmp(&(&b.0, &b.1, &b.2, &b.3)));
         let mut locals = HashMap::new();
         for (_, path, _, _, owner, bounds, kind) in text {
-            // An actual box output takes precedence over its leaf text contribution.
-            if matches!(kind, Kind::Box) && box_outputs.contains(&owner) {
-                continue;
-            }
             let Some(bounds) = super::cuts::slice(bounds, &path, &captured.cuts) else {
                 continue;
             };

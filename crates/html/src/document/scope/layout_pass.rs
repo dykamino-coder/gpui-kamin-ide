@@ -7,7 +7,7 @@ use gpui::{
     Styled, Window, div, point, px, rgb, size,
 };
 use kamin_layout::layout::retained::{
-    capture::LayoutCapture,
+    capture::{Candidate, LayoutCapture},
     pass::{LayoutInputs, LayoutPass},
 };
 use std::rc::Rc;
@@ -35,7 +35,7 @@ impl Document {
         cx: &mut App,
         phases: &mut [std::time::Duration; 4],
     ) -> Result<Rc<LayoutPass>, String> {
-        self.layout_pass_checked(opts, place, window, cx, phases, |_, _, _| {})
+        self.layout_pass_checked(opts, place, window, cx, phases, |_, _, _, _| {})
     }
 
     fn layout_pass_checked(
@@ -45,7 +45,7 @@ impl Document {
         window: &mut Window,
         cx: &mut App,
         phases: &mut [std::time::Duration; 4],
-        before_seal: impl Fn(&LayoutCapture, &mut Window, &mut App),
+        before_seal: impl Fn(&LayoutCapture, gpui::LayoutId, &mut Window, &mut App),
     ) -> Result<Rc<LayoutPass>, String> {
         use std::time::Instant;
         self.state.values.set_doc_family(&opts.text.font_family);
@@ -57,12 +57,13 @@ impl Document {
         self.state.values.resources_unchanged();
         // Some adapters refine intrinsic facts during prepaint. Settle them here,
         // without exposing an intermediate publication or requiring a painted frame.
+        let capture = LayoutCapture::default();
         for _ in 0..8 {
+            capture.clear();
             let inputs = self.layout_inputs(opts, window);
             let owners: Vec<kamin_layout::document::boxes::LayoutOwnerKey> =
                 self.state.boxes.borrow().layout_root_keys();
             let candidate = SolvedLayout::document();
-            let capture = LayoutCapture::default();
             let required = self.state.boxes.borrow().layout_manifest(&self.nodes);
             let mut opts = opts.clone();
             opts.frag.layout_capture = Some(capture.clone());
@@ -76,7 +77,7 @@ impl Document {
                     let mut root = self.layout_root(&opts);
                     phases[0] += t.elapsed();
                     let t = Instant::now();
-                    root.request_layout(window, cx);
+                    let id = root.request_layout(window, cx);
                     phases[1] += t.elapsed();
                     let t = Instant::now();
                     root.layout_as_root(
@@ -91,9 +92,10 @@ impl Document {
                     let t = Instant::now();
                     root.prepaint_at(point(px(0.), px(0.)), window, cx);
                     phases[3] += t.elapsed();
+                    id
                 },
-                |(), window, cx| {
-                    before_seal(&capture, window, cx);
+                |id, window, cx| {
+                    before_seal(&capture, id, window, cx);
                     capture.seal(window)
                 },
             )?;
@@ -106,7 +108,7 @@ impl Document {
             if !self.state.values.resources_unchanged() {
                 return Err("resources changed during the document pass".into());
             }
-            let physical = capture.finish(
+            let physical: Candidate = capture.finish(
                 &self.state.boxes.borrow(),
                 candidate
                     .accept()

@@ -5,7 +5,7 @@ use crate::dom::Node;
 
 impl BoxTree {
     /// Render copies keep their authored source; anonymous flows keep their own box.
-    pub fn element_box(&self, element: &crate::dom::Element) -> Option<crate::dom::BoxId> {
+    pub(crate) fn element_box(&self, element: &crate::dom::Element) -> Option<crate::dom::BoxId> {
         if Source::authored(element) {
             self.box_of(element.node_id)
         } else {

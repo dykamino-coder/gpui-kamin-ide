@@ -82,7 +82,7 @@ fn sideways_geometry_is_available_without_paint_replay(cx: &mut TestAppContext) 
     });
     vcx.update(|window, cx| {
         page.update(cx, |page, cx| {
-            let pass = page
+            let _pass = page
                 .doc
                 .ensure_layout_pass(
                     &page.opts,
@@ -91,7 +91,6 @@ fn sideways_geometry_is_available_without_paint_replay(cx: &mut TestAppContext) 
                     cx,
                 )
                 .expect("geometry does not require replay support");
-            assert!(!pass.replay_available());
             assert!(
                 !page
                     .doc

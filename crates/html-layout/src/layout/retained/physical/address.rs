@@ -39,6 +39,14 @@ impl AddressBuilder {
     }
 }
 
+pub(super) fn well_formed(addresses: &[Address]) -> bool {
+    addresses.iter().enumerate().all(|(index, address)| {
+        (address.parent == u32::MAX || (address.parent as usize) < index)
+            && (address.role == 0 || address.role == 1 && address.component <= u64::from(u32::MAX))
+    })
+}
+
+#[cfg(test)]
 pub(super) fn resolve(addresses: &[Address], mut index: u32) -> Vec<(u64, u32)> {
     let mut path = Vec::new();
     while let Some(address) = addresses.get(index as usize) {

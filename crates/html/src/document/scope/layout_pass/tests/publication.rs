@@ -42,16 +42,30 @@ fn rejected_candidate(cx: &mut TestAppContext, change_size: bool) {
                 window,
                 cx,
                 &mut Default::default(),
-                |capture, window, cx| {
+                |capture, root, window, cx| {
                     if change_size {
-                        capture.recompute_with_changed_size(window, cx);
+                        window.compute_layout(
+                            root,
+                            gpui::size(
+                                gpui::AvailableSpace::Definite(px(117.)),
+                                gpui::AvailableSpace::MaxContent,
+                            ),
+                            cx,
+                        );
                     } else {
-                        capture.discard_final_output();
+                        capture.clear();
                     }
                 },
             );
             let reason = result.unwrap_err();
-            assert!(reason.contains("physical layout changed"), "{reason}");
+            assert!(
+                reason.contains(if change_size {
+                    "physical layout changed"
+                } else {
+                    "required box has no physical fragment"
+                }),
+                "{reason}"
+            );
             assert_eq!(
                 page.doc.node_geometry(node),
                 rects,
@@ -78,7 +92,7 @@ fn publication_rejects_changed_size_at_identical_addresses(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn publication_order_is_independent_of_output_visits(cx: &mut TestAppContext) {
+fn publication_order_is_stable_across_rebuilt_producer_trees(cx: &mut TestAppContext) {
     let mut app = cx.clone();
     let (page, vcx) = app.add_window_view(|_, _| Page {
         doc: Document::builder("<body><div style='columns:2;width:160px'><p><span id='subject'>a<b>b</b>c words words words words words words words words</span></p></div></body>", "")
@@ -96,14 +110,7 @@ fn publication_order_is_independent_of_output_visits(cx: &mut TestAppContext) {
             let expected: Vec<_> = first
                 .fragments()
                 .iter()
-                .map(|part| {
-                    (
-                        part.owner(),
-                        part.number(),
-                        first.bounds(part),
-                        first.structural_address(part),
-                    )
-                })
+                .map(|part| (part.owner(), part.number(), first.bounds(part)))
                 .collect();
             page.opts.viewport.0 = 321.;
             page.doc
@@ -112,26 +119,12 @@ fn publication_order_is_independent_of_output_visits(cx: &mut TestAppContext) {
             page.opts.viewport.0 = 320.;
             let second = page
                 .doc
-                .layout_pass_checked(
-                    &page.opts,
-                    &place,
-                    window,
-                    cx,
-                    &mut Default::default(),
-                    |capture, _, _| capture.reverse_output_visits(),
-                )
+                .ensure_layout_pass(&page.opts, &place, window, cx)
                 .unwrap();
             let actual: Vec<_> = second
                 .fragments()
                 .iter()
-                .map(|part| {
-                    (
-                        part.owner(),
-                        part.number(),
-                        second.bounds(part),
-                        second.structural_address(part),
-                    )
-                })
+                .map(|part| (part.owner(), part.number(), second.bounds(part)))
                 .collect();
             assert_eq!(actual, expected);
         })

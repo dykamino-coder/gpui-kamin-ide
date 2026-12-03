@@ -22,8 +22,6 @@ struct Captured {
     nodes: HashMap<(BoxId, u32), Probe>,
     trees: HashMap<gpui::LayoutTreeId, HashSet<(BoxId, u32)>>,
     cuts: HashMap<Vec<u64>, cuts::Cut>,
-    #[cfg(feature = "engine-test-support")]
-    reverse_visits: bool,
 }
 
 #[derive(Debug)]
@@ -34,9 +32,13 @@ struct Probe {
 }
 
 impl LayoutCapture {
-    #[cfg(feature = "engine-test-support")]
-    pub fn reverse_output_visits(&self) {
-        self.0.borrow_mut().reverse_visits = true;
+    /// Reuse temporary storage when input refinement requires a fresh candidate.
+    pub fn clear(&self) {
+        let mut captured = self.0.borrow_mut();
+        captured.paths.clear();
+        captured.nodes.clear();
+        captured.trees.clear();
+        captured.cuts.clear();
     }
 
     /// Runs after layout calculation/placement, including trees owned by nested adapters.
@@ -105,33 +107,6 @@ impl LayoutCapture {
         }
         Ok(())
     }
-
-    #[cfg(feature = "engine-test-support")]
-    pub fn discard_final_output(&self) {
-        if let Some(probe) = self.0.borrow_mut().nodes.values_mut().next() {
-            probe.bounds = None;
-        }
-    }
-
-    #[cfg(feature = "engine-test-support")]
-    pub fn recompute_with_changed_size(&self, window: &mut Window, cx: &mut App) {
-        let root = self
-            .0
-            .borrow()
-            .nodes
-            .values()
-            .find_map(|probe| probe.node.read(window).map(|layout| layout.space.root));
-        if let Some(root) = root {
-            window.compute_layout(
-                root,
-                gpui::size(
-                    gpui::AvailableSpace::Definite(gpui::px(117.)),
-                    gpui::AvailableSpace::MaxContent,
-                ),
-                cx,
-            );
-        }
-    }
 }
 
 pub fn build(
@@ -175,6 +150,7 @@ fn identity_with_owner(
         let key = (u64::from(owner.generation) << 32) | u64::from(owner.slot);
         let identity = gpui::enter_layout_fragment_path(key, &opts.frag.fragment_path);
         if let Some(capture) = &opts.frag.layout_capture {
+            let capture: &LayoutCapture = capture;
             capture
                 .0
                 .borrow_mut()
