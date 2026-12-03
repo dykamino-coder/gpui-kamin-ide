@@ -301,6 +301,26 @@ describe('dashboard terminal shared console integration', () => {
     expect(h.setters[8]!.mock.calls.at(-1)![0]).toBe(hint)
   })
 
+  it('leaves connecting while a replacement waits for the xterm parser', async () => {
+    Terminal()
+    const command = h.window.listeners.get('terminal:command')!
+    command({ detail: { command: 'first' } })
+    await vi.dynamicImportSettled()
+    const old = h.ws
+    expect(h.setters[0]!.mock.calls.at(-1)![0]).toBe('connecting')
+    let barrier: (() => void) | undefined
+    h.term.write.mockImplementation((_text: string, callback?: () => void) => {
+      barrier = callback
+    })
+    command({ detail: { command: 'second' } })
+    expect(old.close).toHaveBeenCalled()
+    expect(h.setters[0]!.mock.calls.at(-1)![0]).toBe('idle')
+    expect(h.ws).toBe(old)
+    barrier!()
+    expect(h.ws).not.toBe(old)
+    expect(h.setters[0]!.mock.calls.at(-1)![0]).toBe('connecting')
+  })
+
   it.each([7, 31, 109, 997])('preserves launch and accepted output through interleavings (seed %i)', async (seed) => {
     dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
     h.stateOverrides = { 0: 'error' }

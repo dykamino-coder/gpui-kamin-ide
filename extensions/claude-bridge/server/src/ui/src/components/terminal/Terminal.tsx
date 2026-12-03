@@ -82,6 +82,7 @@ export function Terminal() {
 
   function resetConsole(after?: () => void) {
     retireConnection()
+    setStatus('idle')
     const generation = ++generationRef.current
     const term = termRef.current
     if (!term) return
