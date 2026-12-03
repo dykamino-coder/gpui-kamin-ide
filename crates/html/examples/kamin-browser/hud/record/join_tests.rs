@@ -4,6 +4,7 @@
 use super::sample::{Input, Row, Sample};
 use super::tests::{JOURNAL, lines, temp};
 use super::*;
+use crate::origin::Origin;
 use kamin_html::why::RebuildWork as Work;
 use kamin_style::journal;
 
@@ -26,7 +27,7 @@ fn dense_candidates_count_only_linked_actions_and_unique_exact_dispatches() {
                 invalidated: n < 600,
             });
         }
-        r.action_input("move", start, None, Some(id), json!({}));
+        r.action_input("move", start, None, Origin::Dispatch(id), json!({}));
     }
     // All handler times overlap all dispatches; only the captured identity can join them.
     let links = identity::Links::collect(&mut r.pending, &inputs, &Default::default());
@@ -76,7 +77,13 @@ fn window_links_preserve_all_html_candidates() {
         .collect();
     for n in 0..80 {
         let id = if n < 76 { n / 2 } else { n - 38 };
-        r.action_input("move", t0, None, Some(inputs[id].start), json!({}));
+        r.action_input(
+            "move",
+            t0,
+            None,
+            Origin::Dispatch(inputs[id].start),
+            json!({}),
+        );
     }
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
     let began = Instant::now();
@@ -140,16 +147,17 @@ fn a_frame_lists_every_invalidation_and_actions_sharing_a_draw_keep_their_own_ha
         invalidated: true,
     };
     let draw = kamin_html::why::open_draw();
-    r.action_at("hover", t0 + ms(3), None, json!({}));
-    r.action_at("press", t0 + ms(7), None, json!({}));
-    r.action_at("move", t0 + ms(15), None, json!({}));
     let no_frame = Input {
         start: t0 + ms(14),
         end: t0 + ms(16),
         invalidated: false,
     };
-    for (pending, input) in r.pending.iter_mut().zip([hover, press, no_frame]) {
-        pending.dispatch = Some(input.start);
+    for (name, at, input) in [
+        ("hover", t0 + ms(3), hover),
+        ("press", t0 + ms(7), press),
+        ("move", t0 + ms(15), no_frame),
+    ] {
+        r.action_input(name, at, None, Origin::Dispatch(input.start), json!({}));
     }
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
     // The root's attempt begins in `update_rendering`, before the window draw.

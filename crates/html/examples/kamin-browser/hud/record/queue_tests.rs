@@ -74,7 +74,13 @@ fn a_stop_while_the_disk_is_behind_writes_its_last_actions() {
     let mut r = Recorder::with_writer(w, path, started, never);
     r.load(json!({}));
     for key in ["a", "b", "c"] {
-        r.action("key", Instant::now(), json!({"key": key}));
+        let at = Instant::now();
+        r.action(
+            "key",
+            at,
+            crate::origin::Origin::Dispatch(at),
+            json!({"key": key}),
+        );
     }
     let l = lines(&r.stop().unwrap());
     assert_eq!(

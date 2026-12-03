@@ -23,7 +23,7 @@ def target(action):
     element = action.get("target") or action.get("in")
     if element:
         return {"element": element, "source": "recorded"}
-    if action["action"] == "resize":
+    if action.get("viewport") is not None:
         return {"element": "window viewport", "source": "window action"}
     return {"element": None, "source": "not recorded"}
 
@@ -74,8 +74,8 @@ def build_summary(session):
     for action, (start_ns, until_ns) in zip(actions, boundaries(actions)):
         start = start_ns / 1_000_000
         until = until_ns / 1_000_000 if until_ns is not None else float("inf")
-        interval_complete = not any(gap_overlaps(g, start_ns, until_ns)
-                                    for g in session.get("evidence_gaps", []))
+        interval_complete = action["origin"]["kind"] != "unknown" and not any(
+            gap_overlaps(g, start_ns, until_ns) for g in session.get("evidence_gaps", []))
         # Frames whose draw starts in this dispatch burst; shared dispatches
         # intentionally have the same burst. No time-only response inference.
         burst = frames[bisect_left(frame_ns, start_ns):bisect_left(frame_ns, until_ns) if until_ns is not None else len(frames)]
@@ -154,7 +154,7 @@ def summarize(session, as_json=False):
              f"{len(summary['actions'])} actions {dict(sorted(counts.items()))}; {summary['frames']} frames",
              f"Evidence={summary['evidence_status']}; completeness={summary['completeness']}; counts={summary['counts_status']}; physical dispatches={summary['dispatches']}; actions without dispatch={summary['actions_without_dispatch']}",
              "Times are session milliseconds. Render-return proxy is NOT confirmed presentation (renderer success unknown).",
-             "Series: frame draws from this dispatch until the next distinct dispatch; temporal, not causal.",
+             "Series: frame draws until the next distinct dispatch or autonomous action; temporal, not causal.",
              "Worst: strongest busy-work lower bound including nonoverlapping tails; span union includes root gaps.",
              "CPU/memory: nearest load samples outside the series; CPU is a sampled interval average."]
     lines.extend(f"WARNING {warning}" for warning in summary["warnings"])
@@ -164,7 +164,7 @@ def summarize(session, as_json=False):
         response_text = f"proxy={fmt(item['render_return_proxy_ms'])} ms; confirmed={fmt(item['first_response_ms'])}" if response else f"none: {a.get('no_response', 'not recorded')}"
         lines.extend([
             f"ACTION seq={a.get('seq')} t={fmt(a['t'])} {a['action']} target={compact(item['target'])}",
-            f"  details={compact({k: v for k, v in a.items() if k in ('key', 'delta', 'at', 'viewport', 'window', 'out')})}",
+            f"  details={compact({k: v for k, v in a.items() if k in ('origin', 'dispatch_id', 'key', 'delta', 'at', 'viewport', 'window', 'out')})}",
             f"  first_response={response_text} response={compact(response)}",
             f"  series=[{fmt(item['series_from_t'])}, {fmt(item['series_until_t'])}) frames={item['series_frames']} status={item['series_status']} observed_frames={item['observed_series_frames']}",
             f"  worst {frame_text(item['worst_frame'])}",

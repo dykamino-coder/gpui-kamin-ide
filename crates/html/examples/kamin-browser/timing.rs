@@ -60,7 +60,11 @@ pub fn start(view: &Entity<Browser>, options: TimeOptions, window: &mut Window, 
                             if action == 0 {
                                 view.current = Some(path.clone());
                                 view.selected = index;
-                                view.reload(window, cx);
+                                view.reload_from(
+                                    crate::origin::Origin::Autonomous(crate::origin::Source::Timer),
+                                    window,
+                                    cx,
+                                );
                                 view.resize(window, cx);
                                 journal.metadata(serde_json::json!({"plain": options.plain}));
                             } else {

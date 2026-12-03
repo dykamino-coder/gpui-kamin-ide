@@ -21,7 +21,13 @@ fn html_fallback_aggregates_once_per_frame_not_per_waiting_action() {
         })
         .collect();
     for input in &inputs {
-        r.action_input("move", t0, None, Some(input.start), json!({}));
+        r.action_input(
+            "move",
+            t0,
+            None,
+            crate::origin::Origin::Dispatch(input.start),
+            json!({}),
+        );
     }
     let began = Instant::now();
     let start = Instant::now();

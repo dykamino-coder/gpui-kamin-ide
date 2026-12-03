@@ -3,6 +3,7 @@
 
 use super::sample::{Input, Row, Sample};
 use super::*;
+use crate::origin::Origin;
 use kamin_html::why::RebuildWork as Work;
 use kamin_style::journal;
 use std::sync::Mutex;
@@ -38,7 +39,12 @@ fn a_stop_writes_the_waiting_actions_and_the_end() {
     let t0 = Instant::now();
     // An event queued before the start and handled after it is before 0.
     assert_eq!(r.ms(r.started - Duration::from_millis(5)), -5.);
-    r.action("press", t0, json!({"target": {"tag": "a"}}));
+    r.action(
+        "press",
+        t0,
+        Origin::Dispatch(t0),
+        json!({"target": {"tag": "a"}}),
+    );
     r.load(json!({"cpu_core_pct": 1.5}));
     let saved = r.stop().unwrap();
     let l = lines(&saved);
@@ -48,10 +54,7 @@ fn a_stop_writes_the_waiting_actions_and_the_end() {
         (Some("p.html"), Some(7))
     );
     assert_eq!(l[2]["target"]["tag"], "a");
-    assert_eq!(
-        l[2]["no_response"],
-        "the session ended before a frame presented its draw"
-    );
+    assert_eq!(l[2]["no_response"], "dispatch journal entry unavailable");
     assert_eq!(
         (l[3]["actions"].as_u64(), l[3]["stopped_by"].as_str()),
         (Some(1), Some("stop"))
@@ -120,10 +123,20 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
         invalidated: false,
     };
     let draw = kamin_html::why::open_draw();
-    r.action_at("press", before - ms(5), Some(before - ms(10)), json!({}));
-    r.action_at("move", before - ms(18), Some(before - ms(20)), json!({}));
-    r.pending[0].dispatch = Some(input.start);
-    r.pending[1].dispatch = Some(moved.start);
+    r.action_input(
+        "press",
+        before - ms(5),
+        Some(before - ms(10)),
+        Origin::Dispatch(input.start),
+        json!({}),
+    );
+    r.action_input(
+        "move",
+        before - ms(18),
+        Some(before - ms(20)),
+        Origin::Dispatch(moved.start),
+        json!({}),
+    );
     journal::rebuild(Work::Style, 0, 2, "restyle", String::new);
     let phases = [ms(1), ms(0), ms(3), ms(0), ms(0), ms(2)];
     std::thread::sleep(ms(25));
@@ -131,7 +144,7 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     journal::window_frame(true, Some((before, phases)));
     let end = Instant::now();
     // An action whose draw no frame has presented yet waits.
-    r.action("key", end, json!({}));
+    r.action("key", end, Origin::Dispatch(end), json!({}));
     let frame = Row {
         draw_start: start,
         draw_end: end,
@@ -187,8 +200,5 @@ fn an_action_is_joined_to_its_input_dispatch_and_the_frame_of_its_draw() {
     let moved = find("action", &|x| x["action"] == "move");
     assert_eq!(moved["no_response"], "the input asked for no frame");
     let key = find("action", &|x| x["action"] == "key");
-    assert_eq!(
-        key["no_response"],
-        "the session ended before a frame presented its draw"
-    );
+    assert_eq!(key["no_response"], "dispatch journal entry unavailable");
 }

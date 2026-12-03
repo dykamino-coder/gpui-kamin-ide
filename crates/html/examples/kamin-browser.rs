@@ -28,6 +28,8 @@ mod idle_control;
 #[cfg(feature = "why-profiler")]
 #[path = "kamin-browser/input_control.rs"]
 mod input_control;
+#[path = "kamin-browser/origin.rs"]
+mod origin;
 #[path = "kamin-browser/page.rs"]
 mod page;
 #[path = "kamin-browser/paths.rs"]

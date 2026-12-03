@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 import re
 
+from .identity import admit_origin
+
 
 def number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -65,8 +67,8 @@ def read_session(path):
                     warnings.append(f"{file.name}:{line_number}: data after terminal end")
                 if first:
                     first = False
-                    if row["kind"] != "header" or row.get("format") != 2:
-                        raise ValueError(f"{file.name}: expected a format 2 header")
+                    if row["kind"] != "header" or row.get("format") not in (2, 3):
+                        raise ValueError(f"{file.name}: expected a format 2 or 3 header")
                     if header is not None and row != header:
                         raise ValueError(f"{file.name}: header differs between session parts")
                     header = row
@@ -83,11 +85,11 @@ def read_session(path):
                         lost = unbounded_loss = True
                         warnings.append(f"Missing sender seq {previous_seq + 1}..{seq - 1}")
                     previous_seq = seq
-                # Only geometry notifications prove independence from physical input.
-                standalone = row.get("action") == "resize" and row.get("input") is None
-                if row["kind"] == "action" and row.get("dispatch_id") is None and not standalone:
-                    raise ValueError(f"{file.name}:{line_number}: recording lacks exact dispatch identity; "
-                                     "legacy format 2 input cannot be summarized reliably")
+                if row["kind"] == "action" and not admit_origin(row, header["format"]):
+                    warnings.append(f"{file.name}:{line_number}: action origin is unproven; "
+                                    "dispatch identity or autonomous source unavailable")
+                    gaps.append({"from_t": row["t"], "until_t": row["t"],
+                                 "reason": "unknown action origin"})
                 if (row["kind"] == "queue_dropped" or
                     row["kind"] == "skipped" and (row.get("lost_entries", 0) > 0 or row.get("draws_past_bound", 0) > 0) or
                     row["kind"] == "cut" and (row.get("dropped_lines", 0) > 0 or row.get("dropped_bytes", 0) > 0)):

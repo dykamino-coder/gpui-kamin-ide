@@ -13,7 +13,7 @@ from record_session.report import summarize
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("recording", type=Path, help="any surviving part of a format 2 session")
+    parser.add_argument("recording", type=Path, help="any surviving part of a format 2 or 3 session")
     parser.add_argument("--json", action="store_true", help="emit the same summary as JSON")
     args = parser.parse_args()
     try:

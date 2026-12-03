@@ -14,7 +14,7 @@ impl Recorder {
     ) -> Value {
         // The OS time counts only for an action inside an input dispatch,
         // and is never after the dispatch began (its clock is coarser).
-        let dispatch = p.dispatch.or(p.input.map(|i| i.start));
+        let dispatch = p.dispatch;
         let os = p.os.zip(dispatch).map(|(os, start)| os.min(start));
         let began = os.or(dispatch).unwrap_or(p.at);
         let mut line = json!({"t": self.ms(began), "kind": "action"});

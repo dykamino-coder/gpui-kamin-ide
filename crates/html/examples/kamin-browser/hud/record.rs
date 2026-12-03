@@ -1,5 +1,5 @@
 //! Session recording of the test browser, as JSON lines in `records\` next
-//! to the exe (`format` 2). Lines by `kind`:
+//! to the exe (`format` 3). Lines by `kind`:
 //! - `header`: page, window, display, build, machine, the OS event clock step;
 //! - `action`: one action of the owner (hover in/out with the element, press,
 //!   release, wheel, key, resize, open). `t` is when the OS queued its event,
@@ -84,7 +84,7 @@ use std::{
 
 /// Bytes a session's parts may hold on disk (the `end` line aside).
 const LIMIT: u64 = 256 << 20;
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 pub struct Recorder {
     writer: writer::Writer,

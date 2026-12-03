@@ -31,20 +31,24 @@ class SessionTests(unittest.TestCase):
         return path
 
     def test_response_uses_join_and_series_does_not_claim_causality(self):
+        self.header["format"] = 3
         self.write([
             {"kind": "load", "t": 0, "cpu_core_pct": 10, "private_bytes": 1048576},
             {"kind": "action", "seq": 1, "t": 10, "action": "wheel",
              "target": {"tag": "main", "text": "مرحبا • 世界"}, "input": {"start_t": 9}, "dispatch_id": "9000000",
+             "origin": {"kind": "dispatch", "id": "9000000"},
              "response": {"total_ms": 25, "frame_t": 34}},
             {"kind": "action", "seq": 2, "t": 11, "action": "hover",
-             "input": {"start_t": 9}, "dispatch_id": "9000000", "no_response": "no_invalidation"},
+             "input": {"start_t": 9}, "dispatch_id": "9000000", "no_response": "no_invalidation",
+             "origin": {"kind": "dispatch", "id": "9000000"}},
             {"kind": "frame", "seq": 3, "t": 34, "draw_start_t": 12,
              "phases_ms": {"style": 120, "layout": 5}, "draw_ms": 20,
              "present_ms": 2, "draws": [7, 8]},
             {"kind": "rebuild", "seq": 4, "t": 32, "draw": 7, "cause": "wheel",
              "phases_from_t": -93, "phases_ms": {"style": 120, "layout": 5},
              "miss": "viewport", "top": "layout"},
-            {"kind": "action", "seq": 5, "t": 40, "action": "resize"},
+            {"kind": "action", "seq": 5, "t": 40, "action": "resize",
+             "origin": {"kind": "autonomous", "source": "window_geometry", "at_ns": "40000000"}},
             {"kind": "frame", "seq": 6, "t": 50, "draw_start_t": 40,
              "phases_ms": {"layout": 3}, "draw_ms": 4, "present_ms": 1},
             {"kind": "load", "t": 60, "cpu_core_pct": 20, "private_bytes": 2097152},

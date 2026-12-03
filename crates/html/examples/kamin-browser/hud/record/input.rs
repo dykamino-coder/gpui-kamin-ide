@@ -5,6 +5,7 @@
 
 use super::Recorder;
 use crate::app::Browser;
+use crate::origin::Origin;
 use gpui::{
     Context, DispatchPhase, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     Point, ScrollDelta, ScrollWheelEvent, Styled, Window,
@@ -121,13 +122,17 @@ impl Drop for crate::hud::Hud {
 
 impl Browser {
     /// Run `f` on the recorder when a session records.
-    pub fn record(
-        &mut self,
-        window: &Window,
-        f: impl FnOnce(&mut Recorder, Instant, Option<Instant>),
-    ) {
+    pub fn record(&mut self, window: &Window, f: impl FnOnce(&mut Recorder, Instant, Origin)) {
         if let Some(r) = self.hud.recorder.as_mut() {
-            f(r, Instant::now(), window.input_dispatch_start());
+            f(
+                r,
+                Instant::now(),
+                Origin::Dispatch(
+                    window
+                        .input_dispatch_start()
+                        .expect("input listener dispatch"),
+                ),
+            );
         }
     }
 
@@ -160,7 +165,11 @@ impl Browser {
             return;
         };
         let os = (r.os_time)();
-        let dispatch = window.input_dispatch_start();
+        let dispatch = Origin::Dispatch(
+            window
+                .input_dispatch_start()
+                .expect("pointer listener dispatch"),
+        );
         let key = pointed.as_ref().map(|e| e.key);
         if key != r.under {
             let out = r.under;

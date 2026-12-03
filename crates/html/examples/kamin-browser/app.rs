@@ -199,7 +199,12 @@ impl Browser {
         if let Some(r) = self.hud.recorder.as_mut() {
             let fields = serde_json::json!({"viewport": [self.viewport.0, self.viewport.1],
                 "scale": window.scale_factor()});
-            r.action("resize", std::time::Instant::now(), fields);
+            r.action(
+                "resize",
+                std::time::Instant::now(),
+                crate::origin::Origin::current(window, crate::origin::Source::WindowGeometry),
+                fields,
+            );
         }
         if let Some(page) = &self.page {
             let result = page.update(cx, |page, cx| {

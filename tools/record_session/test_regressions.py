@@ -124,14 +124,18 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(session["completeness"], "interrupted")
 
     def test_exact_ns_dispatch_boundaries_and_non_dispatch_rows(self):
-        self.write([
+        rows = [
             {"kind": "action", "t": 10, "action": "move", "dispatch_id": "10000100", "input": {"start_t": 10}},
             {"kind": "action", "t": 10, "action": "hover", "derived": True, "dispatch_id": "10000100", "input": {"start_t": 10}},
             {"kind": "action", "t": 10, "action": "move", "dispatch_id": "10000400", "input": {"start_t": 10}},
             {"kind": "frame", "t": 16, "draw_start_t": 15},
             {"kind": "action", "t": 20, "action": "key", "dispatch_id": "20000000", "input": {"start_t": 20}},
-            {"kind": "action", "t": 30, "action": "resize"},
-            {"kind": "action", "t": 40, "action": "key", "key": "f9", "dispatch_id": "40000000"}])
+            {"kind": "action", "t": 30, "action": "resize", "origin": {"kind": "autonomous", "source": "window_geometry"}},
+            {"kind": "action", "t": 40, "action": "key", "key": "f9", "dispatch_id": "40000000"}]
+        for row in rows:
+            if row.get("dispatch_id"):
+                row["origin"] = {"kind": "dispatch", "id": row["dispatch_id"]}
+        self.write(rows, format_version=3)
         result = self.summary()
         self.assertEqual(result["dispatches"], 4)
         self.assertEqual(result["actions_without_dispatch"], 1)

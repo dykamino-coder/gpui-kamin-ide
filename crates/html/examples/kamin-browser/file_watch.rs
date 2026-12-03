@@ -54,7 +54,13 @@ impl Browser {
                                     .as_ref()
                                     .is_some_and(|path| paths::stamp(path) != this.stamp)
                                 {
-                                    this.reload(window, cx);
+                                    this.reload_from(
+                                        crate::origin::Origin::Autonomous(
+                                            crate::origin::Source::FileWatcher,
+                                        ),
+                                        window,
+                                        cx,
+                                    );
                                 }
                             })
                             .is_err()

@@ -136,9 +136,11 @@ impl Browser {
             );
         for width in viewport::PRESETS {
             controls = controls.child(
-                button(width.to_string(), ("preset", width as usize)).on_click(
-                    cx.listener(move |this, _, window, cx| this.preset(width, window, cx)),
-                ),
+                button(width.to_string(), ("preset", width as usize))
+                    .debug_selector(move || format!("preset-{width}"))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.preset(width, window, cx)),
+                    ),
             );
         }
         div()
