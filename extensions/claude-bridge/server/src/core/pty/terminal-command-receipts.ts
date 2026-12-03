@@ -11,7 +11,8 @@ import { engineDriver } from './engine-drivers'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
-export type TerminalCommandOutcome = { committed: true } | { rejected: true; warning: string }
+export type TerminalCommandOutcome =
+  { committed: true } | { rejected: true; warning: string } | { state: 'uncertain'; warning: string }
 
 export interface PendingCommand {
   id: string
@@ -167,7 +168,7 @@ export function terminalCommandPromptReady(session: PtySession): void {
 
 export function closeTerminalCommands(session: PtySession): void {
   for (const item of [...(pending.get(session) ?? [])])
-    refuseTerminalCommand(session, item.source, 'Session ended before this command completed.', item.id)
+    finish(session, item, { state: 'uncertain', warning: 'Session ended before this command completed.' })
   delivered.delete(session)
   observers.delete(session)
 }

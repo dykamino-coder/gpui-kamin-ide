@@ -64,6 +64,7 @@ export const claudeDriver: EngineDriver = {
     compact: 'compact',
   },
   terminalCommandPromptFallback: ['resume', 'clear'],
+  informationCommands: { help: { closeInput: '\x1b' } },
   userConfiguration: {
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,

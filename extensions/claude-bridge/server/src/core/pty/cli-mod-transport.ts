@@ -11,16 +11,39 @@ type Command =
   | { id: number; kind: 'submit'; text: string; submissionId?: string }
   | { id: number; kind: 'abort'; turnId: string }
   | { id: number; kind: 'arm'; submissionId: string }
-type Pending = { command: Command; claimed: boolean; fallback: () => void; accepted?: () => void }
+  | { id: number; kind: 'information'; command: string; submissionId: string }
+type Pending = {
+  command: Command
+  claimed: boolean
+  fallback: () => void
+  accepted?: () => void
+  inputEpoch?: number
+  closeRequested?: boolean
+  progressAt?: number
+  waiting?: boolean
+}
 export const CLI_MOD_PLUGIN = fileURLToPath(new URL('../../cli-mod', import.meta.url))
 /** The module files of the entry with hook handler conditions (hooks/bridge-conditions.js and what it imports). */
-const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js']
+const CONDITION_MODULES = ['bridge-conditions.js', 'conditions.js', 'transport.js', 'input-delivery.js']
 export const CLI_MOD_VERSION = '2.1.328'
 /** How long an idle /poll is held open. Below the 3 s lease, so a module that
  * stops polling still expires on time. */
 export const POLL_HOLD_MS = 2000
 
 export class CliModTransport {
+  get holdsWhileBusy(): boolean {
+    return !!this.terminalDelivery
+  }
+  /** Set by the driver, not by screen recognition. */
+  informationCommands: Readonly<Record<string, { closeInput: string }>> = {}
+  terminalDelivery?: { needs(text: string): boolean; send(text: string, done: () => void): void }
+  onInputState: (waiting: boolean) => void = () => {}
+  onCloseInformation: (input: string) => void = () => {}
+  private inputEpoch = 0
+  /** A human interaction revokes any outstanding automatic panel-close right. */
+  userInput(): void {
+    this.inputEpoch++
+  }
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
   private server: http.Server
@@ -105,6 +128,28 @@ export class CliModTransport {
           if (data.turnId === null || (typeof data.turnId === 'string' && data.turnId.length < 256)) {
             this.recordTurn(data.turnId)
           }
+          for (const event of Array.isArray(data.inputEvents) ? data.inputEvents.slice(0, 128) : []) {
+            const pending = this.pending.get(event.id)
+            if (!pending?.claimed) continue
+            if (event.state === 'waiting' || event.state === 'ready') {
+              pending.waiting = event.state === 'waiting'
+              pending.progressAt = Date.now()
+              this.onInputState(pending.waiting)
+            }
+            if (event.state === 'close' && pending.command.kind === 'information') {
+              const descriptor = this.informationCommands[pending.command.command]
+              // Consume the close capability once, even if a poll is retried.
+              if (
+                descriptor &&
+                !pending.closeRequested &&
+                pending.inputEpoch === this.inputEpoch &&
+                this.turnId === null
+              ) {
+                pending.closeRequested = true
+                this.onCloseInformation(descriptor.closeInput)
+              }
+            }
+          }
           if (Array.isArray(data.acks)) {
             for (const ack of data.acks.slice(0, 128)) {
               const pending = this.pending.get(ack.id)
@@ -171,6 +216,7 @@ export class CliModTransport {
       // ack reaches us no text has been written, so repeating the same
       // command/id repairs a lost poll response without replaying input.
       if (!pending.claimed || pending.command.kind === 'arm') {
+        pending.progressAt ??= Date.now()
         pending.claimed = true
         commands.push(pending.command)
       }
@@ -203,6 +249,17 @@ export class CliModTransport {
   }
 
   healthy(): boolean {
+    for (const [id, pending] of this.pending) {
+      if (
+        pending.claimed &&
+        pending.progressAt !== undefined &&
+        Date.now() - pending.progressAt > 30_000 &&
+        this.turnId === null
+      ) {
+        this.pending.delete(id)
+        this.onUncertain()
+      }
+    }
     if (this.closed || !this.heartbeat) return false
     if (this.held) return true
     if (Date.now() - this.heartbeat <= 3000) return true
@@ -241,6 +298,16 @@ export class CliModTransport {
 
   submit(text: string, fallback: () => void, submissionId?: string, accepted?: () => void): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
+    const name = /^\s*\/([\w-]+)\s*$/.exec(text)?.[1]
+    if (submissionId && name && this.informationCommands[name]) {
+      const command: Command = { id: ++this.sequence, kind: 'information', command: name, submissionId }
+      this.pending.set(command.id, { command, claimed: false, fallback, accepted, inputEpoch: this.inputEpoch })
+      this.answerHeld()
+      return true
+    }
+    if (submissionId && this.terminalDelivery?.needs(text)) {
+      return this.arm(submissionId, () => this.terminalDelivery!.send(text, () => accepted?.()), fallback)
+    }
     const command: Command = { id: ++this.sequence, kind: 'submit', text, ...(submissionId ? { submissionId } : {}) }
     this.pending.set(command.id, { command, claimed: false, fallback, accepted })
     this.answerHeld()
@@ -269,7 +336,7 @@ export class CliModTransport {
     for (const [id, pending] of this.pending) {
       const command = pending.command
       if (command.kind === 'abort' || command.submissionId !== submissionId) continue
-      if (command.kind === 'submit' && pending.claimed) return false
+      if (command.kind !== 'arm' && pending.claimed) return false
       this.pending.delete(id)
       return true
     }

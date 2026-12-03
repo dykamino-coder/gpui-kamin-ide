@@ -13,6 +13,7 @@ import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from '
 import { replayTerminalCommandReceipts, terminalCommandPromptReady } from './terminal-command-receipts'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '../../shared/jsonl-types'
+import { engineDriver } from './engine-drivers'
 
 const controls = new WeakMap<PtySession, SessionCliControl>()
 
@@ -66,6 +67,24 @@ export class SessionCliControl {
         () => this.busy() && writeInputToSession(session, '\x03'),
       )
     if (mod) {
+      mod.informationCommands = (session.engine && engineDriver(session.engine).informationCommands) ?? {}
+      mod.terminalDelivery = {
+        needs: needsTerminalDelivery,
+        send: (text, done) =>
+          submitCoordinatedText(session, text, (sent) => {
+            if (sent) done()
+          }),
+      }
+      mod.onInputState = (waiting) => {
+        this.osc = waiting ? 'blocked' : 'idle'
+        this.submissions?.waiting(
+          waiting ? 'CLI is waiting for your action. Open the terminal to continue.' : undefined,
+        )
+        this.snapshot()
+      }
+      mod.onCloseInformation = (input) => {
+        if (session.state === 'running' && !session.isRestarting) session.pty.write(input)
+      }
       // A replaced PTY can exit after its successor has taken over the same socket.
       const ownsTerminal = () => session.state === 'running' && !session.isRestarting
       const timeout = setTimeout(() => {
@@ -247,7 +266,10 @@ export class SessionCliControl {
   rawInput(data: string): void {
     // Up can withdraw a native queued item without an addressed receipt. Stop
     // correlating this process rather than attach a later UUID to the wrong ID.
-    if (!isTerminalResponseInput(data)) this.receivedUserInput = true
+    if (!isTerminalResponseInput(data)) {
+      this.receivedUserInput = true
+      this.mod?.userInput()
+    }
     if (data.includes('\r') || data.includes('\n')) this.markSubmission()
     this.submissions?.rawInput(data)
   }
@@ -281,7 +303,8 @@ export class SessionCliControl {
     this.markSubmission()
     // Commands, mentions and attachments too: the queue types them at the
     // CLI's prompt in the user's order, never into the CLI's own queue.
-    if (submissionId && this.holdQueue) return this.submissions!.submit(submissionId, text, userText, prepare)
+    if (submissionId && (this.holdQueue || this.mod))
+      return this.submissions!.submit(submissionId, text, userText, prepare)
     const input = getSessionInputSnapshot(this.session)
     // Engine submit intentionally does not expand mentions, pastes or native commands.
     if (

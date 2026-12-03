@@ -37,6 +37,10 @@ interface Submission {
   terminalStarted?: boolean
 }
 
+function final(item: Submission): boolean {
+  return !!(item.committed || item.rejected || ['read', 'cancelled', 'uncertain'].includes(item.state))
+}
+
 /** A submission an engine switch takes from the leaving CLI. */
 export interface CarriedSubmission {
   id: string
@@ -163,6 +167,13 @@ export class CliSubmissions {
     for (const item of this.items.values()) this.emit(item)
   }
 
+  waiting(warning?: string): void {
+    const item = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
+    if (!item || final(item) || item.warning === warning) return
+    item.warning = warning
+    this.emit(item)
+  }
+
   /** PTY loss has a final outcome too; late transport callbacks become inert. */
   close(): void {
     clearInterval(this.timer)
@@ -170,10 +181,11 @@ export class CliSubmissions {
     if (this.retired) return
     closeTerminalCommands(this.session)
     for (const item of this.items.values()) {
-      if (item.committed || item.rejected || ['read', 'cancelled'].includes(item.state)) continue
+      if (final(item)) continue
       untrackTerminalCommand(this.session, item.id)
-      item.state = 'cancelled'
-      item.rejected = true
+      const notSent = item.state === 'queued' || (item.state === 'sending' && this.mod.withdrawSubmission(item.id))
+      item.state = notSent ? 'cancelled' : 'uncertain'
+      item.rejected = notSent || undefined
       item.warning = 'Session ended before delivery was confirmed.'
       this.emit(item)
     }
@@ -184,7 +196,6 @@ export class CliSubmissions {
 
   /** The text is now the CLI's: its next stored prompt row with that text is its receipt. */
   private handedOff(item: Submission): void {
-    if (this.awaiting.length >= 256) this.awaiting.shift()
     this.awaiting.push({ item, normalized: normalizePrompt(item.text), since: Date.now() })
   }
 
@@ -210,7 +221,7 @@ export class CliSubmissions {
   }
 
   private read(item: Submission, uuid: string): void {
-    if (!this.capable || item.state === 'cancelled' || this.items.get(item.id) !== item) return
+    if (!this.capable || final(item) || this.items.get(item.id) !== item) return
     item.state = 'read'
     item.uuid = uuid
     if (this.dispatching === item.id) this.dispatching = undefined
@@ -219,7 +230,7 @@ export class CliSubmissions {
 
   /** A submission the CLI has not read yet: the session still owes it a turn. */
   pending(): boolean {
-    for (const item of this.items.values()) if (item.state === 'queued' || item.state === 'sending') return true
+    for (const item of this.items.values()) if (!final(item)) return true
     return false
   }
 
@@ -256,7 +267,8 @@ export class CliSubmissions {
     for (const item of this.items.values()) {
       const carried = { id: item.id, text: item.userText, createdAt: item.createdAt }
       if (moved.has(item.id)) out.moved.push(carried)
-      else if (item.state === 'native' || item.state === 'sending') out.returned.push(carried)
+      else if (!final(item)) out.returned.push(carried)
+      untrackTerminalCommand(this.session, item.id)
     }
     this.retired = true
     this.items.clear()
@@ -286,7 +298,7 @@ export class CliSubmissions {
     // Retain a bounded receipt window for reconnect/repeated frames.
     if (this.items.size >= 256) {
       for (const [key, item] of this.items) {
-        if (['read', 'cancelled', 'fallback'].includes(item.state)) {
+        if (final(item) && !this.awaiting.some((wait) => wait.item === item)) {
           this.items.delete(key)
           break
         }
@@ -337,7 +349,8 @@ export class CliSubmissions {
 
   uncertain(): void {
     for (const item of this.items.values()) {
-      if (item.state !== 'native' && item.id !== this.dispatching) continue
+      if (final(item) || (item.state !== 'native' && item.id !== this.dispatching)) continue
+      untrackTerminalCommand(this.session, item.id)
       item.state = 'uncertain'
       item.warning = 'Delivery could not be confirmed. Check the transcript before resending.'
       this.emit(item)
@@ -346,15 +359,7 @@ export class CliSubmissions {
   }
 
   private fallback(item: Submission): void {
-    if (
-      item.committed ||
-      item.rejected ||
-      item.acceptedAt !== undefined ||
-      item.state === 'cancelled' ||
-      item.terminalStarted ||
-      this.retired
-    )
-      return
+    if (final(item) || item.acceptedAt !== undefined || item.terminalStarted || this.retired) return
     item.terminalStarted = true
     item.state = 'fallback'
     item.warning = 'Bridge mod unavailable; using native terminal delivery.'
@@ -367,8 +372,7 @@ export class CliSubmissions {
   }
 
   private accepted(item: Submission, terminal = false): void {
-    if (item.committed || item.rejected || item.acceptedAt !== undefined || item.state === 'cancelled' || this.retired)
-      return
+    if (final(item) || item.acceptedAt !== undefined || this.retired) return
     item.acceptedAt = Date.now()
     item.accepted?.()
     const command = SLASH_COMMAND.test(item.userText)
@@ -376,18 +380,22 @@ export class CliSubmissions {
       item.state = 'fallback'
       trackTerminalCommand(this.session, item.id, item.userText, item.createdAt, (outcome) => {
         // The driver publishes the receipt after closing both owners of this ID.
+        if (final(item) || this.retired) return
         if ('committed' in outcome) {
           item.committed = true
           item.warning = undefined
-        } else {
+        } else if ('rejected' in outcome) {
           item.state = 'cancelled'
           item.rejected = true
+          item.warning = outcome.warning
+        } else {
+          item.state = 'uncertain'
           item.warning = outcome.warning
         }
         if (this.dispatching === item.id) this.dispatching = undefined
         this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
       })
-      if (item.committed || item.rejected) return
+      if (final(item)) return
       if (!sessionStartCommand(item.userText, this.session)) item.committed = true
       if (this.dispatching === item.id) this.dispatching = undefined
       this.emit(item)
@@ -401,6 +409,13 @@ export class CliSubmissions {
 
   private drain(): void {
     const sent = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
+    if (sent && !final(sent) && sent.acceptedAt === undefined && Date.now() - this.handOffAt > 30_000 && !this.busy()) {
+      sent.state = 'uncertain'
+      sent.warning = 'The CLI did not confirm delivery. Check the transcript before resending.'
+      untrackTerminalCommand(this.session, sent.id)
+      this.dispatching = undefined
+      this.emit(sent)
+    }
     if (
       sent?.state === 'sending' &&
       sent.acceptedAt !== undefined &&
@@ -531,6 +546,7 @@ export class CliSubmissions {
             return
           }
           submitCoordinatedText(this.session, item.text, (sent) => {
+            if (final(item) || this.retired) return
             if (!sent) {
               this.dropped(item)
               return

@@ -71,6 +71,9 @@ export interface EngineDriver {
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** A fresh ready prompt without a completion closes these commands as refused. */
   readonly terminalCommandPromptFallback?: readonly string[]
+  /** Built-in informational commands whose panel belongs to this submission.
+   * Never infer ownership from a screen's text, title or layout. */
+  readonly informationCommands?: Readonly<Record<string, { closeInput: string }>>
   /** Files and reload syntax belong to the engine, never to the sync route. */
   readonly userConfiguration?: {
     validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void

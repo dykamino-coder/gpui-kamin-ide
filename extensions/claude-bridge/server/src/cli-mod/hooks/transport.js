@@ -2,14 +2,16 @@
 // The session transport: prompts in, turn lifecycle out. Read receipts need no
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
+import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
 /** @typedef {{id: number, rejected?: boolean}} Ack */
 /** @typedef {{turnId: string | null}} Turn */
-/** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
+/** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
 /** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] */
 export async function exchange($, state, route, wait = false) {
   const acks = state.acks.splice(0)
   const turns = state.turns.splice(0)
+  const inputEvents = state.inputEvents.splice(0)
   try {
     const response = await $.http.fetch(`http://bridge${route}`, {
       socketPath: state.socketPath,
@@ -23,6 +25,7 @@ export async function exchange($, state, route, wait = false) {
         turnId: state.turnId,
         acks,
         turns,
+        inputEvents,
         // The server holds an idle poll open until a command arrives (long poll).
         ...(wait ? { wait: true } : {}),
       }),
@@ -32,6 +35,7 @@ export async function exchange($, state, route, wait = false) {
   } catch (error) {
     state.acks.unshift(...acks)
     state.turns.unshift(...turns)
+    state.inputEvents.unshift(...inputEvents)
     if (state.acks.length + state.turns.length > 512) state.active = false
     throw error
   }
@@ -47,7 +51,10 @@ const IDLE_POLLS = 5
  * @param {import('claude-code').EngineInterface} $ @param {State} state */
 function tick($, state) {
   if (!state.active) return
-  const news = state.acks.length + state.turns.length > 0
+  void advanceInput($, state.inputDelivery, state).catch(() => {
+    /* A missing signal never grants delivery. */
+  })
+  const news = state.acks.length + state.turns.length + state.inputEvents.length > 0
   if (state.polling) {
     if (!state.waiting || state.reporting || !news) return
     state.reporting = true
@@ -71,15 +78,8 @@ async function poll($, state, wait) {
     if (commands.length) state.emptyPolls = 0
     else if (!wait) state.emptyPolls++
     for (const command of commands) {
-      if (command.kind === 'submit' && typeof command.text === 'string') {
-        // Resolves at turn start. Never hold up heartbeat or abort behind it.
-        void $.prompt.submit({ text: command.text, asUser: true }).then(
-          (result) => state.acks.push({ id: command.id, ...(result.drop !== undefined ? { rejected: true } : {}) }),
-          () => state.acks.push({ id: command.id, rejected: true }),
-        )
-      } else if (command.kind === 'arm' && typeof command.submissionId === 'string') {
-        // The handshake proves the module is alive before the server types the text.
-        state.acks.push({ id: command.id })
+      if (command.kind === 'submit' || command.kind === 'arm' || command.kind === 'information') {
+        enqueueInput(state.inputDelivery, command)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
           () => state.acks.push({ id: command.id }),
@@ -87,6 +87,7 @@ async function poll($, state, wait) {
         )
       }
     }
+    await advanceInput($, state.inputDelivery, state)
   } catch {
     // PTY remains alive. Lease expiry on the server activates the legacy path.
   }
@@ -107,6 +108,8 @@ export function createState() {
     version: '',
     acks: [],
     turns: [],
+    inputEvents: [],
+    inputDelivery: createInputDelivery(),
     conditionEnabled: false,
     conditionSeen: null,
     conditionSequence: 0,

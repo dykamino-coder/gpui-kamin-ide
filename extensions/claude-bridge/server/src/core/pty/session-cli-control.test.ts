@@ -4,6 +4,7 @@ import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import { SessionCliControl } from './session-cli-control'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
+import { engineDrivers } from './engine-drivers'
 
 function fixture() {
   const frames: any[] = []
@@ -15,6 +16,7 @@ function fixture() {
     ws: { readyState: 1, bufferedAmount: 0, send: (s: string) => frames.push(JSON.parse(s)) },
   } as unknown as PtySession
   const mod = {
+    holdsWhileBusy: true,
     healthy: () => true,
     submit: vi.fn(() => true),
     abort: vi.fn(() => true),
@@ -28,6 +30,40 @@ const storedPrompt = (content: string, uuid: string) =>
   ({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { role: 'user', content } }) as any
 
 describe('interactive CLI control', () => {
+  it.each(engineDrivers().filter((driver) => !driver.informationCommands))(
+    'retains the native readiness adapter for $id without inventing panel ownership',
+    (driver) => {
+      vi.useFakeTimers()
+      let wait: string | undefined = 'CLI is waiting for your action'
+      const f = fixture()
+      f.control.close()
+      f.session.pty.onData = vi.fn(() => ({ dispose() {} }))
+      f.session.engine = driver.id
+      const control = new SessionCliControl(f.session, undefined, undefined, {
+        holdQueue: true,
+        promptWait: () => wait,
+      })
+      try {
+        control.nativeStatus('idle')
+        control.submit('question', 'native-id')
+        vi.advanceTimersByTime(200_000)
+        expect(f.write).not.toHaveBeenCalled()
+        expect(f.frames.some((frame) => frame.id === 'native-id' && frame.state === 'uncertain')).toBe(false)
+        wait = undefined
+        vi.advanceTimersByTime(1000)
+        expect(f.write).toHaveBeenCalled()
+        const writes = f.write.mock.calls.length
+        control.submit('question', 'native-id')
+        vi.advanceTimersByTime(1000)
+        expect(f.write.mock.calls).toHaveLength(writes)
+        expect(f.write.mock.calls.some(([text]) => text === '\x1b')).toBe(false)
+      } finally {
+        control.close()
+        vi.clearAllTimers()
+        vi.useRealTimers()
+      }
+    },
+  )
   it('silently retains native delivery and OSC when the mod is unavailable', () => {
     vi.useFakeTimers()
     vi.stubEnv('BRIDGE_CLI_MOD', '1')
@@ -186,29 +222,37 @@ describe('interactive CLI control', () => {
       }),
     ])
   })
-  it('sends attachment paths and commands through the terminal without a delivery warning', () => {
-    const f = fixture()
+  it('guards terminal attachment paths and commands with the same ID readiness handshake', () => {
     for (const [id, text] of <[string, string][]>[
       ['att', 'what is in it?\n/tmp/bridge-upload-x/attach.txt'],
       ['win', 'and this?\nC:\\Users\\u\\AppData\\Local\\Temp\\bridge-upload-y\\attach.txt'],
       ['cmd', '/model'],
     ]) {
-      f.frames.length = 0
+      const f = fixture()
       submitTextToSession(f.session, text, id)
-      const receipt = f.frames.find((frame) => frame.type === 'session:submission')
-      expect(receipt).toMatchObject({ id, state: 'sending' })
+      const receipt = f.frames.filter((frame) => frame.type === 'session:submission').at(-1)
+      expect(receipt).toMatchObject({ id, state: id === 'cmd' ? 'fallback' : 'sending' })
       expect(receipt).not.toHaveProperty('warning')
+      expect(f.mod.submit).toHaveBeenCalledWith(
+        text,
+        expect.any(Function),
+        id,
+        expect.any(Function),
+        expect.any(Function),
+      )
+      expect(f.session.pty.write).not.toHaveBeenCalled()
     }
-    expect(f.mod.submit).not.toHaveBeenCalled()
   })
-  it('still warns when an ordinary message falls back to the terminal', () => {
+  it('rejects a new message before delivery when the transport is already unavailable', () => {
     const f = fixture()
     ;(f.mod as { healthy: () => boolean }).healthy = () => false
     submitTextToSession(f.session, 'plain words', 'plain-id')
-    expect(f.frames.find((frame) => frame.type === 'session:submission')).toMatchObject({
+    expect(f.frames.findLast((frame) => frame.type === 'session:submission')).toMatchObject({
       id: 'plain-id',
-      state: 'sending',
-      warning: 'Using native terminal delivery for this message.',
+      state: 'cancelled',
+      rejected: true,
+      warning: 'Not sent: the CLI is not running.',
     })
+    expect(f.write).not.toHaveBeenCalled()
   })
 })

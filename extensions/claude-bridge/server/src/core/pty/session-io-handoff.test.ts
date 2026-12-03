@@ -22,8 +22,14 @@ vi.mock('../conversation/conversation', async (actual) => ({
 import { closeTerminalQueue, submitTextToSession } from './session-io'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { SessionCliControl } from './session-cli-control'
+import type { CliModTransport } from './cli-mod-transport'
 import type { PtySession } from './types'
-import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
+import {
+  driverSettles,
+  hasPendingTerminalCommand,
+  refuseTerminalCommand,
+  settleTerminalCommand,
+} from './terminal-command-receipts'
 
 function fakeSession() {
   const writes: string[] = []
@@ -67,6 +73,46 @@ afterEach(() => {
 })
 
 describe('the history block of a joining engine', () => {
+  it.each([0, 1, 32, 33, 65])(
+    'hands the next question to the mod after a refused command and %i local commands',
+    (count) => {
+      const f = fakeSession()
+      const frames: any[] = []
+      f.session.engine = 'claude'
+      f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
+      const submit = vi.fn((_text: string, _fallback: () => void, _id: string, accepted: () => void) => {
+        accepted()
+        return true
+      })
+      const mod = {
+        holdsWhileBusy: true,
+        healthy: () => true,
+        submit,
+        withdrawSubmission: vi.fn(() => false),
+      } as unknown as CliModTransport
+      const control = new SessionCliControl(f.session, mod)
+      driverSettles(f.session)
+      setSessionPromptReady(f.session, true)
+      submitTextToSession(f.session, '/compact', 'refused')
+      vi.advanceTimersByTime(3000)
+      expect(refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')).toBe(true)
+      for (let i = 0; i < count; i++) {
+        setSessionPromptReady(f.session, true)
+        submitTextToSession(f.session, '/help', `local-${i}`)
+        vi.advanceTimersByTime(3000)
+        expect(frames.filter((frame) => frame.id === `local-${i}` && frame.committed)).toHaveLength(1)
+      }
+      expect(hasPendingTerminalCommand(f.session)).toBe(false)
+      submitTextToSession(f.session, 'the next question', 'question')
+      expect(submit).toHaveBeenCalledTimes(count + 2)
+      expect(submit.mock.calls.at(-1)![0]).toBe('the next question')
+      expect(frames.at(-1)).toMatchObject({ id: 'question', state: 'sending' })
+      control.close()
+      closeTerminalQueue(f.session)
+      clearSessionInputState(f.session)
+    },
+  )
+
   it.each(['resume', 'continue', 'constructor'])(
     'agy /%s releases the following question without a completion source',
     (command) => {

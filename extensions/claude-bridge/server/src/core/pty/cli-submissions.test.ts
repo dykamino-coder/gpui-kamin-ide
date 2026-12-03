@@ -31,6 +31,7 @@ function fixture(busy = true) {
   const mod = {
     healthy: () => true,
     submit: vi.fn(() => true),
+    withdrawSubmission: vi.fn(() => false),
     arm: vi.fn((_: string, accepted: () => void) => {
       armed.push(accepted)
       return true
@@ -57,6 +58,18 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it('bounds an unacknowledged hand-off even while the transport stays healthy', () => {
+    const f = fixture(false)
+    f.queue.submit('unconfirmed', 'a question whose turn never starts')
+    f.queue.submit('next', 'the following question')
+    expect(f.mod.submit).toHaveBeenCalledTimes(1)
+    expect(f.frames.at(-1)).toMatchObject({ id: 'next', state: 'queued' })
+
+    // Transport liveness does not prove progress of this individual send.
+    vi.advanceTimersByTime(187_000)
+    expect(f.frames.filter((frame) => frame.id === 'unconfirmed' && frame.state === 'uncertain')).toHaveLength(1)
+  })
+
   it.each(
     engineDrivers().flatMap((driver) =>
       Object.entries(driver.terminalCommands ?? {}).flatMap(([command, source]) =>
@@ -88,9 +101,17 @@ describe('hybrid message receipts', () => {
     f.armed.forEach((accepted) => accepted())
     expect(settleTerminalCommand(f.session, source, '')).toBe(false)
     expect(refuseTerminalCommand(f.session, source, 'Late refusal')).toBe(false)
-    const receipts = f.frames.filter((frame) => frame.id === 'command' && (frame.committed || frame.rejected))
+    const receipts = f.frames.filter(
+      (frame) => frame.id === 'command' && (frame.committed || frame.rejected || frame.state === 'uncertain'),
+    )
     expect(receipts).toEqual([
-      expect.objectContaining(outcome === 'committed' ? { committed: true } : { rejected: true }),
+      expect.objectContaining(
+        outcome === 'committed'
+          ? { committed: true }
+          : outcome === 'closed'
+            ? { state: 'uncertain' }
+            : { rejected: true },
+      ),
     ])
   })
 
@@ -110,8 +131,15 @@ describe('hybrid message receipts', () => {
     f.armed.forEach((accepted) => accepted())
     vi.advanceTimersByTime(1000)
     for (const id of ['active', 'queued'])
-      expect(f.frames.filter((frame) => frame.id === id && (frame.committed || frame.rejected))).toEqual([
-        expect.objectContaining({ rejected: true, warning: expect.any(String) }),
+      expect(
+        f.frames.filter(
+          (frame) => frame.id === id && (frame.committed || frame.rejected || frame.state === 'uncertain'),
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          ...(id === 'queued' ? { rejected: true } : { state: 'uncertain' }),
+          warning: expect.any(String),
+        }),
       ])
     expect(f.mod.submit).toHaveBeenCalledTimes(writes)
   })
