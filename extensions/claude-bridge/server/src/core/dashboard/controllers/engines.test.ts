@@ -39,6 +39,40 @@ function fixture(kind?: 'api') {
 }
 
 describe('registry-driven administrative inventory', () => {
+  it.each([null, 'pro'])('uses the limits plan only when account/read has no plan (%s)', async (plan) => {
+    const { app, deps } = fixture()
+    vi.mocked(deps.account).mockResolvedValue({ loggedIn: true, error: null, snapshot: { email: null, plan } })
+    vi.mocked(deps.details).mockResolvedValue({
+      accountSnapshot: { email: null, plan: 'plus', windows: [], errors: [], observedAt: '2026-12-03T00:00:00Z' },
+    })
+    const { engines } = (await (await app.request('/api/dashboard/engines?engine=codex')).json()) as any
+    expect(engines[0].details.accountSnapshot.plan).toBe(plan ?? 'plus')
+  })
+  it.each(ADMIN_ENGINES.map(({ id }) => id))(
+    '%s preserves cached clocks for every source group across polls',
+    async (id) => {
+      const { app, deps } = fixture()
+      const source = '2026-12-03T00:00:00.000Z'
+      vi.mocked(deps.cli).mockResolvedValue({ available: true, version: '1', reason: null, observedAt: source })
+      vi.mocked(deps.account).mockResolvedValue({ loggedIn: true, error: null, observedAt: source })
+      vi.mocked(deps.details).mockResolvedValue({
+        models: 3,
+        defaultModel: 'cached',
+        network: { proxy: false },
+        observedAt: { quotas: source, models: source, defaultModel: source, network: source },
+        accountSnapshot: { email: null, plan: 'plus', windows: [], errors: [], observedAt: source },
+      })
+      const read = async () =>
+        ((await (await app.request(`/api/dashboard/engines?engine=${id}`)).json()) as any).engines[0]
+      const first = await read()
+      const second = await read()
+      for (const group of ['auth', 'quotas', 'models', 'defaultModel', 'cli', 'network']) {
+        expect(first.observedAt[group]).toBe(source)
+        expect(second.observedAt[group]).toBe(source)
+      }
+      expect(second.observedAt.settings > first.observedAt.settings).toBe(true)
+    },
+  )
   it.each(
     ADMIN_ENGINES.flatMap(({ id }) =>
       ['signed-out', 'signed-in-empty', 'signed-in-limits', 'request-error', 'cli-unavailable'].map((state) => ({

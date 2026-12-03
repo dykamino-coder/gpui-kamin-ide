@@ -9,6 +9,30 @@ import { codexPlanUsage } from '../pty/session-codex'
 
 const at = '2026-12-02T21:11:34.000Z'
 
+it('preserves a sole feature window and its scope in the same card/chat conversion', () => {
+  const limits = parseCodexRateLimits({
+    rateLimits: {
+      limitName: 'Code review',
+      planType: 'plus',
+      secondary: { usedPercent: 12, windowDurationMins: 10080, resetsAt: 1900000000 },
+    },
+  })
+  const card = codexSnapshot({}, limits)
+  const chat = codexPlanUsage(limits, null, null)
+  expect(card.plan).toBe('plus')
+  expect(card.windows).toHaveLength(1)
+  expect(card.windows[0]).toMatchObject({ scope: 'Code review', label: 'Weekly limit', usedPercent: 12 })
+  expect(chat.windows).toEqual([
+    expect.objectContaining({
+      scope: 'Code review',
+      label: 'Weekly limit',
+      percent: 12,
+      resetsAt: card.windows[0]!.resetsAt,
+    }),
+  ])
+  expect(codexSnapshot({ planType: 'pro' }, limits).plan).toBe('pro')
+})
+
 it('retains the sole unassigned app-server window with its own scope and reset in card and chat', () => {
   const limits = parseCodexRateLimits({
     rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1900000000 } },
@@ -22,7 +46,12 @@ it('retains the sole unassigned app-server window with its own scope and reset i
     }),
   ])
   expect(codexPlanUsage(limits, null, null).windows).toEqual([
-    expect.objectContaining({ percent: 12, resetsAt: card.windows[0]!.resetsAt }),
+    expect.objectContaining({
+      label: card.windows[0]!.label,
+      scope: 'Scope not specified',
+      percent: 12,
+      resetsAt: card.windows[0]!.resetsAt,
+    }),
   ])
 })
 

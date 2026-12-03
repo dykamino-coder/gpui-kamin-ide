@@ -17,7 +17,16 @@ function snapshot(id: DashboardEngine['id'], at: string, fresh: boolean): Dashbo
     enabled: !fresh,
     cli: { available: true, version: null, reason: null },
     account: { loggedIn: !fresh, error: null },
-    observedAt: { auth: at, quotas: at, settings: at, statistics: at },
+    observedAt: {
+      auth: at,
+      quotas: at,
+      settings: at,
+      statistics: at,
+      models: at,
+      defaultModel: at,
+      cli: at,
+      network: at,
+    },
     details: {
       models: fresh ? 42 : 12,
       usage: { inputTokens: fresh ? 42 : 12, outputTokens: 0 },
@@ -71,9 +80,10 @@ for (const { id } of ADMIN_ENGINES)
           const actual = dashboardEngines.value[0]!
           expect(actual.account.loggedIn).toBe(group === 'auth' ? false : true)
           expect(actual.enabled).toBe(group !== 'settings')
-          expect(actual.details!.accountSnapshot!.windows[0]!.usedPercent).toBe(group === 'quotas' ? 42 : 12)
+          expect(actual.details!.quotaSnapshot!.windows[0]!.usedPercent).toBe(group === 'quotas' ? 42 : 12)
           expect(actual.details!.usage!.inputTokens).toBe(group === 'statistics' ? 42 : 12)
-          expect(actual.details!.accountSnapshot!.email).toBe(group === 'auth' ? 'new@example.com' : 'old@example.com')
+          expect(actual.details!.authSnapshot!.email).toBe(group === 'auth' ? 'new@example.com' : 'old@example.com')
+          if (group === 'auth') expect(actual.details!.accountSnapshot!.state).toBe('signed-out')
         })
 
 it('rejects an unstamped group and ignores foreign engines in an addressed reply', async () => {

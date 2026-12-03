@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals'
 import type { DashboardEngine, DashboardEngineId } from '../../../shared/dashboard-engines'
 import { api } from '../services/api-client'
+import { mergeEngineObservation } from '../../../shared/engine-observations'
 
 export const dashboardEngines = signal<DashboardEngine[]>([])
 export const engineAccountsEventAt = signal(0)
@@ -11,64 +12,8 @@ export function mergeEngineSnapshots(incoming: DashboardEngine[], addressed?: st
   const entries = new Map(dashboardEngines.value.map((entry) => [entry.id, entry]))
   for (const next of incoming) {
     if (addressed && next.id !== addressed) continue
-    const previous = entries.get(next.id)
-    const accepts = (group: 'auth' | 'quotas' | 'settings' | 'statistics') => {
-      const at = Date.parse(next.observedAt?.[group] ?? '')
-      const known = Date.parse(previous?.observedAt?.[group] ?? '')
-      return Number.isFinite(at) && (!Number.isFinite(known) || at > known)
-    }
-    const auth = accepts('auth'),
-      quotas = accepts('quotas'),
-      settings = accepts('settings'),
-      statistics = accepts('statistics')
-    if (!previous && !(auth && quotas && settings && statistics)) continue
-    const base = previous ?? next
-    const oldSnapshot = base.details?.accountSnapshot
-    const snapshot = next.details?.accountSnapshot
-    const merged = {
-      windows: [],
-      observedAt: null,
-      errors: [],
-      ...oldSnapshot,
-      ...(quotas ? snapshot : {}),
-      ...(!auth
-        ? {
-            email: oldSnapshot?.email ?? null,
-            plan: oldSnapshot?.plan ?? null,
-            tokenExpiresAt: oldSnapshot?.tokenExpiresAt,
-            signInExpiresAt: oldSnapshot?.signInExpiresAt,
-          }
-        : {
-            email: snapshot?.email ?? null,
-            plan: snapshot?.plan ?? null,
-            tokenExpiresAt: snapshot?.tokenExpiresAt,
-            signInExpiresAt: snapshot?.signInExpiresAt,
-          }),
-      // State and auth errors are derived from the merged auth group by the view.
-      state: undefined,
-      ...(quotas ? { errors: (snapshot?.errors ?? []).filter((error) => error !== next.account.error) } : {}),
-    }
-    entries.set(next.id, {
-      ...base,
-      ...(auth ? { cli: next.cli, account: next.account } : {}),
-      ...(settings ? { enabled: next.enabled } : {}),
-      observedAt: {
-        ...base.observedAt,
-        ...(auth ? { auth: next.observedAt!.auth } : {}),
-        ...(quotas ? { quotas: next.observedAt!.quotas } : {}),
-        ...(settings ? { settings: next.observedAt!.settings } : {}),
-        ...(statistics ? { statistics: next.observedAt!.statistics } : {}),
-      },
-      details: {
-        ...base.details,
-        ...(settings
-          ? { models: next.details?.models, defaultModel: next.details?.defaultModel, network: next.details?.network }
-          : {}),
-        ...(statistics ? { usage: next.details?.usage } : {}),
-        ...(quotas ? { quotas: next.details?.quotas, quotasAt: next.details?.quotasAt } : {}),
-        accountSnapshot: merged,
-      },
-    })
+    const merged = mergeEngineObservation(entries.get(next.id), next)
+    if (merged) entries.set(next.id, merged)
   }
   dashboardEngines.value = [...entries.values()]
 }

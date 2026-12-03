@@ -9,7 +9,7 @@ import { getDb } from '../../stats/database/lifecycle'
 import { engineRollupStats } from '../../stats/database/stats-queries'
 import { emptyAccountSnapshot } from '../../engine/account-snapshot'
 import { accountRequestError } from '../../engine/account-error'
-import { normalizeAccountSnapshot } from '../../../shared/engine-account-snapshot'
+import { projectAccountSnapshot } from '../../../shared/engine-observations'
 import { observationTime } from '../../engine/observation'
 import type { EngineAuthObservation } from '../../engine/admin-driver'
 
@@ -63,6 +63,7 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
           const cli = await deps
             .cli(descriptor.id, fresh)
             .catch(() => ({ available: false, version: null, reason: 'CLI version check failed' }))
+          const cliAt = ('observedAt' in cli && cli.observedAt) || observationTime()
           let account: DashboardEngine['account'] = {
             loggedIn: null,
             error: null,
@@ -80,25 +81,27 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             }
           }
           authAt ??= observationTime()
-          const errors: string[] = []
+          let statisticsError: string | undefined
           let quotasAt = authAt
           let statisticsAt = authAt
+          let modelsAt = observationTime()
+          const absentAt = modelsAt
           const [details, usage, models] = await Promise.all([
             cli.available
               ? deps
                   .details(descriptor.id, fresh)
-                  .catch((error) => ({
+                  .catch((error): NonNullable<DashboardEngine['details']> => ({
                     accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
                   }))
                   .then((value) => {
-                    quotasAt = value.accountSnapshot?.observedAt ?? observationTime()
+                    quotasAt = value.observedAt?.quotas ?? value.accountSnapshot?.observedAt ?? observationTime()
                     return value
                   })
               : Promise.resolve({}),
             deps
               .usage(descriptor.id, start, end)
               .catch((error) => {
-                errors.push(accountRequestError(error, 'Usage history request'))
+                statisticsError = accountRequestError(error, 'Usage history request')
                 return undefined
               })
               .then((value) => {
@@ -106,32 +109,19 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
                 return value
               }),
             descriptor.admin.models === 'history'
-              ? deps.historyModels(descriptor.id).catch(() => undefined)
+              ? deps
+                  .historyModels(descriptor.id)
+                  .catch(() => undefined)
+                  .then((value) => {
+                    modelsAt = observationTime()
+                    return value
+                  })
               : Promise.resolve(undefined),
           ])
           const resultDetails = details as NonNullable<DashboardEngine['details']>
-          if (authSnapshot) {
-            resultDetails.accountSnapshot = {
-              ...(resultDetails.accountSnapshot ?? emptyAccountSnapshot()),
-              email: authSnapshot.email,
-              plan: authSnapshot.plan,
-              tokenExpiresAt: authSnapshot.tokenExpiresAt,
-              signInExpiresAt: authSnapshot.signInExpiresAt,
-            }
-          }
-          if (errors.length) {
-            const snapshot = resultDetails?.accountSnapshot ?? emptyAccountSnapshot()
-            snapshot.errors.push(...errors)
-            if (resultDetails) resultDetails.accountSnapshot = snapshot
-          }
-          resultDetails.accountSnapshot = normalizeAccountSnapshot(
-            resultDetails.accountSnapshot ?? emptyAccountSnapshot(),
-            account,
-            cli,
-          )
           const enabled = deps.enabled(descriptor.id)
           const settingsAt = observationTime()
-          return {
+          const engine: DashboardEngine = {
             id: descriptor.id,
             displayName: descriptor.displayName,
             color: descriptor.color,
@@ -141,12 +131,30 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
             accountSource: descriptor.accountSource,
             runnable: descriptor.runnable,
             enabled,
-            observedAt: { auth: authAt, quotas: quotasAt, settings: settingsAt, statistics: statisticsAt },
+            observedAt: {
+              auth: authAt,
+              quotas: quotasAt,
+              settings: settingsAt,
+              statistics: statisticsAt,
+              models: resultDetails.observedAt?.models ?? modelsAt,
+              defaultModel: resultDetails.observedAt?.defaultModel ?? absentAt,
+              cli: cliAt,
+              network: resultDetails.observedAt?.network ?? absentAt,
+            },
             capabilities: descriptor.admin,
             cli,
             account,
-            details: { ...(models === undefined ? {} : { models }), ...details, ...(usage ? { usage } : {}) },
+            details: {
+              ...(models === undefined ? {} : { models }),
+              ...details,
+              authSnapshot: authSnapshot ?? { email: null, plan: null },
+              quotaSnapshot: resultDetails.accountSnapshot ?? emptyAccountSnapshot(),
+              usage,
+              statisticsError,
+            },
           }
+          engine.details!.accountSnapshot = projectAccountSnapshot(engine)
+          return engine
         },
       ),
     )

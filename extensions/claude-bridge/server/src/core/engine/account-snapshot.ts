@@ -1,6 +1,6 @@
 import type { EngineAccountSnapshot } from '../../shared/engine-account-snapshot'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
-import { limitWindowLabel } from '../../shared/engine-rate-limits'
+import { codexLimitWindows } from '../../shared/engine-rate-limits'
 import type { PlanUsageData } from '../../shared/plan-usage'
 import type { AgyBucket } from '../pty/antigravity-usage'
 
@@ -49,7 +49,7 @@ export function codexSnapshot(
 ): EngineAccountSnapshot {
   const snapshot = emptyAccountSnapshot(error)
   snapshot.email = account.email ?? null
-  snapshot.plan = limits?.planType ?? account.planType ?? null
+  snapshot.plan = account.planType ?? limits?.planType ?? null
   snapshot.observedAt = limits ? new Date(limits.readAt).toISOString() : null
   snapshot.usageAllowed = limits?.usageAllowed ?? null
   snapshot.credits = limits?.credits ?? null
@@ -64,22 +64,7 @@ export function codexSnapshot(
           ]
         : [],
     ) ?? []
-  snapshot.windows =
-    limits?.buckets.flatMap((bucket, b) =>
-      [bucket.primary, bucket.secondary].flatMap((window, i) =>
-        window
-          ? [
-              {
-                id: `${bucket.id ?? b}:${i}`,
-                label: limitWindowLabel(window.windowMinutes, i ? 'Secondary limit' : 'Primary limit'),
-                scope: bucket.name || (bucket.id === 'codex' ? 'All models' : bucket.id || 'Scope not specified'),
-                usedPercent: window.usedPercent,
-                resetsAt: window.resetsAt === null ? null : new Date(window.resetsAt).toISOString(),
-              },
-            ]
-          : [],
-      ),
-    ) ?? []
+  snapshot.windows = limits ? codexLimitWindows(limits).map(({ chatId: _chatId, ...window }) => window) : []
   if (
     limits?.buckets.length &&
     !limits.buckets.some((bucket) => [bucket.primary, bucket.secondary].some((window) => window?.windowMinutes === 300))

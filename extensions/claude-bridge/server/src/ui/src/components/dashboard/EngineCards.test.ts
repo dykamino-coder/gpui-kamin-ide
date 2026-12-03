@@ -235,7 +235,16 @@ beforeEach(() => {
     enabled: engine.runnable && engine.defaultEnabled !== false,
     cli: { available: true, version: 'fixture', reason: null },
     account: { loggedIn: false, error: null },
-    observedAt: { auth: older, quotas: older, settings: older, statistics: older },
+    observedAt: {
+      auth: older,
+      quotas: older,
+      settings: older,
+      statistics: older,
+      models: older,
+      defaultModel: older,
+      cli: older,
+      network: older,
+    },
     details: {
       models: 4,
       defaultModel: 'fixture-model',

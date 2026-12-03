@@ -2,7 +2,18 @@ import type { EngineAccountSnapshot } from './engine-account-snapshot'
 
 /** Administrative inventory includes engines whose execution driver is still pending. */
 export type DashboardEngineId = 'claude' | 'codex' | 'antigravity'
-export type EngineObservationGroup = 'auth' | 'quotas' | 'settings' | 'statistics'
+export const ENGINE_OBSERVATION_GROUPS = [
+  'auth',
+  'quotas',
+  'settings',
+  'statistics',
+  'models',
+  'defaultModel',
+  'cli',
+  'network',
+] as const
+export type EngineObservationGroup = (typeof ENGINE_OBSERVATION_GROUPS)[number]
+export type EngineAccountIdentity = Pick<EngineAccountSnapshot, 'email' | 'plan' | 'tokenExpiresAt' | 'signInExpiresAt'>
 
 export interface EngineAdminCapabilities {
   login: 'terminal' | 'device-code' | 'pending'
@@ -17,6 +28,7 @@ export interface EngineAdminCapabilities {
 }
 
 export interface EngineCliStatus {
+  observedAt?: string
   available: boolean
   version: string | null
   reason: string | null
@@ -35,6 +47,10 @@ export interface EnginePresentation {
 }
 
 export interface EngineCardDetails {
+  /** Source groups. accountSnapshot below is a projection for presentation only. */
+  authSnapshot?: EngineAccountIdentity
+  quotaSnapshot?: EngineAccountSnapshot
+  observedAt?: Partial<Record<EngineObservationGroup, string>>
   accountSnapshot?: EngineAccountSnapshot
   models?: number
   defaultModel?: string
@@ -43,6 +59,7 @@ export interface EngineCardDetails {
   /** When the engine last reported the quotas (ISO time); absent: read live. */
   quotasAt?: string
   usage?: { inputTokens: number; outputTokens: number }
+  statisticsError?: string
   network?: { proxy: boolean; tlsVerify?: boolean }
 }
 

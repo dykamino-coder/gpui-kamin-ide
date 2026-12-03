@@ -4,17 +4,20 @@ import { DEFAULT_SESSION_MODEL } from '../config'
 import { tlsVerificationEnabled } from '../proxy/outbound-tls'
 import { antigravitySnapshot, claudeSnapshot, codexSnapshot } from './account-snapshot'
 import { accountRequestError } from './account-error'
+import { observationTime } from './observation'
 
-async function network(tlsVerify?: boolean): Promise<NonNullable<EngineCardDetails['network']>> {
+async function network(claude = false): Promise<EngineCardDetails> {
   const { injectProxyEnv } = await import('../config/settings')
   const env = { ...process.env } as Record<string, string>
   injectProxyEnv(env)
-  return {
+  const tlsVerify = claude ? tlsVerificationEnabled() : undefined
+  const value = {
     proxy: !!(env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy),
     // Only the Claude upstream goes through the Bridge proxy; the other CLIs make
     // their own connections, so the Bridge does not know their TLS setting.
     ...(tlsVerify === undefined ? {} : { tlsVerify }),
   }
+  return { network: value, observedAt: { network: observationTime() } }
 }
 
 export const claudeCardDriver: EngineAdminDriver = {
@@ -31,14 +34,19 @@ export const claudeCardDriver: EngineAdminDriver = {
     }
   },
   async details(fresh) {
+    const defaultModel = DEFAULT_SESSION_MODEL
+    const defaultModelAt = observationTime()
     const { captureUsage } = await import('../server/utils/usage-capture')
     // The inventory already awaited account(fresh); reuse that exact probe.
     const status = await (await import('./engine-auth')).claudeAuth().status()
     const usage = status.loggedIn ? await captureUsage(fresh) : null
+    const quotasAt = usage?.observedAt ?? status.observedAt ?? observationTime()
+    const connection = await network(true)
     return {
-      defaultModel: DEFAULT_SESSION_MODEL,
+      defaultModel,
       accountSnapshot: claudeSnapshot({}, usage),
-      network: await network(tlsVerificationEnabled()),
+      ...connection,
+      observedAt: { ...connection.observedAt, quotas: quotasAt, defaultModel: defaultModelAt },
     }
   },
 }
@@ -57,12 +65,26 @@ export const codexCardDriver: EngineAdminDriver = {
   async details(fresh) {
     const runtime = (await import('../codex/codex-runtime')).codexRuntime()
     let usageError: string | undefined
+    let quotasAt: string
+    let modelsAt: string
     const [models, limits] = await Promise.all([
-      runtime.recentModels().catch(() => null),
-      (await import('./codex-admin-driver')).codexAccountDriver.limits(fresh).catch((error) => {
-        usageError = accountRequestError(error, 'Usage request')
-        return null
-      }),
+      runtime
+        .recentModelObservation()
+        .catch(() => null)
+        .then((value) => {
+          modelsAt = value?.observedAt ?? observationTime()
+          return value
+        }),
+      (await import('./codex-admin-driver')).codexAccountDriver
+        .limits(fresh)
+        .catch((error) => {
+          usageError = accountRequestError(error, 'Usage request')
+          return null
+        })
+        .then((value) => {
+          quotasAt = value ? new Date(value.readAt).toISOString() : observationTime()
+          return value
+        }),
     ])
     const { limitWindowLabel } = await import('../../shared/engine-rate-limits')
     const quotas = limits?.buckets.flatMap((b) =>
@@ -81,13 +103,15 @@ export const codexCardDriver: EngineAdminDriver = {
           : [],
       ),
     )
-    const defaultModel = models?.find((m) => m.isDefault)?.model
+    const defaultModel = models?.list.find((m) => m.isDefault)?.model
+    const connection = await network()
     return {
       accountSnapshot: codexSnapshot({}, limits, usageError),
-      ...(models ? { models: models.length } : {}),
+      ...(models ? { models: models.list.length } : {}),
       ...(defaultModel ? { defaultModel } : {}),
       ...(quotas?.length ? { quotas } : {}),
-      network: await network(),
+      ...connection,
+      observedAt: { ...connection.observedAt, quotas: quotasAt!, models: modelsAt!, defaultModel: modelsAt! },
     }
   },
 }
@@ -111,7 +135,8 @@ export const antigravityCardDriver: EngineAdminDriver = {
     const signedOut = home.antigravityAccount().loggedIn === false
     // Quotas belong to the signed-in account: none once it is signed out.
     if (signedOut) usage.forgetAntigravityUsage()
-    let models = catalog.lastAntigravityModels()
+    let modelObservation = catalog.antigravityModelObservation()
+    let modelsAt = modelObservation?.observedAt ?? observationTime()
     let usageError: string | undefined
     if (!signedOut) {
       await usage.loadAntigravityUsage(fresh).catch((error) => {
@@ -120,28 +145,36 @@ export const antigravityCardDriver: EngineAdminDriver = {
     }
     if (fresh) {
       const [list] = await Promise.all([
-        catalog.loadAntigravityModels(true).catch(() => null),
+        catalog.loadAntigravityModelObservation(true).catch(() => null),
         signedOut ? null : defaults.loadAntigravityDefaultModel(true).catch(() => null),
       ])
-      models = list ?? models
+      modelObservation = list ?? modelObservation
+      modelsAt = modelObservation?.observedAt ?? modelsAt
     } else {
       if (!catalog.cachedAntigravityModels()) void catalog.loadAntigravityModels().catch(() => {})
       // Answers from its cache while fresh; a failure is not retried for 30 s.
       if (!signedOut) void defaults.loadAntigravityDefaultModel().catch(() => {})
     }
-    const defaultModel = defaults.antigravityDefaultModel()?.id
+    const defaultObservation = defaults.antigravityDefaultModel()
+    const defaultModel = defaultObservation?.id
+    const defaultModelAt = defaultObservation?.observedAt ?? observationTime()
+    const models = modelObservation?.models
     const quota = usage.lastAntigravityUsage()
+    const snapshot = antigravitySnapshot(usage.lastAntigravityBuckets(), usageError)
+    const quotasAt = snapshot.observedAt ?? home.antigravityAccountObservedAt() ?? observationTime()
     // Models as the chat's selector counts them: one per family, its effort
     // variants being levels of it (antigravity-models.ts).
     const families = models
       ? (await import('../pty/antigravity-models')).agyModelEntries(models, undefined).length
       : undefined
+    const connection = await network()
     return {
-      accountSnapshot: antigravitySnapshot(usage.lastAntigravityBuckets(), usageError),
+      accountSnapshot: snapshot,
       ...(families !== undefined ? { models: families } : {}),
       ...(defaultModel ? { defaultModel } : {}),
       ...(quota ? { quotas: quota.buckets, quotasAt: quota.at } : {}),
-      network: await network(),
+      ...connection,
+      observedAt: { ...connection.observedAt, quotas: quotasAt, models: modelsAt, defaultModel: defaultModelAt },
     }
   },
 }
