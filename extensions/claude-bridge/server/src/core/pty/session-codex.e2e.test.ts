@@ -1141,6 +1141,7 @@ describe('codex chat over the Bridge session WebSocket', () => {
       version: '0.160.1-fake',
       reason: null,
       pinned: '0.160.1',
+      observedAt: expect.any(String),
     })
   }, 30_000)
 })

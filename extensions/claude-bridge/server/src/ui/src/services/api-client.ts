@@ -75,12 +75,13 @@ export const api = {
     accountPost<EngineDeviceLogin>(`/api/engines/${encodeURIComponent(id)}/account/login`),
   cancelEngineLogin: (id: string) => accountPost<{ ok: true }>(`/api/engines/${encodeURIComponent(id)}/account/cancel`),
   logoutEngine: (id: string) => accountPost<{ ok: true }>(`/api/engines/${encodeURIComponent(id)}/account/logout`),
-  getEngines: (force = false) => {
+  getEngines: (force = false, engine?: string) => {
     const now = new Date()
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
     const query = new URLSearchParams({ todayStart: start.toISOString(), todayEnd: end.toISOString() })
     if (force) query.set('force', 'true')
+    if (engine) query.set('engine', engine)
     return fetchJson<{ engines: DashboardEngine[] }>(`/api/dashboard/engines?${query}`)
   },
   setEngineEnabled: async (id: DashboardEngineId, enabled: boolean) => {
@@ -94,6 +95,7 @@ export const api = {
       const body = await res.json().catch(() => null)
       throw new Error(typeof body?.error === 'string' ? body.error : `Could not save engine state (HTTP ${res.status})`)
     }
+    return res.json() as Promise<{ id: DashboardEngineId; enabled: boolean; observedAt: string }>
   },
   getMcpReport: () => fetchJson<McpUsageReport>('/api/dashboard/mcp-report'),
   getSessions: () =>

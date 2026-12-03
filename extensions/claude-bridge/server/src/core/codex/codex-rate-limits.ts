@@ -31,7 +31,7 @@ function bucket(raw: unknown): EngineLimitBucket | null {
     secondary: window(s.secondary),
     reached: str(s.rateLimitReachedType),
   }
-  return b.primary || b.secondary ? b : null
+  return b.primary || b.secondary || b.reached ? b : null
 }
 
 /** Normalizes an `account/rateLimits/read` response. */
@@ -41,14 +41,25 @@ export function parseCodexRateLimits(raw: unknown, now = Date.now()): EngineRate
   const buckets: EngineLimitBucket[] = []
   const first = bucket(main)
   const byId = obj(res.rateLimitsByLimitId)
-  // Codex can copy a feature bucket into the legacy single-bucket field.
-  // Prefer an explicitly keyed account over an unlabelled legacy snapshot.
-  const mappedAccount = bucket(byId?.codex)
-  if (first && (first.id !== null || !mappedAccount)) buckets.push(first)
+  // A sole anonymous window remains useful, but has no inferred group. When
+  // keyed windows exist, only their explicit membership describes the account.
+  if (first && (first.id || !Object.keys(byId ?? {}).length)) buckets.push(first)
   for (const [id, value] of Object.entries(byId ?? {})) {
-    if (first?.id === id) continue
     const b = bucket(value)
-    if (b) buckets.push({ ...b, id: b.id ?? id })
+    if (!b) continue
+    const existing = buckets.findIndex((entry) => entry.id === id)
+    if (existing >= 0) {
+      const previous = buckets[existing]!
+      buckets[existing] = {
+        ...previous,
+        ...b,
+        id,
+        name: b.name ?? previous.name,
+        reached: b.reached ?? previous.reached,
+        primary: previous.primary ?? b.primary,
+        secondary: previous.secondary ?? b.secondary,
+      }
+    } else buckets.push({ ...b, id })
   }
   const credits = obj(main?.credits)
   return {

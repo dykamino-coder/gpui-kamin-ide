@@ -32,9 +32,11 @@ import { buildPatchedCatalog, type ModelCatalog } from './model-catalog'
 import { probeCodexNetwork, type CodexNetworkReport } from './network-probe'
 import { currentModels } from './model-list-filter'
 import { parseCodexRateLimits } from './codex-rate-limits'
+import { observationTime } from '../engine/observation'
 import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 
 export interface CodexAccountStatus {
+  observedAt?: string
   loggedIn: boolean
   email: string | null
   planType: string | null
@@ -58,6 +60,7 @@ export interface CodexDeviceLogin {
 
 /** Whether this server can run codex at all (the image ships a pinned binary). */
 export interface CodexAvailability {
+  observedAt?: string
   available: boolean
   /** `codex --version` of the binary Bridge launches, e.g. `0.160.1`. */
   version: string | null
@@ -276,16 +279,16 @@ export class CodexRuntime {
     const probe = this.options.probeVersion
     // A test runtime with an injected app-server and no binary is available.
     if (!probe && this.options.startHost && !this.options.command)
-      return { available: true, version: null, reason: null }
+      return { available: true, version: null, reason: null, observedAt: observationTime() }
     try {
       const output = probe
         ? await probe()
         : await run(this.options.command ?? resolveCodexCommand({ env: this.env }), ['--version'], this.env)
-      return { available: true, version: parseCodexVersion(output), reason: null }
+      return { available: true, version: parseCodexVersion(output), reason: null, observedAt: observationTime() }
     } catch (error) {
       const reason = codexUnavailableReason(error)
       warnLog('codex unavailable', { reason })
-      return { available: false, version: null, reason }
+      return { available: false, version: null, reason, observedAt: observationTime() }
     }
   }
 
@@ -337,6 +340,7 @@ export class CodexRuntime {
       }
       const a = res.account
       const value: CodexAccountStatus = {
+        observedAt: observationTime(),
         loggedIn: a?.type === 'chatgpt',
         email: a?.email ?? null,
         planType: a?.planType ?? null,
@@ -348,6 +352,7 @@ export class CodexRuntime {
       return value
     } catch (error) {
       return {
+        observedAt: observationTime(),
         loggedIn: false,
         email: null,
         planType: null,
@@ -443,7 +448,15 @@ export class CodexRuntime {
     const host = await this.host()
     await host.rpc.request('account/logout')
     this.account = {
-      value: { loggedIn: false, email: null, planType: null, accountType: null, pendingLogin: null, error: null },
+      value: {
+        observedAt: observationTime(),
+        loggedIn: false,
+        email: null,
+        planType: null,
+        accountType: null,
+        pendingLogin: null,
+        error: null,
+      },
       at: Date.now(),
     }
     this.pending = null
@@ -528,6 +541,10 @@ export class CodexRuntime {
   // ── Models ─────────────────────────────────────────────────────────────
 
   async models(): Promise<CodexModelOption[]> {
+    return (await this.readModels()).list
+  }
+
+  private async readModels(): Promise<NonNullable<CodexRuntime['modelList']>> {
     const host = await this.host()
     const out: Array<
       CodexModelOption & { hidden: boolean; upgrade: string | null; upgradeInfo: { model?: string | null } | null }
@@ -573,17 +590,22 @@ export class CodexRuntime {
     const list = currentModels(out).map(
       ({ hidden: _hidden, upgrade: _upgrade, upgradeInfo: _info, ...option }) => option,
     )
-    this.modelList = { at: Date.now(), list }
-    return list
+    const observation = { at: Date.now(), observedAt: observationTime(), list }
+    this.modelList = observation
+    return observation
   }
 
-  private modelList: { at: number; list: CodexModelOption[] } | undefined
+  private modelList: { at: number; observedAt: string; list: CodexModelOption[] } | undefined
+
+  async recentModelObservation(maxAgeMs = 10 * 60_000): Promise<NonNullable<CodexRuntime['modelList']>> {
+    if (this.modelList && Date.now() - this.modelList.at < maxAgeMs) return this.modelList
+    return this.readModels()
+  }
 
   /** The catalog for a chat's model line: the last list when it is recent
    *  (the selector usually just read it), else one `model/list`. */
   async recentModels(maxAgeMs = 10 * 60_000): Promise<readonly CodexModelOption[]> {
-    if (this.modelList && Date.now() - this.modelList.at < maxAgeMs) return this.modelList.list
-    return this.models()
+    return (await this.recentModelObservation(maxAgeMs)).list
   }
 
   /** The catalog entry of `model` from the last list read, if any. */

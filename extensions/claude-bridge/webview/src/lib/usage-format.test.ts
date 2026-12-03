@@ -19,6 +19,14 @@ const USAGE: SessionUsage = {
 }
 
 describe('usage-format', () => {
+  it.each(['Code review', 'Scope not specified'])('names the window scope in the chat label and tooltip: %s', scope => {
+    const items = usageItems({ ...USAGE, contextPercent: null, windows: [{ id: 'seven_day', label: 'Weekly limit', scope, percent: 12, resetsAt: iso(86400_000) }] }, NOW)
+    expect(items).toHaveLength(1)
+    expect(items[0]!.label).toBe(`${scope} · 7d`)
+    expect(items[0]!.title).toContain(`${scope} · Weekly limit`)
+    expect(items[0]!.percent).toBe(12)
+    expect(items[0]!.reset).not.toBe('')
+  })
   it('formats percent and relative resets', () => {
     expect(formatPercent(7.4)).toBe('7%')
     expect(formatReset(iso(42 * 60_000), NOW)).toBe('in 42m')

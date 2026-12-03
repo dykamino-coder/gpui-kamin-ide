@@ -5,23 +5,11 @@ import { ErrorLog } from './components/errors/ErrorLog'
 import { TokenSessionsList, TokensStatsGrid } from './components/dashboard/StatsCard'
 import { selectedTokenId, selectTokenId } from './signals/ui'
 import { Modal } from './components/shared'
-import {
-  serverHealth,
-  serverStats,
-  serverStatus,
-  isConnected,
-  ptySessions,
-  cachedAccount,
-  accountCheckedAt,
-  cachedUsage,
-} from './signals/server'
+import { serverHealth, serverStats, serverStatus, isConnected, ptySessions } from './signals/server'
 import { errorLog, clearErrors, capturedLog } from './signals/requests'
 import { api } from './services/api-client'
 import { wsClient } from './services/ws-client'
-import type { UsageData, AccountInfo } from './services/api-client'
-import { UsageBars } from './components/dashboard/UsageBars'
 import { EngineCards } from './components/dashboard/EngineCards'
-import { dashboardEngines } from './signals/engines'
 import { UsageChart } from './components/dashboard/UsageChart'
 import { SpendChart } from './components/dashboard/SpendChart'
 import { ApiErrorsCard } from './components/dashboard/ApiErrorsCard'
@@ -63,11 +51,6 @@ function SelectedTokenModal() {
 }
 const healthRefreshing = signal(false)
 const healthPrompt = signal('Say hi briefly (one short sentence)')
-const accountRefreshing = signal(false)
-const accountData = signal<AccountInfo | null>(null)
-const usageData = signal<UsageData | null>(null)
-const usageLoading = signal(false)
-const authStatus = signal<{ loggedIn: boolean; authMethod?: string } | null>(null)
 
 function handleHealthRefreshClick() {
   showHealthModal.value = true
@@ -84,41 +67,11 @@ function handleRunHealthCheck() {
     })
 }
 
-function handleAccountRefresh(force = true) {
-  accountRefreshing.value = true
-  api
-    .getAccount(force)
-    .then((data) => {
-      accountData.value = data
-    })
-    .catch(() => {})
-    .finally(() => {
-      accountRefreshing.value = false
-      accountCheckedAt.value = new Date()
-    })
-  usageLoading.value = true
-  api
-    .getUsage(force)
-    .then((data) => {
-      usageData.value = data
-    })
-    .catch(() => {})
-    .finally(() => {
-      usageLoading.value = false
-    })
-}
-
 export function SingleDashboard() {
   const health = serverHealth.value
   const stats = serverStats.value
   const connected = isConnected.value
   const sessions = ptySessions.value
-
-  // Sync usage from WS push
-  const wsUsage = cachedUsage.value as UsageData | null
-  if (wsUsage && wsUsage !== usageData.value) {
-    usageData.value = wsUsage
-  }
 
   const [_tick, setTick] = useState(0)
   useEffect(() => {
@@ -213,20 +166,10 @@ export function SingleDashboard() {
       refreshSessionStats()
     }, 5000)
 
-    // Load usage immediately (don't wait for auth)
-    api
-      .getUsage()
-      .then((d) => {
-        usageData.value = d
-      })
-      .catch(() => {})
-
     api
       .getAuthStatus()
       .then((data) => {
-        authStatus.value = data
         if (data.loggedIn) {
-          handleAccountRefresh(false)
           if (!serverHealth.value) {
             healthRefreshing.value = true
             api
@@ -240,21 +183,11 @@ export function SingleDashboard() {
       })
       .catch(() => {})
 
-    if (cachedAccount.value && !accountData.value) {
-      const ca = cachedAccount.value
-      accountData.value = {
-        email: ca.email || null,
-        plan: ca.subscriptionType || null,
-        organization: ca.organization || null,
-      } as any
-    }
     return () => {
       wsClient.onReconnect = null
       clearInterval(statsTimer)
     }
   }, [])
-
-  const isLoggedIn = authStatus.value?.loggedIn === true
 
   const sessionsStatus = sessions.length > 0 ? 'ok' : 'warning'
   // Derive a few useful breakdowns from the live PTY session list so the
@@ -292,65 +225,9 @@ export function SingleDashboard() {
     { label: 'Last Activity', value: lastActivityAgo, color: 'var(--text-muted)' },
   ]
 
-  const acct = accountData.value
-  const loginEndsAt = acct?.loginExpiresAt ? Date.parse(acct.loginExpiresAt) : NaN
-  const accountItems = !isLoggedIn
-    ? [
-        { label: 'Status', value: 'Not authenticated', color: 'var(--accent-red)' },
-        { label: 'Auth', value: authStatus.value?.authMethod || 'none' },
-      ]
-    : acct
-      ? [
-          { label: 'Email', value: acct.email || '—' },
-          { label: 'Plan', value: acct.plan || '—' },
-          ...(acct.expiresAt
-            ? [
-                {
-                  label: 'Token Expires',
-                  value: new Date(acct.expiresAt).toLocaleString(),
-                  color:
-                    acct.expiresAt < Date.now()
-                      ? 'var(--accent-red)'
-                      : acct.expiresAt < Date.now() + 86400000
-                        ? 'var(--accent-yellow)'
-                        : undefined,
-                },
-              ]
-            : []),
-          ...(Number.isFinite(loginEndsAt)
-            ? [
-                {
-                  label: 'Sign-in Ends',
-                  value: new Date(loginEndsAt).toLocaleString(),
-                  // The CLI starts warning 10 days before the stored sign-in ends.
-                  color:
-                    loginEndsAt < Date.now()
-                      ? 'var(--accent-red)'
-                      : loginEndsAt < Date.now() + 10 * 86400000
-                        ? 'var(--accent-yellow)'
-                        : undefined,
-                },
-              ]
-            : []),
-        ]
-      : [{ label: 'Status', value: accountRefreshing.value ? 'Checking...' : 'Unavailable' }]
-
   return (
     <div class={styles.dashboard}>
-      <EngineCards
-        refreshAccount={(engine) => {
-          if (engine.accountSource === 'dashboard-account') handleAccountRefresh(true)
-        }}
-        accountDetails={(engine) =>
-          engine.accountSource === 'dashboard-account' && engine.account.loggedIn
-            ? {
-                items: accountItems,
-                quotaSummary: usageData.value?.windows?.length ? 'Account details' : '—',
-                content: <UsageBars usage={usageData.value} loading={usageLoading.value} />,
-              }
-            : undefined
-        }
-      />
+      <EngineCards />
       {/* Status Cards */}
       <div class={styles.statusRow}>
         <StatusCard

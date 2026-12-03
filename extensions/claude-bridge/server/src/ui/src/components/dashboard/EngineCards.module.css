@@ -146,3 +146,57 @@
 .accountDetails .secondary {
   margin-top: 12px;
 }
+.limits {
+  display: grid;
+  gap: 18px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-primary);
+}
+.limit {
+  min-width: 0;
+}
+.limitHeading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.limitHeading span {
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+.scope,
+.reset,
+.observed {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.scope {
+  margin: 2px 0 6px;
+}
+.reset {
+  margin-top: 6px;
+}
+.track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+}
+.track span {
+  display: block;
+  height: 100%;
+  background: var(--accent-blue);
+  border-radius: inherit;
+}
+.observed {
+  border-top: 1px solid var(--border-primary);
+  padding-top: 12px;
+}
+.limits .error {
+  margin: 0;
+}
