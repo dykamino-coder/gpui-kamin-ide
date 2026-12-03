@@ -2,7 +2,7 @@
 // before HTTP handles / WS acknowledgements; transport loss never repeats a tool.
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
 import { errorLog } from '../logging'
 
@@ -71,10 +71,13 @@ export function taskDeadline(task: TaskRecord): number {
 export class McpTaskStore {
   private records = new Map<string, TaskRecord>()
   private sizes = new Map<string, number>()
-  private bytes = 0
   private tail: Promise<unknown> = Promise.resolve()
   private queued = 0
   private loaded = false
+  private unreadable = new Set<string>()
+  private reservationOwners = new Map<string, string>()
+  private settledReservations = new Set<string>()
+  private pendingDeletion = new Set<string>()
   private inlineOwners = new Map<string, string>()
   /** Full records kept only in memory: a foreground command that settles
    *  within the grace window never touches the disk. `persist` writes one when
@@ -103,19 +106,48 @@ export class McpTaskStore {
     return result
   }
   private async load(): Promise<void> {
-    if (this.loaded) return
-    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
-    const files = (await fs.readdir(this.directory)).filter((name) => /^[a-f0-9-]{36}\.json$/.test(name))
-    const loaded = new Map<string, TaskRecord>()
-    const sizes = new Map<string, number>()
-    let bytes = 0
-    for (const name of files) {
+    if (!this.loaded) {
+      await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
+      for (const name of await fs.readdir(this.directory)) {
+        if (/^[a-f0-9-]{36}\.json$/.test(name)) this.unreadable.add(name)
+        const owner = /^([a-f0-9-]{36})\.([a-f0-9]{64})\.(owner|settled)$/.exec(name)
+        if (owner) {
+          this.reservationOwners.set(owner[1]!, owner[2]!)
+          if (owner[3] === 'settled') this.settledReservations.add(owner[1]!)
+        }
+      }
+      this.loaded = true
+      for (const id of this.reservationOwners.keys()) {
+        if (this.unreadable.has(`${id}.json`)) continue
+        try {
+          await this.removeOwner(id)
+        } catch (error) {
+          errorLog('Orphan task reservation cleanup failed', { taskId: id, error: String(error) })
+        }
+      }
+    }
+    for (const name of this.unreadable) {
       const file = path.join(this.directory, name)
+      let size: number
+      let text: string
+      let task: TaskRecord
       try {
-        const size = (await fs.stat(file)).size
+        size = (await fs.stat(file)).size
+        text = size > TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192 ? '' : await fs.readFile(file, 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          this.unreadable.delete(name)
+          continue
+        }
+        // Unreadable is not corrupt. Retain the original name and retry on the
+        // next operation, without preventing healthy neighbours from running.
+        errorLog('Task record read failed; will retry', { file, error: String(error) })
+        continue
+      }
+      try {
         if (size > TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192)
           throw new Error('Task storage byte capacity exceeded')
-        const task = JSON.parse(await fs.readFile(file, 'utf8')) as TaskRecord
+        task = JSON.parse(text) as TaskRecord
         if (
           !task ||
           task.taskId + '.json' !== name ||
@@ -135,33 +167,67 @@ export class McpTaskStore {
           !['working', 'completed', 'failed', 'cancelled'].includes(task.status)
         )
           throw new Error('Invalid task record')
-        loaded.set(task.taskId, this.metadata(task))
-        sizes.set(task.taskId, size)
-        bytes += size
       } catch (error) {
         errorLog('Task record unavailable; isolating from delivery', { file, error: String(error) })
         try {
           await fs.rename(file, file + '.invalid')
+          this.unreadable.delete(name)
+          await this.removeOwner(name.slice(0, -5))
         } catch (quarantineError) {
           errorLog('Task record quarantine failed; retained for retry after restart', {
             file,
             error: String(quarantineError),
           })
         }
+        continue
+      }
+      if (this.now() >= Date.parse(task.createdAt) + task.ttlMs) {
+        this.pendingDeletion.add(task.taskId)
+        this.unreadable.delete(name)
+        continue
+      }
+      try {
+        // Re-admit live work, but never make a readable result depend on an
+        // auxiliary metadata write (including upgrades from legacy JSON).
+        if (task.status === 'working') {
+          const working = [...this.records.values()].filter((record) => record.status === 'working')
+          const inline = [...this.inlineOwners.values()]
+          if (
+            working.length + inline.length >= TASK_LIMITS.active ||
+            working.filter((record) => record.owner === task.owner).length +
+              inline.filter((owner) => owner === task.owner).length >=
+              TASK_LIMITS.activePerOwner
+          )
+            throw new TaskAdmissionError('active_owner')
+        }
+        this.index(task, size)
+        this.unreadable.delete(name)
+      } catch (error) {
+        errorLog('Task recovery admission deferred; will retry', { file, error: String(error) })
       }
     }
-    if (loaded.size > TASK_LIMITS.retained || bytes > TASK_LIMITS.bytes)
-      throw new Error('Task storage capacity exceeded')
-    this.records = loaded
-    this.sizes = sizes
-    this.bytes = bytes
-    this.loaded = true
+    for (const task of this.records.values()) {
+      if (this.memory.has(task.taskId)) continue
+      if (
+        !this.reservationOwners.has(task.taskId) ||
+        (task.status !== 'working' && !this.settledReservations.has(task.taskId))
+      )
+        await this.repairReservation(task)
+    }
   }
   private async expire(): Promise<void> {
     for (const [id, task] of this.records) {
       if (this.now() < Date.parse(task.createdAt) + task.ttlMs) continue
+      this.memory.delete(id)
+      this.records.delete(id)
+      this.sizes.delete(id)
+      this.wake(id)
+      this.pendingDeletion.add(id)
+    }
+    for (const id of this.pendingDeletion) {
       try {
         await this.remove(id)
+        this.pendingDeletion.delete(id)
       } catch (error) {
         errorLog('Task expiry failed; will retry', { taskId: id, error: String(error) })
       }
@@ -172,8 +238,8 @@ export class McpTaskStore {
       await fs.unlink(path.join(this.directory, `${id}.json`)).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
       })
+    await this.removeOwner(id)
     this.records.delete(id)
-    this.bytes -= this.sizes.get(id) ?? 0
     this.sizes.delete(id)
     this.wake(id)
   }
@@ -203,9 +269,19 @@ export class McpTaskStore {
   private checkActive(owner: string): void {
     const working = [...this.records.values()].filter((task) => task.status === 'working')
     const inlines = [...this.inlineOwners.values()]
-    if (working.length + inlines.length >= TASK_LIMITS.active) throw new TaskAdmissionError('active_global')
+    // Owner reservations survive payload read failures. Legacy unknown owners
+    // reserve global capacity; their later recovery must pass admission again.
+    const unknownRecords = [...this.unreadable].filter((name) => !this.settledReservations.has(name.slice(0, -5)))
+    const unknown = unknownRecords.length
+    const ownerHash = this.ownerHash(owner)
+    const unknownOwner = unknownRecords.filter(
+      (name) => this.reservationOwners.get(name.slice(0, -5)) === ownerHash,
+    ).length
+    if (working.length + inlines.length + unknown >= TASK_LIMITS.active) throw new TaskAdmissionError('active_global')
     if (
-      working.filter((task) => task.owner === owner).length + inlines.filter((id) => id === owner).length >=
+      working.filter((task) => task.owner === owner).length +
+        inlines.filter((id) => id === owner).length +
+        unknownOwner >=
       TASK_LIMITS.activePerOwner
     )
       throw new TaskAdmissionError('active_owner')
@@ -233,7 +309,6 @@ export class McpTaskStore {
   }
   private index(task: TaskRecord, size: number): void {
     this.records.set(task.taskId, this.metadata(task))
-    this.bytes += size - (this.sizes.get(task.taskId) ?? 0)
     this.sizes.set(task.taskId, size)
     if (task.status !== 'working') this.wake(task.taskId)
   }
@@ -252,7 +327,10 @@ export class McpTaskStore {
     const size = this.admit(task, text)
     const file = path.join(this.directory, `${task.taskId}.json`)
     const temporary = file + '.tmp'
+    const newReservation = !this.reservationOwners.has(task.taskId)
+    let published = false
     try {
+      await this.reserveOwner(task)
       const handle = await fs.open(temporary, 'w', 0o600)
       try {
         await handle.writeFile(text)
@@ -261,21 +339,84 @@ export class McpTaskStore {
         await handle.close()
       }
       await fs.rename(temporary, file)
+      published = true
       // POSIX rename durability needs the directory entry flushed as well.
-      if (process.platform !== 'win32') {
-        const dir = await fs.open(this.directory, 'r')
-        try {
-          await dir.sync()
-        } finally {
-          await dir.close()
-        }
-      }
+      await this.syncDirectory()
     } finally {
       await fs.unlink(temporary).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
       })
+      if (!published && newReservation) await this.removeOwner(task.taskId)
     }
     this.index(task, size)
+    if (task.status !== 'working') await this.repairReservation(task)
+  }
+  private ownerHash(owner: string): string {
+    return createHash('sha256').update(owner).digest('hex')
+  }
+  private async reserveOwner(task: TaskRecord): Promise<void> {
+    const hash = this.ownerHash(task.owner)
+    const known = this.reservationOwners.get(task.taskId)
+    if (known) {
+      if (known !== hash) throw new Error('Task owner reservation mismatch')
+      return
+    }
+    const file = path.join(this.directory, `${task.taskId}.${hash}.owner`)
+    try {
+      const handle = await fs.open(file, 'w', 0o600)
+      try {
+        await handle.sync()
+      } finally {
+        await handle.close()
+      }
+      await this.syncDirectory()
+    } catch (error) {
+      // The path is known before the in-memory reservation exists.
+      await fs.unlink(file).catch((cleanupError: NodeJS.ErrnoException) => {
+        if (cleanupError.code !== 'ENOENT')
+          errorLog('Task reservation rollback failed', { file, error: String(cleanupError) })
+      })
+      throw error
+    }
+    this.reservationOwners.set(task.taskId, hash)
+  }
+  private async syncDirectory(): Promise<void> {
+    if (process.platform !== 'win32') {
+      const directory = await fs.open(this.directory, 'r')
+      try {
+        await directory.sync()
+      } finally {
+        await directory.close()
+      }
+    }
+  }
+  private async repairReservation(task: TaskRecord): Promise<void> {
+    try {
+      await this.reserveOwner(task)
+      if (task.status === 'working' || this.settledReservations.has(task.taskId)) return
+      const prefix = path.join(this.directory, `${task.taskId}.${this.ownerHash(task.owner)}`)
+      try {
+        await fs.rename(prefix + '.owner', prefix + '.settled')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        // A previous rename may have succeeded before directory sync failed.
+        await fs.stat(prefix + '.settled')
+      }
+      await this.syncDirectory()
+      this.settledReservations.add(task.taskId)
+    } catch (error) {
+      errorLog('Task reservation metadata repair failed; will retry', { taskId: task.taskId, error: String(error) })
+    }
+  }
+  private async removeOwner(id: string): Promise<void> {
+    const hash = this.reservationOwners.get(id)
+    if (!hash) return
+    for (const suffix of ['owner', 'settled'])
+      await fs.unlink(path.join(this.directory, `${id}.${hash}.${suffix}`)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    this.reservationOwners.delete(id)
+    this.settledReservations.delete(id)
   }
   private wake(id: string): void {
     const waiters = this.settledWaiters.get(id)

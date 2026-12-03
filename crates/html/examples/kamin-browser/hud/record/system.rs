@@ -27,8 +27,10 @@ pub fn header(page: Option<&Path>, viewport: (f32, f32), window: &Window, cx: &A
         "display": display,
         "refresh_hz": refresh_hz(),
         "os_event_clock_step_ms": os_clock_step_ms(),
+        "os_event_clock_step_source": "nominal_system_time_increment_not_measured",
         "build": {"version": env!("CARGO_PKG_VERSION"),
-            "profile": if cfg!(debug_assertions) { "debug" } else { "release" }},
+            "debug_assertions": cfg!(debug_assertions),
+            "optimization_profile": "unknown_use_build_provenance"},
         "hardware": {
             "cpu": cpu_name(),
             "logical_cores": std::thread::available_parallelism().map_or(0, |n| n.get()),
@@ -60,28 +62,14 @@ pub fn os_event_time() -> Option<Instant> {
     None
 }
 
-/// The step of the tick clock OS event times are read on, measured as the
-/// time between two of its changes (at most 100 ms spent).
+/// Nominal system tick increment. Never spin on the UI thread to measure it.
 #[cfg(windows)]
 fn os_clock_step_ms() -> Option<f64> {
-    use windows::Win32::System::SystemInformation::GetTickCount;
-    let start = Instant::now();
-    // Reads the system tick count; no memory is passed.
-    #[allow(unused_unsafe)]
-    let tick = || unsafe { GetTickCount() };
-    let next = |from: u32| {
-        let mut now = tick();
-        while now == from {
-            if start.elapsed() > Duration::from_millis(100) {
-                return None;
-            }
-            now = tick();
-        }
-        Some((now, Instant::now()))
-    };
-    let (first, at) = next(tick())?;
-    let (_, then) = next(first)?;
-    Some((then - at).as_secs_f64() * 1000.)
+    use windows::Win32::System::SystemInformation::GetSystemTimeAdjustment;
+    let (mut adjustment, mut increment, mut disabled) = (0, 0, Default::default());
+    // All outputs point to this stack frame; the API does not retain them.
+    unsafe { GetSystemTimeAdjustment(&mut adjustment, &mut increment, &mut disabled) }.ok()?;
+    Some(f64::from(increment) / 10_000.)
 }
 
 #[cfg(not(windows))]
