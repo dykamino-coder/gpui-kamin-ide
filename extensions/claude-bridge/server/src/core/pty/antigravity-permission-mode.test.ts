@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { antigravityPermissionMode } from './antigravity-permission-mode'
+import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { CommandRefusalScreen } from './command-refusal-screen'
 
 describe('native Antigravity permission footer', () => {
@@ -38,15 +38,19 @@ describe('native Antigravity permission footer', () => {
         const mode = antigravityPermissionMode(lines)
         if (mode) observe(mode)
       },
-      (lines) => !!antigravityPermissionMode(lines),
+      (lines) => antigravityPromptFrame(lines) && !!antigravityPermissionMode(lines),
     )
     try {
-      screen.output('? for shortcuts       plan · Gemini')
+      const prompt = '\r\n─────────────────────────\r\n>\r\n─────────────────────────\r\n'
+      screen.output(prompt + '? for shortcuts       plan · Gemini')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['plan'])
       screen.output('\r\x1b[22C\x1b[Kauto · Gemini')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['auto'])
       observe.mockClear()
-      screen.output('\x1b[2J\x1b[H? for shortcuts plan · Gemini\r\nold history\r\n? for shortcuts au')
+      screen.output('\x1b[2J\x1b[H? for shortcuts plan · Gemini')
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(observe).not.toHaveBeenCalled()
+      screen.output('\r\nold history' + prompt + '? for shortcuts au')
       await new Promise((resolve) => setTimeout(resolve, 30))
       expect(observe).not.toHaveBeenCalled()
       screen.output('\r\x1b[K? for shortcuts       accept-edits · Gemini')

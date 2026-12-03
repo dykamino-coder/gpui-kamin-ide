@@ -96,7 +96,7 @@ export class WorkspacePresentation {
       if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
         receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true }
       this.submissions.set(key, { ...frame, args: [args[0], receipt] })
-      if (receipt.rejected && this.submittedHere.has(key) &&
+      if (!args[1].snapshot && receipt.rejected && this.submittedHere.has(key) &&
           !(previous?.[1] as SubmissionUpdate)?.rejected &&
           (previous?.[1] as SubmissionUpdate)?.state !== 'cancelled')
         this.restoreRejected?.(args[0], receipt.text ?? '')

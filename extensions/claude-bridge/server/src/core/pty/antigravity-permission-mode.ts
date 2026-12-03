@@ -1,5 +1,15 @@
 /** agy 1.5.20 renders the active mode in the bottom prompt footer. During
  * tools it replaces the shortcuts hint with "esc to cancel". */
+export function antigravityPromptFrame(lines: readonly string[]): boolean {
+  for (let n = lines.length - 2; n >= 1; n--) {
+    if (/^\s*>/.test(lines[n]!) && /^\s*─{4,}\s*$/.test(lines[n - 1]!)) {
+      const bottom = lines.findIndex((line, i) => i > n && /^\s*─{4,}\s*$/.test(line))
+      if (bottom > n && lines.slice(bottom + 1).some((line) => /\S/.test(line))) return true
+    }
+  }
+  return false
+}
+
 export function antigravityPermissionMode(lines: readonly string[]): string | undefined {
   const bottom = [...lines].reverse().find((line) => line.trim())
   const footer = bottom && /^\s*(?:\? for shortcuts|esc to cancel)\s*(.*\S)\s*$/.exec(bottom)?.[1]

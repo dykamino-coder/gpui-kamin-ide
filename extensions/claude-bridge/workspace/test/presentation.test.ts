@@ -13,7 +13,11 @@ test(`first refusal restores only its sender's draft (local=${local}, snapshot=$
   state.observe({ ...refusal, args: [...refusal.args] })
   state.observe({ ...refusal, args: [...refusal.args] })
   state.snapshot(); state.snapshot()
-  assert.deepEqual(restored, local ? [['tab', 'one\ntwo\nthree\nfour']] : [])
+  assert.deepEqual(restored, local && !snapshot ? [['tab', 'one\ntwo\nthree\nfour']] : [])
+  // A reconnect snapshot consumes terminal state, never turning a duplicate
+  // live event into a new refusal (the host runs before webview draft handling).
+  state.observe({ ...refusal, args: ['tab', { ...refusal.args[1], snapshot: false }] })
+  assert.equal(restored.length, local && !snapshot ? 1 : 0)
   const count = restored.length
   assert.ok(state.snapshot().filter(frame => frame.channel === 'session:submission').every(frame => (frame.args as any)[1].snapshot))
   state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'cancelled text', 'cancelled'] })

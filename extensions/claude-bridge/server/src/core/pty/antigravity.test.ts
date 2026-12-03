@@ -638,6 +638,52 @@ describe('Antigravity transcript projection', () => {
     },
   )
 
+  it('continues the full native parent chain including turns made outside Bridge', () => {
+    const preview = path.join(root, 'transcript.jsonl'), full = path.join(root, 'transcript_full.jsonl')
+    const output = path.join(root, 'projected.jsonl')
+    const q1 = stepLine('USER_INPUT', { step_index: 0, content: 'Q1' })
+    fs.writeFileSync(preview, q1)
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    fs.writeFileSync(full, q1 + stepLine('USER_INPUT', { step_index: 1, content: 'Q2' }) +
+      stepLine('PLANNER_RESPONSE', { step_index: 2, content: 'A2' }))
+    const migrated = new AntigravityTranscript(full, output, 'native', () => {})
+    fs.appendFileSync(full, stepLine('USER_INPUT', { step_index: 3, content: 'Q3' }))
+    migrated.drain()
+    const result = chat(output)
+    expect(result.map((row) => row.message.content[0].text)).toEqual(['Q1', 'Q2', 'A2', 'Q3'])
+    expect(result.map((row) => row.parentUuid)).toEqual([null, ...result.slice(0, -1).map((row) => row.uuid)])
+  })
+
+  it('preserves manual compact metadata across full-source migration', () => {
+    const preview = path.join(root, 'transcript.jsonl'), full = path.join(root, 'transcript_full.jsonl')
+    const output = path.join(root, 'projected.jsonl')
+    const line = stepLine('CHECKPOINT', { step_index: 0, content: '' })
+    fs.writeFileSync(preview, line)
+    fs.writeFileSync(full, line)
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    const original = rows(output)
+    expect(original).toHaveLength(1)
+    original[0].compactMetadata = { trigger: 'manual', preTokens: 123 }
+    fs.writeFileSync(output, original.map((row) => JSON.stringify(row) + '\n').join(''))
+    const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+    cursor.output = fs.statSync(output).size
+    fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+    new AntigravityTranscript(full, output, 'native', () => {}).drain()
+    expect(rows(output)[0].compactMetadata).toEqual(original[0].compactMetadata)
+  })
+
+  it.each(['missing', 'empty', 'torn'])('keeps the prior projection when the full source is %s', (state) => {
+    const preview = path.join(root, 'transcript.jsonl'), full = path.join(root, 'transcript_full.jsonl')
+    const output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(preview, stepLine('USER_INPUT', { content: 'Keep history' }))
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    if (state !== 'missing') fs.writeFileSync(full, state === 'empty' ? '' : '{"step":')
+    const before = fs.readFileSync(output, 'utf8'), cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
+    expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow(/Full native transcript/)
+    expect(fs.readFileSync(output, 'utf8')).toBe(before)
+    expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
+  })
+
   it('projects a repeated step line once', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')
@@ -866,13 +912,22 @@ describe('Antigravity transcript projection', () => {
     expect(mapper.bytesRead).toBe(fs.statSync(input).size)
   }, 40000)
 
-  it('bounds oversized and torn records and recovers the last checkpoint after a crash', () => {
+  it.each([1100000, 4500000])('keeps a valid %i-byte native answer across bounded drain passes', (size) => {
+    const input = path.join(root, 'native.jsonl'), output = path.join(root, 'projection.jsonl')
+    const answer = 'a'.repeat(size)
+    fs.writeFileSync(input, stepLine('PLANNER_RESPONSE', { content: answer }))
+    const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+    for (let i = 0; i < 4 && !mapper.caughtUp; i++) mapper.drain()
+    expect(chat(output).map((row) => row.message.content[0].text)).toEqual([answer])
+  })
+
+  it('skips malformed records and recovers the last checkpoint after a torn output', () => {
     const input = path.join(root, 'native.jsonl'),
       output = path.join(root, 'projection.jsonl')
     const diagnostic = vi.fn()
     fs.writeFileSync(input, 'x'.repeat(1100000) + '\n' + stepLine('USER_INPUT', { content: 'ok' }))
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()
-    expect(diagnostic).toHaveBeenCalledWith('oversized record')
+    expect(diagnostic).toHaveBeenCalled()
     const original = fs.readFileSync(output, 'utf8')
     fs.appendFileSync(output, '{crash')
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 const UUID = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}'
 const created = new RegExp(`Created conversation (${UUID}) \\(backend=`, 'i')
 const streaming = new RegExp(`Starting conversation update stream for (${UUID})(?:\\s|$)`, 'i')
+const active = new RegExp(`Streaming conversation (${UUID})(?:\\s|$)`, 'i')
 const rewinding = new RegExp(`Rewinding conversation (${UUID}) to step (\\d+) \\(conversationOnly=false\\)`, 'i')
 const exited = new RegExp(`Stream goroutine exited for (${UUID}), sending completion signal`, 'i')
 const reverted = new RegExp(`Reverted conversation (${UUID}) to step (\\d+), reverted URIs:`, 'i')
@@ -101,8 +102,12 @@ export class AntigravityRewindLog {
       for (const line of lines) {
         const stream = streaming.exec(line)
         if (this.resumeTarget !== undefined) {
+          // The conversation manager selects the root. Server update streams
+          // also include child agents and cannot identify the selection alone.
+          const selected = active.exec(line)?.[1]?.toLowerCase()
+          if (selected) this.candidate = selected
           const to = stream?.[1]?.toLowerCase()
-          if (to && (this.resumeTarget ? to === this.resumeTarget : to !== this.from))
+          if (to && to === this.candidate && (this.resumeTarget ? to === this.resumeTarget : to !== this.from))
             this.result ??= { from: this.from, to }
           continue
         }

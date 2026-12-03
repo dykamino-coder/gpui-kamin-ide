@@ -16,7 +16,6 @@ import {
   type PendingCall,
 } from './antigravity-step-entries'
 
-const MAX_LINE = 1024 * 1024
 /** turnError/turnInterrupted — the turn already shows that note (from a step or
  *  a hook), so it shows once. */
 type Cursor = {
@@ -52,7 +51,6 @@ export class AntigravityTranscript {
   private cursor: Cursor = { input: 0, output: 0, parent: null }
   private position = 0
   private pending = Buffer.alloc(0)
-  private oversized = false
   /** Projected steps: step_index → digest of its line, kept in `${output}.steps`. */
   private steps = new Map<number, string>()
   /** step_index → the chat's last entry before the step (its parent; null: the
@@ -164,6 +162,7 @@ export class AntigravityTranscript {
       return { mapper, origins, rows: read(output) }
     }
     try {
+      if (!fs.existsSync(this.input)) throw new Error('Full native transcript unavailable for migration')
       const prior = this.cursor.source ?? path.join(path.dirname(this.input), 'transcript.jsonl')
       const old = project(prior, 'old', true)
       const stable = project(prior, 'stable')
@@ -171,6 +170,8 @@ export class AntigravityTranscript {
       const origins = new Map([...old.origins, ...stable.origins, ...full.origins])
       const byIdentity = new Map(full.rows.map((entry) => [full.origins.get(entry.uuid)!, entry]))
       const existing = read(this.output)
+      if (!full.mapper.caughtUp || (!full.rows.length && (old.rows.length || stable.rows.length)))
+        throw new Error('Full native transcript incomplete for migration')
       const existingNative = new Map<string, AntigravityEntry>()
       const anchored = new Map<string | null, AntigravityEntry[]>()
       const retained = new Set<string>()
@@ -188,15 +189,29 @@ export class AntigravityTranscript {
         }
       }
       const remap = (uuid: string | null) => (uuid && byIdentity.get(origins.get(uuid)!)?.uuid) || uuid
+      const byUuid = new Map(existing.map((entry) => [entry.uuid, entry]))
+      const chain = new Set<string>()
+      for (let uuid = this.cursor.parent; uuid && !chain.has(uuid); uuid = byUuid.get(uuid)?.parentUuid ?? null)
+        chain.add(uuid)
+      // Native parentage is authoritative. Retained Bridge chain entries are
+      // spliced after their native anchor, including before newly discovered
+      // turns which were never present in the old projection.
+      const tails = new Map<string | null, string>()
+      const parent = (uuid: string | null) => tails.get(remap(uuid)) ?? remap(uuid)
       const merged: AntigravityEntry[] = []
-      const append = (entry: AntigravityEntry) => merged.push({ ...entry, parentUuid: remap(entry.parentUuid ?? null) })
-      for (const entry of anchored.get(null) ?? []) append(entry)
+      const append = (entry: AntigravityEntry) => merged.push({ ...entry, parentUuid: parent(entry.parentUuid ?? null) })
+      const observations = (identity: string | null, nativeUuid: string | null) => {
+        for (const entry of anchored.get(identity) ?? []) {
+          append(entry)
+          if (chain.has(entry.uuid)) tails.set(nativeUuid, entry.uuid)
+        }
+      }
+      observations(null, null)
       for (const entry of full.rows) {
         const identity = full.origins.get(entry.uuid)!
-        const parent = existingNative.get(identity)?.parentUuid
-        // A Bridge chain note between native turns keeps its chain position.
-        append(parent && retained.has(parent) ? { ...entry, parentUuid: parent } : entry)
-        for (const observation of anchored.get(identity) ?? []) append(observation)
+        const compactMetadata = existingNative.get(identity)?.compactMetadata
+        append(compactMetadata ? { ...entry, compactMetadata } : entry)
+        observations(identity, entry.uuid)
       }
       const encoded = merged.map((entry) => JSON.stringify(entry) + '\n').join('')
       fs.writeFileSync(`${this.output}.migrate`, encoded, { mode: 0o600 })
@@ -207,14 +222,14 @@ export class AntigravityTranscript {
         ...full.mapper.cursor,
         source: this.input,
         output: Buffer.byteLength(encoded),
-        parent: remap(previous.parent),
+        parent: parent(full.mapper.cursor.parent),
         costUsd: previous.costUsd,
         contextTokens: previous.contextTokens,
         title: previous.title,
         thinkingExpanded: previous.thinkingExpanded,
       }
       this.steps = full.mapper.steps
-      this.before = new Map([...full.mapper.before].map(([index, parent]) => [index, remap(parent)]))
+      this.before = new Map([...full.mapper.before].map(([index, uuid]) => [index, parent(uuid)]))
       // Persist remapped parents as well as the native duplicate ledger.
       fs.writeFileSync(
         `${this.output}.steps`,
@@ -226,7 +241,7 @@ export class AntigravityTranscript {
     }
   }
 
-  /** Один проход ограничен 4 МиБ; незавершённая строка — 1 МиБ. */
+  /** Один проход ограничен 4 МиБ; полная запись сохраняется между проходами. */
   get checkpoint(): string {
     try {
       const stat = fs.statSync(this.input)
@@ -274,22 +289,14 @@ export class AntigravityTranscript {
         for (let i = 0; i < n; i++) {
           if (buffer[i] !== 10) continue
           const part = buffer.subarray(start, i)
-          if (!this.oversized && this.pending.length + part.length <= MAX_LINE) {
-            const line = Buffer.concat([this.pending, part]).toString('utf8').trim()
-            if (line) this.consume(line, this.position + i + 1, emit)
-          } else this.diagnostic('oversized record')
+          const line = Buffer.concat([this.pending, part]).toString('utf8').trim()
+          if (line) this.consume(line, this.position + i + 1, emit)
           this.pending = Buffer.alloc(0)
-          this.oversized = false
           this.cursor.input = this.position + i + 1
           start = i + 1
         }
         const rest = buffer.subarray(start, n)
-        if (!this.oversized && this.pending.length + rest.length <= MAX_LINE) {
-          this.pending = Buffer.concat([this.pending, rest])
-        } else {
-          this.pending = Buffer.alloc(0)
-          this.oversized = true
-        }
+        this.pending = Buffer.concat([this.pending, rest])
         this.position += n
       }
       flush()
@@ -461,7 +468,6 @@ export class AntigravityTranscript {
     this.cursor.input = 0
     this.cursor.ordinal = 0
     this.pending = Buffer.alloc(0)
-    this.oversized = false
   }
 
   private stepRecord(index: number, digest: string): string {

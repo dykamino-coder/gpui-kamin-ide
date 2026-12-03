@@ -14,7 +14,7 @@ import { mcpIdentity } from './mcp-tasks'
 import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mcp-session-catalog'
 import { restoredEngineMode, retainModeSelection } from './permission-selections'
 import { observeEngineMode } from './permission-modes'
-import { antigravityPermissionMode } from './antigravity-permission-mode'
+import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { NativeModeControl } from './native-mode-control'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
@@ -49,6 +49,7 @@ import { autoCompactThreshold } from './auto-compact'
 import {
   driverSettles,
   driverNavigation,
+  latchTerminalCommandOutcome,
   terminalCommandProgress,
   refuseTerminalCommand,
   settleTerminalCommand,
@@ -293,13 +294,15 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   const rewindLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   const resumeLog = new AntigravityRewindLog(cliDebugLogPath(settingsDir))
   const progress = (id: string, allowText: boolean) => {
-    if (session) terminalCommandProgress(session, id, 'Проверяем результат перемотки', allowText)
+    if (session) terminalCommandProgress(session, id, 'Ожидаем выбор и журнал CLI (до 2 минут)', allowText)
   }
   const rewind = new AntigravityNavigation(
     'rewind',
     (id, from) => rewindLog.arm(from, id),
     (id, outcome, from, to) => {
       if (!session) return
+      if (outcome === 'new-conversation' || outcome === 'applied')
+        latchTerminalCommandOutcome(session, id, { committed: true })
       if (outcome === 'new-conversation') adopt({ conversationId: to })
       if (outcome === 'unconfirmed' || outcome === 'busy')
         refuseTerminalCommand(
@@ -319,6 +322,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     (id, outcome, _from, to) => {
       if (!session) return
       if (outcome === 'new-conversation' || outcome === 'applied') {
+        latchTerminalCommandOutcome(session, id, { committed: true })
         adopt({ conversationId: to })
         settleTerminalCommand(session, 'resume', to, Date.now(), id)
       } else
@@ -332,7 +336,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       identity.cancelled()
     },
     (id) => {
-      if (session) terminalCommandProgress(session, id, 'Проверяем результат перехода')
+      if (session) terminalCommandProgress(session, id, 'Ожидаем переход и журнал CLI (до 2 минут)')
     },
   )
   /** The token count this agy compacts at (set at launch from its model's window). */
@@ -930,7 +934,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         }
       }
     },
-    (lines) => !!antigravityPermissionMode(lines),
+    (lines) => antigravityPromptFrame(lines) && !!antigravityPermissionMode(lines),
   )
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
@@ -1174,7 +1178,18 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     pty.write = (data) => {
       const text = typeof data === 'string' ? data : data.toString('utf8')
       write(data)
-      identity.input(text)
+      identity.input(text, () => {
+        // The same delivered PTY input serves chat, terminal and reconnecting
+        // clients. Read preceding process output before consuming this turn.
+        try {
+          rewindLog.poll()
+          if (rewindLog.rootExited) rewind.rootExited()
+        } catch {
+          diagnostic('rewind provenance unavailable at text delivery')
+        }
+        rewindLog.textDelivered()
+        rewind.textDelivered()
+      })
     }
     pty.onExit(stop)
     session = {
@@ -1207,10 +1222,6 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         ['rewind', 'resume', 'clear'].includes(source) && (rewind.occupied || resume.occupied)
           ? 'Занято: предыдущая навигация ещё не завершена.'
           : undefined,
-      () => {
-        rewindLog.textDelivered()
-        rewind.textDelivered()
-      },
     )
     driverSettles(session, (command) => {
       if (command.source === 'compact') refusalScreen.delivered(command.id)
@@ -1272,13 +1283,23 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         if (rewindLog.rootExited) rewind.rootExited()
         const resumed = resumeLog.poll()
         if (resumed) resume.confirm(resumed)
-        if (rewindLog.caughtUp && resumeLog.caughtUp && (!conversation || conversation.transcript.caughtUp)) {
-          const checkpoint = `${rewindLog.checkpoint}:${conversation?.nativeId}:${conversation?.transcript.checkpoint}`
-          rewind.poll(checkpoint)
-          resume.poll(checkpoint)
-        }
       } catch {
         diagnostic('rewind provenance unavailable')
+      }
+      // Deadlines must run even after an I/O error or a torn trailing record.
+      let drained = false
+      let checkpoint = 'unavailable'
+      try {
+        drained = rewindLog.caughtUp && resumeLog.caughtUp && (!conversation || conversation.transcript.caughtUp)
+        checkpoint = `${rewindLog.checkpoint}:${resumeLog.checkpoint}:${conversation?.nativeId}:${conversation?.transcript.checkpoint}`
+      } catch {
+        diagnostic('navigation checkpoint unavailable')
+      }
+      try {
+        rewind.poll(checkpoint, Date.now(), drained)
+        resume.poll(checkpoint, Date.now(), drained)
+      } catch {
+        diagnostic('navigation publication unavailable; retrying')
       }
     }, 100)
     timer.unref()

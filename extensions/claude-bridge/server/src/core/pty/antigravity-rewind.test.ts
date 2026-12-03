@@ -5,11 +5,54 @@ const next = 'cb898622-6ba0-4ecc-93f1-58fc13def060'
 const foreign = '30af9b66-c0a6-40a8-95d3-85658961ef92'
 const paint = (body: string) => `\x1b[H\x1b[2J${body.replaceAll('\n', '\r\n')}`
 const picker = (label = '(current)') =>
-  paint(`Rewind Conversation\n\n > ${label}\nKeyboard: ↑↓ Navigate enter Select esc Cancel`)
-const list = paint('Type to search conversations\n > A conversation\nKeyboard: ↑↓ Navigate enter Select esc Cancel')
-const composer = paint('Previous reply\n────────────────────\n> \n────────────────────\n? for shortcuts Auto · model')
+  '\x1b[?1049h' + paint(`Rewind Conversation\n\n > ${label}\nKeyboard: ↑↓ Navigate enter Select esc Cancel`)
+const list = '\x1b[?1049h' + paint('Type to search conversations\n > A conversation\nKeyboard: ↑↓ Navigate enter Select esc Cancel')
+const composer = '\x1b[?1049l' + paint('Previous reply\n────────────────────\n> \n────────────────────\n? for shortcuts Auto · model')
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 describe('process-journal navigation lifecycle', () => {
+  it.each(['rewind', 'resume'] as const)('history phrases never own a %s picker', async (kind) => {
+    const started = vi.fn(), finish = vi.fn()
+    const nav = new AntigravityNavigation(kind, started, finish)
+    try {
+      nav.output(paint('Rewind Conversation\nType to search conversations\n(current)\n[BUG]\nKeyboard: ↑↓ Navigate enter Select esc Cancel'))
+      nav.delivered('owner', old)
+      await tick()
+      expect(nav.occupied).toBe(true)
+      expect(started).not.toHaveBeenCalled()
+      expect(finish).not.toHaveBeenCalled()
+      nav.confirm({ from: old, to: next }) // previous request's late journal
+      nav.output((kind === 'rewind' ? picker('[BUG] (current)') : list) + composer)
+      await tick()
+      expect(started).toHaveBeenCalledExactlyOnceWith('owner', old, undefined)
+      nav.poll('', Date.now() + 5010)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, true)
+    } finally { nav.dispose() }
+  })
+  it.each(['unopened', 'open', 'partial-source', 'changing-source', 'root-awaiting-text'])(
+    'bounds %s even without a quiet drained source', async (state) => {
+      const finish = vi.fn()
+      const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
+      try {
+        nav.delivered('owner', old)
+        if (state !== 'unopened') nav.output(picker())
+        if (state !== 'open' && state !== 'unopened') nav.output(composer)
+        await tick()
+        if (state === 'root-awaiting-text') nav.rootExited()
+        nav.poll('before', Date.now() + 1000, false)
+        nav.poll('after', Date.now() + 120010, false)
+        nav.poll('again', Date.now() + 130000, false)
+        expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, state !== 'unopened')
+        expect(nav.occupied).toBe(false)
+        if (state === 'open') {
+          nav.output(composer)
+          await tick()
+        }
+        nav.delivered('next', old)
+        await tick()
+        expect(nav.occupied).toBe(true)
+      } finally { nav.dispose() }
+    },
+  )
   it('a short viewport picker without its footer stays open beyond the deadline', async () => {
     const finish = vi.fn()
     const nav = new AntigravityNavigation('rewind', vi.fn(), finish)
@@ -23,7 +66,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.poll('', Date.now() + 9999)
       expect(finish).not.toHaveBeenCalled()
       nav.output(
-        paint(
+        '\x1b[?1049h' + paint(
           'Previous reply\n────────────────────\n>\n────────────────────\nRewind Conversation\n\n> (current)\n[3-3 of 3 items]',
         ),
       )
@@ -84,7 +127,7 @@ describe('process-journal navigation lifecycle', () => {
         await tick()
         expect(finish).toHaveBeenLastCalledWith('second', 'busy', old, old, true)
         nav.confirm({ from: foreign, to: next })
-        nav.poll('', Date.now() + 86_400_000)
+        nav.poll('', Date.now() + 9999)
         expect(nav.occupied).toBe(true)
         nav.confirm({ from: old, to: kind === 'rewind' ? old : next })
         nav.poll('')
@@ -116,7 +159,7 @@ describe('process-journal navigation lifecycle', () => {
       nav.rootExited()
       expect(progress).toHaveBeenLastCalledWith('root', true)
       nav.confirm({ from: old, to: next })
-      nav.poll('', Date.now() + 86_400_000)
+      nav.poll('', Date.now() + 9999)
       expect(finish).not.toHaveBeenCalled()
       nav.delivered('busy', old)
       await tick()
@@ -170,16 +213,16 @@ describe('process-journal navigation lifecycle', () => {
         nav.delivered('resume', old, mode === 'target' ? next : undefined)
         await tick()
         nav.confirm({ from: old, to: old })
-        nav.poll('', Date.now() + 86_400_000)
+        nav.poll('', Date.now() + 9999)
         expect(finish).not.toHaveBeenCalled()
         if (mode !== 'target') {
           nav.output(list)
           await tick()
-          nav.poll('', Date.now() + 86_400_000)
+          nav.poll('', Date.now() + 9999)
           expect(finish).not.toHaveBeenCalled()
         }
         nav.output(
-          paint('Returned reply\n────────────────────\n> \n────────────────────\n? for shortcuts Auto · model'),
+          '\x1b[?1049l' + paint('Returned reply\n────────────────────\n> \n────────────────────\n? for shortcuts Auto · model'),
         )
         await tick()
         const transitioned = mode === 'target' || mode === 'list-other'

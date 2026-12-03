@@ -32,6 +32,7 @@ import {
   trackTerminalCommand,
   terminalCommandPromptReady,
   closeTerminalCommands,
+  latchTerminalCommandOutcome,
 } from './terminal-command-receipts'
 
 const A = '0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
@@ -40,6 +41,16 @@ const session = (): PtySession => ({ id: 's1', ws: null }) as unknown as PtySess
 const settledIds = () => sent.map((msg) => msg.id)
 
 describe('terminal command receipts', () => {
+  it('retains a proven commit when pointer publication fails and the session stops', () => {
+    const s = session()
+    s.engine = 'antigravity'
+    driverSettles(s)
+    trackTerminalCommand(s, 'rewind', '/rewind', 1)
+    latchTerminalCommandOutcome(s, 'rewind', { committed: true })
+    closeTerminalCommands(s)
+    expect(sent).toContainEqual(expect.objectContaining({ id: 'rewind', committed: true }))
+    expect(hasPendingTerminalCommand(s)).toBe(false)
+  })
   beforeEach(() => {
     sent.length = 0
     delivery.fail = false

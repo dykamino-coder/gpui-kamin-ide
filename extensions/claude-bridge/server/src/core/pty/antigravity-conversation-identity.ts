@@ -10,11 +10,10 @@ export class AntigravityConversationIdentity {
   private paste = false
   private uncertain = false
   private clearPending = false
-  private resumeTarget?: string
   private candidate?: string
   private readonly children = new Set<string>()
 
-  input(data: string): void {
+  input(data: string, onText: () => void = () => {}): void {
     for (const ch of data) {
       if (this.controlString) {
         if (ch === '\x07' || (this.escape === '\x1b' && ch === '\\')) {
@@ -59,19 +58,13 @@ export class AntigravityConversationIdentity {
         this.cursor = 0
         this.uncertain = false
       } else if (ch === '\r' || ch === '\n') {
+        const text = this.line.join('').trim()
+        if (text && !text.startsWith('/')) onText()
         if (!this.uncertain) {
-          const command = parseTerminalCommand(this.line.join(''))
+          const command = parseTerminalCommand(text)
           const operation = command && antigravityCommandOperation(command.name)
           if (operation?.completion === 'clear' && !command?.argument) {
             this.clearPending = true
-            this.resumeTarget = undefined
-          } else {
-            if (operation?.completion === 'resume') {
-              this.clearPending = true
-              this.resumeTarget = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(command!.argument)
-                ? command!.argument.toLowerCase()
-                : undefined
-            }
           }
         }
         this.line = []
@@ -108,7 +101,6 @@ export class AntigravityConversationIdentity {
       !inTurn &&
       (event === 'PreInvocation' || (event === 'Status' && payload.agent_state === 'idle')) &&
       this.clearPending &&
-      (!this.resumeTarget || incoming === this.resumeTarget) &&
       !this.children.has(incoming)
     ) {
       this.candidate = incoming
@@ -121,7 +113,6 @@ export class AntigravityConversationIdentity {
   /** Consume the terminal permission only after the owner published the switch. */
   committed(): void {
     this.clearPending = false
-    this.resumeTarget = undefined
     this.candidate = undefined
   }
 

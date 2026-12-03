@@ -12,6 +12,7 @@ const exit = (id = old) => `server.go:1351] Stream goroutine exited for ${id}, s
 const start = (agent = false) => `conversation_manager.go:836] Starting new conversation (agent=${agent})\n`
 const create = (id = next) => `server.go:1269] Created conversation ${id} (backend=BACKEND_TYPE_UNSPECIFIED)\n`
 const stream = (id = next) => `server.go:1287] Starting conversation update stream for ${id}\n`
+const selected = (id = next) => `conversation_manager.go:1282] Streaming conversation ${id}\n`
 const rewind = (id = old, step = 3) =>
   `conversation_manager.go:2215] Rewinding conversation ${id} to step ${step} (conversationOnly=false)\n`
 const revert = (id = old, step = 3) => `server.go:2758] Reverted conversation ${id} to step ${step}, reverted URIs:\n`
@@ -112,12 +113,14 @@ describe('process-owned rewind provenance', () => {
 
   it.each([next, null])('resume %s ignores an old stream and accepts only a fresh target', (target) => {
     const f = fixture()
-    f.append(stream(next))
+    f.append(selected() + stream())
     f.log.arm(old, 'resume', target)
     f.append(stream(old))
     expect(f.log.poll()).toBeUndefined()
     f.log.cancel('foreign-request')
-    f.append(stream(next))
+    f.append(start(true) + create(foreign) + stream(foreign))
+    expect(f.log.poll()).toBeUndefined()
+    f.append(selected() + stream())
     expect(f.log.poll()).toEqual({ from: old, to: next })
   })
 

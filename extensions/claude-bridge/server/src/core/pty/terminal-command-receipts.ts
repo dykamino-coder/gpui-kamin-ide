@@ -44,10 +44,10 @@ const textDelivered = new WeakMap<PtySession, () => void>()
 export function driverNavigation(
   session: PtySession,
   check: (source: SessionStartSource) => string | undefined,
-  onText: () => void,
+  onText?: () => void,
 ): void {
   admission.set(session, check)
-  textDelivered.set(session, onText)
+  if (onText) textDelivered.set(session, onText)
 }
 
 export function terminalCommandAdmission(session: PtySession, text: string): string | undefined {
@@ -206,6 +206,11 @@ export function cancelTerminalCommand(session: PtySession, source: SessionStartS
 }
 
 /** Retain ownership if durable publication fails, so the driver can retry. */
+export function latchTerminalCommandOutcome(session: PtySession, id: string, outcome: TerminalCommandOutcome): void {
+  const item = pending.get(session)?.find((item) => item.id === id)
+  if (item) item.outcome ??= outcome
+}
+
 function finish(session: PtySession, item: PendingCommand, outcome: TerminalCommandOutcome): void {
   outcome = item.outcome ??= outcome
   if (item.onSettled) {

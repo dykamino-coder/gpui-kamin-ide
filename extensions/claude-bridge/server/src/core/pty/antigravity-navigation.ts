@@ -1,4 +1,5 @@
 import headless from '@xterm/headless'
+import { antigravityPromptFrame } from './antigravity-permission-mode'
 
 export type NavigationOutcome = 'applied' | 'new-conversation' | 'unconfirmed' | 'busy'
 type Request = {
@@ -6,7 +7,10 @@ type Request = {
   from: string
   target?: string
   opened: boolean
+  deliveredAt: number
   returnedAt?: number
+  returnedFromPicker?: boolean
+  stamp?: string
   root?: boolean
   textDelivered?: boolean
   proof?: { from: string; to: string }
@@ -19,7 +23,6 @@ type Request = {
 export class AntigravityNavigation {
   private terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
   private request?: Request
-  private picker = false
   private disposed = false
   private frame = ''
 
@@ -34,10 +37,26 @@ export class AntigravityNavigation {
       opened: boolean,
     ) => void,
     private readonly progress: (id: string, textAllowed: boolean) => void = () => {},
-  ) {}
+  ) {
+    // The CLI enters DEC's alternate screen for its modal selection. Observe
+    // transitions while parsing, including open+close in one PTY write. Text
+    // in the normal history can never open or own a selection.
+    this.terminal.buffer.onBufferChange((buffer) => {
+      const request = this.request
+      if (!request || request.result) return
+      if (buffer.type === 'normal') {
+        if (request.opened) request.returnedFromPicker = true
+        return
+      }
+      request.opened = true
+      request.returnedAt = undefined
+      request.proof = undefined
+      this.started(request.id, request.from, request.target)
+    })
+  }
 
   get occupied(): boolean {
-    return !!this.request || this.picker
+    return !!this.request
   }
 
   resize(cols: number, rows: number): void {
@@ -47,12 +66,15 @@ export class AntigravityNavigation {
   delivered(id: string, from: string, target?: string): void {
     this.terminal.write('', () => {
       if (this.disposed) return
-      if (this.occupied) {
+      if (this.occupied || this.terminal.buffer.active.type === 'alternate') {
         this.finish(id, 'busy', from, from, true)
         return
       }
-      this.request = { id, from, target, opened: false }
-      this.started(id, from, target)
+      this.request = { id, from, target, opened: false, deliveredAt: Date.now() }
+      // A direct UUID resume has no picker. List/rewind observations start at
+      // their own alternate-screen entry, discarding late previous results.
+      if (this.kind === 'resume' && target) this.started(id, from, target)
+      this.progress(id, false)
     })
   }
 
@@ -66,17 +88,9 @@ export class AntigravityNavigation {
       const frame = lines.join('\n')
       const changed = frame !== this.frame
       this.frame = frame
-      const picker =
-        this.kind === 'rewind'
-          ? lines.some((line) => /^\s*Rewind Conversation\s*$/.test(line))
-          : lines.some((line) => /Type to search conversations/.test(line))
       const request = this.request
-      this.picker = picker
       if (!request || request.result) return
-      if (picker) {
-        request.opened = true
-        request.returnedAt = undefined
-      } else if (changed && this.composer(lines) && (request.opened || this.kind === 'resume')) {
+      if (buffer.type === 'normal' && (changed || request.returnedFromPicker) && antigravityPromptFrame(lines) && (request.opened || request.target)) {
         // A cached composer at delivery is not a fresh return to input.
         request.returnedAt ??= Date.now()
         this.progress(request.id, !!request.root && !request.textDelivered)
@@ -84,21 +98,11 @@ export class AntigravityNavigation {
     })
   }
 
-  private composer(lines: readonly string[]): boolean {
-    for (let n = lines.length - 2; n >= 1; n--) {
-      if (/^\s*>/.test(lines[n]!) && /^\s*─{4,}\s*$/.test(lines[n - 1]!)) {
-        const bottom = lines.findIndex((line, i) => i > n && /^\s*─{4,}\s*$/.test(line))
-        if (bottom > n && lines.slice(bottom + 1).some((line) => /\S/.test(line))) return true
-      }
-    }
-    return false
-  }
-
   /** The process exited its owned stream without a revert. It has no new UUID
    * until a text arrives. Retain ownership while opening only the text gate. */
   rootExited(): void {
     const request = this.request
-    if (!request || this.kind !== 'rewind' || request.result || request.proof) return
+    if (!request?.opened || this.kind !== 'rewind' || request.result || request.proof) return
     request.root = true
     if (request.returnedAt !== undefined) this.progress(request.id, !request.textDelivered)
   }
@@ -115,24 +119,30 @@ export class AntigravityNavigation {
   confirm(proof: { from: string; to: string }): void {
     const request = this.request
     if (!request || request.result || request.from !== proof.from) return
+    if (!request.opened && !request.target) return
     if (this.kind === 'resume' && (request.target ? proof.to !== request.target : proof.to === request.from)) return
     if (this.kind === 'rewind' && proof.to !== proof.from && !request.textDelivered) return
     request.proof = proof
   }
 
-  /** Caller first drains both journals. Five seconds is a bounded Bridge
-   * reconciliation, not a fabricated native success/no-change signal. */
-  poll(_stamp: string, now = Date.now()): void {
+  /** Poll even if a source ends in a partial line. Quiet reconciliation and
+   * the absolute interaction deadline are bounds, never native success. */
+  poll(stamp: string, now = Date.now(), drained = true): void {
     const request = this.request
     if (!request) return
     if (!request.result) {
-      if (this.picker) return
-      if (request.proof && !this.picker) {
+      if (request.stamp !== undefined && request.stamp !== stamp && request.returnedAt !== undefined)
+        request.returnedAt = now
+      request.stamp = stamp
+      const returned = request.returnedAt !== undefined && this.terminal.buffer.active.type === 'normal'
+      if (request.proof && returned) {
         const to = request.proof.to
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
-        if (request.returnedAt === undefined || (request.root && !request.textDelivered)) return
-        if (now - request.returnedAt < 5000) return
+        const deadline = now - request.deliveredAt >= 120_000
+        const quiet = returned && drained && !(request.root && !request.textDelivered) &&
+          now - request.returnedAt! >= 5000
+        if (!deadline && !quiet) return
         request.result = { outcome: 'unconfirmed', to: request.from }
       }
     }
