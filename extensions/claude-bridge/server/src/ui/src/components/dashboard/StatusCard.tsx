@@ -6,13 +6,15 @@ interface StatusCardProps {
   icon: ComponentChildren
   iconColor?: string
   title: string
+  /** Rendered right after the title, e.g. the card's own switch. */
+  titleExtra?: ComponentChildren
   items: { label: string; value: string; color?: string; hint?: string; truncate?: boolean; onClick?: () => void }[]
   status?: 'ok' | 'warning' | 'error'
   action?: { icon: string; label: string; onClick: () => void; loading?: boolean; disabled?: boolean; hint?: string }
   children?: ComponentChildren
 }
 
-export function StatusCard({ icon, iconColor, title, items, status = 'ok', action, children }: StatusCardProps) {
+export function StatusCard({ icon, iconColor, title, titleExtra, items, status = 'ok', action, children }: StatusCardProps) {
   return (
     <Card className={styles.statusCard}>
       <div class={styles.cardHeader}>
@@ -20,6 +22,8 @@ export function StatusCard({ icon, iconColor, title, items, status = 'ok', actio
           {typeof icon === 'string' ? <i class={icon} aria-hidden="true" /> : icon}
         </div>
         <span class={styles.cardTitle}>{title}</span>
+        {titleExtra}
+        <span class={styles.headerGap} />
         {action && (
           <>
             {action.hint && <span class={styles.actionHint}>{action.hint}</span>}

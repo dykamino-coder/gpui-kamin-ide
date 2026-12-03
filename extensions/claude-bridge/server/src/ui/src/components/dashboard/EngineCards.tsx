@@ -91,13 +91,17 @@ function shortTimestamp(value: string): string {
     : date.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
 
-/** Registry drivers supply the data; every engine uses this same account view. */
-export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
-  const snapshot = normalizeAccountSnapshot(
+function accountSnapshotOf(engine: DashboardEngine) {
+  return normalizeAccountSnapshot(
     engine.details?.accountSnapshot ?? { email: null, plan: null, windows: [], observedAt: null, errors: [] },
     engine.account,
     engine.cli,
   )
+}
+
+/** Registry drivers supply the data; every engine uses this same account view. */
+export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
+  const snapshot = accountSnapshotOf(engine)
   const limits = [
     ...(snapshot?.windows.map((window) => ({
       ...window,
@@ -197,20 +201,11 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
             {limit.scope}: limit reached ({limit.reason})
           </p>
         ))}
-        {snapshot.credits && (
-          <p class={styles.scope}>
-            Credits:{' '}
-            {snapshot.credits.unlimited
-              ? 'Unlimited'
-              : (snapshot.credits.balance ?? (snapshot.credits.hasCredits ? 'Available' : 'None'))}
-          </p>
-        )}
         {snapshot?.errors.map((error) => (
           <p key={error} class={styles.error} role="alert">
             {error}
           </p>
         ))}
-        <div class={styles.observed}>Observed {snapshot?.observedAt ? timestamp(snapshot.observedAt) : '—'}</div>
       </div>
       <details class={styles.accountDetails}>
         <summary>
@@ -311,6 +306,7 @@ export function EngineCard({
     navigateToConsole()
   }
   const signedIn = !!account.loggedIn
+  const observedAt = accountSnapshotOf(engine)?.observedAt
   return (
     <section class={styles.card} data-engine-card={engine.id} aria-label={engine.displayName}>
       <StatusCard
@@ -318,7 +314,24 @@ export function EngineCard({
         iconColor={engine.color}
         title={engine.displayName}
         status={engineCardState(engine)}
-        items={engineInventoryItems(engine, ptySessions.value.filter((s) => s.engine === engine.id).length)}
+        items={[
+          ...engineInventoryItems(engine, ptySessions.value.filter((s) => s.engine === engine.id).length),
+          { label: 'Observed', value: observedAt ? timestamp(observedAt) : '—' },
+        ]}
+        titleExtra={
+          <button
+            type="button"
+            role="switch"
+            aria-checked={engine.enabled}
+            aria-label={`Enable ${engine.displayName}`}
+            title={engine.enabled ? 'Enabled' : 'Disabled'}
+            class={styles.switch}
+            disabled={saving}
+            onClick={() => void toggle()}
+          >
+            <span />
+          </button>
+        }
         action={{
           icon: 'fa-solid fa-rotate',
           label: `Refresh ${engine.displayName}`,
@@ -359,20 +372,6 @@ export function EngineCard({
               Sign in with {engine.displayName}
             </button>
           )}
-          <div class={styles.enabled}>
-            <span>Enabled</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={engine.enabled}
-              aria-label={`Enable ${engine.displayName}`}
-              class={styles.switch}
-              disabled={saving}
-              onClick={() => void toggle()}
-            >
-              <span />
-            </button>
-          </div>
         </div>
         {error && (
           <p class={styles.error} role="alert">
