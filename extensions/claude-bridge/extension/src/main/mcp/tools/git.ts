@@ -4,15 +4,12 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
+import { errorResult } from '../tool-result'
 
 export type McpResult = { content: Array<{ type: string; text: string }> }
 
 function textResult(text: string): McpResult {
   return { content: [{ type: 'text', text }] }
-}
-
-function errorResult(message: string): McpResult {
-  return { content: [{ type: 'text', text: `Error: ${message}` }] }
 }
 
 /** Async git spawn — main-process event loop must stay responsive while

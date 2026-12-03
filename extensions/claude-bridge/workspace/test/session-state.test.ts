@@ -26,7 +26,11 @@ test('restart disk state is atomic, credential-free, scoped and rejects corrupt 
     assert.deepEqual(other.load(), empty)
   }
   for (const bad of ['{', 'null', JSON.stringify({ ...JSON.parse(disk), active: 'unknown' }),
-    JSON.stringify({ ...JSON.parse(disk), tabs: [tabs[0], tabs[0]] }),
+    JSON.stringify({ ...JSON.parse(disk), tabs: [tabs[0], tabs[0]] })]) {
+    fs.writeFileSync(file, bad)
+    assert.deepEqual(store().load(), { active: 'tab-id', tabs })
+  }
+  for (const bad of [
     JSON.stringify({ ...JSON.parse(disk), tabs: [{ ...tabs[0], label: '#' + '9'.repeat(100) }] }),
     JSON.stringify({ ...JSON.parse(disk), tabs: [{ ...tabs[0], cwd: 42 }] })]) {
     fs.writeFileSync(file, bad)

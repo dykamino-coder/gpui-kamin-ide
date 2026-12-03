@@ -168,7 +168,7 @@ export function callTiming(
 
 /** Handle incoming MCP tool call from server. Stores as pending, checks
  *  permissions, then executes via MCP executor. mcp-activity IPC fires for
- *  pending → completed/denied so the renderer can paint the call row. */
+ *  pending → completed/failed/denied so the renderer can paint the call row. */
 export async function handleMcpCall(
   ctx: McpCallCtx,
   msg: {
@@ -277,7 +277,7 @@ export async function handleMcpCall(
       toolName: msg.toolName,
       input: msg.input,
       timestamp: Date.now(),
-      status: 'completed',
+      status: delivered.type !== 'mcp:response' || (result as { isError?: boolean } | null)?.isError === true ? 'failed' : 'completed',
       result,
       durationMs: Date.now() - start,
     })
@@ -289,7 +289,7 @@ export async function handleMcpCall(
       toolName: msg.toolName,
       input: msg.input,
       timestamp: Date.now(),
-      status: 'denied',
+      status: 'failed',
       result: `Delivery failed: ${String(error)}`,
     })
   } finally {

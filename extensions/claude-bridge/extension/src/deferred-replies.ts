@@ -1,18 +1,11 @@
-// Invoke replies a hidden webview view refused, kept until it is shown again.
-//
-// A webview view that is hidden refuses `postMessage` (VS Code semantics, which
-// our host reproduces). Events lost that way are repaired by resync-on-reveal
-// (`ResyncTracker`), but an `invoke-reply` is not an event: it answers one
-// request of a page that is alive and waiting. KaminIDE creates the Console
-// view hidden and its page runs its start-up requests invisibly; every reply
-// the host refused left `init()` waiting forever behind "Restoring your
-// session…" (INC-2026-0065). The reply is therefore held per view and sent
-// when the view becomes visible.
-//
-// Bounded per view: one entry per outstanding request, so the cap is only a
-// guard against a page that keeps issuing requests while hidden.
+// A slot belongs to one request in one document, from admission through reply
+// delivery. Hidden replies retain their slot; accepted work is never evicted.
+export interface InvokeTicket {
+  readonly document: object
+}
 
 export interface DeferredReply {
+  ticket: InvokeTicket
   /** The `invoke-reply` frame, exactly as it was first sent. */
   frame: Record<string, unknown>
   /** Reports the outcome of the later send (diagnostics only). */
@@ -21,29 +14,69 @@ export interface DeferredReply {
 
 export const MAX_DEFERRED_REPLIES_PER_VIEW = 256
 
-export class DeferredReplies<V extends object> {
-  private readonly byView = new WeakMap<V, DeferredReply[]>()
+interface DocumentState {
+  generation: string
+  retired: boolean
+  lastId: number
+  slots: Set<InvokeTicket>
+  replies: DeferredReply[]
+}
 
-  /** Hold a refused reply. Returns the oldest entry when the cap evicts one. */
-  defer(view: V, entry: DeferredReply): DeferredReply | undefined {
-    const list = this.byView.get(view) ?? []
-    list.push(entry)
-    this.byView.set(view, list)
-    return list.length > MAX_DEFERRED_REPLIES_PER_VIEW ? list.shift() : undefined
+export class DeferredReplies<V extends object> {
+  private readonly byView = new WeakMap<V, DocumentState>()
+
+  observe(view: V, generation: unknown, ended = false): void {
+    if (typeof generation !== 'string' || !generation || generation.length > 256) return
+    const current = this.byView.get(view)
+    if (ended) {
+      if (current?.generation === generation) {
+        current.retired = true
+        current.slots.clear()
+        current.replies = []
+      }
+    } else if (current?.generation !== generation) {
+      this.byView.set(view, { generation, retired: false, lastId: 0, slots: new Set(), replies: [] })
+    }
+  }
+
+  reserve(view: V, generation: unknown, id: unknown): InvokeTicket | undefined {
+    if (typeof generation !== 'string' || !generation || generation.length > 256
+      || typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1) return
+    this.observe(view, generation)
+    const state = this.byView.get(view)!
+    if (state.retired || id <= state.lastId || state.slots.size >= MAX_DEFERRED_REPLIES_PER_VIEW) return
+    state.lastId = id
+    const ticket = { document: state }
+    state.slots.add(ticket)
+    return ticket
+  }
+
+  isCurrent(view: V, ticket: InvokeTicket): boolean {
+    const state = this.byView.get(view)
+    return !!state && state === ticket.document && !state.retired && state.slots.has(ticket)
+  }
+
+  release(view: V, ticket: InvokeTicket): void {
+    if (this.isCurrent(view, ticket)) this.byView.get(view)!.slots.delete(ticket)
+  }
+
+  defer(view: V, entry: DeferredReply): void {
+    if (this.isCurrent(view, entry.ticket)) this.byView.get(view)!.replies.push(entry)
   }
 
   /** Remove and return everything held for the view, oldest first. */
   take(view: V): DeferredReply[] {
-    const list = this.byView.get(view) ?? []
-    this.byView.delete(view)
-    return list
+    const state = this.byView.get(view)
+    if (!state) return []
+    const replies = state.replies
+    state.replies = []
+    return replies
   }
 
   /** Put entries a flush could not deliver back in front of newer ones. */
   restore(view: V, entries: DeferredReply[]): void {
-    if (entries.length === 0) return
-    const list = this.byView.get(view) ?? []
-    this.byView.set(view, [...entries, ...list].slice(-MAX_DEFERRED_REPLIES_PER_VIEW))
+    const state = this.byView.get(view)
+    if (state) state.replies = [...entries.filter(entry => this.isCurrent(view, entry.ticket)), ...state.replies]
   }
 
   forget(view: V): void {
@@ -51,6 +84,6 @@ export class DeferredReplies<V extends object> {
   }
 
   size(view: V): number {
-    return this.byView.get(view)?.length ?? 0
+    return this.byView.get(view)?.replies.length ?? 0
   }
 }

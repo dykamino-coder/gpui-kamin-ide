@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   privatePort: true,
 }))
 vi.mock('preact/hooks', () => ({ useRef: (value: unknown) => ({ current: value }), useEffect: (fn: () => (() => void)) => state.effects.push(fn()) }))
+vi.mock('../signals/toasts', () => ({ showToast: vi.fn() }))
 vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() } }))
 vi.mock('../lib/webview-api', () => ({ vscodeApi: {
   postMessage: state.postMessage,
@@ -24,6 +25,7 @@ import { useBridgeListeners } from './useBridgeListeners'
 import { activeWidgets } from '../signals/widgets'
 import { activeTabId } from '../signals/tabs'
 import { jsonlEntriesByTab } from '../signals/jsonl'
+import { showToast } from '../signals/toasts'
 
 afterEach(() => {
   for (const cleanup of state.effects.splice(0)) cleanup()
@@ -33,6 +35,21 @@ afterEach(() => {
   state.receivers.clear()
   state.privatePort = true
   vi.clearAllMocks()
+})
+
+it('shows the employee the failed tool and its actual reason', () => {
+  let activity!: (tab: string, call: any) => void
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name === 'onMcpActivity') return (callback: typeof activity) => { activity = callback; return () => {} }
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  activity('tab', { status: 'started', toolName: 'Write' })
+  activity('tab', { status: 'completed', toolName: 'Write', result: { content: [] } })
+  expect(showToast).not.toHaveBeenCalled()
+  activity('tab', { status: 'failed', toolName: 'Write', result: { isError: true, content: [{ type: 'text', text: 'Disk is read-only' }] } })
+  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', title: expect.stringContaining('Write'), message: 'Disk is read-only' }))
 })
 
 it.each(['browser', 'desktop'] as const)('INC-2026-0077 removes only the owning permission via the %s transport', surface => {

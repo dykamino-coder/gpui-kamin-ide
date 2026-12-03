@@ -44,6 +44,35 @@ function actualRouter(postMessage: (frame: any) => Promise<boolean>) {
   return { host, source, records, observer }
 }
 describe('BR-24 actual BridgeHost.onMessage route', () => {
+  it('rejects absent capabilities instead of fabricating success', async () => {
+    const frames: any[] = []
+    const f = actualRouter(async frame => { frames.push(frame); return true })
+    ipc.hasHandler.mockReturnValue(false)
+    ipc.invokeHandler.mockRejectedValue(new Error('No handler'))
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'synthetic:absent', generation: 'doc' }, f.source)
+    expect(frames[0]).toMatchObject({ ok: false, errorCode: 'UNSUPPORTED_CHANNEL' })
+  })
+  it('reserves capacity before execution and retires both deferred and running old-document replies', async () => {
+    let visible = false
+    const frames: any[] = []
+    const f = actualRouter(async frame => { frames.push(frame); return visible })
+    const releases: Array<(value: string) => void> = []
+    ipc.hasHandler.mockReturnValue(true)
+    ipc.invokeHandler.mockImplementation(() => new Promise<string>(resolve => releases.push(resolve)))
+    const running = Array.from({ length: 256 }, (_, i) => f.host.onMessage({ kind: 'invoke', id: i + 1, channel: 'mutation', generation: 'old' }, f.source))
+    const rejected = f.host.onMessage({ kind: 'invoke', id: 257, channel: 'mutation', generation: 'old' }, f.source)
+    expect(releases).toHaveLength(256)
+    await rejected
+    expect(frames.at(-1)).toMatchObject({ ok: false, errorCode: 'INVOKE_CAPACITY' })
+    releases[0]('deferred'); await running[0]
+    await f.host.onMessage({ kind: 'invoke-diagnostic', stage: 'renderer-sent', generation: 'new', id: 1, channel: 'mutation' }, f.source)
+    for (const resolve of releases.slice(1)) resolve('late')
+    await Promise.all(running)
+    visible = true
+    const before = frames.length
+    await f.host.flushDeferredReplies(f.source)
+    expect(frames).toHaveLength(before)
+  })
   it('records a successful store mutation and one false reply send, without repeating mutation', async () => {
     const frames: any[] = []
     const f = actualRouter(async frame => { frames.push(frame); return false })
@@ -109,7 +138,7 @@ describe('BR-24 actual BridgeHost.onMessage route', () => {
     expect(f.records.map(record => record.stage)).toEqual(['host-received'])
     await f.host.onMessage({ kind: 'invoke-diagnostic', id: 1, channel: 'get-config', generation: 'new', stage: 'renderer-sent', args: ['private'] }, f.source)
     resolve('private-result'); await pending
-    expect(f.records.map(record => record.stage)).toEqual(['host-received', 'renderer-sent', 'handler-resolved', 'reply-document-replaced', 'reply-accepted'])
+    expect(f.records.map(record => record.stage)).toEqual(['host-received', 'renderer-sent', 'handler-resolved'])
     expect(JSON.stringify(f.records)).not.toContain('private')
   })
 })

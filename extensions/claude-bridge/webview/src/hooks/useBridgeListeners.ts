@@ -702,7 +702,12 @@ export function useBridgeListeners(
     })
 
     const unsubMcpActivity = bridge.onMcpActivity((_tabId: string, call) => {
-      console.log('[MCP]', _tabId, call.status, call.toolName, call)
+      if (call.status !== 'failed' && call.status !== 'denied') return
+      const result = call.result as { content?: Array<{ text?: string }> } | string | undefined
+      const reason = typeof result === 'string'
+        ? result
+        : result?.content?.map(part => part.text).filter(Boolean).join('\n')
+      showToast({ type: 'error', title: call.toolName, message: reason || 'Tool execution failed', duration: 0 })
     })
 
     // MCP servers

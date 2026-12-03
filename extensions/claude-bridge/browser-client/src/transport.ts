@@ -14,12 +14,12 @@ export interface BridgeTransport {
   inv(channel: string, ...args: unknown[]): Promise<unknown>
   snd(channel: string, ...args: unknown[]): void
   sub(channel: string, cb: EventCallback): Dispose
-  /** Diagnostic document identity only; not an authentication or cancellation key. */
+  /** Reply ownership identity; not an authentication or cancellation key. */
   readonly generation: string
 }
 type Listener = Pick<Window, 'addEventListener'>
 
-interface ReplyFrame { kind: 'invoke-reply'; id: number; generation?: string; ok: boolean; result?: unknown; error?: unknown }
+interface ReplyFrame { kind: 'invoke-reply'; id: number; generation?: string; ok: boolean; result?: unknown; error?: unknown; errorCode?: string }
 interface EventFrame { kind: 'event'; channel: string; args?: unknown[] }
 
 /** `window` receives window-message frames when the port has no private
@@ -35,8 +35,20 @@ export function createBridgeTransport(port: HostPort, window?: Listener): Bridge
     try { port.postMessage({ kind: 'invoke-diagnostic', stage, id: safeId, channel: safeChannel, generation: safeGeneration }) }
     catch { /* best-effort diagnostics cannot change invoke outcomes */ }
   }
-  window?.addEventListener('pagehide', () => diagnostic('renderer-ended'))
-  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string }>()
+  let retired = false
+  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; timer: ReturnType<typeof setTimeout> }>()
+  function abandon(reason: string): void {
+    for (const call of pending.values()) {
+      clearTimeout(call.timer)
+      call.reject(new Error(`${reason}; operation outcome may be unknown`))
+    }
+    pending.clear()
+  }
+  window?.addEventListener('pagehide', () => {
+    retired = true
+    diagnostic('renderer-ended')
+    abandon('Document retired')
+  })
   const subs = new Map<string, Set<EventCallback>>()
 
   function receive(frame: unknown): void {
@@ -44,16 +56,17 @@ export function createBridgeTransport(port: HostPort, window?: Listener): Bridge
     if (!msg || typeof msg !== 'object') return
     if (msg.kind === 'invoke-reply') {
       const p = pending.get(msg.id)
-      const otherDocument = typeof msg.generation === 'string' && msg.generation !== generation
+      const otherDocument = msg.generation !== generation
       diagnostic(otherDocument ? 'renderer-other-document' : p ? 'renderer-received' : recentlySettled.has(msg.id) ? 'renderer-duplicate' : 'renderer-unknown',
         msg.id, p?.channel ?? recentlySettled.get(msg.id) ?? '', msg.generation ?? generation)
-      if (port.onHostMessage && otherDocument) return
+      if (otherDocument) return
       if (!p) return
       pending.delete(msg.id)
+      clearTimeout(p.timer)
       recentlySettled.set(msg.id, p.channel)
       if (recentlySettled.size > 64) recentlySettled.delete(recentlySettled.keys().next().value!)
       if (msg.ok) p.resolve(msg.result)
-      else p.reject(new Error(String(msg.error ?? 'bridge invoke failed')))
+      else p.reject(Object.assign(new Error(String(msg.error ?? 'bridge invoke failed')), { code: msg.errorCode }))
     } else if (msg.kind === 'event') {
       const set = subs.get(msg.channel)
       if (!set) return
@@ -69,21 +82,28 @@ export function createBridgeTransport(port: HostPort, window?: Listener): Bridge
   port.onDisconnect?.(() => {
     // The host may already have executed a mutation. Reject without replaying it
     // or implying cancellation; reconnect only restores read snapshots/events.
-    for (const call of pending.values()) call.reject(new Error('Workspace disconnected; operation outcome may be unknown'))
-    pending.clear()
+    abandon('Workspace disconnected')
   })
 
   return {
     generation,
     inv(channel, ...args) {
+      if (retired) return Promise.reject(new Error('Document retired'))
+      if (pending.size >= 256) return Promise.reject(new Error('Invoke capacity limit reached; command was not sent'))
       const id = ++seq
       return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject, channel: channel.length <= 256 ? channel : '' })
+        const timer = setTimeout(() => {
+          pending.delete(id)
+          reject(new Error('Invoke deadline exceeded; operation outcome may be unknown'))
+        }, 300_000)
+        ;(timer as unknown as { unref?: () => void }).unref?.()
+        pending.set(id, { resolve, reject, timer, channel: channel.length <= 256 ? channel : '' })
         try {
           port.postMessage({ kind: 'invoke', id, channel, args, generation })
           diagnostic('renderer-sent', id, channel)
         } catch (error) {
           pending.delete(id)
+          clearTimeout(timer)
           diagnostic('renderer-send-threw', id, channel)
           reject(error)
         }
