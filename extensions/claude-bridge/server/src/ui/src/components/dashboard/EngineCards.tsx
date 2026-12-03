@@ -130,7 +130,7 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
                 <div
                   key={window.id}
                   class={styles.limit}
-                  title={`${window.label} · ${window.scope} · ${window.usedPercent}% used · Resets ${reset}`}
+                  title={`${window.label} · ${window.scope} · ${window.usedPercent}% used · Resets ${reset}${window.expired ? ' · Reset passed · Previous observation' : window.stale ? ' · Previous observation' : ''}`}
                 >
                   <strong>
                     {window.label.replace(/ limit$/, '')}
@@ -161,16 +161,16 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
                     </span>
                   </div>
                   <div class={styles.scope}>
-                    {window.scope}
-                    {window.expired
-                      ? ' · Reset passed · Previous observation'
-                      : window.stale
-                        ? ' · Previous observation'
-                        : ''}
+                    {/* The ring caption stays short; the full scope and state are in the tooltip. */}
+                    {window.scope.replace(/^(?!All )(.+) models$/, '$1')}
+                    {(window.expired || window.stale) && (
+                      <span class={styles.srOnly}>
+                        {window.expired ? ' · Reset passed · Previous observation' : ' · Previous observation'}
+                      </span>
+                    )}
                   </div>
                   <div class={styles.reset}>
-                    Resets{' '}
-                    {window.resetsAt ? shortTimestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
+                    Resets {window.resetsAt ? shortTimestamp(window.resetsAt) : window.resetText || 'not reported'}
                   </div>
                 </div>
               )
