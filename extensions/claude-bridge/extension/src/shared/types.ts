@@ -1,4 +1,6 @@
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../../server/src/shared/antigravity-chat-commands'
+import { SLASH_COMMANDS } from '../../../server/src/shared/claude-chat-commands'
+import { CODEX_CHAT_COMMANDS } from '../../../server/src/shared/codex-chat-commands'
 
 // Server URL and connection state
 export interface SessionUsageWindow {
@@ -86,22 +88,54 @@ export const LEGACY_ENGINE: AgentEngine = 'claude'
 
 /** The registry as it was before servers sent it (agent:preferences without
  *  `engines`); a newer server's list replaces it. */
-export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
+export type DescribedEngineInfo = AgentEngineInfo & {
+  slashCommands: NonNullable<AgentEngineInfo['slashCommands']>
+}
+export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
-    id: 'claude', name: 'Claude', icon: 'fa-gem', newChats: 'New chats run Claude Code', cliName: 'Claude Code',
-    modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'anthropic',
-    consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
+    id: 'claude',
+    name: 'Claude',
+    icon: 'fa-gem',
+    newChats: 'New chats run Claude Code',
+    cliName: 'Claude Code',
+    modes: 'session',
+    reportsEffort: false,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: 'anthropic',
+    slashCommands: SLASH_COMMANDS,
+    consoleModeHint:
+      'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
-    id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
-    modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
+    id: 'codex',
+    name: 'ChatGPT',
+    icon: 'fa-robot',
+    newChats: 'New chats run ChatGPT through Codex',
+    cliName: 'Codex',
+    modes: 'collaboration',
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: true,
+    saysNoPlanLimits: true,
     pricing: 'openai',
+    slashCommands: CODEX_CHAT_COMMANDS,
   },
   {
-    id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
-    cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
-    consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
-    workspacePermissionsFollowMode: true, immediateClarification: true, slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
+    id: 'antigravity',
+    name: 'Antigravity',
+    icon: 'fa-rocket',
+    newChats: 'New chats run the Antigravity CLI',
+    cliName: 'Antigravity CLI',
+    modes: 'session',
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: 'google',
+    workspacePermissionsFollowMode: true,
+    immediateClarification: true,
+    slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
   },
 ]
 

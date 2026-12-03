@@ -29,6 +29,23 @@ afterEach(() => {
   engines.value = KNOWN_ENGINES
 })
 
+it.each(KNOWN_ENGINES)('completes every command in the $id descriptor, including on legacy servers', (engine) => {
+  state.tabs.value = [{ id: 'chat', engine: engine.id }]
+  state.active.value = 'chat'
+  state.skills.value = []
+  engines.value = KNOWN_ENGINES.map((info) => ({
+    ...info,
+    slashCommands: undefined,
+  }))
+  act(() => render(<Probe />, root))
+  act(() => hook[1].onInput('/'))
+  expect(hook[0].matches).toEqual(engine.slashCommands)
+  for (const command of engine.slashCommands) {
+    act(() => hook[1].onInput(command.name.slice(0, -1)))
+    expect(hook[0].matches).toContainEqual(command)
+  }
+})
+
 it.each([[undefined], [[]], [[{ name: '/native', description: 'Native command' }]]])(
   'uses the registry catalog, including an explicitly empty one (%j)',
   (catalog) => {

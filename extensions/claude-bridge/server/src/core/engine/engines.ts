@@ -23,6 +23,7 @@ import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card
 import { ENGINE_ICONS } from '../../shared/engine-icons'
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../shared/antigravity-chat-commands'
 import { SLASH_COMMANDS } from '../../shared/claude-chat-commands'
+import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {
@@ -91,9 +92,9 @@ export interface EngineChatTraits {
   readonly consoleWaitsForOutput: boolean
   /** The limits row says when the server has no plan windows for a chat. */
   readonly saysNoPlanLimits: boolean
-  /** Native interactive commands. Absent: the legacy Claude catalog. An empty
-   *  list deliberately offers no built-ins; installed skills remain available. */
-  readonly slashCommands?: readonly { name: string; description: string }[]
+  /** Commands supported by this driver. Every descriptor supplies its catalog;
+   * an empty list deliberately offers no built-ins. */
+  readonly slashCommands: readonly { name: string; description: string }[]
   /** The native CLI delegates permission enforcement to the client gateway. */
   readonly workspacePermissionsFollowMode?: boolean
   /** The native CLI accepts an immediate clarification during a running turn. */
@@ -256,6 +257,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       icon: 'fa-robot',
       newChats: 'New chats run ChatGPT through Codex',
       cliName: 'Codex',
+      slashCommands: CODEX_CHAT_COMMANDS,
       modes: 'collaboration',
       reportsEffort: true,
       consoleModeHint: null,

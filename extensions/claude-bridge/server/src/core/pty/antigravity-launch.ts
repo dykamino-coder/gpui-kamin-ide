@@ -1283,19 +1283,21 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         .then(([id]) => defaultModel(id, false))
         .catch(() => diagnostic('default model unavailable'))
     timer = setInterval(() => {
+      // Prefer an observed history change. A process-confirmed revert can also
+      // finish without a journal append when the selected point is current.
+      drain()
       try {
         const fork = rewindLog.poll()
         if (fork && conversation?.nativeId === fork.from) {
           // adopt keeps the native source and projected journal together.
           // A stale/child hook never authorizes this transition.
-          adopt({ conversationId: fork.to })
+          if (fork.to !== fork.from) adopt({ conversationId: fork.to })
           settleTerminalCommandHistory(session!, 'rewind', fork.from)
           rewindLog.cancel()
         }
       } catch {
         diagnostic('rewind provenance unavailable')
       }
-      drain()
     }, 100)
     timer.unref()
     return session

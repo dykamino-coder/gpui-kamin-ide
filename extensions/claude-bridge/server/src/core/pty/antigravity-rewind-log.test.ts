@@ -11,6 +11,9 @@ const stop = 'conversation_manager.go:1219] Stopping conversation stream\n'
 const start = (agent = false) => `conversation_manager.go:836] Starting new conversation (agent=${agent})\n`
 const create = (id = next) => `server.go:1269] Created conversation ${id} (backend=BACKEND_TYPE_UNSPECIFIED)\n`
 const stream = (id = next) => `server.go:1287] Starting conversation update stream for ${id}\n`
+const rewind = (id = old, step = 3) =>
+  `conversation_manager.go:2215] Rewinding conversation ${id} to step ${step} (conversationOnly=false)\n`
+const revert = (id = old, step = 3) => `server.go:2758] Reverted conversation ${id} to step ${step}, reverted URIs:\n`
 const roots: string[] = []
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-rewind-log-'))
@@ -24,6 +27,23 @@ afterEach(() => {
 })
 
 describe('process-owned rewind provenance', () => {
+  it.each([
+    { name: 'current point, no journal append', text: rewind() + revert() + stream(old), accepted: true },
+    { name: 'completion before stream', text: rewind() + revert(), accepted: false },
+    { name: 'stream without completion', text: rewind() + stream(old), accepted: false },
+    { name: 'completion without request', text: revert() + stream(old), accepted: false },
+    { name: 'foreign request', text: rewind(foreign) + revert() + stream(old), accepted: false },
+    { name: 'foreign completion', text: rewind() + revert(foreign) + stream(old), accepted: false },
+    { name: 'foreign stream', text: rewind() + revert() + stream(foreign) + stream(old), accepted: false },
+    { name: 'different step', text: rewind() + revert(old, 4) + stream(old), accepted: false },
+    { name: 'stopped before stream', text: rewind() + revert() + stop + stream(old), accepted: false },
+  ])('same-root revert: $name', ({ text, accepted }) => {
+    const f = fixture()
+    f.log.arm(old)
+    f.append(text)
+    expect(f.log.poll()).toEqual(accepted ? { from: old, to: old } : undefined)
+  })
+
   it.each([
     { name: 'root fork', text: stop + start() + create() + stream(), accepted: true },
     { name: 'foreign stream UUID', text: stop + start() + create() + stream(foreign), accepted: false },

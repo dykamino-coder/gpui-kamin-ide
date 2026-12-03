@@ -3,10 +3,14 @@ import fs from 'node:fs'
 const UUID = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}'
 const created = new RegExp(`Created conversation (${UUID}) \\(backend=`, 'i')
 const streaming = new RegExp(`Starting conversation update stream for (${UUID})(?:\\s|$)`, 'i')
+const rewinding = new RegExp(`Rewinding conversation (${UUID}) to step (\\d+) \\(conversationOnly=false\\)`, 'i')
+const reverted = new RegExp(`Reverted conversation (${UUID}) to step (\\d+), reverted URIs:`, 'i')
 
 /** One CLI process owns this file. A confirmed rewind may replace its root
  * conversation; hooks alone cannot distinguish that root from a child agent.
- * Only the process's stop → new root → created → matching stream proves it. */
+ * Only the process's stop → new root → created → matching stream proves it.
+ * A same-root revert is complete after its matching revert and resumed stream,
+ * even when selecting the current point leaves the native journal unchanged. */
 export class AntigravityRewindLog {
   private offset = 0
   private tail = ''
@@ -14,6 +18,8 @@ export class AntigravityRewindLog {
   private stopped = false
   private starting = false
   private candidate: string | undefined
+  private step: string | undefined
+  private reverted = false
   private result: { from: string; to: string } | undefined
 
   constructor(private readonly file: string) {}
@@ -30,6 +36,8 @@ export class AntigravityRewindLog {
     this.stopped = false
     this.starting = false
     this.candidate = undefined
+    this.step = undefined
+    this.reverted = false
     this.result = undefined
   }
 
@@ -58,10 +66,25 @@ export class AntigravityRewindLog {
       const lines = (this.tail + buffer.toString('utf8', 0, count)).split('\n')
       this.tail = lines.pop()!.slice(-4096)
       for (const line of lines) {
-        if (line.includes('Stopping conversation stream')) {
+        const rewind = rewinding.exec(line)
+        const complete = reverted.exec(line)
+        if (rewind) {
+          this.step = rewind[1]!.toLowerCase() === this.from ? rewind[2] : undefined
+          this.reverted = false
+        } else if (complete) {
+          this.reverted = complete[1]!.toLowerCase() === this.from && complete[2] === this.step
+        } else if (this.reverted && streaming.test(line)) {
+          if (streaming.exec(line)![1]!.toLowerCase() === this.from) {
+            this.result = { from: this.from, to: this.from }
+            return this.result
+          }
+          this.reverted = false
+        } else if (line.includes('Stopping conversation stream')) {
           this.stopped = true
           this.starting = false
           this.candidate = undefined
+          this.step = undefined
+          this.reverted = false
         } else if (this.stopped && line.includes('Starting new conversation (agent=false)')) {
           this.starting = true
           this.candidate = undefined

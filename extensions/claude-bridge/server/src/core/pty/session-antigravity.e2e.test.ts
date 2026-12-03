@@ -1264,6 +1264,65 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     90_000,
   )
 
+  it.each(['applied', 'new conversation', 'unchanged'])(
+    'settles a rewind once and replays its final receipt after client reload: %s',
+    async (outcome) => {
+      await upload('tok-a', 'project', { projectPath: '/work/rewind-reload', plugins: {} })
+      await withChat(
+        { cwd: '/work/rewind-reload', codexHookProtocol: 1 },
+        async ({ client, dir, sessionId }) => {
+          const { getSession } = await import('./session-core')
+          const session = getSession(sessionId)!
+          for (const text of ['first', 'second']) {
+            client.send({ type: 'session:submitText', data: text, submissionId: `reload-${text}` })
+            await client.next((f) => f.type === 'session:output' && String(f.data).includes(`turn-end ${text}`))
+          }
+          const before = session.cliConversationId!
+          client.send({ type: 'session:submitText', data: '/rewind', submissionId: 'reload-rewind' })
+          await client.next((f) => f.type === 'session:output' && String(f.data).includes('Rewind Conversation'))
+          const up = outcome === 'unchanged' ? '' : outcome === 'applied' ? '\x1b[A' : '\x1b[A\x1b[A'
+          client.send({ type: 'session:input', data: `${up}\r` })
+          if (outcome !== 'unchanged') {
+            await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
+            client.send({ type: 'session:input', data: '\x15after rewind\r' })
+            await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end after rewind'))
+          }
+          await client.next(receipt('reload-rewind', (f) => f.committed === true))
+          expect(client.frames.filter(receipt('reload-rewind', (f) => f.committed === true))).toHaveLength(1)
+          expect(session.cliConversationId === before).toBe(outcome !== 'new conversation')
+          client.close()
+          await expect.poll(() => session.detachedAt).toBeTruthy()
+          const resumed = await Client.open(port)
+          try {
+            resumed.send({
+              type: 'session:resume',
+              token: 'tok-a',
+              conversationId: session.cliConversationId,
+              codexHookProtocol: 1,
+              protocolVersion: 1,
+            })
+            expect(await resumed.next((f) => f.type === 'session:created' || f.type === 'session:error')).toMatchObject(
+              {
+                type: 'session:created',
+                reattached: true,
+              },
+            )
+            expect(await resumed.next(receipt('reload-rewind', (f) => f.committed === true))).toMatchObject({
+              snapshot: true,
+            })
+            expect(resumed.frames.filter(receipt('reload-rewind', (f) => f.committed === true))).toHaveLength(1)
+            expect(resumed.frames.some(receipt('reload-rewind', (f) => f.state === 'queued'))).toBe(false)
+          } finally {
+            resumed.send({ type: 'session:end' })
+            resumed.close()
+          }
+        },
+        { FAKE_AGY_REWIND_CURRENT: '1', FAKE_AGY_REWIND_FORK: outcome === 'new conversation' ? 'root' : '' },
+      )
+    },
+    90_000,
+  )
+
   it.each(['root', 'foreign'])(
     'changes rewind identity only for the root proven by this process log (%s)',
     async (stream) => {

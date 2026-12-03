@@ -104,7 +104,8 @@ export function awaitTerminalCommandHistory(
   item.awaitingHistory = true
 }
 
-/** Only the selected conversation's observed history change confirms a selection. */
+/** Only the selected conversation's history or process-confirmed native revert
+ * completes a selection. The latter also covers an unchanged current point. */
 export function settleTerminalCommandHistory(
   session: PtySession,
   source: SessionStartSource,

@@ -541,6 +541,57 @@ describe('Antigravity transcript projection', () => {
     },
   )
 
+  it.each(['none', 'before replacement', 'after replacement', 'before checkpoint'] as const)(
+    'preserves main-format cursor observations when migrating full history (%s interruption)',
+    (interruption) => {
+      const preview = path.join(root, 'transcript.jsonl')
+      const full = path.join(root, 'transcript_full.jsonl')
+      const output = path.join(root, 'projected.jsonl')
+      fs.writeFileSync(preview, stepLine('PLANNER_RESPONSE', { content: 'preview '.repeat(600) }))
+      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { content: 'complete native answer' }))
+      const old = new AntigravityTranscript(preview, output, 'native', () => {})
+      old.cost(1.25, false)
+      old.cost(2.5, true)
+      old.context(12345)
+      old.title('Keep this title')
+      old.thinkingDisplay(false)
+      const observations = rows(output).filter((entry) => entry.type !== 'assistant')
+      const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+      delete cursor.source // The format written by main before source tracking.
+      fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+      if (interruption !== 'none') {
+        const rename = fs.renameSync
+        const fault = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+          if (to === output && interruption === 'before replacement') throw new Error('interrupted migration')
+          if (to === `${output}.cursor` && interruption === 'before checkpoint')
+            throw new Error('interrupted migration')
+          rename(from, to)
+          if (to === output && interruption === 'after replacement') throw new Error('interrupted migration')
+        })
+        try {
+          expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow('interrupted migration')
+        } finally {
+          fault.mockRestore()
+        }
+      }
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      expect(rows(output).filter((entry) => entry.type !== 'assistant')).toEqual(observations)
+      expect(
+        rows(output)
+          .filter((entry) => entry.type === 'assistant')
+          .map((entry) => entry.message.content[0].text),
+      ).toEqual(['complete native answer'])
+      expect(JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))).toMatchObject({
+        source: full,
+        costUsd: 2.5,
+        contextTokens: 12345,
+        title: 'Keep this title',
+        thinkingExpanded: false,
+      })
+    },
+  )
+
   it('projects a repeated step line once', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')

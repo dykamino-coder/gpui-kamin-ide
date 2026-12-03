@@ -1,5 +1,6 @@
 import { ANTIGRAVITY_CHAT_COMMANDS } from '../../server/src/shared/antigravity-chat-commands'
 import { SLASH_COMMANDS } from '../../server/src/shared/claude-chat-commands'
+import { CODEX_CHAT_COMMANDS } from '../../server/src/shared/codex-chat-commands'
 import type { SubmissionUpdate } from './submission-queue'
 export type { SubmissionUpdate } from './submission-queue'
 
@@ -89,7 +90,10 @@ export const LEGACY_ENGINE: AgentEngine = 'claude'
 
 /** The registry as it was before servers sent it (agent:preferences without
  *  `engines`); a newer server's list replaces it. */
-export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
+export type DescribedEngineInfo = AgentEngineInfo & {
+  slashCommands: NonNullable<AgentEngineInfo['slashCommands']>
+}
+export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
     id: 'claude',
     name: 'Claude',
@@ -111,6 +115,7 @@ export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
     icon: 'fa-robot',
     newChats: 'New chats run ChatGPT through Codex',
     cliName: 'Codex',
+    slashCommands: CODEX_CHAT_COMMANDS,
     modes: 'collaboration',
     reportsEffort: true,
     consoleModeHint: null,

@@ -11,6 +11,7 @@ import {
   LEGACY_MODEL_REQUESTS,
   type AgentEngine,
   type AgentEngineInfo,
+  type DescribedEngineInfo,
   type AgentPreferencesPayload,
   type CodexAccountInfo,
   type CodexModelsPayload,
@@ -25,7 +26,7 @@ export const defaultEngine = signal<AgentEngine>(LEGACY_ENGINE)
 export const engines = signal<readonly AgentEngineInfo[]>(KNOWN_ENGINES)
 
 /** The description of `engine`; an unknown or missing one is the legacy engine's. */
-export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = engines.value): AgentEngineInfo {
+export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = engines.value): DescribedEngineInfo {
   const id = isAgentEngine(engine) ? engine : LEGACY_ENGINE
   const fallback = KNOWN_ENGINES.find((info) => info.id === id) ?? KNOWN_ENGINES[0]!
   const current = list.find((info) => info.id === id)

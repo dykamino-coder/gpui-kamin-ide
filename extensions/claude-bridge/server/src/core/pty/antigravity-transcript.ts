@@ -97,10 +97,14 @@ export class AntigravityTranscript {
         !(saved.branch === undefined || Number.isSafeInteger(saved.branch))
       )
         throw new Error('Invalid cursor')
-      if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
       this.cursor = saved as Cursor
-      fs.truncateSync(output, this.cursor.output)
-      if (fs.existsSync(`${output}.steps`))
+      // A source migration can have replaced the projection before its new
+      // checkpoint was saved. Repeating it must precede the old size check.
+      if (!this.sourceChanged()) {
+        if (fs.statSync(output).size < Number(saved.output)) throw new Error('Projection is truncated')
+        fs.truncateSync(output, this.cursor.output)
+      }
+      if (!this.sourceChanged() && fs.existsSync(`${output}.steps`))
         for (const line of fs.readFileSync(`${output}.steps`, 'utf8').split('\n')) {
           const [index, digest, parent] = line.split(' ')
           if (!index || !digest) continue
@@ -116,18 +120,53 @@ export class AntigravityTranscript {
     // Offsets and step digests belong to one representation of native history.
     // Older versions projected transcript.jsonl, whose DONE rows are previews.
     // Never carry those offsets into transcript_full.jsonl on resume.
-    if (
-      (this.cursor.source !== undefined && this.cursor.source !== input) ||
-      (this.cursor.source === undefined && path.basename(input) === 'transcript_full.jsonl')
-    ) {
-      this.cursor = { input: 0, output: 0, parent: null }
-      this.steps.clear()
-      this.before.clear()
-      fs.writeFileSync(output, '', { mode: 0o600 })
-      fs.writeFileSync(`${output}.steps`, '', { mode: 0o600 })
-    }
+    if (this.sourceChanged()) this.migrateSource()
     this.cursor.source = input
     this.position = this.cursor.input
+  }
+
+  private sourceChanged(): boolean {
+    return this.cursor.source !== undefined
+      ? this.cursor.source !== this.input
+      : path.basename(this.input) === 'transcript_full.jsonl'
+  }
+
+  /** Native steps can be rebuilt from the new representation; observations
+   * received only by Bridge cannot. Replace the projection atomically with
+   * those observations before committing the new source checkpoint. If the
+   * process stops between these operations, the old checkpoint requests this
+   * same migration again and the retained observations survive it unchanged. */
+  private migrateSource(): void {
+    const observations = fs
+      .readFileSync(this.output)
+      .subarray(0, this.cursor.output)
+      .toString('utf8')
+      .split('\n')
+      .filter((line) => {
+        if (!line) return false
+        const entry: unknown = JSON.parse(line)
+        return (
+          object(entry) &&
+          (entry.type === 'ai-title' ||
+            (entry.type === 'system' &&
+              [ENGINE_COST_SUBTYPE, ENGINE_CONTEXT_SUBTYPE, 'engine_thinking_display'].includes(String(entry.subtype))))
+        )
+      })
+    const retained = observations.length ? observations.join('\n') + '\n' : ''
+    fs.writeFileSync(`${this.output}.migrate`, retained, { mode: 0o600 })
+    fs.renameSync(`${this.output}.migrate`, this.output)
+    fs.writeFileSync(`${this.output}.steps`, '', { mode: 0o600 })
+    this.cursor = {
+      input: 0,
+      output: Buffer.byteLength(retained),
+      parent: null,
+      source: this.input,
+      costUsd: this.cursor.costUsd,
+      contextTokens: this.cursor.contextTokens,
+      title: this.cursor.title,
+      thinkingExpanded: this.cursor.thinkingExpanded,
+    }
+    this.saveCursor()
   }
 
   /** Один проход ограничен 4 МиБ; незавершённая строка — 1 МиБ. */

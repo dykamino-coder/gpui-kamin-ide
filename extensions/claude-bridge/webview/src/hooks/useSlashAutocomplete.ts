@@ -8,7 +8,6 @@ import { activeTabId, tabs } from '../signals/tabs'
 // when the installed skills have not changed.
 let cachedBuiltInsRef: readonly SlashCommand[] | null = null
 let cachedSkillsRef: SlashCommand[] | null = null
-const EMPTY_COMMANDS: readonly SlashCommand[] = []
 let cachedMerged: SlashCommand[] = []
 function getMergedCommands(builtIns: readonly SlashCommand[], skills: SlashCommand[]): SlashCommand[] {
   if (cachedBuiltInsRef === builtIns && cachedSkillsRef === skills) return cachedMerged
@@ -51,7 +50,7 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
 
     const query = value.toLowerCase()
     const tab = tabs.value.find((tab) => tab.id === activeTabId.value)
-    const builtIns = engineInfo(tab?.engine).slashCommands ?? EMPTY_COMMANDS
+    const builtIns = engineInfo(tab?.engine).slashCommands
     const all = getMergedCommands(builtIns, installedSkills.value)
     // Match against full name OR the short skill slug (trailing segment after
     // the last `:` for plugin-namespaced commands). Lets users type

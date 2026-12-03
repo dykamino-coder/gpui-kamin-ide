@@ -741,6 +741,15 @@ process.stdin.on('data', (chunk) => {
     if (data === '\x1b') {
       picker = null
       process.stdout.write(`\r\n${PROMPT}`)
+    } else if (data.includes('\r') && process.env.FAKE_AGY_REWIND_CURRENT && picker.choice === userSteps.length) {
+      fs.appendFileSync(
+        value('--log-file'),
+        `Rewinding conversation ${id} to step ${stepIndex} (conversationOnly=false)\n` +
+          `Reverted conversation ${id} to step ${stepIndex}, reverted URIs:\n` +
+          `Starting conversation update stream for ${id}\n`,
+      )
+      picker = null
+      process.stdout.write(`\r\n${PROMPT}`)
     } else if (data.includes('\r') && picker.choice < userSteps.length) {
       const chosen = userSteps[picker.choice]
       userSteps.splice(picker.choice)
