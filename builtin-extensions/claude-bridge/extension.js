@@ -43936,8 +43936,11 @@ var ResyncTracker = class {
   }
 };
 
+// ../browser-client/src/invoke-policy.ts
+var MAX_PENDING_INVOKES = 2048;
+
 // src/deferred-replies.ts
-var MAX_DEFERRED_REPLIES_PER_VIEW = 256;
+var MAX_DEFERRED_REPLIES_PER_VIEW = MAX_PENDING_INVOKES;
 var DeferredReplies = class {
   byView = /* @__PURE__ */ new WeakMap();
   observe(view, generation, ended = false) {
