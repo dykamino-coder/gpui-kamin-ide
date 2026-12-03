@@ -32,7 +32,12 @@ export function Terminal() {
   const [errorMsg, setErrorMsg] = useState('')
   const [hasOutput, setHasOutput] = useState(false)
   const [terminalReady, setTerminalReady] = useState(false)
-  const launchRef = useRef<string | null>(null)
+  const launchRef = useRef<{
+    command: string
+    engine: TerminalEngine
+    notice: string | null
+    executed: boolean
+  } | null>(null)
   const engines = terminalEngines(dashboardEngines.value)
   const [engine, setEngine] = useState<TerminalEngine | null>(null)
   const selected = engines.find((entry) => entry.id === engine) ?? engines[0]
@@ -59,7 +64,7 @@ export function Terminal() {
 
   const requestedCommand = requestedTerminalCommand.value
   useEffect(() => {
-    if (!terminalReady || !requestedCommand) return
+    if (!requestedCommand) return
     const entry = terminalEngines(dashboardEngines.value).find((item) => item.id === requestedCommand.engine)
     if (!entry) return
     requestedTerminalCommand.value = null
@@ -89,7 +94,18 @@ export function Terminal() {
     })
   }
 
-  function connect() {
+  // All launch sources only replace the desired launch. Readiness and requests
+  // meet here, so an early request is retained until xterm can execute it.
+  function executeDesiredLaunch() {
+    const launch = launchRef.current
+    if (!termRef.current || !launch || launch.executed) return
+    launch.executed = true
+    setUsageHint(launch.notice)
+    setHasOutput(false)
+    resetConsole(() => connect(launch))
+  }
+
+  function connect(launch: NonNullable<typeof launchRef.current>) {
     const term = termRef.current
     if (!term) return
 
@@ -97,12 +113,7 @@ export function Terminal() {
     setErrorMsg('')
 
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    if (!engineRef.current || !launchRef.current) {
-      setStatus('error')
-      setErrorMsg('Choose an engine command before connecting')
-      return
-    }
-    const suffix = `?engine=${encodeURIComponent(engineRef.current)}&command=${encodeURIComponent(launchRef.current)}`
+    const suffix = `?engine=${encodeURIComponent(launch.engine)}&command=${encodeURIComponent(launch.command)}`
     const ws = new WebSocket(`${proto}//${location.host}/ws/terminal${suffix}`)
     wsRef.current = ws
     let active = true
@@ -147,6 +158,7 @@ export function Terminal() {
       }
     }
     retireRef.current = () => {
+      flushWrites()
       active = false
       clearInterval(refreshInterval)
       if (writeTimer) clearTimeout(writeTimer)
@@ -170,7 +182,8 @@ export function Terminal() {
           setStatus('disconnected')
         } else if (msg.type === 'notice' && typeof msg.data === 'string') {
           // Shown above the terminal like the console's other notices, never in the TUI's screen.
-          setUsageHint(msg.data)
+          launch.notice = msg.data
+          setUsageHint(launch.notice)
         } else if (msg.type === 'error') {
           setErrorMsg(msg.data)
           setStatus('error')
@@ -252,6 +265,7 @@ export function Terminal() {
       termRef.current = term
       fitRef.current = fitAddon
       setTerminalReady(true)
+      executeDesiredLaunch()
 
       // Input → WS. onData carries both what the user types or pastes and
       // xterm's own replies to the CLI's queries (device attributes, colours,
@@ -353,7 +367,8 @@ export function Terminal() {
   }, [])
 
   function handleReconnect() {
-    if (launchRef.current) sendCommand(launchRef.current)
+    const launch = launchRef.current
+    if (launch) requestLaunch({ ...launch, executed: false })
   }
 
   /** Force TUI redraw by sending SIGWINCH (resize toggle) to PTY */
@@ -365,11 +380,13 @@ export function Terminal() {
   }
 
   function sendCommand(cmd: string, notice: string | null = null) {
-    launchRef.current = cmd
-    setUsageHint(notice)
-    setHasOutput(false)
-    setStatus('connecting')
-    resetConsole(connect)
+    if (!engineRef.current) return
+    requestLaunch({ command: cmd, engine: engineRef.current, notice, executed: false })
+  }
+
+  function requestLaunch(launch: NonNullable<typeof launchRef.current>) {
+    launchRef.current = launch
+    executeDesiredLaunch()
   }
 
   async function runQuickCommand(command: QuickCommand) {

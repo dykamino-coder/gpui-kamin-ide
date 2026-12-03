@@ -1,3 +1,4 @@
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 // Incremental JSONL → DuckDB sweeper.
 //
 // Reads only the newly-appended bytes of each `~/.claude/projects/<slug>/
@@ -67,7 +68,7 @@ const SWEEP_BATCH_BYTES = 8 * 1024 * 1024
 // Each complete-line turn then gives other files a turn and pauses.
 export const SWEEP_SLICE_BYTES = SWEEP_BATCH_BYTES
 const SWEEP_PAUSE_MS = 100
-const PROJECTION_VERSION = 3
+const PROJECTION_VERSION = 4
 const unchanged = new Map<string, { signature: string; attribution: string; checkedAt: number }>()
 const UNCHANGED_LIMIT = 2048
 
@@ -670,7 +671,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       continue
     }
     consumed = rawLine.end
-    if (e?.type === 'file-history-snapshot') continue
+    if (!isTranscriptRecord(e)) continue
     const legacy = (projection.state.legacyUsage ??= {})
     const service = legacyServiceUsage(legacy, e)
     if (service) {

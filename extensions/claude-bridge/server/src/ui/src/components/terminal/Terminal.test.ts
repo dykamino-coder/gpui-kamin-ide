@@ -141,7 +141,7 @@ vi.mock('@xterm/xterm', () => ({
     paste(text: string) {
       this.input?.(text)
     }
-    reset() {}
+    reset = vi.fn()
     clear() {}
     write = vi.fn((_text: string, callback?: () => void) => callback?.())
   },
@@ -269,15 +269,123 @@ it.each(cases)(
 )
 
 describe('dashboard terminal shared console integration', () => {
-  it('revokes batched output when a command replaces the socket', async () => {
+  function button(tree: any, label: string): any {
+    if (tree?.type === 'button' && (tree.props.title === label || [tree.props.children].flat().includes(label)))
+      return tree
+    for (const child of [tree?.props?.children].flat(Infinity)) {
+      if (child && typeof child === 'object') {
+        const found = button(child, label)
+        if (found) return found
+      }
+    }
+  }
+
+  it('retains the latest early launch and its usage hint across Reconnect', async () => {
+    dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
+    h.stateOverrides = { 0: 'error' }
+    // Intentionally exercise the buttons before the asynchronous xterm imports.
+    const tree = Terminal()
+    h.window.listeners.get('terminal:command')!({ detail: { command: 'interactive' } })
+    button(tree, 'Usage').props.onClick()
+    button(tree, 'Reconnect').props.onClick()
+    expect(h.ws).toBeNull()
+    expect(h.setters[0]!.mock.calls.flat()).not.toContain('connecting')
+    await vi.dynamicImportSettled()
+    expect(h.ws.url).toContain('engine=codex&command=usage')
+    const hint = h.setters[8]!.mock.calls.at(-1)![0]
+    expect(hint).toContain('/status')
+    h.ws.onmessage({ data: JSON.stringify({ type: 'exit', code: 0 }) })
+    const old = h.ws
+    button(tree, 'Reconnect').props.onClick()
+    expect(h.ws).not.toBe(old)
+    expect(h.setters[8]!.mock.calls.at(-1)![0]).toBe(hint)
+  })
+
+  it.each([7, 31, 109, 997])('preserves launch and accepted output through interleavings (seed %i)', async (seed) => {
+    dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
+    h.stateOverrides = { 0: 'error' }
+    const tree = Terminal()
+    const command = h.window.listeners.get('terminal:command')!
+    const usage = () => button(tree, 'Usage').props.onClick()
+    const reconnect = () => button(tree, 'Reconnect').props.onClick()
+    let random = seed
+    const next = () => (random = (Math.imul(random, 1664525) + 1013904223) >>> 0) / 2 ** 32
+    let ready = false
+    let active = false
+    let desired = 'usage'
+    let notice: string | null = null
+    const accepted: string[] = []
+    usage()
+    expect(h.ws).toBeNull()
+    const readiness = 5 + Math.floor(next() * 15)
+    for (let i = 0; i < 100; i++) {
+      if (i === readiness) {
+        await vi.dynamicImportSettled()
+        ready = true
+        active = true
+        notice = desired === 'usage' ? h.setters[8]!.mock.calls.at(-1)![0] : null
+      }
+      const action = Math.floor(next() * 7)
+      if (action === 0) {
+        usage()
+        desired = 'usage'
+        if (ready) notice = h.setters[8]!.mock.calls.at(-1)![0]
+        active = ready
+      } else if (action === 1) {
+        command({ detail: { command: 'interactive' } })
+        desired = 'interactive'
+        notice = null
+        active = ready
+      } else if (action === 2) {
+        reconnect()
+        active = ready
+      } else if (active) {
+        if (action === 3) {
+          const data = `accepted-${seed}-${i}`
+          accepted.push(data)
+          h.ws.onmessage({ data: JSON.stringify({ type: 'output', data }) })
+        } else if (action === 4) {
+          h.ws.onmessage({ data: '{bad' })
+          active = false
+        } else if (action === 5) {
+          h.ws.onmessage({ data: JSON.stringify({ type: 'exit', code: 0 }) })
+          active = false
+        } else {
+          h.ws.onclose()
+          active = false
+        }
+      }
+      if (!ready) {
+        expect(h.ws).toBeNull()
+        expect(h.setters[0]!.mock.calls.flat()).not.toContain('connecting')
+      } else {
+        if (active) expect(h.ws.url).toContain(`command=${desired}`)
+        const actual = h.setters[8]!.mock.calls.at(-1)![0]
+        if (desired === 'usage') expect(actual).toContain('/status')
+        else expect(actual).toBeNull()
+        if (notice !== null) expect(actual).toBe(notice)
+      }
+    }
+    vi.advanceTimersByTime(5)
+    const writes = h.term.write.mock.calls.map(([text]: [string]) => text).join('')
+    expect(accepted.length).toBeGreaterThan(0)
+    for (const data of accepted) expect(writes).toContain(data)
+  })
+
+  it('drains accepted output before replacement and revokes later frames', async () => {
     await mount()
     const command = h.window.listeners.get('terminal:command')!
     command({ detail: { command: 'first' } })
     const old = h.ws
     old.onmessage({ data: JSON.stringify({ type: 'output', data: 'old-tail' }) })
     command({ detail: { command: 'second' } })
+    const resetOrder = h.term.reset.mock.invocationCallOrder.at(-1)!
+    const tailIndex = h.term.write.mock.calls.findIndex(([text]: [string]) => text === 'old-tail')
+    expect(tailIndex).toBeGreaterThanOrEqual(0)
+    expect(h.term.write.mock.invocationCallOrder[tailIndex]).toBeLessThan(resetOrder)
+    old.onmessage({ data: JSON.stringify({ type: 'output', data: 'stale' }) })
     vi.advanceTimersByTime(5)
-    expect(h.term.write.mock.calls.some(([text]: [string]) => text.includes('old-tail'))).toBe(false)
+    expect(h.term.write.mock.calls.some(([text]: [string]) => text.includes('stale'))).toBe(false)
   })
 
   it('drains output before exit and stops the refresh timer', async () => {

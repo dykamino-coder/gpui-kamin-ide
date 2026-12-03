@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runTaskShellTool, taskIdArgument } from './mcp-task-shell-tools'
+import { requestTaskCancellation, runTaskShellTool, taskIdArgument } from './mcp-task-shell-tools'
 import type { TaskRecord } from './mcp-task-store'
 import type { PtySession } from './types'
 
@@ -22,7 +22,7 @@ function task(over: Partial<TaskRecord> = {}): TaskRecord {
 }
 
 function deps(record?: TaskRecord) {
-  return { get: vi.fn(async () => record), cancel: vi.fn(async () => {}) }
+  return { get: vi.fn(async () => record), cancel: vi.fn(async () => task({ cancelRequested: true })) }
 }
 
 describe('taskIdArgument', () => {
@@ -57,12 +57,12 @@ describe('runTaskShellTool', () => {
     },
   )
 
-  it('stops a running background task on KillShell', async () => {
+  it('reports a stop request until the running task acknowledges it', async () => {
     const d = deps(task())
     const r = await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, d)
     expect(d.get).toHaveBeenCalledWith('owner-1', TASK_ID)
     expect(d.cancel).toHaveBeenCalledWith(session, TASK_ID)
-    expect(r?.content[0]?.text).toBe(`Stopped Bash task ${TASK_ID}.`)
+    expect(r?.content[0]?.text).toContain('is still running (stop requested)')
   })
 
   it('reports a running task and the output of a finished one on BashOutput', async () => {
@@ -90,5 +90,50 @@ describe('runTaskShellTool', () => {
     expect(await runTaskShellTool(session, 'KillShell', { bash_id: '3' }, d)).toBeNull()
     expect(d.get).not.toHaveBeenCalled()
     expect(await runTaskShellTool(session, 'Read', { bash_id: TASK_ID }, deps(task()))).toBeNull()
+  })
+})
+
+// Both entry points report the record returned by the atomic update, never the
+// stale pre-read. Foreground HTTP wiring and real storage failure are covered
+// in mcp-interrupt.integration.test.ts.
+describe.each(['KillShell', 'foreground interrupt'] as const)('%s cancellation outcomes', (caller) => {
+  it('reports a task that disappeared during cancellation as not accepted', async () => {
+    const cancel = vi.fn(async () => undefined)
+    const result =
+      caller === 'KillShell'
+        ? await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, { get: async () => task(), cancel })
+        : await requestTaskCancellation(session, TASK_ID, cancel)
+    expect(result?.isError).toBe(true)
+    expect(result?.content[0]?.text).toContain('Cancellation not accepted')
+    expect(result?.content[0]?.text).toContain(TASK_ID)
+  })
+
+  it.each([
+    ['working', { status: 'working', cancelRequested: true }, 'still running (stop requested)'],
+    ['working', { status: 'cancelled' }, 'was stopped'],
+    ['working', { status: 'completed', result: { exitCode: 17 } }, 'finished with code 17'],
+    ['working', { status: 'failed', error: { message: 'host failed' } }, 'host failed'],
+  ] as const)('reports %s → %j from storage', async (_before, after, message) => {
+    const cancel = vi.fn(async () => task(after as Partial<TaskRecord>))
+    const result =
+      caller === 'KillShell'
+        ? await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, { get: async () => task(), cancel })
+        : await requestTaskCancellation(session, TASK_ID, cancel)
+    expect(result?.content[0]?.text).toContain(message)
+    expect(result?.content[0]?.text).toContain(TASK_ID)
+  })
+
+  it.each(['queue full', 'disk full'])('reports a rejected cancellation (%s) with a retry address', async (reason) => {
+    const cancel = vi.fn(async () => {
+      throw new Error(reason)
+    })
+    const result =
+      caller === 'KillShell'
+        ? await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, { get: async () => task(), cancel })
+        : await requestTaskCancellation(session, TASK_ID, cancel)
+    expect(result?.isError).toBe(true)
+    expect(result?.content[0]?.text).toContain('Cancellation not accepted')
+    expect(result?.content[0]?.text).toContain(reason)
+    expect(result?.content[0]?.text).toContain(TASK_ID)
   })
 })

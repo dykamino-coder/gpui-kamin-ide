@@ -122,7 +122,6 @@ vi.mock('./session-resume-helpers', () => ({
   lastEffortEntryForResume: () => null,
 }))
 vi.mock('./jsonl-watcher', () => ({
-  SKIP_LINE_MARKER: '__skip__',
   JsonlWatcher: class {
     start() {}
     stop() {}
