@@ -169,7 +169,7 @@
   line-height: 1.4;
 }
 .limit strong {
-  margin-top: 8px;
+  margin-bottom: 6px;
   white-space: nowrap;
 }
 .ring {
@@ -222,7 +222,7 @@
   overflow-wrap: anywhere;
 }
 .limit .scope {
-  margin-top: 1px;
+  margin-top: 6px;
 }
 .limit .reset {
   margin-top: 2px;
