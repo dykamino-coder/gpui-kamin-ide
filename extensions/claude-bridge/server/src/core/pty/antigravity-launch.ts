@@ -43,7 +43,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
-import { antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
+import { antigravityPlannerPreview, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
 import { autoCompactThreshold } from './auto-compact'
 import {
@@ -314,6 +314,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const owner = conversation
     try {
       owner?.transcript.drain()
+      if (owner) {
+        const preview = antigravityPlannerPreview(appDir, owner.nativeId)
+        if (preview && conversation === owner) owner.transcript.preview(preview)
+      }
       const thinkingExpanded = antigravityThinkingExpanded(appDir)
       if (owner && conversation === owner && thinkingExpanded !== undefined)
         owner.transcript.thinkingDisplay(thinkingExpanded)

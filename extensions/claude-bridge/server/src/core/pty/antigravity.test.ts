@@ -613,38 +613,49 @@ describe('Antigravity transcript projection', () => {
     expect(JSON.stringify(out)).not.toContain('rewound')
   })
 
-  it('streams growing snapshots once, then stores one final answer with the same message identity', () => {
-    const input = path.join(root, 'stream.jsonl'),
-      output = path.join(root, 'projected.jsonl')
-    const mapper = new AntigravityTranscript(input, output, 'native', vi.fn())
-    const streaming = vi.fn()
-    mapper.streaming = streaming
-    mapper.thinking = () => ({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
-    for (const content of ['Hello', 'Hello', 'Hello world']) {
+  it.each(['native DB', 'journal'] as const)(
+    'streams growing %s snapshots once and stores one final answer',
+    (source) => {
+      const input = path.join(root, 'stream.jsonl'),
+        output = path.join(root, 'projected.jsonl')
+      const mapper = new AntigravityTranscript(input, output, 'native', vi.fn())
+      const streaming = vi.fn()
+      mapper.streaming = streaming
+      mapper.thinking = () => ({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
+      for (const content of ['Hello', 'Hello', 'Hello world']) {
+        if (source === 'native DB') mapper.preview({ step_index: 3, content, thinking: 'Native thought' })
+        else {
+          fs.appendFileSync(
+            input,
+            stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content, thinking: 'Native thought' }),
+          )
+          mapper.drain()
+        }
+      }
+      expect(streaming).toHaveBeenCalledTimes(2)
+      expect(rows(output)).toEqual([])
       fs.appendFileSync(
         input,
-        stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content, thinking: 'Native thought' }),
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'Hello world', thinking: 'Native thought' }),
       )
       mapper.drain()
-    }
-    expect(streaming).toHaveBeenCalledTimes(2)
-    expect(rows(output)).toEqual([])
-    fs.appendFileSync(
-      input,
-      stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'Hello world', thinking: 'Native thought' }),
-    )
-    mapper.drain()
-    const final = rows(output).filter((entry) => entry.type === 'assistant')
-    expect(final).toHaveLength(1)
-    expect(streaming.mock.calls.map(([entry]) => entry.message.id)).toEqual([final[0].message.id, final[0].message.id])
-    expect(streaming.mock.calls[0]![0].uuid).not.toBe(final[0].uuid)
-    expect(final[0]).toMatchObject({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
-    fs.appendFileSync(input, stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content: 'stale' }))
-    mapper.drain()
-    expect(streaming).toHaveBeenCalledTimes(2)
-    new AntigravityTranscript(input, output, 'native', vi.fn()).drain()
-    expect(rows(output)).toHaveLength(1)
-  })
+      const final = rows(output).filter((entry) => entry.type === 'assistant')
+      expect(final).toHaveLength(1)
+      expect(streaming.mock.calls.map(([entry]) => entry.message.id)).toEqual([
+        final[0].message.id,
+        final[0].message.id,
+      ])
+      expect(streaming.mock.calls[0]![0].uuid).not.toBe(final[0].uuid)
+      expect(final[0]).toMatchObject({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
+      fs.appendFileSync(input, stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content: 'stale' }))
+      mapper.drain()
+      expect(streaming).toHaveBeenCalledTimes(2)
+      mapper.preview({ step_index: 3, content: 'stale DB snapshot', thinking: '' })
+      expect(streaming).toHaveBeenCalledTimes(2)
+      new AntigravityTranscript(input, output, 'native', vi.fn()).drain()
+      expect(rows(output)).toHaveLength(1)
+    },
+  )
 
   it('keeps split UTF-8, reports broken lines and resumes from the committed offset with pending calls', () => {
     const input = path.join(root, 'transcript.jsonl'),

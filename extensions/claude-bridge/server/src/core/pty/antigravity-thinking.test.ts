@@ -3,7 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { expect, it } from 'vitest'
-import { antigravityThinking, antigravityThinkingExpanded, nativeThinkingDuration } from './antigravity-thinking'
+import {
+  antigravityPlannerPreview,
+  antigravityThinking,
+  antigravityThinkingExpanded,
+  nativeThinkingDuration,
+} from './antigravity-thinking'
 
 const varint = (n: number): Buffer => {
   const bytes: number[] = []
@@ -16,6 +21,48 @@ const varint = (n: number): Buffer => {
 const message = (field: number, bytes: Buffer) => Buffer.concat([varint(field * 8 + 2), varint(bytes.length), bytes])
 const payload = (seconds: number, nanos: number) =>
   message(20, message(11, Buffer.concat([Buffer.from([8]), varint(seconds), Buffer.from([16]), varint(nanos)])))
+
+it.each([
+  [
+    'growing answer',
+    15,
+    8,
+    message(20, Buffer.concat([message(1, Buffer.from('Привет')), message(3, Buffer.from('Thought'))])),
+    { step_index: 4, content: 'Привет', thinking: 'Thought' },
+  ],
+  [
+    'thinking before text',
+    15,
+    8,
+    message(20, message(3, Buffer.from('Thought'))),
+    { step_index: 4, content: '', thinking: 'Thought' },
+  ],
+  ['finished answer', 15, 3, message(20, message(1, Buffer.from('Done'))), undefined],
+  ['tool step', 1, 8, message(20, message(1, Buffer.from('Not a planner'))), undefined],
+  ['truncated write', 15, 8, Buffer.from([162, 1, 100]), undefined],
+  ['unknown text encoding', 15, 8, message(20, Buffer.from([8, 1])), undefined],
+] as const)('reads a transient native preview: %s', (_name, type, status, bytes, expected) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-preview-'))
+  const id = '44f4c72d-53ff-4af7-8e70-edb4970f205e'
+  try {
+    fs.mkdirSync(path.join(root, 'conversations'))
+    const file = path.join(root, 'conversations', `${id}.db`)
+    const db = new Database(file)
+    db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, step_payload BLOB)')
+    const insert = db.prepare('INSERT INTO steps VALUES (?, ?, ?, ?)')
+    insert.run(1, 15, 8, message(20, message(1, Buffer.from('Older unfinished row'))))
+    insert.run(4, type, status, bytes)
+    db.close()
+    const before = fs.readFileSync(file)
+    expect(antigravityPlannerPreview(root, id)).toEqual(expected)
+    expect(fs.readFileSync(file)).toEqual(before)
+    expect(antigravityPlannerPreview(root, '../outside')).toBeUndefined()
+    expect(antigravityPlannerPreview(root, '30af9b66-c0a6-40a8-95d3-85658961ef92')).toBeUndefined()
+    expect(fs.readdirSync(path.join(root, 'conversations'))).toEqual([`${id}.db`])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
 
 it.each([
   ['native duration', payload(6, 399529872), 6399.529872],

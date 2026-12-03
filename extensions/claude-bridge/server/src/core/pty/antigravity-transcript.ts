@@ -388,6 +388,14 @@ export class AntigravityTranscript {
     return this.steps.has(index)
   }
 
+  /** Native DB snapshots use the same identities/projection as journal steps,
+   * but cannot advance the durable cursor, parent chain or tool-call state. */
+  preview(step: { step_index: number; content: string; thinking: string }): void {
+    this.consume(JSON.stringify({ ...step, type: 'PLANNER_RESPONSE', status: 'GENERATING' }), 0, () => {
+      throw new Error('A native planner preview cannot write durable history')
+    })
+  }
+
   private consume(line: string, offset: number, emit: (encoded: string) => void): void {
     let row: unknown
     try {

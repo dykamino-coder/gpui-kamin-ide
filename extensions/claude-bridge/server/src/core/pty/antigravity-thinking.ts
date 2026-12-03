@@ -63,6 +63,56 @@ export function nativeThinkingDuration(bytes: Buffer): number | undefined {
   }
 }
 
+export interface AntigravityPlannerPreview {
+  step_index: number
+  content: string
+  thinking: string
+}
+
+/** agy 1.5.20 updates its last planner row while generating (status 8), but
+ * appends the transcript only on completion. Read that row without creating or
+ * changing the native database; the journal remains the durable authority. */
+export function antigravityPlannerPreview(appDir: string, nativeId: string): AntigravityPlannerPreview | undefined {
+  let db: Database.Database | undefined
+  try {
+    if (!/^[a-f0-9-]{36}$/i.test(nativeId)) return
+    db = new Database(path.join(appDir, 'conversations', `${nativeId}.db`), {
+      readonly: true,
+      fileMustExist: true,
+      timeout: 0,
+    })
+    const row = db.prepare('SELECT idx, step_type, status, step_payload FROM steps ORDER BY idx DESC LIMIT 1').get() as
+      { idx: number; step_type: number; status: number; step_payload: Buffer } | undefined
+    if (
+      !row ||
+      row.step_type !== 15 ||
+      row.status !== 8 ||
+      !Number.isSafeInteger(row.idx) ||
+      row.idx < 0 ||
+      !Buffer.isBuffer(row.step_payload) ||
+      row.step_payload.length > 4 * 1024 * 1024
+    )
+      return
+    const planner = fields(row.step_payload).get(20)
+    if (!Buffer.isBuffer(planner)) return
+    const parts = fields(planner)
+    const content = parts.get(1)
+    const thinking = parts.get(3)
+    if (content !== undefined && !Buffer.isBuffer(content)) return
+    if (thinking !== undefined && !Buffer.isBuffer(thinking)) return
+    return {
+      step_index: row.idx,
+      content: content?.toString('utf8') ?? '',
+      thinking: thinking?.toString('utf8') ?? '',
+    }
+  } catch {
+    // An incomplete write, locked/missing DB or unknown schema supplies no preview.
+    return
+  } finally {
+    db?.close()
+  }
+}
+
 /** One readonly, short-lived lookup; a missing/incomplete native write carries
  * no duration. The CLI's settings are the source of its /thinking preference. */
 export function antigravityThinking(
