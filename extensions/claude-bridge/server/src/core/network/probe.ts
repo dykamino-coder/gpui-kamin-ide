@@ -4,7 +4,7 @@ import { lookup } from 'node:dns/promises'
 import net from 'node:net'
 import tls from 'node:tls'
 import { performance } from 'node:perf_hooks'
-import type { NetworkResult, NetworkStage } from '../../shared/network-check'
+import type { NetworkEndpoint, NetworkResult, NetworkStage } from '../../shared/network-check'
 import { effectiveProxy, type NetworkTransport } from './transport'
 
 export function sanitizeNetworkError(text: string, proxy?: string): string {
@@ -91,20 +91,14 @@ function responseHead(socket: net.Socket, request: string): Promise<{ status: nu
 }
 
 export async function probeAddress(
-  address: string,
+  endpoint: NetworkEndpoint,
   transport: NetworkTransport,
   outerSignal?: AbortSignal,
   timeoutMs = 8000,
 ): Promise<NetworkResult> {
   const start = performance.now()
-  const controller = new AbortController()
-  const timeout = () => controller.abort(Object.assign(new Error('Address deadline exceeded'), { code: 'ETIMEDOUT' }))
-  const timer = setTimeout(timeout, timeoutMs)
-  const abort = () => controller.abort(outerSignal?.reason)
-  outerSignal?.addEventListener('abort', abort, { once: true })
-  if (outerSignal?.aborted) abort()
-  const signal = controller.signal
-  let stage: NetworkStage = 'DNS'
+  let stage: NetworkStage = 'Configuration'
+  let rawProxy: string | undefined
   const result: NetworkResult = {
     reachable: false,
     stage,
@@ -118,20 +112,15 @@ export async function probeAddress(
     tls: null,
     certificate: null,
   }
-  let activeSocket: net.Socket | undefined
-  const track = <T extends net.Socket>(socket: T): T => {
-    activeSocket = socket
-    // A deadline may win a connection race. Keep later socket errors handled.
-    socket.on('error', () => {})
-    return socket
-  }
-  // Destroy the outer TLS stream. Destroying its underlying TCP socket first
-  // races OpenSSL while a tunnel/handshake is still using that handle.
-  const destroy = () => activeSocket?.destroy()
-  signal.addEventListener('abort', destroy, { once: true })
-  let rawProxy: string | undefined
+  const timeoutError = () => Object.assign(new Error('Address deadline exceeded'), { code: 'ETIMEDOUT' })
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(timeoutError()), timeoutMs)
+  const abort = () => controller.abort(outerSignal?.reason)
+  outerSignal?.addEventListener('abort', abort, { once: true })
+  if (outerSignal?.aborted) abort()
   try {
-    const url = new URL(address)
+    const url = new URL(endpoint.url)
+    if (endpoint.actor !== 'server' || endpoint.notice) throw new Error('This row is not a server target')
     if (!['https:', 'http:'].includes(url.protocol))
       throw Object.assign(new Error('Unsupported target protocol'), { code: 'EPROTONOSUPPORT' })
     rawProxy = effectiveProxy(transport, url)
@@ -143,90 +132,132 @@ export async function probeAddress(
         throw Object.assign(new Error('Invalid proxy configuration'), { code: 'EPROXYCONFIG' })
       }
       if (!['http:', 'https:'].includes(proxy.protocol))
-        throw Object.assign(new Error('Proxy protocol is not supported by the network checker'), {
-          code: 'EPROTONOSUPPORT',
-        })
+        throw Object.assign(new Error('Unsupported proxy protocol'), { code: 'EPROTONOSUPPORT' })
     }
+    const tlsOptions = transport.tlsOptions()
     const target = proxy || url
     const hostname = target.hostname.replace(/^\[|\]$/g, '')
-    const resolved = await waitFor(lookup(hostname), signal)
-    if (signal.aborted) aborted(signal)
-    result.dns = proxy ? `Proxy resolved; origin DNS delegated to proxy` : 'Origin resolved'
-    stage = 'TCP'
-    let socket: net.Socket = track(
-      net.connect({
-        host: resolved.address,
-        family: resolved.family,
-        port: Number(target.port || (target.protocol === 'https:' ? 443 : 80)),
-      }),
-    )
-    await waitFor(connected(socket, 'connect'), signal)
-    result.tcp = true
-    const secure = async (plain: net.Socket, host: string, origin: boolean): Promise<tls.TLSSocket> => {
-      stage = 'TLS'
-      const options = transport.tlsOptions()
-      const next = track(
-        tls.connect({
-          ...options,
-          socket: plain,
-          servername: net.isIP(host) ? undefined : host,
-          rejectUnauthorized: false,
-          ALPNProtocols: ['http/1.1'],
-        }),
-      )
-      await waitFor(connected(next, 'secureConnect'), signal)
-      const cert = next.getPeerCertificate()
-      const identity = cert?.raw ? tls.checkServerIdentity(host, cert) : new Error('Peer did not provide a certificate')
-      const authorization = next.authorizationError
-      const error = identity || (authorization ? new Error(String(authorization)) : null)
-      if (origin) {
-        result.certificate = {
-          subject: String(cert.subject?.CN || ''),
-          issuer: String(cert.issuer?.CN || ''),
-          validFrom: cert.valid_from || '',
-          validTo: cert.valid_to || '',
-          fingerprint: cert.fingerprint256 || '',
-          authorized: !error,
-          error: error ? sanitizeNetworkError(error.message, rawProxy) : null,
+    stage = proxy ? 'Proxy DNS' : 'DNS'
+    const addresses = await waitFor(lookup(hostname, { all: true }), controller.signal)
+    if (!addresses.length) throw Object.assign(new Error('DNS returned no addresses'), { code: 'ENOTFOUND' })
+    result.dns = proxy ? 'Proxy resolved; origin DNS delegated to proxy' : 'Origin resolved'
+    // Every returned IP gets a bounded full attempt, including TLS and HTTP.
+    // A dead first IPv6 address cannot consume the entire address budget.
+    for (let i = 0; i < addresses.length; i++) {
+      if (controller.signal.aborted) aborted(controller.signal)
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(
+          Math.max(1, Math.floor((timeoutMs - (performance.now() - start)) / (addresses.length - i))),
+        ),
+      ])
+      let activeSocket: net.Socket | undefined
+      const track = <T extends net.Socket>(socket: T): T => {
+        activeSocket = socket
+        socket.on('error', () => {})
+        return socket
+      }
+      const destroy = () => activeSocket?.destroy()
+      signal.addEventListener('abort', destroy, { once: true })
+      result.tcp = false
+      result.tls = null
+      result.certificate = null
+      result.status = null
+      try {
+        stage = proxy ? 'Proxy TCP' : 'TCP'
+        const resolved = addresses[i]!
+        let socket: net.Socket = track(
+          net.connect({
+            host: resolved.address,
+            family: resolved.family,
+            port: Number(target.port || (target.protocol === 'https:' ? 443 : 80)),
+          }),
+        )
+        await waitFor(connected(socket, 'connect'), signal)
+        result.tcp = true
+        const secure = async (plain: net.Socket, host: string, origin: boolean): Promise<tls.TLSSocket> => {
+          stage = origin ? 'TLS' : 'Proxy TLS'
+          const next = track(
+            tls.connect({
+              ...tlsOptions,
+              socket: plain,
+              servername: net.isIP(host) ? undefined : host,
+              rejectUnauthorized: false,
+              ALPNProtocols: ['http/1.1'],
+            }),
+          )
+          await waitFor(connected(next, 'secureConnect'), signal)
+          const cert = next.getPeerCertificate()
+          const identity = cert?.raw
+            ? tls.checkServerIdentity(host, cert)
+            : new Error('Peer did not provide a certificate')
+          const authorization = next.authorizationError
+          const error = identity || (authorization ? new Error(String(authorization)) : null)
+          if (origin) {
+            result.certificate = {
+              subject: String(cert.subject?.CN || ''),
+              issuer: String(cert.issuer?.CN || ''),
+              validFrom: cert.valid_from || '',
+              validTo: cert.valid_to || '',
+              fingerprint: cert.fingerprint256 || '',
+              authorized: !error,
+              error: error ? sanitizeNetworkError(error.message, rawProxy) : null,
+            }
+            result.tls = !error || tlsOptions.rejectUnauthorized === false
+          }
+          if (error && tlsOptions.rejectUnauthorized !== false)
+            throw Object.assign(error, {
+              code: (identity as NodeJS.ErrnoException)?.code || String(authorization || 'CERT_INVALID'),
+            })
+          return next
         }
-        result.tls = !error || options.rejectUnauthorized === false
-      }
-      if (error && options.rejectUnauthorized !== false)
-        throw Object.assign(error, {
-          code: (identity as NodeJS.ErrnoException)?.code || String(authorization || 'CERT_INVALID'),
-        })
-      return next
-    }
-    if (proxy?.protocol === 'https:') socket = await secure(socket, hostname, false)
-    if (proxy) {
-      stage = 'HTTP'
-      const authority = `${url.hostname}:${url.port || (url.protocol === 'https:' ? '443' : '80')}`
-      const auth =
-        proxy.username || proxy.password
-          ? `Proxy-Authorization: Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}\r\n`
-          : ''
-      const answer = await waitFor(
-        responseHead(socket, `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${auth}\r\n`),
-        signal,
-      )
-      if (answer.status < 200 || answer.status >= 300) {
+        if (proxy?.protocol === 'https:') socket = await secure(socket, hostname, false)
+        if (proxy) {
+          stage = 'Proxy CONNECT'
+          const authority = `${url.hostname}:${url.port || (url.protocol === 'https:' ? '443' : '80')}`
+          const auth =
+            proxy.username || proxy.password
+              ? `Proxy-Authorization: Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}\r\n`
+              : ''
+          const answer = await waitFor(
+            responseHead(socket, `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${auth}\r\n`),
+            signal,
+          )
+          if (answer.status < 200 || answer.status >= 300) {
+            result.status = answer.status
+            throw Object.assign(new Error(`Proxy CONNECT returned ${answer.status} ${answer.text}`), {
+              code: String(answer.status),
+            })
+          }
+        }
+        if (url.protocol === 'https:') socket = await secure(socket, url.hostname.replace(/^\[|\]$/g, ''), true)
+        stage = 'HTTP'
+        const body = endpoint.body || ''
+        const answer = await waitFor(
+          responseHead(
+            socket,
+            `${endpoint.method} ${url.pathname || '/'}${url.search} HTTP/1.1\r\nHost: ${url.host}\r\nUser-Agent: Bridge-Network-Check\r\nAnthropic-Version: 2023-06-01\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+          ),
+          signal,
+        )
         result.status = answer.status
-        throw Object.assign(new Error(`Proxy CONNECT returned ${answer.status} ${answer.text}`), {
-          code: String(answer.status),
-        })
+        if (!endpoint.expectedStatuses.includes(answer.status))
+          throw Object.assign(new Error(`Unexpected service response: HTTP ${answer.status} ${answer.text}`), {
+            code: 'HTTP_UNEXPECTED_STATUS',
+          })
+        result.reachable = true
+        result.code = null
+        result.error = null
+        break
+      } catch (error) {
+        const cause = signal.aborted ? (controller.signal.aborted ? controller.signal.reason : timeoutError()) : error
+        result.code = (cause as NodeJS.ErrnoException)?.code || 'NETWORK_ERROR'
+        result.error = sanitizeNetworkError((cause as Error)?.message || 'Network check failed', rawProxy)
+      } finally {
+        signal.removeEventListener('abort', destroy)
+        destroy()
       }
     }
-    if (url.protocol === 'https:') socket = await secure(socket, url.hostname.replace(/^\[|\]$/g, ''), true)
-    stage = 'HTTP'
-    const answer = await waitFor(
-      responseHead(
-        socket,
-        `HEAD ${url.pathname || '/'} HTTP/1.1\r\nHost: ${url.host}\r\nUser-Agent: Bridge-Network-Check\r\nConnection: close\r\n\r\n`,
-      ),
-      signal,
-    )
-    result.status = answer.status
-    result.reachable = true
   } catch (error) {
     const cause = error as NodeJS.ErrnoException
     result.code = cause?.code || 'NETWORK_ERROR'
@@ -234,8 +265,6 @@ export async function probeAddress(
   } finally {
     clearTimeout(timer)
     outerSignal?.removeEventListener('abort', abort)
-    signal.removeEventListener('abort', destroy)
-    destroy()
     result.stage = stage
     result.elapsedMs = Math.round(performance.now() - start)
     result.checkedAt = new Date().toISOString()

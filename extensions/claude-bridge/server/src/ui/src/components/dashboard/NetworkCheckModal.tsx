@@ -38,7 +38,7 @@ function AddressRow({ row }: { row: NetworkRow }) {
         : status === 'idle'
           ? 'Not checked'
           : 'Checking'
-  const host = new URL(row.url).host
+  const host = row.notice || new URL(row.url).host
   useEffect(() => {
     if (!open) return
     const place = () => {
@@ -93,12 +93,25 @@ function AddressRow({ row }: { row: NetworkRow }) {
             : label}
         </strong>
         <span>
-          {row.purpose} · {row.required ? 'Required' : 'Optional'}
+          {row.purpose}
+          {!row.notice && (
+            <>
+              {' · '}
+              {row.required ? 'Required' : 'Optional'}
+            </>
+          )}
         </span>
         <span>
           {row.route.applies ? `Via ${row.route.address}` : 'Direct'} · {row.route.source} · TLS verification{' '}
           {row.route.tlsVerify ? 'on' : 'off'}
         </span>
+        {row.route.chain && <span>{row.route.chain}</span>}
+        {!row.notice && (
+          <span>
+            {row.method} {new URL(row.url).pathname} · Expected HTTP {row.expectedStatuses.join(', ')}
+          </span>
+        )}
+        {result?.checkedAt && <span>Checked: {new Date(result.checkedAt).toLocaleString()}</span>}
         {result?.certificate && (
           <span>
             Certificate: {result.certificate.subject} · {result.certificate.issuer} ·{' '}
@@ -117,6 +130,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('')
   const [requesting, setRequesting] = useState(false)
   const alive = useRef(true)
+  const failedMethod = useRef('GET')
   const request = async (method = 'GET') => {
     setRequesting(true)
     try {
@@ -126,7 +140,10 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
         setError('')
       }
     } catch {
-      if (alive.current) setError('Unable to fetch network check. Try again.')
+      if (alive.current) {
+        failedMethod.current = method
+        setError('Unable to fetch network check. Try again.')
+      }
     } finally {
       if (alive.current) setRequesting(false)
     }
@@ -147,7 +164,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
     const timer = setTimeout(() => void request(), 500)
     return () => clearTimeout(timer)
   }, [snapshot, error])
-  const count = snapshot?.groups.flatMap((group) => group.rows) ?? []
+  const count = snapshot?.groups.flatMap((group) => group.rows.filter((row) => !row.notice)) ?? []
   return (
     <dialog
       ref={dialog}
@@ -181,7 +198,7 @@ export function NetworkCheckModal({ onClose }: { onClose: () => void }) {
         <div class={styles.proxy}>Proxy: {snapshot ? proxyLabel(snapshot.currentProxy) : 'Loading…'}</div>
         {error && (
           <p role="alert" class={styles.requestError}>
-            {error} <button onClick={() => void request()}>Retry</button>
+            {error} <button onClick={() => void request(failedMethod.current)}>Retry</button>
           </p>
         )}
         {!snapshot && !error && <p role="status">Loading network addresses…</p>}

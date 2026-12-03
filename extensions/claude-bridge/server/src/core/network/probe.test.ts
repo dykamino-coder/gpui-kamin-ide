@@ -4,7 +4,8 @@ import https from 'node:https'
 import net from 'node:net'
 import { webcrypto } from 'node:crypto'
 import * as x509 from '@peculiar/x509'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { NetworkEndpoint } from '../../shared/network-check'
 import { mintLeafCert } from '../proxy/leaf-cert'
 import { probeAddress, sanitizeNetworkError } from './probe'
 import { publicRoute, type NetworkTransport } from './transport'
@@ -14,17 +15,27 @@ vi.mock('../config/settings', () => ({
   getSettingSource: () => 'None',
   injectProxyEnv: () => {},
 }))
+const dnsState = vi.hoisted(() => ({ multi: false }))
+afterEach(() => {
+  dnsState.multi = false
+})
 vi.mock('node:dns/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:dns/promises')>()
   return {
     ...original,
-    lookup: (host: string) =>
+    lookup: (host: string, options: { all: true }) =>
       host === 'missing.test'
         ? Promise.reject(Object.assign(new Error('DNS lookup failed for missing.test'), { code: 'ENOTFOUND' }))
-        : original.lookup(host === 'origin.test' ? '127.0.0.1' : host),
+        : host === 'origin.test' && dnsState.multi
+          ? Promise.resolve([
+              { address: '127.0.0.2', family: 4 },
+              { address: '127.0.0.1', family: 4 },
+            ])
+          : original.lookup(host === 'origin.test' ? '127.0.0.1' : host, options),
   }
 })
 
+let received: { method?: string; url?: string; headers: http.IncomingHttpHeaders }
 let ca: string
 let originPort: number
 let proxyPort: number
@@ -67,6 +78,7 @@ beforeAll(async () => {
   const keyPem = `-----BEGIN PRIVATE KEY-----\n${pkcs8}\n-----END PRIVATE KEY-----\n`
   const leaf = await mintLeafCert('origin.test', { certPem: ca, keyPem, certPath: '', keyPath: '' })
   origin = https.createServer({ cert: leaf.certPem, key: leaf.keyPem }, (req, res) => {
+    received = { method: req.method, url: req.url, headers: req.headers }
     if (req.url === '/stall') return
     res.writeHead(Number(req.url?.slice(1)) || 200).end()
   })
@@ -104,16 +116,25 @@ const route = (proxied: boolean, trusted = true): NetworkTransport => ({
   tlsOptions: () => ({ rejectUnauthorized: true, ca: trusted ? ca : [] }),
 })
 const address = (path = '') => `https://origin.test:${originPort}/${path}`
+const target = (url: string): NetworkEndpoint => ({
+  url,
+  actor: 'server',
+  purpose: 'Test service',
+  required: true,
+  method: 'GET',
+  expectedStatuses: [200, 401],
+})
+const check = (url: string, transport: NetworkTransport, signal?: AbortSignal, timeout?: number) =>
+  probeAddress(target(url), transport, signal, timeout)
 
 describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
-  it.each([200, 301, 401, 403, 429, 500])('treats HTTP %s as reachable', async (status) => {
-    const result = await probeAddress(address(String(status)), route(proxied))
+  it.each([200, 301, 401, 403, 429, 500])('accepts only contracted service responses: HTTP %s', async (status) => {
+    const result = await check(address(String(status)), route(proxied))
     expect(result).toMatchObject({
-      reachable: true,
+      reachable: [200, 401].includes(status),
       stage: 'HTTP',
       status,
-      code: null,
-      error: null,
+      code: [200, 401].includes(status) ? null : 'HTTP_UNEXPECTED_STATUS',
       tcp: true,
       tls: true,
     })
@@ -125,10 +146,10 @@ describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
   it('reports DNS code and text separately', async () => {
     const transport = route(proxied)
     if (proxied) transport.proxy = 'http://missing.test:443'
-    const result = await probeAddress(proxied ? address() : 'https://missing.test/', transport)
+    const result = await check(proxied ? address() : 'https://missing.test/', transport)
     expect(result).toMatchObject({
       reachable: false,
-      stage: 'DNS',
+      stage: proxied ? 'Proxy DNS' : 'DNS',
       code: 'ENOTFOUND',
       error: 'DNS lookup failed for missing.test',
       tcp: false,
@@ -137,11 +158,11 @@ describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
   it('reports refused TCP connections', async () => {
     const transport = route(proxied)
     if (proxied) transport.proxy = `http://127.0.0.1:${refusedPort}`
-    const result = await probeAddress(proxied ? address() : `https://origin.test:${refusedPort}`, transport)
-    expect(result).toMatchObject({ reachable: false, stage: 'TCP', code: 'ECONNREFUSED' })
+    const result = await check(proxied ? address() : `https://origin.test:${refusedPort}`, transport)
+    expect(result).toMatchObject({ reachable: false, stage: proxied ? 'Proxy TCP' : 'TCP', code: 'ECONNREFUSED' })
   })
   it('reports an untrusted certificate and retains its details', async () => {
-    const result = await probeAddress(address(), route(proxied, false))
+    const result = await check(address(), route(proxied, false))
     expect(result).toMatchObject({ reachable: false, stage: 'TLS', tcp: true, tls: false })
     expect(result.code).toMatch(/CERT|VERIFY/)
     expect(result.certificate?.authorized).toBe(false)
@@ -150,13 +171,13 @@ describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
   it('honors disabled TLS verification while showing the certificate error', async () => {
     const transport = route(proxied, false)
     transport.tlsOptions = () => ({ rejectUnauthorized: false })
-    const result = await probeAddress(address(), transport)
+    const result = await check(address(), transport)
     expect(result.reachable).toBe(true)
     expect(result.certificate?.authorized).toBe(false)
     expect(result.certificate?.error).toBeTruthy()
   })
   it('bounds a stalled HTTP response', async () => {
-    const result = await probeAddress(address('stall'), route(proxied), undefined, 150)
+    const result = await check(address('stall'), route(proxied), undefined, 150)
     expect(result).toMatchObject({ reachable: false, stage: 'HTTP', code: 'ETIMEDOUT' })
     expect(result.elapsedMs).toBeLessThan(1500)
   })
@@ -164,9 +185,9 @@ describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
 it('reports proxy HTTP failure without mistaking it for an origin response', async () => {
   const transport = route(true)
   transport.proxy = `http://127.0.0.1:${proxyPort}`
-  expect(await probeAddress(address(), transport)).toMatchObject({
+  expect(await check(address(), transport)).toMatchObject({
     reachable: false,
-    stage: 'HTTP',
+    stage: 'Proxy CONNECT',
     status: 407,
     code: '407',
     error: 'Proxy CONNECT returned 407 Proxy Authentication Required',
@@ -181,7 +202,7 @@ it('bypasses the proxy only for matching NO_PROXY addresses', async () => {
     applies: false,
     address: 'missing.test:1234',
   })
-  expect((await probeAddress(address(), transport)).reachable).toBe(true)
+  expect((await check(address(), transport)).reachable).toBe(true)
 })
 it('removes credentials, query values and authorization from errors and public routes', () => {
   const transport = route(true)
@@ -191,4 +212,40 @@ it('removes credentials, query values and authorization from errors and public r
     transport.proxy,
   )
   expect(result).not.toMatch(/private-password|confidential|Bearer|token=/)
+})
+it.each([false, true])('tries every DNS address before failing, proxy=%s', async (proxied) => {
+  dnsState.multi = true
+  const transport = route(proxied)
+  if (proxied) transport.proxy = transport.proxy!.replace('127.0.0.1', 'origin.test')
+  expect((await check(address(), transport)).reachable).toBe(true)
+})
+it('reports malformed proxy configuration before DNS without echoing it', async () => {
+  expect(await check(address(), { ...route(false), proxy: 'invalid secret' })).toMatchObject({
+    reachable: false,
+    stage: 'Configuration',
+    code: 'EPROXYCONFIG',
+    error: 'Invalid proxy configuration',
+  })
+})
+it('names proxy TLS separately from origin TLS', async () => {
+  expect(await check(address(), { ...route(false), proxy: 'https://127.0.0.1:' + originPort })).toMatchObject({
+    reachable: false,
+    stage: 'Proxy TLS',
+    status: null,
+  })
+})
+it('rejects a certificate for another host even when its CA is trusted', async () => {
+  expect(await check(address().replace('origin.test', '127.0.0.1'), route(false))).toMatchObject({
+    reachable: false,
+    stage: 'TLS',
+    certificate: { authorized: false },
+  })
+})
+it('uses the registry operation without engine credentials', async () => {
+  const endpoint = { ...target(address('401')), method: 'POST' as const, body: '{}' }
+  expect((await probeAddress(endpoint, route(true))).reachable).toBe(true)
+  expect(received).toMatchObject({ method: 'POST', url: '/401' })
+  expect(received.headers.authorization).toBeUndefined()
+  expect(received.headers.cookie).toBeUndefined()
+  expect(received.headers['proxy-authorization']).toBeUndefined()
 })

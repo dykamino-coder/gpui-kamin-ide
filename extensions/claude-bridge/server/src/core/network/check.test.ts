@@ -2,7 +2,8 @@ import { Hono } from 'hono'
 import { expect, it, vi } from 'vitest'
 import { ADMIN_ENGINES } from '../engine/engines'
 import { NetworkCheck, networkInventory, type NetworkInventory } from './check'
-import type { NetworkResult } from '../../shared/network-check'
+import type { NetworkEndpoint, NetworkResult } from '../../shared/network-check'
+import type { NetworkTransport } from './transport'
 import { registerNetworkCheckRoutes } from '../dashboard/controllers/network-check'
 
 vi.mock('../config/settings', () => ({
@@ -31,7 +32,16 @@ const inventory = async (): Promise<NetworkInventory[]> =>
     name: engine.displayName,
     icon: engine.icon,
     transport,
-    endpoints: [{ url: 'https://example.test/', purpose: 'Test model', required: true }],
+    endpoints: [
+      {
+        url: 'https://example.test/',
+        purpose: 'Test model',
+        required: true,
+        actor: 'server',
+        method: 'GET',
+        expectedStatuses: [401],
+      },
+    ],
   }))
 
 it('declares runtime origins for every registry driver without installation services', async () => {
@@ -40,6 +50,10 @@ it('declares runtime origins for every registry driver without installation serv
   for (const group of groups) {
     expect(group.endpoints.length).toBeGreaterThan(0)
     for (const endpoint of group.endpoints) {
+      if (endpoint.notice) {
+        expect(endpoint.notice).toBe('Account mode not determined')
+        continue
+      }
       const url = new URL(endpoint.url)
       expect(url.protocol).toBe('https:')
       expect(url.username).toBe('')
@@ -64,7 +78,7 @@ it('uses identical idle/running/completed row contracts for every registry engin
   const [first, second] = await Promise.all([service.start(), service.start()])
   expect(first.id).toBe(second.id)
   expect((await service.start()).id).toBe(first.id)
-  expect(probe).toHaveBeenCalledTimes(ADMIN_ENGINES.length)
+  await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(ADMIN_ENGINES.length))
   expect(first.groups.every((group) => group.rows[0]?.state === 'running')).toBe(true)
   release()
   await vi.waitFor(() => expect(first.running).toBe(false))
@@ -87,7 +101,7 @@ it('limits concurrency and aborts the entire run, including queued addresses', a
   const snapshot = await service.start()
   await vi.waitFor(() => expect(snapshot.running).toBe(false))
   expect(peak).toBe(1)
-  expect(probe).toHaveBeenCalledTimes(ADMIN_ENGINES.length)
+  await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(ADMIN_ENGINES.length))
   expect(snapshot.groups.every((group) => group.rows[0]?.result?.code === 'ETIMEDOUT')).toBe(true)
 })
 it('summarizes every driver proxy and refreshes settings without rewriting historical routes', async () => {
@@ -158,4 +172,76 @@ it('exposes only admin GET/POST and coalesces repeated POST requests', async () 
   expect(first.id).toBe(second.id)
   release()
   await vi.waitFor(async () => expect((await service.get()).running).toBe(false))
+})
+it('excludes browser operations and displays unknown account mode without probing it', async () => {
+  const items = async () =>
+    (await inventory()).map((group) => ({
+      ...group,
+      endpoints: [
+        ...group.endpoints,
+        { ...group.endpoints[0]!, actor: 'admin-browser' as const, url: 'https://browser.test/' },
+        { ...group.endpoints[0]!, url: '', required: false, notice: 'Account mode not determined' },
+      ],
+    }))
+  const probe = vi.fn(async () => result)
+  const service = new NetworkCheck(items, probe)
+  const snapshot = await service.start()
+  await vi.waitFor(() => expect(snapshot.running).toBe(false))
+  expect(probe).toHaveBeenCalledTimes(ADMIN_ENGINES.length)
+  expect(
+    snapshot.groups.every(
+      (group) =>
+        group.rows.length === 2 &&
+        group.rows[1]?.notice &&
+        group.rows[1].state === 'idle' &&
+        group.rows[1].result === null,
+    ),
+  ).toBe(true)
+})
+it('opens the actual CLI route once per run and closes it after all rows', async () => {
+  const close = vi.fn(async () => {})
+  const actual = { ...transport, proxy: 'http://127.0.0.1:1234', chain: 'CLI → local streaming proxy → direct' }
+  const open = vi.fn(async () => ({ transport: actual, close }))
+  const items = async () => (await inventory()).map((group) => ({ ...group, transport: { ...transport, open } }))
+  const probe = vi.fn(async (_endpoint: NetworkEndpoint, _transport: NetworkTransport) => result)
+  const service = new NetworkCheck(items, probe)
+  const snapshot = await service.start()
+  await vi.waitFor(() => expect(snapshot.running).toBe(false))
+  expect(open).toHaveBeenCalledTimes(ADMIN_ENGINES.length)
+  expect(close).toHaveBeenCalledTimes(ADMIN_ENGINES.length)
+  expect(probe.mock.calls.every((call) => call[1] === actual)).toBe(true)
+  expect(snapshot.groups.every((group) => group.rows[0]?.route.chain === actual.chain)).toBe(true)
+})
+it('allows another start after inventory preparation failed', async () => {
+  let fail = true
+  const service = new NetworkCheck(
+    async () => {
+      if (fail) throw new Error('Unavailable')
+      return inventory()
+    },
+    async () => result,
+  )
+  await expect(service.start()).rejects.toThrow('Unavailable')
+  fail = false
+  const snapshot = await service.start()
+  await vi.waitFor(() => expect(snapshot.running).toBe(false))
+  expect(snapshot.id).toBeTruthy()
+})
+it('bounds interception startup and closes a late proxy handle', async () => {
+  let release!: (value: { transport: typeof transport; close: () => Promise<void> }) => void
+  const close = vi.fn(async () => {})
+  const open = vi.fn(
+    () =>
+      new Promise<{ transport: typeof transport; close: () => Promise<void> }>((resolve) => {
+        release = resolve
+      }),
+  )
+  const items = async () =>
+    (await inventory()).slice(0, 1).map((group) => ({ ...group, transport: { ...transport, open } }))
+  const service = new NetworkCheck(items, async () => result, 6, 30)
+  const snapshot = await service.start()
+  await vi.waitFor(() => expect(snapshot.running).toBe(false))
+  expect(snapshot.groups[0]?.rows[0]?.result?.code).toBe('ETIMEDOUT')
+  release({ transport, close })
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
 })

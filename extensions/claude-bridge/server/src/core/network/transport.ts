@@ -1,9 +1,10 @@
-// Effective network settings, shared with launch code rather than inferred from
-// an engine's display name. Raw proxy URLs and CA paths stay server-side.
+// Effective CLI environment and a probe-owned streaming-proxy lifecycle.
 import tls from 'node:tls'
 import { getSetting, getSettingSource, injectProxyEnv } from '../config/settings'
 import { buildCodexEnv } from '../codex/codex-home'
-import { outboundTlsOptions, readCaFile, tlsVerificationEnabled } from '../proxy/outbound-tls'
+import { outboundTlsOptions, tlsVerificationEnabled } from '../proxy/outbound-tls'
+import { engineNetworkEnvironment, engineProxy, engineTlsOptions, type NetworkEngine } from './environment'
+import { getStreamingSettings } from '../proxy/streaming-settings'
 import type { NetworkRoute } from '../../shared/network-check'
 
 export interface NetworkTransport {
@@ -12,6 +13,8 @@ export interface NetworkTransport {
   noProxy: string
   tlsVerify: boolean
   tlsOptions: () => tls.ConnectionOptions
+  chain?: string
+  open?: () => Promise<{ transport: NetworkTransport; close: () => Promise<void> }>
 }
 
 export function claudeUpstreamProxy(): string | undefined {
@@ -27,75 +30,73 @@ export function claudeUpstreamProxy(): string | undefined {
 
 function proxySource(value: string | undefined): string {
   if (!value) return 'None'
-  for (const key of ['httpsProxy', 'httpProxy'] as const) {
-    if (getSetting(key) === value) return getSettingSource(key)
-  }
+  for (const key of ['httpsProxy', 'httpProxy'] as const) if (getSetting(key) === value) return getSettingSource(key)
   const key = ['https_proxy', 'HTTPS_PROXY', 'http_proxy', 'HTTP_PROXY', 'ALL_PROXY', 'all_proxy'].find(
     (key) => process.env[key] === value,
   )
   return key ? `Environment: ${key}` : 'CLI environment'
 }
 
-export function claudeTransport(): NetworkTransport {
-  const upstream = claudeUpstreamProxy()
-  // Mirrors claude-launch: an inherited local interception proxy is not fed
-  // back into the native MITM. Explicit upstream ProxyAgent ignores NO_PROXY.
-  const proxy = upstream && !upstream.startsWith('http://127.0.0.1') ? upstream : undefined
-  const inherited =
-    process.env.https_proxy || process.env.HTTPS_PROXY || process.env.http_proxy || process.env.HTTP_PROXY
-  const selected = proxy || inherited
-  const ca = getSetting('caCert')
-  return {
-    proxy: selected,
-    source: proxySource(selected),
-    noProxy: proxy ? '' : process.env.no_proxy || process.env.NO_PROXY || '',
-    tlsVerify: tlsVerificationEnabled(),
-    tlsOptions: () => outboundTlsOptions(ca),
-  }
-}
-
-export function codexTransport(): NetworkTransport {
-  const env = buildCodexEnv({ home: '', injectProxy: injectProxyEnv })
-  const proxy = env.HTTPS_PROXY || env.https_proxy || env.ALL_PROXY || env.all_proxy
-  const ca = env.CODEX_CA_CERTIFICATE || env.SSL_CERT_FILE
+function fromEnvironment(kind: NetworkEngine, env: Record<string, string | undefined>): NetworkTransport {
+  engineNetworkEnvironment(kind, env)
+  const proxy = engineProxy(kind, env)
   return {
     proxy,
     source: proxySource(proxy),
     noProxy: env.NO_PROXY || env.no_proxy || '',
-    tlsVerify: true,
-    tlsOptions: () => ({ rejectUnauthorized: true, ca: [...tls.rootCertificates, ...(ca ? readCaFile(ca) : [])] }),
+    tlsVerify: kind !== 'claude' || env.NODE_TLS_REJECT_UNAUTHORIZED !== '0',
+    tlsOptions: () => engineTlsOptions(kind, env),
   }
+}
+
+export async function claudeTransport(): Promise<NetworkTransport> {
+  const env = { ...process.env } as Record<string, string>
+  injectProxyEnv(env)
+  const direct = fromEnvironment('claude', env)
+  // Admin diagnostics use the server's default streaming setting, not another
+  // user's token-specific preference. The scope is explicit in the route.
+  if (!(await getStreamingSettings('')).enabled) return direct
+  const upstream = claudeUpstreamProxy()
+  const upstreamRoute = publicRoute({ ...direct, proxy: upstream })
+  const chain = `CLI → local streaming proxy → ${upstreamRoute.address || 'direct'} (upstream TLS verification ${tlsVerificationEnabled() ? 'on' : 'off'}; server default)`
+  return {
+    ...direct,
+    chain,
+    open: async () => {
+      const { startClaudeNetworkProxy } = await import('./claude-proxy')
+      const checkEnv = { ...env }
+      const handle = await startClaudeNetworkProxy(checkEnv, {
+        ptySessionId: 'network-check',
+        onEntryUpdate: () => {},
+      })
+      return {
+        transport: { ...fromEnvironment('claude', checkEnv), source: direct.source, chain },
+        close: () => handle.stop(),
+      }
+    },
+  }
+}
+
+export function codexTransport(): NetworkTransport {
+  return fromEnvironment('codex', buildCodexEnv({ home: '', injectProxy: injectProxyEnv }))
 }
 
 export function antigravityTransport(): NetworkTransport {
   const env = { ...process.env } as Record<string, string>
   injectProxyEnv(env)
-  const proxy = env.HTTPS_PROXY || env.https_proxy
-  const ca = env.AGY_CA_CERT || env.NODE_EXTRA_CA_CERTS
-  return {
-    proxy,
-    source: proxySource(proxy),
-    noProxy: env.NO_PROXY || env.no_proxy || '',
-    tlsVerify: true,
-    tlsOptions: () => ({
-      rejectUnauthorized: true,
-      ca: [...tls.getCACertificates('system'), ...(ca ? readCaFile(ca) : [])],
-    }),
-  }
+  return fromEnvironment('antigravity', env)
 }
 
 export function bridgeTransport(): NetworkTransport {
   const proxy = process.env.https_proxy || process.env.HTTPS_PROXY || process.env.http_proxy || process.env.HTTP_PROXY
-  const ca = getSetting('caCert')
   return {
     proxy,
     source: proxySource(proxy),
     noProxy: process.env.no_proxy || process.env.NO_PROXY || '',
     tlsVerify: tlsVerificationEnabled(),
-    tlsOptions: () => outboundTlsOptions(ca),
+    tlsOptions: () => outboundTlsOptions(getSetting('caCert')),
   }
 }
-
 /** Domain and optional port matching follows the HTTP proxy clients' NO_PROXY
  * convention. DNS is not queried to decide whether a request uses the proxy. */
 export function bypassProxy(url: URL, noProxy: string): boolean {
@@ -131,5 +132,6 @@ export function publicRoute(transport: NetworkTransport, url?: URL): NetworkRout
     source: transport.source,
     applies: !!transport.proxy && (!url || !!effectiveProxy(transport, url)),
     tlsVerify: transport.tlsVerify,
+    chain: transport.chain,
   }
 }

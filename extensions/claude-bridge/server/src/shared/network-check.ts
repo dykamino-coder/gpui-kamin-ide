@@ -1,10 +1,17 @@
 import type { DashboardEngine } from './dashboard-engines'
 
-export type NetworkStage = 'DNS' | 'TCP' | 'TLS' | 'HTTP'
+export type NetworkStage =
+  'Configuration' | 'Proxy DNS' | 'Proxy TCP' | 'Proxy TLS' | 'Proxy CONNECT' | 'DNS' | 'TCP' | 'TLS' | 'HTTP'
 export interface NetworkEndpoint {
   url: string
   purpose: string
   required: boolean
+  actor: 'server' | 'admin-browser'
+  method: 'GET' | 'POST'
+  expectedStatuses: readonly number[]
+  /** A credential-free request body, never derived from account state. */
+  body?: string
+  notice?: string
 }
 export interface NetworkRoute {
   enabled: boolean
@@ -12,6 +19,7 @@ export interface NetworkRoute {
   source: string
   applies: boolean
   tlsVerify: boolean
+  chain?: string
 }
 export interface NetworkCertificate {
   subject: string

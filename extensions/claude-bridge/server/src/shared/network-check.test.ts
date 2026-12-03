@@ -15,6 +15,9 @@ function row(id: string, required: boolean, reachable?: boolean): NetworkRow {
     url: `https://${id}.example/`,
     purpose: 'Test endpoint',
     required,
+    actor: 'server',
+    method: 'GET',
+    expectedStatuses: [401],
     route,
     state: reachable === undefined ? 'idle' : 'done',
     result:

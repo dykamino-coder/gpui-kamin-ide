@@ -13,6 +13,7 @@ const networkRoute = z.object({
   source: str,
   applies: bool,
   tlsVerify: bool,
+  chain: str.optional(),
 })
 export const networkSnapshot = z.object({
   id: nullableString,
@@ -32,12 +33,27 @@ export const networkSnapshot = z.object({
           url: str,
           purpose: str,
           required: bool,
+          actor: z.enum(['server', 'admin-browser']),
+          method: z.enum(['GET', 'POST']),
+          expectedStatuses: z.array(num),
+          body: str.optional(),
+          notice: str.optional(),
           route: networkRoute,
           state: z.enum(['idle', 'queued', 'running', 'done']),
           result: z
             .object({
               reachable: bool,
-              stage: z.enum(['DNS', 'TCP', 'TLS', 'HTTP']),
+              stage: z.enum([
+                'Configuration',
+                'Proxy DNS',
+                'Proxy TCP',
+                'Proxy TLS',
+                'Proxy CONNECT',
+                'DNS',
+                'TCP',
+                'TLS',
+                'HTTP',
+              ]),
               code: nullableString,
               error: nullableString,
               status: num.nullable(),

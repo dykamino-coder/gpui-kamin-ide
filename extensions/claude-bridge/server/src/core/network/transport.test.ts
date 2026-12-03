@@ -10,6 +10,7 @@ import {
 } from './transport'
 
 const settings = vi.hoisted(() => new Map<string, string>())
+vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () => ({ enabled: false }) }))
 vi.mock('../config/settings', () => ({
   getSetting: (key: string) => settings.get(key) || '',
   getSettingSource: () => 'Dashboard setting',
@@ -42,18 +43,18 @@ function clearProxyEnv() {
   ])
     vi.stubEnv(key, '')
 }
-it('uses the same explicit upstream selection as Claude launch, without NO_PROXY bypassing it', () => {
+it('uses the CLI proxy environment and honors its bypass list outside streaming mode', async () => {
   clearProxyEnv()
   settings.set('httpsProxy', 'http://user:password@dashboard.test:8080')
   vi.stubEnv('HTTPS_PROXY', 'http://inherited.test:8081')
   vi.stubEnv('NO_PROXY', '*')
   expect(claudeUpstreamProxy()).toBe(settings.get('httpsProxy'))
-  const route = claudeTransport()
-  expect(effectiveProxy(route, new URL('https://api.anthropic.com'))).toBe(settings.get('httpsProxy'))
+  const route = await claudeTransport()
+  expect(effectiveProxy(route, new URL('https://api.anthropic.com'))).toBeUndefined()
   expect(publicRoute(route)).toMatchObject({ address: 'dashboard.test:8080', source: 'Dashboard setting' })
   expect(JSON.stringify(publicRoute(route))).not.toMatch(/user|password/)
 })
-it('preserves Codex ALL_PROXY and the inherited bypass list, without applying it to other drivers', () => {
+it('preserves Codex ALL_PROXY and the inherited bypass list, without applying it to other drivers', async () => {
   clearProxyEnv()
   vi.stubEnv('ALL_PROXY', 'http://codex.test:8080')
   vi.stubEnv('NO_PROXY', 'api.openai.com')
@@ -63,17 +64,25 @@ it('preserves Codex ALL_PROXY and the inherited bypass list, without applying it
   expect(effectiveProxy(codex, new URL('https://api.openai.com'))).toBeUndefined()
   expect(effectiveProxy(codex, new URL('https://chatgpt.com'))).toBe(codex.proxy)
   expect(antigravityTransport().proxy).toBeFalsy()
-  expect(claudeTransport().proxy).toBeFalsy()
+  expect((await claudeTransport()).proxy).toBeFalsy()
 })
-it('keeps CLI verification enabled when Bridge outbound verification is disabled', () => {
+it('keeps CLI verification enabled when Bridge outbound verification is disabled', async () => {
   clearProxyEnv()
   vi.stubEnv('BRIDGE_TLS_VERIFY', '0')
   settings.set('httpsProxy', 'https://proxy.test:8443')
   expect(codexTransport().tlsVerify).toBe(true)
   expect(antigravityTransport().tlsVerify).toBe(true)
-  expect(claudeTransport().tlsOptions().rejectUnauthorized).toBe(false)
+  expect((await claudeTransport()).tlsOptions().rejectUnauthorized).toBe(true)
   expect(bridgeTransport().tlsOptions().rejectUnauthorized).toBe(false)
   expect(codexTransport().tlsOptions().rejectUnauthorized).toBe(true)
+})
+it('uses Claude TLS strictness independently of Bridge and the native CLIs', async () => {
+  clearProxyEnv()
+  vi.stubEnv('BRIDGE_TLS_VERIFY', '1')
+  vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0')
+  expect((await claudeTransport()).tlsOptions().rejectUnauthorized).toBe(false)
+  expect(codexTransport().tlsOptions().rejectUnauthorized).toBe(true)
+  expect(antigravityTransport().tlsOptions().rejectUnauthorized).toBe(true)
 })
 it('reports malformed proxy configuration without exposing its contents', () => {
   clearProxyEnv()

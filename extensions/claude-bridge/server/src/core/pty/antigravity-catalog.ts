@@ -1,6 +1,7 @@
 // The agy CLI of the server's shared home and its model list (`agy models`:
 // one `<id>\t<name>` line per model; a list of the account, not a model turn).
 import fs from 'node:fs'
+import { engineNetworkEnvironment } from '../network/environment'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { AGY_CLI_ENV, agyCommand, engineDescriptor } from '../engine/engines'
@@ -45,7 +46,7 @@ export function antigravityProcess(): { command: string; prefix: string[]; env: 
   env.ANTIGRAVITY_APP_DATA_DIR = appDir
   // agy — Go, а не Node: доверенный CA Bridge передаём и под его именем
   // (AGY_CA_CERT из бинарника), как CODEX_CA_CERTIFICATE у Codex.
-  if (env.NODE_EXTRA_CA_CERTS && !env.AGY_CA_CERT) env.AGY_CA_CERT = env.NODE_EXTRA_CA_CERTS
+  engineNetworkEnvironment('antigravity', env)
   return { ...cli, env }
 }
 

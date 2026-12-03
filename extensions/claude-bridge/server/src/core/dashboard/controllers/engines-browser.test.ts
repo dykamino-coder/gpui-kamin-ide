@@ -35,6 +35,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
     let releaseInventory = () => {}
     let networkStarted = false
     let networkPolls = 0
+    let networkPostAttempts = 0
     const networkFixture = (): NetworkSnapshot => {
       const running = networkStarted && networkPolls++ === 0
       const route = {
@@ -60,6 +61,9 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
             url: `https://${'long-address-'.repeat(9)}${index}.example/`,
             purpose: `${stage} fixture endpoint`,
             required: index === 2,
+            actor: 'server',
+            method: 'GET',
+            expectedStatuses: [401],
             route,
             state: !networkStarted ? 'idle' : running ? 'running' : 'done',
             result:
@@ -84,6 +88,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
     }
     app.get('/api/dashboard/network-check', (c) => c.json(networkFixture()))
     app.post('/api/dashboard/network-check', (c) => {
+      if (++networkPostAttempts === 1) return c.json({ error: 'Start did not reach the runner' }, 503)
       networkStarted = true
       networkPolls = 0
       return c.json(networkFixture(), 202)
@@ -369,6 +374,7 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
       if (!baseline) {
         for (const width of [1440, 390]) {
           networkStarted = false
+          networkPostAttempts = 0
           await page.setViewport({ width, height: 900 })
           await page.goto(origin + '/ui/')
           await page.waitForSelector('[aria-label="Network check"]')
@@ -403,7 +409,13 @@ it.skipIf(process.env.BRIDGE_BROWSER_ACCEPTANCE !== '1')(
           await page.evaluate(
             "[...document.querySelectorAll('dialog button')].find(b => b.textContent.trim() === 'Check').click()",
           )
+          await page.waitForFunction("document.querySelector('dialog')?.textContent?.includes('Retry')")
+          expect(networkStarted).toBe(false)
+          await page.evaluate(
+            "[...document.querySelectorAll('dialog button')].find(b => b.textContent.trim() === 'Retry').click()",
+          )
           await page.waitForFunction("document.querySelector('dialog')?.textContent?.includes('Checking…')")
+          expect(networkPostAttempts).toBe(2)
           expect(
             await page.evaluate(
               "[...document.querySelectorAll('dialog button')].find(b => b.textContent.includes('Checking…')).disabled",
