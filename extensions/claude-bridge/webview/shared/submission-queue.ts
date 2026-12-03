@@ -1,8 +1,10 @@
 import { withoutBridgeContext } from './bridge-context.js'
 
 export interface SubmissionUpdate {
-  /** Local transport refused this prompt before sending it; restore its draft. */
+  /** The transport or CLI refused this prompt. */
   rejected?: boolean
+  /** Historical state on reconnect/repeated submit; never restores a draft. */
+  snapshot?: boolean
   /** Delivery confirmed: the host observed the stored UUID, or the server saw
    *  the CLI complete a terminal command. Survives eviction from replay windows. */
   committed?: boolean

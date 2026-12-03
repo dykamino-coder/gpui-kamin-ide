@@ -17,11 +17,17 @@ export interface Submission extends SubmissionUpdate {
   afterOrd?: number
   /** Identity of the transcript row that confirmed it (claims the row). */
   matchedRow?: string
+  /** Only an optimistic send from this view can return text to its composer. */
+  originatedHere?: boolean
 }
 export const modCapabilities = signal(new Map<string, boolean>())
 export const submissions = signal(new Map<string, Submission[]>())
 
 export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
+  updateSubmission(tabId, data)
+}
+
+function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere = false): void {
   if (typeof data.capable === 'boolean') {
     modCapabilities.value = new Map(modCapabilities.value).set(tabId, data.capable)
     return
@@ -34,7 +40,7 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   const existing = current.find(item => item.id === data.id)
   if (data.rejected) {
     // Duplicate IPC must neither duplicate draft text nor revive a cancelled send.
-    if (!existing?.rejected && existing?.state !== 'cancelled')
+    if (!data.snapshot && existing?.originatedHere && !existing.rejected && existing.state !== 'cancelled')
       restoreRejectedInputDraft(tabId, data.text ?? existing?.text ?? '')
     removeLocalQueueItem(tabId, data.id)
   }
@@ -43,6 +49,7 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
   const item: Submission = { text: '', timestamp: new Date().toISOString(), ...existing, ...data, warning: data.warning,
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []) }
+  item.originatedHere = existing?.originatedHere || originatedHere
   if (existing?.committed) item.committed = true
   // An engine without a CLI mod (codex) reports 'read' without the stored UUID;
   // its transcript row is the message itself, so the receipt adds no row.
@@ -71,7 +78,7 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
  *  a reload, or sent from another view) or one repeating the warning already
  *  shown stays on its badge. */
 export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | undefined): boolean {
-  if (!data.warning) return false
+  if (!data.warning || data.snapshot) return false
   if (!(data.rejected || data.state === 'fallback' || data.state === 'cancelled' || data.capable === false)) return false
   if (!data.id) return true
   return !!shown && shown.warning !== data.warning
@@ -79,7 +86,7 @@ export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | 
 
 export function optimisticSubmission(tabId: string, text: string): string {
   const id = crypto.randomUUID()
-  receiveSubmission(tabId, { id, text, state: 'queued', cancelable: true })
+  updateSubmission(tabId, { id, text, state: 'queued', cancelable: true }, true)
   return id
 }
 

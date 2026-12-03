@@ -1096,6 +1096,8 @@ export interface KaminBridgeApi {
 export interface SubmissionUpdate {
   /** Local transport refused this prompt before sending it; restore its draft. */
   rejected?: boolean
+  /** Repeated state on attach or duplicate send; never restores a draft. */
+  snapshot?: boolean
   id: string
   text?: string
   state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'

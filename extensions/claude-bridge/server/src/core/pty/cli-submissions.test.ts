@@ -3,7 +3,7 @@ import { CliSubmissions } from './cli-submissions'
 import type { SubmissionTransport } from './cli-submissions'
 import type { PtySession } from './types'
 import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
-import { closeTerminalCommands } from './terminal-command-receipts'
+import { closeTerminalCommands, replayTerminalCommandReceipts } from './terminal-command-receipts'
 import { engineDrivers } from './engine-drivers'
 
 const input = vi.hoisted(() => ({
@@ -57,6 +57,34 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each([32, 255, 256, 257].flatMap((count) => ['committed', 'rejected'].map((outcome) => ({ count, outcome }))))(
+    'replays one queue-owned final outcome within the same retention window: %j',
+    ({ count, outcome }) => {
+      const f = fixture(false)
+      f.session.engine = 'antigravity'
+      driverSettles(f.session)
+      f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+        accepted?.()
+        return true
+      })
+      f.queue.submit('first', '/compact')
+      if (outcome === 'committed') settleTerminalCommand(f.session, 'compact', '')
+      else refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')
+      for (let i = 0; i < count; i++) {
+        f.queue.submit(`later-${i}`, '/rewind')
+        expect(settleTerminalCommand(f.session, 'rewind', '')).toBe(true)
+      }
+      f.frames.length = 0
+      f.queue.replay()
+      replayTerminalCommandReceipts(f.session)
+      const receipts = f.frames.filter((frame) => frame.id)
+      expect(receipts).toHaveLength(Math.min(256, count + 1))
+      expect(new Set(receipts.map((frame) => frame.id)).size).toBe(receipts.length)
+      expect(receipts.every((frame) => frame.snapshot && (frame.committed || frame.rejected))).toBe(true)
+      expect(receipts.filter((frame) => frame.id === 'first')).toHaveLength(count < 256 ? 1 : 0)
+      f.queue.close()
+    },
+  )
   it.each(
     engineDrivers().flatMap((driver) =>
       Object.entries(driver.terminalCommands ?? {}).flatMap(([command, source]) =>

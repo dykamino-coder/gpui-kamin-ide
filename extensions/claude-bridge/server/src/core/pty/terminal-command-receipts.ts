@@ -21,7 +21,7 @@ export interface PendingCommand {
   target?: string
   createdAt: number
   deliveredAt: number
-  /** Close the owning queue record before publishing the final receipt. */
+  /** Owning queue stores and publishes the final receipt, including replay. */
   onSettled?: (outcome: TerminalCommandOutcome) => void
 }
 
@@ -130,7 +130,10 @@ export function refuseTerminalCommand(
 /** Queue ownership and receipt ownership end together, before any client callback. */
 function finish(session: PtySession, item: PendingCommand, outcome: TerminalCommandOutcome): void {
   untrackTerminalCommand(session, item.id)
-  item.onSettled?.(outcome)
+  if (item.onSettled) {
+    item.onSettled(outcome)
+    return
+  }
   remember(session, {
     type: 'session:submission',
     sessionId: session.id,
@@ -174,5 +177,6 @@ export function closeTerminalCommands(session: PtySession): void {
 
 /** Reattach: a client that missed a completion still learns it. */
 export function replayTerminalCommandReceipts(session: PtySession): void {
-  for (const receipt of settled.get(session) ?? []) sendToClient(session.ws, { ...receipt, sessionId: session.id })
+  for (const receipt of settled.get(session) ?? [])
+    sendToClient(session.ws, { ...receipt, sessionId: session.id, snapshot: true })
 }

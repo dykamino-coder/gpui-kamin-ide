@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { jsonlEntriesByTab } from './jsonl'
-import { forgetModCapability, modCapabilities, noteSubmissionRows, pendingSubmissionRows, receiveSubmission, shouldToastDelivery, submissions } from './submissions'
+import { forgetModCapability, modCapabilities, noteSubmissionRows, optimisticSubmission, pendingSubmissionRows, receiveSubmission, shouldToastDelivery, submissions } from './submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, sweepStaleQueue } from './queue'
 import { storage } from '../lib/storage'
@@ -16,18 +16,42 @@ describe('submission transcript identity', () => {
   })
   it('settles a local refusal, removes only its queued ID, and restores the full text once', () => {
     storage.removeItem('input-draft:tab')
-    for (const id of ['one', 'two']) {
-      receiveSubmission('tab', { id, text: 'same text', state: 'queued' })
+    const ids = [optimisticSubmission('tab', 'same text'), optimisticSubmission('tab', 'same text')]
+    for (const id of ids) {
       enqueueLocal('tab', 'same text', { id })
     }
-    const refusal = { id: 'one', text: 'one\ntwo\nthree\nfour', state: 'cancelled' as const, rejected: true }
+    const refusal = { id: ids[0], text: 'one\ntwo\nthree\nfour', state: 'cancelled' as const, rejected: true }
     receiveSubmission('tab', refusal)
     receiveSubmission('tab', refusal)
     expect(storage.getItem('input-draft:tab')).toBe(refusal.text)
-    expect(localQueue.value.get('tab')?.map(item => item.id)).toEqual(['two'])
-    expect(pendingSubmissionRows([], submissions.value.get('tab')!).map(row => row.submissionId)).toEqual(['two'])
+    expect(localQueue.value.get('tab')?.map(item => item.id)).toEqual([ids[1]])
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!).map(row => row.submissionId)).toEqual([ids[1]])
     receiveSubmission('tab', { id: '', known: [] })
     expect(submissions.value.get('tab')![0].state).toBe('cancelled')
+  })
+  it.each([true, false].flatMap(local => [true, false].map(snapshot => ({ local, snapshot }))))(
+    'restores a refusal only for its live sender: %j', ({ local, snapshot }) => {
+      storage.removeItem('input-draft:tab')
+      const id = local ? optimisticSubmission('tab', '/compact') : 'other-client'
+      receiveSubmission('tab', { id, text: '/compact', state: 'cancelled', rejected: true, snapshot })
+      expect(storage.getItem('input-draft:tab')).toBe(local && !snapshot ? '/compact' : null)
+      storage.removeItem('input-draft:tab')
+      receiveSubmission('tab', { id, text: '/compact', state: 'cancelled', rejected: true })
+      expect(storage.getItem('input-draft:tab')).toBeNull()
+    })
+  it.each([32, 256, 257])('does not restore an old rejected command after %i newer receipts or a second view', count => {
+    storage.removeItem('input-draft:tab')
+    const id = optimisticSubmission('tab', '/compact')
+    const refusal = { id, text: '/compact', state: 'cancelled' as const, rejected: true }
+    receiveSubmission('tab', refusal)
+    expect(storage.getItem('input-draft:tab')).toBe('/compact')
+    storage.removeItem('input-draft:tab')
+    for (let i = 0; i < count; i++) receiveSubmission('tab', { id: `later-${i}`, state: 'cancelled' })
+    receiveSubmission('tab', { ...refusal, snapshot: true })
+    expect(storage.getItem('input-draft:tab')).toBeNull()
+    submissions.value = new Map() // another IDE has no local optimistic send
+    receiveSubmission('tab', refusal) // also safe with an older server
+    expect(storage.getItem('input-draft:tab')).toBeNull()
   })
   it('adds no row for a codex read receipt after the chat moved from Claude to ChatGPT', () => {
     receiveSubmission('tab', { id: '', capable: true })

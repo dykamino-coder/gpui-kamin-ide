@@ -120,7 +120,7 @@ export class CliSubmissions {
     this.timer.unref()
   }
 
-  private emit(item: Submission): void {
+  private emit(item: Submission, snapshot = false): void {
     if (this.retired) return
     sendToClient(this.session.ws, {
       type: 'session:submission',
@@ -134,6 +134,7 @@ export class CliSubmissions {
       ...(item.rejected ? { rejected: true } : {}),
       ...(item.committed ? { committed: true } : {}),
       createdAt: item.createdAt,
+      ...(snapshot ? { snapshot: true } : {}),
     })
   }
 
@@ -160,7 +161,7 @@ export class CliSubmissions {
   }
 
   replay(): void {
-    for (const item of this.items.values()) this.emit(item)
+    for (const item of this.items.values()) this.emit(item, true)
   }
 
   /** PTY loss has a final outcome too; late transport callbacks become inert. */
@@ -269,7 +270,7 @@ export class CliSubmissions {
     if (!id || id.length > 128) return false
     const existing = this.items.get(id)
     if (existing) {
-      this.emit(existing)
+      this.emit(existing, true)
       return true
     }
     // A queue that holds every message never hands one to the terminal
@@ -286,7 +287,7 @@ export class CliSubmissions {
     // Retain a bounded receipt window for reconnect/repeated frames.
     if (this.items.size >= 256) {
       for (const [key, item] of this.items) {
-        if (['read', 'cancelled', 'fallback'].includes(item.state)) {
+        if (['read', 'cancelled'].includes(item.state) || item.committed) {
           this.items.delete(key)
           break
         }
@@ -375,7 +376,7 @@ export class CliSubmissions {
     if (command) {
       item.state = 'fallback'
       trackTerminalCommand(this.session, item.id, item.userText, item.createdAt, (outcome) => {
-        // The driver publishes the receipt after closing both owners of this ID.
+        // This queue owns the final outcome and its replay retention.
         if ('committed' in outcome) {
           item.committed = true
           item.warning = undefined
@@ -386,6 +387,7 @@ export class CliSubmissions {
         }
         if (this.dispatching === item.id) this.dispatching = undefined
         this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
+        this.emit(item)
       })
       if (item.committed || item.rejected) return
       if (!sessionStartCommand(item.userText, this.session)) item.committed = true
