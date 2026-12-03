@@ -99,6 +99,7 @@ impl Document {
                     capture.seal(window)
                 },
             )?;
+            capture.report();
             if inputs != self.layout_inputs(&opts, window)
                 || owners != self.state.boxes.borrow().layout_root_keys()
                 || !self.state.values.layout_ready()
@@ -108,6 +109,7 @@ impl Document {
             if !self.state.values.resources_unchanged() {
                 return Err("resources changed during the document pass".into());
             }
+            let publication_started = Instant::now();
             let physical: Candidate = capture.finish(
                 &self.state.boxes.borrow(),
                 candidate
@@ -116,6 +118,9 @@ impl Document {
                 required,
                 &self.nodes,
             )?;
+            kamin_style::journal::note("layout-physical-publication", || {
+                format!("collect_and_detach_ms={:.3}", publication_started.elapsed().as_secs_f64() * 1000.)
+            });
             if let Some(reason) = self
                 .state
                 .boxes

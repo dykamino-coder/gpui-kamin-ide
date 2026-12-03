@@ -62,6 +62,12 @@ impl Session {
     // Recording.
 
     pub(crate) fn note(&mut self, tree: u64, id: LayoutId, identity: u64, leaf: bool) {
+        if self.discard_probe(identity) {
+            if let Some(outputs) = self.next_outputs.take() {
+                outputs.publication_event("discarded: intrinsic probe at handoff", identity);
+            }
+            return;
+        }
         self.ids.insert((tree, id), (identity, 0));
         if let Some(outputs) = self.next_outputs.take() {
             if leaf {
@@ -87,6 +93,7 @@ impl Session {
     }
 
     pub(crate) fn keep_answer(&self, (node, pass): (u64, u16), read: Read, args: u64, value: Box<dyn Any>) {
+        if self.discard_probe(node) { return; }
         let key = AnswerKey { node, pass, read, args };
         self.mode.layout().0.borrow_mut().answers.insert(key, value);
     }

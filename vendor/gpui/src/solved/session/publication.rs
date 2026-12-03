@@ -2,7 +2,16 @@
 
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 impl Session {
+    pub(super) fn discard_probe(&self, identity: u64) -> bool {
+        // Legacy frame identities may use any bit; only document names reserve probes.
+        super::super::identity::Names::is_probe(identity)
+            && self.mode.layout().0.borrow().names.is_some()
+    }
+
     pub(crate) fn set_leaf_outputs(&mut self, tree: u64, id: LayoutId, outputs: Rc<dyn LeafOutputs>) {
         if let Some(index) = id.stub_index() {
             let identity = self.stubs[index as usize].identity;

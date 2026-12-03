@@ -133,6 +133,32 @@ fn nested_producers_share_ordinals_without_aliasing_their_outputs() {
 }
 
 #[test]
+fn probe_identity_storage_is_bounded_independently_of_measurement_count() {
+    let names = Rc::new(RefCell::new(Names::default()));
+    let _frame = begin(names.clone());
+    let accepted = build(20, 2);
+    let bytes = || {
+        let mut bytes = 0;
+        names.borrow().heap_report(&mut |_, _, size| bytes += size);
+        bytes
+    };
+    // Warm the probe root before comparing storage for additional measurements.
+    { let _measure = measure(); build(20, 2); }
+    let before = bytes();
+    let mut previous = 0;
+    for _ in 0..10_000 {
+        let _measure = measure();
+        let probe = build(20, 2);
+        assert_ne!(probe, previous);
+        assert_ne!(probe, accepted);
+        assert_eq!(names.borrow().identity(probe).unwrap().fragment, u32::MAX);
+        previous = probe;
+    }
+    assert_eq!(bytes(), before, "probe names must not retain measurement history");
+    assert_eq!(build(20, 2), accepted);
+}
+
+#[test]
 fn acceptance_releases_probe_names_and_records_without_renumbering_fragments() {
     use crate::solved::{SolvedLayout, SolvedNode};
     use crate::solved::record::{AnswerKey, Output, Read};

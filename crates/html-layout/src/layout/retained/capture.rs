@@ -10,6 +10,7 @@ use std::{
     rc::Rc,
 };
 mod cuts;
+mod finalize;
 mod flow;
 mod output;
 mod trace;
@@ -24,6 +25,7 @@ pub struct LayoutCapture(Rc<RefCell<Captured>>);
 #[derive(Debug, Default)]
 struct Captured {
     trace: trace::Trace,
+    work: finalize::Work,
     paths: HashMap<(BoxId, u32), Rc<Vec<u64>>>,
     nodes: HashMap<(BoxId, u32), Probe>,
     trees: HashMap<gpui::LayoutTreeId, HashSet<(BoxId, u32)>>,
@@ -47,32 +49,7 @@ impl LayoutCapture {
         captured.trees.clear();
         captured.cuts.clear();
         captured.trace.clear();
-    }
-    /// Runs after layout calculation/placement, including trees owned by nested adapters.
-    pub fn observer(&self) -> Rc<dyn Fn(&Window)> {
-        let capture: LayoutCapture = self.clone();
-        Rc::new(move |window| {
-            let mut captured: std::cell::RefMut<'_, Captured> = capture.0.borrow_mut();
-            let Captured { trees, nodes, .. } = &mut *captured;
-            let nodes: &mut HashMap<(BoxId, u32), Probe> = nodes;
-            let Some(keys) = trees.get(&window.layout_tree_id()) else {
-                return;
-            };
-            for key in keys {
-                let Some(probe) = nodes.get_mut(key) else {
-                    continue;
-                };
-                if probe.node.id_in(window).is_some() {
-                    probe.bounds = probe.node.read(window).map(|layout| {
-                        probe.version = Some(layout.space);
-                        Bounds::new(
-                            layout.normal.origin + layout.relative_offset,
-                            layout.normal.size,
-                        )
-                    });
-                }
-            }
-        })
+        captured.work = Default::default();
     }
 
     fn register(&self, owner: BoxId, number: u32, id: LayoutId, window: &Window) {
@@ -92,28 +69,7 @@ impl LayoutCapture {
         );
     }
 
-    /// Seal the still-live producer tree before accepting any of its physical parts.
-    pub fn seal(&self, window: &Window) -> Result<(), String> {
-        for probe in self.0.borrow().nodes.values() {
-            if probe.node.id_in(window).is_none() {
-                continue;
-            }
-            let layout = probe
-                .node
-                .read(window)
-                .ok_or("final layout output was invalidated")?;
-            if probe.version != Some(layout.space)
-                || probe.bounds
-                    != Some(Bounds::new(
-                        layout.normal.origin + layout.relative_offset,
-                        layout.normal.size,
-                    ))
-            {
-                return Err("physical layout changed after its final calculation".into());
-            }
-        }
-        Ok(())
-    }
+
 }
 
 pub fn build(
