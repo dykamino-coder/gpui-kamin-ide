@@ -160,7 +160,7 @@ export async function createMcpTask(
 /** Stops a task the user interrupted: an undelivered one never starts, a
  *  delivered one is cancelled on the client host (the drain loop repeats the
  *  cancel until the client settles it). */
-export async function cancelMcpTask(session: PtySession, taskId: string): Promise<void> {
+export async function cancelMcpTask(session: PtySession, taskId: string): Promise<TaskRecord | undefined> {
   const owner = session.mcpEndpoint?.id
   if (!owner) return
   const task = await mcpTasks.update(owner, taskId, (record) => {
@@ -171,6 +171,7 @@ export async function cancelMcpTask(session: PtySession, taskId: string): Promis
     }
   })
   if (task?.status === 'working') sendToClient(session.ws, { type: 'mcp:cancel', requestId: taskId, taskOwner: owner })
+  return task
 }
 
 /** Settles every working task of a session the client ended explicitly

@@ -1,3 +1,4 @@
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 import fsp from 'fs/promises'
 import type { JsonlEntry } from '../../shared/jsonl-types'
 import type { Tagged } from './jsonl-replay'
@@ -45,7 +46,7 @@ export async function readHistoryPage(
       at = nl + 1
       try {
         const row = JSON.parse(text) as Tagged
-        if (!row || typeof row !== 'object') continue
+        if (!isTranscriptRecord(row)) continue
         row._pos = pos
         row._posEnd = start + at
         row._ord = pos

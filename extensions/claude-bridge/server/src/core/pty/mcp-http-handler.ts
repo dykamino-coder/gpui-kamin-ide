@@ -15,11 +15,11 @@ import type { Context } from 'hono'
 import crypto from 'crypto'
 import { codexToolCall, hookToolError } from '../hooks/codex-tool-hooks'
 import { MODERN_MCP, TASK_EXTENSION, modernRequest, record, supportsTasks } from './mcp-modern'
-import { awaitMcpTask, cancelMcpTask, createMcpTask, mcpTasks, resolveMcpEndpoint } from './mcp-tasks'
+import { awaitMcpTask, createMcpTask, mcpTasks, resolveMcpEndpoint } from './mcp-tasks'
 import { cancelForegroundCalls, trackForegroundCall } from './mcp-foreground-calls'
 import { McpCallInterrupted } from './session-mcp-call'
 import { TASK_LIMITS, taskView } from './mcp-task-store'
-import { runTaskShellTool } from './mcp-task-shell-tools'
+import { requestTaskCancellation, runTaskShellTool } from './mcp-task-shell-tools'
 import { TaskAdmissionError, TaskPersistenceQueueError, isTaskRetentionPressure } from './mcp-task-admission'
 import { debugLog, warnLog, errorLog } from '../logging'
 import { getSession, sendMcpCall } from './session-manager'
@@ -704,7 +704,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       observeMcpCall(session, toolName)
 
       // BashOutput/KillShell naming a background MCP task: the task lives here.
-      const taskShell = await runTaskShellTool(session, toolName, toolInput).catch(() => null)
+      const taskShell = await runTaskShellTool(session, toolName, toolInput)
       if (taskShell) {
         logMcpRequest(
           session,
@@ -776,9 +776,9 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
             // An interrupt stops the command instead of leaving it as a
             // background task nobody asked for (INC-2026-0096).
             const interrupted = new AbortController()
-            let stopping: Promise<void> | undefined
+            let stopping: ReturnType<typeof requestTaskCancellation> | undefined
             const release = trackForegroundCall(session.id, body.id, () => {
-              stopping = cancelMcpTask(session, taskId).catch(() => {})
+              stopping = requestTaskCancellation(session, taskId)
               interrupted.abort(new McpCallInterrupted())
             })
             try {
@@ -788,6 +788,12 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
                 TASK_LIMITS.foregroundGraceMs,
                 requestSignal ? AbortSignal.any([requestSignal, interrupted.signal]) : interrupted.signal,
               )
+              if (stopping) {
+                const outcome = await stopping
+                const reason = `${new McpCallInterrupted().message}. ${outcome.content.map((block) => block.text).join('')}`
+                logMcpRequest(session, `tools/call:${toolName}`, 'error', reason, Date.now() - reqStart, false)
+                return await finish({ content: [{ type: 'text', text: reason }], isError: true })
+              }
               if (task?.status === 'completed' && task.result) {
                 const response = await finish(truncateMcpResult(task.result, toolName))
                 void mcpTasks.release(owner, taskId).catch(() => {})
@@ -804,15 +810,6 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
               }
               if (task?.status === 'failed' && task.error) {
                 return jsonRpcError(body.id, task.error.code, task.error.message)
-              }
-              if (stopping) {
-                await stopping
-                const reason = new McpCallInterrupted().message
-                logMcpRequest(session, `tools/call:${toolName}`, 'error', reason, Date.now() - reqStart, false)
-                return await finish({
-                  content: [{ type: 'text', text: `Error: ${reason}` }],
-                  isError: true,
-                })
               }
               // From here the CLI holds a task handle, so the record must
               // survive a server restart like any background task.
