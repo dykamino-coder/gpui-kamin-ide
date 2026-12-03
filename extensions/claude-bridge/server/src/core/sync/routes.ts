@@ -14,7 +14,14 @@ import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
 import { engineDriver } from '../pty/engine-drivers'
 import { resolveToken } from '../auth/tokens'
 import { withProjectSyncLock, withUserSyncLock } from './lock'
-import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage, resolveSyncBase } from './storage'
+import {
+  getProjectSyncDir,
+  getUserSyncDir,
+  publishedProjects,
+  publishedFileRoot,
+  prepareSyncStorage,
+  resolveSyncBase,
+} from './storage'
 
 export { getProjectSyncDir, getUserSyncDir } from './storage'
 import { writePluginModuleTree } from './plugin-modules'
@@ -545,7 +552,6 @@ export function createSyncRoutes(): Hono {
 
     const hash = tokenId
     const userDir = getUserSyncDir(hash)
-    const projectsBase = path.join(syncBase, 'projects', hash)
 
     const status: {
       user: {
@@ -589,33 +595,24 @@ export function createSyncRoutes(): Hono {
     }
 
     // Project data status
-    if (fs.existsSync(projectsBase)) {
-      try {
-        for (const entry of fs.readdirSync(projectsBase, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue
-          const projDir = path.join(projectsBase, entry.name)
-          const projectPathFile = path.join(projDir, '_projectPath.txt')
-          const projectPath = fs.existsSync(projectPathFile) ? fs.readFileSync(projectPathFile, 'utf-8') : entry.name
+    for (const { directory: projDir, projectPath } of publishedProjects(hash)) {
+      const skills = await readFileMap(path.join(projDir, 'skills'))
+      const rules = await readFileMap(path.join(projDir, 'rules'))
+      const agents = await readFileMap(path.join(projDir, 'agents'))
+      const commands = await readFileMap(path.join(projDir, 'commands'))
 
-          const skills = await readFileMap(path.join(projDir, 'skills'))
-          const rules = await readFileMap(path.join(projDir, 'rules'))
-          const agents = await readFileMap(path.join(projDir, 'agents'))
-          const commands = await readFileMap(path.join(projDir, 'commands'))
-
-          status.projects.push({
-            projectPath,
-            skills: Object.keys(skills).length,
-            rules: Object.keys(rules).length,
-            agents: Object.keys(agents).length,
-            commands: Object.keys(commands).length,
-            hasClaudeMd: fs.existsSync(path.join(projDir, 'CLAUDE.md')),
-            hasDotClaudeMd: fs.existsSync(path.join(projDir, '.claude', 'CLAUDE.md')),
-            hasAgentsMd: fs.existsSync(path.join(projDir, 'AGENTS.md')),
-            hasDotAgentsMd: fs.existsSync(path.join(projDir, '.claude', 'AGENTS.md')),
-            hasClaudeJson: fs.existsSync(path.join(projDir, '.claude.json')),
-          })
-        }
-      } catch {}
+      status.projects.push({
+        projectPath,
+        skills: Object.keys(skills).length,
+        rules: Object.keys(rules).length,
+        agents: Object.keys(agents).length,
+        commands: Object.keys(commands).length,
+        hasClaudeMd: fs.existsSync(path.join(projDir, 'CLAUDE.md')),
+        hasDotClaudeMd: fs.existsSync(path.join(projDir, '.claude', 'CLAUDE.md')),
+        hasAgentsMd: fs.existsSync(path.join(projDir, 'AGENTS.md')),
+        hasDotAgentsMd: fs.existsSync(path.join(projDir, '.claude', 'AGENTS.md')),
+        hasClaudeJson: fs.existsSync(path.join(projDir, '.claude.json')),
+      })
     }
 
     return c.json(status)
@@ -629,7 +626,6 @@ export function createSyncRoutes(): Hono {
     if (authError) return authError
     const hash = tokenId
     const userDir = getUserSyncDir(hash)
-    const projectsBase = path.join(syncBase, 'projects', hash)
 
     interface Node {
       name: string
@@ -669,16 +665,8 @@ export function createSyncRoutes(): Hono {
       projects: [] as Array<{ projectPath: string; path: string; tree: Node[] }>,
     }
 
-    if (fs.existsSync(projectsBase)) {
-      try {
-        for (const entry of fs.readdirSync(projectsBase, { withFileTypes: true })) {
-          if (!entry.isDirectory()) continue
-          const projDir = path.join(projectsBase, entry.name)
-          const projectPathFile = path.join(projDir, '_projectPath.txt')
-          const projectPath = fs.existsSync(projectPathFile) ? fs.readFileSync(projectPathFile, 'utf-8') : entry.name
-          payload.projects.push({ projectPath, path: projDir, tree: buildTree(projDir) })
-        }
-      } catch {}
+    for (const { directory: projDir, projectPath } of publishedProjects(hash)) {
+      payload.projects.push({ projectPath, path: projDir, tree: buildTree(projDir) })
     }
 
     return c.json(payload)
@@ -696,20 +684,12 @@ export function createSyncRoutes(): Hono {
 
     const abs = path.resolve(q)
     // Sandbox: must be inside syncBase and tied to this tokenId
-    const sandboxA = getUserSyncDir(tokenId) + path.sep
-    const sandboxB = path.resolve(syncBase, 'projects', tokenId) + path.sep
-    if (!(abs.startsWith(sandboxA) || abs.startsWith(sandboxB))) {
-      return c.json({ error: 'Path outside sync sandbox' }, 403)
-    }
     try {
+      const root = publishedFileRoot(tokenId, abs)
+      if (!root) return c.json({ error: 'Path outside sync sandbox' }, 403)
       const real = fs.realpathSync(abs)
-      const allowedRoots = [getUserSyncDir(tokenId), path.resolve(syncBase, 'projects', tokenId)]
-        .filter((root) => fs.existsSync(root))
-        .map((root) => fs.realpathSync(root))
-      const insideRealRoot = allowedRoots.some((root) => {
-        const relative = path.relative(root, real)
-        return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
-      })
+      const relative = path.relative(fs.realpathSync(root), real)
+      const insideRealRoot = relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
       if (!insideRealRoot) return c.json({ error: 'Path outside sync sandbox' }, 403)
       const stat = fs.statSync(real)
       if (stat.isDirectory()) return c.json({ error: 'Is a directory' }, 400)

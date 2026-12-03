@@ -13,7 +13,7 @@ import type { AgentCapabilities, AgentSession, SetModelOutcome } from '../engine
 import { agentEventStream } from '../engine/event-stream'
 import type { CodexExit } from './app-server'
 import type { TomlTable } from './config-toml'
-import { CodexThreadBusyError, type CodexHost, type RetireReason, type ThreadSink } from './codex-host'
+import type { CodexHost, RetireReason, ThreadSink } from './codex-host'
 import type { CollaborationMode } from './collaboration-modes'
 import { JsonRpcError } from './jsonrpc'
 import { CodexEventNormalizer } from './normalize'
@@ -102,30 +102,34 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
       ...(o.threadConfig ? { config: o.threadConfig } : {}),
       ...(o.developerInstructions ? { developerInstructions: o.developerInstructions } : {}),
     }
-    // One writer per thread: refuse before codex is asked to resume it twice.
-    if (o.resumeThreadId && o.host.isAttached(o.resumeThreadId)) throw new CodexThreadBusyError(o.resumeThreadId)
-    const response = o.resumeThreadId
-      ? await o.host.rpc.request<ThreadStartResponse>('thread/resume', {
-          threadId: o.resumeThreadId,
-          ...common,
-          excludeTurns: true,
-        })
-      : await o.host.rpc.request<ThreadStartResponse>('thread/start', common)
-    this.threadId = response.thread.id
-    this.currentModel = response.model ?? response.thread.model ?? null
-    // No chosen effort: the thread runs on the one its config resolves (which a
-    // user's codex config may set below the model's default). Every turn then
-    // names it, so the chat, the model line and the engine agree.
-    if (!this.effort && response.reasoningEffort) this.effort = response.reasoningEffort
-    this.detach = o.host.attach(this.threadId, this)
-    this.events.emit({
-      kind: 'session.started',
-      threadId: this.threadId,
-      at: Date.now(),
-      engine: 'codex',
-      model: response.model ?? response.thread.model ?? null,
-      resumed: Boolean(o.resumeThreadId),
-    })
+    const admission = o.resumeThreadId ? o.host.reserveResume(o.resumeThreadId) : undefined
+    try {
+      const response = o.resumeThreadId
+        ? await o.host.rpc.request<ThreadStartResponse>('thread/resume', {
+            threadId: o.resumeThreadId,
+            ...common,
+            excludeTurns: true,
+          })
+        : await o.host.rpc.request<ThreadStartResponse>('thread/start', common)
+      this.threadId = response.thread.id
+      if (admission && this.threadId !== o.resumeThreadId) throw new Error('codex resumed a different thread')
+      this.currentModel = response.model ?? response.thread.model ?? null
+      // No chosen effort: the thread runs on the one its config resolves (which a
+      // user's codex config may set below the model's default). Every turn then
+      // names it, so the chat, the model line and the engine agree.
+      if (!this.effort && response.reasoningEffort) this.effort = response.reasoningEffort
+      this.detach = admission ? admission.attach(this) : o.host.attach(this.threadId, this)
+      this.events.emit({
+        kind: 'session.started',
+        threadId: this.threadId,
+        at: Date.now(),
+        engine: 'codex',
+        model: response.model ?? response.thread.model ?? null,
+        resumed: Boolean(o.resumeThreadId),
+      })
+    } finally {
+      admission?.dispose()
+    }
   }
 
   conversationId(): string | null {

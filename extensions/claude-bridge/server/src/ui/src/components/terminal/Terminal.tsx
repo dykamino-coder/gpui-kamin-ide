@@ -37,6 +37,7 @@ export function Terminal() {
     engine: TerminalEngine
     notice: string | null
     executed: boolean
+    active?: boolean
   } | null>(null)
   const engines = terminalEngines(dashboardEngines.value)
   const [engine, setEngine] = useState<TerminalEngine | null>(null)
@@ -104,6 +105,7 @@ export function Terminal() {
     setUsageHint(launch.notice)
     setHasOutput(false)
     resetConsole(() => connect(launch))
+    launch.active = true
   }
 
   function connect(launch: NonNullable<typeof launchRef.current>) {
@@ -160,6 +162,7 @@ export function Terminal() {
     }
     retireRef.current = () => {
       flushWrites()
+      launch.active = false
       active = false
       clearInterval(refreshInterval)
       if (writeTimer) clearTimeout(writeTimer)
@@ -369,7 +372,7 @@ export function Terminal() {
 
   function handleReconnect() {
     const launch = launchRef.current
-    if (launch) requestLaunch({ ...launch, executed: false })
+    if (launch) requestLaunch({ ...launch, executed: false }, true)
   }
 
   /** Force TUI redraw by sending SIGWINCH (resize toggle) to PTY */
@@ -385,7 +388,16 @@ export function Terminal() {
     requestLaunch({ command: cmd, engine: engineRef.current, notice, executed: false })
   }
 
-  function requestLaunch(launch: NonNullable<typeof launchRef.current>) {
+  function requestLaunch(launch: NonNullable<typeof launchRef.current>, force = false) {
+    const current = launchRef.current
+    if (
+      !force &&
+      current &&
+      current.engine === launch.engine &&
+      current.command === launch.command &&
+      (!current.executed || current.active)
+    )
+      return
     launchRef.current = launch
     executeDesiredLaunch()
   }
@@ -426,9 +438,10 @@ export function Terminal() {
   }
 
   function selectEngine(id: TerminalEngine | null) {
+    setEngine(id)
+    if (engineRef.current === id) return
     sendExit()
     engineRef.current = id
-    setEngine(id)
     setShowAccount(false)
     setAccountError('')
   }
