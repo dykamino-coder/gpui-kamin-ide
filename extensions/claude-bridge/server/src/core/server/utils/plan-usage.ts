@@ -123,11 +123,13 @@ export function finalizePlanUsage(data: PlanUsageData): PlanUsageData {
     if (data.windows.some((window) => window.id === id && window.freshness === 'fresh' && !window.resetsAt))
       data.diagnostics.missing.push(`${id}.reset-timestamp`)
   if (!data.claudeCodeVersion) data.diagnostics.missing.push('claude-code-version')
-  data.source = data.windows.some((window) => window.source === 'statusline' && window.freshness === 'fresh')
-    ? 'statusline'
-    : data.windows.some((window) => window.freshness === 'fresh')
-      ? 'tui-compatibility'
-      : 'unavailable'
+  data.source = data.windows.some((window) => window.source === 'control' && window.freshness === 'fresh')
+    ? 'control'
+    : data.windows.some((window) => window.source === 'statusline' && window.freshness === 'fresh')
+      ? 'statusline'
+      : data.windows.some((window) => window.freshness === 'fresh')
+        ? 'tui-compatibility'
+        : 'unavailable'
   data.state = !data.windows.some((window) => window.freshness === 'fresh')
     ? 'unavailable'
     : data.diagnostics.missing.length
@@ -157,7 +159,7 @@ export function combinePlanUsage(
   previous: PlanUsageData | null,
 ): PlanUsageData {
   const statusline = parseStatusline(structured)
-  current.claudeCodeVersion = statusline.version
+  current.claudeCodeVersion = statusline.version ?? current.claudeCodeVersion
   for (const window of statusline.windows) {
     const index = current.windows.findIndex((value) => value.id === window.id)
     if (index < 0) current.windows.push(window)

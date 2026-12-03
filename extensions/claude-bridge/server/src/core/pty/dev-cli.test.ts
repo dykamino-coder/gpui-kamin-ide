@@ -99,7 +99,7 @@ describe('checkout-only fake CLI selection', () => {
     expect(core).toContain('waitForDevCliStartup(developmentCli, signal)')
     expect(core).toContain('developmentCli?.prefix')
     const usage = fs.readFileSync(new URL('../server/utils/usage-capture.ts', import.meta.url), 'utf8')
-    expect(usage).toContain('const developmentCli = devCli()')
+    expect(usage).toContain('developmentCli = devCli()')
     expect(usage).toContain('developmentCli.prefix')
   })
 })

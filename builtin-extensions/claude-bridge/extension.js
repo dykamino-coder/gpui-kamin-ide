@@ -4314,8 +4314,8 @@ function renderSnapshot(output, baseEnv, platform = process.platform, plainPath 
   lines.push(sections.get("functions")?.trimEnd() ?? "");
   lines.push("shopt -s expand_aliases");
   lines.push(sections.get("shopt")?.trimEnd() ?? "");
-  const aliases = (sections.get("aliases") ?? "").split("\n").filter((line) => line && !/\bwinpty\b/.test(line));
-  lines.push(aliases.join("\n"));
+  const aliases2 = (sections.get("aliases") ?? "").split("\n").filter((line) => line && !/\bwinpty\b/.test(line));
+  lines.push(aliases2.join("\n"));
   const plain = new Set(plainPath.split(":"));
   const added = [...new Set((sections.get("path") ?? "").trim().split(":"))].filter((p) => p && !plain.has(p));
   if (added.length) lines.push(`export PATH=${shellQuote(added.join(":"))}:"$PATH"`);
@@ -13916,7 +13916,7 @@ async function buildPluginSnapshots(cwd) {
     const themeSpec = experimental.themes ?? manifest.themes;
     const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
     const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
-    const [skills, agents, commands7, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
+    const [skills, agents, commands8, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
       collectComponentFiles(plugin.installPath, skillsRefs, "skills", options),
       collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
       collectComponentFiles(plugin.installPath, commandsRefs, "commands", options),
@@ -13945,7 +13945,7 @@ async function buildPluginSnapshots(cwd) {
       skills,
       rules,
       agents,
-      commands: commands7,
+      commands: commands8,
       workflows,
       outputStyles,
       themes,
@@ -44168,6 +44168,75 @@ function appendStreamingText(entry, delta) {
   return true;
 }
 
+// ../server/src/shared/antigravity-chat-commands.ts
+var commands2 = [
+  ["add-dir", "Add a directory to the workspace"],
+  ["agents", "List available custom agents"],
+  ["artifact", "View and review artifacts"],
+  ["btw", "Ask a side question without interrupting the current task"],
+  ["changelog", "Show release notes"],
+  ["clear", "Clear the conversation and start a new one"],
+  ["codesearch", "Search code in the workspace"],
+  ["config", "Open settings"],
+  ["context", "Visualize context usage"],
+  ["copy", "Copy the last planner response"],
+  ["credits", "Show remaining credits"],
+  ["diff", "View uncommitted and per-turn changes"],
+  ["effort", "Choose reasoning effort"],
+  ["exit", "Exit the CLI"],
+  ["feedback", "Send feedback"],
+  ["fork", "Branch the current conversation"],
+  ["help", "Show commands and keybindings"],
+  ["hooks", "Configure tool event hooks"],
+  ["keybindings", "Customize keybindings"],
+  ["logout", "Sign out of the CLI"],
+  ["mcp", "Manage MCP servers"],
+  ["model", "Choose a model"],
+  ["open", "Open a file or view opened and edited files"],
+  ["permissions", "Manage tool permissions"],
+  ["plugin", "Manage plugins"],
+  ["projects", "Create and edit projects"],
+  ["record", "Dictate a prompt"],
+  ["remote-control", "Turn on remote control"],
+  ["rename", "Rename the conversation"],
+  ["resume", "Browse and resume past conversations"],
+  ["rewind", "Return to a previous message"],
+  ["skills", "List available skills"],
+  ["statusline", "Toggle the status line"],
+  ["tasks", "View background tasks"],
+  ["thinking", "Toggle streaming of full model thinking"],
+  ["title", "Set the terminal title"],
+  ["usage", "Show model quotas"],
+  ["voice", "Dictate or talk to the agent"],
+  ["goal", "Run until a goal is complete"],
+  ["compact", "Summarize and compact the conversation"],
+  ["schedule", "Schedule recurring instructions"],
+  ["browser", "Run browser tasks"],
+  ["plan", "Plan carefully before executing a task"],
+  ["grill-me", "Interview to align on a plan"],
+  ["teamwork", "Work with a team of agents"],
+  ["learn", "Reflect on successes and corrections"],
+  ["boost", "Boost the multi-agent orchestrator"],
+  ["agy-customizations", "Guide to customizations"],
+  ["antigravity-guide", "Quick reference guide"],
+  ["run-workflow", "Write and run a dynamic workflow"],
+  ["swarm", "Preview the quota-heavy swarm"]
+];
+var aliases = {
+  clear: ["new"],
+  codesearch: ["cs", "search"],
+  config: ["settings"],
+  exit: ["quit"],
+  fork: ["branch"],
+  resume: ["switch", "conversation"],
+  rewind: ["undo"],
+  usage: ["quota"]
+};
+var ANTIGRAVITY_CHAT_COMMANDS = commands2.flatMap(([name, description]) => [
+  { name: `/${name}`, description },
+  ...(aliases[name] ?? []).map((alias) => ({ name: `/${alias}`, description }))
+]);
+
 // src/shared/types.ts
 var AGENT_ENGINES = ["claude", "codex", "antigravity"];
 function isAgentEngine(value) {
@@ -44212,7 +44281,9 @@ var KNOWN_ENGINES = [
     consoleModeHint: null,
     consoleWaitsForOutput: false,
     saysNoPlanLimits: false,
-    pricing: "google"
+    pricing: "google",
+    workspacePermissionsFollowMode: true,
+    slashCommands: ANTIGRAVITY_CHAT_COMMANDS
   }
 ];
 
@@ -44882,10 +44953,10 @@ var ClientCommands = class {
   list(sessionId, force = false) {
     const shells = localBackgroundShellSnapshot(this.tabId);
     const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS;
-    const commands7 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !shells.some((s) => s.id === c.id)) : [];
+    const commands8 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !shells.some((s) => s.id === c.id)) : [];
     for (const shell2 of shells) {
       if (!shell2.hiddenFromCommands) {
-        commands7.push({
+        commands8.push({
           id: shell2.id,
           tool: shell2.tool,
           command: shell2.command,
@@ -44898,8 +44969,8 @@ var ClientCommands = class {
         });
       }
     }
-    commands7.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
-    const snapshot2 = { sessionId, commands: commands7, serverAvailable };
+    commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
+    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
     const key2 = JSON.stringify(snapshot2);
     if (!force && key2 === this.published) return;
     this.published = key2;
@@ -48035,7 +48106,7 @@ async function syncUserDataOnce(serverUrl, token) {
   }
   const hash = tokenHash(token);
   const claudeDir = import_path9.default.join(import_os5.default.homedir(), ".claude");
-  const [skills, agents, commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+  const [skills, agents, commands8, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     readEntrypointMd(import_path9.default.join(claudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(claudeDir, "agents"), "agents"),
     readEntrypointMd(import_path9.default.join(claudeDir, "commands"), "commands"),
@@ -48046,7 +48117,7 @@ async function syncUserDataOnce(serverUrl, token) {
     scopedToolHookPlugins(),
     readEntrypointMd(import_path9.default.join(claudeDir, "rules"), "commands")
   ]);
-  const data = { skills, rules, agents, commands: commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
+  const data = { skills, rules, agents, commands: commands8, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/user`;
   try {
     const resp = await fetch(url, {
@@ -48089,7 +48160,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
   }
   const hash = tokenHash(token);
   const dotClaudeDir = import_path9.default.join(projectPath, ".claude");
-  const [skills, rules, agents, commands7, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
+  const [skills, rules, agents, commands8, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "rules"), "commands"),
     // rules: flat .md, treat like commands
@@ -48108,7 +48179,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
     skills,
     rules,
     agents,
-    commands: commands7,
+    commands: commands8,
     settings,
     claudeMd,
     dotClaudeMd,
@@ -49532,7 +49603,7 @@ function registerSkillsAgentsIPC(ctx) {
         files = (await import_fs14.default.promises.readdir(commandsDir)).filter((f) => f.endsWith(".md"));
       } catch {
       }
-      const [commands7, skills] = await Promise.all([
+      const [commands8, skills] = await Promise.all([
         Promise.all(files.map(async (f) => {
           const filePath = import_path15.default.join(commandsDir, f);
           const content = await safeReadFile2(filePath);
@@ -49541,7 +49612,7 @@ function registerSkillsAgentsIPC(ctx) {
         })),
         scanSkillDirs(import_path15.default.join(projectClaudeDir, "skills"), "project")
       ]);
-      return [...skills, ...commands7.filter((r) => r !== null)];
+      return [...skills, ...commands8.filter((r) => r !== null)];
     })();
     const userPromise = scanSkillDirs(import_path15.default.join(userClaudeDir, "skills"), "user");
     const pluginsFile = import_path15.default.join(import_os8.default.homedir(), ".claude", "plugins", "installed_plugins.json");

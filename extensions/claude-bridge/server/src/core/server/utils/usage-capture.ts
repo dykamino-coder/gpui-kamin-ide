@@ -7,6 +7,7 @@ import { injectProxyEnv } from '../../config/settings'
 import { emptyPlanUsage, combinePlanUsage, parseUsageScreen } from './plan-usage'
 import { createUsageProbe, quoteCaptureArgument } from './usage-statusline'
 import type { PlanUsageData } from '../../../shared/plan-usage'
+import { captureControlUsage } from './usage-control'
 
 export type UsageData = PlanUsageData
 const CACHE_TTL_MS = 30_000
@@ -22,6 +23,25 @@ function findClaude(): string {
 }
 async function captureSnapshot(): Promise<UsageData> {
   const attemptedAt = new Date().toISOString()
+  // Validate the checkout-only fake before starting either production path.
+  let developmentCli
+  try {
+    developmentCli = devCli()
+  } catch {
+    return combinePlanUsage(emptyPlanUsage('capture-error', attemptedAt), null, cachedUsage)
+  }
+  if (!developmentCli) {
+    const env: Record<string, string> = {}
+    for (const [name, value] of Object.entries(process.env))
+      if (value !== undefined && name !== 'CLAUDECODE') env[name] = value
+    injectProxyEnv(env)
+    try {
+      return combinePlanUsage(await captureControlUsage(findClaude(), env), null, cachedUsage)
+    } catch {
+      // Compatibility for CLIs predating get_usage; the bounded TUI probe
+      // still reports missing/stale windows and uncertain reset labels.
+    }
+  }
   const probe = await createUsageProbe()
   const terminal = new headless.Terminal({ cols: 120, rows: 80, scrollback: 0, allowProposedApi: true })
   let stop = () => {}
@@ -29,7 +49,6 @@ async function captureSnapshot(): Promise<UsageData> {
     const pty = await import('node-pty')
     // The guarded checkout-only path shares the capture pipeline. An invalid
     // fake configuration must fail closed, never fall back to an installed CLI.
-    const developmentCli = devCli()
     const env: Record<string, string> = {}
     for (const [name, value] of Object.entries(process.env))
       if (value !== undefined && name !== 'CLAUDECODE') env[name] = value
@@ -86,7 +105,8 @@ async function captureSnapshot(): Promise<UsageData> {
           const result = parseUsageScreen(lines.join('\n'), observedAt)
           result.attemptedAt = attemptedAt
           result.diagnostics.outputLimited = limited
-          if (reason) result.reason = reason
+          if (reason && (reason !== 'capture-timeout' || !result.windows.length)) result.reason = reason
+          if (!result.windows.length && !reason) result.reason = 'Claude usage request returned no readable response'
           void probe
             .read()
             .then((structured) => resolve(combinePlanUsage(result, structured, cachedUsage)))
@@ -104,8 +124,10 @@ async function captureSnapshot(): Promise<UsageData> {
         observedAt = new Date().toISOString()
         terminal.write(chunk)
       })
-      exitSub = proc.onExit(() => finish())
-      renderTimer = setTimeout(() => finish(), 8000)
+      exitSub = proc.onExit((event) =>
+        finish(event?.exitCode ? `Claude usage CLI exited with code ${event.exitCode}` : undefined),
+      )
+      renderTimer = setTimeout(() => finish('capture-timeout'), 8000)
       hardTimer = setTimeout(() => finish('capture-timeout'), 12_000)
     })
   } catch {

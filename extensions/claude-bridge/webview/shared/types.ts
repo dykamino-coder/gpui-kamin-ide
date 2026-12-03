@@ -1,8 +1,10 @@
+import { ANTIGRAVITY_CHAT_COMMANDS } from '../../server/src/shared/antigravity-chat-commands'
 import type { SubmissionUpdate } from './submission-queue'
 export type { SubmissionUpdate } from './submission-queue'
 
 // Server URL and connection state
 export interface SessionUsageWindow {
+  scope?: string
   /** `five_hour` | `seven_day` (status-line `rate_limits.*`) */
   id: string
   label: string
@@ -100,6 +102,7 @@ export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
     id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
     cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
     consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
+    workspacePermissionsFollowMode: true, slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
   },
 ]
 

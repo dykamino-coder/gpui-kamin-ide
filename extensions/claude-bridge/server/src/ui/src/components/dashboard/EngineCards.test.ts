@@ -14,22 +14,28 @@ vi.mock('preact/jsx-dev-runtime', () => ({
 vi.mock('preact/compat', () => ({
   useState: (value: unknown) => [value, vi.fn()],
   useEffect: vi.fn(),
-  useRef: () => ({ current: 0 }),
+  useRef: (value: unknown) => ({ current: value }),
 }))
+vi.mock('./CodexAccountCard', async (original) => {
+  const module = await original<typeof import('./CodexAccountCard')>()
+  return { ...module, useDeviceAccount: vi.fn(module.useDeviceAccount) }
+})
 vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
 import {
+  EngineCard,
+  EngineCards,
   EngineCardsView,
   engineCardState,
   engineInventoryItems,
   engineDetailItems,
-  engineQuotaItems,
-  quotaSummary,
 } from './EngineCards'
-import { confirmSignOut } from './CodexAccountCard'
+import { confirmSignOut, useDeviceAccount } from './CodexAccountCard'
+import { api } from '../../services/api-client'
 import { EngineFilterTabs } from './engine'
 import { dashboardEngines, requestedTerminalCommand } from '../../signals/engines'
 import { engineTokensTooltip } from '../layout/user-engine-lines'
 import type { UserSummary } from '../../services/api-client'
+import { cases, snapshot, expectSnapshot, newer, older } from '../../../test-fixtures/engine-snapshots'
 
 type Node = { type: string | ((props: any) => unknown); props: any }
 function nodes(node: any): Node[] {
@@ -48,7 +54,174 @@ let engines: DashboardEngine[]
 const refresh = vi.fn(async () => {})
 const view = (overrides = {}) => EngineCardsView({ engines, loading: false, error: null, refresh, ...overrides })
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+it.each(cases.flatMap((entry) => [false, true].map((firstForced) => ({ ...entry, firstForced }))))(
+  '$id/$group/cards: addressedFirst=$addressedFirst firstCompletesFirst=$firstCompletesFirst firstForced=$firstForced',
+  async ({ id, group, addressedFirst, firstCompletesFirst, firstForced }) => {
+    dashboardEngines.value = []
+    const first = deferred<{ engines: DashboardEngine[] }>()
+    const second = deferred<{ engines: DashboardEngine[] }>()
+    vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const controller = EngineCards() as any
+    const a = controller.props.refresh(firstForced, addressedFirst ? id : undefined)
+    const b = controller.props.refresh(!firstForced, addressedFirst ? undefined : id)
+    const result = (forced: boolean) => ({ engines: [snapshot(id, forced ? group : undefined)] })
+    if (firstCompletesFirst) {
+      first.resolve(result(firstForced))
+      await a
+      second.resolve(result(!firstForced))
+      await b
+    } else {
+      second.resolve(result(!firstForced))
+      await b
+      first.resolve(result(firstForced))
+      await a
+    }
+    expectSnapshot(
+      dashboardEngines.value.find((engine) => engine.id === id)!,
+      group,
+    )
+  },
+)
+
+it.each(ADMIN_ENGINES.map(({ id }) => id))('%s does not offer sign-in beside saved limits with unknown auth', (id) => {
+  const engine = engines.find((entry) => entry.id === id)!
+  engine.account.loggedIn = null
+  engine.details!.accountSnapshot = {
+    email: null,
+    plan: null,
+    errors: [],
+    observedAt: null,
+    windows: [{ id: 'week', label: 'Weekly limit', scope: 'All models', usedPercent: 12, resetsAt: null }],
+  }
+  expect(nodes(EngineCard({ engine, refresh })).some((node) => node.props['data-engine-sign-in'])).toBe(false)
+})
+
+it.each(ADMIN_ENGINES.map(({ id }) => id))(
+  '%s uses the inventory for header, button and limits even when device status disagrees',
+  (id) => {
+    const engine = engines.find((entry) => entry.id === id)!
+    engine.capabilities = { ...engine.capabilities, login: 'device-code' }
+    engine.account.loggedIn = true
+    engine.details!.accountSnapshot = {
+      email: 'current@example.test',
+      plan: null,
+      windows: [],
+      errors: [],
+      observedAt: null,
+    }
+    const device = useDeviceAccount(false, engine)
+    vi.mocked(useDeviceAccount).mockReturnValueOnce({ ...device, status: { loggedIn: false } as any })
+    const card = EngineCard({ engine, refresh })
+    expect(text(card)).toContain('Signed in')
+    expect(text(card)).toContain('Sign out')
+    expect(text(card)).not.toContain(`Sign in with ${engine.displayName}`)
+  },
+)
+
+it.each(ADMIN_ENGINES.map(({ id }) => id))('%s reports missing CLI once without a failed limits request', (id) => {
+  const engine = engines.find((entry) => entry.id === id)!
+  engine.cli = { available: false, version: null, reason: 'CLI is not installed' }
+  engine.account = { loggedIn: null, error: 'CLI is not installed' }
+  const card = EngineCard({ engine, refresh })
+  expect(text(card).match(/CLI is not installed/g)).toHaveLength(1)
+  expect(text(card)).not.toContain('Limits request failed')
+  expect(text(card)).not.toContain('Sign in to view limits')
+})
+
+it('accepts concurrent addressed replies independently and ignores foreign cards', async () => {
+  const first = deferred<{ engines: DashboardEngine[] }>()
+  const second = deferred<{ engines: DashboardEngine[] }>()
+  vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+  const controller = EngineCards() as any
+  const a = controller.props.refresh(true, engines[0].id)
+  const b = controller.props.refresh(true, engines[1].id)
+  second.resolve({
+    engines: [
+      {
+        ...engines[1],
+        observedAt: { ...engines[1].observedAt, auth: newer },
+        account: { loggedIn: true, error: null },
+      },
+    ],
+  })
+  await b
+  first.resolve({
+    engines: [
+      {
+        ...engines[0],
+        observedAt: { ...engines[0].observedAt, auth: newer },
+        account: { loggedIn: true, error: null },
+      },
+      { ...engines[1], enabled: false },
+    ],
+  })
+  await a
+  expect(dashboardEngines.value[0].account.loggedIn).toBe(true)
+  expect(dashboardEngines.value[1].account.loggedIn).toBe(true)
+  expect(dashboardEngines.value[1].enabled).toBe(true)
+})
+
+it('does not roll Enabled back when an inventory reply crosses a save', async () => {
+  const old = deferred<{ engines: DashboardEngine[] }>()
+  const saved = deferred<Awaited<ReturnType<typeof api.setEngineEnabled>>>()
+  const updated = engines.map((engine, i) => ({ ...engine, enabled: i === 0 ? false : engine.enabled }))
+  const get = vi.spyOn(api, 'getEngines').mockReturnValueOnce(old.promise).mockResolvedValueOnce({ engines: updated })
+  vi.spyOn(api, 'setEngineEnabled').mockReturnValueOnce(saved.promise)
+  const controller = EngineCards() as any
+  const pending = controller.props.refresh()
+  nodes(controller)
+    .find((node) => node.props.role === 'switch')!
+    .props.onClick()
+  saved.resolve({ id: engines[0].id, enabled: false, observedAt: newer })
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(dashboardEngines.value[0].enabled).toBe(false))
+  old.resolve({ engines: engines.map((engine) => ({ ...engine })) })
+  await pending
+  expect(dashboardEngines.value[0].enabled).toBe(false)
+})
+
+it('retains saved Enabled when another card replies before its addressed refresh', async () => {
+  const first = deferred<{ engines: DashboardEngine[] }>()
+  const get = vi.spyOn(api, 'getEngines').mockReturnValueOnce(first.promise)
+  vi.spyOn(api, 'setEngineEnabled').mockResolvedValueOnce({ id: engines[0].id, enabled: false, observedAt: newer })
+  const controller = EngineCards() as any
+  const saving = nodes(controller)
+    .find((node) => node.props.role === 'switch')!
+    .props.onClick()
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(1))
+  get.mockResolvedValueOnce({ engines: [engines[1]] })
+  await controller.props.refresh(true, engines[1].id)
+  first.resolve({ engines: [{ ...engines[0], enabled: false }] })
+  await saving
+  expect(dashboardEngines.value[0].enabled).toBe(false)
+})
+
+it('keeps a full refresh failure from poisoning a newer addressed success', async () => {
+  const old = deferred<{ engines: DashboardEngine[] }>()
+  vi.spyOn(api, 'getEngines')
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce({ engines: [engines[0]] })
+  const controller = EngineCards() as any
+  const pending = controller.props.refresh()
+  await controller.props.refresh(true, engines[0].id)
+  old.reject(new Error('Offline'))
+  await pending
+  expect(dashboardEngines.value[0].account.error).toBeNull()
+  expect(dashboardEngines.value[1].account.error).toBeNull()
+})
+
 beforeEach(() => {
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   engines = ADMIN_ENGINES.map((engine) => ({
     ...engine,
@@ -62,6 +235,16 @@ beforeEach(() => {
     enabled: engine.runnable && engine.defaultEnabled !== false,
     cli: { available: true, version: 'fixture', reason: null },
     account: { loggedIn: false, error: null },
+    observedAt: {
+      auth: older,
+      quotas: older,
+      settings: older,
+      statistics: older,
+      models: older,
+      defaultModel: older,
+      cli: older,
+      network: older,
+    },
     details: {
       models: 4,
       defaultModel: 'fixture-model',
@@ -89,7 +272,7 @@ it('renders every registry engine with the same rows, icon button and accessible
       nodes(card)
         .filter((node) => node.type === 'dt')
         .map(text),
-    ).toEqual(['Models', 'Default model', 'Quotas', 'Usage', 'Network'])
+    ).toEqual(['Email', 'Plan', 'Models', 'Default model', 'Usage', 'Network'])
     const button = nodes(card).find((node) => node.props['data-engine-sign-in'])!
     expect(text(button)).toBe(`Sign in with ${engines[index].displayName}`)
     expect(button.props['data-primary']).toBe(true)
@@ -118,7 +301,7 @@ it('renders every registry engine with the same rows, icon button and accessible
 it('omits unknown values and uses the same data rows for every engine, including zero usage', () => {
   for (const engine of engines) {
     expect(engineDetailItems({ ...engine, details: {} })).toEqual(
-      ['Models', 'Default model', 'Quotas', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
+      ['Models', 'Default model', 'Usage', 'Network'].map((label) => ({ label, value: '—' })),
     )
     const rows = engineDetailItems({
       ...engine,
@@ -131,29 +314,67 @@ it('omits unknown values and uses the same data rows for every engine, including
     expect(rows).toEqual([
       { label: 'Models', value: '0' },
       { label: 'Default model', value: '—' },
-      { label: 'Quotas', value: 'Weekly 75%', title: 'Weekly: 75 / 100% remaining' },
       { label: 'Usage', value: '0 tokens today' },
       { label: 'Network', value: '—' },
     ])
   }
 })
 
-it('names the bucket with the least left in one line and every bucket, with what it counts and when, in the tooltip', () => {
-  const quotas = [
-    { label: '3p 5h', description: 'Third-party models, 5-hour window', remaining: 100, limit: 100, unit: '%' },
-    { label: 'Gemini 5h', description: 'Gemini models, 5-hour window', remaining: 42, limit: 100, unit: '%' },
-    { label: 'Gemini weekly', description: 'Gemini models, weekly window', remaining: 80, limit: 100, unit: '%' },
-  ]
-  expect(quotaSummary(quotas)).toBe('Gemini 5h 42% · 2 more')
-  const at = '2026-12-01T12:00:00.000Z'
-  const row = engineDetailItems({ ...engines[0], details: { quotas, quotasAt: at } }).find((r) => r.label === 'Quotas')!
-  expect(row.title).toContain('Gemini 5h (Gemini models, 5-hour window): 42 / 100% remaining')
-  expect(row.title).toContain(`Quotas as of: ${new Date(at).toLocaleString()}`)
-  // The age is also a row of Account details, visible without hovering.
-  expect(engineQuotaItems({ ...engines[0], details: { quotas, quotasAt: at } }).at(-1)).toEqual({
-    label: 'Quotas as of',
-    value: new Date(at).toLocaleString(),
-  })
+it('keeps every limit and observation visible above one collapsed metadata block for every engine', () => {
+  for (const engine of engines) {
+    engine.account.loggedIn = true
+    engine.details!.accountSnapshot = {
+      email: 'admin@example.test',
+      plan: 'Pro',
+      observedAt: '2026-12-01T12:00:00Z',
+      windows: ['5-hour limit', 'Weekly limit'].map((label, i) => ({
+        id: String(i),
+        label,
+        scope: 'All models',
+        usedPercent: 23 + i,
+        resetsAt: '2026-12-02T12:00:00Z',
+      })),
+      errors: ['Usage: refresh failed; previous observation retained'],
+    }
+  }
+  for (const card of nodes(view()).filter((n) => n.props['data-engine-card'])) {
+    const details = nodes(card).filter((n) => n.type === 'details')
+    expect(details).toHaveLength(1)
+    expect(details[0].props.open).toBeFalsy()
+    expect(text(details[0])).toContain('admin@example.test')
+    expect(text(details[0])).not.toContain('5-hour limit')
+    expect(nodes(card).filter((n) => n.props.role === 'progressbar')).toHaveLength(2)
+    expect(text(card)).toContain('23% used')
+    expect(text(card).match(/Observed /g)).toHaveLength(1)
+    expect(text(card)).toContain('Usage: refresh failed')
+    expect(nodes(card).some((n) => n.type === 'dt' && text(n) === 'Quotas')).toBe(false)
+  }
+})
+
+it('places missing provider windows after weekly bars in muted text, while request failures stay alerts', () => {
+  for (const engine of engines) {
+    engine.account.loggedIn = true
+    engine.details!.accountSnapshot = {
+      email: null,
+      plan: null,
+      observedAt: null,
+      windows: [{ id: 'weekly', label: 'Weekly limit', scope: 'Fable', usedPercent: 34, resetsAt: null }],
+      notReported: [
+        { id: 'five_hour', label: '5-hour limit', cli: 'Fixture CLI', detail: 'rate_limits.five_hour is null' },
+      ],
+      errors: ['Usage request failed'],
+    }
+  }
+  for (const card of nodes(view()).filter((n) => n.props['data-engine-card'])) {
+    const missing = nodes(card).find((n) => n.props.title === 'rate_limits.five_hour is null')!
+    expect(text(missing)).toBe('5-hour limit — not reported by Fixture CLI')
+    expect(missing.props.role).toBeUndefined()
+    const alerts = nodes(card).filter((n) => n.props.role === 'alert')
+    expect(alerts.map(text)).toContain('Usage request failed')
+    expect(alerts.map(text).join(' ')).not.toContain('not reported')
+    expect(text(card).indexOf('Weekly limit')).toBeLessThan(text(card).indexOf('5-hour limit'))
+    expect(text(card)).not.toContain('rate_limits.five_hour')
+  }
 })
 
 it('asks the same sign-out question for every engine', () => {
@@ -166,6 +387,30 @@ it('asks the same sign-out question for every engine', () => {
     vi.unstubAllGlobals()
   }
 })
+
+it.each(ADMIN_ENGINES.map((engine) => engine.id))(
+  '%s distinguishes empty success, signed out, expired data and request failure',
+  (id) => {
+    const engine = engines.find((entry) => entry.id === id)!
+    const card = () => nodes(view()).find((node) => node.props['data-engine-card'] === id)!
+    engine.account.loggedIn = true
+    engine.details!.accountSnapshot = { email: null, plan: 'Plus', observedAt: null, windows: [], errors: [] }
+    expect(text(card())).toContain('No limit windows reported by CLI')
+    expect(nodes(card()).filter((node) => node.props.role === 'alert')).toHaveLength(0)
+    engine.details!.accountSnapshot.errors = ['Usage request failed']
+    expect(text(card())).toContain('Usage request failed')
+    engine.details!.accountSnapshot.errors = []
+    engine.details!.accountSnapshot.windows = [
+      { id: 'weekly', label: 'Weekly limit', scope: 'All models', usedPercent: 100, resetsAt: '2000-01-01T00:00:00Z' },
+    ]
+    expect(text(card())).toContain('Reset passed · Previous observation')
+    const progress = nodes(card()).find((node) => node.props.role === 'progressbar')!
+    expect(nodes(progress).some((node) => node.props.style?.opacity === 0.4)).toBe(true)
+    engine.account.loggedIn = false
+    expect(text(card())).toContain('Sign in to view limits')
+    expect(nodes(card()).some((node) => node.props.role === 'progressbar')).toBe(false)
+  },
+)
 
 it('shows loading, missing CLI, signed-out, signed-in and check errors without hiding the engine', () => {
   expect(text(view({ engines: [], loading: true }))).toContain('Loading engines')

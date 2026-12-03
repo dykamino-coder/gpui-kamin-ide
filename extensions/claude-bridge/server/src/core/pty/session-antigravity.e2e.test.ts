@@ -1027,7 +1027,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     const { getSession } = await import('./session-core')
     await withChat({ cwd: '/work/project', model: 'fake-google-model' }, async ({ client, sessionId }) => {
       const modes = await client.next((f) => f.type === 'session:claude-permissions' && f.available?.includes('plan'))
-      expect(modes.available).toEqual(['default', 'acceptEdits', 'plan'])
+      expect(modes.available).toEqual(['default', 'acceptEdits', 'auto', 'plan'])
 
       // agy names the conversation at start but writes nothing until the first
       // turn: the mode change restarts the chat afresh, not on a missing conversation.

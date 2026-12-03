@@ -1,7 +1,5 @@
 import { expect, it, vi } from 'vitest'
 import { useEffect } from 'preact/compat'
-import type { DashboardEngine } from '../../shared/dashboard-engines'
-import { ADMIN_ENGINES } from '../../core/engine/engines'
 
 vi.mock('preact/jsx-runtime', () => ({
   jsx: (type: unknown, props: unknown) => ({ type, props }),
@@ -24,9 +22,7 @@ vi.mock('./signals/ui', async () => {
 
 import { SingleDashboard } from './SingleDashboard'
 import { EngineCards } from './components/dashboard/EngineCards'
-import { UsageBars } from './components/dashboard/UsageBars'
 import { api } from './services/api-client'
-import { accountCheckedAt } from './signals/server'
 
 type Node = { type: unknown; props: any }
 function find(node: any, type: unknown): Node | undefined {
@@ -35,7 +31,7 @@ function find(node: any, type: unknown): Node | undefined {
   return node.type === type ? node : find(node.props?.children, type)
 }
 
-it('keeps Claude account details, quotas and refresh out of a runnable terminal engine without an account source', async () => {
+it('delegates account reads to registry cards without a separate usage request', async () => {
   vi.spyOn(api, 'getStatus').mockResolvedValue({} as any)
   vi.spyOn(api, 'getSessions').mockResolvedValue({ sessions: [] } as any)
   vi.spyOn(api, 'getRequests').mockResolvedValue([])
@@ -47,35 +43,12 @@ it('keeps Claude account details, quotas and refresh out of a runnable terminal 
   SingleDashboard()
   const cleanup = vi.mocked(useEffect).mock.calls[1]![0]()
   try {
-    await vi.waitFor(() => expect(accountCheckedAt.value).toBeInstanceOf(Date))
+    await vi.waitFor(() => expect(api.getAuthStatus).toHaveBeenCalled())
     const cards = find(SingleDashboard(), EngineCards)!.props
-    const engine: DashboardEngine = {
-      ...ADMIN_ENGINES[2]!,
-      capabilities: ADMIN_ENGINES[2]!.admin,
-      runnable: true,
-      enabled: true,
-      loginCommand: 'synthetic-cli login',
-      cli: { available: true, version: 'fixture', reason: null },
-      account: { loggedIn: true, error: null },
-    }
-    expect(cards.accountDetails(engine)).toBeUndefined()
-    vi.mocked(api.getAccount).mockClear()
-    vi.mocked(api.getUsage).mockClear()
-    cards.refreshAccount(engine)
+    expect(cards.accountDetails).toBeUndefined()
+    expect(cards.refreshAccount).toBeUndefined()
     expect(api.getAccount).not.toHaveBeenCalled()
     expect(api.getUsage).not.toHaveBeenCalled()
-
-    // Источник выбирает данные даже при другом имени движка и без команды входа.
-    const sourcedEngine = { ...engine, accountSource: 'dashboard-account', loginCommand: null }
-    const sourced = cards.accountDetails(sourcedEngine)
-    expect(sourced.items).toContainEqual({ label: 'Email', value: 'claude@example.test' })
-    expect(sourced.items).toContainEqual({ label: 'Plan', value: 'Max' })
-    expect(sourced.content.type).toBe(UsageBars)
-    expect(sourced.content.props.usage).toEqual(usage)
-    cards.refreshAccount(sourcedEngine)
-    expect(api.getAccount).toHaveBeenCalledWith(true)
-    expect(api.getUsage).toHaveBeenCalledWith(true)
-    expect(cards.accountDetails(engine)).toBeUndefined()
   } finally {
     cleanup?.()
     vi.restoreAllMocks()

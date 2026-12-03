@@ -7,12 +7,17 @@ import { denyApiToken } from '../authz'
 import { getUserTimeSeries } from '../../stats/database/aggregates'
 import { getDb } from '../../stats/database/lifecycle'
 import { engineRollupStats } from '../../stats/database/stats-queries'
+import { emptyAccountSnapshot } from '../../engine/account-snapshot'
+import { accountRequestError } from '../../engine/account-error'
+import { projectAccountSnapshot } from '../../../shared/engine-observations'
+import { observationTime } from '../../engine/observation'
+import type { EngineAuthObservation } from '../../engine/admin-driver'
 
 export const engineAdminDeps = {
   cli: engineCliStatus,
   enabled: engineEnabled,
   setEnabled: setEngineEnabled,
-  account: async (id: DashboardEngineId, fresh: boolean): Promise<DashboardEngine['account']> => {
+  account: async (id: DashboardEngineId, fresh: boolean) => {
     const descriptor = engineDescriptor(id)
     return descriptor.driver.account(fresh)
   },
@@ -38,6 +43,8 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
     const denied = denyApiToken(c)
     if (denied) return denied
     const fresh = c.req.query('force') === 'true'
+    const requested = c.req.query('engine')
+    if (requested && !isDashboardEngineId(requested)) return c.json({ error: 'Unknown engine' }, 400)
     const now = new Date()
     const fallback = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const start = c.req.query('todayStart') ?? fallback.toISOString()
@@ -51,44 +58,105 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
     )
       return c.json({ error: 'Invalid today range' }, 400)
     const engines = await Promise.all(
-      ADMIN_ENGINES.map(async (descriptor): Promise<DashboardEngine> => {
-        const cli = await deps
-          .cli(descriptor.id, fresh)
-          .catch(() => ({ available: false, version: null, reason: 'CLI version check failed' }))
-        let account: DashboardEngine['account'] = {
-          loggedIn: null,
-          error: cli.reason ?? 'Cannot check account: CLI unavailable',
-        }
-        if (cli.available || !descriptor.runnable) {
-          try {
-            account = await deps.account(descriptor.id, fresh)
-          } catch {
-            account = { loggedIn: null, error: 'Account check failed; try refreshing' }
+      ADMIN_ENGINES.filter((descriptor) => !requested || descriptor.id === requested).map(
+        async (descriptor): Promise<DashboardEngine> => {
+          const cli = await deps
+            .cli(descriptor.id, fresh)
+            .catch(() => ({ available: false, version: null, reason: 'CLI version check failed' }))
+          const cliAt = ('observedAt' in cli && cli.observedAt) || observationTime()
+          let account: DashboardEngine['account'] = {
+            loggedIn: null,
+            error: null,
           }
-        }
-        const [details, usage, models] = await Promise.all([
-          cli.available ? deps.details(descriptor.id, fresh).catch(() => ({})) : Promise.resolve({}),
-          deps.usage(descriptor.id, start, end).catch(() => undefined),
-          descriptor.admin.models === 'history'
-            ? deps.historyModels(descriptor.id).catch(() => undefined)
-            : Promise.resolve(undefined),
-        ])
-        return {
-          id: descriptor.id,
-          displayName: descriptor.displayName,
-          color: descriptor.color,
-          icon: descriptor.icon,
-          console: descriptor.console,
-          loginCommand: descriptor.loginCommand,
-          accountSource: descriptor.accountSource,
-          runnable: descriptor.runnable,
-          enabled: deps.enabled(descriptor.id),
-          capabilities: descriptor.admin,
-          cli,
-          account,
-          details: { ...(models === undefined ? {} : { models }), ...details, ...(usage ? { usage } : {}) },
-        }
-      }),
+          let authAt: string | undefined
+          let authSnapshot: EngineAuthObservation['snapshot']
+          if (cli.available || !descriptor.runnable) {
+            try {
+              const observation = await deps.account(descriptor.id, fresh)
+              account = { loggedIn: observation.loggedIn, error: observation.error }
+              authAt = observation.observedAt
+              authSnapshot = observation.snapshot
+            } catch (error) {
+              account = { loggedIn: null, error: accountRequestError(error, 'Account check') }
+            }
+          }
+          authAt ??= observationTime()
+          let statisticsError: string | undefined
+          let quotasAt = authAt
+          let statisticsAt = authAt
+          let modelsAt = observationTime()
+          const absentAt = modelsAt
+          const [details, usage, models] = await Promise.all([
+            cli.available
+              ? deps
+                  .details(descriptor.id, fresh)
+                  .catch((error): NonNullable<DashboardEngine['details']> => ({
+                    accountSnapshot: emptyAccountSnapshot(accountRequestError(error, 'Account details request')),
+                  }))
+                  .then((value) => {
+                    quotasAt = value.observedAt?.quotas ?? value.accountSnapshot?.observedAt ?? observationTime()
+                    return value
+                  })
+              : Promise.resolve({}),
+            deps
+              .usage(descriptor.id, start, end)
+              .catch((error) => {
+                statisticsError = accountRequestError(error, 'Usage history request')
+                return undefined
+              })
+              .then((value) => {
+                statisticsAt = observationTime()
+                return value
+              }),
+            descriptor.admin.models === 'history'
+              ? deps
+                  .historyModels(descriptor.id)
+                  .catch(() => undefined)
+                  .then((value) => {
+                    modelsAt = observationTime()
+                    return value
+                  })
+              : Promise.resolve(undefined),
+          ])
+          const resultDetails = details as NonNullable<DashboardEngine['details']>
+          const enabled = deps.enabled(descriptor.id)
+          const settingsAt = observationTime()
+          const engine: DashboardEngine = {
+            id: descriptor.id,
+            displayName: descriptor.displayName,
+            color: descriptor.color,
+            icon: descriptor.icon,
+            console: descriptor.console,
+            loginCommand: descriptor.loginCommand,
+            accountSource: descriptor.accountSource,
+            runnable: descriptor.runnable,
+            enabled,
+            observedAt: {
+              auth: authAt,
+              quotas: quotasAt,
+              settings: settingsAt,
+              statistics: statisticsAt,
+              models: resultDetails.observedAt?.models ?? modelsAt,
+              defaultModel: resultDetails.observedAt?.defaultModel ?? absentAt,
+              cli: cliAt,
+              network: resultDetails.observedAt?.network ?? absentAt,
+            },
+            capabilities: descriptor.admin,
+            cli,
+            account,
+            details: {
+              ...(models === undefined ? {} : { models }),
+              ...details,
+              authSnapshot: authSnapshot ?? { email: null, plan: null },
+              quotaSnapshot: resultDetails.accountSnapshot ?? emptyAccountSnapshot(),
+              usage,
+              statisticsError,
+            },
+          }
+          engine.details!.accountSnapshot = projectAccountSnapshot(engine)
+          return engine
+        },
+      ),
     )
     return c.json({ engines })
   })
@@ -106,6 +174,6 @@ export function registerEngineRoutes(api: Hono, deps = engineAdminDeps): void {
       if (error instanceof LastEnabledEngineError) return c.json({ error: error.message }, 409)
       return c.json({ error: 'Could not save engine state' }, 500)
     }
-    return c.json({ id, enabled: deps.enabled(id) })
+    return c.json({ id, enabled: deps.enabled(id), observedAt: observationTime() })
   })
 }

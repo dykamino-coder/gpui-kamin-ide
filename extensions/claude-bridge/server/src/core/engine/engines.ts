@@ -21,7 +21,7 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
-import { ANTIGRAVITY_CHAT_COMMANDS } from './antigravity-chat-commands'
+import { ANTIGRAVITY_CHAT_COMMANDS } from '../../shared/antigravity-chat-commands'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
 import type {

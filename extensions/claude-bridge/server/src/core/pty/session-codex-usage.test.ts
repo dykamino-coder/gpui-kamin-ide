@@ -37,8 +37,20 @@ describe('codex plan windows for the chat status row', () => {
   it('maps the account windows to a codex-tagged session:usage snapshot', () => {
     expect(codexPlanUsage(limits(12, 40), 'gpt-5.5', 'high')).toEqual({
       windows: [
-        { id: 'five_hour', label: '5-hour limit', percent: 12, resetsAt: '2026-11-20T03:00:00.000Z' },
-        { id: 'seven_day', label: 'Weekly limit', percent: 40, resetsAt: '2026-11-24T00:00:00.000Z' },
+        {
+          id: 'five_hour',
+          label: '5-hour limit',
+          scope: 'All models',
+          percent: 12,
+          resetsAt: '2026-11-20T03:00:00.000Z',
+        },
+        {
+          id: 'seven_day',
+          label: 'Weekly limit',
+          scope: 'All models',
+          percent: 40,
+          resetsAt: '2026-11-24T00:00:00.000Z',
+        },
       ],
       contextPercent: null,
       contextWindowSize: null,
@@ -62,6 +74,7 @@ describe('codex plan windows for the chat status row', () => {
       {
         id: 'seven_day',
         label: 'Weekly limit',
+        scope: 'All models',
         percent: 12,
         resetsAt: new Date(1900100000000).toISOString(),
       },
