@@ -37,6 +37,7 @@ it('keeps the actual cached catalog observation when usage finishes later', asyn
         { id: 'other', name: 'Other' },
       ],
     }
+    return null
   })
   const first = await antigravityCardDriver.details(false)
   expect(first.models).toBe(1)
