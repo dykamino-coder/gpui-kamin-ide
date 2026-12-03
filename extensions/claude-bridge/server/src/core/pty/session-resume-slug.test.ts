@@ -101,6 +101,38 @@ describe('INC-2026-0070: reverseSlugToPath keeps the real token directory', () =
   })
 })
 
+describe('independent Antigravity conversations stay resumable', () => {
+  it.each(['antigravity', 'claude'])(
+    'does not infer a chain from a %s projection to an older Antigravity chat',
+    async (engine) => {
+      const helpers = await freshHelpers()
+      const settingsDir = path.join(home, 'settings')
+      const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
+      fs.mkdirSync(dir, { recursive: true })
+      const previous = path.join(dir, 'previous.jsonl')
+      const current = path.join(dir, 'current.jsonl')
+      fs.writeFileSync(
+        previous,
+        JSON.stringify({
+          engine: 'antigravity',
+          type: 'user',
+          uuid: 'a'.repeat(64),
+          timestamp: '2026-12-03T01:00:00Z',
+        }) + '\n',
+      )
+      fs.writeFileSync(
+        current,
+        JSON.stringify({ engine, type: 'user', uuid: 'b'.repeat(64), timestamp: '2026-12-03T02:00:00Z' }) + '\n',
+      )
+      // Reopening A after /clear touches its projection more recently than B.
+      fs.utimesSync(current, 100, 100)
+      fs.utimesSync(previous, 200, 200)
+
+      expect(await helpers.resolveNewestInChain(settingsDir, 'current')).toBeNull()
+    },
+  )
+})
+
 describe('resume by id stays within the caller token', () => {
   const OTHER = '8a07ae2d-9d0f-4c1e-9a55-000000000002'
 

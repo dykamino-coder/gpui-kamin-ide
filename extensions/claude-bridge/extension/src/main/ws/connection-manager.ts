@@ -822,10 +822,19 @@ export class ConnectionManager {
     // A DIFFERENT conversation (compact chain, explicit new conversation) must
     // not keep writing into the OLD conversation's mirror file — that corrupted
     // A.jsonl with B's transcript and left B with no mirror at all.
-    if (previous && previous !== id && this.mirror) {
-      void this.mirror.close()
+    if (previous && previous !== id) {
+      if (this.mirror) void this.mirror.close()
       this.mirror = null
       this.mirrorHead = null
+      this.cachedJsonlEntries = []
+      this.cachedSubagentEntries.clear()
+      this.cachedJsonlStatus = null
+      this.cachedStreamingEntry = null
+      this.lastSegmentIndex = null
+      this.batcher.clear()
+      // An initially empty transcript may never emit a compacted status.
+      // Identity adoption is itself the boundary, before deferred B records.
+      this.window.webContents.send('jsonl-status', this.tabId, { status: 'searching', compacted: true })
     }
     this.conversationId = id
     this.ensureMirror()
@@ -1693,6 +1702,8 @@ export class ConnectionManager {
       })
   }
 
+  private deferredHistory: ServerMessage[] = []
+
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
     if (msg.type === 'session:handoff') {
@@ -1714,6 +1725,17 @@ export class ConnectionManager {
     }
     if (msg.type === 'session:output' && this.state.status !== 'authenticated') return
     if (this.identityHold && msg.type !== 'session:created' && msg.type !== 'session:error') return
+
+    if ((msg.type === 'jsonl:entries' || msg.type === 'jsonl:status' || msg.type === 'jsonl:subagent-entries') && msg.revision !== undefined) {
+      if (msg.sessionId !== this.state.sessionId || !Number.isSafeInteger(msg.revision) || msg.revision < 1) return
+      const current = this.conversationIdentityRevision
+      if (!current || current.sessionId !== msg.sessionId || msg.revision > current.revision) {
+        this.deferredHistory.push(msg)
+        if (this.deferredHistory.length > 256) this.deferredHistory.shift()
+        return
+      }
+      if (msg.revision !== current.revision || msg.conversationId !== this.conversationId) return
+    }
 
     if (msg.type === 'session:created' || msg.type === 'session:restarted') this.mcpTaskOwner = msg.mcpTaskOwner
     if (msg.type === 'commands:request') {
@@ -1984,6 +2006,11 @@ export class ConnectionManager {
         void runHookExecute(this.mcpCallCtx(), m)
       },
     })
+    if (msg.type === 'session:conversation-id') {
+      const deferred = this.deferredHistory
+      this.deferredHistory = []
+      for (const frame of deferred) this.dispatchMessage(frame)
+    }
   }
 
   /** Build the McpCallCtx bag once — wraps the bits of class state the
