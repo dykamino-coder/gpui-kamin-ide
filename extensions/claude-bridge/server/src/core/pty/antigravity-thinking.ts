@@ -97,8 +97,12 @@ export function antigravityThinkingExpanded(appDir: string): boolean | undefined
   try {
     const settings = JSON.parse(fs.readFileSync(path.join(appDir, 'settings.json'), 'utf8'))
     if (typeof settings?.showThinking === 'boolean') return settings.showThinking
+    // Native /thinking OFF removes the key; a valid settings object then uses
+    // the CLI's collapsed default. An unreadable file supplies no preference.
+    if (settings && typeof settings === 'object' && !Array.isArray(settings) && !('showThinking' in settings))
+      return false
   } catch {
-    /* A missing setting supplies no display preference. */
+    /* A missing file supplies no display preference. */
   }
   return undefined
 }

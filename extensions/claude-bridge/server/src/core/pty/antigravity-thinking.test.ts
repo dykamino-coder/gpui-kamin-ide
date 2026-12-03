@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { expect, it } from 'vitest'
-import { antigravityThinking, nativeThinkingDuration } from './antigravity-thinking'
+import { antigravityThinking, antigravityThinkingExpanded, nativeThinkingDuration } from './antigravity-thinking'
 
 const varint = (n: number): Buffer => {
   const bytes: number[] = []
@@ -45,6 +45,24 @@ it('reads only the requested native planner step and the CLI display setting', (
     expect(antigravityThinking(root, '../outside', 1)).toEqual({ thinkingExpanded: false })
     fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ showThinking: true }))
     expect(antigravityThinking(root, id, 3)).toEqual({ thinkingExpanded: true })
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it.each([
+  ['ON', '{"showThinking":true}', true],
+  ['explicit OFF', '{"showThinking":false}', false],
+  ['native OFF removes key', '{"model":"native-model"}', false],
+  ['invalid preference', '{"showThinking":"false"}', undefined],
+  ['incomplete write', '{', undefined],
+  ['invalid settings shape', '[]', undefined],
+  ['missing file', undefined, undefined],
+] as const)('follows the native /thinking setting: %s', (_name, contents, expected) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-thinking-setting-'))
+  try {
+    if (contents !== undefined) fs.writeFileSync(path.join(root, 'settings.json'), contents)
+    expect(antigravityThinkingExpanded(root)).toBe(expected)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
