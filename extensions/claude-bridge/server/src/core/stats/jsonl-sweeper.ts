@@ -659,10 +659,6 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
     }
     const line = rawLine.text
     let e: any
-    if (line.includes('"type":"file-history-snapshot"')) {
-      consumed = rawLine.end
-      continue
-    }
     try {
       e = JSON.parse(line)
     } catch (error) {
@@ -674,6 +670,7 @@ async function processOneFileUnguarded(info: JsonlFileInfo, maxBytes: number): P
       continue
     }
     consumed = rawLine.end
+    if (e?.type === 'file-history-snapshot') continue
     const legacy = (projection.state.legacyUsage ??= {})
     const service = legacyServiceUsage(legacy, e)
     if (service) {

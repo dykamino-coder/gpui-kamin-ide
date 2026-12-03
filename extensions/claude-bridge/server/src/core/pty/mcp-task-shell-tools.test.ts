@@ -36,6 +36,27 @@ describe('taskIdArgument', () => {
 })
 
 describe('runTaskShellTool', () => {
+  it.each(['get', 'cancel'] as const)('keeps storage %s failures in the server namespace', async (operation) => {
+    const d = deps(task())
+    d[operation].mockRejectedValueOnce(new Error('storage unavailable'))
+    const result = await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, d)
+    expect(result?.isError).toBe(true)
+    expect(result?.content[0]?.text).toContain('retry')
+  })
+
+  it.each(['owner', 'task', 'shell'] as const)(
+    'rejects server UUIDs with missing %s instead of forwarding',
+    async (missing) => {
+      const result = await runTaskShellTool(
+        missing === 'owner' ? ({} as PtySession) : session,
+        'KillShell',
+        { bash_id: TASK_ID },
+        deps(missing === 'shell' ? task({ toolName: 'Glob' }) : undefined),
+      )
+      expect(result?.isError).toBe(true)
+    },
+  )
+
   it('stops a running background task on KillShell', async () => {
     const d = deps(task())
     const r = await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, d)
@@ -64,14 +85,10 @@ describe('runTaskShellTool', () => {
     expect(r?.content[0]?.text).toContain('was stopped')
   })
 
-  it('leaves unknown ids, numeric ids, other tools and non-shell tasks to the client', async () => {
-    expect(await runTaskShellTool(session, 'KillShell', { bash_id: TASK_ID }, deps(undefined))).toBeNull()
+  it('leaves client ids and other tools to the client', async () => {
     const d = deps(task())
     expect(await runTaskShellTool(session, 'KillShell', { bash_id: '3' }, d)).toBeNull()
     expect(d.get).not.toHaveBeenCalled()
     expect(await runTaskShellTool(session, 'Read', { bash_id: TASK_ID }, deps(task()))).toBeNull()
-    expect(
-      await runTaskShellTool(session, 'BashOutput', { bash_id: TASK_ID }, deps(task({ toolName: 'Glob' }))),
-    ).toBeNull()
   })
 })

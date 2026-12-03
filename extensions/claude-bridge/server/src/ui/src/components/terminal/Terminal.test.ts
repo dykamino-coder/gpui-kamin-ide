@@ -143,6 +143,7 @@ vi.mock('@xterm/xterm', () => ({
     }
     reset() {}
     clear() {}
+    write = vi.fn((_text: string, callback?: () => void) => callback?.())
   },
 }))
 vi.mock('@xterm/addon-fit', () => ({
@@ -227,6 +228,46 @@ async function mount() {
 }
 
 describe('dashboard terminal shared console integration', () => {
+  it('revokes batched output when a command replaces the socket', async () => {
+    await mount()
+    const command = h.window.listeners.get('terminal:command')!
+    command({ detail: { command: 'first' } })
+    const old = h.ws
+    old.onmessage({ data: JSON.stringify({ type: 'output', data: 'old-tail' }) })
+    command({ detail: { command: 'second' } })
+    vi.advanceTimersByTime(5)
+    expect(h.term.write.mock.calls.some(([text]: [string]) => text.includes('old-tail'))).toBe(false)
+  })
+
+  it('drains output before exit and stops the refresh timer', async () => {
+    await mount()
+    h.window.listeners.get('terminal:command')!({ detail: { command: 'first' } })
+    const ws = h.ws
+    ws.onmessage({ data: JSON.stringify({ type: 'output', data: 'last-output' }) })
+    ws.onmessage({ data: JSON.stringify({ type: 'exit', code: 3 }) })
+    vi.advanceTimersByTime(1100)
+    const writes = h.term.write.mock.calls.map(([text]: [string]) => text).filter(Boolean)
+    expect(writes[0]).toBe('last-output')
+    expect(writes[1]).toContain('Process exited with code 3')
+    expect(ws.send).not.toHaveBeenCalled()
+  })
+
+  it('waits for the xterm parser queue before resetting and opening the next socket', async () => {
+    await mount()
+    const command = h.window.listeners.get('terminal:command')!
+    command({ detail: { command: 'first' } })
+    const old = h.ws
+    let barrier: (() => void) | undefined
+    h.term.write.mockImplementation((_text: string, callback?: () => void) => {
+      barrier = callback
+    })
+    command({ detail: { command: 'second' } })
+    expect(h.ws).toBe(old)
+    expect(barrier).toBeTypeOf('function')
+    barrier!()
+    expect(h.ws).not.toBe(old)
+  })
+
   it('keeps console-owned Exit enabled while connecting, busy and missing a CLI, and closes the socket', async () => {
     dashboardEngines.value = dashboardEngines.value.map((entry) => ({
       ...entry,

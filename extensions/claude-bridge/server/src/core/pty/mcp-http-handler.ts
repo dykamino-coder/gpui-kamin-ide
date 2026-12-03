@@ -704,7 +704,7 @@ export async function handleMcpRequest(c: Context): Promise<Response> {
       observeMcpCall(session, toolName)
 
       // BashOutput/KillShell naming a background MCP task: the task lives here.
-      const taskShell = await runTaskShellTool(session, toolName, toolInput).catch(() => null)
+      const taskShell = await runTaskShellTool(session, toolName, toolInput)
       if (taskShell) {
         logMcpRequest(
           session,

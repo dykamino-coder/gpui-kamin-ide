@@ -20,13 +20,12 @@ export interface ShellToolResult {
   isError?: boolean
 }
 
-/** The task id a BashOutput/KillShell call names, if it can be one. Numeric ids
- *  are the client's own background shells. */
+/** Server tasks use UUIDs; other shell identifiers belong to the client. */
 export function taskIdArgument(input: Record<string, unknown>): string | null {
   const raw = input.bash_id ?? input.shell_id ?? input.id ?? input.task_id
   if (typeof raw !== 'string') return null
   const id = raw.trim()
-  return id && !/^\d+$/.test(id) && id.length <= 128 && /^[!-~]+$/.test(id) ? id : null
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null
 }
 
 function text(value: string, isError = false): ShellToolResult {
@@ -64,8 +63,7 @@ function describe(task: TaskRecord): ShellToolResult {
   }
 }
 
-/** Answers BashOutput/KillShell for an MCP task of this session; null when the
- *  call names no such task and belongs to the client. */
+/** A server address never falls through to the client's shell namespace. */
 export async function runTaskShellTool(
   session: PtySession,
   toolName: string,
@@ -78,11 +76,21 @@ export async function runTaskShellTool(
   if (toolName !== 'BashOutput' && toolName !== 'KillShell') return null
   const owner = session.mcpEndpoint?.id
   const id = taskIdArgument(input)
-  if (!owner || !id) return null
-  const task = await deps.get(owner, id)
-  if (!task || (task.toolName !== 'Bash' && task.toolName !== 'PowerShell')) return null
-  if (toolName === 'BashOutput') return describe(task)
-  if (task.status !== 'working') return describe(task)
-  await deps.cancel(session, id)
-  return text(`Stopped ${task.toolName} task ${id}.`)
+  if (!id) return null
+  if (!owner) return text(`Cannot access server task ${id}: this session has no task owner.`, true)
+  try {
+    const task = await deps.get(owner, id)
+    if (!task) return text(`Server task ${id} was not found for this session.`, true)
+    if (task.toolName !== 'Bash' && task.toolName !== 'PowerShell') {
+      return text(`Server task ${id} is not a shell command.`, true)
+    }
+    if (toolName === 'BashOutput' || task.status !== 'working') return describe(task)
+    await deps.cancel(session, id)
+    return text(`Stopped ${task.toolName} task ${id}.`)
+  } catch {
+    return text(
+      `Unable to ${toolName === 'KillShell' ? 'request cancellation of' : 'read'} server task ${id}: task storage failed; retry this call.`,
+      true,
+    )
+  }
 }

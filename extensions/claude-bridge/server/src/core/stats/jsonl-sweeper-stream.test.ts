@@ -87,6 +87,33 @@ async function rows(sessionId: string): Promise<number> {
 }
 
 describe('jsonl sweeper — streamed, bounded, durable', { timeout: 120_000 }, () => {
+  it('classifies snapshot records by top-level type and indexes nested snapshot payloads exactly once', async () => {
+    const record =
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'nested-snapshot',
+        timestamp: ts(),
+        message: {
+          role: 'assistant',
+          model: 'fixture',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'nested-tool',
+              name: 'Read',
+              input: { example: { type: 'file-history-snapshot' } },
+            },
+          ],
+        },
+      }) + '\n'
+    const p = transcript('nested-snapshot', record + '{"type": "file-history-snapshot", "snapshot": {}}\n')
+    await sweeper.sweepOneByPath(p)
+    // The assistant record and its tool-use projection both survive.
+    expect(await rows('nested-snapshot')).toBe(2)
+    expect((await sweeper.sweepOneByPath(p)).inserted).toBe(0)
+    expect(await rows('nested-snapshot')).toBe(2)
+  })
+
   it('upgrades legacy complete offsets with a durable file stamp before a later rewrite', async () => {
     const content = userText('legacy-stamp', 'before')
     const p = transcript('legacy-stamp', content)

@@ -25,12 +25,13 @@ export function Terminal() {
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<import('@xterm/xterm').Terminal | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
+  const retireRef = useRef<(() => void) | null>(null)
+  const generationRef = useRef(0)
   const fitRef = useRef<import('@xterm/addon-fit').FitAddon | null>(null)
   const [status, setStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState('')
   const [hasOutput, setHasOutput] = useState(false)
   const [terminalReady, setTerminalReady] = useState(false)
-  const suppressOutputRef = useRef(false)
   const launchRef = useRef<string | null>(null)
   const engines = terminalEngines(dashboardEngines.value)
   const [engine, setEngine] = useState<TerminalEngine | null>(null)
@@ -79,11 +80,31 @@ export function Terminal() {
     sendCommand(requestedCommand.command)
   }, [terminalReady, requestedCommand, dashboardEngines.value])
 
+  function retireConnection() {
+    retireRef.current?.()
+    retireRef.current = null
+    const ws = wsRef.current
+    wsRef.current = null
+    ws?.close()
+  }
+
+  function resetConsole(after?: () => void) {
+    retireConnection()
+    const generation = ++generationRef.current
+    const term = termRef.current
+    if (!term) return
+    // reset() does not clear xterm's asynchronous parser queue. Drain old
+    // writes before resetting and before allowing the next socket to produce.
+    term.write('', () => {
+      if (generationRef.current !== generation || termRef.current !== term) return
+      term.reset()
+      after?.()
+    })
+  }
+
   function connect() {
-    if (wsRef.current) {
-      wsRef.current.close()
-      wsRef.current = null
-    }
+    const term = termRef.current
+    if (!term) return
 
     setStatus('connecting')
     setErrorMsg('')
@@ -97,9 +118,11 @@ export function Terminal() {
     const suffix = `?engine=${encodeURIComponent(engineRef.current)}&command=${encodeURIComponent(launchRef.current)}`
     const ws = new WebSocket(`${proto}//${location.host}/ws/terminal${suffix}`)
     wsRef.current = ws
+    let active = true
+    const current = () => active && wsRef.current === ws && termRef.current === term
 
     ws.onopen = () => {
-      if (wsRef.current !== ws) return
+      if (!current()) return
       setStatus('connected')
       if (termRef.current && fitRef.current) {
         fitRef.current.fit()
@@ -115,7 +138,7 @@ export function Terminal() {
 
     // Auto-refresh: SIGWINCH every 1s (same-size resize, no jitter)
     const refreshInterval = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN && !suppressOutputRef.current) {
+      if (current() && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'refresh' }))
       }
     }, 1000)
@@ -125,28 +148,38 @@ export function Terminal() {
     let writeBuf = ''
     let writeTimer = 0
     function flushWrites() {
+      if (writeTimer) clearTimeout(writeTimer)
       writeTimer = 0
-      if (suppressOutputRef.current) {
+      if (!current()) {
         writeBuf = ''
         return
       }
-      if (writeBuf && termRef.current) {
-        termRef.current.write(writeBuf)
+      if (writeBuf) {
+        term.write(writeBuf)
         writeBuf = ''
       }
     }
+    retireRef.current = () => {
+      active = false
+      clearInterval(refreshInterval)
+      if (writeTimer) clearTimeout(writeTimer)
+      writeTimer = 0
+      writeBuf = ''
+    }
 
     ws.onmessage = (evt) => {
-      if (wsRef.current !== ws) return
+      if (!current()) return
       try {
         const msg = JSON.parse(evt.data)
         if (msg.type === 'output') {
-          if (!suppressOutputRef.current) setHasOutput(true)
+          setHasOutput(true)
           writeBuf += msg.data
           if (writeTimer) clearTimeout(writeTimer)
           writeTimer = window.setTimeout(flushWrites, 4)
         } else if (msg.type === 'exit') {
-          termRef.current?.write(`\r\n\x1b[33m[Process exited with code ${msg.code}]\x1b[0m\r\n`)
+          flushWrites()
+          term.write(`\r\n\x1b[33m[Process exited with code ${msg.code}]\x1b[0m\r\n`)
+          retireConnection()
           setStatus('disconnected')
         } else if (msg.type === 'notice' && typeof msg.data === 'string') {
           // Shown above the terminal like the console's other notices, never in the TUI's screen.
@@ -154,18 +187,26 @@ export function Terminal() {
         } else if (msg.type === 'error') {
           setErrorMsg(msg.data)
           setStatus('error')
+          retireConnection()
         }
-      } catch {}
+      } catch {
+        setErrorMsg('Invalid terminal response')
+        setStatus('error')
+        retireConnection()
+      }
     }
 
     ws.onclose = () => {
-      clearInterval(refreshInterval)
-      if (wsRef.current === ws) setStatus((current) => (current === 'error' ? 'error' : 'disconnected'))
+      if (!current()) return
+      flushWrites()
+      retireConnection()
+      setStatus((state) => (state === 'error' ? 'error' : 'disconnected'))
     }
 
     ws.onerror = () => {
-      clearInterval(refreshInterval)
-      if (wsRef.current !== ws) return
+      if (!current()) return
+      flushWrites()
+      retireConnection()
       setStatus('error')
       setErrorMsg('WebSocket connection failed')
     }
@@ -252,7 +293,6 @@ export function Terminal() {
       }
       container.addEventListener('compositionend', composed, true)
       term.onData((data) => {
-        suppressOutputRef.current = false
         const ws = wsRef.current
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'input', data, ...(byUser ? { user: true } : {}) }))
@@ -317,8 +357,8 @@ export function Terminal() {
       disposed = true
       cleanupResize?.()
       window.removeEventListener('terminal:command', handleExternalCmd)
-      wsRef.current?.close()
-      wsRef.current = null
+      ++generationRef.current
+      retireConnection()
       termRef.current?.dispose()
       termRef.current = null
       fitRef.current = null
@@ -326,8 +366,7 @@ export function Terminal() {
   }, [])
 
   function handleReconnect() {
-    termRef.current?.clear()
-    connect()
+    if (launchRef.current) sendCommand(launchRef.current)
   }
 
   /** Force TUI redraw by sending SIGWINCH (resize toggle) to PTY */
@@ -338,16 +377,12 @@ export function Terminal() {
     }
   }
 
-  function sendCommand(cmd: string) {
+  function sendCommand(cmd: string, notice: string | null = null) {
     launchRef.current = cmd
-    setUsageHint(null)
-    // Always kill old session and start fresh (like Exit + run)
-    wsRef.current?.close()
-    wsRef.current = null
-    termRef.current?.reset()
+    setUsageHint(notice)
     setHasOutput(false)
     setStatus('connecting')
-    connect()
+    resetConsole(connect)
   }
 
   async function runQuickCommand(command: QuickCommand) {
@@ -370,19 +405,13 @@ export function Terminal() {
       }
       return
     }
-    sendExit()
-    launchRef.current = command.launch
-    setUsageHint(command.notice ?? null)
-    connect()
+    sendCommand(command.launch, command.notice ?? null)
   }
 
   function sendExit() {
     // Kill terminal session — close WS which kills PTY on server
     launchRef.current = null
-    suppressOutputRef.current = false
-    wsRef.current?.close()
-    wsRef.current = null
-    termRef.current?.reset()
+    resetConsole()
     setHasOutput(false)
     setStatus('idle')
     setUsageHint(null)
