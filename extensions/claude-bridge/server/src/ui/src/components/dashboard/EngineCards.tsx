@@ -83,6 +83,14 @@ function timestamp(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
+/** Day, month and minutes: the ring caption is narrow; the full value stays in the tooltip. */
+function shortTimestamp(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
 /** Registry drivers supply the data; every engine uses this same account view. */
 export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   const snapshot = normalizeAccountSnapshot(
@@ -98,6 +106,7 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
     })) ?? []),
     ...(snapshot?.notReported?.map((window) => ({ ...window, missing: true as const })) ?? []),
   ].sort((a, b) => Number(a.label === '5-hour limit') - Number(b.label === '5-hour limit'))
+  const reported = limits.flatMap((window) => (window.missing ? [] : [window]))
   const items = [
     { label: 'Email', value: snapshot?.email ?? '—' },
     { label: 'Plan', value: snapshot?.plan ?? '—' },
@@ -108,45 +117,64 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   return (
     <>
       <div class={styles.limits} aria-label={`${engine.displayName} limits`}>
-        {limits.map((window) =>
-          window.missing ? (
-            <div key={window.id} class={styles.reset} title={window.detail}>
-              {window.label} — not reported by {window.cli}
-            </div>
-          ) : (
-            <div key={window.id} class={styles.limit}>
-              <div class={styles.limitHeading}>
-                <strong>{window.label}</strong>
-                <span>{window.usedPercent}% used</span>
+        {reported.length > 0 && (
+          <div class={styles.rings}>
+            {reported.map((window) => {
+              const reset = window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'
+              return (
+                <div
+                  key={window.id}
+                  class={styles.limit}
+                  title={`${window.label} · ${window.scope} · ${window.usedPercent}% used · Resets ${reset}`}
+                >
+                  <div
+                    class={styles.ring}
+                    role="progressbar"
+                    aria-label={`${window.label}: ${window.scope}`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={window.usedPercent}
+                  >
+                    <svg viewBox="0 0 36 36" aria-hidden="true">
+                      <circle class={styles.ringTrack} cx="18" cy="18" r="15.5" />
+                      <circle
+                        class={styles.ringValue}
+                        cx="18"
+                        cy="18"
+                        r="15.5"
+                        pathLength={100}
+                        stroke-dasharray={`${Math.max(0, Math.min(100, window.usedPercent))} 100`}
+                        style={window.expired ? { stroke: 'var(--text-secondary)', opacity: 0.4 } : undefined}
+                      />
+                    </svg>
+                    <span class={styles.ringPercent}>
+                      {window.usedPercent}%<span class={styles.srOnly}> used</span>
+                    </span>
+                  </div>
+                  <strong>{window.label}</strong>
+                  <div class={styles.scope}>
+                    {window.scope}
+                    {window.expired
+                      ? ' · Reset passed · Previous observation'
+                      : window.stale
+                        ? ' · Previous observation'
+                        : ''}
+                  </div>
+                  <div class={styles.reset}>
+                    Resets {window.resetsAt ? shortTimestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+        {limits.map(
+          (window) =>
+            window.missing && (
+              <div key={window.id} class={styles.reset} title={window.detail}>
+                {window.label} — not reported by {window.cli}
               </div>
-              <div class={styles.scope}>
-                {window.scope}
-                {window.expired
-                  ? ' · Reset passed · Previous observation'
-                  : window.stale
-                    ? ' · Previous observation'
-                    : ''}
-              </div>
-              <div
-                class={styles.track}
-                role="progressbar"
-                aria-label={`${window.label}: ${window.scope}`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={window.usedPercent}
-              >
-                <span
-                  style={{
-                    width: `${Math.max(0, Math.min(100, window.usedPercent))}%`,
-                    ...(window.expired ? { background: 'var(--text-secondary)', opacity: 0.4 } : {}),
-                  }}
-                />
-              </div>
-              <div class={styles.reset}>
-                Resets {window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
-              </div>
-            </div>
-          ),
+            ),
         )}
         {!limits.length && snapshot.state !== 'cli-unavailable' && (
           <p class={styles.scope}>
