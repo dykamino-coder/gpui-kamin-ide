@@ -134,130 +134,6 @@ describe('independent Antigravity conversations stay resumable', () => {
 })
 
 describe('resume by id stays within the caller token', () => {
-  it.each(['main', 'sidechain', 'accounting'])(
-    'follows the main tip with a %s tail and zero, one or two continuations',
-    async (tail) => {
-      const helpers = await freshHelpers()
-      const settingsDir = path.join(home, 'settings')
-      const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
-      fs.mkdirSync(dir, { recursive: true })
-      const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
-      const base = [
-        { type: 'user', uuid: id(1), parentUuid: null },
-        { type: 'assistant', uuid: id(2), parentUuid: id(1) },
-      ]
-      const extra =
-        tail === 'main'
-          ? []
-          : [
-              {
-                type: tail === 'sidechain' ? 'assistant' : 'system',
-                subtype: 'api_usage',
-                isSidechain: tail === 'sidechain',
-                uuid: id(99),
-                parentUuid: id(1),
-              },
-            ]
-      const write = (name: string, rows: unknown[], time: number) => {
-        const file = path.join(dir, name + '.jsonl')
-        fs.writeFileSync(file, rows.map((row) => JSON.stringify(row)).join('\n') + '\n')
-        fs.utimesSync(file, time, time)
-      }
-      write('base', [...base, ...extra], 100)
-      // A newer copy must never hide a real continuation.
-      write('copy', [...base, ...extra], 400)
-      for (let count = 0; count <= 2; count++) {
-        if (count)
-          write(
-            'next' + count,
-            [
-              ...base,
-              ...extra,
-              {
-                type: 'user',
-                uuid: id(2 + count),
-                parentUuid: id(2),
-              },
-            ],
-            100 + count * 100,
-          )
-        expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe(count ? 'next' + count : null)
-      }
-    },
-  )
-
-  it('reads only the needed tail of a long base and candidate', async () => {
-    const helpers = await freshHelpers()
-    const lines = await import('./jsonl-lines')
-    const original = lines.readJsonlLinesBackwards
-    const reads = new Map<string, number>()
-    const spy = vi.spyOn(lines, 'readJsonlLinesBackwards').mockImplementation(async function* (file, ...args) {
-      for await (const line of original(file, ...args)) {
-        reads.set(file, (reads.get(file) ?? 0) + 1)
-        yield line
-      }
-    })
-    try {
-      const settingsDir = path.join(home, 'settings')
-      const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
-      fs.mkdirSync(dir, { recursive: true })
-      const history = Array.from({ length: 100_000 }, () => JSON.stringify({ type: 'assistant', uuid: CONV })).join(
-        '\n',
-      )
-      const base = path.join(dir, 'base.jsonl')
-      const next = path.join(dir, 'next.jsonl')
-      fs.writeFileSync(base, history + '\n')
-      fs.writeFileSync(next, history + '\n' + JSON.stringify({ type: 'user', uuid: SESSION, parentUuid: CONV }) + '\n')
-      fs.utimesSync(base, 100, 100)
-      fs.utimesSync(next, 200, 200)
-      expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe('next')
-      expect(reads.get(base)).toBe(1)
-      expect(reads.get(next)).toBe(1)
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
-  it('selects only the requested tip ancestor chain across branch shapes', async () => {
-    for (const kind of ['sibling', 'descendant', 'cycle', 'invalid', 'newer sibling']) {
-      const helpers = await freshHelpers()
-      const settingsDir = path.join(home, 'settings')
-      const dir = path.join(home, '.claude', 'projects', slugOf(settingsDir))
-      fs.mkdirSync(dir, { recursive: true })
-      const id = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`
-      const records = Array.from({ length: 250 }, (_, i) => ({
-        type: 'assistant',
-        uuid: id(i + 1),
-        parentUuid: i ? id(i) : null,
-      }))
-      const write = (name: string, rows: unknown[], time: number) => {
-        const file = path.join(dir, `${name}.jsonl`)
-        fs.writeFileSync(file, rows.map((row) => JSON.stringify(row)).join('\n') + '\n')
-        fs.utimesSync(file, time, time)
-      }
-      write('base', records, 100)
-      const descendant = [...records, { type: 'user', uuid: id(251), parentUuid: id(250) }]
-      const sibling = [...records.slice(0, 100), { type: 'user', uuid: id(300), parentUuid: id(100) }]
-      if (kind === 'newer sibling') write('descendant', descendant, 200)
-      const candidate =
-        kind === 'descendant'
-          ? descendant
-          : kind === 'cycle'
-            ? [
-                ...records,
-                { type: 'user', uuid: id(301), parentUuid: id(302) },
-                { type: 'assistant', uuid: id(302), parentUuid: id(301) },
-              ]
-            : kind === 'invalid'
-              ? [{ type: 'user', uuid: 'arbitrary', parentUuid: id(250) }]
-              : sibling
-      write('newest', candidate, 300)
-      expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe(
-        kind === 'descendant' ? 'newest' : kind === 'newer sibling' ? 'descendant' : null,
-      )
-    }
-  })
-
   it('uses transcript ancestry independently of nested metadata', async () => {
     for (const kind of ['nested UUID', 'nested timestamp', 'shared transcript']) {
       const helpers = await freshHelpers()
@@ -282,7 +158,9 @@ describe('resume by id stays within the caller token', () => {
       fs.writeFileSync(newest, JSON.stringify(candidate) + '\n')
       fs.utimesSync(original, 100, 100)
       fs.utimesSync(newest, 200, 200)
-      expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBeNull()
+      expect(await helpers.resolveNewestInChain(settingsDir, 'base')).toBe(
+        kind === 'shared transcript' ? 'newest' : null,
+      )
     }
   })
   const OTHER = '8a07ae2d-9d0f-4c1e-9a55-000000000002'

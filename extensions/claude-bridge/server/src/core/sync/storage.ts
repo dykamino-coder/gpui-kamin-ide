@@ -78,9 +78,22 @@ function validateDirectory(directory: string): void {
   }
 }
 
-function recoverSnapshot(destination: string, legacy: string[] = []): string {
+function recoverSnapshot(destination: string, legacy?: string[]): string {
   validateDirectory(destination)
   const previous = `${destination}.previous`
+  // A healthy addressed root needs no inventory. Only recovery of a missing
+  // root discovers legacy backups, scoped to that root's exact name.
+  if (!fs.existsSync(destination) && !fs.existsSync(previous) && legacy === undefined) {
+    const parent = path.dirname(destination)
+    validateDirectory(parent)
+    legacy = fs.existsSync(parent)
+      ? fs
+          .readdirSync(parent)
+          .filter((name) => name.startsWith(`${path.basename(destination)}.candidate-`) && name.endsWith('.previous'))
+          .map((name) => path.join(parent, name))
+      : []
+  }
+  legacy ??= []
   if (!fs.existsSync(destination)) {
     const backup = fs.existsSync(previous) ? previous : legacy.length === 1 ? legacy[0] : undefined
     if (backup) {
@@ -136,7 +149,7 @@ export function publishedProjects(hash: string): Array<{ directory: string; proj
 
 /** Resolve just the addressed publication. Transaction directories cannot be
  * addressed, and reading a file never enumerates or recovers its neighbours.
- * Legacy backups are discovered once by the inventory boundary above. */
+ * A missing root discovers only its own legacy backups. */
 export function publishedFileRoot(hash: string, file: string): string | null {
   if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
   const base = resolveSyncBase()

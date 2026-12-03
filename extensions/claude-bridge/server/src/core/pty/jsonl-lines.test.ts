@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readJsonlLines, readJsonlLinesBackwards, type JsonlLine } from './jsonl-lines'
+import { readJsonlLines, type JsonlLine } from './jsonl-lines'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -24,26 +24,6 @@ async function all(p: string, opts: Parameters<typeof readJsonlLines>[1] = {}): 
 }
 
 describe('readJsonlLines — byte framing', () => {
-  it.each(['\n', '\r\n', ''])('reads backwards across UTF-8 chunk boundaries (suffix=%j)', async (suffix) => {
-    const rows = ['first', 'x'.repeat(65_530) + '😀кириллица', 'last']
-    const got: string[] = []
-    for await (const line of readJsonlLinesBackwards(file(rows.join('\n') + suffix))) got.push(line)
-    expect(got).toEqual([...rows].reverse())
-  })
-  it('bounds backward scan bytes and line memory', async () => {
-    for (const [content, bytes, lineBytes] of [
-      ['a\n'.repeat(100), 10, 100],
-      ['x'.repeat(100), 200, 20],
-    ] as const) {
-      await expect(
-        (async () => {
-          for await (const _ of readJsonlLinesBackwards(file(content), bytes, lineBytes)) {
-            /* consume */
-          }
-        })(),
-      ).rejects.toThrow()
-    }
-  })
   it('keeps multi-byte characters and exact offsets on every chunk boundary', async () => {
     const lines = ['{"t":"a😀b"}', '{"t":"кириллица"}', '{"t":"中文字符"}', '{"t":"plain"}']
     const content = lines.join('\n') + '\n'

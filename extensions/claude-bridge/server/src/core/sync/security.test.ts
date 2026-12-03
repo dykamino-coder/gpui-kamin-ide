@@ -22,6 +22,28 @@ afterAll(() => fs.rmSync(syncBase, { recursive: true, force: true }))
 afterEach(() => vi.restoreAllMocks())
 
 describe('sync route isolation', () => {
+  it.each(['user', 'project'])(
+    'recovers only the addressed %s legacy backup before the first partial POST',
+    async (kind) => {
+      const hash = tokenHash('owner-secret')
+      const projectPath = '/legacy-first-post'
+      const destination = kind === 'user' ? getUserSyncDir(hash) : getProjectSyncDir(hash, projectPath)
+      // Existing user fixtures may have published a root: this fixture models
+      // an interrupted publication whose only committed tree is the backup.
+      fs.rmSync(destination, { recursive: true, force: true })
+      const backup = destination + '.candidate-first-post.previous'
+      fs.mkdirSync(path.join(backup, 'skills', 'retained'), { recursive: true })
+      fs.writeFileSync(path.join(backup, 'skills', 'retained', 'SKILL.md'), 'retained skill')
+      const response = await createSyncRoutes().request(`/api/sync/${hash}/${kind}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer owner-secret', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...(kind === 'project' ? { projectPath } : {}), rules: { 'new.md': 'new rule' } }),
+      })
+      expect(response.status).toBe(200)
+      expect(fs.readFileSync(path.join(destination, 'skills', 'retained', 'SKILL.md'), 'utf8')).toBe('retained skill')
+      expect(fs.existsSync(backup)).toBe(false)
+    },
+  )
   it.each(['user', 'project'])('file reads recover only the addressed %s root', async (kind) => {
     const hash = tokenHash('owner-secret')
     const target = kind === 'user' ? getUserSyncDir(hash) : getProjectSyncDir(hash, '/isolated-target')

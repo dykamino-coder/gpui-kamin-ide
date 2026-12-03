@@ -14,8 +14,7 @@ import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from '.
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
 import { MANIFEST_FILE } from '../conversation/manifest'
-import { readJsonlLinesBackwards } from './jsonl-lines'
-import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_USAGE_SUBTYPE } from '../../shared/engine-accounting'
+import { readJsonlLines } from './jsonl-lines'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 
 export type { JsonlRepairStats } from './jsonl-repair'
@@ -218,12 +217,15 @@ export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> 
 }
 
 /**
- * Найти самое свежее доказанное продолжение основной ветви в slug-каталоге.
- * ID клиента может отстать от вершины после продолжения CLI в новом файле.
+ * Найти самый свежий файл ЦЕПОЧКИ беседы в slug-каталоге. Резюм по id из
+ * клиентского стора мог отстать от реального tip (watcher остановлен до смерти
+ * CLI, гонка compact-links, двойной писатель) — тогда CLI форкает от старой
+ * точки и хвост «пропадает» в осиротевшем файле. Watcher всё равно тейлит
+ * самый свежий файл каталога — резюмим его же.
  *
- * Кандидат должен вести от своего tip по parentUuid к tip запрошенного файла.
- * Общий предок, время и вложенные UUID не доказывают продолжение этой ветви.
- * Не уверены — null
+ * Проба «кандидат — потомок X»: форк копирует историю, значит либо есть
+ * пересечение UUID записей верхнего уровня с X. Время и вложенные UUID
+ * не доказывают родство. Не уверены — null
  * (fail-safe: резюмим что просили).
  */
 export async function resolveNewestInChain(settingsDir: string, conversationId: string): Promise<string | null> {
@@ -255,67 +257,43 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
     // Antigravity /clear creates independent chats in the same settings dir.
     // Touching an older projection on resume must never make it a successor.
     if (transcriptEngine(basePath) === 'antigravity') return null
-    const validId = (value: unknown): value is string =>
-      typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
-    const mainRecords = async function* (file: string) {
-      for await (const line of readJsonlLinesBackwards(file)) {
-        let record: unknown
-        try {
-          record = JSON.parse(line)
-        } catch {
-          continue // Incomplete records cannot establish ancestry.
-        }
-        if (!isTranscriptRecord(record)) continue
-        const row = record as {
-          uuid?: unknown
-          parentUuid?: unknown
-          isSidechain?: unknown
-          type?: unknown
-          subtype?: unknown
-        }
-        // Match the writer's parent selection: accounting and side chains never
-        // parent the next main-chain record, while engine switches do.
-        if (
-          row.isSidechain ||
-          (row.type === 'system' &&
-            [ENGINE_USAGE_SUBTYPE, ENGINE_COST_SUBTYPE, ENGINE_CONTEXT_SUBTYPE, 'codex_turn_request'].includes(
-              String(row.subtype),
-            ))
-        )
-          continue
-        if (validId(row.uuid)) yield { uuid: row.uuid, parent: validId(row.parentUuid) ? row.parentUuid : null }
-      }
-    }
-    let baseTip: string | null = null
-    for await (const row of mainRecords(basePath)) {
-      baseTip = row.uuid
-      break // The base's history is irrelevant; only its last main-chain UUID is needed.
-    }
-    if (!baseTip) return null
-    for (const candidate of files) {
-      if (candidate.id === conversationId) break
-      const candPath = path.join(dir, `${candidate.id}.jsonl`)
-      if (transcriptEngine(candPath) === 'antigravity') continue
+    // Первые `max` uuid — потоково, без чтения всего файла: проба нужна только
+    // голове, а целый 100+ МБ кандидат раньше читался синхронно на каждом резюме.
+    const uuidsOf = async (p: string, max: number): Promise<Set<string>> => {
+      const out = new Set<string>()
+      const ac = new AbortController()
       try {
-        let expected: string | null = null
-        const visited = new Set<string>()
-        for await (const row of mainRecords(candPath)) {
-          if (expected === null && visited.size === 0) {
-            if (row.uuid === baseTip) break // A copy is not a continuation.
-            expected = row.uuid
+        for await (const line of readJsonlLines(p, { signal: ac.signal })) {
+          let record: unknown
+          try {
+            record = JSON.parse(line.text)
+          } catch {
+            continue // An incomplete record cannot establish ancestry.
           }
-          if (row.uuid !== expected) continue
-          if (visited.has(row.uuid)) break
-          visited.add(row.uuid)
-          if (row.parent === baseTip) return candidate.id
-          expected = row.parent
-          if (expected === null) break
+          if (isTranscriptRecord(record)) {
+            const uuid = (record as { uuid?: unknown }).uuid
+            if (typeof uuid === 'string') out.add(uuid)
+          }
+          if (out.size >= max) break
         }
       } catch (error) {
-        warnLog('Cannot inspect transcript ancestry', { file: candPath, error: String(error) })
+        warnLog('Cannot inspect transcript ancestry', { file: p, error: String(error) })
+        out.clear()
+      }
+      return out
+    }
+    const candPath = path.join(dir, `${newest.id}.jsonl`)
+    if (transcriptEngine(candPath) === 'antigravity') return null
+    const baseUuids = await uuidsOf(basePath, 200)
+    const candUuids = await uuidsOf(candPath, 200)
+    let related = false
+    for (const u of candUuids) {
+      if (baseUuids.has(u)) {
+        related = true
+        break
       }
     }
-    return null
+    return related ? newest.id : null
   } catch (e) {
     warnLog('resolveNewestInChain failed', { conversationId, error: String(e) })
     return null
