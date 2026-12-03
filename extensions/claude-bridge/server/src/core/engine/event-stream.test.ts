@@ -3,6 +3,21 @@ import { mergeLoopbackNoProxy } from '../config/no-proxy'
 import { EventStream } from './event-stream'
 
 describe('EventStream', () => {
+  it('marks overflow and retains the last completion and close independently of frames', () => {
+    const s = new EventStream<string>(undefined, 2, {
+      gap: (dropped: number) => `gap:${dropped}`,
+      isCompletion: (event: string) => event.startsWith('done:'),
+    })
+    s.emit('start')
+    s.emit('frame')
+    s.emit('lost')
+    s.emit('done:failed')
+    s.close('exit:1')
+    const got: string[] = []
+    s.subscribe((event) => got.push(event))
+    expect(got).toEqual(['start', 'frame', 'gap:1', 'done:failed', 'exit:1'])
+  })
+
   it('holds events until the first subscriber, then fans out live', () => {
     const s = new EventStream<number>()
     s.emit(1)

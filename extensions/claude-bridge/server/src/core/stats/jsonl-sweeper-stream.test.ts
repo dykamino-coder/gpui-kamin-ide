@@ -87,6 +87,71 @@ async function rows(sessionId: string): Promise<number> {
 }
 
 describe('jsonl sweeper — streamed, bounded, durable', { timeout: 120_000 }, () => {
+  it('classifies snapshot records by top-level type and indexes nested snapshot payloads exactly once', async () => {
+    const record =
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'nested-snapshot',
+        timestamp: ts(),
+        message: {
+          role: 'assistant',
+          model: 'fixture',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'nested-tool',
+              name: 'Read',
+              input: { example: { type: 'file-history-snapshot' } },
+            },
+          ],
+        },
+      }) + '\n'
+    const p = transcript('nested-snapshot', record + '{"type": "file-history-snapshot", "snapshot": {}}\n')
+    await sweeper.sweepOneByPath(p)
+    // The assistant record and its tool-use projection both survive.
+    expect(await rows('nested-snapshot')).toBe(2)
+    expect((await sweeper.sweepOneByPath(p)).inserted).toBe(0)
+    expect(await rows('nested-snapshot')).toBe(2)
+  })
+
+  it('reindexes an existing version-3 database with a fully stamped EOF cursor', async () => {
+    const content =
+      JSON.stringify({
+        type: 'user',
+        uuid: 'v3-nested',
+        timestamp: ts(),
+        message: { role: 'user', content: 'before' },
+        payload: { type: 'file-history-snapshot' },
+      }) + '\n'
+    const p = transcript('v3-upgrade', content)
+    const stamp = statSync(p)
+    const db = await lc.getDb()
+    // Version 3 had consumed the line without indexing it. The file stamp is
+    // current, so only a projection-version migration can restore the record.
+    await db.run(
+      `INSERT INTO jsonl_offsets
+      (file_path, last_offset, last_size, last_scanned_at, last_mtime, file_identity, projection_version, projection_state)
+      VALUES (?, ?, ?, ?, ?, ?, 3, NULL)`,
+      [
+        p,
+        stamp.size,
+        stamp.size,
+        new Date().toISOString(),
+        stamp.mtimeMs,
+        `${stamp.dev}:${stamp.ino}:${stamp.birthtimeMs}`,
+      ],
+    )
+    expect(await rows('v3-upgrade')).toBe(0)
+    expect((await sweeper.sweepOneByPath(p)).inserted).toBe(1)
+    expect(await rows('v3-upgrade')).toBe(1)
+    const cursor = (
+      await db.runAndReadAll('SELECT projection_version, last_offset FROM jsonl_offsets WHERE file_path = ?', [p])
+    ).getRowObjects()[0]!
+    expect(cursor.projection_version).toBe(4)
+    expect(Number(cursor.last_offset)).toBe(stamp.size)
+    expect((await sweeper.sweepOneByPath(p)).inserted).toBe(0)
+  })
+
   it('upgrades legacy complete offsets with a durable file stamp before a later rewrite', async () => {
     const content = userText('legacy-stamp', 'before')
     const p = transcript('legacy-stamp', content)

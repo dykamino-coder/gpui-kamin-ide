@@ -8,10 +8,9 @@
 // Text sent during a turn is queued by the CLI (nativeSteer: false).
 // ============================================================================
 
-import type { AgentEvent } from '../../shared/agent-events'
 import type { DestroyReason } from '../logging/lifecycle'
 import type { AgentCapabilities, AgentSession, SetModelOutcome } from './agent-session'
-import { EventStream } from './event-stream'
+import { agentEventStream } from './event-stream'
 
 export interface ClaudeSessionOps {
   conversationId(sessionId: string): string | null
@@ -37,7 +36,10 @@ const DESTROY_REASONS: ReadonlySet<string> = new Set<DestroyReason>(['explicit_e
 export class ClaudeAgentSession implements AgentSession {
   readonly engine = 'claude' as const
   readonly capabilities = CLAUDE_CAPABILITIES
-  readonly events = new EventStream<AgentEvent>()
+  readonly events = agentEventStream(
+    () => this.conversationId() ?? this.id,
+    () => this.now(),
+  )
   private readonly offDestroyed: () => void
   private stopReason: string | undefined
 
