@@ -147,7 +147,7 @@ export function Terminal() {
     // complete TUI redraws in one write() call instead of partial frames
     let writeBuf = ''
     let writeTimer = 0
-    function flushWrites() {
+    const flushWrites = () => {
       if (writeTimer) clearTimeout(writeTimer)
       writeTimer = 0
       if (!current()) {
