@@ -83,13 +83,25 @@ function timestamp(value: string): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
-/** Registry drivers supply the data; every engine uses this same account view. */
-export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
-  const snapshot = normalizeAccountSnapshot(
+/** Day, month and minutes: the ring caption is narrow; the full value stays in the tooltip. */
+function shortTimestamp(value: string): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function accountSnapshotOf(engine: DashboardEngine) {
+  return normalizeAccountSnapshot(
     engine.details?.accountSnapshot ?? { email: null, plan: null, windows: [], observedAt: null, errors: [] },
     engine.account,
     engine.cli,
   )
+}
+
+/** Registry drivers supply the data; every engine uses this same account view. */
+export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
+  const snapshot = accountSnapshotOf(engine)
   const limits = [
     ...(snapshot?.windows.map((window) => ({
       ...window,
@@ -98,6 +110,8 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
     })) ?? []),
     ...(snapshot?.notReported?.map((window) => ({ ...window, missing: true as const })) ?? []),
   ].sort((a, b) => Number(a.label === '5-hour limit') - Number(b.label === '5-hour limit'))
+  const reported = limits.flatMap((window) => (window.missing ? [] : [window]))
+  const missing = limits.flatMap((window) => (window.missing ? [window] : []))
   const items = [
     { label: 'Email', value: snapshot?.email ?? '—' },
     { label: 'Plan', value: snapshot?.plan ?? '—' },
@@ -108,45 +122,70 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
   return (
     <>
       <div class={styles.limits} aria-label={`${engine.displayName} limits`}>
-        {limits.map((window) =>
-          window.missing ? (
-            <div key={window.id} class={styles.reset} title={window.detail}>
-              {window.label} — not reported by {window.cli}
-            </div>
-          ) : (
-            <div key={window.id} class={styles.limit}>
-              <div class={styles.limitHeading}>
-                <strong>{window.label}</strong>
-                <span>{window.usedPercent}% used</span>
+        {(reported.length > 0 || missing.length > 0) && (
+          <div class={styles.rings}>
+            {reported.map((window) => {
+              const reset = window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'
+              return (
+                <div
+                  key={window.id}
+                  class={styles.limit}
+                  title={`${window.label} · ${window.scope} · ${window.usedPercent}% used · Resets ${reset}`}
+                >
+                  <strong>
+                    {window.label.replace(/ limit$/, '')}
+                    {/ limit$/.test(window.label) && <span class={styles.srOnly}> limit</span>}
+                  </strong>
+                  <div
+                    class={styles.ring}
+                    role="progressbar"
+                    aria-label={`${window.label}: ${window.scope}`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={window.usedPercent}
+                  >
+                    <svg viewBox="0 0 36 36" aria-hidden="true">
+                      <circle class={styles.ringTrack} cx="18" cy="18" r="15.5" />
+                      <circle
+                        class={styles.ringValue}
+                        cx="18"
+                        cy="18"
+                        r="15.5"
+                        pathLength={100}
+                        stroke-dasharray={`${Math.max(0, Math.min(100, window.usedPercent))} 100`}
+                        style={window.expired ? { stroke: 'var(--text-secondary)', opacity: 0.4 } : undefined}
+                      />
+                    </svg>
+                    <span class={styles.ringPercent}>
+                      {window.usedPercent}%<span class={styles.srOnly}> used</span>
+                    </span>
+                  </div>
+                  <div class={styles.scope}>
+                    {window.scope}
+                    {window.expired
+                      ? ' · Reset passed · Previous observation'
+                      : window.stale
+                        ? ' · Previous observation'
+                        : ''}
+                  </div>
+                  <div class={styles.reset}>
+                    Resets{' '}
+                    {window.resetsAt ? shortTimestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
+                  </div>
+                </div>
+              )
+            })}
+            {missing.length > 0 && (
+              // Fills the free columns to the right of the gauges; a full row when none are free.
+              <div class={styles.missing} style={{ gridColumn: `${(reported.length % 4) + 1} / -1` }}>
+                {missing.map((window) => (
+                  <div key={window.id} class={styles.reset} title={window.detail}>
+                    {window.label} — not reported by {window.cli}
+                  </div>
+                ))}
               </div>
-              <div class={styles.scope}>
-                {window.scope}
-                {window.expired
-                  ? ' · Reset passed · Previous observation'
-                  : window.stale
-                    ? ' · Previous observation'
-                    : ''}
-              </div>
-              <div
-                class={styles.track}
-                role="progressbar"
-                aria-label={`${window.label}: ${window.scope}`}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={window.usedPercent}
-              >
-                <span
-                  style={{
-                    width: `${Math.max(0, Math.min(100, window.usedPercent))}%`,
-                    ...(window.expired ? { background: 'var(--text-secondary)', opacity: 0.4 } : {}),
-                  }}
-                />
-              </div>
-              <div class={styles.reset}>
-                Resets {window.resetsAt ? timestamp(window.resetsAt) : window.resetText || 'not reported by CLI'}
-              </div>
-            </div>
-          ),
+            )}
+          </div>
         )}
         {!limits.length && snapshot.state !== 'cli-unavailable' && (
           <p class={styles.scope}>
@@ -163,20 +202,11 @@ export function EngineAccountBlock({ engine }: { engine: DashboardEngine }) {
             {limit.scope}: limit reached ({limit.reason})
           </p>
         ))}
-        {snapshot.credits && (
-          <p class={styles.scope}>
-            Credits:{' '}
-            {snapshot.credits.unlimited
-              ? 'Unlimited'
-              : (snapshot.credits.balance ?? (snapshot.credits.hasCredits ? 'Available' : 'None'))}
-          </p>
-        )}
         {snapshot?.errors.map((error) => (
           <p key={error} class={styles.error} role="alert">
             {error}
           </p>
         ))}
-        <div class={styles.observed}>Observed {snapshot?.observedAt ? timestamp(snapshot.observedAt) : '—'}</div>
       </div>
       <details class={styles.accountDetails}>
         <summary>
@@ -277,6 +307,7 @@ export function EngineCard({
     navigateToConsole()
   }
   const signedIn = !!account.loggedIn
+  const observedAt = accountSnapshotOf(engine)?.observedAt
   return (
     <section class={styles.card} data-engine-card={engine.id} aria-label={engine.displayName}>
       <StatusCard
@@ -284,7 +315,24 @@ export function EngineCard({
         iconColor={engine.color}
         title={engine.displayName}
         status={engineCardState(engine)}
-        items={engineInventoryItems(engine, ptySessions.value.filter((s) => s.engine === engine.id).length)}
+        items={[
+          ...engineInventoryItems(engine, ptySessions.value.filter((s) => s.engine === engine.id).length),
+          { label: 'Observed', value: observedAt ? timestamp(observedAt) : '—' },
+        ]}
+        titleExtra={
+          <button
+            type="button"
+            role="switch"
+            aria-checked={engine.enabled}
+            aria-label={`Enable ${engine.displayName}`}
+            title={engine.enabled ? 'Enabled' : 'Disabled'}
+            class={styles.switch}
+            disabled={saving}
+            onClick={() => void toggle()}
+          >
+            <span />
+          </button>
+        }
         action={{
           icon: 'fa-solid fa-rotate',
           label: `Refresh ${engine.displayName}`,
@@ -325,20 +373,6 @@ export function EngineCard({
               Sign in with {engine.displayName}
             </button>
           )}
-          <div class={styles.enabled}>
-            <span>Enabled</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={engine.enabled}
-              aria-label={`Enable ${engine.displayName}`}
-              class={styles.switch}
-              disabled={saving}
-              onClick={() => void toggle()}
-            >
-              <span />
-            </button>
-          </div>
         </div>
         {error && (
           <p class={styles.error} role="alert">

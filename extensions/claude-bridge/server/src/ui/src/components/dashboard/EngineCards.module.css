@@ -58,13 +58,6 @@
   color: var(--text-secondary);
   cursor: default;
 }
-.enabled {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
 .switch {
   width: 34px;
   height: 20px;
@@ -153,49 +146,85 @@
   padding-top: 18px;
   border-top: 1px solid var(--border-primary);
 }
+/* Four gauges per row on every engine card, so the same window sits in the same place. */
+.rings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 4px;
+}
 .limit {
   min-width: 0;
-}
-.limitHeading {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
-.limitHeading span {
+.missing {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+.limit strong {
+  margin-bottom: 6px;
   white-space: nowrap;
-  color: var(--text-secondary);
+}
+.ring {
+  position: relative;
+  width: 56px;
+  height: 56px;
+}
+.ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ringTrack,
+.ringValue {
+  fill: none;
+  stroke-width: 3.5;
+}
+.ringTrack {
+  stroke: var(--bg-tertiary);
+}
+.ringValue {
+  stroke: var(--accent-blue);
+  stroke-linecap: round;
+}
+.ringPercent {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .scope,
-.reset,
-.observed {
+.reset {
   font-size: 11px;
   line-height: 1.5;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
-.scope {
-  margin: 2px 0 6px;
-}
-.reset {
+.limit .scope {
   margin-top: 6px;
 }
-.track {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--bg-tertiary);
-}
-.track span {
-  display: block;
-  height: 100%;
-  background: var(--accent-blue);
-  border-radius: inherit;
-}
-.observed {
-  border-top: 1px solid var(--border-primary);
-  padding-top: 12px;
+.limit .reset {
+  margin-top: 2px;
 }
 .limits .error {
   margin: 0;
