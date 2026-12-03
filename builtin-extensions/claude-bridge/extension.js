@@ -12591,6 +12591,19 @@ var init_warm_shell = __esm({
   }
 });
 
+// src/main/mcp/tool-result.ts
+function textResult2(text) {
+  return { content: [{ type: "text", text }] };
+}
+function errorResult2(message) {
+  return { isError: true, content: [{ type: "text", text: message.startsWith("Error:") ? message : `Error: ${message}` }] };
+}
+var init_tool_result = __esm({
+  "src/main/mcp/tool-result.ts"() {
+    "use strict";
+  }
+});
+
 // src/main/mcp/tools/shell.ts
 async function shellEnv() {
   const binDirs = await listEnabledPluginBinDirs();
@@ -12601,11 +12614,8 @@ async function shellEnv() {
     CLAUDECODE: "1"
   };
 }
-function textResult2(text) {
+function textResult3(text) {
   return { content: [{ type: "text", text }] };
-}
-function errorResult2(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
 }
 function evictOldBackgroundOutput() {
   if (backgroundOutput.size <= MAX_BG_RETAINED) return;
@@ -12846,7 +12856,7 @@ function registerBackground(child, bgId, description, context, tool, displayComm
     });
     child.unref();
   }
-  return textResult2(
+  return textResult3(
     `Background process started (bash_id: ${bgId}, pid: ${child.pid || "unknown"}).
 ` + (description ? `Description: ${description}
 ` : "") + `The command is running in the background. Read its output with BashOutput (bash_id: ${bgId}) and stop it with KillShell.`
@@ -12892,7 +12902,7 @@ ${newStdout}
 ${newStderr}
 </stderr>`);
   if (!newStdout && !newStderr) parts.push(out.running ? "\n(no new output yet)" : "\n(no more output)");
-  return textResult2(parts.join(""));
+  return textResult3(parts.join(""));
 }
 async function killBackgroundShell(input) {
   const bgId = backgroundShellId(input);
@@ -12901,7 +12911,7 @@ async function killBackgroundShell(input) {
   const out = backgroundOutput.get(bgId);
   if (!child && !out) return errorResult2(`No background shell with bash_id ${bgId}.`);
   if (!child || child.killed || out && !out.running) {
-    return textResult2(`Background shell ${bgId} already exited (code ${out?.exitCode ?? "unknown"}).`);
+    return textResult3(`Background shell ${bgId} already exited (code ${out?.exitCode ?? "unknown"}).`);
   }
   try {
     if (typeof child.pid === "number" && process.platform !== "win32") {
@@ -12917,7 +12927,7 @@ async function killBackgroundShell(input) {
     return errorResult2(`Failed to kill shell ${bgId}: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (out) out.stopped = true;
-  return textResult2(`Killed background shell ${bgId}.`);
+  return textResult3(`Killed background shell ${bgId}.`);
 }
 async function resolvePowerShell() {
   if (cachedPwsh) return cachedPwsh;
@@ -13003,6 +13013,7 @@ var init_shell = __esm({
     init_command_runtime();
     init_warm_shell();
     init_powershell_output();
+    init_tool_result();
     WINDOWS_MODAL_SHIM = process.platform === "win32" ? `nvm() { echo "[bridge] nvm-windows blocked: shows a modal GUI prompt in non-interactive shells \u2014 use fnm, volta, or a direct Node installer" >&2; return 127; }
 ` : "";
     backgroundProcesses = /* @__PURE__ */ new Map();
@@ -14400,20 +14411,17 @@ async function readNotebookCapped(path61) {
   }
   return import_promises2.default.readFile(path61, "utf8");
 }
-function textResult3(text) {
+function textResult4(text) {
   return { content: [{ type: "text", text }] };
-}
-function errorResult3(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
 }
 async function notebookRead(input) {
   const notebookPath = input.notebook_path || input.file_path;
-  if (!notebookPath) return errorResult3("notebook_path is required");
+  if (!notebookPath) return errorResult2("notebook_path is required");
   try {
     const raw = await readNotebookCapped(notebookPath);
     const notebook = JSON.parse(raw);
     if (!notebook.cells || !Array.isArray(notebook.cells)) {
-      return errorResult3("Invalid notebook format: no cells array found");
+      return errorResult2("Invalid notebook format: no cells array found");
     }
     const lines = [];
     lines.push(`Notebook: ${notebookPath}`);
@@ -14447,16 +14455,16 @@ async function notebookRead(input) {
       }
       lines.push("");
     }
-    return textResult3(lines.join("\n"));
+    return textResult4(lines.join("\n"));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("ENOENT")) return errorResult3(`Notebook not found: ${notebookPath}`);
-    if (msg.includes("JSON")) return errorResult3(`Failed to parse notebook: ${msg}`);
-    return errorResult3(msg);
+    if (msg.includes("ENOENT")) return errorResult2(`Notebook not found: ${notebookPath}`);
+    if (msg.includes("JSON")) return errorResult2(`Failed to parse notebook: ${msg}`);
+    return errorResult2(msg);
   }
 }
 async function notebookEdit(input, context) {
-  if (!input.notebook_path) return errorResult3("notebook_path is required");
+  if (!input.notebook_path) return errorResult2("notebook_path is required");
   const notebookPath = resolveToolPath(input.notebook_path, context?.cwd);
   const newSource = input.new_source;
   const cellType = input.cell_type || void 0;
@@ -14468,24 +14476,24 @@ async function notebookEdit(input, context) {
     const raw = await readNotebookCapped(notebookPath);
     const notebook = JSON.parse(raw);
     if (!notebook.cells || !Array.isArray(notebook.cells)) {
-      return errorResult3("Invalid notebook format: no cells array found");
+      return errorResult2("Invalid notebook format: no cells array found");
     }
     if (cellId && cellNumber === void 0) {
       const idx = notebook.cells.findIndex((c) => c.id === cellId);
       if (idx === -1) {
-        return errorResult3(`Cell with id "${cellId}" not found in notebook`);
+        return errorResult2(`Cell with id "${cellId}" not found in notebook`);
       }
       cellNumber = idx;
     }
     switch (editMode) {
       case "replace": {
-        if (cellNumber === void 0) return errorResult3("cell_number is required for replace mode");
+        if (cellNumber === void 0) return errorResult2("cell_number is required for replace mode");
         if (cellNumber < 0 || cellNumber >= notebook.cells.length) {
-          return errorResult3(
+          return errorResult2(
             `cell_number ${cellNumber} is out of range (notebook has ${notebook.cells.length} cells)`
           );
         }
-        if (typeof newSource !== "string") return errorResult3("new_source is required for replace mode");
+        if (typeof newSource !== "string") return errorResult2("new_source is required for replace mode");
         const cell = notebook.cells[cellNumber];
         cell.source = newSource.split("\n").map(
           (line, i, arr) => i < arr.length - 1 ? line + "\n" : line
@@ -14498,14 +14506,14 @@ async function notebookEdit(input, context) {
           cell.execution_count = null;
         }
         await import_promises2.default.writeFile(notebookPath, JSON.stringify(notebook, null, 1) + "\n", "utf8");
-        return textResult3(`Replaced cell ${cellNumber} in ${notebookPath}`);
+        return textResult4(`Replaced cell ${cellNumber} in ${notebookPath}`);
       }
       case "insert": {
-        if (!cellType) return errorResult3("cell_type is required for insert mode");
-        if (typeof newSource !== "string") return errorResult3("new_source is required for insert mode");
+        if (!cellType) return errorResult2("cell_type is required for insert mode");
+        if (typeof newSource !== "string") return errorResult2("new_source is required for insert mode");
         const insertIndex = cellNumber !== void 0 ? cellNumber : notebook.cells.length;
         if (insertIndex < 0 || insertIndex > notebook.cells.length) {
-          return errorResult3(
+          return errorResult2(
             `cell_number ${insertIndex} is out of range for insert (valid: 0-${notebook.cells.length})`
           );
         }
@@ -14522,29 +14530,29 @@ async function notebookEdit(input, context) {
         }
         notebook.cells.splice(insertIndex, 0, newCell);
         await import_promises2.default.writeFile(notebookPath, JSON.stringify(notebook, null, 1) + "\n", "utf8");
-        return textResult3(`Inserted ${cellType} cell at position ${insertIndex} in ${notebookPath}`);
+        return textResult4(`Inserted ${cellType} cell at position ${insertIndex} in ${notebookPath}`);
       }
       case "delete": {
-        if (cellNumber === void 0) return errorResult3("cell_number is required for delete mode");
+        if (cellNumber === void 0) return errorResult2("cell_number is required for delete mode");
         if (cellNumber < 0 || cellNumber >= notebook.cells.length) {
-          return errorResult3(
+          return errorResult2(
             `cell_number ${cellNumber} is out of range (notebook has ${notebook.cells.length} cells)`
           );
         }
         const deleted = notebook.cells.splice(cellNumber, 1)[0];
         await import_promises2.default.writeFile(notebookPath, JSON.stringify(notebook, null, 1) + "\n", "utf8");
-        return textResult3(
+        return textResult4(
           `Deleted ${deleted.cell_type} cell at position ${cellNumber} from ${notebookPath}`
         );
       }
       default:
-        return errorResult3(`Unknown edit_mode: ${editMode}. Valid modes: replace, insert, delete`);
+        return errorResult2(`Unknown edit_mode: ${editMode}. Valid modes: replace, insert, delete`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes("ENOENT")) return errorResult3(`Notebook not found: ${notebookPath}`);
-    if (msg.includes("JSON")) return errorResult3(`Failed to parse notebook JSON: ${msg}`);
-    return errorResult3(msg);
+    if (msg.includes("ENOENT")) return errorResult2(`Notebook not found: ${notebookPath}`);
+    if (msg.includes("JSON")) return errorResult2(`Failed to parse notebook JSON: ${msg}`);
+    return errorResult2(msg);
   }
 }
 var import_promises2, MAX_NOTEBOOK_BYTES;
@@ -14553,6 +14561,7 @@ var init_notebook = __esm({
     "use strict";
     import_promises2 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
+    init_tool_result();
     MAX_NOTEBOOK_BYTES = 50 * 1024 * 1024;
   }
 });
@@ -20508,20 +20517,6 @@ var require_out4 = __commonJS({
 });
 
 // src/main/mcp/tools/fs-shared.ts
-function textResult4(text) {
-  return { content: [{ type: "text", text }] };
-}
-function errorResult4(message) {
-  return {
-    isError: true,
-    content: [
-      {
-        type: "text",
-        text: message.startsWith("Error:") ? message : `Error: ${message}`
-      }
-    ]
-  };
-}
 function isBlockedDevicePath(filePath) {
   if (BLOCKED_DEVICE_PATHS.has(filePath)) return true;
   if (filePath.startsWith("/proc/") && (filePath.endsWith("/fd/0") || filePath.endsWith("/fd/1") || filePath.endsWith("/fd/2"))) return true;
@@ -20531,6 +20526,7 @@ var MAX_READ_BYTES, WARN_READ_BYTES, MAX_GREP_BYTES, STAT_CONCURRENCY, IMAGE_EXT
 var init_fs_shared = __esm({
   "src/main/mcp/tools/fs-shared.ts"() {
     "use strict";
+    init_tool_result();
     MAX_READ_BYTES = 50 * 1024 * 1024;
     WARN_READ_BYTES = 256 * 1024;
     MAX_GREP_BYTES = 10 * 1024 * 1024;
@@ -21782,7 +21778,7 @@ function paginationNotice(available, offset, headLimit) {
 }
 async function grepSearch(input, context) {
   const options = grepOptions(input, context?.cwd);
-  if (typeof options === "string") return errorResult4(options);
+  if (typeof options === "string") return errorResult2(options);
   const local = localGrep({ ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_COLUMNS });
   if (local) return ripgrepResult({ ...local, stderr: "", truncated: false, timedOut: false }, options);
   if (!await ripgrepPath()) return grepFallback(options);
@@ -21824,7 +21820,7 @@ async function grepSearch(input, context) {
         if (timedOut && !result.trim()) return timeoutError();
         const suffix = paginationNotice(collected.length, 0, options.headLimit) + (timedOut ? `
 [Search timed out after ${RIPGREP_TIMEOUT_MS / 1e3}s \u2014 partial results above]` : "");
-        return textResult4((result || "No matches found.") + suffix);
+        return textResult2((result || "No matches found.") + suffix);
       }
     }
     let res = await spawnRipgrep(args, RIPGREP_TIMEOUT_MS);
@@ -21838,7 +21834,7 @@ async function grepSearch(input, context) {
 }
 async function ripgrepResult(res, options) {
   if (res.code !== null && res.code > 1 && !res.truncated && !res.timedOut && !res.stdout.trim()) {
-    return errorResult4(`ripgrep failed (exit ${res.code}): ${res.stderr.trim().slice(0, 2e3) || "no error text"}`);
+    return errorResult2(`ripgrep failed (exit ${res.code}): ${res.stderr.trim().slice(0, 2e3) || "no error text"}`);
   }
   let lines = res.stdout.replace(/\r$/gm, "").split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
@@ -21855,10 +21851,10 @@ async function ripgrepResult(res, options) {
     res.code !== null && res.code > 1 ? `
 [ripgrep reported errors: ${res.stderr.trim().split("\n")[0]?.slice(0, 300)}]` : ""
   ].join("");
-  return textResult4((result || "No matches found.") + suffix);
+  return textResult2((result || "No matches found.") + suffix);
 }
 function timeoutError() {
-  return errorResult4(
+  return errorResult2(
     `Ripgrep search timed out after ${RIPGREP_TIMEOUT_MS / 1e3}s with no matches captured. Try narrowing the path or pattern, or pass type/glob to scope the file set.`
   );
 }
@@ -21875,12 +21871,12 @@ function unsupportedByFallback(o) {
 async function grepFallback(o) {
   const unsupported = unsupportedByFallback(o);
   if (unsupported.length) {
-    return errorResult4(
+    return errorResult2(
       `ripgrep is not installed on this machine, and the built-in fallback search does not support ${unsupported.join(", ")}. Retry without ${unsupported.length > 1 ? "these arguments" : "this argument"} (use glob instead of type), or install ripgrep on PATH.`
     );
   }
   if (hasNestedQuantifier(o.pattern)) {
-    return errorResult4(
+    return errorResult2(
       `Pattern "${o.pattern}" has a nested quantifier that can hang the JS search engine, and ripgrep isn't available on this machine to run it safely. Simplify the pattern (avoid nested quantifiers like (a+)+ / (.*x){n}) or install ripgrep on PATH.`
     );
   }
@@ -21888,13 +21884,13 @@ async function grepFallback(o) {
   try {
     regex = new RegExp(o.pattern, o.caseInsensitive ? "gi" : "g");
   } catch (e) {
-    return errorResult4(`Invalid regex pattern: ${e instanceof Error ? e.message : String(e)}`);
+    return errorResult2(`Invalid regex pattern: ${e instanceof Error ? e.message : String(e)}`);
   }
   let isFile = false;
   try {
     isFile = (await import_promises6.default.stat(o.searchPath)).isFile();
   } catch {
-    return errorResult4(`Path does not exist: ${o.searchPath}`);
+    return errorResult2(`Path does not exist: ${o.searchPath}`);
   }
   if (isFile) {
     const matches = await matchFile(regex, o.searchPath, o.outputMode, o.showLineNumbers, false);
@@ -21985,13 +21981,13 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
   const output = present ? presentMatches(page, present) : page.join("\n");
   const seconds = Math.round(timeoutMs / 1e3);
   if (timedOut && !output.trim()) {
-    return errorResult4(
+    return errorResult2(
       `Search timed out after ${seconds}s with no matches captured; not every file was searched. Try narrowing the path or pattern, or pass glob to scope the file set.`
     );
   }
   const suffix = paginationNotice(results.length, offset, headLimit) + (timedOut ? `
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
-  return textResult4((output || "No matches found.") + suffix + notice);
+  return textResult2((output || "No matches found.") + suffix + notice);
 }
 var import_promises6, import_node_path18, import_node_child_process9, import_fast_glob2, VCS_DIRECTORIES, MAX_COLUMNS, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, FALLBACK_NOTICE;
 var init_grep_tool = __esm({
@@ -22078,13 +22074,13 @@ function formatKb(bytes) {
   return `${value.toFixed(1).replace(/\.0$/, "")}${unit}`;
 }
 async function readFile(input, context) {
-  if (!input.file_path) return errorResult4("file_path is required");
+  if (!input.file_path) return errorResult2("file_path is required");
   const filePath = resolveToolPath(input.file_path, context?.cwd);
-  if (isBlockedDevicePath(filePath)) return errorResult4(`Refusing to read blocking device path: ${filePath}`);
+  if (isBlockedDevicePath(filePath)) return errorResult2(`Refusing to read blocking device path: ${filePath}`);
   try {
     const ext = import_node_path19.default.extname(filePath).toLowerCase();
     if (ext === ".pdf") {
-      return errorResult4(
+      return errorResult2(
         "PDF reading is not supported by this Read tool. Use the Bash tool with `pdftotext` or similar to extract PDF text."
       );
     }
@@ -22092,9 +22088,9 @@ async function readFile(input, context) {
       return notebookRead({ file_path: filePath });
     }
     const stat2 = await import_promises7.default.stat(filePath);
-    if (!stat2.isFile()) return errorResult4(`Not a file: ${filePath}`);
+    if (!stat2.isFile()) return errorResult2(`Not a file: ${filePath}`);
     if (stat2.size > MAX_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         `File too large (${Math.round(stat2.size / 1024 / 1024)} MB > ${MAX_READ_BYTES / 1024 / 1024} MB limit). Use offset+limit to read a range, or use Bash with head/tail/sed.`
       );
     }
@@ -22106,7 +22102,7 @@ async function readFile(input, context) {
     }
     const ranged = input.offset !== void 0 || input.limit !== void 0;
     if (!ranged && stat2.size > WARN_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         // Native Read's wording, without its allow_large escape: this Read has
         // no such parameter, and the server's result limit would cut the file.
         `File content (${formatKb(stat2.size)}) exceeds maximum allowed size (${formatKb(WARN_READ_BYTES)}). Use offset and limit parameters to read specific portions of the file, or search for specific content instead of reading the whole file.`
@@ -22118,18 +22114,18 @@ async function readFile(input, context) {
     if (!view) {
       const file = await readTextCached(filePath, stat2);
       if (file.binary) {
-        return errorResult4(
+        return errorResult2(
           `This tool cannot read binary files. ${filePath} appears to be binary (it contains NUL bytes). Use Bash (for example \`xxd | head\` or \`file\`) to inspect it.`
         );
       }
       const raw = file.content;
       if (raw.length === 0 || raw.trim().length === 0) {
-        return textResult4("<system-reminder>Warning: File exists but has empty contents.</system-reminder>");
+        return textResult2("<system-reminder>Warning: File exists but has empty contents.</system-reminder>");
       }
       view = lineWindow(raw, offset, limit);
     }
     if (view.lines.length === 0) {
-      return textResult4(
+      return textResult2(
         `<system-reminder>Warning: the file exists but is shorter than the provided offset (${offset + 1}). The file has ${view.total()} lines.</system-reminder>`
       );
     }
@@ -22140,7 +22136,7 @@ async function readFile(input, context) {
       return `${offset + i + 1}	${shown}`;
     }).join("\n");
     if (formatted.length > WARN_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         `Lines ${offset + 1}-${offset + slice.length} are ${formatKb(formatted.length)} of text, more than ${formatKb(WARN_READ_BYTES)} per read. Read fewer lines with a smaller limit, or use Grep to find the part you need.`
       );
     }
@@ -22151,18 +22147,18 @@ async function readFile(input, context) {
 
 <system-reminder>Showing lines ${offset + 1}-${end} of ${view.total()}. Use offset/limit to read the rest.</system-reminder>`;
     }
-    return textResult4(formatted + suffix);
+    return textResult2(formatted + suffix);
   } catch (err) {
     return fsError(err, filePath);
   }
 }
 function fsError(err, filePath) {
   const code = err?.code;
-  if (code === "ENOENT") return errorResult4(`File does not exist: ${filePath}`);
-  if (code === "EISDIR") return errorResult4(`Path is a directory, not a file: ${filePath}`);
-  if (code === "EACCES" || code === "EPERM") return errorResult4(`Permission denied: ${filePath}`);
-  if (code === "EBUSY") return errorResult4(`File is locked by another process: ${filePath}`);
-  return errorResult4(err instanceof Error ? err.message : String(err));
+  if (code === "ENOENT") return errorResult2(`File does not exist: ${filePath}`);
+  if (code === "EISDIR") return errorResult2(`Path is a directory, not a file: ${filePath}`);
+  if (code === "EACCES" || code === "EPERM") return errorResult2(`Permission denied: ${filePath}`);
+  if (code === "EBUSY") return errorResult2(`File is locked by another process: ${filePath}`);
+  return errorResult2(err instanceof Error ? err.message : String(err));
 }
 async function existingEncoding(filePath) {
   try {
@@ -22180,15 +22176,15 @@ async function existingEncoding(filePath) {
 }
 async function writeFile(input, context) {
   const content = input.content;
-  if (!input.file_path) return errorResult4("file_path is required");
+  if (!input.file_path) return errorResult2("file_path is required");
   const filePath = resolveToolPath(input.file_path, context?.cwd);
-  if (typeof content !== "string") return errorResult4("content is required");
+  if (typeof content !== "string") return errorResult2("content is required");
   try {
     await import_promises7.default.mkdir(import_node_path19.default.dirname(filePath), { recursive: true });
     const bytes = encodeText(content, await existingEncoding(filePath));
     await import_promises7.default.writeFile(filePath, bytes);
     invalidateFileCache(filePath);
-    return textResult4(`Successfully wrote ${bytes.length} bytes to ${filePath}`);
+    return textResult2(`Successfully wrote ${bytes.length} bytes to ${filePath}`);
   } catch (err) {
     return fsError(err, filePath);
   }
@@ -22224,11 +22220,11 @@ async function editFile(input, context) {
   const oldString = input.old_string;
   const newString = input.new_string;
   const replaceAll = input.replace_all === true;
-  if (!filePath) return errorResult4("file_path is required");
-  if (typeof oldString !== "string") return errorResult4("old_string is required");
-  if (typeof newString !== "string") return errorResult4("new_string is required");
+  if (!filePath) return errorResult2("file_path is required");
+  if (typeof oldString !== "string") return errorResult2("old_string is required");
+  if (typeof newString !== "string") return errorResult2("new_string is required");
   if (oldString === newString) {
-    return errorResult4("No changes to make: old_string and new_string are exactly the same.");
+    return errorResult2("No changes to make: old_string and new_string are exactly the same.");
   }
   try {
     let stat2;
@@ -22239,26 +22235,26 @@ async function editFile(input, context) {
         await import_promises7.default.mkdir(import_node_path19.default.dirname(filePath), { recursive: true });
         await import_promises7.default.writeFile(filePath, newString, "utf8");
         invalidateFileCache(filePath);
-        return textResult4(`The file ${filePath} has been created successfully.`);
+        return textResult2(`The file ${filePath} has been created successfully.`);
       }
       throw err;
     }
     if (stat2.size > MAX_READ_BYTES) {
-      return errorResult4(
+      return errorResult2(
         `File too large to edit (${Math.round(stat2.size / 1024 / 1024)} MB > ${MAX_READ_BYTES / 1024 / 1024} MB limit)`
       );
     }
     const file = await readTextCached(filePath, stat2);
-    if (file.binary) return errorResult4(`Cannot edit a binary file: ${filePath}`);
+    if (file.binary) return errorResult2(`Cannot edit a binary file: ${filePath}`);
     const content = file.content;
     let result;
     if (oldString === "") {
-      if (content.trim() !== "") return errorResult4("Cannot create new file - file already exists.");
+      if (content.trim() !== "") return errorResult2("Cannot create new file - file already exists.");
       result = newString;
     } else {
       const crlf = isCrlfFile(content);
       const found = locate(content, oldString, crlf);
-      if (!found) return errorResult4(`String to replace not found in file.
+      if (!found) return errorResult2(`String to replace not found in file.
 String: ${oldString}`);
       let { old } = found;
       const toEol = (s) => {
@@ -22270,7 +22266,7 @@ String: ${oldString}`);
       }
       const matches = countOccurrences(content, old);
       if (matches > 1 && !replaceAll) {
-        return errorResult4(
+        return errorResult2(
           `Found ${matches} matches of the string to replace, but replace_all is false. To replace all occurrences, set replace_all to true. To replace only one occurrence, please provide more context to uniquely identify the instance.
 String: ${oldString}`
         );
@@ -22280,7 +22276,7 @@ String: ${oldString}`
     }
     await import_promises7.default.writeFile(filePath, encodeText(result, file.encoding));
     invalidateFileCache(filePath);
-    return textResult4(`The file ${filePath} has been updated successfully.`);
+    return textResult2(`The file ${filePath} has been updated successfully.`);
   } catch (err) {
     return fsError(err, filePath);
   }
@@ -22290,14 +22286,14 @@ function isFsRoot(p) {
 }
 async function globSearch(input, context) {
   const pattern = input.pattern;
-  if (!pattern) return errorResult4("pattern is required");
+  if (!pattern) return errorResult2("pattern is required");
   const basePath = input.path ? resolveToolPath(input.path, context?.cwd) : resolveWorkingDirectory(context?.cwd);
   const query = globQuery(pattern, basePath);
   if (isFsRoot(query.base) && /^\/?(\*\*?\/?)+\*?$/.test(query.pattern.trim())) {
-    return errorResult4("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
+    return errorResult2("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
   }
   try {
-    if (!(await import_promises7.default.stat(query.base)).isDirectory()) return errorResult4(`Path is not a directory: ${query.base}`);
+    if (!(await import_promises7.default.stat(query.base)).isDirectory()) return errorResult2(`Path is not a directory: ${query.base}`);
   } catch (err) {
     return fsError(err, query.base);
   }
@@ -22309,9 +22305,9 @@ async function globSearch(input, context) {
     const suffix = sorted.length > GLOB_SHOWN ? capped ? `
 (Showing the ${GLOB_SHOWN} most recently modified of the first ${MAX_GLOB_LISTED} matching files listed; more exist. Use a more specific pattern or path.)` : `
 (Showing the ${GLOB_SHOWN} most recently modified of ${total} matching files. Use a more specific pattern or path for the rest.)` : "";
-    return textResult4((shown.join("\n") || "No files found") + suffix);
+    return textResult2((shown.join("\n") || "No files found") + suffix);
   } catch (err) {
-    return errorResult4(err instanceof Error ? err.message : String(err));
+    return errorResult2(err instanceof Error ? err.message : String(err));
   }
 }
 var import_promises7, import_node_path19, LEFT_SINGLE_CURLY_QUOTE, RIGHT_SINGLE_CURLY_QUOTE, LEFT_DOUBLE_CURLY_QUOTE, RIGHT_DOUBLE_CURLY_QUOTE, MAX_LINE_LENGTH, STREAMED_RANGE_BYTES, GLOB_SHOWN;
@@ -39650,9 +39646,6 @@ var require_turndown_cjs = __commonJS({
 function textResult5(text) {
   return { content: [{ type: "text", text }] };
 }
-function errorResult5(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
-}
 function transportFailure(error) {
   const codes = {
     ENOTFOUND: "DNS lookup failed",
@@ -39822,11 +39815,11 @@ async function fetchGuarded(start, headers, signal) {
   let current = start;
   for (let hop = 0; ; hop++) {
     const reason = await blockReason(current);
-    if (reason) return errorResult5(`URL targets a blocked address (${reason})`);
+    if (reason) return errorResult2(`URL targets a blocked address (${reason})`);
     const resp = await fetch(current.toString(), { headers, signal, redirect: "manual" });
     const isRedirect = resp.status >= 300 && resp.status < 400 && resp.headers.get("location");
     if (!isRedirect) return resp;
-    if (hop >= MAX_REDIRECTS) return errorResult5(`Too many redirects fetching ${start.toString()}`);
+    if (hop >= MAX_REDIRECTS) return errorResult2(`Too many redirects fetching ${start.toString()}`);
     try {
       await resp.body?.cancel();
     } catch {
@@ -39834,7 +39827,7 @@ async function fetchGuarded(start, headers, signal) {
     try {
       current = new URL(resp.headers.get("location"), current);
     } catch {
-      return errorResult5("Invalid redirect location");
+      return errorResult2("Invalid redirect location");
     }
   }
 }
@@ -39844,7 +39837,7 @@ function isLikelyIntranetHost(hostname) {
 }
 async function webFetch(input) {
   const url = input.url;
-  if (!url) return errorResult5("url is required");
+  if (!url) return errorResult2("url is required");
   const prompt = input.prompt || "Extract the main content from this page";
   const allowHttp = input.allow_http === true;
   try {
@@ -39852,7 +39845,7 @@ async function webFetch(input) {
     try {
       parsedUrl = new URL(url);
     } catch {
-      return errorResult5(`Invalid URL: ${url}`);
+      return errorResult2(`Invalid URL: ${url}`);
     }
     if (parsedUrl.protocol === "http:" && !allowHttp && !isLikelyIntranetHost(parsedUrl.hostname.toLowerCase())) {
       parsedUrl.protocol = "https:";
@@ -39864,11 +39857,11 @@ async function webFetch(input) {
     if (!(fetched instanceof Response)) return fetched;
     const response = fetched;
     if (!response.ok) {
-      return errorResult5(`HTTP ${response.status} ${response.statusText} for ${url}`);
+      return errorResult2(`HTTP ${response.status} ${response.statusText} for ${url}`);
     }
     const declaredLen = Number(response.headers.get("content-length") || "0");
     if (declaredLen > MAX_RAW_HTML_BYTES * 4) {
-      return errorResult5(`Response too large (${Math.round(declaredLen / 1024 / 1024)} MB) for ${url} \u2014 fetch a more specific URL.`);
+      return errorResult2(`Response too large (${Math.round(declaredLen / 1024 / 1024)} MB) for ${url} \u2014 fetch a more specific URL.`);
     }
     const contentType = response.headers.get("content-type") || "";
     const { text: body, truncated: bodyTruncated } = await readCapped(response, MAX_RAW_HTML_BYTES);
@@ -39896,12 +39889,12 @@ ${content}`
     );
   } catch (err) {
     const transport = transportFailure(err);
-    if (transport) return errorResult5(`Failed to fetch ${url}: ${transport}`);
+    if (transport) return errorResult2(`Failed to fetch ${url}: ${transport}`);
     const msg = err instanceof Error ? err.message : String(err);
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError") || msg.includes("timeout")) {
-      return errorResult5(`Request timed out fetching ${url}`);
+      return errorResult2(`Request timed out fetching ${url}`);
     }
-    return errorResult5(`Failed to fetch ${url}: ${msg}`);
+    return errorResult2(`Failed to fetch ${url}: ${msg}`);
   }
 }
 var import_turndown, import_promises8, import_node_net, MAX_CONTENT_BYTES, MAX_RAW_HTML_BYTES, MAX_REDIRECTS;
@@ -39911,6 +39904,7 @@ var init_web = __esm({
     import_turndown = __toESM(require_turndown_cjs(), 1);
     import_promises8 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
+    init_tool_result();
     MAX_CONTENT_BYTES = 500 * 1024;
     MAX_RAW_HTML_BYTES = 5 * 1024 * 1024;
     MAX_REDIRECTS = 5;
@@ -39920,9 +39914,6 @@ var init_web = __esm({
 // src/main/mcp/tools/git.ts
 function textResult6(text) {
   return { content: [{ type: "text", text }] };
-}
-function errorResult6(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
 }
 function runGitLocal(args, opts = {}) {
   return new Promise((resolve, reject) => {
@@ -39961,45 +39952,45 @@ async function getGitRoot(cwd) {
   }
 }
 async function exitWorktree(input, context) {
-  if (!input.path) return errorResult6("path is required");
+  if (!input.path) return errorResult2("path is required");
   const worktreePath = resolveToolPath(input.path, context?.cwd);
   const worktreeName = import_node_path20.default.basename(worktreePath);
   if (!/^[a-zA-Z0-9_-]+$/.test(worktreeName)) {
-    return errorResult6("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
+    return errorResult2("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
   try {
     const gitRoot = await getGitRoot(context?.cwd);
-    if (!gitRoot) return errorResult6("Not inside a git repository.");
+    if (!gitRoot) return errorResult2("Not inside a git repository.");
     if (!import_node_fs16.default.existsSync(worktreePath)) {
-      return errorResult6(`Worktree path does not exist: ${worktreePath}`);
+      return errorResult2(`Worktree path does not exist: ${worktreePath}`);
     }
     await runGitLocal(["worktree", "remove", worktreePath, "--force"], { cwd: gitRoot, timeoutMs: 3e4 });
     return textResult6(`Removed worktree: ${worktreePath}`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return errorResult6(`Failed to remove worktree: ${msg}`);
+    return errorResult2(`Failed to remove worktree: ${msg}`);
   }
 }
 async function enterWorktree(input, context) {
   const name = input.name || `worktree-${import_node_crypto3.default.randomBytes(4).toString("hex")}`;
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-    return errorResult6("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
+    return errorResult2("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
   try {
     const gitRoot = await getGitRoot(context?.cwd);
     if (!gitRoot) {
-      return errorResult6("Not inside a git repository. Cannot create worktree.");
+      return errorResult2("Not inside a git repository. Cannot create worktree.");
     }
     const worktreesDir = import_node_path20.default.join(gitRoot, ".claude", "worktrees");
     import_node_fs16.default.mkdirSync(worktreesDir, { recursive: true });
     const worktreePath = import_node_path20.default.join(worktreesDir, name);
     if (import_node_fs16.default.existsSync(worktreePath)) {
-      return errorResult6(`Worktree already exists at ${worktreePath}`);
+      return errorResult2(`Worktree already exists at ${worktreePath}`);
     }
     const branchName = `worktree/${name}`;
     await runGitLocal(["worktree", "add", "-b", branchName, worktreePath, "HEAD"], { cwd: gitRoot, timeoutMs: 3e4 });
     if (!import_node_fs16.default.existsSync(worktreePath)) {
-      return errorResult6("Worktree creation command succeeded but directory was not found");
+      return errorResult2("Worktree creation command succeeded but directory was not found");
     }
     return textResult6(
       `Created worktree at: ${worktreePath}
@@ -40008,7 +39999,7 @@ Based on: HEAD`
     );
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return errorResult6(`Failed to create worktree: ${msg}`);
+    return errorResult2(`Failed to create worktree: ${msg}`);
   }
 }
 var import_node_child_process10, import_node_path20, import_node_fs16, import_node_crypto3;
@@ -40020,107 +40011,7 @@ var init_git = __esm({
     import_node_fs16 = __toESM(require("node:fs"), 1);
     import_node_crypto3 = __toESM(require("node:crypto"), 1);
     init_working_directory();
-  }
-});
-
-// src/main/mcp/tools/agent-tools.ts
-async function agentSpawn(input) {
-  const description = input.description || "unnamed agent";
-  const prompt = input.prompt || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Agent spawn requested: "${description}"
-Prompt: ${prompt.slice(0, 200)}...
-
-Note: Agent spawning is handled by the server via PTY session management.`
-    }]
-  };
-}
-async function teamCreate(input) {
-  const teamName = input.team_name || "unnamed-team";
-  return {
-    content: [{
-      type: "text",
-      text: `Team "${teamName}" creation requested. This is handled by the server.`
-    }]
-  };
-}
-async function teamDelete(input) {
-  const teamName = input.team_name || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Team "${teamName}" deletion requested.`
-    }]
-  };
-}
-async function sendMessage(input) {
-  const recipient = input.recipient || "";
-  const content = input.content || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Message sent to "${recipient}": ${content.slice(0, 200)}`
-    }]
-  };
-}
-async function taskCreate(input) {
-  const description = input.description || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task created: "${description}". Background task management is handled by the server.`
-    }]
-  };
-}
-async function taskGet(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" status: pending (task management handled by server).`
-    }]
-  };
-}
-async function taskUpdate(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" updated.`
-    }]
-  };
-}
-async function taskList(_input) {
-  return {
-    content: [{
-      type: "text",
-      text: "No active tasks."
-    }]
-  };
-}
-async function taskOutput(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" output: (no output yet).`
-    }]
-  };
-}
-async function taskStop(input) {
-  const taskId = input.task_id || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Task "${taskId}" stop requested.`
-    }]
-  };
-}
-var init_agent_tools = __esm({
-  "src/main/mcp/tools/agent-tools.ts"() {
-    "use strict";
+    init_tool_result();
   }
 });
 
@@ -40231,15 +40122,6 @@ ${plan.slice(0, 500)}
   });
   return { content: [{ type: "text", text: DEFERRED_RESULT_TEXT }] };
 }
-async function skillLoad(input) {
-  const skillName = input.name || input.skill || "";
-  return {
-    content: [{
-      type: "text",
-      text: `Skill "${skillName}" loaded.`
-    }]
-  };
-}
 var import_crypto2, pendingQuestions, mainWindow2, activeTabId, sendToPty, DEFERRED_RESULT_TEXT;
 var init_ui_tools = __esm({
   "src/main/mcp/tools/ui-tools.ts"() {
@@ -40323,10 +40205,10 @@ var init_toast_window = __esm({
 async function pushNotification(input, context) {
   const message = typeof input.message === "string" ? input.message : "";
   if (!message) {
-    return { content: [{ type: "text", text: "Error: message is required" }] };
+    return errorResult2("message is required");
   }
   if (!context?.tabId) {
-    return { content: [{ type: "text", text: "Error: no active tab to attach the notification to" }] };
+    return errorResult2("no active tab to attach the notification to");
   }
   const title = typeof input.title === "string" && input.title ? input.title : "Claude";
   spawnToast({
@@ -40341,7 +40223,7 @@ async function pushNotification(input, context) {
 async function todoWrite(input, context) {
   const todos = input.todos;
   if (!Array.isArray(todos)) {
-    return { content: [{ type: "text", text: "Error: todos must be an array" }] };
+    return errorResult2("todos must be an array");
   }
   const key2 = context?.tabId || "__global__";
   todoStore.set(key2, todos);
@@ -40369,6 +40251,7 @@ var init_notifications = __esm({
   "src/main/mcp/tools/notifications.ts"() {
     "use strict";
     init_toast_window();
+    init_tool_result();
     todoStore = /* @__PURE__ */ new Map();
   }
 });
@@ -40377,13 +40260,14 @@ var init_notifications = __esm({
 async function showWidget(input) {
   const html = typeof input.html === "string" ? input.html : "";
   if (!html.trim()) {
-    return { content: [{ type: "text", text: "Error: `html` is required (a self-contained HTML fragment)." }] };
+    return errorResult2("`html` is required (a self-contained HTML fragment).");
   }
   return { content: [{ type: "text", text: "Widget rendered inline in the chat." }] };
 }
 var init_widget = __esm({
   "src/main/mcp/tools/widget.ts"() {
     "use strict";
+    init_tool_result();
   }
 });
 
@@ -41049,9 +40933,6 @@ var init_plugin_lsp = __esm({
 });
 
 // src/main/mcp/tools/lsp.ts
-function errorResult7(message) {
-  return { content: [{ type: "text", text: `Error: ${message}` }] };
-}
 function textResult7(text) {
   return { content: [{ type: "text", text }] };
 }
@@ -41062,7 +40943,7 @@ function requireAbsolutePath(input, key2 = "file") {
 }
 async function lspDiagnostics(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
+  if (!file) return errorResult2("file must be an absolute path");
   const diags = vscode3.languages.getDiagnostics(vscode3.Uri.file(file));
   let pluginDiags = [];
   try {
@@ -41101,7 +40982,7 @@ function hoverText(contents) {
 }
 async function lspHover(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
+  if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
   const uri = vscode3.Uri.file(file);
   const pos = new vscode3.Position(line, character);
@@ -41114,9 +40995,9 @@ ${pluginBody}`);
   } catch {
   }
   const hovers = await execCmd("vscode.executeHoverProvider", uri, pos);
-  if (!hovers || hovers.length === 0) return errorResult7(NO_SERVER);
+  if (!hovers || hovers.length === 0) return errorResult2(NO_SERVER);
   const body = hovers.map((h) => (h.contents ?? []).join("\n")).filter(Boolean).join("\n\n");
-  if (!body.trim()) return errorResult7(NO_SERVER);
+  if (!body.trim()) return errorResult2(NO_SERVER);
   return textResult7(`Hover at ${file}:${line + 1}:${character + 1}
 
 ${body}`);
@@ -41161,7 +41042,7 @@ function normalizePluginLocations(results) {
 }
 async function lspDefinition(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
+  if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
   let locs = [];
   try {
@@ -41169,12 +41050,12 @@ async function lspDefinition(input, context) {
   } catch {
   }
   if (locs.length === 0) locs = await locations("vscode.executeDefinitionProvider", file, line, character);
-  if (locs.length === 0) return errorResult7(NO_SERVER);
+  if (locs.length === 0) return errorResult2(NO_SERVER);
   return textResult7(formatLocations(locs));
 }
 async function lspReferences(input, context) {
   const file = requireAbsolutePath(input);
-  if (!file) return errorResult7("file must be an absolute path");
+  if (!file) return errorResult2("file must be an absolute path");
   const line = parseLine(input), character = parseChar(input);
   let locs = [];
   try {
@@ -41185,7 +41066,7 @@ async function lspReferences(input, context) {
   } catch {
   }
   if (locs.length === 0) locs = await locations("vscode.executeReferenceProvider", file, line, character);
-  if (locs.length === 0) return errorResult7(NO_SERVER);
+  if (locs.length === 0) return errorResult2(NO_SERVER);
   return textResult7(formatLocations(locs));
 }
 var import_path6, vscode3, parseLine, parseChar, NO_SERVER, LSP_TIMEOUT_MS;
@@ -41195,6 +41076,7 @@ var init_lsp = __esm({
     import_path6 = __toESM(require("path"), 1);
     vscode3 = __toESM(require("vscode"), 1);
     init_plugin_lsp();
+    init_tool_result();
     parseLine = (input) => Math.max(0, Number(input.line ?? 0) || 0);
     parseChar = (input) => Math.max(0, Number(input.character ?? 0) || 0);
     NO_SERVER = "no LSP server is registered for this file extension";
@@ -41228,7 +41110,6 @@ var init_tool_registry = __esm({
     init_notebook();
     init_web();
     init_git();
-    init_agent_tools();
     init_ui_tools();
     init_notifications();
     init_widget();
@@ -41259,22 +41140,10 @@ var init_tool_registry = __esm({
       // ── Git ─────────────────────────────────────────────
       ["EnterWorktree", enterWorktree],
       ["ExitWorktree", exitWorktree],
-      // ── Agent & Tasks ───────────────────────────────────
-      ["Agent", agentSpawn],
-      ["TeamCreate", teamCreate],
-      ["TeamDelete", teamDelete],
-      ["SendMessage", sendMessage],
-      ["TaskCreate", taskCreate],
-      ["TaskGet", taskGet],
-      ["TaskUpdate", taskUpdate],
-      ["TaskList", taskList],
-      ["TaskOutput", taskOutput],
-      ["TaskStop", taskStop],
       // ── UI tools ────────────────────────────────────────
       ["AskUserQuestion", askUserQuestion],
       ["EnterPlanMode", enterPlanMode],
       ["ExitPlanMode", exitPlanMode],
-      ["Skill", skillLoad],
       ["PushNotification", pushNotification],
       ["ShowWidget", showWidget],
       ["preview_mount", previewMount],
@@ -41307,70 +41176,36 @@ function setExternalMcpManager(manager) {
   externalManager = manager;
 }
 async function executeTool(toolName, input, context) {
-  if (toolName === "__bridge_mcp_resource_read") {
-    if (!externalManager || typeof input.uri !== "string")
-      throw new Error("External MCP resource bridge is unavailable");
-    const templateServerId = typeof input.serverId === "string" ? input.serverId : void 0;
-    return await externalManager.readCatalogResource(input.uri, templateServerId);
-  }
-  if (toolName === "__bridge_mcp_prompt_get") {
-    if (!externalManager || typeof input.name !== "string") throw new Error("External MCP prompt bridge is unavailable");
-    return await externalManager.getCatalogPrompt(
-      input.name,
-      input.arguments
-    );
-  }
-  const handler2 = toolRegistry.get(toolName);
-  if (handler2) {
-    try {
-      return await handler2(input, context);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const stack = err instanceof Error ? err.stack : void 0;
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Error executing tool "${toolName}": ${message}${stack ? `
-
-Stack trace:
-${stack}` : ""}`
-          }
-        ]
-      };
+  try {
+    if (toolName === "__bridge_mcp_resource_read") {
+      if (!externalManager || typeof input.uri !== "string")
+        throw new Error("External MCP resource bridge is unavailable");
+      const templateServerId = typeof input.serverId === "string" ? input.serverId : void 0;
+      return await externalManager.readCatalogResource(input.uri, templateServerId);
     }
-  }
-  if (externalManager?.hasExternalTool(toolName)) {
-    try {
+    if (toolName === "__bridge_mcp_prompt_get") {
+      if (!externalManager || typeof input.name !== "string") throw new Error("External MCP prompt bridge is unavailable");
+      return await externalManager.getCatalogPrompt(
+        input.name,
+        input.arguments
+      );
+    }
+    const handler2 = toolRegistry.get(toolName);
+    if (handler2) return await handler2(input, context);
+    if (externalManager?.hasExternalTool(toolName)) {
       return await externalManager.callTool(toolName, input, context?.signal);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Error executing external tool "${toolName}": ${message}`
-          }
-        ]
-      };
     }
+    throw new Error(`Unknown or unsupported tool "${toolName}"`);
+  } catch (error) {
+    return errorResult2(`Error executing tool "${toolName}": ${error instanceof Error ? error.message : String(error)}`);
   }
-  const builtinTools = Array.from(toolRegistry.keys()).join(", ");
-  const externalTools = externalManager ? ` External tools: (check MCP settings)` : "";
-  return {
-    content: [
-      {
-        type: "text",
-        text: `Error: Unknown tool "${toolName}". Built-in tools: ${builtinTools}.${externalTools}`
-      }
-    ]
-  };
 }
 var externalManager;
 var init_executor2 = __esm({
   "src/main/mcp/executor.ts"() {
     "use strict";
     init_tool_registry();
+    init_tool_result();
     externalManager = null;
   }
 });
@@ -44105,30 +43940,57 @@ var ResyncTracker = class {
 var MAX_DEFERRED_REPLIES_PER_VIEW = 256;
 var DeferredReplies = class {
   byView = /* @__PURE__ */ new WeakMap();
-  /** Hold a refused reply. Returns the oldest entry when the cap evicts one. */
+  observe(view, generation, ended = false) {
+    if (typeof generation !== "string" || !generation || generation.length > 256) return;
+    const current = this.byView.get(view);
+    if (ended) {
+      if (current?.generation === generation) {
+        current.retired = true;
+        current.slots.clear();
+        current.replies = [];
+      }
+    } else if (current?.generation !== generation) {
+      this.byView.set(view, { generation, retired: false, lastId: 0, slots: /* @__PURE__ */ new Set(), replies: [] });
+    }
+  }
+  reserve(view, generation, id) {
+    if (typeof generation !== "string" || !generation || generation.length > 256 || typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) return;
+    this.observe(view, generation);
+    const state = this.byView.get(view);
+    if (state.retired || id <= state.lastId || state.slots.size >= MAX_DEFERRED_REPLIES_PER_VIEW) return;
+    state.lastId = id;
+    const ticket = { document: state };
+    state.slots.add(ticket);
+    return ticket;
+  }
+  isCurrent(view, ticket) {
+    const state = this.byView.get(view);
+    return !!state && state === ticket.document && !state.retired && state.slots.has(ticket);
+  }
+  release(view, ticket) {
+    if (this.isCurrent(view, ticket)) this.byView.get(view).slots.delete(ticket);
+  }
   defer(view, entry) {
-    const list = this.byView.get(view) ?? [];
-    list.push(entry);
-    this.byView.set(view, list);
-    return list.length > MAX_DEFERRED_REPLIES_PER_VIEW ? list.shift() : void 0;
+    if (this.isCurrent(view, entry.ticket)) this.byView.get(view).replies.push(entry);
   }
   /** Remove and return everything held for the view, oldest first. */
   take(view) {
-    const list = this.byView.get(view) ?? [];
-    this.byView.delete(view);
-    return list;
+    const state = this.byView.get(view);
+    if (!state) return [];
+    const replies = state.replies;
+    state.replies = [];
+    return replies;
   }
   /** Put entries a flush could not deliver back in front of newer ones. */
   restore(view, entries2) {
-    if (entries2.length === 0) return;
-    const list = this.byView.get(view) ?? [];
-    this.byView.set(view, [...entries2, ...list].slice(-MAX_DEFERRED_REPLIES_PER_VIEW));
+    const state = this.byView.get(view);
+    if (state) state.replies = [...entries2.filter((entry) => this.isCurrent(view, entry.ticket)), ...state.replies];
   }
   forget(view) {
     this.byView.delete(view);
   }
   size(view) {
-    return this.byView.get(view)?.length ?? 0;
+    return this.byView.get(view)?.replies.length ?? 0;
   }
 };
 
@@ -44728,7 +44590,7 @@ async function handleMcpCall(ctx, msg) {
       toolName: msg.toolName,
       input: msg.input,
       timestamp: Date.now(),
-      status: "completed",
+      status: delivered.type !== "mcp:response" || result?.isError === true ? "failed" : "completed",
       result,
       durationMs: Date.now() - start
     });
@@ -44740,7 +44602,7 @@ async function handleMcpCall(ctx, msg) {
       toolName: msg.toolName,
       input: msg.input,
       timestamp: Date.now(),
-      status: "denied",
+      status: "failed",
       result: `Delivery failed: ${String(error)}`
     });
   } finally {
@@ -57200,16 +57062,19 @@ var BridgeHost = class {
   async flushDeferredReplies(webview) {
     const pending2 = this.deferredReplies.take(webview);
     for (let i = 0; i < pending2.length; i++) {
+      if (!this.deferredReplies.isCurrent(webview, pending2[i].ticket)) continue;
       let accepted = false;
       try {
         accepted = await webview.postMessage(pending2[i].frame);
       } catch {
       }
       pending2[i].flushed(accepted);
+      if (!this.deferredReplies.isCurrent(webview, pending2[i].ticket)) continue;
       if (!accepted) {
         this.deferredReplies.restore(webview, pending2.slice(i));
         return;
       }
+      this.deferredReplies.release(webview, pending2[i].ticket);
     }
   }
   /** Read-only view of the external-MCP manager — for the status-bar
@@ -57228,7 +57093,10 @@ var BridgeHost = class {
     this.mcpManager.dispose();
     void pluginLspManager.restart();
     unregisterShimWindow(this.sink);
-    for (const view of this.webviews) this.invokeDiagnostics.detach(view);
+    for (const view of this.webviews) {
+      this.invokeDiagnostics.detach(view);
+      this.deferredReplies.forget(view);
+    }
     this.webviews.clear();
   }
   /** Public event fan-out — push a host→renderer event (e.g. editor-selection)
@@ -57259,15 +57127,11 @@ var BridgeHost = class {
       void wv.postMessage(msg);
     }
   }
-  deferReply(source, entry) {
-    const evicted = this.deferredReplies.defer(source, entry);
-    if (evicted) {
-      console.warn("[claude-bridge] deferred invoke replies over the cap; oldest dropped");
-      evicted.flushed(false);
-    }
-  }
   async onMessage(msg, source) {
     if (msg?.kind === "invoke-diagnostic") {
+      if (msg.stage === "renderer-sent" || msg.stage === "renderer-ended") {
+        this.deferredReplies.observe(source, msg.generation, msg.stage === "renderer-ended");
+      }
       this.invokeDiagnostics.renderer(source, msg);
       return;
     }
@@ -57279,24 +57143,37 @@ var BridgeHost = class {
     }
     if (msg.kind === "invoke") {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation);
+      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id);
+      if (!ticket) {
+        await trace.reply(() => source.postMessage({
+          kind: "invoke-reply",
+          id: msg.id,
+          generation: msg.generation,
+          ok: false,
+          errorCode: "INVOKE_CAPACITY",
+          error: "Invoke rejected before execution: document, request ID or capacity unavailable"
+        }));
+        return;
+      }
       const reply = async (frame) => {
+        if (!this.deferredReplies.isCurrent(source, ticket)) return;
         const full = { kind: "invoke-reply", id: msg.id, generation: msg.generation, ...frame };
         const outcome = await trace.reply(() => source.postMessage(full));
-        if (outcome === "refused") this.deferReply(source, { frame: full, flushed: trace.deferred() });
+        if (outcome === "refused") this.deferredReplies.defer(source, { ticket, frame: full, flushed: trace.deferred() });
+        else this.deferredReplies.release(source, ticket);
       };
+      if (!ipcMain.hasHandler(msg.channel)) {
+        trace.handler("unregistered");
+        await reply({ ok: false, errorCode: "UNSUPPORTED_CHANNEL", error: `Unsupported invoke channel: ${msg.channel}` });
+        return;
+      }
       try {
         const result = await ipcMain.invokeHandler(msg.channel, this.event, ...args);
         trace.handler("resolved");
         await reply({ ok: true, result });
       } catch (err) {
-        if (!ipcMain.hasHandler(msg.channel)) {
-          trace.handler("unregistered");
-          console.warn("[claude-bridge] unimplemented invoke channel (see incident channelRef)");
-          await reply({ ok: true, result: null });
-        } else {
-          trace.handler("rejected");
-          await reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
-        }
+        trace.handler("rejected");
+        await reply({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     }
   }
