@@ -32,8 +32,7 @@ const fixtures: Record<string, unknown> = {
     error: { type: 'invalid_request_error', message: 'Missing bearer authentication in header' },
   },
   'oauth2.googleapis.com/token': { error: 'unsupported_grant_type', error_description: 'Invalid grant_type: ' },
-  'www.googleapis.com/oauth2/v1/tokeninfo': {
-    error: 'invalid_token',
+  'www.googleapis.com/oauth2/v3/tokeninfo': {
     error_description: 'Either access_token, id_token, or token_handle required',
   },
   'generativelanguage.googleapis.com/v1beta/models': {
@@ -88,7 +87,9 @@ describe.each(rows)('$url vendor evidence', (row) => {
   const body = fixtures[`${url.hostname}${url.pathname}`]
   it('recognizes the observed service denial without credentials', () => {
     expect(body).toBeDefined()
-    expect(serviceAnswered(row, response(row.expectedStatuses[0]!, body))).toBe(true)
+    const answer = response(row.expectedStatuses[0]!, body)
+    if (url.hostname === 'chatgpt.com') answer.headers['x-openai-proxy-wasm'] = 'v0.1'
+    expect(serviceAnswered(row, answer)).toBe(true)
   })
   it.each([200, 302, 403, 429, 500])('rejects a bare filter response HTTP %s', (status) => {
     expect(serviceAnswered(row, response(status, { error: 'Forbidden' }))).toBe(false)
@@ -114,4 +115,20 @@ it('extracts only bounded sanitized diagnostic fields and preserves MITM upstrea
     }),
   ).toContain('certificate expired')
   expect(serviceReason({ ...diagnostic, body: '<html>secret</html>' })).toBe('')
+})
+
+it('requires ChatGPT producer evidence and marks generic Google denials explicitly', () => {
+  const models = rows.find((row) => new URL(row.url).hostname === 'chatgpt.com')!
+  const answer = response(401, { detail: 'Unauthorized' })
+  expect(serviceAnswered(models, answer)).toBe(false)
+  answer.headers['x-openai-proxy-wasm'] = 'other'
+  expect(serviceAnswered(models, answer)).toBe(false)
+  answer.headers['x-openai-proxy-wasm'] = 'v0.1'
+  expect(serviceAnswered(models, answer)).toBe(true)
+  expect(rows.filter((row) => row.genericResponse).map((row) => row.url)).toEqual([
+    'https://oauth2.googleapis.com/token',
+    'https://www.googleapis.com/oauth2/v3/tokeninfo',
+    'https://oauth2.googleapis.com/token',
+    'https://www.googleapis.com/oauth2/v3/tokeninfo',
+  ])
 })

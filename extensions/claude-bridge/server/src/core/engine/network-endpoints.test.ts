@@ -12,6 +12,21 @@ import {
 } from './network-endpoints'
 
 const hosts = (rows: readonly { url: string }[]) => rows.filter((row) => row.url).map((row) => new URL(row.url).host)
+it('matches the installed Antigravity token-information operation and labels each Codex auth operation', () => {
+  const tokeninfo = antigravityEndpoints({ auth_method: 'consumer' }, '').find((row) =>
+    row.url.includes('www.googleapis.com'),
+  )
+  expect(tokeninfo).toMatchObject({
+    url: 'https://www.googleapis.com/oauth2/v3/tokeninfo',
+    method: 'GET',
+    genericResponse: true,
+  })
+  expect(
+    codexEndpoints({ auth_mode: 'chatgpt' })
+      .filter((row) => new URL(row.url).hostname === 'auth.openai.com')
+      .map((row) => row.displayLabel),
+  ).toEqual(['Sign-in code', 'Token polling', 'Token exchange'])
+})
 it('honors explicit Codex mode before stale keys and reports unknown modes', () => {
   expect(hosts(codexEndpoints({ auth_mode: 'chatgpt', OPENAI_API_KEY: 'fixture' }))).toEqual([
     'auth.openai.com',

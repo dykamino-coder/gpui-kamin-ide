@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { networkRowsByPriority, type NetworkRow, type NetworkRoute } from './network-check'
+import {
+  networkRowsByPriority,
+  networkAddressLabel,
+  networkProxyLabel,
+  networkErrorDetail,
+  type NetworkRow,
+  type NetworkRoute,
+} from './network-check'
 
 const route: NetworkRoute = {
   enabled: true,
@@ -57,4 +64,25 @@ it('puts failed required addresses before optional addresses without mutating re
     'optional-unchecked',
   ])
   expect(rows[0]!.id).toBe('optional-failed')
+})
+
+it('distinguishes visible and accessible device authorization operations', () => {
+  const labels = ['Sign-in code', 'Token polling', 'Token exchange'].map((displayLabel) =>
+    networkAddressLabel({ ...row('auth', true), url: 'https://auth.openai.com/oauth/token', displayLabel }),
+  )
+  expect(new Set(labels).size).toBe(3)
+  expect(labels).toEqual([
+    'auth.openai.com · Sign-in code',
+    'auth.openai.com · Token polling',
+    'auth.openai.com · Token exchange',
+  ])
+})
+it('names actual direct, mixed, proxy and pending routes', () => {
+  expect(networkProxyLabel({ ...route, enabled: false, applies: false })).toBe('Direct connection')
+  expect(networkProxyLabel({ ...route, mixed: true })).toBe('Mixed: direct and proxy proxy.example:8080')
+  expect(networkProxyLabel(route)).toBe('On proxy.example:8080')
+  expect(networkProxyLabel({ ...route, pending: true })).toBe('Checking routes…')
+})
+it.each(['HTTP_BODY_LIMIT', 'ECONNRESET', 'ETIMEDOUT'])('includes HTTP status in a failed-body tooltip: %s', (code) => {
+  expect(networkErrorDetail({ ...row('auth', true, false).result!, status: 401, code })).toContain('HTTP 401')
 })

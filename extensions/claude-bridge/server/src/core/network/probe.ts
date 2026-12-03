@@ -6,7 +6,7 @@ import tls from 'node:tls'
 import { performance } from 'node:perf_hooks'
 import type { NetworkEndpoint, NetworkResult, NetworkStage } from '../../shared/network-check'
 import { effectiveProxy, type NetworkTransport } from './transport'
-import { serviceAnswered, serviceReason, serviceResponse } from './response'
+import { serviceAnswered, serviceReason, serviceResponse, type ServiceResponse } from './response'
 
 export function sanitizeNetworkError(text: string, proxy?: string): string {
   let clean = text
@@ -63,9 +63,16 @@ function connected(socket: net.Socket, event: 'connect' | 'secureConnect'): Prom
   })
 }
 
-function responseHead(socket: net.Socket, request: string): Promise<{ status: number; text: string }> {
+function responseHead(
+  socket: net.Socket,
+  request: string,
+  onStatus: (status: number) => void,
+): Promise<ServiceResponse> {
   return new Promise((resolve, reject) => {
     let data = Buffer.alloc(0)
+    let answer: ServiceResponse | undefined
+    let length: number | undefined
+    let chunked = false
     const clean = () => {
       socket.off('data', chunk).off('error', fail).off('end', end)
     }
@@ -73,23 +80,77 @@ function responseHead(socket: net.Socket, request: string): Promise<{ status: nu
       clean()
       reject(error)
     }
-    const end = () =>
-      fail(Object.assign(new Error('Connection closed before an HTTP response'), { code: 'ECONNRESET' }))
+    const finish = (body: Buffer) => {
+      clean()
+      resolve({ ...answer!, body: body.toString('utf8') })
+    }
+    const body = (ended = false) => {
+      if (data.length > 65536) {
+        fail(Object.assign(new Error('Proxy response exceeds 64 KiB'), { code: 'HTTP_BODY_LIMIT' }))
+      } else if (chunked) {
+        const parts: Buffer[] = []
+        let offset = 0
+        while (offset < data.length) {
+          const line = data.indexOf('\r\n', offset)
+          if (line < 0) break
+          const rawSize = data.subarray(offset, line).toString('ascii').split(';')[0]!
+          const size = parseInt(rawSize, 16)
+          if (!/^[0-9a-f]+$/i.test(rawSize) || !Number.isSafeInteger(size)) {
+            fail(Object.assign(new Error('Invalid proxy chunk size'), { code: 'HTTP_PARSE_ERROR' }))
+            return
+          }
+          if (size === 0) {
+            finish(Buffer.concat(parts))
+            return
+          }
+          if (line + 2 + size + 2 > data.length) break
+          parts.push(data.subarray(line + 2, line + 2 + size))
+          offset = line + 2 + size + 2
+        }
+        if (ended) fail(Object.assign(new Error('Truncated proxy response'), { code: 'ECONNRESET' }))
+      } else if (length !== undefined && data.length >= length) finish(data.subarray(0, length))
+      else if (ended) {
+        if (length === undefined) finish(data)
+        else fail(Object.assign(new Error('Truncated proxy response'), { code: 'ECONNRESET' }))
+      }
+    }
+    const end = () => {
+      if (answer) body(true)
+      else fail(Object.assign(new Error('Connection closed before an HTTP response'), { code: 'ECONNRESET' }))
+    }
     const chunk = (part: Buffer) => {
       data = Buffer.concat([data, part])
+      if (answer) {
+        body()
+        return
+      }
       const boundary = data.indexOf('\r\n\r\n')
       if (boundary < 0 && data.length <= 32768) return
       const first = data.toString('latin1').split('\r\n', 1)[0] || ''
       const match = first.match(/^HTTP\/1\.[01] (\d{3})(?: (.*))?$/)
-      clean()
-      if (!match || boundary < 0) {
-        reject(Object.assign(new Error('Invalid or oversized HTTP response headers'), { code: 'HTTP_PARSE_ERROR' }))
+      if (!match || boundary < 0 || boundary > 32768) {
+        fail(Object.assign(new Error('Invalid or oversized HTTP response headers'), { code: 'HTTP_PARSE_ERROR' }))
         return
       }
       // CONNECT must not consume bytes belonging to the next TLS handshake.
       const rest = data.subarray(boundary + 4)
-      if (rest.length) socket.unshift(rest)
-      resolve({ status: Number(match[1]), text: match[2] || '' })
+      answer = { status: Number(match[1]), text: match[2] || '', headers: {}, body: '' }
+      onStatus(answer.status)
+      for (const line of data.subarray(0, boundary).toString('latin1').split('\r\n').slice(1)) {
+        const colon = line.indexOf(':')
+        if (colon > 0) answer.headers[line.slice(0, colon).toLowerCase()] = line.slice(colon + 1).trim()
+      }
+      if (answer.status >= 200 && answer.status < 300) {
+        clean()
+        if (rest.length) socket.unshift(rest)
+        resolve(answer)
+      } else {
+        data = rest
+        const rawLength = answer.headers['content-length']
+        length = rawLength !== undefined && /^\d+$/.test(String(rawLength)) ? Number(rawLength) : undefined
+        chunked = /\bchunked\b/i.test(String(answer.headers['transfer-encoding'] || ''))
+        body()
+      }
     }
     socket.on('data', chunk).once('error', fail).once('end', end)
     socket.write(request)
@@ -226,14 +287,25 @@ export async function probeAddress(
               ? `Proxy-Authorization: Basic ${Buffer.from(`${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`).toString('base64')}\r\n`
               : ''
           const answer = await waitFor(
-            responseHead(socket, `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${auth}\r\n`),
+            responseHead(
+              socket,
+              `CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\nAccept-Encoding: identity\r\n${auth}\r\n`,
+              (status) => {
+                if (status < 200 || status >= 300) result.status = status
+              },
+            ),
             signal,
           )
           if (answer.status < 200 || answer.status >= 300) {
             result.status = answer.status
-            throw Object.assign(new Error(`Proxy CONNECT returned ${answer.status} ${answer.text}`), {
-              code: String(answer.status),
-            })
+            throw Object.assign(
+              new Error(
+                `Proxy CONNECT returned ${answer.status} ${answer.text}${serviceReason(answer) ? ` · ${serviceReason(answer)}` : ''}`,
+              ),
+              {
+                code: String(answer.status),
+              },
+            )
           }
         }
         if (url.protocol === 'https:') socket = await secure(socket, url.hostname.replace(/^\[|\]$/g, ''), true)
@@ -257,6 +329,7 @@ export async function probeAddress(
             },
           )
         result.reachable = true
+        result.serviceConfirmed = !endpoint.genericResponse
         result.code = null
         result.error = null
         break

@@ -24,15 +24,16 @@ export async function networkInventory(): Promise<NetworkInventory[]> {
   )
 }
 
-function proxySummary(inventory: NetworkInventory[]): NetworkRoute {
-  const routes = inventory.map((group) => publicRoute(group.transport))
-  const enabled = routes.filter((route) => route.enabled)
+function proxySummary(routes: NetworkRoute[], pending = false): NetworkRoute {
+  const enabled = routes.filter((route) => route.applies)
   return {
     enabled: enabled.length > 0,
     address: enabled.length ? [...new Set(enabled.map((route) => route.address))].join(', ') : null,
     source: enabled.length ? [...new Set(enabled.map((route) => route.source))].join('; ') : 'None',
     applies: enabled.length > 0,
     tlsVerify: routes.every((route) => route.tlsVerify),
+    mixed: enabled.length > 0 && enabled.length < routes.length,
+    pending,
   }
 }
 
@@ -41,14 +42,12 @@ function proxySummary(inventory: NetworkInventory[]): NetworkRoute {
 export class NetworkCheck {
   private snapshot: NetworkSnapshot | null = null
   private pending: Promise<NetworkSnapshot> | null = null
-  private routeConfiguration = ''
 
   constructor(
     private readonly inventory = networkInventory,
     private readonly probe = probeAddress,
     private readonly concurrency = 6,
     private readonly deadlineMs = 40_000,
-    private readonly currentProxy?: () => NetworkRoute,
   ) {}
 
   private async prepare(): Promise<{ snapshot: NetworkSnapshot; inventory: NetworkInventory[] }> {
@@ -76,7 +75,7 @@ export class NetworkCheck {
         startedAt: null,
         finishedAt: null,
         groups,
-        currentProxy: this.currentProxy?.() ?? proxySummary(inventory),
+        currentProxy: proxySummary([], true),
       },
     }
   }
@@ -92,10 +91,7 @@ export class NetworkCheck {
         if (JSON.stringify(addresses(prepared.snapshot)) !== JSON.stringify(addresses(this.snapshot)))
           this.snapshot = prepared.snapshot
       }
-      // Proxy settings may change between runs; show the current route while
-      // retaining the route actually used beside each historical result.
-      const configured = this.currentProxy?.() ?? proxySummary(await this.inventory())
-      if (JSON.stringify(configured) !== this.routeConfiguration) this.snapshot.currentProxy = configured
+      // Results and their route summary belong to the same completed run.
       return this.snapshot
     }
     return (await this.prepare()).snapshot
@@ -111,7 +107,6 @@ export class NetworkCheck {
         snapshot.startedAt = new Date().toISOString()
         for (const group of snapshot.groups) for (const row of group.rows) if (!row.notice) row.state = 'queued'
         this.snapshot = snapshot
-        this.routeConfiguration = JSON.stringify(snapshot.currentProxy)
         void this.run(snapshot, inventory)
         return snapshot
       })
@@ -129,7 +124,7 @@ export class NetworkCheck {
     )
     const opened = new Map<NetworkTransport, Promise<NetworkTransport>>()
     const cleanup: (() => Promise<void>)[] = []
-    const actualInventory = inventory.map((group) => ({ ...group }))
+    const actualRoutes = new Map<string, NetworkRoute>()
     const materialize = (transport: NetworkTransport): Promise<NetworkTransport> => {
       let pending = opened.get(transport)
       if (!pending) {
@@ -155,23 +150,21 @@ export class NetworkCheck {
       return pending
     }
     const work = snapshot.groups.flatMap((group, i) =>
-      group.rows
-        .filter((row) => !row.notice)
-        .map((row) => ({ row, group, index: i, transport: inventory[i]!.transport })),
+      group.rows.filter((row) => !row.notice).map((row) => ({ row, group, transport: inventory[i]!.transport })),
     )
     let next = 0
     try {
       await Promise.all(
         Array.from({ length: Math.min(this.concurrency, work.length) }, async () => {
           while (next < work.length) {
-            const { row, group, index, transport } = work[next++]!
+            const { row, group, transport } = work[next++]!
             row.state = 'running'
             try {
               const actual = await materialize(transport)
-              actualInventory[index]!.transport = actual
               group.route = publicRoute(actual)
-              snapshot.currentProxy = this.currentProxy?.() ?? proxySummary(actualInventory)
               row.route = publicRoute(actual, new URL(row.url))
+              actualRoutes.set(row.id, row.route)
+              snapshot.currentProxy = proxySummary([...actualRoutes.values()])
               row.result = await this.probe(row, actual, controller.signal)
             } catch (error) {
               row.result = {
@@ -200,6 +193,7 @@ export class NetworkCheck {
     } finally {
       clearTimeout(timer)
       await Promise.allSettled(cleanup.map((close) => close()))
+      snapshot.currentProxy = proxySummary([...actualRoutes.values()])
       snapshot.running = false
       snapshot.finishedAt = new Date().toISOString()
     }

@@ -5,6 +5,9 @@ export type NetworkStage =
 export interface NetworkEndpoint {
   url: string
   purpose: string
+  displayLabel?: string
+  /** The anonymous reply has no reliable manufacturer-specific evidence. */
+  genericResponse?: boolean
   required: boolean
   actor: 'server' | 'admin-browser'
   method: 'GET' | 'POST'
@@ -23,6 +26,8 @@ export interface NetworkRoute {
   applies: boolean
   tlsVerify: boolean
   chain?: string
+  mixed?: boolean
+  pending?: boolean
 }
 export interface NetworkCertificate {
   subject: string
@@ -35,6 +40,7 @@ export interface NetworkCertificate {
 }
 export interface NetworkResult {
   reachable: boolean
+  serviceConfirmed?: boolean
   stage: NetworkStage
   code: string | null
   error: string | null
@@ -69,7 +75,20 @@ export interface NetworkSnapshot {
 }
 
 export function networkErrorDetail(result: NetworkResult): string {
-  return [result.stage, result.code, result.error].filter(Boolean).join(' · ')
+  return [result.stage, result.status !== null ? `HTTP ${result.status}` : null, result.code, result.error]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+export function networkAddressLabel(row: NetworkEndpoint): string {
+  const host = row.notice || new URL(row.url).host
+  return row.displayLabel ? `${host} · ${row.displayLabel}` : host
+}
+
+export function networkProxyLabel(route: NetworkRoute): string {
+  if (route.pending) return 'Checking routes…'
+  if (route.mixed) return `Mixed: direct and proxy ${route.address}`
+  return route.applies ? `On ${route.address}` : 'Direct connection'
 }
 
 export function networkRowsByPriority(rows: readonly NetworkRow[]): NetworkRow[] {

@@ -5,7 +5,7 @@ import net from 'node:net'
 import { webcrypto } from 'node:crypto'
 import * as x509 from '@peculiar/x509'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { NetworkEndpoint } from '../../shared/network-check'
+import { networkErrorDetail, type NetworkEndpoint } from '../../shared/network-check'
 import { mintLeafCert } from '../proxy/leaf-cert'
 import { probeAddress, sanitizeNetworkError } from './probe'
 import { publicRoute, type NetworkTransport } from './transport'
@@ -17,10 +17,12 @@ vi.mock('../config/settings', () => ({
 }))
 const dnsState = vi.hoisted(() => ({ multi: false, duplicate: false }))
 let requests = 0
+let denial = ''
 afterEach(() => {
   dnsState.multi = false
   dnsState.duplicate = false
   requests = 0
+  denial = ''
 })
 vi.mock('node:dns/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:dns/promises')>()
@@ -84,6 +86,12 @@ beforeAll(async () => {
     received = { method: req.method, url: req.url, headers: req.headers }
     requests++
     if (req.url === '/stall') return
+    if (req.url === '/truncated' || req.url === '/body-stall') {
+      res.writeHead(401, { 'content-type': 'application/json', 'content-length': 1000 })
+      res.write('{"error":')
+      if (req.url === '/truncated') setTimeout(() => res.destroy(), 10)
+      return
+    }
     if (req.url === '/oversized') {
       res.writeHead(401, { 'content-type': 'application/json' }).end('x'.repeat(65537))
       return
@@ -102,7 +110,7 @@ beforeAll(async () => {
   proxy = http.createServer()
   proxy.on('connect', (req, socket: net.Socket, head) => {
     if (req.headers['proxy-authorization'] !== `Basic ${Buffer.from('user:private-password').toString('base64')}`) {
-      socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n')
+      socket.end(denial || 'HTTP/1.1 407 Proxy Authentication Required\r\n\r\n')
       return
     }
     const upstream = net.connect(Number(req.url?.split(':').at(-1)), '127.0.0.1', () => {
@@ -198,6 +206,22 @@ describe.each([false, true])('network outcome classes, proxy=%s', (proxied) => {
     expect(result).toMatchObject({ reachable: false, stage: 'HTTP', code: 'ETIMEDOUT' })
     expect(result.elapsedMs).toBeLessThan(1500)
   })
+  it('sends bodyless GET without Content-Length and requests an uncompressed response', async () => {
+    expect((await check(address('401'), route(proxied))).reachable).toBe(true)
+    expect(received.headers['content-length']).toBeUndefined()
+    expect(received.headers['accept-encoding']).toBe('identity')
+  })
+  it.each(['truncated', 'body-stall', 'oversized'])(
+    'retains status in the tooltip after a body failure: %s',
+    async (path) => {
+      const result = await check(address(path), route(proxied), undefined, 200)
+      expect(result).toMatchObject({ reachable: false, stage: 'HTTP', status: 401 })
+      expect(networkErrorDetail(result)).toContain('HTTP 401')
+      expect(result.code).toBe(
+        path === 'oversized' ? 'HTTP_BODY_LIMIT' : path === 'body-stall' ? 'ETIMEDOUT' : 'ECONNRESET',
+      )
+    },
+  )
   it('parses chunked vendor JSON', async () => {
     expect(await check(address('chunked'), route(proxied))).toMatchObject({ reachable: true, status: 401 })
   })
@@ -273,6 +297,8 @@ it('uses the registry operation without engine credentials', async () => {
   const endpoint = { ...target(address('401')), method: 'POST' as const, body: '{}' }
   expect((await probeAddress(endpoint, route(true))).reachable).toBe(true)
   expect(received).toMatchObject({ method: 'POST', url: '/401' })
+  expect(received.headers['content-length']).toBe('2')
+  expect(received.headers['accept-encoding']).toBe('identity')
   expect(received.headers.authorization).toBeUndefined()
   expect(received.headers.cookie).toBeUndefined()
   expect(received.headers['proxy-authorization']).toBeUndefined()
@@ -294,5 +320,29 @@ it('rejects an expected status without the endpoint vendor evidence', async () =
     reachable: false,
     status: 401,
     code: 'HTTP_SERVICE_MISMATCH',
+  })
+})
+
+it.each(['length', 'chunked', 'close'])('shows a sanitized CONNECT denial body, framing=%s', async (framing) => {
+  const body = 'Upstream connection refused; Bearer private-token'
+  const headers =
+    framing === 'length'
+      ? `Content-Length: ${Buffer.byteLength(body)}\r\n`
+      : framing === 'chunked'
+        ? 'Transfer-Encoding: chunked\r\n'
+        : ''
+  const payload = framing === 'chunked' ? `${Buffer.byteLength(body).toString(16)}\r\n${body}\r\n0\r\n\r\n` : body
+  denial = `HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\n${headers}\r\n${payload}`
+  const result = await check(address(), { ...route(true), proxy: `http://127.0.0.1:${proxyPort}` })
+  expect(result).toMatchObject({ reachable: false, stage: 'Proxy CONNECT', status: 502, code: '502' })
+  expect(result.error).toContain('Upstream connection refused')
+  expect(result.error).not.toContain('private-token')
+  expect(networkErrorDetail(result)).toContain('HTTP 502')
+})
+it.each([false, true])('only confirms a service with non-generic evidence, generic=%s', async (genericResponse) => {
+  expect(await probeAddress({ ...target(address('401')), genericResponse }, route(false))).toMatchObject({
+    reachable: true,
+    serviceConfirmed: !genericResponse,
+    status: 401,
   })
 })

@@ -12,7 +12,6 @@ vi.mock('../config/settings', () => ({
   injectProxyEnv: () => {},
 }))
 const transport = { source: 'None', noProxy: '', tlsVerify: true, tlsOptions: () => ({ rejectUnauthorized: true }) }
-const currentProxy = () => ({ enabled: false, address: null, source: 'None', applies: false, tlsVerify: true })
 const result: NetworkResult = {
   reachable: true,
   stage: 'HTTP',
@@ -72,7 +71,7 @@ it('uses identical idle/running/completed row contracts for every registry engin
     await barrier
     return result
   })
-  const service = new NetworkCheck(inventory, probe, 6, 1000, currentProxy)
+  const service = new NetworkCheck(inventory, probe, 6, 1000)
   const idle = await service.get()
   expect(idle.groups.map((group) => group.rows[0]?.state)).toEqual(ADMIN_ENGINES.map(() => 'idle'))
   const [first, second] = await Promise.all([service.start(), service.start()])
@@ -97,14 +96,14 @@ it('limits concurrency and aborts the entire run, including queued addresses', a
     active--
     return { ...result, reachable: false, code: 'ETIMEDOUT', error: 'Run deadline exceeded' }
   })
-  const service = new NetworkCheck(inventory, probe, 1, 30, currentProxy)
+  const service = new NetworkCheck(inventory, probe, 1, 30)
   const snapshot = await service.start()
   await vi.waitFor(() => expect(snapshot.running).toBe(false))
   expect(peak).toBe(1)
   await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(ADMIN_ENGINES.length))
   expect(snapshot.groups.every((group) => group.rows[0]?.result?.code === 'ETIMEDOUT')).toBe(true)
 })
-it('summarizes every driver proxy and refreshes settings without rewriting historical routes', async () => {
+it('summarizes actual mixed routes and replaces them only on the next run', async () => {
   let proxy = 'http://user:secret@proxy.test:8080'
   const items = async () =>
     (await inventory()).map((group, index) => ({
@@ -112,20 +111,24 @@ it('summarizes every driver proxy and refreshes settings without rewriting histo
       transport: { ...transport, proxy: index === 1 ? proxy : undefined, source: 'Environment: ALL_PROXY' },
     }))
   const service = new NetworkCheck(items, async () => result)
-  expect((await service.get()).currentProxy).toMatchObject({ enabled: true, address: 'proxy.test:8080' })
+  expect((await service.get()).currentProxy.pending).toBe(true)
   const snapshot = await service.start()
   await vi.waitFor(() => expect(snapshot.running).toBe(false))
   proxy = ''
   const refreshed = await service.get()
-  expect(refreshed.currentProxy.enabled).toBe(false)
+  expect(refreshed.currentProxy).toMatchObject({ enabled: true, address: 'proxy.test:8080', mixed: true })
   expect(refreshed.groups[1]?.rows[0]?.route.address).toBe('proxy.test:8080')
   expect(JSON.stringify(refreshed)).not.toContain('secret')
+  const next = await service.start()
+  await vi.waitFor(() => expect(next.running).toBe(false))
+  expect(next.currentProxy).toMatchObject({ enabled: false, applies: false, mixed: false, pending: false })
+  expect(next.groups.every((group) => !group.rows[0]?.route.applies)).toBe(true)
 })
 it('invalidates completed results when account mode changes the origin inventory', async () => {
   let url = 'https://subscription.test/'
   const items = async () =>
     (await inventory()).map((group) => ({ ...group, endpoints: [{ ...group.endpoints[0]!, url }] }))
-  const service = new NetworkCheck(items, async () => result, 6, 1000, currentProxy)
+  const service = new NetworkCheck(items, async () => result, 6, 1000)
   const completed = await service.start()
   await vi.waitFor(() => expect(completed.running).toBe(false))
   expect((await service.get()).id).toBe(completed.id)
@@ -152,7 +155,6 @@ it('exposes only admin GET/POST and coalesces repeated POST requests', async () 
     },
     6,
     1000,
-    currentProxy,
   )
   const app = new Hono()
   app.use('*', async (c, next) => {
@@ -263,4 +265,17 @@ it('bounds interception startup and closes a late proxy handle', async () => {
   expect(snapshot.groups[0]?.rows[0]?.result?.code).toBe('ETIMEDOUT')
   release({ transport, close })
   await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+})
+
+it('summarizes configured proxy plus NO_PROXY=* as a direct connection', async () => {
+  const items = async () =>
+    (await inventory()).map((group) => ({
+      ...group,
+      transport: { ...transport, proxy: 'http://proxy.test:8080', noProxy: '*' },
+    }))
+  const service = new NetworkCheck(items, async () => result)
+  const snapshot = await service.start()
+  await vi.waitFor(() => expect(snapshot.running).toBe(false))
+  expect(snapshot.groups.every((group) => !group.rows[0]?.route.applies)).toBe(true)
+  expect(snapshot.currentProxy).toMatchObject({ enabled: false, applies: false, address: null, mixed: false })
 })

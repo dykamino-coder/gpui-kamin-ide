@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   networkErrorDetail,
+  networkAddressLabel,
+  networkProxyLabel,
   networkRowsByPriority,
-  type NetworkRoute,
   type NetworkRow,
   type NetworkSnapshot,
 } from '../../../../shared/network-check'
@@ -10,9 +11,7 @@ import { EngineIcon } from './EngineCards'
 import { api } from '../../services/api-client'
 import styles from './NetworkCheckModal.module.css'
 
-function proxyLabel(route: NetworkRoute): string {
-  return route.enabled ? `On ${route.address}` : 'Off'
-}
+const proxyLabel = networkProxyLabel
 
 function AddressRow({ row }: { row: NetworkRow }) {
   const [open, setOpen] = useState(false)
@@ -21,24 +20,35 @@ function AddressRow({ row }: { row: NetworkRow }) {
   const tooltip = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ top: 0, left: 0 })
   const result = row.result
-  const status = row.state === 'done' ? (result?.reachable ? 'reachable' : 'unavailable') : row.state
+  const status =
+    row.state === 'done'
+      ? result?.reachable
+        ? result.serviceConfirmed === false
+          ? 'unconfirmed'
+          : 'reachable'
+        : 'unavailable'
+      : row.state
   const icon =
     status === 'reachable'
       ? 'fa-check'
-      : status === 'unavailable'
-        ? 'fa-xmark'
-        : status === 'running' || status === 'queued'
-          ? 'fa-spinner fa-spin'
-          : 'fa-circle'
+      : status === 'unconfirmed'
+        ? 'fa-circle-question'
+        : status === 'unavailable'
+          ? 'fa-xmark'
+          : status === 'running' || status === 'queued'
+            ? 'fa-spinner fa-spin'
+            : 'fa-circle'
   const label =
     status === 'reachable'
       ? 'Reachable'
-      : status === 'unavailable'
-        ? 'Unavailable'
-        : status === 'idle'
-          ? 'Not checked'
-          : 'Checking'
-  const host = row.notice || new URL(row.url).host
+      : status === 'unconfirmed'
+        ? 'Generic response; service not confirmed'
+        : status === 'unavailable'
+          ? 'Unavailable'
+          : status === 'idle'
+            ? 'Not checked'
+            : 'Checking'
+  const host = networkAddressLabel(row)
   useEffect(() => {
     if (!open) return
     const place = () => {
@@ -88,7 +98,7 @@ function AddressRow({ row }: { row: NetworkRow }) {
         <strong>
           {result
             ? result.reachable
-              ? `${result.elapsedMs} ms${result.status !== null ? ` · HTTP ${result.status}` : ''}`
+              ? `${result.serviceConfirmed === false ? `${label} · ` : ''}${result.elapsedMs} ms${result.status !== null ? ` · HTTP ${result.status}` : ''}`
               : networkErrorDetail(result)
             : label}
         </strong>
