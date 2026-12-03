@@ -14,7 +14,8 @@ import { archiveTranscript, readArchiveMeta, restoreArchivedTranscript } from '.
 import { NO_REPAIR, repairJsonlTail, type JsonlRepairStats } from './jsonl-repair'
 import { transcriptEngine } from './transcript-engine'
 import { MANIFEST_FILE } from '../conversation/manifest'
-import { readJsonlLines, readRange } from './jsonl-lines'
+import { readJsonlLines } from './jsonl-lines'
+import { isTranscriptRecord } from '../../shared/jsonl-record'
 
 export type { JsonlRepairStats } from './jsonl-repair'
 
@@ -223,8 +224,8 @@ export async function repairJsonl(jsonlPath: string): Promise<JsonlRepairStats> 
  * самый свежий файл каталога — резюмим его же.
  *
  * Проба «кандидат — потомок X»: форк копирует историю, значит либо есть
- * пересечение uuid с X, либо кандидат начинается не позже X. Чужая беседа в
- * том же каталоге стартует позже и uuid не разделяет. Не уверены — null
+ * пересечение UUID записей верхнего уровня с X. Время и вложенные UUID
+ * не доказывают родство. Не уверены — null
  * (fail-safe: резюмим что просили).
  */
 export async function resolveNewestInChain(settingsDir: string, conversationId: string): Promise<string | null> {
@@ -263,19 +264,23 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
       const ac = new AbortController()
       try {
         for await (const line of readJsonlLines(p, { signal: ac.signal })) {
-          const m = line.text.match(/"uuid":"([0-9a-f-]{36})"/)
-          if (m?.[1]) out.add(m[1])
+          let record: unknown
+          try {
+            record = JSON.parse(line.text)
+          } catch {
+            continue // An incomplete record cannot establish ancestry.
+          }
+          if (isTranscriptRecord(record)) {
+            const uuid = (record as { uuid?: unknown }).uuid
+            if (typeof uuid === 'string') out.add(uuid)
+          }
           if (out.size >= max) break
         }
-      } catch {
-        /* unreadable — what we have is the answer */
+      } catch (error) {
+        warnLog('Cannot inspect transcript ancestry', { file: p, error: String(error) })
+        out.clear()
       }
       return out
-    }
-    const firstTs = async (p: string): Promise<string | null> => {
-      const head = (await readRange(p, 0, 64 * 1024)).toString('utf8')
-      const m = head.match(/"timestamp":"([^"]+)"/)
-      return m?.[1] ?? null
     }
     const candPath = path.join(dir, `${newest.id}.jsonl`)
     if (transcriptEngine(candPath) === 'antigravity') return null
@@ -287,11 +292,6 @@ export async function resolveNewestInChain(settingsDir: string, conversationId: 
         related = true
         break
       }
-    }
-    if (!related) {
-      const bt = await firstTs(basePath)
-      const ct = await firstTs(candPath)
-      related = bt !== null && ct !== null && ct <= bt
     }
     return related ? newest.id : null
   } catch (e) {

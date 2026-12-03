@@ -6,6 +6,8 @@
 // each have one fix on the Bridge side, so the user-facing text names it.
 // ============================================================================
 
+import type { RetireReason } from './codex-host'
+
 export type CodexErrorKind =
   'login-required' | 'unauthorized' | 'proxy-auth' | 'proxy-denied' | 'region-blocked' | 'tls' | 'network' | 'other'
 
@@ -86,9 +88,13 @@ export function loginRequired(): CodexErrorInfo {
 /** A codex error of a chat whose app-server the Codex terminal replaced
  *  (`retired`): a sign-in failure there is that replacement, not an expired
  *  sign-in, and says whether an account is left to continue on. */
-export function describeCodexErrorOnHost(text: string, retired: 'account-changed' | 'signed-out' | undefined): string {
+export function describeCodexErrorOnHost(text: string, retired: RetireReason | undefined): string {
   const info = classifyCodexError(text)
-  if (!retired || (info.kind !== 'unauthorized' && info.kind !== 'login-required')) return describeCodexError(info)
+  if (
+    (retired !== 'account-changed' && retired !== 'signed-out') ||
+    (info.kind !== 'unauthorized' && info.kind !== 'login-required')
+  )
+    return describeCodexError(info)
   return `${retired === 'signed-out' ? ACCOUNT_SIGNED_OUT : ACCOUNT_CHANGED} (${info.detail})`
 }
 

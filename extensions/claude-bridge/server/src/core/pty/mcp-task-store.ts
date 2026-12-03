@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { TaskAdmissionError, TaskPersistenceQueueError } from './mcp-task-admission'
+import { errorLog } from '../logging'
 
 // Sized for one server's ceiling of about 50 Bridge sessions. Commands run on the
 // users' machines, so a working task costs the server only its record.
@@ -105,38 +106,52 @@ export class McpTaskStore {
     if (this.loaded) return
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
     const files = (await fs.readdir(this.directory)).filter((name) => /^[a-f0-9-]{36}\.json$/.test(name))
-    if (files.length > TASK_LIMITS.retained) throw new Error('Task storage capacity exceeded')
     const loaded = new Map<string, TaskRecord>()
     const sizes = new Map<string, number>()
     let bytes = 0
     for (const name of files) {
       const file = path.join(this.directory, name)
-      const size = (await fs.stat(file)).size
-      bytes += size
-      if (size > TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192 || bytes > TASK_LIMITS.bytes)
-        throw new Error('Task storage byte capacity exceeded')
-      const task = JSON.parse(await fs.readFile(file, 'utf8')) as TaskRecord
-      if (
-        task.taskId + '.json' !== name ||
-        typeof task.owner !== 'string' ||
-        typeof task.toolName !== 'string' ||
-        !task.input ||
-        typeof task.input !== 'object' ||
-        Array.isArray(task.input) ||
-        !Number.isFinite(Date.parse(task.createdAt)) ||
-        !Number.isFinite(task.ttlMs) ||
-        task.ttlMs <= 0 ||
-        task.ttlMs > TASK_LIMITS.ttlMs ||
-        (task.executionDeadlineMs !== undefined &&
-          (!Number.isFinite(task.executionDeadlineMs) ||
-            task.executionDeadlineMs > Date.parse(task.createdAt) + task.ttlMs ||
-            task.executionDeadlineMs < Date.parse(task.createdAt))) ||
-        !['working', 'completed', 'failed', 'cancelled'].includes(task.status)
-      )
-        throw new Error('Invalid task record')
-      loaded.set(task.taskId, this.metadata(task))
-      sizes.set(task.taskId, size)
+      try {
+        const size = (await fs.stat(file)).size
+        if (size > TASK_LIMITS.resultBytes + TASK_LIMITS.inputBytes + 8192)
+          throw new Error('Task storage byte capacity exceeded')
+        const task = JSON.parse(await fs.readFile(file, 'utf8')) as TaskRecord
+        if (
+          !task ||
+          task.taskId + '.json' !== name ||
+          typeof task.owner !== 'string' ||
+          typeof task.toolName !== 'string' ||
+          !task.input ||
+          typeof task.input !== 'object' ||
+          Array.isArray(task.input) ||
+          !Number.isFinite(Date.parse(task.createdAt)) ||
+          !Number.isFinite(task.ttlMs) ||
+          task.ttlMs <= 0 ||
+          task.ttlMs > TASK_LIMITS.ttlMs ||
+          (task.executionDeadlineMs !== undefined &&
+            (!Number.isFinite(task.executionDeadlineMs) ||
+              task.executionDeadlineMs > Date.parse(task.createdAt) + task.ttlMs ||
+              task.executionDeadlineMs < Date.parse(task.createdAt))) ||
+          !['working', 'completed', 'failed', 'cancelled'].includes(task.status)
+        )
+          throw new Error('Invalid task record')
+        loaded.set(task.taskId, this.metadata(task))
+        sizes.set(task.taskId, size)
+        bytes += size
+      } catch (error) {
+        errorLog('Task record unavailable; isolating from delivery', { file, error: String(error) })
+        try {
+          await fs.rename(file, file + '.invalid')
+        } catch (quarantineError) {
+          errorLog('Task record quarantine failed; retained for retry after restart', {
+            file,
+            error: String(quarantineError),
+          })
+        }
+      }
     }
+    if (loaded.size > TASK_LIMITS.retained || bytes > TASK_LIMITS.bytes)
+      throw new Error('Task storage capacity exceeded')
     this.records = loaded
     this.sizes = sizes
     this.bytes = bytes
@@ -145,7 +160,11 @@ export class McpTaskStore {
   private async expire(): Promise<void> {
     for (const [id, task] of this.records) {
       if (this.now() < Date.parse(task.createdAt) + task.ttlMs) continue
-      await this.remove(id)
+      try {
+        await this.remove(id)
+      } catch (error) {
+        errorLog('Task expiry failed; will retry', { taskId: id, error: String(error) })
+      }
     }
   }
   private async remove(id: string): Promise<void> {

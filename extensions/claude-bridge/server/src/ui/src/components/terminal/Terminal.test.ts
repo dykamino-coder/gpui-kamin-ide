@@ -49,6 +49,10 @@ const h = vi.hoisted(() => {
     container,
     clipboard,
     refs: 0,
+    refOverrides: {} as Record<number, unknown>,
+    effectIndex: 0,
+    delayedEffects: new Set<number>(),
+    pendingEffects: [] as Array<() => void>,
     states: 0,
     stateOverrides: {} as Record<number, unknown>,
     setters: [] as Array<ReturnType<typeof vi.fn>>,
@@ -77,14 +81,19 @@ vi.mock('preact/jsx-dev-runtime', () => ({
   jsxDEV: (type: unknown, props: unknown) => ({ type, props }),
 }))
 vi.mock('preact/hooks', () => ({
-  useRef: (value: unknown) => ({ current: h.refs++ === 0 ? h.container : value }),
+  useRef: (value: unknown) => {
+    const index = h.refs++
+    return { current: index in h.refOverrides ? h.refOverrides[index] : index === 0 ? h.container : value }
+  },
   useState: (value: unknown) => {
     const set = vi.fn()
     h.setters[h.states] = set
     return [h.stateOverrides[h.states++] ?? value, set]
   },
   useEffect: (fn: () => () => void) => {
-    h.effects.push(fn() ?? (() => {}))
+    const run = () => h.effects.push(fn() ?? (() => {}))
+    if (h.delayedEffects.has(h.effectIndex++)) h.pendingEffects.push(run)
+    else run()
   },
 }))
 vi.mock('@xterm/xterm', () => ({
@@ -172,6 +181,10 @@ beforeEach(() => {
   vi.spyOn(api, 'getEngines').mockResolvedValue({ engines: [] })
   vi.useFakeTimers()
   h.refs = 0
+  h.refOverrides = {}
+  h.effectIndex = 0
+  h.delayedEffects.clear()
+  h.pendingEffects = []
   h.states = 0
   h.stateOverrides = {}
   dashboardEngines.value = ADMIN_ENGINES.map((entry) => ({
@@ -279,6 +292,22 @@ describe('dashboard terminal shared console integration', () => {
       }
     }
   }
+
+  it('honors the rendered engine before its selection effect runs', async () => {
+    // A render after inventory arrival still has the preceding null ref.
+    dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
+    h.refOverrides = { 7: null }
+    h.delayedEffects.add(1)
+    const tree = Terminal()
+    button(tree, 'Usage').props.onClick()
+    expect(h.ws).toBeNull()
+    await vi.dynamicImportSettled()
+    expect(h.ws?.url).toContain('engine=codex&command=usage')
+    const launched = h.ws
+    h.pendingEffects.splice(0).forEach((effect) => effect())
+    expect(launched.close).not.toHaveBeenCalled()
+    expect(h.setters[8]!.mock.calls.at(-1)![0]).toContain('/status')
+  })
 
   it('retains the latest early launch and its usage hint across Reconnect', async () => {
     dashboardEngines.value = dashboardEngines.value.filter((entry) => entry.id === 'codex')
