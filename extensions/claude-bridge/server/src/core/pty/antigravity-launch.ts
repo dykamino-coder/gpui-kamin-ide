@@ -15,6 +15,7 @@ import { sessionOffersTool, sessionToolCatalog, sessionToolReadOnly } from './mc
 import { restoredEngineMode, retainModeSelection } from './permission-selections'
 import { observeEngineMode } from './permission-modes'
 import { antigravityPermissionMode } from './antigravity-permission-mode'
+import { NativeModeControl } from './native-mode-control'
 import { attachOutputDebounce, publishSessionTitle, sendToClient, writeInputToSession } from './session-io'
 import { agyUsageWindows, lastAntigravityBuckets, loadAntigravityUsage } from './antigravity-usage'
 import {
@@ -42,6 +43,7 @@ import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
 import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } from './pty-launch'
 import { AntigravityTranscript } from './antigravity-transcript'
+import { antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
 import { autoCompactThreshold } from './auto-compact'
 import {
@@ -55,6 +57,7 @@ import {
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { PromptFooter } from './prompt-footer'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
+import { ANTIGRAVITY_TERMINAL_COMMANDS } from '../../shared/antigravity-chat-commands'
 import { bridgeToolName } from './antigravity-steps'
 import {
   AGY_HOOK_BASE_ENV,
@@ -190,9 +193,15 @@ const abortedAs = <T>(signal: AbortSignal, value: T) =>
 const AGY_TOOLS_LATER =
   "\r\n[Bridge: Antigravity did not load Bridge's tools before your first message; they are available from the next one.]\r\n"
 
+const nativeModes = new WeakMap<PtySession, NativeModeControl>()
 export const antigravityDriver: EngineDriver = {
   id: 'antigravity',
-  terminalCommands: { clear: 'clear', reset: 'clear', new: 'clear', compact: 'compact', rewind: 'rewind' },
+  async planModeGateway(session, mode, signal) {
+    const control = nativeModes.get(session)
+    if (!control) throw new Error('The native session has ended.')
+    await control.change(mode, signal)
+  },
+  terminalCommands: ANTIGRAVITY_TERMINAL_COMMANDS,
   userConfiguration: {
     validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
@@ -305,6 +314,8 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     const owner = conversation
     try {
       owner?.transcript.drain()
+      const thinkingExpanded = antigravityThinkingExpanded(appDir)
+      if (owner && conversation === owner && thinkingExpanded !== undefined) owner.transcript.thinkingDisplay(thinkingExpanded)
       if (owner && conversation === owner && session && Date.now() >= owner.nextTitlePoll) {
         owner.nextTitlePoll = Date.now() + 2000
         const title = antigravityTitle(appDir, owner.nativeId)
@@ -342,11 +353,23 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
   // derives the path from the checked id instead of reading a path from the
   // payload, so a path agy reports in another form (it never matched on the
   // acceptance server: every hook was refused) cannot stop the chat.
-  const adopt = (payload: Record<string, unknown>) => {
+  let resumeCommand: { id: string; target?: string; selected: boolean } | undefined
+  const confirmResume = (id: string) => {
+    const command = resumeCommand
+    if (!session || !command || !(command.selected || command.target === id)) return
+    if (settleTerminalCommand(session, 'resume', id, Date.now(), command.id)) {
+      resumeCommand = undefined
+      identity.committed()
+    }
+  }
+  const adopt = (payload: Record<string, unknown>, event?: string) => {
     const id = payload.conversationId ?? payload.conversation_id
     if (!id) return
     if (!validId(id)) throw new Error('Invalid native id')
-    if (conversation?.nativeId === id && !identityPublicationPending) return
+    if (conversation?.nativeId === id && !identityPublicationPending) {
+      if (event === 'PreInvocation' || (event === 'Status' && payload.agent_state === 'idle')) confirmResume(id)
+      return
+    }
     identityPublicationPending = true
     // agy's /clear runs a new conversation in the same process (live 1.5.20);
     // its next hook or status line names it. The chat follows it, as a Claude
@@ -370,6 +393,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       diagnostic,
       AGY_MODE_COMMANDS,
     )
+    nextTranscript.thinking = (index) => antigravityThinking(appDir, id, index)
+    nextTranscript.streaming = (entry) => {
+      if (session && conversation?.transcript === nextTranscript)
+        sendToClient(session.ws, { type: 'streaming:entry', sessionId: session.id, entry })
+    }
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
     // and the boundary says it was asked for, as Claude's manual compaction.
@@ -399,7 +427,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     // The new conversation is the receipt of a terminal-delivered /clear, as
     // the Claude CLI's SessionStart `clear` is (terminal-command-receipts.ts);
     // without it the chat's queue kept /clear pending (live 02.12).
-    if (left) settleTerminalCommand(session, 'clear', id)
+    if (left) {
+      settleTerminalCommand(session, 'clear', id)
+      confirmResume(id)
+    }
     // A mode picked before agy named the conversation (a new chat, an engine
     // switch, an empty chat started afresh) is kept for its cold resume too.
     const mode = session.launchConfig?.permissionMode
@@ -495,7 +526,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       if (event !== 'PreToolUse') return undefined
     } else {
       try {
-        adopt(payload)
+        adopt(payload, event)
       } catch (error) {
         diagnostic('invalid hook or status payload', { event, error: (error as Error).message.slice(0, 120) })
         if (event === 'PreToolUse') return { decision: 'deny', reason: 'Conversation publication pending; retry' }
@@ -858,11 +889,13 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       if (session && mode) {
         try {
           observeEngineMode(session, mode)
+          nativeModes.get(session)?.observe(mode)
         } catch (error) {
           warnLog('antigravity-mode', String(error))
         }
       }
     },
+    (lines) => !!antigravityPermissionMode(lines),
   )
   const outputWaiters = new Set<{ text: string; tail: string; seen: (found: boolean) => void }>()
   // Whether agy's prompt takes a line now (its footer), for Bridge's queue.
@@ -992,7 +1025,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     refusalScreen.dispose()
     cliLife.abort()
     drain()
-    if (session) session.nativeHooks = undefined
+    if (session) { session.nativeHooks = undefined; nativeModes.delete(session) }
   }
   try {
     signal?.throwIfAborted()
@@ -1095,7 +1128,10 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     args.push(...extra)
     const pty = await spawnInteractivePty(launch, cli.command, [...cli.prefix, ...args], env)
     const write = pty.write.bind(pty)
-    let rewindPicker: { selected: boolean } | undefined
+    let rewindId: string | undefined
+    let resumeId: string | undefined
+    let rewindPicker: { id?: string; selected: boolean } | undefined
+    let resumePicker: { id?: string; selected: boolean } | undefined
     pty.write = (data) => {
       write(data)
       const text = typeof data === 'string' ? data : data.toString('utf8')
@@ -1103,6 +1139,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       // Only Enter confirms a selection in agy's picker. Esc/Ctrl+C close it
       // without selecting anything (interactive 1.5.20); arrows do neither.
       if (rewindPicker && /[\r\n]/.test(text)) rewindPicker.selected = true
+      if (resumePicker && /[\r\n]/.test(text)) {
+        resumePicker.selected = true
+        const command = resumeCommand
+        if (command && command.id === resumePicker.id) command.selected = true
+      }
     }
     pty.onExit(stop)
     session = {
@@ -1111,6 +1152,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
         withAntigravityUserHooks(session!, event, payload, (effective) => nativeHooks(event, effective)),
       permissionModes: AGY_PERMISSION_MODES,
     }
+    nativeModes.set(session, new NativeModeControl((key) => pty.write(key), cliLife.signal))
     // agy's hooks and status line say when a turn runs and its footer when its
     // prompt takes a line: Bridge queues every message with receipts and types
     // each only at that prompt (terminal-delivery.ts).
@@ -1130,6 +1172,11 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     })
     driverSettles(session, (command) => {
       if (command.source === 'compact') refusalScreen.delivered(command.id)
+      if (command.source === 'rewind') rewindId = command.id
+      if (command.source === 'resume') {
+        resumeId = command.id
+        resumeCommand = { id: command.id, target: command.target, selected: false }
+      }
     })
     session.arrowsNavigate = () => promptFooter.arrowsNavigate()
     control.parser.report = questionBeforePrompt
@@ -1169,14 +1216,32 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     void (async () => {
       while (!cliLife.signal.aborted) {
         if (!(await nextOutput(AGY_REWIND_PICKER, REWIND_WATCH_MS, cliLife.signal))) continue
-        rewindPicker = { selected: false }
+        rewindPicker = { id: rewindId, selected: false }
         const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
-        if (closed && session) {
+        if (closed && session && rewindPicker.id) {
           if (rewindPicker.selected && conversation)
-            awaitTerminalCommandHistory(session, 'rewind', conversation.nativeId)
-          else cancelTerminalCommand(session, 'rewind')
+            awaitTerminalCommandHistory(session, 'rewind', conversation.nativeId, rewindPicker.id)
+          else cancelTerminalCommand(session, 'rewind', rewindPicker.id)
         }
         rewindPicker = undefined
+      }
+    })()
+    // The native list and its aliases own the same resume receipt. An idle
+    // native ID, published by adopt(), confirms selection; closing a list
+    // without that transition cannot manufacture a committed outcome.
+    void (async () => {
+      while (!cliLife.signal.aborted) {
+        if (!(await nextOutput('Type to search conversations', REWIND_WATCH_MS, cliLife.signal))) continue
+        resumePicker = { id: resumeId, selected: false }
+        const closed = await nextOutput(AGY_PROMPT_READY, REWIND_WATCH_MS, cliLife.signal)
+        if (closed && session && resumePicker.id) {
+          if (resumePicker.selected) awaitTerminalCommandHistory(session, 'resume', undefined, resumePicker.id)
+          else if (cancelTerminalCommand(session, 'resume', resumePicker.id)) {
+            if (resumeCommand?.id === resumePicker.id) resumeCommand = undefined
+            identity.cancelled()
+          }
+        }
+        resumePicker = undefined
       }
     })()
     attachOutputDebounce(session)

@@ -163,7 +163,9 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       if (blocks.length)
         write({
           ...base(id(), 'assistant'),
-          message: { role: 'assistant', content: blocks, ...(model ? { model } : {}) },
+          ...(typeof row.thinkingDurationMs === 'number' ? { thinkingDurationMs: row.thinkingDurationMs } : {}),
+          ...(typeof row.thinkingExpanded === 'boolean' ? { thinkingExpanded: row.thinkingExpanded } : {}),
+          message: { id: id(), role: 'assistant', content: blocks, ...(model ? { model } : {}) },
         })
       writeUsage()
       if (status === 'ERROR') error()

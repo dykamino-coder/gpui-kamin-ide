@@ -67,7 +67,7 @@ afterEach(() => {
 })
 
 describe('the history block of a joining engine', () => {
-  it.each(['resume', 'continue', 'constructor'])(
+  it.each(['continue', 'constructor'])(
     'agy /%s releases the following question without a completion source',
     (command) => {
       const f = fakeSession()
@@ -84,6 +84,25 @@ describe('the history block of a joining engine', () => {
         expect(frames.filter((frame) => frame.id === id && frame.committed)).toHaveLength(1)
     },
   )
+
+  it.each(['resume', 'switch', 'conversation'])('agy /%s waits for its native completion before the next question', (command) => {
+    const f = fakeSession()
+    f.session.engine = 'antigravity'
+    const frames: any[] = []
+    f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
+    driverSettles(f.session)
+    setSessionPromptReady(f.session, true)
+    submitTextToSession(f.session, `/${command}`, 'command')
+    submitTextToSession(f.session, 'next question', 'next')
+    vi.advanceTimersByTime(6000)
+    expect(f.delivered()).toBe(`/${command}`)
+    expect(frames.filter((frame) => frame.id === 'command' && frame.committed)).toHaveLength(0)
+    expect(settleTerminalCommand(f.session, 'resume', 'selected-native-id', Date.now(), 'command')).toBe(true)
+    vi.advanceTimersByTime(3000)
+    expect(f.delivered()).toBe('next question')
+    for (const id of ['command', 'next'])
+      expect(frames.filter((frame) => frame.id === id && frame.committed)).toHaveLength(1)
+  })
 
   it('PTY loss rejects the active direct delivery and every queued delivery once', () => {
     const f = fakeSession()

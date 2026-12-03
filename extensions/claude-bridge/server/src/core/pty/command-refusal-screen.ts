@@ -15,6 +15,7 @@ export class CommandRefusalScreen {
     private refuse: (id: string) => void,
     private frameEnd: string | RegExp,
     private observeFrame?: (lines: readonly string[]) => void,
+    private frameComplete?: (lines: readonly string[]) => boolean,
   ) {}
 
   resize(cols: number, rows: number): void {
@@ -39,19 +40,21 @@ export class CommandRefusalScreen {
         this.paintTail = this.paintTail.slice(last.index! + last[0].length)
         this.repainting = true
       }
+      const buffer = this.terminal.buffer.active
+      const visible: string[] = []
+      for (let n = buffer.viewportY; n < buffer.length; n++)
+        visible.push(buffer.getLine(n)?.translateToString(true) ?? '')
       if (
-        typeof this.frameEnd === 'string' ? this.paintTail.includes(this.frameEnd) : this.frameEnd.test(this.paintTail)
+        this.frameComplete
+          ? this.frameComplete(visible)
+          : typeof this.frameEnd === 'string' ? this.paintTail.includes(this.frameEnd) : this.frameEnd.test(this.paintTail)
       ) {
         this.repainting = false
         this.paintTail = ''
       }
       this.paintTail = this.paintTail.slice(-256)
       if (this.repainting) return
-      const buffer = this.terminal.buffer.active
-      const visible: string[] = []
-      for (let n = buffer.viewportY; n < buffer.length; n++)
-        visible.push(buffer.getLine(n)?.translateToString(true) ?? '')
-      this.observeFrame?.(visible)
+      if (!this.frameComplete || this.frameComplete(visible)) this.observeFrame?.(visible)
       if (!this.command) return
       const count = this.count()
       const command = this.command

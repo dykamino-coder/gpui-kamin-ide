@@ -2,6 +2,7 @@ import 'reflect-metadata'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { engineDrivers } from './engine-drivers'
 import { attachClaudeCommandReceipts } from './claude-launch'
+import { ANTIGRAVITY_COMMAND_OPERATIONS } from '../../shared/antigravity-chat-commands'
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 vi.mock('./session-io', () => ({
@@ -11,6 +12,7 @@ vi.mock('./session-io', () => ({
 import type { PtySession } from './types'
 import {
   driverSettles,
+  cancelTerminalCommand,
   awaitTerminalCommandHistory,
   settleTerminalCommandHistory,
   hasPendingTerminalCommand,
@@ -246,4 +248,37 @@ describe('terminal command receipts', () => {
       )
     },
   )
+
+  it.each(ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
+    operation.spellings.flatMap((spelling) => ['selection', 'escape', 'repeat'].map((event) =>
+      ({ operation, spelling, event }),
+    )),
+  ))('catalog /$spelling $event owns its native outcome', ({ operation, spelling, event }) => {
+    const s = session()
+    s.engine = 'antigravity'
+    driverSettles(s)
+    trackTerminalCommand(s, 'first', `/${spelling}`, 1)
+    expect(sessionStartCommand(`/${spelling}`, s)?.source).toBe(operation.completion)
+    if (!operation.completion) {
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(sent).toEqual([])
+      return
+    }
+    const source = operation.completion
+    if (event === 'repeat') {
+      awaitTerminalCommandHistory(s, source, A, 'first')
+      trackTerminalCommand(s, 'second', `/${spelling}`, 2)
+      expect(cancelTerminalCommand(s, source)).toBe(true)
+      expect(sent).toEqual([expect.objectContaining({ id: 'second', cancelled: true })])
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      settleTerminalCommandHistory(s, source, A)
+    } else if (event === 'escape') cancelTerminalCommand(s, source, 'first')
+    else settleTerminalCommand(s, source, A)
+    expect(hasPendingTerminalCommand(s)).toBe(false)
+    expect(sent.filter((item) => item.id === 'first')).toEqual([
+      expect.objectContaining(event === 'escape' ? { cancelled: true } : { committed: true }),
+    ])
+    expect(cancelTerminalCommand(s, source)).toBe(false)
+    expect(settleTerminalCommand(s, source, A)).toBe(false)
+  })
 })

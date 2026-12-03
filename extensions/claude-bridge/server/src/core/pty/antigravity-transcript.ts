@@ -5,10 +5,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
-import type { ContentBlock } from '../../shared/jsonl-types'
+import { antigravityMedia } from './antigravity-media'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '../../shared/engine-accounting'
 import { FINISHED_STATUSES, HIDDEN_STATUSES, UNFINISHED_STATUSES } from './antigravity-steps'
+import { AntigravityStepStream } from './antigravity-step-stream'
 import {
   projectStep,
   type AntigravityEntry,
@@ -34,6 +34,7 @@ type Cursor = {
   contextTokens?: number
   contextInput?: number
   title?: string
+  thinkingExpanded?: boolean
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
   branch?: number
@@ -62,40 +63,11 @@ export class AntigravityTranscript {
   private previous: Map<number, string> | null = null
   private rewindUntil = 0
   private rewriteSteps = false
+  private readonly stream = new AntigravityStepStream()
+  streaming?: (entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number }) => void
+  thinking?: (index: number) => { thinkingDurationMs?: number; thinkingExpanded?: boolean }
   /** Реально прочитанные байты: тест проверяет отсутствие повторного чтения. */
   bytesRead = 0
-  /** Native media are offloaded beneath this conversation, never arbitrary file URIs. */
-  private media(row: Record<string, unknown>): ContentBlock[] {
-    if (!Array.isArray(row.media)) return []
-    const blocks: ContentBlock[] = []
-    let remaining = 4 * 1024 * 1024
-    for (const item of row.media) {
-      try {
-        if (!object(item) || typeof item.uri !== 'string' || typeof item.mime_type !== 'string') throw new Error()
-        if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(item.mime_type)) throw new Error()
-        if (!Number.isSafeInteger(row.step_index) || Number(row.step_index) < 0) throw new Error()
-        const expected = path.resolve(fs.realpathSync(path.dirname(this.input)), '..', 'steps', String(row.step_index))
-        const root = fs.realpathSync(expected)
-        if (root !== expected) throw new Error()
-        const file = fs.realpathSync(fileURLToPath(item.uri))
-        const relative = path.relative(root, file)
-        if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) throw new Error()
-        const stat = fs.statSync(file)
-        if (!stat.isFile() || stat.size > remaining) throw new Error()
-        const data = fs.readFileSync(file)
-        if (data.length > remaining) throw new Error()
-        remaining -= data.length
-        blocks.push({
-          type: 'image',
-          source: { type: 'base64', media_type: item.mime_type, data: data.toString('base64') },
-        })
-      } catch {
-        this.diagnostic('native tool media unavailable or outside the conversation step')
-        blocks.push({ type: 'text', text: 'Native tool media unavailable in the conversation journal.' })
-      }
-    }
-    return blocks
-  }
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'
   /** Native history replaced an earlier turn, rather than merely closing a picker. */
@@ -233,6 +205,23 @@ export class AntigravityTranscript {
     this.saveCursor()
   }
 
+  /** Native thinking preference is bookkeeping and does not advance the chain. */
+  thinkingDisplay(expanded: boolean): void {
+    if (this.cursor.thinkingExpanded === expanded) return
+    this.drain()
+    this.cursor.thinkingExpanded = expanded
+    const entry = {
+      type: 'system', subtype: 'engine_thinking_display', thinkingExpanded: expanded,
+      uuid: createHash('sha256').update(`${this.nativeId}:thinking:${this.cursor.output}:${expanded}`).digest('hex'),
+      parentUuid: this.cursor.parent, sessionId: this.nativeId, engine: 'antigravity',
+      timestamp: new Date().toISOString(),
+    }
+    const encoded = `${JSON.stringify(entry)}\n`
+    fs.appendFileSync(this.output, encoded)
+    this.cursor.output += Buffer.byteLength(encoded)
+    this.saveCursor()
+  }
+
   /** The CLI's generated title is bookkeeping and does not advance the chain. */
   title(title: string): void {
     if (!title || this.cursor.title === title) return
@@ -356,6 +345,7 @@ export class AntigravityTranscript {
    *  prompt under the same parent (the chat then shows only the new branch).
    *  The steps from `index` on belong to the branch left behind. */
   private fork(index: number): void {
+    this.stream.clear()
     this.diagnostic('native conversation rewound')
     const parent = this.before.get(index)
     // An older projection without parents: the chat keeps both branches.
@@ -407,17 +397,18 @@ export class AntigravityTranscript {
       return
     }
     const status = row.status
-    if (UNFINISHED_STATUSES.has(status)) return
     const index = Number.isSafeInteger(row.step_index) && Number(row.step_index) >= 0 ? Number(row.step_index) : null
+    const unfinished = UNFINISHED_STATUSES.has(status)
     // A cleared or invalid step is not shown, but it holds its step_index: the
     // projection still counts it (projectStep), so it is keyed like any step.
     if (HIDDEN_STATUSES.has(status) && index === null) return
     // An unknown status may be a new intermediate one: wait for a final line.
-    if (!FINISHED_STATUSES.has(status) && !HIDDEN_STATUSES.has(status)) {
+    if (!unfinished && !FINISHED_STATUSES.has(status) && !HIDDEN_STATUSES.has(status)) {
       this.diagnostic(`unknown step status ${status.slice(0, 40)}`)
       return
     }
-    if (index !== null) {
+    if (index !== null && !unfinished) {
+      this.stream.finish(index)
       const digest = createHash('sha256').update(line).digest('hex').slice(0, 16)
       // agy's /rewind (live 1.5.20, 02.12) keeps the file and appends the new
       // message at the step_index of the message rewound to, then numbers on
@@ -441,7 +432,9 @@ export class AntigravityTranscript {
       this.cursor.output += Buffer.byteLength(encoded)
       if (chain) this.cursor.parent = entry.uuid
     }
-    projectStep(row as Record<string, unknown> & { type: string; status: string }, {
+    const step = row as Record<string, unknown> & { type: string; status: string }
+    if (index !== null && row.type === 'PLANNER_RESPONSE') Object.assign(step, this.thinking?.(index))
+    const context = {
       nativeId: this.nativeId,
       modeCommands: this.modeCommands,
       key,
@@ -459,7 +452,10 @@ export class AntigravityTranscript {
       },
       compactTrigger: () => this.compactTrigger?.() ?? 'auto',
       diagnostic: this.diagnostic,
-      media: (step) => this.media(step),
-    })
+      media: (step) => antigravityMedia(this.input, step, this.diagnostic),
+    } satisfies import('./antigravity-step-entries').StepContext
+    if (unfinished) {
+      if (index !== null && !this.steps.has(index) && this.streaming) this.stream.project(step, context, this.streaming)
+    } else projectStep(step, context)
   }
 }

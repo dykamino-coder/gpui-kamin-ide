@@ -67,6 +67,8 @@ export type SettingsOutcome =
 
 export interface EngineDriver {
   readonly id: AgentEngineId
+  /** Gateway-owned plan approval, for engines without a native plan review tool. */
+  planModeGateway?(session: PtySession, mode: 'plan' | 'acceptEdits', signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** A fresh ready prompt without a completion closes these commands as refused. */

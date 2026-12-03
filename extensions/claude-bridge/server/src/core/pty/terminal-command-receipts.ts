@@ -93,13 +93,14 @@ export function hasPendingTerminalCommand(session: PtySession): boolean {
 export function awaitTerminalCommandHistory(
   session: PtySession,
   source: SessionStartSource,
-  conversationId: string,
+  conversationId?: string,
+  commandId?: string,
 ): void {
   const item = [...(pending.get(session) ?? [])]
     .reverse()
-    .find((item) => item.source === source && !item.awaitingHistory)
+    .find((item) => item.source === source && !item.awaitingHistory && (!commandId || item.id === commandId))
   if (!item) return
-  item.target = conversationId.toLowerCase()
+  if (conversationId) item.target = conversationId.toLowerCase()
   item.awaitingHistory = true
 }
 
@@ -124,6 +125,7 @@ export function settleTerminalCommand(
   source: unknown,
   conversationId: unknown,
   eventAt = Date.now(),
+  commandId?: string,
 ): boolean {
   const list = pending.get(session)
   if (!list?.length || typeof source !== 'string') return false
@@ -132,7 +134,8 @@ export function settleTerminalCommand(
     .reverse()
     .find(
       (item) =>
-        item.deliveredAt <= eventAt && item.source === source && (item.target === undefined || item.target === id),
+        item.deliveredAt <= eventAt && item.source === source &&
+        (!commandId || item.id === commandId) && (item.target === undefined || item.target === id),
     )
   const index = itemToSettle ? list.indexOf(itemToSettle) : -1
   if (index < 0) return false
@@ -140,7 +143,7 @@ export function settleTerminalCommand(
   return true
 }
 
-/** The CLI declined the oldest pending command of this kind (agy: "Nothing to
+/** The CLI declined the newest pending command of this kind (agy: "Nothing to
  *  compact yet"): its receipt closes with the reason, and a later completion
  *  of the same kind is not taken for it. True when one was pending. */
 export function refuseTerminalCommand(
@@ -150,16 +153,18 @@ export function refuseTerminalCommand(
   commandId?: string,
 ): boolean {
   const list = pending.get(session)
-  const index =
-    list?.findIndex((item) => item.source === source && (commandId === undefined || item.id === commandId)) ?? -1
+  const item = [...(list ?? [])].reverse().find((item) =>
+    item.source === source && (commandId === undefined || item.id === commandId),
+  )
+  const index = item ? list!.indexOf(item) : -1
   if (index < 0) return false
   finish(session, list![index]!, { rejected: true, warning: reason })
   return true
 }
 
 /** Dismissing a native picker is final, but neither a commit nor a refusal. */
-export function cancelTerminalCommand(session: PtySession, source: SessionStartSource): boolean {
-  const item = pending.get(session)?.find((item) => item.source === source)
+export function cancelTerminalCommand(session: PtySession, source: SessionStartSource, commandId?: string): boolean {
+  const item = [...(pending.get(session) ?? [])].reverse().find((item) => item.source === source && (!commandId || item.id === commandId))
   if (!item) return false
   finish(session, item, { cancelled: true })
   return true

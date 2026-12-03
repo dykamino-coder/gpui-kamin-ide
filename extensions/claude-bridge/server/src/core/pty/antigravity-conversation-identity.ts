@@ -1,3 +1,6 @@
+import { antigravityCommandOperation } from '../../shared/antigravity-chat-commands'
+import { parseTerminalCommand } from '../../shared/terminal-command'
+
 /** A delivered navigation command authorizes one parent, never an observed child. */
 export class AntigravityConversationIdentity {
   private line: string[] = []
@@ -57,15 +60,17 @@ export class AntigravityConversationIdentity {
         this.uncertain = false
       } else if (ch === '\r' || ch === '\n') {
         if (!this.uncertain) {
-          const command = this.line.join('')
-          if (/^\s*\/(?:clear|reset|new)\s*$/.test(command)) {
+          const command = parseTerminalCommand(this.line.join(''))
+          const operation = command && antigravityCommandOperation(command.name)
+          if (operation?.completion === 'clear' && !command?.argument) {
             this.clearPending = true
             this.resumeTarget = undefined
           } else {
-            const resume = /^\s*\/resume\s+([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s*$/i.exec(command)
-            if (resume) {
+            if (operation?.completion === 'resume') {
               this.clearPending = true
-              this.resumeTarget = resume[1]
+              this.resumeTarget = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(command!.argument)
+                ? command!.argument.toLowerCase()
+                : undefined
             }
           }
         }
@@ -118,5 +123,10 @@ export class AntigravityConversationIdentity {
     this.clearPending = false
     this.resumeTarget = undefined
     this.candidate = undefined
+  }
+
+  /** A closed navigation picker cannot authorize a later unrelated hook. */
+  cancelled(): void {
+    this.committed()
   }
 }

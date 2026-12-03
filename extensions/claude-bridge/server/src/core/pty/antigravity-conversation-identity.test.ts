@@ -11,7 +11,7 @@ describe('Antigravity terminal conversation identity', () => {
     { input: `/resume ${resumed}`, incoming: resumed, inTurn: false, accepted: false },
     { input: `/resume ${resumed}\x03ordinary\r`, incoming: resumed, inTurn: false, accepted: false },
     { input: `/resume ${resumed}\x1b[A\r`, incoming: resumed, inTurn: false, accepted: false },
-    { input: '/resume invalid\r', incoming: resumed, inTurn: false, accepted: false },
+    { input: '/resume title search\r', incoming: resumed, inTurn: false, accepted: true },
   ])('owns only the delivered resume target: %j', ({ input, incoming, inTurn, accepted }) => {
     const identity = new AntigravityConversationIdentity()
     for (const ch of input) identity.input(ch)
@@ -22,6 +22,16 @@ describe('Antigravity terminal conversation identity', () => {
       identity.committed()
       expect(identity.accepts('parent', 'Status', { conversationId: incoming, agent_state: 'idle' }, false)).toBe(false)
     }
+  })
+
+  it.each(['resume', 'switch', 'conversation'])('follows observed native selection for /%s', (name) => {
+    const identity = new AntigravityConversationIdentity()
+    identity.input(`/${name}\r`)
+    expect(identity.accepts('parent', 'Status', { conversationId: resumed, agent_state: 'idle' }, false)).toBe(true)
+    identity.committed()
+    identity.input(`/${name}\r`)
+    identity.cancelled()
+    expect(identity.accepts('parent', 'Status', { conversationId: 'unrelated', agent_state: 'idle' }, false)).toBe(false)
   })
 
   it('does not let an explicit resume adopt an observed child', () => {

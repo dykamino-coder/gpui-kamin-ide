@@ -68,13 +68,16 @@ export function renderContentBlocks(
     }
     switch (block.type) {
       case 'thinking':
-        out.push(<ThinkingBlock key={i} thinking={block.thinking || ''} isStreaming={streamingActiveBlock === i} durationMs={block.durationMs} />)
+        out.push(<ThinkingBlock key={i} thinking={block.thinking || ''} isStreaming={streamingActiveBlock === i} durationMs={block.durationMs} expanded={block.thinkingExpanded} />)
         break
       case 'text':
         out.push(<JsonlTextBlock key={i} text={block.text || ''} isStreaming={streamingActiveBlock === i} />)
         break
       case 'tool_result':
         out.push(<ToolResultBlock key={i} block={block} />)
+        break
+      case 'image':
+        out.push(<ToolResultBlock key={i} block={{ type: 'tool_result', content: [block] }} />)
         break
       default: {
         // A block type we don't explicitly render — e.g. a NEW Anthropic type

@@ -1155,13 +1155,17 @@ export class ConnectionManager {
   /** The chat is back: send what waited for it, in order, into the same conversation only. */
   private flushOutbox(): void {
     for (const held of this.outbox.take()) {
-      if (!this.identityHold && this.conversationId === held.conversationId) this.submitText(held.text, held.id)
+      if (!this.identityHold && this.conversationId === held.conversationId) {
+        this.submitText(held.text, held.id)
+        if (held.action) this.submissionAction(held.id, held.action)
+      }
       else this.returnToComposer(held.id, held.text, CHANGED_WARNING)
     }
   }
 
   submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt' | 'steer'): void {
     if (this.outbox.has(id)) {
+      if (action === 'steer') this.outbox.steer(id)
       // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
       const held = action === 'cancel' ? this.outbox.cancel(id) : undefined
       if (held) this.window.webContents.send('session:submission', this.tabId, { id, text: held.text, state: 'cancelled', cancelable: false })

@@ -30,12 +30,16 @@ describe('submission transcript identity', () => {
     expect(submissions.value.get('tab')![0].state).toBe('cancelled')
   })
   it.each([true, false].flatMap(local => [true, false].map(snapshot => ({ local, snapshot }))))(
-    'restores a refusal only for its live sender: %j', ({ local, snapshot }) => {
+    'restores and notifies the first refusal only for its sender: %j', ({ local, snapshot }) => {
       storage.removeItem('input-draft:tab')
       const id = local ? optimisticSubmission('tab', '/compact') : 'other-client'
-      receiveSubmission('tab', { id, text: '/compact', state: 'cancelled', rejected: true, snapshot })
-      expect(storage.getItem('input-draft:tab')).toBe(local && !snapshot ? '/compact' : null)
+      const refusal = { id, text: '/compact', state: 'cancelled' as const, rejected: true, snapshot, warning: 'Nothing to compact' }
+      const shown = () => submissions.peek().get('tab')?.find(item => item.id === id)
+      expect(shouldToastDelivery(refusal, shown())).toBe(local)
+      receiveSubmission('tab', refusal)
+      expect(storage.getItem('input-draft:tab')).toBe(local ? '/compact' : null)
       storage.removeItem('input-draft:tab')
+      expect(shouldToastDelivery(refusal, shown())).toBe(false)
       receiveSubmission('tab', { id, text: '/compact', state: 'cancelled', rejected: true })
       expect(storage.getItem('input-draft:tab')).toBeNull()
     })
@@ -65,11 +69,11 @@ describe('submission transcript identity', () => {
   it('toasts a delivery warning only for a message this view sent, once', () => {
     const warning = 'Bridge mod unavailable; using native terminal delivery.'
     const shownFor = (id: string) => submissions.peek().get('tab')?.find(item => item.id === id)
-    const fallback = { id: 'mine', text: 'hello', state: 'fallback' as const, warning }
-    receiveSubmission('tab', { id: 'mine', text: 'hello', state: 'queued', cancelable: true })
-    expect(shouldToastDelivery(fallback, shownFor('mine'))).toBe(true)
+    const id = optimisticSubmission('tab', 'hello')
+    const fallback = { id, text: 'hello', state: 'fallback' as const, warning }
+    expect(shouldToastDelivery(fallback, shownFor(id))).toBe(true)
     receiveSubmission('tab', fallback)
-    expect(shouldToastDelivery(fallback, shownFor('mine'))).toBe(false) // duplicate frame
+    expect(shouldToastDelivery(fallback, shownFor(id))).toBe(false) // duplicate frame
     // Replayed after a page reload: the view never held this receipt.
     expect(shouldToastDelivery({ ...fallback, id: 'replayed' }, shownFor('replayed'))).toBe(false)
     expect(shouldToastDelivery({ id: '', capable: false, warning }, undefined)).toBe(true)
@@ -110,14 +114,14 @@ describe('submission transcript identity', () => {
 
   it('ends the queue item of a command the engine declined, and toasts its reason once', () => {
     const shownFor = (id: string) => submissions.peek().get('tab')?.find(item => item.id === id)
-    receiveSubmission('tab', { id: 'compact', text: '/compact', state: 'queued', cancelable: true })
-    receiveSubmission('tab', { id: 'compact', text: '/compact', state: 'fallback', cancelable: false })
-    expect(localQueue.value.get('tab')?.map(item => item.id)).toEqual(['compact'])
-    const declined = { id: 'compact', text: '/compact', state: 'cancelled' as const, warning: 'Antigravity: nothing to compact yet.' }
-    expect(shouldToastDelivery(declined, shownFor('compact'))).toBe(true)
+    const id = optimisticSubmission('tab', '/compact')
+    receiveSubmission('tab', { id, text: '/compact', state: 'fallback', cancelable: false })
+    expect(localQueue.value.get('tab')?.map(item => item.id)).toEqual([id])
+    const declined = { id, text: '/compact', state: 'cancelled' as const, warning: 'Antigravity: nothing to compact yet.' }
+    expect(shouldToastDelivery(declined, shownFor(id))).toBe(true)
     receiveSubmission('tab', declined)
     expect(localQueue.value.has('tab')).toBe(false)
-    expect(shouldToastDelivery(declined, shownFor('compact'))).toBe(false)
+    expect(shouldToastDelivery(declined, shownFor(id))).toBe(false)
     // A waiting reason on a queued message stays on its badge.
     expect(shouldToastDelivery({ id: 'next', state: 'queued', warning: 'Waiting for Antigravity' }, shownFor('compact'))).toBe(false)
   })
@@ -212,6 +216,18 @@ describe('submission transcript identity', () => {
 })
 
 describe('stale pending receipts settle from the transcript', () => {
+  it('retains the sender until its first final receipt and ignores late queued updates', () => {
+    storage.removeItem('input-draft:tab')
+    const id = optimisticSubmission('tab', 'my pending command')
+    for (let i = 0; i < 300; i++) receiveSubmission('tab', { id: `foreign-${i}`, text: 'other', state: 'cancelled' })
+    const refusal = { id, state: 'cancelled' as const, rejected: true, snapshot: true }
+    receiveSubmission('tab', refusal)
+    expect(storage.getItem('input-draft:tab')).toBe('my pending command')
+    storage.removeItem('input-draft:tab')
+    receiveSubmission('tab', { id, state: 'queued' })
+    receiveSubmission('tab', refusal)
+    expect(storage.getItem('input-draft:tab')).toBeNull()
+  })
   const user = (uuid: string, text: string, extra: Partial<JsonlEntryData> = {}): JsonlEntryData =>
     ({ type: 'user', uuid, message: { role: 'user', content: text }, ...extra }) as JsonlEntryData
   const pending = () => pendingSubmissionRows(jsonlEntriesByTab.value.get('tab') ?? [], submissions.value.get('tab') ?? [])

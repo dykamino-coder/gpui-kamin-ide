@@ -64,7 +64,26 @@ const aliases: Readonly<Record<string, readonly string[]>> = {
   usage: ['quota'],
 }
 
-export const ANTIGRAVITY_CHAT_COMMANDS = commands.flatMap(([name, description]) => [
-  { name: `/${name}`, description },
-  ...(aliases[name] ?? []).map((alias) => ({ name: `/${alias}`, description })),
-])
+const completions = { clear: 'clear', resume: 'resume', rewind: 'rewind', compact: 'compact' } as const
+
+/** The catalog, navigation parser and receipt observer share one operation. */
+export const ANTIGRAVITY_COMMAND_OPERATIONS = commands.map(([name, description]) => ({
+  name,
+  description,
+  spellings: [name, ...(aliases[name] ?? []), ...(name === 'clear' ? ['reset'] : [])],
+  completion: completions[name as keyof typeof completions],
+}))
+
+export function antigravityCommandOperation(name: string) {
+  return ANTIGRAVITY_COMMAND_OPERATIONS.find((operation) => operation.spellings.includes(name.toLowerCase()))
+}
+
+export const ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
+    operation.completion ? operation.spellings.map((name) => [name, operation.completion!]) : [],
+  ),
+)
+
+export const ANTIGRAVITY_CHAT_COMMANDS = ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
+  operation.spellings.filter((name) => name !== 'reset').map((name) => ({ name: `/${name}`, description: operation.description })),
+)

@@ -38,9 +38,11 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (typeof data.text === 'string') data = { ...data, text: withoutBridgeContext(data.text) }
   const current = submissions.value.get(tabId) ?? []
   const existing = current.find(item => item.id === data.id)
+  // A final refusal cannot be undone by an older queued receipt arriving late.
+  if (existing?.rejected || existing?.state === 'cancelled') return
   if (data.rejected) {
     // Duplicate IPC must neither duplicate draft text nor revive a cancelled send.
-    if (!data.snapshot && existing?.originatedHere && !existing.rejected && existing.state !== 'cancelled')
+    if (existing?.originatedHere && !existing.rejected && existing.state !== 'cancelled')
       restoreRejectedInputDraft(tabId, data.text ?? existing?.text ?? '')
     removeLocalQueueItem(tabId, data.id)
   }
@@ -69,7 +71,9 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
   if (item.uuid && jsonlEntriesByTab.peek().get(tabId)?.some(row => row.uuid === item.uuid)) item.committed = true
   const next = existing ? current.map(old => old.id === item.id ? item : old) : [...current, item]
   // Receipt retention is bounded independently of the transcript window.
-  submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId, next.slice(-256)))
+  const retained = new Set(next.slice(-256).map(item => item.id))
+  submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId,
+    next.filter(item => retained.has(item.id) || (item.originatedHere && !item.committed && !item.rejected && item.state !== 'cancelled'))))
 }
 
 /** A delivery toast is for the view that sent the message, once per warning:
@@ -78,10 +82,12 @@ function updateSubmission(tabId: string, data: SubmissionUpdate, originatedHere 
  *  a reload, or sent from another view) or one repeating the warning already
  *  shown stays on its badge. */
 export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | undefined): boolean {
-  if (!data.warning || data.snapshot) return false
+  if (!data.warning) return false
   if (!(data.rejected || data.state === 'fallback' || data.state === 'cancelled' || data.capable === false)) return false
   if (!data.id) return true
-  return !!shown && shown.warning !== data.warning
+  if (!shown?.originatedHere) return false
+  if (data.rejected || data.state === 'cancelled') return !shown.rejected && shown.state !== 'cancelled'
+  return shown.warning !== data.warning
 }
 
 export function optimisticSubmission(tabId: string, text: string): string {

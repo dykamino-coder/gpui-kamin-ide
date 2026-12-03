@@ -15,22 +15,26 @@ describe('native Antigravity permission footer', () => {
     expect(antigravityPermissionMode([line])).toBe(mode)
   })
 
+  it.each(['? for shortcuts au', 'response still being painted', ''])('does not read a historical footer above %j', (tail) => {
+    expect(antigravityPermissionMode(['? for shortcuts plan · Gemini', 'old output', tail])).toBeUndefined()
+  })
+
   it('observes rendered incremental mode changes, withholding a split repaint', async () => {
     const observe = vi.fn()
     const screen = new CommandRefusalScreen('refusal', vi.fn(), 'for shortcuts', (lines) => {
       const mode = antigravityPermissionMode(lines)
       if (mode) observe(mode)
-    })
+    }, (lines) => !!antigravityPermissionMode(lines))
     try {
       screen.output('? for shortcuts       plan · Gemini')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['plan'])
       screen.output('\r\x1b[22C\x1b[Kauto · Gemini')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['auto'])
       observe.mockClear()
-      screen.output('\x1b[2J\x1b[HPlan mode: research & plan only\r\n')
+      screen.output('\x1b[2J\x1b[H? for shortcuts plan · Gemini\r\nold history\r\n? for shortcuts au')
       await new Promise((resolve) => setTimeout(resolve, 30))
       expect(observe).not.toHaveBeenCalled()
-      screen.output('? for shortcuts       accept-edits · Gemini')
+      screen.output('\r\x1b[K? for shortcuts       accept-edits · Gemini')
       await expect.poll(() => observe.mock.calls.at(-1)).toEqual(['acceptEdits'])
     } finally {
       screen.dispose()
