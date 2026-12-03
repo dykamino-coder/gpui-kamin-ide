@@ -304,7 +304,8 @@ export function prepareDelivery(
   let boundary = false
   items.forEach(({ entry }, i) => {
     if (entry.isSidechain) return
-    if (entry.type === 'system' && entry.subtype === 'compact_boundary') boundary = true
+    const marker = entry as JsonlEntry & { subtype?: unknown }
+    if (marker.type === 'system' && marker.subtype === 'compact_boundary') boundary = true
     else if (boundary && entry.isCompactSummary && isTurnEntry(entry)) {
       start = i
       boundary = false
