@@ -262,10 +262,13 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                                 request_view(&client, id);
                             }
                             if KNOWN_WEBVIEWS.iter().all(|id| {
+                                // Ownership must be resolved before taking the resolve lock:
+                                // workspace changes hold ownership while retiring old keys.
+                                let key = super::webview_owner::key(id);
                                 view_resolution()
                                     .lock()
                                     .unwrap()
-                                    .is_requested(&super::webview_owner::key(id))
+                                    .is_requested(&key)
                             }) {
                                 break;
                             }
