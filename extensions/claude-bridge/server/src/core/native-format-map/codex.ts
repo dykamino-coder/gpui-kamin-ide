@@ -121,6 +121,14 @@ export function rustWriterFunctions(text: string): Record<string, Json> {
 export function rustDefinitions(text: string, source: string): Definition[] {
   const list = tokens(text),
     result: Definition[] = []
+  // serde_json's opaque value must not resolve to an unrelated same-named
+  // declaration (e.g. config/tui_keymap::Value). Preserve its external boundary.
+  const jsonValueImport = normalized(list).match(/\buse serde_json :: Value(?: as (\w+))? ;/)
+  const jsonValueName = jsonValueImport ? (jsonValueImport[1] ?? 'Value') : undefined
+  const refs = (signature: string): string[] =>
+    references(signature.replace(/\bserde_json :: Value\b/g, 'SerdeJsonValueExternal')).map((ref) =>
+      ref === 'SerdeJsonValueExternal' || ref === jsonValueName ? 'serde_json::Value' : ref,
+    )
   for (let i = 0; i < list.length; i++) {
     const kind = list[i]!.text
     if (!['struct', 'enum', 'type'].includes(kind) || !/^[A-Za-z_]\w*$/.test(list[i + 1]?.text ?? '')) continue
@@ -169,7 +177,7 @@ export function rustDefinitions(text: string, source: string): Definition[] {
             const colon = field.findIndex((t) => t.text === ':')
             const fieldName = open === '{' ? field[colon - 1]?.text : String(index)
             if (fieldName)
-              nested[fieldName] = { signature: normalized(field), refs: references(normalized(field.slice(colon + 1))) }
+              nested[fieldName] = { signature: normalized(field), refs: refs(normalized(field.slice(colon + 1))) }
           })
         }
         result.push({ id: variantId, kind: 'variant', fields: nested, signature, source, evidence: 'code' })
@@ -177,7 +185,7 @@ export function rustDefinitions(text: string, source: string): Definition[] {
     } else if (kind === 'type')
       fields['alias'] = {
         signature: normalized(list.slice(i + 2, end)),
-        refs: references(normalized(list.slice(i + 2, end))),
+        refs: refs(normalized(list.slice(i + 2, end))),
       }
     else
       for (const [index, field] of split(body).entries()) {
@@ -186,7 +194,7 @@ export function rustDefinitions(text: string, source: string): Definition[] {
         if (key)
           fields[key] = {
             signature: normalized(field),
-            refs: references(normalized(colon < 0 ? field : field.slice(colon + 1))),
+            refs: refs(normalized(colon < 0 ? field : field.slice(colon + 1))),
             evidence: 'code',
           }
       }
