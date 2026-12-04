@@ -1,3 +1,4 @@
+import { replaySubmissionReceipts } from './submission-receipts'
 // ============================================================================
 // Session manager core — places, registers and tears down agent sessions.
 // Each engine's driver starts its own (engine-driver.ts, engine-drivers.ts).
@@ -443,6 +444,7 @@ export function reattachSession(session: PtySession, ws: WS): void {
   session.ws = ws
   sessionCliControl(session)?.replay()
   session.agentInput?.replay?.()
+  replaySubmissionReceipts(session)
   session.lastActivityAt = new Date()
   notifySessionAttachmentChanged(session)
   resendSessionUsage(session)
@@ -1349,10 +1351,10 @@ export function writeInput(sessionId: string, data: string): boolean {
 /**
  * Submit a full user message (bracketed paste + quiet-window gated CR).
  */
-export function submitText(sessionId: string, text: string, submissionId?: string): void {
+export function submitText(sessionId: string, text: string, submissionId?: string, context?: unknown): void {
   const session = sessions.get(sessionId)
   if (!session) return
-  submitTextToSession(session, text, submissionId)
+  submitTextToSession(session, text, submissionId, context)
 }
 
 /**

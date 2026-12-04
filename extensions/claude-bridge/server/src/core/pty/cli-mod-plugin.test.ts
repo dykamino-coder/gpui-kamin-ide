@@ -54,6 +54,7 @@ describe('CLI mod entries', () => {
       'hooks/bridge-conditions.js',
       'hooks/conditions.js',
       'hooks/transport.js',
+      'hooks/input-delivery.js',
       'hooks/version.js',
     ])
       expect(fs.readFileSync(path.join(root, file), 'utf8')).toBe(

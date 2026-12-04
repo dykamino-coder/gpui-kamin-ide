@@ -3,9 +3,18 @@ vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
 vi.mock('../mcp/executor', () => ({ executeTool: vi.fn() }))
 import { ConnectionManager } from './connection-manager'
+import { ipcMain } from '@kaminide/host-compat'
 
 const managers: ConnectionManager[] = []
-afterEach(() => { managers.splice(0).forEach(m => m.dispose()); vi.useRealTimers() })
+it('forwards Dismiss to the server receipt owner', () => {
+  const f = fixture()
+  f.manager.submitText('old message', 'old')
+  f.receipt('old', 'uncertain')
+  f.frames.length = 0
+  f.manager.submissionAction('old', 'dismiss')
+  expect(f.frames).toEqual([{ type: 'session:submission-action', id: 'old', action: 'dismiss' }])
+})
+afterEach(() => { managers.splice(0).forEach(m => m.dispose()); vi.useRealTimers(); vi.restoreAllMocks() })
 function fixture() {
   vi.useFakeTimers()
   const publish = vi.fn(), frames: any[] = []
@@ -20,6 +29,42 @@ function fixture() {
   const rows = () => publish.mock.calls.filter(c => c[0] === 'session:submission').map(c => c[2])
   return { manager, internal, socket, publish, frames, receipt, rows }
 }
+
+it('settles a client-owned Unconfirmed ID after replacement when the new server has no receipt', () => {
+  const f = fixture()
+  f.manager.submitText('only this client remembers', 'client-only')
+  f.receipt('client-only', 'native')
+  f.manager.disconnectForRebind()
+  f.internal.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: [] })
+  f.internal.ws = f.socket
+  f.internal.dispatchMessage({ type: 'session:created', sessionId: 'replacement' })
+  f.frames.length = 0
+  f.manager.submissionAction('client-only', 'dismiss')
+  expect(f.frames).toEqual([{ type: 'session:submission-action', id: 'client-only', action: 'dismiss' }])
+  f.internal.dispatchMessage({ type: 'session:submission', sessionId: 'replacement', id: 'client-only', state: 'cancelled', committed: true, receiptMissing: true })
+  expect(f.rows().at(-1)).toMatchObject({ id: 'client-only', state: 'cancelled', committed: true, receiptMissing: true })
+  f.publish.mockClear()
+  f.internal.submissions.replay()
+  expect(f.rows()).toEqual([])
+})
+
+it('publishes a help snapshot with its original engine and catalog after an engine switch', async () => {
+  const f = fixture()
+  const read = vi.spyOn(ipcMain, 'invokeHandler').mockResolvedValue([{ name: 'original-project-command' }])
+  const receipt = { type: 'session:submission', sessionId: 'old', id: 'help', text: '/help', state: 'read', localResponseKind: 'session-help', localResponseEngine: 'claude' }
+  f.internal.dispatchMessage(receipt)
+  await vi.waitFor(() => expect(f.rows()).toHaveLength(1))
+  const original = f.rows()[0]
+  expect(original.localResponseTitle).toBe('Claude · Session help')
+  expect(original.localResponse).toContain('/original-project-command')
+  expect(read).toHaveBeenCalledWith('skills:list', expect.anything(), 'tab')
+  f.internal.engine = 'codex'
+  read.mockResolvedValue([{ name: 'changed-project-command' }])
+  f.internal.dispatchMessage(receipt)
+  await vi.waitFor(() => expect(f.rows()).toHaveLength(2))
+  expect(f.rows()[1]).toEqual(original)
+  expect(read).toHaveBeenCalledOnce()
+})
 
 it('moves Sending/Queued to the replacement session once with their original IDs', () => {
   const f = fixture()

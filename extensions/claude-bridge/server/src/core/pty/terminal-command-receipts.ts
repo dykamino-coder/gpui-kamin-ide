@@ -5,13 +5,14 @@
 // SessionStart hook is the correlated signal: its source names what ran and
 // its session_id names the conversation it now runs.
 import type { PtySession } from './types'
-import { sendToClient } from './session-io'
+import { publishSubmission } from './submission-receipts'
 import { parseTerminalCommand } from '../../shared/terminal-command'
 import { engineDriver } from './engine-drivers'
 
 /** `rewind`: only a driver that declares it settles it (driverSettles). */
 type SessionStartSource = 'resume' | 'clear' | 'compact' | 'rewind'
-export type TerminalCommandOutcome = { committed: true } | { rejected: true; warning: string }
+export type TerminalCommandOutcome =
+  { committed: true } | { rejected: true; warning: string } | { state: 'uncertain'; warning: string }
 
 export interface PendingCommand {
   id: string
@@ -150,7 +151,7 @@ function remember(session: PtySession, receipt: Record<string, unknown>): void {
   done.push(receipt)
   if (done.length > MAX_SETTLED) done.shift()
   settled.set(session, done)
-  sendToClient(session.ws, receipt)
+  publishSubmission(session, receipt)
 }
 
 /** Only fresh CLI reports call this; replaying a cached status must not reject. */
@@ -169,12 +170,12 @@ export function terminalCommandPromptReady(session: PtySession): void {
 
 export function closeTerminalCommands(session: PtySession): void {
   for (const item of [...(pending.get(session) ?? [])])
-    refuseTerminalCommand(session, item.source, 'Session ended before this command completed.', item.id)
+    finish(session, item, { state: 'uncertain', warning: 'Session ended before this command completed.' })
   delivered.delete(session)
   observers.delete(session)
 }
 
 /** Reattach: a client that missed a completion still learns it. */
 export function replayTerminalCommandReceipts(session: PtySession): void {
-  for (const receipt of settled.get(session) ?? []) sendToClient(session.ws, { ...receipt, sessionId: session.id })
+  for (const receipt of settled.get(session) ?? []) publishSubmission(session, { ...receipt, sessionId: session.id })
 }

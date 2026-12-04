@@ -680,6 +680,12 @@ describe('codex chat over the Bridge session WebSocket', () => {
     expect(receipt.warning).toContain('not signed in')
     expect(await client.next((f) => f.type === 'codex:auth')).toMatchObject({ loggedIn: false })
 
+    const dismissedFrom = client.frames.length
+    client.send({ type: 'session:submission-action', id: 'gate-1', action: 'dismiss' })
+    expect(
+      await client.next((f) => f.type === 'session:submission' && f.id === 'gate-1', 2_000, dismissedFrom),
+    ).toMatchObject({ state: 'cancelled', committed: true })
+
     const status0 = await (await app.request('/api/dashboard/codex/account?force=true')).json()
     expect(status0).toMatchObject({ loggedIn: false, pendingLogin: null })
     const login = await (await app.request('/api/dashboard/codex/login', { method: 'POST' })).json()
@@ -693,7 +699,30 @@ describe('codex chat over the Bridge session WebSocket', () => {
     )
     expect(await say(client, 'now?', 'gate-2')).toMatchObject({ state: 'read' })
     await client.entry((e) => text(e).startsWith('echo: now?'))
-    client.send({ type: 'session:end' })
+    const conversationId = (await client.next((f) => f.type === 'session:conversation-id')).conversationId
+    const again = await Client.open(port)
+    again.send({ type: 'session:resume', token: 'tok-a', protocolVersion: 1, conversationId })
+    expect(await again.next((f) => f.type === 'session:created')).toMatchObject({ reattached: true })
+    expect(await again.next((f) => f.type === 'session:submission' && f.id === 'gate-1')).toMatchObject({
+      state: 'cancelled',
+      committed: true,
+    })
+    const repeatedFrom = again.frames.length
+    again.send({ type: 'session:submitText', data: 'must not submit this duplicate', submissionId: 'gate-1' })
+    const repeatedDismissal = await again.next(
+      (f) => f.type === 'session:submission' && f.id === 'gate-1',
+      2_000,
+      repeatedFrom,
+    )
+    expect(repeatedDismissal).toMatchObject({ state: 'cancelled', committed: true })
+    expect(repeatedDismissal).not.toHaveProperty('text')
+    expect(repeatedDismissal).not.toHaveProperty('context')
+    // A subsequent native turn proves the duplicate was not delivered ahead of it.
+    expect(await say(again, 'after reconnect', 'gate-3')).toMatchObject({ state: 'read' })
+    await again.entry((e) => text(e).startsWith('echo: after reconnect'))
+    expect(again.entries().some((entry) => text(entry).includes('must not submit'))).toBe(false)
+    again.send({ type: 'session:end' })
+    again.close()
     client.close()
   }, 30_000)
 

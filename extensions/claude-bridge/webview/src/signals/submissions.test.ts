@@ -1,12 +1,50 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { jsonlEntriesByTab } from './jsonl'
-import { forgetModCapability, modCapabilities, noteSubmissionRows, pendingSubmissionRows, receiveSubmission, shouldToastDelivery, submissions } from './submissions'
+import { forgetModCapability, mergeSubmissionRows, modCapabilities, noteSubmissionRows, pendingSubmissionRows, receiveSubmission, shouldToastDelivery, submissions } from './submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, sweepStaleQueue } from './queue'
 import { storage } from '../lib/storage'
 
 beforeEach(() => { clearLocalQueue('tab'); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); modCapabilities.value = new Map() })
 describe('submission transcript identity', () => {
+  it('removes a client-only Unconfirmed row after a definitive missing-receipt reply', () => {
+    receiveSubmission('tab', { id: 'old-pty', text: 'remembered by one client', state: 'native' })
+    receiveSubmission('tab', { id: '', known: [] })
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toHaveLength(1)
+    const absent = { id: 'old-pty', state: 'cancelled' as const, committed: true, receiptMissing: true }
+    receiveSubmission('tab', absent)
+    receiveSubmission('tab', { id: '', known: [] })
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
+    submissions.value = new Map()
+    for (const tab of ['tab', 'second-client']) {
+      receiveSubmission(tab, absent)
+      receiveSubmission(tab, { id: '', known: [absent.id] })
+      expect(pendingSubmissionRows([], submissions.value.get(tab)!)).toEqual([])
+    }
+  })
+  it('does not recreate a server-dismissed row on repeated receipts, panel reload or another client', () => {
+    const receipt = { id: 'dismissed', text: 'old message', state: 'cancelled' as const, committed: true }
+    receiveSubmission('tab', { ...receipt, state: 'uncertain', committed: false })
+    receiveSubmission('tab', receipt)
+    receiveSubmission('tab', receipt)
+    expect(pendingSubmissionRows([], submissions.value.get('tab')!)).toEqual([])
+    submissions.value = new Map() // reloaded panel
+    for (const tab of ['tab', 'second-client']) {
+      receiveSubmission(tab, receipt)
+      receiveSubmission(tab, { id: '', known: [receipt.id] })
+      expect(pendingSubmissionRows([], submissions.value.get(tab)!)).toEqual([])
+    }
+  })
+  it('renders a local CLI response once in order before the following stored question', () => {
+    const receipt = { id: 'help', text: '/manual', state: 'read' as const, committed: true, createdAt: 1000, localResponse: 'actual CLI output <literal>' }
+    receiveSubmission('tab', receipt)
+    receiveSubmission('tab', receipt)
+    const rows = pendingSubmissionRows([], submissions.value.get('tab')!)
+    expect(rows).toHaveLength(2)
+    expect(rows[1].message?.content).toBe(receipt.localResponse)
+    const native = [{ uuid: 'previous', timestamp: new Date(0).toISOString() }, { uuid: 'question', timestamp: new Date(2000).toISOString() }] as JsonlEntryData[]
+    expect(mergeSubmissionRows(native, rows).map(row => row.uuid)).toEqual(['previous', 'help', 'help:local', 'question'])
+  })
   it('does not restore a cancelled prompt on a later transport refusal', () => {
     storage.removeItem('input-draft:tab')
     receiveSubmission('tab', { id: 'cancelled', text: 'cancelled text', state: 'cancelled' })
@@ -240,4 +278,13 @@ describe('stale pending receipts settle from the transcript', () => {
     append(user('r2', 'same', { timestamp: new Date(t0 + 2).toISOString() }))
     expect(pending()).toEqual([])
   })
+})
+
+it('shows an addressed action rejection without reviving a completed submission', () => {
+  receiveSubmission('tab', { id: 'done', state: 'read', committed: true, localResponse: 'captured answer' })
+  const rejection = { id: 'done', actionRejected: true, warning: 'The dialog changed.' }
+  expect(shouldToastDelivery(rejection, submissions.value.get('tab')![0])).toBe(true)
+  receiveSubmission('tab', rejection)
+  receiveSubmission('tab', { ...rejection, id: 'unknown' })
+  expect(submissions.value.get('tab')).toEqual([expect.objectContaining({ id: 'done', state: 'read', committed: true, localResponse: 'captured answer', warning: rejection.warning })])
 })

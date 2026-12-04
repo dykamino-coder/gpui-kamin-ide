@@ -15,7 +15,7 @@ import fs from 'fs'
 import path from 'path'
 import { forgetClaudeMode, publishClaudePermissions, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
 import { createProxyUsageRecorder } from '../stats/proxy-usage'
-import { devCli, waitForDevCliStartup } from './dev-cli'
+import { claudeInvocation, devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import type { PtySession } from './types'
@@ -69,6 +69,12 @@ export const claudeDriver: EngineDriver = {
   },
   terminalCommandPromptFallback: ['resume', 'clear'],
   terminalCommandRequiresArgument: ['resume'],
+  informationCommands: {
+    help: {
+      opensPanel: true,
+      source: 'session-menu',
+    },
+  },
   userConfiguration: {
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,

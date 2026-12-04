@@ -177,14 +177,15 @@ describe('terminal command receipts', () => {
     }
   })
 
-  it('PTY loss rejects remaining command waits once', () => {
+  it('PTY loss reports a delivered command as uncertain once, without claiming it was not sent', () => {
     const s = session()
     driverSettles(s)
     trackTerminalCommand(s, 'pending', '/compact', 1)
     closeTerminalCommands(s)
     closeTerminalCommands(s)
     expect(hasPendingTerminalCommand(s)).toBe(false)
-    expect(sent).toEqual([expect.objectContaining({ id: 'pending', rejected: true, warning: expect.any(String) })])
+    expect(sent).toEqual([expect.objectContaining({ id: 'pending', state: 'uncertain', warning: expect.any(String) })])
+    expect(sent[0]).not.toHaveProperty('rejected')
   })
 
   it('ignores ordinary messages and replays completions on reattach', () => {

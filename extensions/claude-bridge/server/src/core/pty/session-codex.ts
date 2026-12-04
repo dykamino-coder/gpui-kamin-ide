@@ -1,3 +1,4 @@
+import { publishSubmission } from './submission-receipts'
 // ============================================================================
 // A Bridge session whose agent is a codex thread instead of a Claude CLI PTY.
 //
@@ -912,7 +913,7 @@ export class CodexSessionBinding {
 
   private receipt(text: string, id: string | undefined, state: 'read' | 'uncertain', warning?: string): void {
     if (!id) return
-    sendToClient(this.session.ws, {
+    publishSubmission(this.session, {
       type: 'session:submission',
       sessionId: this.session.id,
       id,

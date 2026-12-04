@@ -302,7 +302,11 @@ describe('idle hibernation on the session socket', () => {
       h.sessions.set(fresh.id, fresh)
       return fresh
     })
-    await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1' })
+    const submissionContext = {
+      owner: { scope: 'workspace', tabId: 'tab-1', generation: 3 },
+      attachments: [{ id: 'file-1', path: '/work/input.txt', ownership: 'user' }],
+    }
+    await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1', submissionContext })
     const [, user, tokenId, config] = h.create.mock.calls[1]!
     expect([user, tokenId]).toEqual(['tester', 'token'])
     expect(config).toMatchObject({
@@ -321,7 +325,7 @@ describe('idle hibernation on the session socket', () => {
     expect(sent(socket)).toContainEqual(
       expect.objectContaining({ type: 'session:restarted', sessionId: 's-new', effort: 'max', model: 'opus-test' }),
     )
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'continue', 'sub-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'continue', 'sub-1', submissionContext)
     expect(getSessionWs('s-new')).toBe(socket)
     expect(h.handles.at(-1).awakeSessionId()).toBe('s-new')
   })
@@ -348,8 +352,8 @@ describe('idle hibernation on the session socket', () => {
     await Promise.all([first, second])
     expect(h.create).toHaveBeenCalledTimes(2)
     expect(h.submit.mock.calls).toEqual([
-      ['s-new', 'one', 'a'],
-      ['s-new', 'two', 'b'],
+      ['s-new', 'one', 'a', undefined],
+      ['s-new', 'two', 'b', undefined],
     ])
   })
 
@@ -390,7 +394,7 @@ describe('idle hibernation on the session socket', () => {
     expect(frames()).toContainEqual(
       expect.objectContaining({ type: 'session:activity', sessionId: 's-new', hibernation: 'awake', isWorking: false }),
     )
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'hello', 'q-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'hello', 'q-1', undefined)
   })
 
   it('warms a sleeping chat without a message and promotes it when one arrives', async () => {
@@ -413,7 +417,7 @@ describe('idle hibernation on the session socket', () => {
     granted()
     await pending
     expect(h.create).toHaveBeenCalledTimes(2)
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'now', 'w-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'now', 'w-1', undefined)
   })
 
   it('wakes for a transcript request behind user messages, and a later message does not promote it twice', async () => {
@@ -438,7 +442,7 @@ describe('idle hibernation on the session socket', () => {
     granted()
     await Promise.all([sync, other, typed])
     expect(h.create).toHaveBeenCalledTimes(2)
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'go', 'u-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'go', 'u-1', undefined)
   })
 
   it('does not wake for focus reports of the client terminal', async () => {
@@ -477,7 +481,7 @@ describe('idle hibernation on the session socket', () => {
     setSessionPromptReady(fresh as any, true)
     await vi.advanceTimersByTimeAsync(50)
     await pending
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'x', 'x')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'x', 'x', undefined)
   })
   it('waits for the stopped CLI to finish before resuming its transcript', async () => {
     let finished!: () => void
