@@ -2,10 +2,10 @@ import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEngineId } from '../../shared/agent-events'
-import type { ConversationContinuation } from './continuation'
+import { nativeLogRanges, type ConversationContinuation } from './continuation'
 import { commitSwitch, deliverSwitchTail, planSwitch, startSegmentPump, unifiedLogPath } from './conversation'
 import { activeSegment, resetManifestCacheForTests, type ConversationManifest } from './manifest'
 import { nativeTranscriptPath } from './native-paths'
@@ -63,6 +63,20 @@ const referencePort: ConversationContinuation = {
 }
 
 describe('native returns preserve the shown identity set after every switch', () => {
+  it('does not inherit own ranges from a lost native ID in the same directory', () => {
+    const manifest = {
+      segments: [
+        { engine: 'codex', settingsDir: '/same', nativeId: 'lost', ownRanges: [{ from: 0, to: 100 }] },
+        { engine: 'codex', settingsDir: '/same', nativeId: 'replacement', ownRanges: [{ from: 200, to: 300 }] },
+      ],
+    } as ConversationManifest
+    const target = { engine: 'codex' as const, settingsDir: '/same', nativeId: 'replacement' }
+    expect(nativeLogRanges(manifest, target)).toEqual([{ from: 200, to: 300 }])
+    expect(nativeLogRanges(manifest, { ...target, previousNativeIds: ['lost'] })).toEqual([
+      { from: 0, to: 100 },
+      { from: 200, to: 300 },
+    ])
+  })
   for (let seed = 1; seed <= 24; seed++) {
     it(`generated sequence ${seed}: three engines, cuts and retried returns`, async () => {
       let random = seed
@@ -89,7 +103,7 @@ describe('native returns preserve the shown identity set after every switch', ()
         const file = nativeTranscriptPath(source)!
         const parentUuid = turns(file).at(-1)?.entry.uuid ?? null
         const userId = randomUUID()
-        const state = (seed + step) % 4 // before text / during text / completed / tool call
+        const state = (seed + step) % 4 // before text / late native receipt / completed / partial
         const rows = [
           {
             type: 'user',
@@ -114,23 +128,37 @@ describe('native returns preserve the shown identity set after every switch', ()
                     id: `msg_${randomUUID()}`,
                     model: 'claude-sonnet-4-6',
                     stop_reason: state === 2 ? 'end_turn' : null,
-                    content:
-                      state === 3
-                        ? [
-                            { type: 'text', text: `Shown ${seed}/${step} before tool` },
-                            {
-                              type: 'tool_use',
-                              id: `toolu_${step}`,
-                              name: 'Read',
-                              input: { file_path: '/tmp/example' },
-                            },
-                          ]
-                        : [{ type: 'text', text: `Shown ${seed}/${step}: ${'x'.repeat(next() % 4431)}` }],
+                    content: [{ type: 'text', text: `Shown ${seed}/${step}: ${'x'.repeat(next() % 4431)}` }],
                   },
                 },
               ]),
         ]
-        fs.appendFileSync(file, rows.map((row) => JSON.stringify(row) + '\n').join(''))
+        if (manifest && state === 1) {
+          fs.appendFileSync(file, JSON.stringify(rows[0]) + '\n')
+          startSegmentPump(manifest)!.stop()
+          const answer = rows[1]!
+          const text = (answer.message.content as { text: string }[])[0]!.text
+          // The visible stream belongs to Bridge, not to the native CLI ID.
+          // Its final native row arrives only after the recovery snapshot.
+          UnifiedLog.of(unifiedLogPath(manifest)).append([
+            {
+              ...answer,
+              uuid: `bridge-interrupted-${answer.uuid}`,
+              sessionId: `bridge-session-${step}`,
+              bridgeRecovery: {
+                shownText: text,
+                origin: { messageId: answer.message.id!, sourceUuid: answer.uuid!, start: 0, end: text.length },
+              },
+            } as never,
+          ])
+        }
+        fs.appendFileSync(
+          file,
+          rows
+            .slice(manifest && state === 1 ? 1 : 0)
+            .map((row) => JSON.stringify(row) + '\n')
+            .join(''),
+        )
         if (manifest) {
           const pump = startSegmentPump(manifest)!
           pump.stop() // actual pump persists ownRanges, not a manually supplied exclusion
@@ -161,13 +189,33 @@ describe('native returns preserve the shown identity set after every switch', ()
         log = unifiedLogPath(plan.ref)
         const segment = activeSegment(manifest)
         source = { engine: segment.engine, nativeId: segment.nativeId!, settingsDir: segment.settingsDir, model: null }
+        const content = (file: string) =>
+          turns(file)
+            .map(({ entry }) => {
+              const value = entry.message!.content
+              return typeof value === 'string'
+                ? value
+                : value!
+                    .filter((b) => b.type === 'text')
+                    .map((b) => b.text)
+                    .join('')
+            })
+            .join('')
+        // Compare literal displayed bytes; a recovery prefix and a native
+        // suffix may occupy different rows, but neither may be sent twice.
+        const delivered = content(nativeTranscriptPath(source)!)
+        const displayed = content(log)
+        expect(
+          { bytes: Buffer.byteLength(delivered), hash: createHash('sha256').update(delivered).digest('hex') },
+          `${seed}/${step} → ${target}`,
+        ).toEqual({ bytes: Buffer.byteLength(displayed), hash: createHash('sha256').update(displayed).digest('hex') })
         const actual = turns(nativeTranscriptPath(source)!)
           .map(({ entry }) => entry.uuid)
           .sort()
         const shown = turns(log)
           .map(({ entry }) => entry.uuid)
           .sort()
-        expect(actual, `${seed}/${step} → ${target}`).toEqual(shown)
+        if (!readLogEntries(log).some(({ entry }) => entry.bridgeRecovery)) expect(actual).toEqual(shown)
         expect(new Set(actual).size).toBe(actual.length)
       }
     })

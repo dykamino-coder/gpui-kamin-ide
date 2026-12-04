@@ -16,7 +16,7 @@ import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { lineEngine } from '../../shared/engine-accounting'
 import type { HandoffSource } from '../engine/handoff'
-import { ENGINE_SWITCH_SUBTYPE, type LogItem } from './unified-log'
+import { ENGINE_SWITCH_SUBTYPE, readLogOutside, UnifiedLog, type LogItem } from './unified-log'
 import { MediaUnavailable } from './media'
 import { stripLegacyContexts } from './legacy-context'
 
@@ -156,11 +156,23 @@ export function heldBy(
  *  manifests without these facts keep the identity-based filtering. */
 export function nativeLogRanges(
   manifest: ConversationManifest,
-  target: Pick<NativeSession, 'engine' | 'settingsDir'>,
+  target: Pick<NativeSession, 'engine' | 'settingsDir'> & { nativeId: string | null; previousNativeIds?: string[] },
 ): Array<{ from: number; to: number }> {
+  const ids = new Set([target.nativeId, ...(target.previousNativeIds ?? [])])
   return manifest.segments
-    .filter((s) => s.engine === target.engine && s.settingsDir === target.settingsDir)
+    .filter((s) => s.engine === target.engine && s.settingsDir === target.settingsDir && ids.has(s.nativeId))
     .flatMap((s) => s.ownRanges ?? [])
+}
+
+export function readNativeDelta(
+  file: string,
+  from: number,
+  to: number,
+  manifest: ConversationManifest,
+  target: Pick<NativeSession, 'engine' | 'settingsDir'> & { nativeId: string | null; previousNativeIds?: string[] },
+): LogItem[] {
+  const items = readLogOutside(file, from, to, nativeLogRanges(manifest, target))
+  return UnifiedLog.of(file).missingFrom(items, heldBy({ ...target, nativeId: target.nativeId ?? '' }))
 }
 
 /** Retained for reading persisted deliveries from older Bridge versions.

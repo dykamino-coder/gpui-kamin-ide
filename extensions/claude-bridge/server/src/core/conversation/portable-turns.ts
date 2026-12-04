@@ -81,7 +81,7 @@ export function portableTurns(
     }
     const role = entry.type as 'user' | 'assistant'
     if (typeof content === 'string') {
-      const own = withoutContextBlocks(content).trim()
+      const own = withoutContextBlocks(content)
       if (own) push(role, role === 'assistant' ? [{ type: 'text', text: own }] : own)
       continue
     }
@@ -89,7 +89,7 @@ export function portableTurns(
     const blocks: ContentBlock[] = []
     for (const b of content) {
       if (b.type === 'text') {
-        const own = withoutContextBlocks(b.text).trim()
+        const own = withoutContextBlocks(b.text)
         if (own) blocks.push({ type: 'text', text: own })
       } else if (b.type === 'tool_use' && (!b.id || !results.has(b.id))) {
         blocks.push({

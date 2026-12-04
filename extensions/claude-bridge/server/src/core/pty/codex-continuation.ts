@@ -127,7 +127,15 @@ export function codexItems(items: readonly LogItem[], earlier?: string, identifi
         add({ type: 'function_call', ...callName(b.name), arguments: JSON.stringify(b.input), call_id: b.id! })
       } else if (b.type === 'tool_result') {
         flush()
-        add({ type: 'function_call_output', call_id: b.tool_use_id, output: resultOutput(b.content) })
+        let output = resultOutput(b.content)
+        // Codex models.rs serializes FunctionCallOutputPayload.body only;
+        // its internal success field cannot survive a rollout/readback.
+        if (b.is_error)
+          output =
+            typeof output === 'string'
+              ? `[tool result error]\n${output}`
+              : [{ type: 'input_text', text: '[tool result error]' }, ...output]
+        add({ type: 'function_call_output', call_id: b.tool_use_id, output })
       }
     }
     flush()

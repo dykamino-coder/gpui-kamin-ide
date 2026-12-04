@@ -18,26 +18,34 @@ export class MediaUnavailable extends Error {
   }
 }
 
+function imageMime(data: Buffer): string | undefined {
+  if (data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png'
+  if (data[0] === 255 && data[1] === 216 && data[2] === 255) return 'image/jpeg'
+  if (/^GIF8[79]a/.test(data.subarray(0, 6).toString('ascii'))) return 'image/gif'
+  if (data.subarray(0, 4).toString('ascii') === 'RIFF' && data.subarray(8, 12).toString('ascii') === 'WEBP')
+    return 'image/webp'
+  return undefined
+}
+
+function encodedMedia(data: Buffer, declared: string) {
+  return { type: 'base64' as const, media_type: imageMime(data) ?? declared, data: data.toString('base64') }
+}
+
 export async function mediaData(block: Extract<ContentBlock, { type: 'image' | 'attachment' }>) {
   const source = block.source
-  if (source.type === 'base64') return source
+  if (source.type === 'base64') return encodedMedia(Buffer.from(source.data, 'base64'), source.media_type)
   const inline = /^data:([^;,]+);base64,(.*)$/s.exec(source.url)
-  if (inline) return { type: 'base64' as const, media_type: inline[1]!, data: inline[2]! }
+  if (inline) return encodedMedia(Buffer.from(inline[2]!, 'base64'), inline[1]!)
   if (source.url.startsWith('file:') || path.isAbsolute(source.url)) {
     const file = source.url.startsWith('file:') ? fileURLToPath(source.url) : source.url
-    return {
-      type: 'base64' as const,
-      media_type: block.type === 'image' ? 'image/png' : 'application/octet-stream',
-      data: fs.readFileSync(file).toString('base64'),
-    }
+    return encodedMedia(fs.readFileSync(file), block.type === 'image' ? 'image/png' : 'application/octet-stream')
   }
   const response = await fetch(source.url, { signal: AbortSignal.timeout(30_000) })
   if (!response.ok) throw new Error(`Media read failed: HTTP ${response.status}`)
-  return {
-    type: 'base64' as const,
-    media_type: response.headers.get('content-type')?.split(';')[0] ?? 'application/octet-stream',
-    data: Buffer.from(await response.arrayBuffer()).toString('base64'),
-  }
+  return encodedMedia(
+    Buffer.from(await response.arrayBuffer()),
+    response.headers.get('content-type')?.split(';')[0] ?? 'application/octet-stream',
+  )
 }
 
 /** Resolve URL sources before writing a native delivery. A failure leaves the

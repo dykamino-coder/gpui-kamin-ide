@@ -26,7 +26,7 @@ import {
   opensToWrite,
   prepareDelivery,
   prepareSegmentDelivery,
-  nativeLogRanges,
+  readNativeDelta,
   seedNative,
   serialized,
   syncNative,
@@ -51,14 +51,7 @@ import {
 } from './manifest'
 import { SegmentPump } from './segment-pump'
 import { legacyContextReceipts } from './legacy-context'
-import {
-  UnifiedLog,
-  lineCountBefore,
-  readLogEntries,
-  readLogOutside,
-  seedUnifiedLog,
-  wholeLinesEnd,
-} from './unified-log'
+import { UnifiedLog, lineCountBefore, readLogEntries, seedUnifiedLog, wholeLinesEnd } from './unified-log'
 
 export interface ConversationRef {
   id: string
@@ -353,7 +346,7 @@ async function resumeHeld(
   const size = wholeLinesEnd(log)
   const start = prior.syncDelivery?.from ?? syncedEnd(manifest, index, size)
   const limit = prior.syncDelivery?.to ?? size
-  const available = readLogOutside(log, start, limit, nativeLogRanges(manifest, native))
+  const available = readNativeDelta(log, start, limit, manifest, native)
   const all = wholeTurns(available)
   const readTo = all.length === available.length ? limit : (all.at(-1)?.end ?? start)
   // The session holds the conversation up to what this plan read. The leaving
@@ -607,6 +600,7 @@ export async function deliverOpened(
   opened: string | null,
   final = false,
   nativeOnly = false,
+  operation: 'sync' | 'syncOpen' = 'syncOpen',
 ): Promise<void> {
   const range = plan.segment.nativeDelivery
   if (!range) return
@@ -617,8 +611,16 @@ export async function deliverOpened(
   // Retry the durable cut unchanged, then drain the rest of the plan's
   // snapshot before the joining session accepts its first user turn.
   const limit = Math.min(plan.segment.syncDelivery?.to ?? range.to, range.to)
+  // A replacement store has none of the lost store's own ranges or receipts.
+  const target = {
+    engine: plan.segment.engine,
+    nativeId: nativeId ?? '',
+    previousNativeIds: session === 'resume' ? plan.segment.previousNativeIds : undefined,
+    settingsDir: plan.segment.settingsDir,
+    model: plan.segment.model,
+  }
   const original = manifest
-    ? readLogOutside(log, range.from, limit, nativeLogRanges(manifest, plan.segment))
+    ? readNativeDelta(log, range.from, limit, manifest, target)
     : readLogEntries(log, range.from, limit)
   const items = final ? original : wholeTurns(original)
   const through = items.length === original.length ? limit : (items.at(-1)?.end ?? range.from)
@@ -647,13 +649,6 @@ export async function deliverOpened(
     plan.continuation = { session, delivery: 'block', reason }
   }
   if (!nativeId) return block('native_sync_failed')
-  const target = {
-    engine: plan.segment.engine,
-    nativeId,
-    previousNativeIds: plan.segment.previousNativeIds,
-    settingsDir: plan.segment.settingsDir,
-    model: plan.segment.model,
-  }
   const outcome = await nativeSerialized(target, async () => {
     const delivery = prepareSegmentDelivery(
       plan.segment,
@@ -676,7 +671,7 @@ export async function deliverOpened(
     }
     return !hasTurns(delivery.items) && !delivery.earlier
       ? { kind: 'delivered' as const }
-      : syncNative(continuation, target, delivery.items, context, 'syncOpen')
+      : syncNative(continuation, target, delivery.items, context, operation)
   })
   await serialized(plan.ref.id, async () => {
     const saved = plan.existing ? loadManifest(plan.ref.dir) : null
@@ -687,10 +682,16 @@ export async function deliverOpened(
       plan.segment.pendingContext = null
       plan.segment.contextBytes = 0
       plan.segment.syncDelivery = null
-      plan.segment.nativeDelivery = null
+      plan.segment.nativeDelivery = through < range.to ? { ...range, from: through } : null
       // The session it started holds the conversation now: the segment's.
       if (session === 'fresh') plan.segment.nativeId = nativeId
-      if (prior) Object.assign(prior, { syncedTo: through, syncFallback: null, syncDelivery: null })
+      if (prior)
+        Object.assign(prior, {
+          syncedTo: through,
+          syncFallback: null,
+          syncDelivery: null,
+          nativeDelivery: plan.segment.nativeDelivery,
+        })
     } else {
       if (outcome.detail)
         warnLog('Conversation: native delivery failed, the history goes as a hidden block', {
@@ -704,8 +705,7 @@ export async function deliverOpened(
   })
   if (outcome.kind === 'fallback') await block(outcome.reason)
   else if (through > range.from && through < range.to) {
-    plan.segment.nativeDelivery = { ...range, from: through }
-    await deliverOpened(plan, continuation, opened, final, nativeOnly)
+    await deliverOpened(plan, continuation, opened, final, nativeOnly, operation)
   }
 }
 
@@ -721,7 +721,7 @@ export async function deliverSwitchTail(
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
   const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
   if (!file) return
-  const to = wholeLinesEnd(file)
+  const to = wholeLinesEnd(file, true)
   const from = plan.segment.syncedTo ?? 0
   if (to <= from) return
   if (plan.continuation.delivery === 'block') {
@@ -759,11 +759,29 @@ export function switchTailHasTurns(plan: SwitchPlan, final = false): boolean {
   const file = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeTranscriptPath(plan.from))
   if (!file) return false
   const from = plan.segment.syncedTo ?? 0
-  const to = wholeLinesEnd(file)
-  const items = manifest
-    ? readLogOutside(file, from, to, nativeLogRanges(manifest, plan.segment))
-    : readLogEntries(file, from, to)
+  const to = wholeLinesEnd(file, true)
+  const items = manifest ? readNativeDelta(file, from, to, manifest, plan.segment) : readLogEntries(file, from, to)
   return hasTurns(final ? items : wholeTurns(items))
+}
+
+/** A final append may outlive the CLI that was opened for a switch. Retry its
+ * durable cut while the native store is closed, before resuming that CLI. */
+export async function retryNativeDelivery(
+  manifest: ConversationManifest,
+  continuation: ConversationContinuation | undefined,
+): Promise<void> {
+  const segment = activeSegment(manifest)
+  if (!segment.nativeDelivery || !segment.nativeId) return
+  const plan: SwitchPlan = {
+    ref: { id: manifest.id, dir: manifest.dir },
+    existing: true,
+    from: segment,
+    segment,
+    label: engineLabel(segment.engine, segment.model),
+    continuation: { session: 'resume', delivery: 'native' },
+    sessionsDir: path.dirname(segment.settingsDir),
+  }
+  await deliverOpened(plan, continuation, segment.nativeId, true, true, 'sync')
 }
 
 export function pendingNativeDelivery(ref: ConversationRef): boolean {

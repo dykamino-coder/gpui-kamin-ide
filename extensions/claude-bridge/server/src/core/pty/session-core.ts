@@ -38,6 +38,7 @@ import {
   resumeLostInPlan,
   deliverOpened,
   deliverSwitchTail,
+  retryNativeDelivery,
   switchTailHasTurns,
   startSegmentPump,
   unifiedLogPath,
@@ -273,6 +274,7 @@ async function createAdmittedSession(
     const ready = (nativeId: string) =>
       nativeSerialized({ engine: segment.engine, nativeId }, () => prepare!(segment, config))
     if (segment.nativeId && prepare && !(await ready(segment.nativeId))) segment = await restartSegmentFresh(manifest)
+    await retryNativeDelivery(manifest, engineDriver(segment.engine).continuation)
     settingsDir = segment.settingsDir
     fs.mkdirSync(settingsDir, { recursive: true })
     config.resumeConversationId = segment.nativeId ?? undefined

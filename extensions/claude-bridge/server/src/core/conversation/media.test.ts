@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
-import { nativeMedia, readMedia } from './media'
+import { mediaData, nativeMedia, readMedia } from './media'
 import { portableTurns } from './portable-turns'
 import type { ContentBlock } from '../../shared/jsonl-types'
 import type { LogItem } from './unified-log'
@@ -26,6 +26,43 @@ const item = (engine: (typeof engines)[number], blocks: ContentBlock[]): LogItem
   end: 100,
   entry: { type: 'user', uuid: 'media', engine, sessionId: 'native', message: { role: 'user', content: blocks } },
 })
+it.each(['remote', 'inline', 'base64', 'file'] as const)(
+  'identifies image bytes, ignoring a wrong %s MIME',
+  async (kind) => {
+    const bytes = Buffer.from('89504e470d0a1a0a00000000', 'hex')
+    const data = bytes.toString('base64')
+    const file = path.join(temp(), 'no-extension')
+    fs.writeFileSync(file, bytes)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })),
+    )
+    const source =
+      kind === 'base64'
+        ? { type: 'base64' as const, media_type: 'image/jpeg', data }
+        : {
+            type: 'url' as const,
+            url:
+              kind === 'remote'
+                ? 'https://example.test/picture'
+                : kind === 'file'
+                  ? file
+                  : `data:image/jpeg;base64,${data}`,
+          }
+    expect(await mediaData({ type: 'image', source })).toEqual({ type: 'base64', media_type: 'image/png', data })
+  },
+)
+for (const source of engines)
+  for (const target of engines)
+    it.each([' \n  literal text\t\n ', ' \n\t '])(`${source} to ${target} preserves literal whitespace: %j`, (text) => {
+      for (const content of [text, [{ type: 'text' as const, text }]]) {
+        const input = item(source, [])
+        input.entry.message!.content = content
+        const turns = portableTurns([input], target)
+        expect(turns).toHaveLength(1)
+        expect(turns[0]!.content).toBe(text)
+      }
+    })
 for (const source of engines)
   for (const target of engines) {
     it.each([256 * 1024, 4 * 1024 * 1024])(

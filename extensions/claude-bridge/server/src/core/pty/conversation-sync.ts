@@ -17,13 +17,13 @@ import {
   hasTurns,
   idleNativeSessions,
   nativeSerialized,
-  nativeLogRanges,
+  readNativeDelta,
   prepareSegmentDelivery,
   serialized,
   syncNative,
   wholeTurns,
 } from '../conversation/continuation'
-import { UnifiedLog, readLogOutside } from '../conversation/unified-log'
+import { UnifiedLog } from '../conversation/unified-log'
 import { MediaUnavailable } from '../conversation/media'
 import { legacyContextReceipts } from '../conversation/legacy-context'
 import { warnLog } from '../logging'
@@ -119,7 +119,7 @@ export function syncConversation(ref: ConversationRef): Promise<void> {
       try {
         while (from < snapshotEnd) {
           const to = Math.min(segment.syncDelivery?.to ?? snapshotEnd, snapshotEnd)
-          const all = readLogOutside(log, segment.syncDelivery?.from ?? from, to, nativeLogRanges(manifest, target))
+          const all = readNativeDelta(log, segment.syncDelivery?.from ?? from, to, manifest, target)
           const items = wholeTurns(all)
           const through = items.length === all.length ? to : (items.at(-1)?.end ?? from)
           if (items.length === 0) {

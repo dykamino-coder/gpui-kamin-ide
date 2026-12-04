@@ -231,6 +231,39 @@ export class UnifiedLog {
     this.segment = new Set()
   }
 
+  /** Recovery has Bridge's session ID. Only a canonical receipt from the
+   * target native store proves that a shown range is already there. Read the
+   * indexed rows of that provider message, never the preceding transcript. */
+  missingFrom(items: readonly LogItem[], owns: (entry: JsonlEntry) => boolean): LogItem[] {
+    return items.flatMap((item) => {
+      const origin = item.entry.bridgeRecovery?.origin
+      if (!origin) return [item]
+      let covered = 0
+      for (const range of this.assistantRows.get(origin.messageId) ?? []) {
+        for (const { entry } of readLogEntries(this.file, range.offset, range.end)) {
+          if (!entry.bridgeRecovery && owns(entry)) covered = Math.max(covered, entry.bridgeRecoveryMatched ?? 0)
+        }
+      }
+      const start = Math.max(origin.start, Math.min(origin.end, covered))
+      if (start >= origin.end) return []
+      if (start === origin.start) return [item]
+      return [
+        {
+          ...item,
+          entry: {
+            ...item.entry,
+            uuid: `${item.entry.uuid}:range:${start}:${origin.end}`,
+            bridgeRecovery: { ...item.entry.bridgeRecovery!, origin: { ...origin, start } },
+            message: {
+              ...item.entry.message!,
+              content: [{ type: 'text', text: textOf(item.entry).slice(start - origin.start) }],
+            },
+          },
+        },
+      ]
+    })
+  }
+
   /** Undo an unpublished switch marker if persisting its manifest failed.
    * Keep this shared writer alive: a source pump may still hold it. */
   rollback(size: number): void {
@@ -485,13 +518,14 @@ export function seedUnifiedLog(file: string, source: string): void {
 
 /** Byte where the whole lines of `file` end (a torn last line excluded); 0
  *  when there is no file. A position a reader of the file has reached. */
-export function wholeLinesEnd(file: string): number {
+export function wholeLinesEnd(file: string, required = false): number {
   let fd: number | undefined
   try {
     fd = fs.openSync(file, 'r')
     return wholeLinesEndOf(fd)
-  } catch {
-    return 0
+  } catch (error) {
+    if (!required && (error as NodeJS.ErrnoException).code === 'ENOENT') return 0
+    throw error
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
@@ -502,7 +536,12 @@ function wholeLinesEndOf(fd: number): number {
   for (let pos = fs.fstatSync(fd).size; pos > 0;) {
     const len = Math.min(SCAN_CHUNK, pos)
     pos -= len
-    fs.readSync(fd, buf, 0, len, pos)
+    let read = 0
+    while (read < len) {
+      const n = fs.readSync(fd, buf, read, len - read, pos + read)
+      if (!n) throw new Error('Conversation journal changed during final boundary read')
+      read += n
+    }
     const nl = buf.subarray(0, len).lastIndexOf(10)
     if (nl !== -1) return pos + nl + 1
   }

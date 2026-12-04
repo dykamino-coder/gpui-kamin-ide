@@ -72,6 +72,7 @@ interface Step {
   field: number
   body: Buffer
   timestamp: string
+  status?: number
 }
 function steps(items: readonly LogItem[], earlier?: string): Step[] {
   const out: Step[] = []
@@ -122,6 +123,8 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
             key: `${turn.key}:result:${b.tool_use_id}`,
             timestamp,
             type: 38,
+            // Real cortex.proto CortexStepStatus: ERROR=7, DONE=3.
+            status: b.is_error ? 7 : 3,
             field: 47,
             body: message(
               bytes(1, 'bridge'),
@@ -167,7 +170,7 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
         'SELECT 1 FROM bridge_imports b JOIN steps s ON s.idx=b.idx AND s.metadata=b.metadata WHERE b.key=?',
       )
       const insert = db.prepare(
-        'INSERT INTO steps (idx,step_type,status,metadata,step_payload,step_format) VALUES (?,?,3,?,?,0)',
+        'INSERT INTO steps (idx,step_type,status,metadata,step_payload,step_format) VALUES (?,?,?,?,?,0)',
       )
       const receipt = db.prepare('INSERT OR REPLACE INTO bridge_imports VALUES (?,?,?)')
       let idx = (db.prepare('SELECT COALESCE(MAX(idx),-1)+1 AS n FROM steps').get() as { n: number }).n
@@ -183,8 +186,9 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
         insert.run(
           idx,
           row.type,
+          row.status ?? 3,
           metadata,
-          message(number(1, row.type), number(4, 3), bytes(5, metadata), bytes(row.field, row.body)),
+          message(number(1, row.type), number(4, row.status ?? 3), bytes(5, metadata), bytes(row.field, row.body)),
         )
         receipt.run(row.key, idx, metadata)
         idx++

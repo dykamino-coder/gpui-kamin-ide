@@ -61,6 +61,27 @@ function setup(extra: Record<string, (p: any) => unknown> = {}, canInject = true
 const target = { engine: 'codex' as const, nativeId: 'thread-1', settingsDir: '/s', model: 'gpt-6' }
 const context = { conversationId: 'c', log: '' }
 
+it.each([false, true])('retains tool result error=%s in the native output, including images', (isError) => {
+  const rows = [
+    entry('call', 'assistant', [{ type: 'tool_use', id: 't', name: 'mcp__bridge__Read', input: {} }]),
+    entry('result', 'user', [
+      {
+        type: 'tool_result',
+        tool_use_id: 't',
+        is_error: isError,
+        content: [
+          { type: 'text', text: ' literal failure \n' },
+          { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
+        ],
+      },
+    ]),
+  ].map((entry, offset) => ({ entry, offset, end: offset + 1 }))
+  const result = codexItems(rows).find((item) => item.type === 'function_call_output')!
+  expect(JSON.stringify(result)).toContain('literal failure')
+  expect(JSON.stringify(result)).toContain('aGVsbG8=')
+  expect(JSON.stringify(result).includes('[tool result error]')).toBe(isError)
+})
+
 describe('codex thread history of the other engines turns', () => {
   beforeEach(() => {
     holder.host = null

@@ -96,7 +96,8 @@ vi.mock('./engine-drivers', () => {
         registeredResources: [],
         registeredResourceTemplates: [],
         registeredPrompts: [],
-        cliConversationId: launch.config.segmentStart?.resume ?? `native-${launch.sessionId}`,
+        cliConversationId:
+          launch.config.segmentStart?.resume ?? launch.config.resumeConversationId ?? `native-${launch.sessionId}`,
         model: launch.config.model,
         effort: 'high',
         launchConfig: { ...launch.config, carryRegistrations: undefined },
@@ -211,6 +212,22 @@ describe.each(pairs)('staged handoff $from → $to', ({ from, to }) => {
       expect(
         readLogEntries(unifiedLogPath(result.session.conversation!)).filter((i) => i.entry.uuid === 'pending-tail'),
       ).toHaveLength(1)
+      const conversation = result.session.conversation!
+      core.destroySession(result.session.id, 'explicit_end')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      h.fail = ''
+      h.onLaunch = null
+      h.onInterrupt = null
+      h.events = []
+      const resumed = await core.createSession(ws, 'tester', 'tid', {
+        conversation,
+        resumeConversationId: conversation.id,
+        engine: to,
+      })
+      expect(resumed.conversation).toEqual(conversation)
+      expect(pendingNativeDelivery(conversation)).toBe(false)
+      expect(h.received.filter((id) => id === 'pending-tail')).toHaveLength(1)
+      expect(h.events.indexOf('closed-sync')).toBeLessThan(h.events.indexOf('launch'))
     },
   )
   it('drains native writes made during the final interruption', async () => {
