@@ -328,10 +328,7 @@ describe('native format extraction and acceptance boundaries', () => {
     const event = definitions.find((d) => d.id === 'protocol.rs::Event')!
     expect(event.fields['payload']?.refs).toEqual(['serde_json::Value'])
     expect(event.fields['qualified']?.refs).toEqual(['serde_json::Value'])
-    const alias = rustDefinitions(
-      'use serde_json::Value as JsonValue; pub type Payload = Vec<JsonValue>;',
-      'alias.rs',
-    )
+    const alias = rustDefinitions('use serde_json::Value as JsonValue; pub type Payload = Vec<JsonValue>;', 'alias.rs')
     expect(alias[0]?.fields['alias']?.refs).toContain('serde_json::Value')
   })
 
