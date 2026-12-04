@@ -182,10 +182,15 @@ export function configureTerminalClipboard(
     menu.style.left = `${Math.max(0, Math.min(event.clientX, (document.defaultView?.innerWidth ?? event.clientX + bounds.width) - bounds.width))}px`
     menu.style.top = `${Math.max(0, Math.min(event.clientY, (document.defaultView?.innerHeight ?? event.clientY + bounds.height) - bounds.height))}px`
     document.addEventListener('mousedown', outside, true)
-    releaseEscape = registerEscapeLayer(escapePriority.menu, () => {
-      close()
-      terminal.focus()
-    }, () => menu, document)
+    releaseEscape = registerEscapeLayer(
+      escapePriority.menu,
+      () => {
+        close()
+        terminal.focus()
+      },
+      () => menu,
+      document,
+    )
     openMenus.set(document, close)
     dismissMenu = close
   }
