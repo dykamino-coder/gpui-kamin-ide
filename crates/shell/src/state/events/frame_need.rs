@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use crate::host::events::{TermEvent, TreeEvent};
 use crate::host_link::ShellEvent;
 
-/// `alive` — вью, чей скрипт уже отчитался (`RootView::webviews_alive`).
+/// `alive` — полные ключи вью, чей скрипт уже отчитался (`RootView::webviews_alive`).
 pub(super) fn needs_frame(event: &ShellEvent, alive: &HashSet<String>) -> bool {
     match event {
         // Страница шлёт признак жизни с КАЖДЫМ своим сообщением (опросы чата,
@@ -50,10 +50,13 @@ mod tests {
 
     #[test]
     fn only_the_first_sign_of_life_of_a_view_needs_a_frame() {
-        let event = ShellEvent::Term(TermEvent::WebviewAlive("claudeBridgeChat".into()));
+        let _serial = crate::host::view_resolution::serial_test();
+        let chat = crate::host::webview_owner::key("claudeBridgeChat");
+        let console = crate::host::webview_owner::key("claudeBridgeConsoleView");
+        let event = ShellEvent::Term(TermEvent::WebviewAlive(chat.clone()));
         assert!(needs_frame(&event, &alive(&[])));
-        assert!(needs_frame(&event, &alive(&["claudeBridgeConsoleView"])));
-        assert!(!needs_frame(&event, &alive(&["claudeBridgeChat"])));
+        assert!(needs_frame(&event, &alive(&[&console])));
+        assert!(!needs_frame(&event, &alive(&[&chat])));
     }
 
     #[test]
