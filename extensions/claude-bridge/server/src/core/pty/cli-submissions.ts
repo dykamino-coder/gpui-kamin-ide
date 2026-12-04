@@ -1,6 +1,11 @@
 // Client IDs follow native queue deliveries; the stored prompt row in the transcript is the read receipt.
 import type { PtySession } from './types'
-import { getSessionInputSnapshot, isTerminalResponseInput, submitCoordinatedText } from './session-input-coordinator'
+import {
+  getSessionInputSnapshot,
+  isTerminalResponseInput,
+  submitCoordinatedText,
+  sessionInputAllowed,
+} from './session-input-coordinator'
 import { sendToClient } from './session-io'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
 import {
@@ -420,6 +425,7 @@ export class CliSubmissions {
     this.dispatching = item.id
     submitCoordinatedText(this.session, item.text, (sent) => {
       if (sent) this.accepted(item, true)
+      else if (!sessionInputAllowed(this.session)) this.deferred(item)
       else this.dropped(item)
     })
   }
@@ -635,7 +641,8 @@ export class CliSubmissions {
             (sent) => {
               if (final(item) || this.retired) return
               if (!sent) {
-                this.dropped(item)
+                if (!sessionInputAllowed(this.session)) this.deferred(item)
+                else this.dropped(item)
                 return
               }
               this.accepted(item)

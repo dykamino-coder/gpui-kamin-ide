@@ -87,6 +87,31 @@ describe('interactive CLI control', () => {
       f.control.close()
     }
   })
+  it('addresses a stale action only to its client and submission, including after read', () => {
+    const f = fixture()
+    const otherFrames: any[] = []
+    const otherClient = {
+      readyState: 1,
+      bufferedAmount: 0,
+      send: (s: string) => otherFrames.push(JSON.parse(s)),
+    } as any
+    try {
+      f.mod.onInputState?.('dialog')
+      f.control.submit('question', 'owned-id')
+      const epoch = f.frames.findLast((frame) => frame.id === 'owned-id').dialogEpoch
+      f.mod.onInputState?.('ready')
+      f.control.transcript([storedPrompt('question', 'row')])
+      const before = [...f.frames]
+      f.control.action('owned-id', 'close-dialog', epoch, otherClient)
+      expect(f.frames).toEqual(before)
+      expect(otherFrames).toEqual([
+        expect.objectContaining({ id: 'owned-id', actionRejected: true, warning: expect.stringContaining('changed') }),
+      ])
+      expect(f.write).not.toHaveBeenCalled()
+    } finally {
+      f.control.close()
+    }
+  })
   it.each(engineDrivers().filter((driver) => driver.id !== 'claude'))(
     'retains the native readiness adapter for $id without inventing panel ownership',
     (driver) => {
@@ -359,7 +384,7 @@ describe('interactive CLI control', () => {
       vi.advanceTimersByTime(3000)
       expect(f.write.mock.calls.some(([text]) => text === '\r')).toBe(false)
       if (delay < 50) expect(f.write.mock.calls.some(([text]) => text.includes('/model'))).toBe(false)
-      expect(done).toHaveBeenCalledExactlyOnceWith(false)
+      expect(done).toHaveBeenCalledExactlyOnceWith('waiting')
     } finally {
       f.control.close()
       vi.clearAllTimers()

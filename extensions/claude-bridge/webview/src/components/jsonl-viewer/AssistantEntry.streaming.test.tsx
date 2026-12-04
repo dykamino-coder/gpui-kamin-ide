@@ -30,32 +30,21 @@ function stub(text: string): JsonlEntryData {
   } as unknown as JsonlEntryData
 }
 
-it('renders conversation help from the command menu including user commands without an accent stripe', () => {
-  const previous = installedSkills.value
-  try {
-    installedSkills.value = [
-      {
-        name: '/my-project-command',
-        description: 'Project command from the session',
-      },
-    ]
-    const entry = {
-      type: 'assistant',
-      localCommand: true,
-      localResponseKind: 'session-help',
-      message: { role: 'assistant', content: 'Conversation help' },
-    } as JsonlEntryData
-    const card = AssistantEntry({ entry })!
-    const shown = strings(card).join('\n')
-    expect(shown).toContain('/my-project-command')
-    expect(shown).toContain('Project command from the session')
-    expect(shown).toContain('/help')
-    expect(shown).toContain('Shift+Enter')
-    expect(shown).not.toContain('Usage: claude')
-    expect(card.props.style).toContain('border-left:none')
-  } finally {
-    installedSkills.value = previous
-  }
+it('renders the captured conversation help with an engine title, bounded height and no stripe', () => {
+  installedSkills.value = [{ name: '/different-project', description: 'Must not replace captured help' }]
+  const entry = {
+    type: 'assistant', localCommand: true, localResponseKind: 'session-help',
+    localResponseTitle: 'Claude · Session help',
+    message: { role: 'assistant', content: '/my-project-command — Session command\n/help\nShift+Enter' },
+  } as JsonlEntryData
+  const card = AssistantEntry({ entry })!
+  const shown = strings(card).join('\n')
+  expect(shown).toContain('Claude · Session help')
+  expect(shown).toContain('/my-project-command')
+  expect(shown).not.toContain('/different-project')
+  expect(shown).toContain('max-height:320px;overflow:auto')
+  expect(shown).not.toContain('Usage: claude')
+  expect(card.props.style).toContain('border-left:none')
 })
 
 it('never shows the hidden block at any point of the stream', () => {

@@ -4,6 +4,8 @@ import { sendToClient, writeInputToSession } from './session-io'
 import { terminalDelivery } from './terminal-delivery'
 import {
   getSessionInputSnapshot,
+  setSessionInputGuard,
+  sessionInputAllowed,
   isTerminalResponseInput,
   setSessionPromptReady,
   submitCoordinatedText,
@@ -56,6 +58,7 @@ export class SessionCliControl {
     options: { holdQueue?: boolean; promptWait?: (since: number) => string | undefined } = {},
   ) {
     controls.set(session, this)
+    setSessionInputGuard(session, () => this.osc !== 'blocked' && !options.promptWait?.(0))
     this.parser = new ProgramStatusParser(
       (state) => this.onProgramStatus(state),
       () => session.pty.write('\x1b]7501;?\x1b\\'),
@@ -91,7 +94,7 @@ export class SessionCliControl {
             session,
             text,
             (sent) => {
-              done(sent)
+              done(!sent && !sessionInputAllowed(session) ? 'waiting' : sent)
             },
             undefined,
             () => this.osc !== 'blocked',
@@ -313,7 +316,7 @@ export class SessionCliControl {
     return this.osc === 'blocked' ? `${this.dialogSession}:${this.dialogRevision}` : undefined
   }
 
-  action(id: string, action: string, epoch?: string): void {
+  action(id: string, action: string, epoch?: string, origin = this.session.ws): void {
     if (action === 'close-dialog') {
       const input = getSessionInputSnapshot(this.session)
       // No await between compare and write. The first click consumes the epoch,
@@ -327,9 +330,16 @@ export class SessionCliControl {
       if (allowed) {
         writeInputToSession(this.session, '\x1b')
       }
-      this.submissions?.refreshDialog(
-        allowed ? undefined : 'The dialog changed. Check the terminal and use the updated action.',
-      )
+      if (allowed) this.submissions?.refreshDialog()
+      else
+        sendToClient(origin, {
+          type: 'session:submission',
+          sessionId: this.session.id,
+          id,
+          actionRejected: true,
+          dialogEpoch: this.dialogEpoch(),
+          warning: 'The dialog changed. Check the terminal and use the updated action.',
+        })
       return
     }
     this.submissions?.action(id, action)

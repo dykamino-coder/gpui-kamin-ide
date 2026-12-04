@@ -2,8 +2,10 @@ import { withoutBridgeContext } from './bridge-context.js'
 
 export interface SubmissionUpdate {
   /** Local CLI output, without a model turn or terminal panel. */
+  actionRejected?: boolean
   localResponse?: string
   localResponseKind?: 'session-help'
+  localResponseTitle?: string
   /** Explicit close is valid only for this observed dialog epoch. */
   dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */

@@ -251,3 +251,12 @@ describe('stale pending receipts settle from the transcript', () => {
     expect(pending()).toEqual([])
   })
 })
+
+it('shows an addressed action rejection without reviving a completed submission', () => {
+  receiveSubmission('tab', { id: 'done', state: 'read', committed: true, localResponse: 'captured answer' })
+  const rejection = { id: 'done', actionRejected: true, warning: 'The dialog changed.' }
+  expect(shouldToastDelivery(rejection, submissions.value.get('tab')![0])).toBe(true)
+  receiveSubmission('tab', rejection)
+  receiveSubmission('tab', { ...rejection, id: 'unknown' })
+  expect(submissions.value.get('tab')).toEqual([expect.objectContaining({ id: 'done', state: 'read', committed: true, localResponse: 'captured answer', warning: rejection.warning })])
+})

@@ -71,6 +71,11 @@ export interface AgentEngineInfo {
   modes: 'session' | 'collaboration'
   /** The chat shows the level the engine reports, not the user's last pick. */
   reportsEffort: boolean
+  /** Whether a conversation exposes a terminal console. */
+  hasConsole?: boolean
+  /** Slash commands supported by this engine's chat menu. */
+  chatCommands?: readonly string[]
+  supportsUserCommands?: boolean
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
   saysNoPlanLimits: boolean
@@ -85,16 +90,19 @@ export const LEGACY_ENGINE: AgentEngine = 'claude'
  *  `engines`); a newer server's list replaces it. */
 export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
   {
+    hasConsole: true, chatCommands: ['/help', '/compact', '/clear', '/model'], supportsUserCommands: true,
     id: 'claude', name: 'Claude', icon: 'fa-gem', newChats: 'New chats run Claude Code', cliName: 'Claude Code',
     modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'anthropic',
     consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
+    hasConsole: true, chatCommands: ['/help', '/model'],
     id: 'codex', name: 'ChatGPT', icon: 'fa-robot', newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
     modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
     pricing: 'openai',
   },
   {
+    hasConsole: true, chatCommands: ['/help', '/model'],
     id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', newChats: 'New chats run the Antigravity CLI',
     cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
     consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
@@ -949,7 +957,7 @@ export interface KaminBridgeApi {
   onMcpServersChanged(callback: (servers: ExternalMcpServerInfo[]) => void): () => void
 
   // ─── Skills ─────────────────────────────────────────
-  listSkills(): Promise<{ name: string; fileName: string; description: string; path: string }[]>
+  listSkills(tabId?: string): Promise<{ name: string; fileName: string; description: string; path: string }[]>
   listAgents(): Promise<
     Array<{
       name: string

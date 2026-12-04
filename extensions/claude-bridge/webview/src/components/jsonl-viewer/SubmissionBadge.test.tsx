@@ -17,7 +17,7 @@ it('shows the dialog action with its epoch and removes it when that state ends',
   act(() => render(<SubmissionBadge entry={{ submissionId: 'dialog' } as JsonlEntryData} />, root))
   expect(root.textContent).toContain('CLI is waiting for your action')
   const button = [...root.querySelectorAll('button')].find(button => button.textContent?.includes('(Esc)'))!
-  expect(button.textContent).toBe('Закрыть панель в терминале (Esc)')
+  expect(button.textContent).toBe('Close panel in terminal (Esc)')
   button.click()
   expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'dialog', 'close-dialog', 'session:4')
   ;[...root.querySelectorAll('button')].find(button => button.textContent === 'Open terminal')!.click()

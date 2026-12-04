@@ -2,6 +2,8 @@
 // server can no longer settle (restart, lost read receipt) falls back to the shared
 // transcript matcher, bounded by a position watermark and the server's time.
 import { signal } from '@preact/signals'
+import { tabPromptReady } from './connection'
+import { tabActivity } from './ui'
 import type { SubmissionUpdate } from '../../shared/types'
 import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, mergeFallbackQueue, queueRowIdentity, queueWatermark, unresolvedReceipt } from '../../shared/submission-queue'
 import type { JsonlEntryData } from '../types/jsonl'
@@ -21,6 +23,10 @@ export interface Submission extends SubmissionUpdate {
 export const modCapabilities = signal(new Map<string, boolean>())
 export const submissions = signal(new Map<string, Submission[]>())
 
+// Retain the free prompt that this view temporarily hid for optimistic sends.
+// A local answer can restore it only if no CLI activity or pending send intervened.
+const optimisticPrompts = new Map<string, { tabId: string; ready: boolean; activity: unknown }>()
+
 export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   if (typeof data.capable === 'boolean') {
     modCapabilities.value = new Map(modCapabilities.value).set(tabId, data.capable)
@@ -32,6 +38,11 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   if (typeof data.text === 'string') data = { ...data, text: withoutBridgeContext(data.text) }
   const current = submissions.value.get(tabId) ?? []
   const existing = current.find(item => item.id === data.id)
+  if (data.actionRejected) {
+    if (existing) submissions.value = new Map(submissions.value).set(tabId,
+      current.map(item => item.id === data.id ? { ...item, warning: data.warning, dialogEpoch: data.dialogEpoch } : item))
+    return
+  }
   if (data.rejected) {
     // Duplicate IPC must neither duplicate draft text nor revive a cancelled send.
     if (!existing?.rejected && existing?.state !== 'cancelled')
@@ -63,6 +74,15 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   const next = existing ? current.map(old => old.id === item.id ? item : old) : [...current, item]
   // Receipt retention is bounded independently of the transcript window.
   submissions.value = new Map(submissions.value).set(tabId, settleFromTranscript(tabId, next.slice(-256)))
+  const prompt = optimisticPrompts.get(item.id)
+  if (item.state === 'read' || item.state === 'cancelled' || item.state === 'fallback' || item.state === 'uncertain') {
+    optimisticPrompts.delete(item.id)
+    if (item.localResponse !== undefined && item.state === 'read' && prompt?.ready &&
+        prompt.activity === tabActivity.value.get(tabId) && !tabActivity.value.get(tabId)?.isWorking &&
+        !next.some(other => other.id !== item.id && !other.committed && ['queued', 'sending', 'native', 'uncertain'].includes(other.state ?? ''))) {
+      tabPromptReady.value = new Map(tabPromptReady.value).set(tabId, true)
+    }
+  }
 }
 
 /** A delivery toast is for the view that sent the message, once per warning:
@@ -72,13 +92,17 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
  *  shown stays on its badge. */
 export function shouldToastDelivery(data: SubmissionUpdate, shown: Submission | undefined): boolean {
   if (!data.warning) return false
-  if (!(data.rejected || data.state === 'fallback' || data.state === 'cancelled' || data.capable === false)) return false
+  if (!(data.actionRejected || data.rejected || data.state === 'fallback' || data.state === 'cancelled' || data.capable === false)) return false
   if (!data.id) return true
   return !!shown && shown.warning !== data.warning
 }
 
 export function optimisticSubmission(tabId: string, text: string): string {
   const id = crypto.randomUUID()
+  const activity = tabActivity.value.get(tabId)
+  const inherited = [...optimisticPrompts.values()].some(prompt => prompt.tabId === tabId && prompt.ready && prompt.activity === activity)
+  optimisticPrompts.set(id, { tabId, activity, ready: tabPromptReady.value.get(tabId) === true || inherited })
+  if (optimisticPrompts.size > 256) optimisticPrompts.delete(optimisticPrompts.keys().next().value!)
   receiveSubmission(tabId, { id, text, state: 'queued', cancelable: true })
   return id
 }
@@ -90,7 +114,7 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
       const user: JsonlEntryData = { type: 'user', uuid: item.uuid ?? item.id, timestamp: item.timestamp,
         message: { role: 'user', content: item.text }, submissionId: item.id, localCommand: item.localResponse !== undefined }
       return item.localResponse === undefined ? [user] : [user, {
-        type: 'assistant', uuid: `${item.id}:local`, timestamp: item.timestamp, localCommand: true, localResponseKind: item.localResponseKind,
+        type: 'assistant', uuid: `${item.id}:local`, timestamp: item.timestamp, localCommand: true, localResponseKind: item.localResponseKind, localResponseTitle: item.localResponseTitle,
         message: { role: 'assistant', content: item.localResponse },
       }]
     })
@@ -148,6 +172,7 @@ function applyKnownSnapshot(tabId: string, known: ReadonlySet<string>): void {
 }
 
 export function forgetSubmissions(tabId: string): void {
+  for (const [id, prompt] of optimisticPrompts) if (prompt.tabId === tabId) optimisticPrompts.delete(id)
   const next = new Map(submissions.peek()); next.delete(tabId); submissions.value = next
   const capabilities = new Map(modCapabilities.peek()); capabilities.delete(tabId); modCapabilities.value = capabilities
 }

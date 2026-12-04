@@ -4,10 +4,8 @@ import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeSessionTitle } from '../../signals/tabs'
-import { installedSkills, serverPathVisible } from '../../signals/ui'
+import { serverPathVisible } from '../../signals/ui'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
-import { getMergedCommands } from '../../hooks/useSlashAutocomplete'
-import { sessionHelp } from '../chat-header/session-help'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { CliXmlContent } from './CliXmlContent'
 import { ToolResultBlock } from './ToolResultBlock'
@@ -55,9 +53,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // answer that quotes its prompt) long before the closing tag arrives.
   const entry = row.__streaming === undefined ? row : streamingView(row)
   const usage = entry.usage || entry.message?.usage
-  const content = entry.localResponseKind === 'session-help'
-    ? sessionHelp(getMergedCommands(installedSkills.value))
-    : entry.message?.content
+  const content = entry.message?.content
 
   // Skip if content has nothing visible to render (empty array, only empty
   // text/thinking blocks). Applies to streaming entries too — between
@@ -122,7 +118,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
             <span class="entry-role-dot" style={`background:${roleColor}`} aria-hidden="true" />
             {entry.isSidechain
               ? <><i class="fas fa-robot" style="font-size:10px" />{' '}Assistant</>
-              : entry.localCommand ? 'CLI · Local command' : 'Assistant'}
+              : entry.localCommand ? (entry.localResponseTitle ?? 'CLI · Local command') : 'Assistant'}
           </span>
           {' '}
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
@@ -151,7 +147,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
         />
       </div>
       {entry.localCommand && typeof content === 'string'
-        ? <><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{content}</pre><OpenTerminalButton /></>
+        ? <><div style="max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:8px">{content}</div><OpenTerminalButton primary /></>
         : typeof content === 'string'
         ? <JsonlTextBlock text={content} />
         : Array.isArray(content)

@@ -890,7 +890,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           if (!authenticatedSessionId) return
           const session = getSession(authenticatedSessionId)
           if (session && typeof msg.id === 'string')
-            sessionCliControl(session)?.action(msg.id, msg.action, msg.dialogEpoch)
+            sessionCliControl(session)?.action(msg.id, msg.action, msg.dialogEpoch, ws)
           break
         }
 

@@ -15,6 +15,8 @@ vi.mock('../signals/connection', () => ({
 vi.mock('../signals/ui', () => ({ tabActivity: mocked.tabActivity }))
 vi.mock('../signals/queue', () => ({ enqueueLocal: mocked.enqueueLocal }))
 
+const { receiveSubmission, forgetSubmissions } = await import('../signals/submissions')
+
 const { sendMessageToTab } = await import('./send-message')
 
 function fakeBridge(): KaminBridgeApi {
@@ -25,6 +27,7 @@ function fakeBridge(): KaminBridgeApi {
 }
 
 beforeEach(() => {
+  forgetSubmissions('tab-1')
   mocked.lastSendAt.value = new Map()
   mocked.tabPromptReady.value = new Map([['tab-1', true]])
   mocked.tabActivity.value = new Map()
@@ -60,5 +63,27 @@ describe('sendMessageToTab', () => {
     expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'survives browser close', expect.any(String))
     expect(mocked.enqueueLocal).not.toHaveBeenCalled()
     delete vscodeApi.onHostMessage
+  })
+})
+
+describe('local command completion', () => {
+  it('restores a free prompt after a series of local answers', () => {
+    const bridge = fakeBridge()
+    for (let i = 0; i < 33; i++) sendMessageToTab(bridge, 'tab-1', `/help ${i}`)
+    const ids = vi.mocked(bridge.submitText).mock.calls.map(call => call[2]!)
+    for (const id of ids.slice(0, -1)) receiveSubmission('tab-1', { id, state: 'read', committed: true, localResponse: 'help' })
+    expect(mocked.tabPromptReady.value.get('tab-1')).toBe(false)
+    receiveSubmission('tab-1', { id: ids.at(-1)!, state: 'read', committed: true, localResponse: 'help' })
+    expect(mocked.tabPromptReady.value.get('tab-1')).toBe(true)
+  })
+  it.each(['already busy', 'new activity', 'other question'])('does not free a CLI that is %s', reason => {
+    const bridge = fakeBridge()
+    if (reason === 'already busy') mocked.tabPromptReady.value.set('tab-1', false)
+    sendMessageToTab(bridge, 'tab-1', '/help')
+    const id = vi.mocked(bridge.submitText).mock.calls[0][2]!
+    if (reason === 'new activity') mocked.tabActivity.value.set('tab-1', { isWorking: true })
+    if (reason === 'other question') sendMessageToTab(bridge, 'tab-1', 'question')
+    receiveSubmission('tab-1', { id, state: 'read', committed: true, localResponse: 'help' })
+    expect(mocked.tabPromptReady.value.get('tab-1')).toBe(false)
   })
 })

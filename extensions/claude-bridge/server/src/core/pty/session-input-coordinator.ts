@@ -99,6 +99,17 @@ export type PreparationOutcome = 'done' | 'again' | 'drop'
 export type Preparation = (control: PreparationControl) => Promise<PreparationOutcome>
 
 const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
+const sessionInputGuards = new WeakMap<PtySession, () => boolean>()
+
+/** The driver's latest input state, checked at every owned write, including
+ * transports which do not supply a per-submission guard. */
+export function setSessionInputGuard(session: PtySession, guard: () => boolean): void {
+  sessionInputGuards.set(session, guard)
+}
+
+export function sessionInputAllowed(session: PtySession): boolean {
+  return sessionInputGuards.get(session)?.() !== false
+}
 
 function inputState(session: PtySession): SessionInputState {
   let state = sessionInputStates.get(session)
@@ -390,7 +401,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   // Clear, paste and Enter are coordinator-owned. No raw or programmatic input
   // can interleave while this transaction is active.
-  if (active.guard?.() === false) {
+  if (!sessionInputAllowed(session) || active.guard?.() === false) {
     finishSubmission(session, state, active, false)
     return
   }
@@ -403,7 +414,12 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
 
   active.clearTimer = setTimeout(() => {
     active.clearTimer = null
-    if (state.active !== active || session.state !== 'running' || active.guard?.() === false) {
+    if (
+      state.active !== active ||
+      session.state !== 'running' ||
+      !sessionInputAllowed(session) ||
+      active.guard?.() === false
+    ) {
       finishSubmission(session, state, active, false)
       return
     }
@@ -413,7 +429,7 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       if (active.fired || state.active !== active) return
       disposeActiveTimers(active)
       let submitted = false
-      if (session.state === 'running' && active.guard?.() !== false) {
+      if (session.state === 'running' && sessionInputAllowed(session) && active.guard?.() !== false) {
         try {
           session.pty.write('\r')
           active.fired = true
@@ -698,6 +714,7 @@ export function getSessionInputSnapshot(session: PtySession): {
 }
 
 export function clearSessionInputState(session: PtySession): void {
+  sessionInputGuards.delete(session)
   const state = sessionInputStates.get(session)
   if (!state) return
   cancelMaintenanceTimer(state)

@@ -41,6 +41,28 @@ describe('driver-declared information commands from chat', () => {
       expect(f.session.pty.write).not.toHaveBeenCalled()
     },
   )
+  it.each(['idle', 'blocked', 'working'] as const)(
+    'refreshes authoritative %s readiness after a local answer',
+    (state) => {
+      const f = fixture()
+      vi.restoreAllMocks()
+      const control = new SessionCliControl(f.session)
+      try {
+        control.nativeStatus(state)
+        f.frames.length = 0
+        submitTextToSession(f.session, '/help unique-attempt', 'help-ready')
+        expect(f.frames.findLast((frame) => frame.id === 'help-ready')).toMatchObject({ state: 'read' })
+        expect(f.frames.at(-1)).toMatchObject({
+          type: 'session:activity',
+          hookDriven: true,
+          promptReady: state === 'idle',
+        })
+        expect(f.session.pty.write).not.toHaveBeenCalled()
+      } finally {
+        control.close()
+      }
+    },
+  )
   it('retries a failed source for a new ID while retaining the first ID outcome', async () => {
     const read = vi.fn().mockRejectedValueOnce(new Error('temporary failure')).mockResolvedValue('recovered CLI help')
     const f = fixture('claude', read)

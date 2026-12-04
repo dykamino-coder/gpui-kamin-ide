@@ -1528,6 +1528,12 @@ export class ConnectionManager {
   /** The registered engines as the server last described them (agent:preferences). */
   static engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
 
+  hasConsole(): boolean {
+    const id = this.getEngine()
+    return (ConnectionManager.engines.find(info => info.id === id)?.hasConsole
+      ?? KNOWN_ENGINES.find(info => info.id === id)?.hasConsole) === true
+  }
+
   /** Where the chat's modes come from, by its engine's description. */
   private engineModes(): AgentEngineInfo['modes'] {
     const id = this.getEngine()
@@ -1746,7 +1752,7 @@ export class ConnectionManager {
       return
     }
     if (msg.type === 'session:submission') {
-      this.submissions.receive(msg)
+      if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
       if (msg.known) msg = { ...msg, known: [...new Set([...msg.known, ...this.submissions.tracked()])] }
     }

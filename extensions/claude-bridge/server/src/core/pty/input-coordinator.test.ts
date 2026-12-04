@@ -7,6 +7,7 @@ import {
   requestMaintenanceSubmission,
   submitCoordinatedText,
   setSessionPromptReady,
+  setSessionInputGuard,
 } from './session-input-coordinator'
 import type { PreparationControl, PreparationOutcome } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
@@ -66,6 +67,25 @@ afterEach(() => {
 })
 
 describe('PTY input coordinator', () => {
+  it.each(['before clear', 'before paste', 'before Enter'])(
+    'rechecks the session dialog guard %s for every sender',
+    (point) => {
+      const f = fakePty()
+      let free = point !== 'before clear'
+      setSessionInputGuard(f.session, () => free)
+      const result = vi.fn()
+      submitCoordinatedText(f.session, 'question', result)
+      if (point === 'before paste') free = false
+      vi.advanceTimersByTime(CLEAR_SETTLE_MS)
+      if (point === 'before Enter') free = false
+      f.echo('question')
+      vi.advanceTimersByTime(2000)
+      expect(f.writes).not.toContain('\r')
+      expect(result).toHaveBeenCalledExactlyOnceWith(false)
+      if (point === 'before clear') expect(f.writes).toEqual([])
+      if (point === 'before paste') expect(f.pastes()).toEqual([])
+    },
+  )
   it.each([
     ['Esc then delayed Ctrl+U', '\x1b', 1500, '\x15', false],
     ['Esc then Ctrl+U', '\x1b', 0, '\x15', false],

@@ -11,7 +11,7 @@
 // driver sees the CLI's prompt take a line (`promptWait`): not into a picker.
 import type { PtySession } from './types'
 import type { SubmissionTransport } from './cli-submissions'
-import { submitCoordinatedText } from './session-input-coordinator'
+import { submitCoordinatedText, sessionInputAllowed } from './session-input-coordinator'
 
 export function terminalDelivery(
   session: PtySession,
@@ -21,8 +21,12 @@ export function terminalDelivery(
     holdsWhileBusy: true,
     promptWait,
     healthy: () => session.state === 'running',
-    submit(text, _fallback, _id, accepted, dropped) {
-      submitCoordinatedText(session, text, (sent) => (sent ? accepted?.() : dropped?.()))
+    submit(text, _fallback, _id, accepted, dropped, _userText, deferred) {
+      submitCoordinatedText(session, text, (sent) => {
+        if (sent) accepted?.()
+        else if (!sessionInputAllowed(session)) deferred?.()
+        else dropped?.()
+      })
       return true
     },
     // Nothing is handed to the CLI while it is busy.

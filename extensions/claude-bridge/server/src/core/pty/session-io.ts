@@ -290,7 +290,12 @@ export function submitTextToSession(session: PtySession, text: string, submissio
   }
   session.lastActivityAt = new Date()
   if (submissionId && sessionCliControl(session)?.replaySubmission(submissionId)) return
-  if (localCommandResponse(session, text, submissionId)) return
+  if (localCommandResponse(session, text, submissionId)) {
+    // The optimistic composer hid readiness, but no line reached this CLI.
+    // Reassert the driver's current state, including a busy turn or dialog.
+    sessionCliControl(session)?.snapshot()
+    return
+  }
   // Messages sent while the first turn waits for the CLI keep their order.
   const gate = firstTurnGates.get(session)
   if (gate) {

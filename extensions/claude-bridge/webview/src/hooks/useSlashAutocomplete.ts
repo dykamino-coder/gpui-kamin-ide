@@ -1,20 +1,9 @@
-import { useState, useCallback } from 'preact/hooks'
-import { SLASH_COMMANDS, type SlashCommand } from '../components/chat-header/slash-commands'
-import { installedSkills } from '../signals/ui'
-
-// Memoize the merged command list so we don't rebuild the array + Set on every
-// keystroke. Keyed by the skills-signal reference — installedSkills is
-// replaced whole-array when the list changes, so identity is enough.
-const builtInSet = new Set(SLASH_COMMANDS.map(c => c.name))
-let cachedSkillsRef: SlashCommand[] | null = null
-let cachedMerged: SlashCommand[] = SLASH_COMMANDS.slice()
-export function getMergedCommands(skills: SlashCommand[]): SlashCommand[] {
-  if (cachedSkillsRef === skills) return cachedMerged
-  cachedSkillsRef = skills
-  const dedup = skills.filter(s => !builtInSet.has(s.name))
-  cachedMerged = dedup.length === 0 ? SLASH_COMMANDS.slice() : [...SLASH_COMMANDS, ...dedup]
-  return cachedMerged
-}
+import { useState, useCallback, useEffect, useRef } from 'preact/hooks'
+import { type SlashCommand } from '../components/chat-header/slash-commands'
+import { activeTabId, tabs } from '../signals/tabs'
+import { engineInfo } from '../signals/agent'
+import { chatCommands, skillCommands } from '../lib/session-commands'
+import { useBridge } from './useBridge'
 
 export interface SlashAutocompleteState {
   visible: boolean
@@ -32,6 +21,20 @@ export interface SlashAutocompleteHandlers {
 }
 
 export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocompleteHandlers] {
+  const bridge = useBridge()
+  const tabId = activeTabId.value
+  const engine = tabs.value.find(tab => tab.id === tabId)?.engine
+  const info = engineInfo(engine)
+  const [skills, setSkills] = useState<{ tabId: string; commands: SlashCommand[] } | null>(null)
+  const request = useRef(0)
+  const refreshSkills = useCallback(() => {
+    const seq = ++request.current
+    if (!tabId || !info.supportsUserCommands) { setSkills(null); return }
+    bridge.listSkills(tabId).then(rows => {
+      if (seq === request.current) setSkills({ tabId, commands: skillCommands(rows) })
+    }).catch(() => { if (seq === request.current) setSkills(null) })
+  }, [bridge, tabId, info.supportsUserCommands])
+  useEffect(() => { setSkills(null); refreshSkills(); return () => { request.current++ } }, [tabId, engine])
   const [state, setState] = useState<SlashAutocompleteState>({
     visible: false,
     query: '',
@@ -46,9 +49,8 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
     }
 
     const query = value.toLowerCase()
-    // Merged list (built-ins + dedup'd skills) is memoized per skills snapshot
-    // so we don't rebuild the 280+-item array on every keystroke.
-    const all = getMergedCommands(installedSkills.value)
+    if (!state.visible) refreshSkills()
+    const all = chatCommands(info, skills?.tabId === tabId ? skills.commands : [])
     // Match against full name OR the short skill slug (trailing segment after
     // the last `:` for plugin-namespaced commands). Lets users type
     // `/env-setup` and still find `/plugin:mcp-pipes@ai-hub:env-setup`.
@@ -72,7 +74,9 @@ export function useSlashAutocomplete(): [SlashAutocompleteState, SlashAutocomple
     }
 
     setState({ visible: true, query, matches, selectedIndex: 0 })
-  }, [])
+  }, [info, skills, tabId, state.visible, refreshSkills])
+
+  useEffect(() => { if (state.visible) onInput(state.query) }, [skills])
 
   const selectIndex = useCallback((index: number) => {
     setState(s => ({ ...s, selectedIndex: index }))

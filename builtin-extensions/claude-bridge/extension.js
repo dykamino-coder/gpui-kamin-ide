@@ -43964,25 +43964,25 @@ var vscode9 = __toESM(require("vscode"), 1);
 
 // src/permission-console-focus.ts
 var PermissionConsoleFocus = class {
-  constructor(activeClaudeSession, reveal, focus) {
-    this.activeClaudeSession = activeClaudeSession;
+  constructor(activeConsoleSession, reveal, focus) {
+    this.activeConsoleSession = activeConsoleSession;
     this.reveal = reveal;
     this.focus = focus;
   }
-  activeClaudeSession;
+  activeConsoleSession;
   reveal;
   focus;
   pending;
   view;
   request(tabId) {
-    const sessionId = this.activeClaudeSession(tabId);
+    const sessionId = this.activeConsoleSession(tabId);
     if (!sessionId) return;
     this.pending = { tabId, sessionId };
     this.reveal();
     this.offer();
   }
   currentRequest() {
-    if (this.pending && this.activeClaudeSession(this.pending.tabId) !== this.pending.sessionId) this.pending = void 0;
+    if (this.pending && this.activeConsoleSession(this.pending.tabId) !== this.pending.sessionId) this.pending = void 0;
     return this.pending;
   }
   offer() {
@@ -44174,6 +44174,9 @@ function isAgentEngine(value) {
 var LEGACY_ENGINE = "claude";
 var KNOWN_ENGINES = [
   {
+    hasConsole: true,
+    chatCommands: ["/help", "/compact", "/clear", "/model"],
+    supportsUserCommands: true,
     id: "claude",
     name: "Claude",
     icon: "fa-gem",
@@ -44187,6 +44190,8 @@ var KNOWN_ENGINES = [
     consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
   },
   {
+    hasConsole: true,
+    chatCommands: ["/help", "/model"],
     id: "codex",
     name: "ChatGPT",
     icon: "fa-robot",
@@ -44200,6 +44205,8 @@ var KNOWN_ENGINES = [
     pricing: "openai"
   },
   {
+    hasConsole: true,
+    chatCommands: ["/help", "/model"],
     id: "antigravity",
     name: "Antigravity",
     icon: "fa-rocket",
@@ -47755,6 +47762,10 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** The registered engines as the server last described them (agent:preferences). */
   static engines = KNOWN_ENGINES;
+  hasConsole() {
+    const id = this.getEngine();
+    return (_ConnectionManager.engines.find((info) => info.id === id)?.hasConsole ?? KNOWN_ENGINES.find((info) => info.id === id)?.hasConsole) === true;
+  }
   /** Where the chat's modes come from, by its engine's description. */
   engineModes() {
     const id = this.getEngine();
@@ -47933,7 +47944,7 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     if (msg.type === "session:submission") {
-      this.submissions.receive(msg);
+      if (!msg.actionRejected) this.submissions.receive(msg);
       msg = { ...msg, retryable: false };
       if (msg.known) msg = { ...msg, known: [.../* @__PURE__ */ new Set([...msg.known, ...this.submissions.tracked()])] };
     }
@@ -49881,14 +49892,18 @@ function resolvePluginComponentPath(pluginRoot, ref2) {
   return relative === "" || relative !== ".." && !relative.startsWith(".." + import_path15.default.sep) && !import_path15.default.isAbsolute(relative) ? resolved : null;
 }
 function registerSkillsAgentsIPC(ctx) {
-  function skillRoots() {
-    const cwd = ctx.getUserCwd();
+  function skillRoots(cwd = ctx.getUserCwd()) {
     return {
       projectClaudeDir: cwd ? import_path15.default.join(cwd, ".claude") : null,
       userClaudeDir: import_path15.default.join(import_os8.default.homedir(), ".claude")
     };
   }
-  ipcMain.handle("skills:list", async () => {
+  ipcMain.handle("skills:list", async (_event, tabId) => {
+    if (tabId !== void 0) {
+      const tab = ctx.getTabManager()?.getTab(tabId);
+      if (!tab) throw new Error("Conversation is no longer available.");
+      return scanSkills(tab.config.cwd ?? null);
+    }
     const now = Date.now();
     if (skillsCache && now - skillsCache.at < SKILLS_TTL_MS) return skillsCache.rows;
     if (skillsInFlight) return skillsInFlight;
@@ -49902,7 +49917,7 @@ function registerSkillsAgentsIPC(ctx) {
     skillsInFlight = request;
     return request;
   });
-  async function scanSkills() {
+  async function scanSkills(cwd = ctx.getUserCwd()) {
     function parseSkillContent(filePath, fileName, source, content, overrideName) {
       const fm = extractFrontmatter(content) ?? "";
       const match = (key2) => matchYamlField(fm, key2);
@@ -49938,8 +49953,9 @@ function registerSkillsAgentsIPC(ctx) {
     async function safeReadFile2(p) {
       try {
         return await import_fs14.default.promises.readFile(p, "utf-8");
-      } catch {
-        return null;
+      } catch (error) {
+        if (error.code === "ENOENT") return null;
+        throw error;
       }
     }
     const enabledPlugins = await loadEnabledPluginsMap();
@@ -49947,8 +49963,9 @@ function registerSkillsAgentsIPC(ctx) {
       let dirs;
       try {
         dirs = (await import_fs14.default.promises.readdir(skillsDir, { withFileTypes: true })).filter((d) => d.isDirectory());
-      } catch {
-        return [];
+      } catch (error) {
+        if (error.code === "ENOENT") return [];
+        throw error;
       }
       const rows = await Promise.all(dirs.map(async (d) => {
         const skillMd = import_path15.default.join(skillsDir, d.name, "SKILL.md");
@@ -49958,14 +49975,15 @@ function registerSkillsAgentsIPC(ctx) {
       }));
       return rows.filter((r) => r !== null);
     }
-    const { projectClaudeDir, userClaudeDir } = skillRoots();
+    const { projectClaudeDir, userClaudeDir } = skillRoots(cwd);
     const projectPromise = (async () => {
       if (!projectClaudeDir) return [];
       const commandsDir = import_path15.default.join(projectClaudeDir, "commands");
       let files = [];
       try {
         files = (await import_fs14.default.promises.readdir(commandsDir)).filter((f) => f.endsWith(".md"));
-      } catch {
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
       }
       const [commands7, skills] = await Promise.all([
         Promise.all(files.map(async (f) => {
@@ -49983,19 +50001,15 @@ function registerSkillsAgentsIPC(ctx) {
     const pluginsPromise = (async () => {
       const raw = await safeReadFile2(pluginsFile);
       if (!raw) return [];
-      let data;
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        return [];
-      }
+      const data = JSON.parse(raw);
       if (data.version !== 2 || !data.plugins) return [];
       async function scanCommandsDir(dir, prefix = "") {
         let entries2;
         try {
           entries2 = await import_fs14.default.promises.readdir(dir, { withFileTypes: true });
-        } catch {
-          return [];
+        } catch (error) {
+          if (error.code === "ENOENT") return [];
+          throw error;
         }
         const nested = await Promise.all(entries2.map(async (e) => {
           if (e.isDirectory()) {
@@ -50013,8 +50027,9 @@ function registerSkillsAgentsIPC(ctx) {
         let entries2;
         try {
           entries2 = await import_fs14.default.promises.readdir(dir, { withFileTypes: true });
-        } catch {
-          return [];
+        } catch (error) {
+          if (error.code === "ENOENT") return [];
+          throw error;
         }
         const nested = await Promise.all(entries2.map(async (entry) => {
           const full = import_path15.default.join(dir, entry.name);
@@ -50061,8 +50076,9 @@ function registerSkillsAgentsIPC(ctx) {
             let stat2;
             try {
               stat2 = await import_fs14.default.promises.stat(resolved);
-            } catch {
-              continue;
+            } catch (error) {
+              if (error.code === "ENOENT") continue;
+              throw error;
             }
             if (stat2.isDirectory()) {
               for (const filePath of await scanSkillFiles(resolved)) skillPaths.add(filePath);
@@ -50087,8 +50103,9 @@ function registerSkillsAgentsIPC(ctx) {
               let stat2;
               try {
                 stat2 = await import_fs14.default.promises.stat(resolved);
-              } catch {
-                continue;
+              } catch (error) {
+                if (error.code === "ENOENT") continue;
+                throw error;
               }
               const declared = stat2.isDirectory() ? await scanCommandsDir(resolved) : [{ relName: import_path15.default.basename(resolved, ".md"), filePath: resolved }];
               for (const command of declared) {
@@ -57148,7 +57165,7 @@ var BridgeHost = class {
     });
     setupUiTools(this.sink, () => this.tabManager.getActiveTabId(), (tabId, text) => this.tabManager.sendInput(tabId, text));
     if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id) => {
-      if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.getEngine() === "claude") {
+      if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.hasConsole()) {
         opts.onOpenPermissionConsole?.(id);
       }
     });
@@ -57879,7 +57896,7 @@ function activate(context) {
     (id) => {
       const tabs = host.getTabManager();
       const connection = tabs.getConnection(id);
-      return tabs.getActiveTabId() === id && connection?.getEngine() === "claude" ? connection.getSessionId() : void 0;
+      return tabs.getActiveTabId() === id && connection?.hasConsole() ? connection.getSessionId() : void 0;
     },
     () => {
       void vscode9.commands.executeCommand("workbench.view.extension.claudeBridgeConsole");

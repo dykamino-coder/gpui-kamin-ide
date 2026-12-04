@@ -37,7 +37,7 @@ import {
 
 export const codexDriver: EngineDriver = {
   id: 'codex',
-  informationCommands: { help: { opensPanel: true } },
+  informationCommands: { help: { opensPanel: true, source: 'session-menu' } },
   userConfiguration: { refresh: registerCodexToolHooks },
   resume: 'native',
   modelCatalog: codexModelCatalog,

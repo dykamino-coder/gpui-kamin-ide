@@ -3,7 +3,7 @@
 //
 // Engine tables built here (names, capabilities, tool prefixes) are keyed by DashboardEngineId,
 // so the compiler reports a registered engine missing from them. That holds
-// only for such tables: a branch like `engine === 'codex' ? … : …` elsewhere
+// only for such tables: a branch like `engine === 'codex' ? вЂ¦ : вЂ¦` elsewhere
 // still sends a newly registered engine down the other branch unnoticed.
 // Engine ids are read where data comes in (conversation manifest, transcript
 // line, client message), so code past that point holds a registered engine.
@@ -74,7 +74,10 @@ export interface EngineDescriptor {
 /** What the chat client needs to know about an engine, so it builds its menus
  *  from this registry instead of naming engines (session-ws-agent.ts). */
 export interface EngineChatTraits {
-  /** Font Awesome icon of the engine in the chat (`fa-…`). */
+  readonly hasConsole: boolean
+  readonly chatCommands: readonly string[]
+  readonly supportsUserCommands?: boolean
+  /** Font Awesome icon of the engine in the chat (`fa-вЂ¦`). */
   readonly icon: string
   /** The main-agent menu's line for this engine. */
   readonly newChats: string
@@ -97,8 +100,8 @@ export interface EngineChatTraits {
 // until the owner's live run: the container has no keyring/D-Bus, so sign-in
 // is kept in files on the Antigravity volume; the operator, not the CLI,
 // decides when its version changes.
-// Значения сверены с кодом agy 1.5.20: файловое хранение включает ровно "1",
-// отключение автообновления — ровно "true" ("1" agy игнорирует).
+// Р—РЅР°С‡РµРЅРёСЏ СЃРІРµСЂРµРЅС‹ СЃ РєРѕРґРѕРј agy 1.5.20: С„Р°Р№Р»РѕРІРѕРµ С…СЂР°РЅРµРЅРёРµ РІРєР»СЋС‡Р°РµС‚ СЂРѕРІРЅРѕ "1",
+// РѕС‚РєР»СЋС‡РµРЅРёРµ Р°РІС‚РѕРѕР±РЅРѕРІР»РµРЅРёСЏ вЂ” СЂРѕРІРЅРѕ "true" ("1" agy РёРіРЅРѕСЂРёСЂСѓРµС‚).
 const AGY_LAUNCH_ENV = { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } as const
 const COMMON_ADMIN = { cliUpdate: false, hooks: false, plugins: false, permissions: false } as const
 /** The agy binary every Bridge process of this engine runs (chats, `agy models`,
@@ -120,12 +123,12 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
 export const AGY_PROMPT_READY = 'for shortcuts'
 // The hints that replace it on that line while something else takes the keys
 // (live 02.12): a turn and the command menu ("esc to cancel"), a panel or a
-// picker ("↑/↓ Navigate … esc Exit", "↑/↓ Scroll … esc Close"); /rewind's
+// picker ("в†‘/в†“ Navigate вЂ¦ esc Exit", "в†‘/в†“ Scroll вЂ¦ esc Close"); /rewind's
 // picker is named by its title.
-export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓ (?:Navigate|Scroll)|Rewind Conversation/
+export const AGY_KEYS_ELSEWHERE = /esc to cancel|в†‘\/в†“ (?:Navigate|Scroll)|Rewind Conversation/
 // Of those, the ones where arrows move a selection (menu, panel, picker).
-export const AGY_KEYS_NAVIGATE = /↑\/↓ (?:Navigate|Scroll)|Rewind Conversation/
-// agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
+export const AGY_KEYS_NAVIGATE = /в†‘\/в†“ (?:Navigate|Scroll)|Rewind Conversation/
+// agy 1.5.20 in the Bridge image showed its prompt 0.8вЂ“1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
 export const AGY_STARTUP_TIMEOUT_MS = 15_000
@@ -180,6 +183,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     mcpToolPrefix: 'mcp__user-tools__',
     runtimeText: CLAUDE_RUNTIME_TEXT,
     chat: {
+      hasConsole: true,
+      chatCommands: ['/help', '/compact', '/clear', '/model'],
+      supportsUserCommands: true,
       icon: 'fa-gem',
       newChats: 'New chats run Claude Code',
       cliName: 'Claude Code',
@@ -247,6 +253,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     mcpToolPrefix: 'mcp__bridge__',
     runtimeText: { cli: 'Codex', settingsHome: '~/.codex' },
     chat: {
+      hasConsole: true,
+      chatCommands: ['/help', '/model'],
       icon: 'fa-robot',
       newChats: 'New chats run ChatGPT through Codex',
       cliName: 'Codex',
@@ -312,7 +320,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       command: 'agy',
       args: ['--version'],
       env: AGY_LAUNCH_ENV,
-      // The agy chats run — the pinned binary (BRIDGE_AGY_CLI), not whichever
+      // The agy chats run вЂ” the pinned binary (BRIDGE_AGY_CLI), not whichever
       // `agy` PATH finds first; the dev harness's fake agy, as Claude's probe.
       invocation: async () => {
         const cli = (await import('../pty/antigravity-catalog')).antigravityCli()
@@ -326,6 +334,8 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
     mcpToolPrefix: 'mcp_bridge_',
     runtimeText: { cli: 'Antigravity CLI', settingsHome: '~/.gemini' },
     chat: {
+      hasConsole: true,
+      chatCommands: ['/help', '/model'],
       icon: 'fa-rocket',
       newChats: 'New chats run the Antigravity CLI',
       cliName: 'Antigravity CLI',
@@ -412,7 +422,7 @@ export class UnknownEngineError extends Error {
 }
 
 /** An engine a client asks for: none (older clients send no engine), a
- *  registered one, or — for any other value — UnknownEngineError. */
+ *  registered one, or вЂ” for any other value вЂ” UnknownEngineError. */
 export function requestedEngine(value: unknown): AgentEngineId | undefined {
   const parsed = parseEngineId(value)
   if (parsed.kind === 'unknown') throw new UnknownEngineError(parsed.value)
