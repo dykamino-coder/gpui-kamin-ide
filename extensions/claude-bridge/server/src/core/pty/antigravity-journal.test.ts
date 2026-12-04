@@ -91,7 +91,7 @@ it.each([false, true])(
       expect(rows.at(-1)!.p.includes(Buffer.from([32, isError ? 7 : 3]))).toBe(true)
       expect(rows[1]!.p.includes(Buffer.from('mcp_bridge_Read'))).toBe(true)
       expect(rows.at(-1)!.p.includes(Buffer.from('FULL_RESULT_' + 'x'.repeat(70_000)))).toBe(true)
-      expect(rows.at(-1)!.p.includes(Buffer.from('aGVsbG8='))).toBe(true)
+      expect(rows.at(-1)!.p.includes(Buffer.from('hello'))).toBe(true)
       expect(importedAntigravityStep(result.nativeId, 0)).toBe(true)
       const input = path.join(home, 'transcript.jsonl'),
         output = path.join(home, 'projection.jsonl')
@@ -134,6 +134,106 @@ const items = (text: string, uuid = 'foreign-user'): LogItem[] => [
     },
   } as LogItem,
 ]
+
+// Native agy 1.5.25 descriptors: Media.mime_type=1, inline_data=2;
+// CortexStepUserInput.media=9; CortexStepMcpTool.media=6. images=5 is deprecated.
+function fields(buffer: Buffer): Map<number, Buffer[]> {
+  let offset = 0
+  const result = new Map<number, Buffer[]>()
+  const integer = () => {
+    let n = 0,
+      shift = 0,
+      b: number
+    do {
+      b = buffer[offset++]!
+      n += (b & 127) * 2 ** shift
+      shift += 7
+    } while (b & 128)
+    return n
+  }
+  while (offset < buffer.length) {
+    const tag = integer()
+    if (tag % 8 === 0) {
+      integer()
+      continue
+    }
+    if (tag % 8 !== 2) throw new Error(`Unexpected wire type ${tag % 8}`)
+    const length = integer()
+    const value = buffer.subarray(offset, offset + length)
+    offset += length
+    const key = Math.floor(tag / 8)
+    result.set(key, [...(result.get(key) ?? []), value])
+  }
+  return result
+}
+
+it.each(['claude', 'codex'] as const)(
+  'uses the current native media carrier for every %s attachment envelope',
+  async (engine) => {
+    const original = Buffer.from('89504e470d0a1a0a' + 'ff'.repeat(400 * 1024), 'hex')
+    for (const envelope of ['user', 'assistant', 'tool_result'] as const) {
+      for (const encoding of ['base64', 'url'] as const) {
+        const image = {
+          type: 'image',
+          source:
+            encoding === 'base64'
+              ? { type: 'base64', media_type: 'image/png', data: original.toString('base64') }
+              : { type: 'url', url: `data:image/png;base64,${original.toString('base64')}` },
+        }
+        const foreign = items('look')
+        if (envelope === 'tool_result')
+          foreign.push({
+            ...foreign[0]!,
+            entry: {
+              ...foreign[0]!.entry,
+              uuid: 'call',
+              engine,
+              type: 'assistant',
+              message: {
+                role: 'assistant',
+                content: [
+                  { type: 'tool_use', id: 'read', name: 'mcp__bridge__Read', input: { file_path: '/image.png' } },
+                ],
+              },
+            },
+          } as LogItem)
+        const role = envelope === 'assistant' ? 'assistant' : 'user'
+        foreign.push({
+          ...foreign[0]!,
+          entry: {
+            ...foreign[0]!.entry,
+            uuid: 'picture',
+            engine,
+            type: role,
+            message: {
+              role,
+              content:
+                envelope === 'tool_result' ? [{ type: 'tool_result', tool_use_id: 'read', content: [image] }] : [image],
+            },
+          },
+        } as LogItem)
+        const seeded = await antigravityDriver.continuation!.seed!(
+          { engine: 'antigravity', settingsDir: home, model: null },
+          foreign,
+          { conversationId: 'c', log: '' },
+        )
+        if (seeded.kind !== 'seeded') throw new Error('not seeded')
+        const db = new Database(antigravityDatabase(seeded.nativeId)!)
+        try {
+          const rows = db.prepare('SELECT step_payload AS p FROM steps ORDER BY idx').all() as { p: Buffer }[]
+          const body = fields(fields(rows.at(-1)!.p).get(envelope === 'tool_result' ? 47 : 19)![0]!)
+          expect(body.has(5)).toBe(false)
+          const media = fields(body.get(envelope === 'tool_result' ? 6 : 9)![0]!)
+          expect(media.get(1)![0]!.toString()).toBe('image/png')
+          expect(media.get(2)![0]).toEqual(original)
+          if (envelope === 'tool_result') expect(fields(body.get(2)![0]!).get(1)![0]!.toString()).toBe('read')
+        } finally {
+          db.close()
+        }
+      }
+    }
+  },
+)
 
 it('the registered driver seeds and synchronizes its native conversation, without a hidden block', async () => {
   expect(antigravityDriver.continuation?.seed).toBeTypeOf('function')

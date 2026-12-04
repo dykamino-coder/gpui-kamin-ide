@@ -1,7 +1,7 @@
-// agy 1.5.20/1.5.21: conversations/<id>.db, steps.step_format=0 is a
+// agy 1.5.24: conversations/<id>.db, steps.step_format=0 is a
 // serialized gemini_coder.Step. Field numbers come from the CLI binary's
 // trajectory.proto / cortex.proto and codeium_common Go protobuf tags;
-// the SQLite schema and payload envelope were checked against a real 1.5.21
+// the SQLite schema and payload envelope were checked against a real 1.5.24
 // conversation. This is a native store, not its lossy transcript projection.
 import fs from 'node:fs'
 import { nativeMedia } from '../conversation/media'
@@ -58,11 +58,14 @@ function images(content: string | ContentBlock[]): Buffer[] {
     const source = (
       block as unknown as { source?: { type?: string; media_type?: string; data?: string; url?: string } }
     ).source
+    // codeium_common.Media: mime_type=1, inline_data=2 (raw bytes), uri=5.
+    // The older ImageData/images fields are deprecated and the current CLI
+    // projects them as [image] without presenting their pixels to the model.
     if (source?.type === 'base64' && source.data && source.media_type)
-      return [message(bytes(1, source.data), bytes(2, source.media_type))]
+      return [message(bytes(1, source.media_type), bytes(2, Buffer.from(source.data, 'base64')))]
     const match = /^data:([^;]+);base64,(.*)$/s.exec(source?.url ?? '')
-    if (match) return [message(bytes(1, match[2]!), bytes(2, match[1]!))]
-    return source?.url ? [bytes(4, source.url)] : []
+    if (match) return [message(bytes(1, match[1]!), bytes(2, Buffer.from(match[2]!, 'base64')))]
+    return source?.url ? [bytes(5, source.url)] : []
   })
 }
 
@@ -104,7 +107,7 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
           timestamp,
           type: 14,
           field: 19,
-          body: message(bytes(1, 'Attachment from the preceding assistant response.'), ...pics.map((p) => bytes(5, p))),
+          body: message(bytes(1, 'Attachment from the preceding assistant response.'), ...pics.map((p) => bytes(9, p))),
         })
     } else {
       if (text || pics.length)
@@ -113,7 +116,7 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
           timestamp,
           type: 14,
           field: 19,
-          body: message(bytes(1, text), ...pics.map((p) => bytes(5, p))),
+          body: message(bytes(1, text), ...pics.map((p) => bytes(9, p))),
         })
       for (const b of blocks)
         if (b.type === 'tool_result') {
@@ -130,7 +133,7 @@ function steps(items: readonly LogItem[], earlier?: string): Step[] {
               bytes(1, 'bridge'),
               bytes(2, call.encoded),
               bytes(3, contentText(b.content)),
-              ...images(b.content).map((p) => bytes(5, p)),
+              ...images(b.content).map((p) => bytes(6, p)),
             ),
           })
         }

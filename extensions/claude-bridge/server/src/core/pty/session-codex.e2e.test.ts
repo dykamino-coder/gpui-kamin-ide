@@ -2114,12 +2114,17 @@ describe('engine switch inside one chat', () => {
 
     // Reopened (thread/resume): the chat still shows and runs High.
     const conversationId = client.frames.filter((f) => f.type === 'session:conversation-id').at(-1)!.conversationId
+    const { findSessionByConversation } = await import('./session-core')
     client.send({ type: 'session:end' })
+    // The end and resume travel on different sockets. Wait for the old owner
+    // to stop; otherwise a valid live reattach need not call thread/resume.
+    await vi.waitFor(() => expect(findSessionByConversation('tid-a', conversationId)).toBeUndefined())
     client.close()
     client = await Client.open(port)
     rpc = rpcCount()
     client.send({ type: 'session:resume', token: 'tok-a', conversationId, protocolVersion: 1, cwd: '/work/project' })
     expect(await client.next((f) => f.type === 'session:created', 15_000)).toMatchObject({ effort: 'high' })
+    expect(client.frames.find((f) => f.type === 'session:created')?.reattached).not.toBe(true)
     expect(rpcSince(rpc).some((r) => r.method === 'thread/resume')).toBe(true)
     expect(await turn('r1', 'r1')).toEqual({ ran: 'high', sent: ['high'] })
 
