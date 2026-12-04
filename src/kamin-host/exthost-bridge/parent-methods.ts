@@ -62,7 +62,7 @@ export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [str
     ["kamin:webview:closed", (id) => invoke("webviewDisposed", id)],
     ["kamin:webviewView:resolve", (viewId, snapshot) => invoke("resolveWebviewView", viewId, snapshot)],
     ["kamin:webview:restore", () => invoke("restoreWebviews")],
-    ["kamin:webview:persistState", (id, state, provider, hasState) => invoke("webviewPersistState", id, state, provider, hasState)],
+    ["kamin:webview:persistState", (id, state, provider, hasState, project) => invoke("webviewPersistState", id, state, provider, hasState, project)],
     ["kamin:tree:getChildren", (viewId, handle) => invoke("treeGetChildren", viewId, handle)],
     ["kamin:tree:reportSelection", (viewId, handles) => invoke("treeReportSelection", viewId, handles)],
     ["kamin:tree:reportExpansion", (viewId, handle, expanded) => invoke("treeReportExpansion", viewId, handle, expanded)],

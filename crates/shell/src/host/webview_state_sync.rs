@@ -57,10 +57,11 @@ fn persist_dirty() {
                 s.document,
                 s.sequence,
                 s.state.clone(),
+                s.project.clone(),
             )
         })
         .collect();
-    for (id, provider, document, sequence, state) in dirty {
+    for (id, provider, document, sequence, state, project) in dirty {
         let result = client.request(
             "kamin:webview:persistState",
             vec![
@@ -68,18 +69,23 @@ fn persist_dirty() {
                 state.as_deref().cloned().unwrap_or(Value::Null),
                 Value::String(provider.clone()),
                 Value::Bool(state.is_some()),
+                project.clone(),
             ],
         );
         match result {
-            Ok(_) => {
+            Ok(Value::Bool(true)) => {
                 if let Some(s) = STATES.lock().unwrap().get_mut(&id)
                     && s.provider == provider
                     && s.document == document
                     && s.sequence == sequence
+                    && s.project == project
                 {
                     s.dirty = false;
                 }
             }
+            Ok(_) => crate::web::startup_log(format!(
+                "[wv:state-not-accepted] view={id:?} snapshot retained; retrying"
+            )),
             Err(error) => crate::web::startup_log(format!(
                 "[wv:state-persist-failed] view={id:?} retrying: {error}"
             )),

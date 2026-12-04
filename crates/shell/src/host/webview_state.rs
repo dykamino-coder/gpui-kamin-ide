@@ -12,6 +12,7 @@ pub(crate) use sync::restore_panels;
 #[derive(Default)]
 struct Snapshot {
     provider: String,
+    project: Value,
     document: u64,
     sequence: u64,
     state: Option<Arc<Value>>,
@@ -27,6 +28,19 @@ pub(crate) fn bind(id: &str, provider: &str) {
     if snapshot.provider != provider {
         *snapshot = Snapshot {
             provider: provider.into(),
+            document: DOCUMENTS.fetch_add(1, Ordering::Relaxed),
+            ..Snapshot::default()
+        };
+    }
+}
+
+pub(crate) fn bind_project(id: &str, provider: &str, project: Value) {
+    let mut states = STATES.lock().unwrap();
+    let snapshot = states.entry(id.into()).or_default();
+    if snapshot.provider != provider || snapshot.project != project {
+        *snapshot = Snapshot {
+            provider: provider.into(),
+            project,
             document: DOCUMENTS.fetch_add(1, Ordering::Relaxed),
             ..Snapshot::default()
         };
@@ -63,8 +77,8 @@ pub(crate) fn bootstrap(id: &str) -> String {
 pub(crate) fn for_provider(id: &str) -> Value {
     let states = STATES.lock().unwrap();
     states.get(id).map_or(Value::Null, |s| match &s.state {
-        Some(state) => serde_json::json!({"provider": s.provider, "state": state.as_ref()}),
-        None => serde_json::json!({"provider": s.provider, "state": null, "hasState": false}),
+        Some(state) => serde_json::json!({"provider": s.provider, "project": s.project, "state": state.as_ref()}),
+        None => serde_json::json!({"provider": s.provider, "project": s.project, "state": null, "hasState": false}),
     })
 }
 

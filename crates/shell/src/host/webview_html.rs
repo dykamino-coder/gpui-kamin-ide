@@ -24,6 +24,8 @@ enum Job {
     #[cfg(test)]
     Pause(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
+#[path = "webview_html_cache.rs"]
+mod cache;
 #[path = "webview_html_paths.rs"]
 mod paths;
 #[path = "webview_html_storage.rs"]
@@ -31,8 +33,13 @@ mod storage;
 #[path = "webview_html_worker.rs"]
 mod worker;
 use worker::{Queue, start_worker};
+static OWNER: OnceLock<(Arc<HtmlCache>, Queue)> = OnceLock::new();
+pub(crate) fn shutdown() {
+    if let Some((_, jobs)) = OWNER.get() {
+        jobs.shutdown();
+    }
+}
 fn owner() -> &'static (Arc<HtmlCache>, Queue) {
-    static OWNER: OnceLock<(Arc<HtmlCache>, Queue)> = OnceLock::new();
     OWNER.get_or_init(|| {
         let cache = Arc::new(HtmlCache {
             current: Mutex::default(),
@@ -45,87 +52,6 @@ fn owner() -> &'static (Arc<HtmlCache>, Queue) {
         let tx = start_worker(cache.clone());
         (cache, tx)
     })
-}
-impl HtmlCache {
-    fn begin(&self, id: &str, provider: &str, generation: &str) -> Option<Stamp> {
-        let mut current = self.current.lock().unwrap();
-        let stamp = Stamp {
-            provider: provider.into(),
-            generation: generation.into(),
-            revision: 0,
-        };
-        if current
-            .get(id)
-            .is_some_and(|old| old.provider == provider && old.generation == generation)
-        {
-            return None;
-        }
-        super::webview_state::bind(id, provider);
-        current.insert(id.into(), stamp.clone());
-        self.latest
-            .lock()
-            .unwrap()
-            .retain(|key, (owner, _)| key != id || owner == provider);
-        Some(stamp)
-    }
-
-    fn cold(&self, id: &str, provider: &str) -> Option<Stamp> {
-        let mut current = self.current.lock().unwrap();
-        if current.contains_key(id) {
-            return None;
-        }
-        let stamp = Stamp {
-            provider: provider.into(),
-            generation: "cold-inventory".into(),
-            revision: 0,
-        };
-        super::webview_state::bind(id, provider);
-        current.insert(id.into(), stamp.clone());
-        Some(stamp)
-    }
-
-    fn forget(&self, id: &str, provider: &str, publish: impl FnOnce()) -> bool {
-        let mut current = self.current.lock().unwrap();
-        if current.get(id).is_some_and(|s| s.provider == provider) {
-            current.remove(id);
-            self.latest.lock().unwrap().remove(id);
-            super::webview_state::forget(id);
-            publish();
-            return true;
-        }
-        false
-    }
-
-    #[cfg(test)]
-    fn accept(&self, id: &str, stamp: &Stamp, html: &str, publish: impl FnOnce()) -> bool {
-        self.accept_shared(id, stamp, Arc::from(html), publish)
-    }
-
-    fn accept_shared(
-        &self,
-        id: &str,
-        stamp: &Stamp,
-        html: Arc<str>,
-        publish: impl FnOnce(),
-    ) -> bool {
-        let mut current = self.current.lock().unwrap();
-        let Some(old) = current.get_mut(id) else {
-            return false;
-        };
-        if old.provider != stamp.provider
-            || old.generation != stamp.generation
-            || old.revision >= stamp.revision
-        {
-            return false;
-        }
-        *old = stamp.clone();
-        self.latest
-            .lock()
-            .unwrap()
-            .insert(id.into(), (stamp.provider.clone(), html));
-        publish();
-        true
-    }
 }
 
 fn publish(tx: &Sender<ShellEvent>, id: &str, html: String) {
@@ -158,8 +84,8 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
     if channel == "kamin:webviewView:forget" {
         if let Some(provider) = provider {
             let (cache, jobs) = owner();
+            jobs.forget(id, provider);
             cache.forget(id, provider, || {
-                jobs.forget(id, provider);
                 super::connect::dynamic_webviews()
                     .lock()
                     .unwrap()
@@ -185,6 +111,11 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
     let generation = payload.get("generation").and_then(Value::as_str);
     if channel == "kamin:webviewView:identity" {
         if let (Some(provider), Some(generation)) = (provider, generation) {
+            super::webview_state::bind_project(
+                id,
+                provider,
+                payload.get("project").cloned().unwrap_or(Value::Null),
+            );
             let (cache, jobs) = owner();
             if let Some(stamp) = cache.begin(id, provider, generation) {
                 if let Err(error) = jobs.send(Job::Load(id.into(), stamp, tx.clone())) {

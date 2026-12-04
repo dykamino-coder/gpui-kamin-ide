@@ -19,28 +19,86 @@ pub(super) fn start(mode: &HostMode, data_dir: &Path, tx: Sender<ShellEvent>) {
     });
 }
 
-fn json(path: &Path) -> Option<Value> {
-    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+fn json(path: &Path) -> Result<Option<Value>, String> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn owners(roots: &[PathBuf], data_dir: &Path) -> HashMap<String, String> {
-    let stored = json(&data_dir.join("global-state.json")).unwrap_or(Value::Null);
-    let disabled: HashSet<_> = stored["byExt"]["kaminide.core"]["disabledExtensions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
+    let stored = match json(&data_dir.join("global-state.json")) {
+        Ok(Some(value)) if value.is_object() => value,
+        Ok(None) => serde_json::json!({}),
+        Err(error) => {
+            crate::web::startup_log(format!(
+                "[wv:inventory-untrusted] {error}; cold HTML skipped"
+            ));
+            return HashMap::new();
+        }
+        _ => {
+            crate::web::startup_log(
+                "[wv:inventory-untrusted] invalid state object; cold HTML skipped".to_owned(),
+            );
+            return HashMap::new();
+        }
+    };
+    if [&stored["byExt"], &stored["byExt"]["kaminide.core"]]
+        .iter()
+        .any(|value| !value.is_null() && !value.is_object())
+    {
+        crate::web::startup_log(
+            "[wv:inventory-untrusted] invalid state namespace; cold HTML skipped".to_owned(),
+        );
+        return HashMap::new();
+    }
+    let disabled = &stored["byExt"]["kaminide.core"]["disabledExtensions"];
+    let disabled: HashSet<_> = match disabled {
+        Value::Null => HashSet::new(),
+        Value::Array(values) if values.iter().all(Value::is_string) => {
+            values.iter().filter_map(Value::as_str).collect()
+        }
+        _ => {
+            crate::web::startup_log(
+                "[wv:inventory-untrusted] invalid disabledExtensions; cold HTML skipped".to_owned(),
+            );
+            return HashMap::new();
+        }
+    };
     let mut owners = HashMap::new();
     let mut ambiguous = HashSet::new();
     for root in roots {
-        let Ok(entries) = std::fs::read_dir(root) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Some(manifest) = json(&path.join("package.json")) else {
+        let entries = match std::fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                crate::web::startup_log(format!(
+                    "[wv:inventory-read-failed] {}: {e}",
+                    root.display()
+                ));
                 continue;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    crate::web::startup_log(format!("[wv:inventory-read-failed] {e}"));
+                    continue;
+                }
+            };
+            let path = entry.path();
+            let manifest = match json(&path.join("package.json")) {
+                Ok(Some(manifest)) => manifest,
+                Ok(None) => continue,
+                Err(e) => {
+                    crate::web::startup_log(format!("[wv:inventory-read-failed] {e}"));
+                    continue;
+                }
             };
             let extension = format!(
                 "{}.{}",
@@ -106,5 +164,16 @@ mod tests {
                     .into_owned()
             )])
         );
+        for invalid in [
+            "{",
+            r#"{"byExt":"invalid"}"#,
+            r#"{"byExt":{"kaminide.core":{"disabledExtensions":"unknown"}}}"#,
+        ] {
+            std::fs::write(root.join("global-state.json"), invalid).unwrap();
+            assert!(
+                owners(&[root.join("extensions")], &root).is_empty(),
+                "untrusted disabled inventory enabled cold HTML"
+            );
+        }
     }
 }

@@ -28,8 +28,10 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
   const root = mkdtempSync(join(tmpdir(), "kamin-webview-rpc-"))
   const extensionRoot = join(root, "extensions", "fixture")
   mkdirSync(extensionRoot, { recursive: true })
+  mkdirSync(join(root, "empty"), { recursive: true })
   writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({
     publisher: "audit", name: "restoration", version: "1.0.0", main: "extension.cjs", activationEvents: activation === "startup" ? ["*"] : ["onWebviewPanel:audit.panel"],
+    contributes: { views: { sidebar: [{ id: "audit.cold", type: "webview", name: "Never registered" }] } },
   }))
   // Registration is deliberately late: restore reaches the real host first.
   writeFileSync(join(extensionRoot, "extension.cjs"), `
@@ -62,7 +64,7 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
   }
   const publications: unknown[] = []
   const host = await startExtHost({
-    builtinDir: join(root, "extensions"), userExtDir: join(root, "empty"), broadcast: (_method, payload) => { publications.push(payload) },
+    builtinDir: join(root, "empty"), userExtDir: join(root, "extensions"), broadcast: (_method, payload) => { publications.push(payload) },
     showMessage: () => Promise.resolve(undefined), showInputBox: () => Promise.resolve(undefined), showQuickPick: () => Promise.resolve(null),
     showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false),
     readClipboard: () => Promise.resolve(""), emitOutputEvent: () => undefined,
@@ -93,13 +95,19 @@ it.each(["startup", "webview"])("delivers snapshot and restores through real RPC
       views: [{ draft: "from Rust" }], panels: [{ panelDraft: "saved" }],
     })
     for (const hasState of [true, false]) {
-      await call("kamin:webview:persistState", "audit.form", null, extensionRoot, hasState)
+      expect(await call("kamin:webview:persistState", "audit.form", null, "other-provider", hasState)).toBe(false)
+      expect(await call("kamin:webview:persistState", "missing", null, extensionRoot, hasState)).toBe(false)
+      expect(await call("kamin:webview:persistState", "audit.form", null, extensionRoot, hasState)).toBe(true)
       await call("kamin:webview:closed", "audit.form")
       await call("kamin:webviewView:resolve", "audit.form")
     }
     await expect.poll(() => host.executeCommand("audit.received")).toEqual({
       views: [{ draft: "from Rust" }, null, undefined], panels: [{ panelDraft: "saved" }],
     })
+    await host.setExtensionEnabled("audit.restoration", false)
+    expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toEqual([{ id: "audit.cold", provider: extensionRoot }])
+    host.uninstallExtension("audit.restoration")
+    expect(publications.filter(p => (p as { id?: string }).id === "audit.cold")).toHaveLength(2)
   } finally {
     host.dispose()
   }

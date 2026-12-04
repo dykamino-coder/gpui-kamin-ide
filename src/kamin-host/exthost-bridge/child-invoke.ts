@@ -54,7 +54,7 @@ export function buildInvokeTable(host: ExtHost, revive: (arg: unknown) => unknow
     webviewDisposed: (id) => { host.webviewDisposed(s(id)) },
     resolveWebviewView: (viewId, snapshot) => { host.resolveWebviewView(s(viewId), snapshot as { provider: string; state: unknown; hasState?: boolean } | undefined) },
     restoreWebviews: () => { host.restoreWebviews() },
-    webviewPersistState: (id, state, provider, hasState) => { host.webviewPersistState(s(id), state, typeof provider === "string" ? provider : undefined, hasState !== false) },
+    webviewPersistState: (id, state, provider, hasState, project) => host.webviewPersistState(s(id), state, typeof provider === "string" ? provider : undefined, hasState !== false, project as string | null | undefined),
     // ── tree views (B7b/B10) ──
     treeGetChildren: (viewId, handle) => host.treeGetChildren(s(viewId), handle as string | undefined),
     treeReportSelection: (viewId, handles) => { host.treeReportSelection(s(viewId), handles as string[]) },

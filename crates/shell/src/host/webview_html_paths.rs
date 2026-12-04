@@ -1,6 +1,23 @@
-//! Стабильный ключ владельца и миграция только снимков с доказуемым владельцем.
+//! Стабильный ключ владельца и перенос прежних форматов кеша при обновлении.
 use super::HtmlCache;
 use std::path::{Path, PathBuf};
+
+fn legacy_document<'a>(id: &str, html: &'a str) -> &'a str {
+    // Main сохранял уже подготовленный документ. Убираем только его shim:
+    // иначе старый acquireVsCodeApi перекроет актуальный протокол снимков.
+    let prefix = format!(
+        "<script>(function(){{var s=window.__kaminInitialState;var V={};",
+        serde_json::json!(id)
+    );
+    if html.starts_with(&prefix)
+        && let Some((shim, document)) = html.split_once("})();</script>")
+        && shim.contains("window.acquireVsCodeApi=function(){return api}")
+        && shim.contains("window.__kaminDeliver=")
+    {
+        return document;
+    }
+    html
+}
 
 fn encoded_path(root: PathBuf, key: &str) -> PathBuf {
     let encoded: String = key.bytes().map(|b| format!("{b:02x}")).collect();
@@ -62,6 +79,15 @@ fn v2_files(root: &Path, provider: &str, id: &str) -> Result<Vec<PathBuf>, Strin
 }
 
 impl HtmlCache {
+    fn legacy_path(&self, id: &str) -> Option<PathBuf> {
+        let relative = Path::new(id);
+        (!relative.as_os_str().is_empty()
+            && relative
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_))))
+        .then(|| self.root.join("webview-html").join(format!("{id}.html")))
+    }
+
     pub(super) fn path(&self, id: &str, provider: &str) -> PathBuf {
         encoded_path(
             self.root.join("webview-html-v3"),
@@ -83,17 +109,50 @@ impl HtmlCache {
                 .map_err(|e| format!("migrate {}: {e}", previous.display()))?;
             return Ok(Some(path));
         }
-        Ok(None)
+        // В main документ не содержал владельца. Этот путь вызывается лишь
+        // после проверки установленного владельца инвентарём или регистрацией.
+        let Some(legacy) = self.legacy_path(id) else {
+            return Ok(None);
+        };
+        let html = match std::fs::read_to_string(&legacy) {
+            Ok(html) => html,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("legacy {}: {e}", legacy.display())),
+        };
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        let tmp = path.with_extension("migration.tmp");
+        std::fs::write(
+            &tmp,
+            serde_json::json!({"html": legacy_document(id, &html)}).to_string(),
+        )
+        .and_then(|()| std::fs::rename(&tmp, &path))
+        .map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::remove_file(&legacy) {
+            crate::web::startup_log(format!(
+                "[wv:legacy-cleanup-failed] {}: {e}",
+                legacy.display()
+            ));
+        }
+        Ok(Some(path))
     }
 
     pub(super) fn delete_snapshot(&self, id: &str, provider: &str) -> Result<(), String> {
-        let mut files = v2_files(&self.root.join("webview-html-v2"), provider, id)?;
+        let mut errors = Vec::new();
+        let mut files =
+            v2_files(&self.root.join("webview-html-v2"), provider, id).unwrap_or_else(|e| {
+                errors.push(e);
+                Vec::new()
+            });
         files.push(self.path(id, provider));
+        files.extend(self.legacy_path(id));
         for path in files {
             match std::fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(format!("forget {}: {e}", path.display())),
+                Err(e) => {
+                    errors.push(format!("forget {}: {e}", path.display()));
+                    continue;
+                }
             }
             let mut parent = path.parent();
             while let Some(dir) = parent {
@@ -103,6 +162,10 @@ impl HtmlCache {
                 parent = dir.parent();
             }
         }
-        Ok(())
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.join("; "))
+        }
     }
 }

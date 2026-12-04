@@ -288,6 +288,15 @@ export class ExtensionLoader {
     return out
   }
 
+  contributedWebviews(id: string): string[] {
+    const contributes = this.known.get(id)?.manifest.contributes as { views?: unknown } | undefined
+    const views = contributes?.views
+    if (!views || typeof views !== "object") return []
+    return Object.values(views).flatMap(entries => Array.isArray(entries)
+      ? entries.filter((view: unknown): view is { type: string; id: string } => !!view && typeof view === "object"
+        && "type" in view && view.type === "webview" && "id" in view && typeof view.id === "string").map(view => view.id) : [])
+  }
+
   /** Public-shape Extension list — what `vscode.extensions.all` returns. */
   listFacades(): readonly ExtensionFacade[] {
     return [...this.loaded.values()].map((l) => l.facade)

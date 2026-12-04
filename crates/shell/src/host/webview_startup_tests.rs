@@ -23,7 +23,7 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
         token: "audit-startup".into(),
     };
     let view = "host-audit-offline-ack";
-    super::webview_state::bind(view, "audit-owner");
+    super::webview_state::bind_project(view, "audit-owner", serde_json::json!("project-A"));
     super::webview_state::begin_document(view);
     let bootstrap = super::webview_state::bootstrap(view);
     let document: u64 = bootstrap
@@ -83,7 +83,7 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
                 && params.first().and_then(Value::as_str) == Some(view);
             if is_state {
                 persisted += 1;
-                if persisted == 2 {
+                if persisted == 3 {
                     super::webview_state::receive(
                         &serde_json::json!({"__view":view,"document":document,"sequence":2,"state":"newer-than-ack"}),
                     );
@@ -92,7 +92,11 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
             let response = RpcFrame::Res {
                 id,
                 ok: !is_state || persisted != 1,
-                value: Some(Value::Null),
+                value: Some(if is_state {
+                    Value::Bool(persisted >= 3)
+                } else {
+                    Value::Null
+                }),
                 error: (is_state && persisted == 1).then(|| "transient persist failure".into()),
             };
             if ws
@@ -150,6 +154,11 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(crate::host_link::client().is_none());
+    super::webview_state::bind_project(view, "audit-owner", serde_json::json!("project-B"));
+    assert_eq!(super::webview_state::for_provider(view)["hasState"], false);
+    assert!(!super::webview_state::receive(
+        &serde_json::json!({"__view":view,"document":document,"sequence":3,"state":"late A"})
+    ));
     super::webview_state::forget(view);
     for method in ["kamin:sessions:list", "kamin:workspace:get"] {
         assert!(
@@ -172,5 +181,21 @@ fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
                 && p.get(1) == Some(&serde_json::json!("newer-than-ack"))
                 && p.get(3) == Some(&Value::Bool(true))),
         "offline/rejected/racing snapshot was lost: {requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .filter(|(m, p)| m == "kamin:webview:persistState"
+                && p.first().and_then(Value::as_str) == Some(view))
+            .count()
+            >= 4,
+        "negative acceptance ACK was treated as success: {requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .filter(|(m, p)| m == "kamin:webview:persistState"
+                && p.first().and_then(Value::as_str) == Some(view))
+            .all(|(_, p)| p.get(4) == Some(&serde_json::json!("project-A")))
     );
 }

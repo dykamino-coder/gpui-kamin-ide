@@ -1,6 +1,8 @@
 // One saved entry remains pending until its serializer completes successfully.
 import type { PersistedPanel } from "./webview.js"
 
+const RETRY_DELAY_MS = 500
+
 interface Serializer {
   deserializeWebviewPanel: (panel: unknown, state: unknown) => void | Promise<void>
 }
@@ -14,6 +16,7 @@ export class WebviewRestoration {
   private ready = false
   private activate: ((viewType: string) => Promise<void>) | undefined
   private readonly activating = new Set<string>()
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(saved: PersistedPanel[], private readonly create: (entry: PersistedPanel, registration: Registration) => Attempt) {
     this.pending = new Set(saved)
@@ -42,6 +45,8 @@ export class WebviewRestoration {
   }
 
   replace(saved: PersistedPanel[]): void {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
     for (const [entry, attempt] of this.running) {
       this.running.delete(entry)
       attempt.cancel()
@@ -79,6 +84,10 @@ export class WebviewRestoration {
         if (success) this.pending.delete(entry)
         this.running.delete(entry)
         attempt?.finish(success)
+        if (!success && !this.retryTimer) {
+          this.retryTimer = setTimeout(() => { this.retryTimer = undefined; this.retry() }, RETRY_DELAY_MS)
+          this.retryTimer.unref()
+        }
       }
       try {
         attempt = this.create(entry, registration)

@@ -12,6 +12,10 @@ export class WebviewWorkspace {
 
   load(): PersistedPanel[] { return this.store?.load(this.root) ?? [] }
 
+  project(): string | null { return this.root }
+  active(): boolean { return !this.suspended }
+  key(provider: string | undefined, id: string): string { return JSON.stringify([this.root, provider, id]) }
+
   roots(): string[] {
     const root = this.host?.getFolderPath()
     return root ? [root] : []
