@@ -381,6 +381,10 @@ describe('interactive CLI control', () => {
       f.mod.terminalDelivery!.send('/model', done)
       vi.advanceTimersByTime(delay)
       f.mod.onInputState?.('dialog')
+      // Without PTY echo, Enter is attempted after the 2 s hard timer. The
+      // readiness guard then retains the transaction for another bounded 2 s.
+      vi.advanceTimersByTime(1000)
+      expect(done).not.toHaveBeenCalled()
       vi.advanceTimersByTime(3000)
       expect(f.write.mock.calls.some(([text]) => text === '\r')).toBe(false)
       if (delay < 50) expect(f.write.mock.calls.some(([text]) => text.includes('/model'))).toBe(false)
