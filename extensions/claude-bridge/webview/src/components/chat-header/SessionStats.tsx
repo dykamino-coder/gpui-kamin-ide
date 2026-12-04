@@ -7,7 +7,7 @@ import { replayProgressByTab } from '../../signals/replay-progress'
 import { usageByTab, usageForEngine } from '../../signals/session-usage'
 import { useBridge } from '../../hooks/useBridge'
 import { computeContextStats, costDisplay, type CostPart } from '../../utils/session-cost'
-import { engineIcon, engineName } from '../../lib/engine-icon'
+import { EngineIcon } from '../common/EngineIcon'
 import { engines } from '../../signals/agent'
 import { CHIP_LABEL_STYLE, CHIP_STYLE, METER_TRACK_STYLE, meterFillStyle } from '../input-bar/usage-chip'
 
@@ -215,7 +215,7 @@ export function CostAmounts({ parts }: { parts: CostPart[] }): JSX.Element {
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}
-          <i class={engineIcon(p.engine)} aria-label={engineName(p.engine)} style="font-size:9px;color:var(--text-muted)" />
+          <EngineIcon engine={p.engine} size={9} />
           <span style="min-width:4ch;color:var(--text-secondary);font-weight:600">{p.text}</span>
         </span>
       ))}

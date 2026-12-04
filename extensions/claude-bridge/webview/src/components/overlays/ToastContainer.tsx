@@ -1,5 +1,6 @@
 import type { JSX } from 'preact'
 import { toasts, dismissToast } from '../../signals/toasts'
+import { EngineIcon } from '../common/EngineIcon'
 
 const ICONS: Record<string, string> = {
   success: 'fas fa-circle-check',
@@ -29,7 +30,7 @@ export function ToastContainer(): JSX.Element {
             display:flex;align-items:flex-start;gap:10px;animation:slideInRight 0.2s ease-out;
           `}
         >
-          <i class={ICONS[t.type]} style={`color:${COLORS[t.type]};font-size: var(--fs-md);margin-top:2px;flex-shrink:0`} />
+          {t.engine ? <EngineIcon engine={t.engine} size={14} /> : <i class={ICONS[t.type]} style={`color:${COLORS[t.type]};font-size: var(--fs-md);margin-top:2px;flex-shrink:0`} />}
           <div style="flex:1;min-width:0">
             <div style="font-size:12px;font-weight:600;color:var(--text-primary)">{t.title}</div>
             {t.message && <div style="font-size:11px;color:var(--text-muted);margin-top:2px;word-break:break-word">{t.message}</div>}

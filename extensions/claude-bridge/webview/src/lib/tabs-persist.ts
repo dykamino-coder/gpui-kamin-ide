@@ -36,6 +36,7 @@ export function buildPersistedSnapshot(tabList: TabInfo[], pinned: Set<string>, 
   const topIdx = new Map<string, number>(topTabsOrder.value.map((id, i) => [id, i]))
   const liveEntries: PersistedTabState[] = ordered.map((t, i) => ({
     id: t.id,
+    engine: t.engine,
     title: t.sessionTitle || t.label || '',
     cwd: t.cwd || '',
     conversationId: t.conversationId,
@@ -129,6 +130,7 @@ export function ghostifyClosedPinned(tab: TabInfo): void {
   const topIdx = new Map<string, number>(topTabsOrder.value.map((id, i) => [id, i]))
   const snap: PersistedTabState = {
     id: tab.id,
+    engine: tab.engine,
     title: tab.sessionTitle || tab.label || '',
     cwd: tab.cwd || '',
     conversationId: tab.conversationId,

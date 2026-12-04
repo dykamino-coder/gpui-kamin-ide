@@ -14,6 +14,7 @@ import { renderContentBlocks } from './ContentBlocks'
 import { contentWithThinkingDuration } from './thinking-duration'
 import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
+import { EngineIcon } from '../common/EngineIcon'
 
 interface AssistantEntryProps {
   entry: JsonlEntryData
@@ -115,7 +116,9 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
       <div class="entry-header">
         <span class="entry-role" style={`color:${roleColor}`}>
           <span class="entry-role-label">
-            <span class="entry-role-dot" style={`background:${roleColor}`} aria-hidden="true" />
+            {entry.localCommand
+              ? <EngineIcon engine={entry.engine} size={10} />
+              : <span class="entry-role-dot" style={`background:${roleColor}`} aria-hidden="true" />}
             {entry.isSidechain
               ? <><i class="fas fa-robot" style="font-size:10px" />{' '}Assistant</>
               : entry.localCommand ? (entry.localResponseTitle ?? 'CLI · Local command') : 'Assistant'}
@@ -127,7 +130,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           <span class="entry-sidechain">Subagent</span>
         )}
         {systemInfoVisible && entry.model && (
-          <span class="entry-model">{entry.model}</span>
+          <span class="entry-model"><EngineIcon engine={entry.engine} />{' '}{entry.model}</span>
         )}
         {systemInfoVisible && tokenParts.length > 0 && (
           <span class="entry-tokens">{tokenParts.join(' | ')}</span>

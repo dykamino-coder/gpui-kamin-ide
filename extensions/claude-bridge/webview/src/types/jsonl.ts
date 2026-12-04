@@ -35,6 +35,8 @@ export interface JsonlMessage {
 }
 
 export interface JsonlEntryData {
+  /** Engine supplied by the transcript normalizer or local reply; legacy Claude entries omit it. */
+  engine?: string
   localCommand?: boolean
   localResponseKind?: 'session-help'
   localResponseTitle?: string

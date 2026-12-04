@@ -7,6 +7,7 @@
 // list request and to every open socket when a sign-in changes.
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '../../shared/agent-events'
+import type { EngineBrandIcon } from '../../shared/engine-icons'
 import { resolveToken } from '../auth/tokens'
 import { classifyCodexError } from '../codex/codex-errors'
 import { codexRuntime, type CodexRuntime } from '../codex/codex-runtime'
@@ -134,6 +135,7 @@ export async function agentPreferencesPayload(
 /** The registered engines as the chat client builds its menus from them, in
  *  registry order. */
 export interface AgentEngineInfo extends EngineChatTraits {
+  brandIcon?: EngineBrandIcon
   id: AgentEngineId
   name: string
   /** Price table of the engine's usage lines (shared/engine-pricing.ts): the
@@ -144,7 +146,13 @@ export interface AgentEngineInfo extends EngineChatTraits {
 export function agentEngineInfos(): AgentEngineInfo[] {
   return AGENT_ENGINES.map((id) => {
     const descriptor = engineDescriptor(id)
-    return { id, name: descriptor.displayName, pricing: descriptor.pricing, ...descriptor.chat }
+    return {
+      id,
+      name: descriptor.displayName,
+      pricing: descriptor.pricing,
+      ...descriptor.chat,
+      ...(descriptor.icon.paths.length ? { brandIcon: { paths: descriptor.icon.paths, color: descriptor.color } } : {}),
+    }
   })
 }
 

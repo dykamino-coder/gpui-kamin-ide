@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 
 interface DropdownOptionProps {
-  icon: string
+  icon: string | JSX.Element
   iconColor?: string
   name: string
   description: string
@@ -23,7 +23,7 @@ export function DropdownOption({ icon, iconColor, name, description, selected, d
       onClick={disabled ? undefined : onClick}
     >
       <span class="perm-option-icon" style={iconColor ? { color: iconColor } : undefined}>
-        <i class={`fas ${icon}`} />
+        {typeof icon === 'string' ? <i class={`fas ${icon}`} /> : icon}
       </span>
       <div class="perm-option-info">
         <div class="perm-option-name">{name}</div>
