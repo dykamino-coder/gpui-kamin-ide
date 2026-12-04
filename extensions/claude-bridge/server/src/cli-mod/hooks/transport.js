@@ -3,6 +3,7 @@
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
 import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
+import { CLI_MOD_VERSION } from './version.js'
 /** @typedef {{id: number, rejected?: boolean}} Ack */
 /** @typedef {{turnId: string | null}} Turn */
 /** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
@@ -130,7 +131,7 @@ export function registerTransport(on, state) {
     state.socketPath = (await $.env.get('BRIDGE_CLI_MOD_SOCKET')) ?? ''
     state.session = (await $.env.get('BRIDGE_CLI_MOD_SESSION')) ?? ''
     state.version = (await $.session.version()).version
-    if (!state.socketPath || !state.session || state.version !== '2.1.328') return next(e)
+    if (!state.socketPath || !state.session || state.version !== CLI_MOD_VERSION) return next(e)
     state.instance = `${await $.clock.now()}-${Math.random()}`
     try {
       await exchange($, state, '/hello')

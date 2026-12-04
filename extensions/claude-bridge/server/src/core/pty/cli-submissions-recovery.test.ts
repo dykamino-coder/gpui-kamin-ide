@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { CliModTransport } from './cli-mod-transport'
+import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
 import { CliSubmissions } from './cli-submissions'
 import { register } from '../../cli-mod/hooks/bridge.js'
 import { SubmissionHandoff } from '../../../../extension/src/main/ws/submission-handoff'
@@ -44,7 +44,7 @@ async function fixture(sessionId = 'recovery', busy = true) {
           protocol: 1,
           session: sessionId,
           instance: 'cli',
-          version: '2.1.328',
+          version: CLI_MOD_VERSION,
           turnId: 'long-turn',
           ...extra,
         }),
@@ -88,7 +88,7 @@ async function fixture(sessionId = 'recovery', busy = true) {
   const engine = {
     prompt: { fill: async () => ({ isFilled: true }) },
     env: { get: async () => sessionId },
-    session: { version: async () => ({ version: '2.1.328' }) },
+    session: { version: async () => ({ version: CLI_MOD_VERSION }) },
     clock: {
       now: async () => 0,
       every: (_: number, cb: () => Promise<void>) => {

@@ -14,6 +14,26 @@ beforeEach(() => {
   probes.claudeCommand = 'fixture-claude'
 })
 
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  '%s reports an inert account launcher without failing availability',
+  async (id) => {
+    vi.stubEnv('BRIDGE_CLI_INSTALLATION_WARNINGS', 'claude,codex,antigravity')
+    try {
+      const { promisify } = await import('node:util')
+      Object.assign(probes.exec, { [promisify.custom]: async () => ({ stdout: 'fixture 1.2\n', stderr: '' }) })
+      probes.codex.mockResolvedValue({ available: true, version: '1.2', reason: null })
+      expect(await engineCliStatus(id, true)).toMatchObject({
+        available: true,
+        warning: expect.stringContaining('excluded from PATH'),
+      })
+      vi.stubEnv('BRIDGE_CLI_INSTALLATION_WARNINGS', '')
+      expect((await engineCliStatus(id)).warning).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  },
+)
+
 it('supports the fixed Windows Claude shim without using a shell for other probes', async () => {
   probes.claudeCommand = 'claude.cmd'
   const { promisify } = await import('node:util')
