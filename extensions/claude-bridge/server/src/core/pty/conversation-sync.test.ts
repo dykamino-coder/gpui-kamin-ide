@@ -249,7 +249,7 @@ describe('background sync of the other engines', () => {
     expect(manifest.segments[0]!.syncedTo).toBe(log.size())
   })
 
-  it('gives the newest turns within the budget natively and the older ones as a digest', async () => {
+  it('gives every original turn natively even above the target context window', async () => {
     const { ref, log } = await codexRunning()
     const big = 'ж'.repeat(250_000) // ~62k tokens by the CLI estimate
     log.append([
@@ -259,13 +259,12 @@ describe('background sync of the other engines', () => {
       line('c4', 'assistant', 'ok') as never,
     ])
     await syncConversation(ref)
-    expect(uuids()).toEqual(['c2', 'c3', 'c4'])
+    expect(uuids()).toEqual(['c1', 'c2', 'c3', 'c4'])
     const context = holder.sync.mock.calls[0]![2] as { earlier?: string }
-    expect(context.earlier).toContain('OLDEST-FACT')
-    expect(context.earlier).toContain('too long to be given in full')
+    expect(context.earlier).toBeUndefined()
   })
 
-  it('replays the committed digest boundary after a partial write, restart and log growth', async () => {
+  it('replays the committed original range after a partial write, restart and log growth', async () => {
     const { ref, log } = await codexRunning()
     const big = 'x'.repeat(250_000)
     log.append([

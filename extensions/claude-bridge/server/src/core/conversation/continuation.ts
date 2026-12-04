@@ -15,7 +15,7 @@ import type { AgentEngineId } from '../../shared/agent-events'
 import type { ContentBlock, JsonlEntry } from '../../shared/jsonl-types'
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { lineEngine } from '../../shared/engine-accounting'
-import { buildHandoff, type HandoffSource } from '../engine/handoff'
+import type { HandoffSource } from '../engine/handoff'
 import { ENGINE_SWITCH_SUBTYPE, type LogItem } from './unified-log'
 import { MediaUnavailable } from './media'
 import { stripLegacyContexts } from './legacy-context'
@@ -35,9 +35,8 @@ export interface ContinuationContext {
   log: string
   /** Stable owner of attachment sidecars, including the initial native seed. */
   conversationDir?: string
-  /** The part of the conversation before the items that did not fit the
-   *  delivery budget, digested (handoff.ts): written as one user turn ahead
-   *  of the items. */
+  /** Legacy persisted deliveries may still carry their already committed
+   *  digest. New deliveries always contain all original turns. */
   earlier?: string
 }
 
@@ -113,7 +112,7 @@ export interface ConversationContinuation {
   /** Remove a native session `seed` created that no engine went on to run
    *  (its start or the switch failed, or the engine began another session). */
   discard?(target: NativeSession): Promise<void>
-  /** How much one write may hold (absent: everything). */
+  /** Allowance for inline media; original conversation text remains intact. */
   budget?: DeliveryBudget
 }
 
@@ -164,43 +163,15 @@ export function nativeLogRanges(
     .flatMap((s) => s.ownRanges ?? [])
 }
 
-/** How much of the conversation one delivery may give a native session, by
- *  the engine's own count: its window and its estimate are the engine's
- *  (the driver's), never the core's. What does not fit goes as a digest
- *  (`ContinuationContext.earlier`). */
+/** The driver's window and content estimate select inline media versus a
+ *  lossless carrier. Original text is never shortened to fit this allowance:
+ *  the receiving native CLI owns compaction of its conversation. */
 export interface DeliveryBudget {
-  /** Tokens one delivery holds at most. */
+  /** Token allowance shared by inline attachments in one delivery. */
   tokens: number
   /** Tokens of one entry's content, as the engine counts content it has no
    *  usage for. */
   estimate(content: string | readonly ContentBlock[] | undefined): number
-}
-
-/** Split the items for one delivery: the newest whole turns within the
- *  budget go natively, the rest before them as a digest. Without a budget
- *  everything goes natively. */
-export function fitDelivery(
-  items: readonly LogItem[],
-  budget: DeliveryBudget | undefined,
-): { earlier: LogItem[]; items: LogItem[] } {
-  if (!budget) return { earlier: [], items: [...items] }
-  // Indices where a turn may start: no tool call of the items before waits.
-  const starts: number[] = []
-  const pending = new Set<string>()
-  items.forEach((item, i) => {
-    if (pending.size === 0) starts.push(i)
-    track(pending, item.entry)
-  })
-  let tokens = 0
-  let cut = items.length
-  for (let s = starts.length - 1; s >= 0; s--) {
-    const start = starts[s]!
-    for (let i = start; i < (starts[s + 1] ?? items.length); i++)
-      if (isTurnEntry(items[i]!.entry)) tokens += budget.estimate(items[i]!.entry.message?.content)
-    if (tokens > budget.tokens) break
-    cut = start
-  }
-  return { earlier: items.slice(0, cut), items: items.slice(cut) }
 }
 
 /** Media has its own identity and allowance; it never moves the text cut.
@@ -370,9 +341,8 @@ export function hasTurns(items: readonly LogItem[]): boolean {
   return items.some((item) => isTurnEntry(item.entry))
 }
 
-/** What one delivery gives a native session (`target`; null: a new one): the
- *  items it does not hold, the newest within the budget, and the digest of
- *  the older ones that did not fit. */
+/** All original conversation items a native session (`target`; null: a new
+ *  one) does not hold. The target CLI owns compaction of its own context. */
 export function prepareDelivery(
   target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
   items: readonly LogItem[],
@@ -382,35 +352,27 @@ export function prepareDelivery(
   return deliveryParts(target, items, source, budget).delivery
 }
 
+function originalHistory(items: readonly LogItem[], source: HandoffSource): LogItem[] {
+  // Compaction summaries are derived context, not original conversation.
+  // Keep every original message and tool result on both sides of a boundary.
+  return stripLegacyContexts(
+    items.filter(({ entry }) => !entry.isCompactSummary),
+    source.legacyContexts,
+  )
+}
+
 function deliveryParts(
   target: Pick<NativeSession, 'engine' | 'nativeId' | 'previousNativeIds'> | null,
   items: readonly LogItem[],
   source: HandoffSource,
   budget: DeliveryBudget | undefined,
-) {
-  // Compaction changes the model's context, not the archived conversation.
-  // A boundary alone is not a receipt: only its completed summary supersedes
-  // the prefix. Preserve file order (native compact timestamps can go back).
-  let start = 0
-  let boundary = false
-  let opaque: JsonlEntry | undefined
-  items.forEach(({ entry }, i) => {
-    if (entry.isSidechain) return
-    const marker = entry as JsonlEntry & { subtype?: unknown }
-    if (marker.type === 'system' && marker.subtype === 'compact_boundary') {
-      boundary = true
-      if (entry.compactMetadata?.contextExport === 'unavailable') opaque = entry
-    } else if (boundary && entry.isCompactSummary && isTurnEntry(entry)) {
-      start = i
-      boundary = false
-      opaque = undefined
-    }
-  })
-  if (opaque && (!target || !heldBy(target)(opaque)))
-    throw new Error(
-      'The CLI cannot export its compacted context. The current native session was kept; switching would change the model context.',
-    )
-  const context = stripLegacyContexts(items.slice(start), source.legacyContexts)
+): {
+  nativeFrom: number
+  mediaFrom?: number
+  mediaBudget?: number
+  delivery: { items: LogItem[]; earlier?: string }
+} {
+  const context = originalHistory(items, source)
   const foreign = target ? foreignTo(target, context) : context
   const units = budget ? addressMedia(foreign, budget, budget.tokens) : { text: foreign, media: [] }
   // Reserve the non-image part of connected tool exchanges and enough text
@@ -431,52 +393,20 @@ function deliveryParts(
         return n + budget.estimate(plain(entry.message?.content)) + allowance.costs.length * 256
       }, 0)
     : 0
-  let available = budget ? Math.max(0, budget.tokens - mediaReserve) : 0
-  let fit = fitDelivery(units.text, budget && { ...budget, tokens: available })
-  const digestOf = () =>
-    hasTurns(fit.earlier)
-      ? buildHandoff(
-          fit.earlier.map((i) => i.entry),
-          { ...source, delta: false, earlier: true },
-        )
-      : null
-  let digest = digestOf()
-  if (budget && digest) {
-    // Removing more text can enlarge the digest: converge conservatively,
-    // never give its allowance back during this delivery.
-    let next = Math.max(0, budget.tokens - mediaReserve - budget.estimate(digest.text))
-    while (next < available) {
-      available = next
-      fit = fitDelivery(units.text, { ...budget, tokens: available })
-      digest = digestOf()
-      next = Math.max(0, budget.tokens - mediaReserve - budget.estimate(digest?.text))
-    }
-  }
   const mediaBudget = budget
     ? Math.max(
         0,
         budget.tokens -
           mediaReserve -
-          budget.estimate(digest?.text) -
-          fit.items.reduce((n, { entry }) => n + budget.estimate(entry.message?.content), 0),
+          units.text.reduce((n, { entry }) => n + budget.estimate(entry.message?.content), 0),
       )
     : 0
-  if (
-    budget &&
-    mediaReserve +
-      budget.estimate(digest?.text) +
-      fit.items.reduce((n, { entry }) => n + budget.estimate(entry.message?.content), 0) >
-      budget.tokens
-  )
-    throw new Error(
-      'The history and its attachment references exceed the delivery budget. The current session was kept.',
-    )
   for (const { entry } of units.media)
     (entry as JsonlEntry & { bridgeMedia: { tokens: number } }).bridgeMedia.tokens = mediaBudget
   return {
-    nativeFrom: fit.items[0]?.offset ?? items.at(-1)?.end ?? 0,
+    nativeFrom: units.text[0]?.offset ?? items.at(-1)?.end ?? 0,
     ...(budget ? { mediaFrom: context[0]?.offset ?? 0, mediaBudget } : {}),
-    delivery: { items: mergeMedia(fit.items, units.media), ...(digest ? { earlier: digest.text } : {}) },
+    delivery: { items: mergeMedia(units.text, units.media) },
   }
 }
 
@@ -508,9 +438,9 @@ export function prepareSegmentDelivery(
   const cut = segment.syncDelivery
   const foreign = foreignTo(
     target,
-    stripLegacyContexts(
+    originalHistory(
       items.filter((item) => item.offset >= cut.from && item.end <= cut.to),
-      source.legacyContexts,
+      source,
     ),
   )
   const units =

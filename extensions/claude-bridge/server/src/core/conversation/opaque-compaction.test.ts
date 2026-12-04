@@ -38,11 +38,11 @@ const history = [
 ]
 
 it.each(['claude', 'codex', 'antigravity'] as const)(
-  'does not silently reconstruct a different context for a new %s native session',
+  'delivers the open original history despite opaque compaction to %s',
   (target) => {
-    expect(() =>
+    expect(
       prepareDelivery(null, history, { conversationId: 'chat', engine: 'codex', target, model: null }, undefined),
-    ).toThrow('compacted context')
+    ).toEqual({ items: history })
   },
 )
 
@@ -57,7 +57,7 @@ it('keeps the existing native session usable with its own opaque compaction', ()
   ).toEqual([])
 })
 
-it('can transfer again when a completed plaintext summary supersedes that boundary', () => {
+it('does not substitute a completed summary for the archived originals', () => {
   const summary: JsonlEntry = {
     type: 'user',
     uuid: 'summary',
@@ -73,5 +73,5 @@ it('can transfer again when a completed plaintext summary supersedes that bounda
       { conversationId: 'chat', engine: 'antigravity', target: 'claude', model: null },
       undefined,
     ).items,
-  ).toEqual([row(summary, 2)])
+  ).toEqual(history)
 })

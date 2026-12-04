@@ -63,7 +63,7 @@ it.each(Object.keys(drivers) as Array<keyof typeof drivers>)(
   },
 )
 
-it('shares one allowance between all images, text and the earlier digest, and retries identically', async () => {
+it('shares the image allowance after all original text, using lossless carriers when text exceeds the window', async () => {
   const budget = codexContinuation.budget!
   const input = [
     row('old', 'user', 'O'.repeat(500_000)),
@@ -72,18 +72,22 @@ it('shares one allowance between all images, text and the earlier digest, and re
   ]
   const delivery = prepareDelivery(null, input, source, budget)
   const resolved = await native(delivery.items)
-  const count = (items: LogItem[]) =>
-    items.reduce((sum, item) => sum + budget.estimate(item.entry.message?.content), budget.estimate(delivery.earlier))
-  expect(count(resolved)).toBeLessThanOrEqual(budget.tokens)
+  expect(resolved.slice(0, 2).map((item) => item.entry.message?.content)).toEqual(
+    input.slice(0, 2).map((item) => item.entry.message?.content),
+  )
+  expect(delivery.earlier).toBeUndefined()
+  expect(
+    resolved.slice(2).every((item) => !JSON.stringify(item.entry.message?.content).includes('"type":"image"')),
+  ).toBe(true)
   expect(resolved.some((item) => JSON.stringify(item.entry.message?.content).includes('bridge-media://'))).toBe(true)
   expect(await native(delivery.items)).toEqual(resolved)
 })
 
-it('refuses before writing if even the lossless carriers cannot fit the total allowance', () => {
-  expect(() =>
-    prepareDelivery(null, [row('screen', 'user', [image(400 * 1024)])], source, {
-      ...codexContinuation.budget!,
-      tokens: 100,
-    }),
-  ).toThrow('delivery budget')
+it('keeps lossless references even when the target must compact their text itself', async () => {
+  const delivery = prepareDelivery(null, [row('screen', 'user', [image(400 * 1024)])], source, {
+    ...codexContinuation.budget!,
+    tokens: 100,
+  })
+  expect(JSON.stringify(await native(delivery.items))).toContain('bridge-media://')
+  expect(delivery.earlier).toBeUndefined()
 })

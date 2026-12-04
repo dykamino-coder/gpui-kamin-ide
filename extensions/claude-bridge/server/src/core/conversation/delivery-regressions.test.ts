@@ -25,7 +25,7 @@ afterEach(() => {
 
 const engines: AgentEngineId[] = ['claude', 'codex', 'antigravity']
 it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
-  'delivers only the last completed native compact summary and tail: %s → %s',
+  'delivers every original across five compactions and retries: %s → %s',
   (from, to) => {
     // Small boundary-class fixture, NOT the 5×500k-token live corpus.
     const items: LogItem[] = []
@@ -43,15 +43,55 @@ it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
     const segment = {} as ConversationSegment
     const destination = { ...target, engine: to }
     const origin = { ...source, engine: from, target: to }
-    const first = prepareSegmentDelivery(segment, destination, items, origin, undefined, () => {})
-    expect(portableTurns(first.items, to).map((turn) => turn.content)).toEqual(['SUMMARY_5', 'TAIL_5'])
+    const budget = { tokens: 1, estimate: () => 100 }
+    const first = prepareSegmentDelivery(segment, destination, items, origin, budget, () => {})
+    expect(portableTurns(first.items, to).map((turn) => turn.content)).toEqual(
+      Array.from({ length: 5 }, (_, i) => [`PRE_COMPACT_${i + 1}`, `TAIL_${i + 1}`]).flat(),
+    )
     expect(first.earlier).toBeUndefined()
     expect(items).toHaveLength(20) // The visible/archive history is untouched.
     // A failed write retries its original cut, even if another compact arrives.
     add('boundary-6', '', { type: 'system', subtype: 'compact_boundary' })
     add('summary-6', 'SUMMARY_6', { isCompactSummary: true })
-    const retry = prepareSegmentDelivery(segment, destination, items, origin, undefined, () => {})
+    const retry = prepareSegmentDelivery(segment, destination, items, origin, budget, () => {})
     expect(retry).toEqual(first)
+  },
+)
+
+it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
+  'keeps pre-compaction tool results intact for %s → %s',
+  (from, to) => {
+    const call = item('read', [
+      { type: 'tool_use', id: 'read-1', name: 'mcp__bridge__Read', input: { file_path: '/x' } },
+    ])
+    call.entry.type = 'assistant'
+    call.entry.message!.role = 'assistant'
+    const result = item(
+      'result',
+      [{ type: 'tool_result', tool_use_id: 'read-1', content: 'ORIGINAL '.repeat(1000) }],
+      100,
+    )
+    const boundary = item('compact', '', 200)
+    Object.assign(boundary.entry, {
+      type: 'system',
+      subtype: 'compact_boundary',
+      compactMetadata: { contextExport: 'unavailable' },
+    })
+    const summary = item('summary', 'A lossy summary', 300)
+    summary.entry.isCompactSummary = true
+    const history = [call, result, boundary, summary]
+    for (const { entry } of history) entry.engine = from
+    const delivery = prepareDelivery(
+      null,
+      history,
+      { ...source, engine: from, target: to },
+      { tokens: 1, estimate: () => 100 },
+    )
+    expect(delivery.items).toEqual([call, result, boundary])
+    expect(delivery.earlier).toBeUndefined()
+    const turns = portableTurns(delivery.items, to)
+    expect(JSON.stringify(turns)).toContain('ORIGINAL '.repeat(1000))
+    expect(JSON.stringify(turns)).not.toContain('A lossy summary')
   },
 )
 
