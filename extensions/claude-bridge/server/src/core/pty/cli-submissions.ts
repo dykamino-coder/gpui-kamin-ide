@@ -24,6 +24,7 @@ interface Submission {
   state: State
   uuid?: string
   warning?: string
+  dialogEpoch?: string
   interrupt?: boolean
   /** Not sent: the client puts the text back into its input. */
   rejected?: boolean
@@ -117,6 +118,7 @@ export class CliSubmissions {
     private mod: SubmissionTransport,
     private busy: () => boolean,
     private abort: () => boolean,
+    private dialogEpoch: () => string | undefined = () => undefined,
   ) {
     this.timer = setInterval(() => {
       if (session.state !== 'running') {
@@ -139,6 +141,7 @@ export class CliSubmissions {
       uuid: item.uuid,
       cancelable: item.state === 'queued',
       warning: item.warning,
+      dialogEpoch: !final(item) ? item.dialogEpoch : undefined,
       ...(item.rejected ? { rejected: true } : {}),
       ...(item.committed ? { committed: true } : {}),
       createdAt: item.createdAt,
@@ -173,9 +176,26 @@ export class CliSubmissions {
 
   waiting(warning?: string): void {
     const item = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
-    if (!item || final(item) || item.warning === warning) return
+    const epoch = this.dialogEpoch()
+    if (!item || final(item) || (item.warning === warning && item.dialogEpoch === epoch)) return
     item.warning = warning
+    item.dialogEpoch = epoch
     this.emit(item)
+  }
+
+  pendingId(id: string): boolean {
+    const item = this.items.get(id)
+    return !!item && !final(item)
+  }
+
+  refreshDialog(): void {
+    for (const item of this.items.values()) {
+      if (final(item)) continue
+      const epoch = this.dialogEpoch()
+      if (item.dialogEpoch === epoch) continue
+      item.dialogEpoch = epoch
+      this.emit(item)
+    }
   }
 
   /** PTY loss has a final outcome too; late transport callbacks become inert. */
@@ -242,6 +262,13 @@ export class CliSubmissions {
   /** Every id still tracked; a client drops pending receipts missing from it. */
   ids(): string[] {
     return [...this.items.keys()]
+  }
+
+  replayId(id: string): boolean {
+    const item = this.items.get(id)
+    if (!item) return false
+    this.emit(item)
+    return true
   }
 
   /** Freeze before PTY destruction. Only these IDs can move automatically to
@@ -425,6 +452,7 @@ export class CliSubmissions {
   }
 
   private drain(): void {
+    this.refreshDialog()
     const sent = this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
     if (
       sent &&

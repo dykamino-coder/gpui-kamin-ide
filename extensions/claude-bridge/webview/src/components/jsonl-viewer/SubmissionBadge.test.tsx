@@ -10,6 +10,18 @@ import type { JsonlEntryData } from '../../types/jsonl'
 const action = vi.hoisted(() => vi.fn())
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ submissionAction: action }) }))
 const root = document.createElement('div')
+it('shows the dialog action with its epoch and removes it when that state ends', () => {
+  activeTabId.value = 'tab'
+  receiveSubmission('tab', { id: 'dialog', text: 'question', state: 'queued', dialogEpoch: 'session:4', warning: 'CLI is waiting for your action' })
+  act(() => render(<SubmissionBadge entry={{ submissionId: 'dialog' } as JsonlEntryData} />, root))
+  expect(root.textContent).toContain('CLI is waiting for your action')
+  const button = [...root.querySelectorAll('button')].find(button => button.textContent?.includes('(Esc)'))!
+  expect(button.textContent).toBe('Закрыть панель в терминале (Esc)')
+  button.click()
+  expect(action).toHaveBeenCalledExactlyOnceWith('tab', 'dialog', 'close-dialog', 'session:4')
+  act(() => receiveSubmission('tab', { id: 'dialog', state: 'sending' }))
+  expect(root.textContent).not.toContain('(Esc)')
+})
 it('shows a rebind failure reason and addresses Retry and Cancel to the same ID', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', { id: 'unknown', text: 'message', state: 'uncertain', retryable: true, cancelable: true,

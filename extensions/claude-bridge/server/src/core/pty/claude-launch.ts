@@ -12,9 +12,10 @@
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import path from 'path'
+import { execFile } from 'node:child_process'
 import { forgetClaudeMode, publishClaudePermissions, restoredClaudeMode, retainClaudeMode } from './claude-permissions'
 import { createProxyUsageRecorder } from '../stats/proxy-usage'
-import { devCli, waitForDevCliStartup } from './dev-cli'
+import { claudeInvocation, devCli, waitForDevCliStartup } from './dev-cli'
 import { mcpIdentity } from './mcp-tasks'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import type { PtySession } from './types'
@@ -64,7 +65,21 @@ export const claudeDriver: EngineDriver = {
     compact: 'compact',
   },
   terminalCommandPromptFallback: ['resume', 'clear'],
-  informationCommands: { help: { closeInput: '\x1b' } },
+  informationCommands: {
+    help: {
+      opensPanel: true,
+      read: (session) =>
+        new Promise((resolve, reject) => {
+          const cli = claudeInvocation(['--help'])
+          execFile(
+            cli.command,
+            cli.args,
+            { cwd: session.cwd, timeout: 5000, maxBuffer: 65536, windowsHide: true },
+            (error, stdout) => (error ? reject(error) : resolve(stdout)),
+          )
+        }),
+    },
+  },
   userConfiguration: {
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,

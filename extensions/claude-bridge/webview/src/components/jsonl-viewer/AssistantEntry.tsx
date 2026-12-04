@@ -4,7 +4,8 @@ import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
 import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeSessionTitle } from '../../signals/tabs'
-import { serverPathVisible } from '../../signals/ui'
+import { serverPathVisible, viewerVisible } from '../../signals/ui'
+import { Button } from '../ui/Button'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { CliXmlContent } from './CliXmlContent'
 import { ToolResultBlock } from './ToolResultBlock'
@@ -115,7 +116,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
             <span class="entry-role-dot" style={`background:${roleColor}`} aria-hidden="true" />
             {entry.isSidechain
               ? <><i class="fas fa-robot" style="font-size:10px" />{' '}Assistant</>
-              : 'Assistant'}
+              : entry.localCommand ? 'CLI · Local command' : 'Assistant'}
           </span>
           {' '}
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
@@ -143,7 +144,9 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
         />
       </div>
-      {typeof content === 'string'
+      {entry.localCommand && typeof content === 'string'
+        ? <><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{content}</pre><Button onClick={() => { viewerVisible.value = true }}>Open terminal</Button></>
+        : typeof content === 'string'
         ? <JsonlTextBlock text={content} />
         : Array.isArray(content)
           ? renderContentBlocks(

@@ -490,7 +490,7 @@ export interface KaminBridgeApi {
   sendInput(tabId: string, data: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string): void
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt'): void
+  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog', dialogEpoch?: string): void
   onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
   resize(tabId: string, cols: number, rows: number): void
   onOutput(callback: (tabId: string, data: string) => void): () => void
@@ -1095,6 +1095,10 @@ export interface KaminBridgeApi {
 
 
 export interface SubmissionUpdate {
+  /** Local CLI output, without a model turn or terminal panel. */
+  localResponse?: string
+  /** Explicit close is valid only for this observed dialog epoch. */
+  dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */
   rejected?: boolean
   id: string

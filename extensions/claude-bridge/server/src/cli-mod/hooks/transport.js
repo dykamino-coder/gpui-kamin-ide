@@ -5,13 +5,14 @@
 import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
 /** @typedef {{id: number, rejected?: boolean}} Ack */
 /** @typedef {{turnId: string | null}} Turn */
-/** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
+/** @typedef {{turnId: string | null, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
 /** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] */
 export async function exchange($, state, route, wait = false) {
   const acks = state.acks.splice(0)
   const turns = state.turns.splice(0)
   const inputEvents = state.inputEvents.splice(0)
+  const inputObservations = state.inputObservations.splice(0)
   try {
     const response = await $.http.fetch(`http://bridge${route}`, {
       socketPath: state.socketPath,
@@ -26,6 +27,7 @@ export async function exchange($, state, route, wait = false) {
         acks,
         turns,
         inputEvents,
+        inputObservations,
         // The server holds an idle poll open until a command arrives (long poll).
         ...(wait ? { wait: true } : {}),
       }),
@@ -36,7 +38,9 @@ export async function exchange($, state, route, wait = false) {
     state.acks.unshift(...acks)
     state.turns.unshift(...turns)
     state.inputEvents.unshift(...inputEvents)
-    if (state.acks.length + state.turns.length > 512) state.active = false
+    state.inputObservations.unshift(...inputObservations)
+    if (state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 512)
+      state.active = false
     throw error
   }
 }
@@ -54,7 +58,7 @@ function tick($, state) {
   void advanceInput($, state.inputDelivery, state).catch(() => {
     /* A missing signal never grants delivery. */
   })
-  const news = state.acks.length + state.turns.length + state.inputEvents.length > 0
+  const news = state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 0
   if (state.polling) {
     if (!state.waiting || state.reporting || !news) return
     state.reporting = true
@@ -78,7 +82,7 @@ async function poll($, state, wait) {
     if (commands.length) state.emptyPolls = 0
     else if (!wait) state.emptyPolls++
     for (const command of commands) {
-      if (command.kind === 'submit' || command.kind === 'arm' || command.kind === 'information') {
+      if (command.kind === 'submit' || command.kind === 'arm') {
         enqueueInput(state.inputDelivery, command)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
@@ -109,6 +113,7 @@ export function createState() {
     acks: [],
     turns: [],
     inputEvents: [],
+    inputObservations: [],
     inputDelivery: createInputDelivery(),
     conditionEnabled: false,
     conditionSeen: null,

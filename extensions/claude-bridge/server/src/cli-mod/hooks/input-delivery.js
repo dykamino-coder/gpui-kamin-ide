@@ -1,6 +1,5 @@
 // A transport lease is not evidence that the CLI composer accepts input.
-// Registration identifies the command, but the SDK does not identify its native
-// surface. Every dialog therefore remains user-owned until that contract exists.
+// Every dialog remains user-owned. Informational chat commands never reach here.
 export function createInputDelivery() {
   return { jobs: new Map(), completed: new Set(), running: false }
 }
@@ -16,9 +15,21 @@ function remember(delivery, id) {
 }
 
 export async function advanceInput($, delivery, state) {
-  if (delivery.running || !delivery.jobs.size) return
+  if (delivery.running) return
   delivery.running = true
   try {
+    // Observe even without a job: otherwise a manual dialog keeps the server
+    // blocked after the user closes it and no queued command can probe again.
+    const input = await $.prompt.fill({ text: '', mode: 'insert' })
+    const ready = input.isFilled && state.turnId === null
+    const observed =
+      input.refusal === 'dialog' ? 'dialog' : state.turnId !== null ? 'turn' : ready ? 'ready' : undefined
+    if (observed && observed !== delivery.observed) {
+      delivery.observed = observed
+      state.inputObservations ??= []
+      state.inputObservations.push({ sequence: (delivery.sequence = (delivery.sequence ?? 0) + 1), state: observed })
+    }
+    if (!delivery.jobs.size) return
     const [id, job] = delivery.jobs.entries().next().value
     const finish = (rejected = false) => {
       delivery.jobs.delete(id)
@@ -28,8 +39,6 @@ export async function advanceInput($, delivery, state) {
     const now = await $.clock.now()
     // Unlike OSC negotiation, fill consults the CLI's actual dialog store.
     // Empty insert asks for readiness without replacing the user's draft.
-    const input = await $.prompt.fill({ text: '', mode: 'insert' })
-    const ready = input.isFilled && state.turnId === null
     if (job.phase === 'ready') {
       if (!ready) {
         if (input.refusal !== 'dialog' && state.turnId === null) {
@@ -39,22 +48,19 @@ export async function advanceInput($, delivery, state) {
         }
         job.since = undefined
         if (job.waitingAt === undefined || now - job.waitingAt >= 1000) {
-          state.inputEvents.push({ id, state: 'waiting', reason: input.refusal === 'dialog' ? 'dialog' : 'turn' })
+          state.inputEvents.push({
+            id,
+            state: 'waiting',
+            reason: input.refusal === 'dialog' ? 'dialog' : 'turn',
+            sequence: delivery.sequence,
+          })
           job.waitingAt = now
         }
         return // Known user/turn wait has no lost-signal timeout.
       }
       job.since = undefined
-      state.inputEvents.push({ id, state: 'ready' })
-      if (job.command.kind === 'information') {
-        job.phase = 'opening'
-        job.since = now
-        try {
-          await $.command.run({ command: job.command.command })
-        } catch {
-          finish(true)
-        }
-      } else if (job.command.kind === 'arm') finish()
+      state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
+      if (job.command.kind === 'arm') finish()
       else {
         // Turn-start may take time; heartbeat/abort must keep working meanwhile.
         delivery.jobs.delete(id)
@@ -64,22 +70,7 @@ export async function advanceInput($, delivery, state) {
           () => state.acks.push({ id, rejected: true }),
         )
       }
-    } else if (job.phase === 'opening') {
-      if (state.turnId !== null) finish(true)
-      else if (input.refusal === 'dialog') {
-        // The SDK exposes no native surface ID. A dialog observed after run
-        // may already be a permission replacement: never synthesize Escape.
-        state.inputEvents.push({ id, state: 'waiting', reason: 'dialog' })
-        job.phase = 'closing'
-        job.since = now
-      } else if (now - job.since >= 30_000) finish(true)
-    } else if (ready) {
-      state.inputEvents.push({ id, state: 'ready' })
-      finish()
-    } else if (input.refusal === 'dialog' || state.turnId !== null) {
-      state.inputEvents.push({ id, state: 'waiting', reason: input.refusal === 'dialog' ? 'dialog' : 'turn' })
-      job.since = now
-    } else if (now - job.since >= 30_000) finish(true)
+    }
   } finally {
     delivery.running = false
   }

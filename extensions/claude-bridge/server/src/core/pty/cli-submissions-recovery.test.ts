@@ -142,41 +142,41 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     expect(send).not.toHaveBeenCalled()
   })
 
-  it('ignores unowned close requests and waits for the information command ready ack', async () => {
-    const f = await fixture('owned-panel', false)
+  it('cannot inject Escape from an unsolicited close event', async () => {
+    const f = await fixture('no-automatic-close', false)
     await f.poll({ turnId: null })
-    f.transport.informationCommands = { help: { closeInput: '\x1b' } }
     const accepted = vi.fn()
-    expect(f.transport.submit('/help', vi.fn(), 'help-id', accepted)).toBe(true)
-    const { commands } = await f.poll({ turnId: null })
-    expect(commands).toEqual([{ id: 1, kind: 'information', command: 'help', submissionId: 'help-id' }])
+    f.transport.submit('question', vi.fn(), 'question-id', accepted)
+    await f.poll({ turnId: null })
     await f.poll({
       turnId: null,
       inputEvents: [
+        { id: 1, state: 'close' },
         { id: 999, state: 'close' },
-        { id: 1, state: 'close' },
-        { id: 1, state: 'close' },
       ],
     })
     expect(f.writes).toEqual([])
     expect(accepted).not.toHaveBeenCalled()
-    await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'ready' }], acks: [{ id: 1 }] })
-    await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'close' }], acks: [{ id: 1 }] })
+    await f.poll({ turnId: null, acks: [{ id: 1 }] })
     expect(accepted).toHaveBeenCalledOnce()
     expect(f.writes).toEqual([])
   })
 
-  it('cannot inject Escape for an information command or a normal prompt', async () => {
-    const f = await fixture('revoked-panel', false)
-    await f.poll({ turnId: null })
-    f.transport.informationCommands = { help: { closeInput: '\x1b' } }
-    f.transport.submit('/help', vi.fn(), 'help-id')
-    await f.poll({ turnId: null })
-    await f.poll({ turnId: null, inputEvents: [{ id: 1, state: 'close' }] })
+  it('ignores stale readiness across concurrent poll reports', async () => {
+    const f = await fixture('ordered-input-state', false)
+    const input = vi.fn()
+    f.transport.onInputState = input
+    await f.poll({ turnId: null, inputObservations: [{ sequence: 2, state: 'dialog' }] })
     f.transport.submit('question', vi.fn(), 'question-id')
     await f.poll({ turnId: null })
-    await f.poll({ turnId: null, inputEvents: [{ id: 2, state: 'close' }] })
-    expect(f.writes).toEqual([])
+    await f.poll({
+      turnId: null,
+      inputObservations: [{ sequence: 1, state: 'ready' }],
+      inputEvents: [{ id: 1, state: 'ready', sequence: 1 }],
+    })
+    expect(input).toHaveBeenCalledExactlyOnceWith('dialog')
+    await f.poll({ turnId: null, inputObservations: [{ sequence: 3, state: 'ready' }] })
+    expect(input.mock.calls).toEqual([['dialog'], ['ready']])
   })
 
   it('keeps a freshly confirmed user wait but bounds a missing readiness signal', async () => {

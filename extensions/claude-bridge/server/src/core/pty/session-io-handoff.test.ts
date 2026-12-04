@@ -24,6 +24,7 @@ import { clearSessionInputState, setSessionPromptReady } from './session-input-c
 import { SessionCliControl } from './session-cli-control'
 import type { CliModTransport } from './cli-mod-transport'
 import type { PtySession } from './types'
+import * as drivers from './engine-drivers'
 import {
   driverSettles,
   hasPendingTerminalCommand,
@@ -68,6 +69,7 @@ function send(session: PtySession, text: string): void {
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   pending.context = null
 })
@@ -75,10 +77,14 @@ afterEach(() => {
 describe('the history block of a joining engine', () => {
   it.each([0, 1, 32, 33, 65])(
     'hands the next question to the mod after a refused command and %i local commands',
-    (count) => {
+    async (count) => {
       const f = fakeSession()
       const frames: any[] = []
       f.session.engine = 'claude'
+      vi.spyOn(drivers, 'engineDriver').mockReturnValue({
+        ...drivers.engineDriver('claude'),
+        informationCommands: { help: { opensPanel: true, read: async () => 'CLI help' } },
+      })
       f.session.ws = { readyState: 1, send: (raw: string) => frames.push(JSON.parse(raw)) } as any
       const submit = vi.fn((_text: string, _fallback: () => void, _id: string, accepted: () => void) => {
         accepted()
@@ -99,12 +105,13 @@ describe('the history block of a joining engine', () => {
       for (let i = 0; i < count; i++) {
         setSessionPromptReady(f.session, true)
         submitTextToSession(f.session, '/help', `local-${i}`)
-        vi.advanceTimersByTime(3000)
+        await vi.advanceTimersByTimeAsync(1)
         expect(frames.filter((frame) => frame.id === `local-${i}` && frame.committed)).toHaveLength(1)
+        expect(frames.at(-1)).toMatchObject({ localResponse: 'CLI help' })
       }
       expect(hasPendingTerminalCommand(f.session)).toBe(false)
       submitTextToSession(f.session, 'the next question', 'question')
-      expect(submit).toHaveBeenCalledTimes(count + 2)
+      expect(submit).toHaveBeenCalledTimes(2)
       expect(submit.mock.calls.at(-1)![0]).toBe('the next question')
       expect(frames.at(-1)).toMatchObject({ id: 'question', state: 'sending' })
       control.close()

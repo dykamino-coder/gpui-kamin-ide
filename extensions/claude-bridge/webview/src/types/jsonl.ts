@@ -35,6 +35,7 @@ export interface JsonlMessage {
 }
 
 export interface JsonlEntryData {
+  localCommand?: boolean
   submissionId?: string
   type: string
   uuid?: string

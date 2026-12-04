@@ -11,7 +11,6 @@ type Command =
   | { id: number; kind: 'submit'; text: string; submissionId?: string }
   | { id: number; kind: 'abort'; turnId: string }
   | { id: number; kind: 'arm'; submissionId: string }
-  | { id: number; kind: 'information'; command: string; submissionId: string }
 type Pending = {
   command: Command
   claimed: boolean
@@ -32,8 +31,6 @@ export class CliModTransport {
   get holdsWhileBusy(): boolean {
     return !!this.terminalDelivery
   }
-  /** Set by the driver, not by screen recognition. */
-  informationCommands: Readonly<Record<string, { closeInput: string }>> = {}
   terminalDelivery?: { needs(text: string): boolean; send(text: string, done: (sent: boolean) => void): void }
   promptWait?: (since: number) => string | undefined
   onInputState: (state: 'turn' | 'dialog' | 'ready') => void = () => {}
@@ -43,6 +40,7 @@ export class CliModTransport {
   private instance = ''
   private heartbeat = 0
   private sequence = 0
+  private observationSequence = 0
   private pending = new Map<number, Pending>()
   private closed = false
   private turnId: string | null = null
@@ -80,6 +78,7 @@ export class CliModTransport {
           }
           if (req.url === '/hello') {
             if (this.instance && this.instance !== data.instance) this.expire()
+            if (this.instance !== data.instance) this.observationSequence = 0
             this.instance = data.instance
           } else if (
             !['/poll', '/hooks/prepare', '/hooks/restore', '/hooks/release', '/hooks/wait'].includes(req.url ?? '') ||
@@ -127,8 +126,18 @@ export class CliModTransport {
             if (event.state === 'waiting' || event.state === 'ready') {
               pending.waiting = event.state === 'waiting'
               pending.progressAt = Date.now()
-              this.onInputState(pending.waiting ? (event.reason === 'turn' ? 'turn' : 'dialog') : 'ready')
+              if (Number.isSafeInteger(event.sequence) && event.sequence >= this.observationSequence) {
+                this.observationSequence = event.sequence
+                this.onInputState(pending.waiting ? (event.reason === 'turn' ? 'turn' : 'dialog') : 'ready')
+              }
             }
+          }
+          for (const observation of Array.isArray(data.inputObservations) ? data.inputObservations.slice(0, 128) : []) {
+            if (!Number.isSafeInteger(observation.sequence) || observation.sequence <= this.observationSequence)
+              continue
+            if (!['ready', 'dialog', 'turn'].includes(observation.state)) continue
+            this.observationSequence = observation.sequence
+            this.onInputState(observation.state)
           }
           if (Array.isArray(data.acks)) {
             for (const ack of data.acks.slice(0, 128)) {
@@ -292,13 +301,6 @@ export class CliModTransport {
     userText = text,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    const name = /^\s*\/([\w-]+)\s*$/.exec(userText)?.[1]
-    if (submissionId && name && this.informationCommands[name]) {
-      const command: Command = { id: ++this.sequence, kind: 'information', command: name, submissionId }
-      this.pending.set(command.id, { command, claimed: false, fallback, accepted })
-      this.answerHeld()
-      return true
-    }
     if (submissionId && this.terminalDelivery?.needs(userText)) {
       return this.arm(
         submissionId,

@@ -22,6 +22,7 @@ import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import { withContextBlock } from '../engine/handoff'
 import { peekEffortNote } from './effort-note'
 import { applyTypedEffort } from './typed-effort'
+import { localCommandResponse } from './local-command-responses'
 
 /** Publish a title supplied by the CLI to every session view. */
 export function publishSessionTitle(session: PtySession, title: string): void {
@@ -288,6 +289,8 @@ export function submitTextToSession(session: PtySession, text: string, submissio
     return
   }
   session.lastActivityAt = new Date()
+  if (submissionId && sessionCliControl(session)?.replaySubmission(submissionId)) return
+  if (localCommandResponse(session, text, submissionId)) return
   // Messages sent while the first turn waits for the CLI keep their order.
   const gate = firstTurnGates.get(session)
   if (gate) {
@@ -576,6 +579,7 @@ export function attachOutputDebounce(session: PtySession): void {
 
   const subscription = session.pty.onData((data: string) => {
     if (disposed) return
+    sessionCliControl(session)?.output()
     sessionCliControl(session)?.parser.feed(data)
 
     // Capture Anthropic API retry errors from the output stream — they

@@ -1,12 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { jsonlEntriesByTab } from './jsonl'
-import { forgetModCapability, modCapabilities, noteSubmissionRows, pendingSubmissionRows, receiveSubmission, shouldToastDelivery, submissions } from './submissions'
+import { forgetModCapability, mergeSubmissionRows, modCapabilities, noteSubmissionRows, pendingSubmissionRows, receiveSubmission, shouldToastDelivery, submissions } from './submissions'
 import type { JsonlEntryData } from '../types/jsonl'
 import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, sweepStaleQueue } from './queue'
 import { storage } from '../lib/storage'
 
 beforeEach(() => { clearLocalQueue('tab'); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); modCapabilities.value = new Map() })
 describe('submission transcript identity', () => {
+  it('renders a local CLI response once in order before the following stored question', () => {
+    const receipt = { id: 'help', text: '/manual', state: 'read' as const, committed: true, createdAt: 1000, localResponse: 'actual CLI output <literal>' }
+    receiveSubmission('tab', receipt)
+    receiveSubmission('tab', receipt)
+    const rows = pendingSubmissionRows([], submissions.value.get('tab')!)
+    expect(rows).toHaveLength(2)
+    expect(rows[1].message?.content).toBe(receipt.localResponse)
+    const native = [{ uuid: 'previous', timestamp: new Date(0).toISOString() }, { uuid: 'question', timestamp: new Date(2000).toISOString() }] as JsonlEntryData[]
+    expect(mergeSubmissionRows(native, rows).map(row => row.uuid)).toEqual(['previous', 'help', 'help:local', 'question'])
+  })
   it('does not restore a cancelled prompt on a later transport refusal', () => {
     storage.removeItem('input-draft:tab')
     receiveSubmission('tab', { id: 'cancelled', text: 'cancelled text', state: 'cancelled' })

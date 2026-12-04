@@ -41,7 +41,7 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   // The engine declined a command it was handed ("Nothing to compact yet"):
   // the queue no longer waits for it.
   if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
-  const item: Submission = { text: '', timestamp: new Date().toISOString(), ...existing, ...data, warning: data.warning,
+  const item: Submission = { text: '', timestamp: new Date(data.createdAt ?? Date.now()).toISOString(), ...existing, ...data, warning: data.warning, dialogEpoch: data.dialogEpoch,
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []) }
   if (existing?.committed) item.committed = true
   // An engine without a CLI mod (codex) reports 'read' without the stored UUID;
@@ -85,9 +85,27 @@ export function optimisticSubmission(tabId: string, text: string): string {
 
 export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submission[]): JsonlEntryData[] {
   const uuids = new Set(entries.map(entry => entry.uuid))
-  return items.filter(item => item.state !== 'cancelled' && item.state !== 'fallback' && !item.committed && (!item.uuid || !uuids.has(item.uuid)))
-    .map(item => ({ type: 'user', uuid: item.uuid ?? item.id, timestamp: item.timestamp,
-      message: { role: 'user', content: item.text }, submissionId: item.id }))
+  return items.filter(item => item.localResponse !== undefined || (item.state !== 'cancelled' && item.state !== 'fallback' && !item.committed && (!item.uuid || !uuids.has(item.uuid))))
+    .flatMap<JsonlEntryData>(item => {
+      const user: JsonlEntryData = { type: 'user', uuid: item.uuid ?? item.id, timestamp: item.timestamp,
+        message: { role: 'user', content: item.text }, submissionId: item.id, localCommand: item.localResponse !== undefined }
+      return item.localResponse === undefined ? [user] : [user, {
+        type: 'assistant', uuid: `${item.id}:local`, timestamp: item.timestamp, localCommand: true,
+        message: { role: 'assistant', content: item.localResponse },
+      }]
+    })
+}
+
+/** Insert local CLI replies in time order without reordering stored CLI rows. */
+export function mergeSubmissionRows(committed: JsonlEntryData[], pending: JsonlEntryData[]): JsonlEntryData[] {
+  const local = pending.filter(row => row.localCommand).sort((a, b) => (a.timestamp ?? '').localeCompare(b.timestamp ?? ''))
+  const merged: JsonlEntryData[] = []
+  let index = 0
+  for (const row of committed) {
+    while (index < local.length && (local[index]!.timestamp ?? '') <= (row.timestamp ?? '')) merged.push(local[index++]!)
+    merged.push(row)
+  }
+  return [...merged, ...local.slice(index), ...pending.filter(row => !row.localCommand)]
 }
 
 export function noteSubmissionRows(tabId: string, entries: JsonlEntryData[]): void {

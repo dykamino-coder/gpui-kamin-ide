@@ -47508,14 +47508,14 @@ var ConnectionManager = class _ConnectionManager {
       else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
     }
   }
-  submissionAction(id, action) {
+  submissionAction(id, action, dialogEpoch) {
     if (this.outbox.has(id)) {
       const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
       if (held) this.window.webContents.send("session:submission", this.tabId, { id, text: held.text, state: "cancelled", cancelable: false });
       return;
     }
-    if (this.submissions.action(id, action, this.state.status === "authenticated", (text, id2) => this.submitText(text, id2))) return;
-    this.send({ type: "session:submission-action", id, action });
+    if (action !== "close-dialog" && this.submissions.action(id, action, this.state.status === "authenticated", (text, id2) => this.submitText(text, id2))) return;
+    this.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} });
   }
   resize(cols, rows) {
     this.send({ type: "session:resize", cols, rows });
@@ -48836,8 +48836,8 @@ var TabManager = class {
   submitText(tabId, text, submissionId) {
     this.tabs.get(tabId)?.connection.submitText(text, submissionId);
   }
-  submissionAction(tabId, id, action) {
-    this.tabs.get(tabId)?.connection.submissionAction(id, action);
+  submissionAction(tabId, id, action, dialogEpoch) {
+    this.tabs.get(tabId)?.connection.submissionAction(id, action, dialogEpoch);
   }
   /**
    * Resize terminal for a specific tab.
@@ -49397,8 +49397,8 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.on(
     "submission-action",
-    (_event, tabId, id, action) => {
-      tm()?.submissionAction(tabId, id, action);
+    (_event, tabId, id, action, dialogEpoch) => {
+      tm()?.submissionAction(tabId, id, action, dialogEpoch);
     }
   );
   ipcMain.on("pty-resize", (_event, tabId, cols, rows) => {

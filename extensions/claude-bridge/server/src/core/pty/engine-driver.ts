@@ -71,9 +71,18 @@ export interface EngineDriver {
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** A fresh ready prompt without a completion closes these commands as refused. */
   readonly terminalCommandPromptFallback?: readonly string[]
-  /** Built-in informational commands whose panel belongs to this submission.
-   * Never infer ownership from a screen's text, title or layout. */
-  readonly informationCommands?: Readonly<Record<string, { closeInput: string }>>
+  /** Local informational commands that open terminal panels. Chat never types
+   * these commands. Content must come from the CLI; absent/failed sources give
+   * an honest terminal-only response. Arguments never become model prompts. */
+  readonly informationCommands?: Readonly<
+    Record<
+      string,
+      {
+        opensPanel: true
+        read?: (session: PtySession) => Promise<string>
+      }
+    >
+  >
   /** Files and reload syntax belong to the engine, never to the sync route. */
   readonly userConfiguration?: {
     validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void

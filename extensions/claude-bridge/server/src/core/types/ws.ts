@@ -247,7 +247,12 @@ export type ClientToServerMsg =
   | WsMsgSessionEnd
   | WsMsgSessionInput
   | WsMsgSessionInterrupt
-  | { type: 'session:submission-action'; id: string; action: 'cancel' | 'push' | 'interrupt' }
+  | {
+      type: 'session:submission-action'
+      id: string
+      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog'
+      dialogEpoch?: string
+    }
   /** The user started typing in a chat reported `hibernation: 'asleep'`:
    *  start its CLI now (behind wakes that already carry a message). */
   | { type: 'session:warm' }

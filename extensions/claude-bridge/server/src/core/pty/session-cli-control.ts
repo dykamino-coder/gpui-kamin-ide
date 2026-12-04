@@ -13,7 +13,8 @@ import { CliSubmissions, type CarriedSubmission, type PrepareSubmission } from '
 import { replayTerminalCommandReceipts, terminalCommandPromptReady } from './terminal-command-receipts'
 import { CLI_MOD_VERSION, type CliModTransport } from './cli-mod-transport'
 import type { JsonlEntry } from '../../shared/jsonl-types'
-import { engineDriver } from './engine-drivers'
+import { randomUUID } from 'node:crypto'
+import { replayLocalCommands } from './local-command-responses'
 
 const controls = new WeakMap<PtySession, SessionCliControl>()
 
@@ -38,6 +39,8 @@ export class SessionCliControl {
   private lastPromptSubmission = 0
   private awaitingPrompt = false
   private receivedUserInput = false
+  private readonly dialogSession = randomUUID()
+  private dialogRevision = 0
   private submissions?: CliSubmissions
   /** Bridge's own queue takes every message with an id (terminal-delivery.ts). */
   private readonly holdQueue: boolean
@@ -65,9 +68,11 @@ export class SessionCliControl {
         () => this.busy(),
         // "Send now" on a queued message: Stop the turn; it goes once it ended.
         () => this.busy() && writeInputToSession(session, '\x03'),
+        () => this.dialogEpoch(),
       )
     if (mod) {
-      mod.informationCommands = (session.engine && engineDriver(session.engine).informationCommands) ?? {}
+      // A replaced PTY can exit after its successor has taken over the same socket.
+      const ownsTerminal = () => session.state === 'running' && !session.isRestarting
       mod.terminalDelivery = {
         needs: needsTerminalDelivery,
         send: (text, done) => {
@@ -88,12 +93,13 @@ export class SessionCliControl {
             ? 'Waiting for the CLI to finish its current turn.'
             : undefined
       mod.onInputState = (state) => {
-        this.osc = state === 'dialog' ? 'blocked' : state === 'turn' ? 'working' : 'idle'
+        if (!ownsTerminal()) return
+        const next = state === 'dialog' ? 'blocked' : state === 'turn' ? 'working' : 'idle'
+        if (this.osc !== next) this.dialogRevision++
+        this.osc = next
         this.submissions?.waiting(state === 'ready' ? undefined : mod.promptWait?.(0))
         this.snapshot()
       }
-      // A replaced PTY can exit after its successor has taken over the same socket.
-      const ownsTerminal = () => session.state === 'running' && !session.isRestarting
       const timeout = setTimeout(() => {
         if (ownsTerminal() && !mod.healthy()) this.warnFallback()
       }, 15_000)
@@ -103,6 +109,7 @@ export class SessionCliControl {
         mod,
         () => this.busy(),
         () => this.interrupt(),
+        () => this.dialogEpoch(),
       )
       mod.onTurn = (turnId) => {
         if (!ownsTerminal()) return
@@ -155,6 +162,7 @@ export class SessionCliControl {
   }
 
   private onProgramStatus(state: ProgramStatus): void {
+    if (state !== this.osc) this.dialogRevision++
     if (state === 'idle' || state === 'done') terminalCommandPromptReady(this.session)
     // Pair a main PTY working/done cycle with the mod turn that was active
     // when it started. A delayed done cannot release a newer mod turn.
@@ -260,13 +268,14 @@ export class SessionCliControl {
     this.snapshot()
     this.submissions?.replay()
     replayTerminalCommandReceipts(this.session)
+    const localIds = replayLocalCommands(this.session)
     // After a server or CLI restart the client may still show receipts this
     // process never saw; list what is tracked so it can stop waiting for them.
     sendToClient(this.session.ws, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
-      known: this.submissions?.ids() ?? [],
+      known: [...(this.submissions?.ids() ?? []), ...localIds],
     })
   }
 
@@ -274,13 +283,40 @@ export class SessionCliControl {
     // Up can withdraw a native queued item without an addressed receipt. Stop
     // correlating this process rather than attach a later UUID to the wrong ID.
     if (!isTerminalResponseInput(data)) {
+      this.dialogRevision++
       this.receivedUserInput = true
     }
     if (data.includes('\r') || data.includes('\n')) this.markSubmission()
     this.submissions?.rawInput(data)
   }
 
-  action(id: string, action: string): void {
+  /** Every observed output/input invalidates an earlier close button. The SDK
+   * has no native dialog identity: an invisible replacement is not addressable. */
+  output(): void {
+    this.dialogRevision++
+  }
+
+  private dialogEpoch(): string | undefined {
+    return this.osc === 'blocked' ? `${this.dialogSession}:${this.dialogRevision}` : undefined
+  }
+
+  action(id: string, action: string, epoch?: string): void {
+    if (action === 'close-dialog') {
+      const input = getSessionInputSnapshot(this.session)
+      // No await between compare and write. The first click consumes the epoch,
+      // including a second client clicking the same rendered button.
+      if (
+        typeof epoch === 'string' &&
+        epoch === this.dialogEpoch() &&
+        this.submissions?.pendingId(id) &&
+        !input.activeKind &&
+        !input.queuedSubmissions
+      ) {
+        writeInputToSession(this.session, '\x1b')
+      }
+      this.submissions?.refreshDialog()
+      return
+    }
     this.submissions?.action(id, action)
   }
 
@@ -335,6 +371,10 @@ export class SessionCliControl {
         prepared?.accepted,
       ) ?? false
     )
+  }
+
+  replaySubmission(id: string): boolean {
+    return this.submissions?.replayId(id) ?? false
   }
 
   interrupt(): boolean {

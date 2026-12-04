@@ -30,6 +30,62 @@ const storedPrompt = (content: string, uuid: string) =>
   ({ type: 'user', uuid, timestamp: new Date().toISOString(), message: { role: 'user', content } }) as any
 
 describe('interactive CLI control', () => {
+  it.each(['manual panel', 'permission dialog', 'unknown dialog'])(
+    'keeps the same question behind a %s until an explicit epoch-addressed action',
+    () => {
+      vi.useFakeTimers()
+      const f = fixture()
+      try {
+        f.mod.onInputState?.('dialog')
+        f.control.submit('original question', 'waiting-id')
+        vi.advanceTimersByTime(1000)
+        const receipt = f.frames.findLast((frame) => frame.id === 'waiting-id')
+        expect(receipt).toMatchObject({
+          state: 'queued',
+          dialogEpoch: expect.any(String),
+          warning: expect.stringContaining('action'),
+        })
+        expect(f.write).not.toHaveBeenCalled()
+        expect(f.mod.submit).not.toHaveBeenCalled()
+        f.control.action('waiting-id', 'close-dialog', receipt.dialogEpoch)
+        expect(f.write).toHaveBeenCalledExactlyOnceWith('\x1b')
+        f.control.action('waiting-id', 'close-dialog', receipt.dialogEpoch) // another client
+        expect(f.write).toHaveBeenCalledOnce()
+        f.mod.onInputState?.('ready')
+        vi.advanceTimersByTime(1000)
+        expect(f.mod.submit).toHaveBeenCalledOnce()
+        f.control.transcript([storedPrompt('original question', 'same-question-row')])
+        expect(f.frames.findLast((frame) => frame.id === 'waiting-id')).toMatchObject({
+          state: 'read',
+          uuid: 'same-question-row',
+        })
+        expect(f.frames.some((frame) => frame.id === 'waiting-id' && frame.state === 'uncertain')).toBe(false)
+      } finally {
+        f.control.close()
+        vi.clearAllTimers()
+        vi.useRealTimers()
+      }
+    },
+  )
+  it('refreshes a stale button without Escape when output or a replacement dialog changes the epoch', () => {
+    const f = fixture()
+    try {
+      f.mod.onInputState?.('dialog')
+      f.control.submit('question', 'id')
+      const old = f.frames.findLast((frame) => frame.id === 'id').dialogEpoch
+      f.control.output()
+      f.control.action('id', 'close-dialog', old)
+      const refreshed = f.frames.findLast((frame) => frame.id === 'id').dialogEpoch
+      expect(refreshed).not.toBe(old)
+      expect(f.write).not.toHaveBeenCalled()
+      f.mod.onInputState?.('ready')
+      f.mod.onInputState?.('dialog')
+      f.control.action('id', 'close-dialog', refreshed)
+      expect(f.write).not.toHaveBeenCalled()
+    } finally {
+      f.control.close()
+    }
+  })
   it.each(engineDrivers().filter((driver) => !driver.informationCommands))(
     'retains the native readiness adapter for $id without inventing panel ownership',
     (driver) => {
