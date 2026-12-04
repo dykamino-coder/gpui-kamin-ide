@@ -1,10 +1,12 @@
 import { signal } from '@preact/signals'
+import type { AgentEngine } from '../../shared/types'
 
 export interface Toast {
   id: string
   type: 'success' | 'error' | 'info'
   title: string
   message?: string
+  engine?: AgentEngine
   duration?: number // ms, 0 = sticky
 }
 

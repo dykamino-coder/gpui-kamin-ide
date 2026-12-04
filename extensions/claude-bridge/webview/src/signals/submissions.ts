@@ -4,7 +4,8 @@
 import { signal } from '@preact/signals'
 import { tabPromptReady } from './connection'
 import { tabActivity } from './ui'
-import type { SubmissionUpdate } from '../../shared/types'
+import type { AgentEngine, SubmissionUpdate } from '../../shared/types'
+import { tabs } from './tabs'
 import { LOST_RECEIPT_WARNING, lostAfterSnapshot, matchReceiptsToTranscript, mergeFallbackQueue, queueRowIdentity, queueWatermark, unresolvedReceipt } from '../../shared/submission-queue'
 import type { JsonlEntryData } from '../types/jsonl'
 import { enqueueLocal, reconcileQueueWithEntries, removeLocalQueueItem } from './queue'
@@ -13,6 +14,7 @@ import { withoutBridgeContext } from '../utils/bridge-context'
 import { restoreRejectedInputDraft } from '../lib/rejected-input-draft'
 
 export interface Submission extends SubmissionUpdate {
+  engine?: AgentEngine
   text: string
   timestamp: string
   /** Store position watermark when this id first appeared: older rows never confirm it. */
@@ -52,7 +54,7 @@ export function receiveSubmission(tabId: string, data: SubmissionUpdate): void {
   // The engine declined a command it was handed ("Nothing to compact yet"):
   // the queue no longer waits for it.
   if (data.state === 'cancelled') removeLocalQueueItem(tabId, data.id)
-  const item: Submission = { text: '', timestamp: new Date(data.createdAt ?? Date.now()).toISOString(), ...existing, ...data, warning: data.warning, dialogEpoch: data.dialogEpoch,
+  const item: Submission = { text: '', timestamp: new Date(data.createdAt ?? Date.now()).toISOString(), engine: tabs.peek().find(tab => tab.id === tabId)?.engine, ...existing, ...data, warning: data.warning, dialogEpoch: data.dialogEpoch,
     afterOrd: existing?.afterOrd ?? queueWatermark(jsonlEntriesByTab.peek().get(tabId) ?? []) }
   if (existing?.committed) item.committed = true
   // An engine without a CLI mod (codex) reports 'read' without the stored UUID;
@@ -114,7 +116,7 @@ export function pendingSubmissionRows(entries: JsonlEntryData[], items: Submissi
       const user: JsonlEntryData = { type: 'user', uuid: item.uuid ?? item.id, timestamp: item.timestamp,
         message: { role: 'user', content: item.text }, submissionId: item.id, localCommand: item.localResponse !== undefined }
       return item.localResponse === undefined ? [user] : [user, {
-        type: 'assistant', uuid: `${item.id}:local`, timestamp: item.timestamp, localCommand: true, localResponseKind: item.localResponseKind, localResponseTitle: item.localResponseTitle,
+        type: 'assistant', engine: item.engine, uuid: `${item.id}:local`, timestamp: item.timestamp, localCommand: true, localResponseKind: item.localResponseKind, localResponseTitle: item.localResponseTitle,
         message: { role: 'assistant', content: item.localResponse },
       }]
     })

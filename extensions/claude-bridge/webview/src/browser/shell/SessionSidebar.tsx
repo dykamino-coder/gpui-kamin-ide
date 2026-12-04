@@ -1,4 +1,5 @@
 import { useSavedSessions } from '../../hooks/useSavedSessions'
+import { EngineIcon } from '../../components/common/EngineIcon'
 import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
 import { shellState, updateShell } from './state'
@@ -39,6 +40,7 @@ export function SessionSidebar() {
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
             <button class="ws-session-open" onClick={() => activateSession(tab.id)} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
               <i class={'ws-status ' + (tab.status === 'connected' ? 'connected' : '')} />
+              <EngineIcon engine={tab.engine} muted={tab.status !== 'connected'} />
               <span>{tab.sessionTitle || tab.label || 'Session'}</span><SessionAge createdAt={tab.createdAt} />
             </button>
             <button class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
@@ -46,7 +48,7 @@ export function SessionSidebar() {
           </div>)}
           {expanded && history.map(session => <button class="ws-session-row ws-saved" key={session.conversationId}
             title={session.label} onClick={() => void resumeSession(session.conversationId, cwd, session.label)}>
-            <i class="ws-status" /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
+            <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
             <SessionAge createdAt={session.lastActivity} />
           </button>)}
         </section>

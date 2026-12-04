@@ -2,10 +2,6 @@
 use kamin_sidecar::{HostEndpoint, HostState};
 use kamin_ws::RpcFrame;
 use serde_json::{Value, json};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
 use std::time::{Duration, Instant};
 use tungstenite::Message;
 
@@ -45,46 +41,44 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
         token: "audit-workspace".into(),
     };
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
-    let (advance_tx, advance_rx) = std::sync::mpsc::channel();
-    let stop = Arc::new(AtomicBool::new(false));
-    let dead = stop.clone();
+    let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_millis(20)))
-            .unwrap();
+        shutdown_tx.send(stream.try_clone().unwrap()).unwrap();
         let mut ws = tungstenite::accept(stream).unwrap();
         let mut step = 0;
         let mut hydrated = false;
         let mut trace = Vec::new();
         let projects = ["connection-A", "connection-B", "connection-A"];
-        while !dead.load(Ordering::SeqCst) {
-            if let Ok(project) = advance_rx.try_recv() {
+        loop {
+            let text = match ws.read() {
+                Ok(Message::Text(text)) => text,
+                Ok(_) => continue,
+                Err(error) => {
+                    trace.push(format!("READ ERROR {error:?}"));
+                    break;
+                }
+            };
+            let Ok(RpcFrame::Req { id, method, params }) = serde_json::from_str(&text) else {
+                continue;
+            };
+            trace.push(format!("REQ {method} {params:?}"));
+            if method == "fixture:stop" {
+                break;
+            }
+            // Advance only after the UI consumed the previous live document.
+            // A blocking socket avoids timing-dependent Windows read errors
+            // (WSA_IO_PENDING / 997) in a polling test server under CPU load.
+            if method == "fixture:advance" {
                 ws.send(Message::text(
                     serde_json::to_string(&RpcFrame::Evt {
                         channel: "kamin:workspace:changed".into(),
-                        payload: json!(project),
+                        payload: params[0].clone(),
                     })
                     .unwrap(),
                 ))
                 .unwrap();
             }
-            let text = match ws.read() {
-                Ok(Message::Text(text)) => text,
-                Ok(_) => continue,
-                Err(tungstenite::Error::Io(e))
-                    if matches!(
-                        e.kind(),
-                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    continue;
-                }
-                Err(_) => break,
-            };
-            let Ok(RpcFrame::Req { id, method, params }) = serde_json::from_str(&text) else {
-                continue;
-            };
             let resolve = method == "kamin:webviewView:resolve";
             if resolve && params.first().and_then(Value::as_str) == Some("claudeBridgeChat") {
                 trace.push(format!("step={step} hydrated={hydrated} params={params:?}"));
@@ -142,8 +136,10 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
     state.set(endpoint.clone());
     let (tx, rx) = smol::channel::unbounded();
     super::connect::connect_ws(endpoint, tx.clone(), state.clone());
+    let shutdown = shutdown_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut projects = Vec::new();
+    let mut already_disconnected = false;
     while projects.len() < 3 && Instant::now() < deadline {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let event = smol::block_on(async {
@@ -153,6 +149,10 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
             })
             .await
         });
+        if matches!(event, Ok(super::events::ShellEvent::WsDisconnected)) {
+            already_disconnected = true;
+            break;
+        }
         if let Ok(super::events::ShellEvent::Term(super::events::TermEvent::WebviewHtml(
             key,
             html,
@@ -169,13 +169,14 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
             {
                 projects.push(seen_rx.recv_timeout(remaining).unwrap());
                 if projects.len() < 3 {
-                    advance_tx
-                        .send(if projects.len() == 1 {
+                    crate::host_link::client().unwrap().send(
+                        "fixture:advance",
+                        vec![json!(if projects.len() == 1 {
                             "connection-B"
                         } else {
                             "connection-A"
-                        })
-                        .unwrap();
+                        })],
+                    );
                 }
             }
         }
@@ -184,28 +185,37 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
         port: 0,
         token: "gone".into(),
     });
-    stop.store(true, Ordering::SeqCst);
+    if projects.len() == 3 {
+        crate::host_link::client()
+            .unwrap()
+            .send("fixture:stop", vec![]);
+    } else {
+        // Wake a failed fixture's blocking read before collecting its trace.
+        shutdown.shutdown(std::net::Shutdown::Both).unwrap();
+    }
     let trace = server.join().unwrap();
-    let disconnected = smol::block_on(async {
-        smol::future::or(
-            async {
-                while let Ok(event) = rx.recv().await {
-                    if matches!(event, super::events::ShellEvent::WsDisconnected) {
-                        return true;
+    drop(shutdown);
+    let disconnected = already_disconnected
+        || smol::block_on(async {
+            smol::future::or(
+                async {
+                    while let Ok(event) = rx.recv().await {
+                        if matches!(event, super::events::ShellEvent::WsDisconnected) {
+                            return true;
+                        }
                     }
-                }
-                false
-            },
-            async {
-                smol::Timer::after(Duration::from_secs(10)).await;
-                false
-            },
-        )
-        .await
-    });
+                    false
+                },
+                async {
+                    smol::Timer::after(Duration::from_secs(10)).await;
+                    false
+                },
+            )
+            .await
+        });
     assert!(
         disconnected,
-        "the fixture connection must stop before releasing global state"
+        "the fixture connection must stop before releasing global state: projects={projects:?} trace={trace:?}"
     );
     // The state machine is global, so release this test's trusted descriptor.
     super::webview_owner::revoke(
