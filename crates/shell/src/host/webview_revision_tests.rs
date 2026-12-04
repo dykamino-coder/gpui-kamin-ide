@@ -135,7 +135,8 @@ fn host_audit_r7_b2_failed_inventory_does_not_freeze_legacy_owners() {
     );
     std::fs::write(data.join("global-state.json"), "{").unwrap();
     super::webview_inventory::start(&mode, &data, &root, tx.clone());
-    until(|| owner::key("r7-Y") == "r7-Y");
+    // An incomplete startup scan cannot revoke the live provider's ownership.
+    until(|| owner::key("r7-Y") != "r7-Y");
     assert!(
         !captured.exists(),
         "unreadable extension state became a permanent claim"

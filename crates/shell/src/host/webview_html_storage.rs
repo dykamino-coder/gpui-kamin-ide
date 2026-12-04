@@ -1,7 +1,29 @@
-//! Дисковые снимки изолированы по поставщику. I/O выполняет только HTML-worker.
+//! Дисковые снимки изолированы по поставщику. HTML пишет worker;
+//! холодное состояние читает фоновый запрос провайдера, вне потока UI.
 use super::*;
 
 impl HtmlCache {
+    pub(super) fn publish_resident(
+        &self,
+        id: &str,
+        stamp: &Stamp,
+        tx: &Sender<ShellEvent>,
+    ) -> bool {
+        let latest = self.latest.lock().unwrap().get(id).cloned();
+        let Some((provider, html)) = latest else {
+            return false;
+        };
+        if provider != stamp.provider {
+            return false;
+        }
+        let publication = prepare(id, &html);
+        let current = self.current.lock().unwrap();
+        if current.get(id) == Some(stamp) {
+            publish(tx, id, publication);
+        }
+        true
+    }
+
     pub(super) fn load(
         &self,
         id: &str,
@@ -11,17 +33,10 @@ impl HtmlCache {
         if self.current.lock().unwrap().get(id) != Some(stamp) {
             return Ok(());
         }
-        let latest = self.latest.lock().unwrap().get(id).cloned();
-        if let Some((provider, html)) = latest {
-            if provider == stamp.provider {
-                let publication = prepare(id, &html);
-                let current = self.current.lock().unwrap();
-                if current.get(id) == Some(stamp) {
-                    publish(tx, id, publication);
-                }
-                return Ok(());
-            }
+        if self.publish_resident(id, stamp, tx) {
+            return Ok(());
         }
+        super::super::webview_state::storage::restore(&self.root, id);
         let Some(html) = self.read_html(id, &stamp.provider)? else {
             return Ok(());
         };
@@ -70,4 +85,8 @@ impl HtmlCache {
         }
         result.map_err(|e| format!("write {}: {e}", path.display()))
     }
+}
+
+pub(crate) fn restore_state(id: &str) {
+    super::super::webview_state::storage::restore(&owner().0.root, id);
 }

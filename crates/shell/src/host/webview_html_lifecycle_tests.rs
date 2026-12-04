@@ -1,10 +1,12 @@
 //! Совместимость owner-qualified кэша и упорядоченное удаление снимков.
 use super::*;
+use serde_json::Value;
 
 fn cache(label: &str) -> Arc<HtmlCache> {
     Arc::new(HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),
+        recent: Mutex::default(),
         root: std::env::temp_dir().join(format!("kamin-{label}-{}", std::process::id())),
     })
 }

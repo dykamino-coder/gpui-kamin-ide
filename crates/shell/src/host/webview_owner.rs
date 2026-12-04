@@ -4,7 +4,7 @@ use super::events::{ShellEvent, TermEvent};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use smol::channel::Sender;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 /// Wire format совпадает с TS: [extensionId, providerPath, viewId, projectRoot].
@@ -29,6 +29,8 @@ impl ViewOwnerKey {
 struct Ownership {
     project: Option<Option<String>>,
     descriptors: HashMap<String, (String, String)>,
+    runtime: HashMap<String, (String, String)>,
+    revoked: HashSet<(String, String, String)>,
 }
 static OWNERS: LazyLock<Mutex<Ownership>> = LazyLock::new(Default::default);
 
@@ -75,6 +77,14 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
     if !registration && owner.descriptors.get(id) != Some(&(extension.into(), provider.into())) {
         return None;
     }
+    if registration {
+        owner
+            .revoked
+            .remove(&(extension.into(), provider.into(), id.into()));
+        owner
+            .runtime
+            .insert(id.into(), (extension.into(), provider.into()));
+    }
     owner
         .descriptors
         .insert(id.into(), (extension.into(), provider.into()));
@@ -82,9 +92,34 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
 }
 
 pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sender<ShellEvent>) {
-    OWNERS.lock().unwrap().descriptors = descriptors;
+    {
+        let mut owner = OWNERS.lock().unwrap();
+        owner.descriptors = descriptors
+            .into_iter()
+            .filter(|(id, (extension, provider))| {
+                !owner
+                    .revoked
+                    .contains(&(extension.clone(), provider.clone(), id.clone()))
+            })
+            .collect();
+        let runtime = owner.runtime.clone();
+        owner.descriptors.extend(runtime);
+    }
     refresh(tx);
     request_active();
+}
+
+pub(super) fn revoke(extension: &str, provider: &str, id: &str) {
+    let mut owner = OWNERS.lock().unwrap();
+    owner
+        .revoked
+        .insert((extension.into(), provider.into(), id.into()));
+    if owner.descriptors.get(id) == Some(&(extension.into(), provider.into())) {
+        owner.descriptors.remove(id);
+    }
+    if owner.runtime.get(id) == Some(&(extension.into(), provider.into())) {
+        owner.runtime.remove(id);
+    }
 }
 
 pub(super) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) {

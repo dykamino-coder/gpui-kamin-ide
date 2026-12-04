@@ -1,8 +1,10 @@
 // Invalidate every project snapshot and cached page owned by an extension,
 // including contributed views whose provider has never been registered.
+import { randomUUID } from "node:crypto"
 import type { EarlyViewMessages } from "./webview-early.js"
 import { ViewOwnerKey } from "./webview-key.js"
-import type { PanelControls, PersistedPanel, ViewRegistration } from "./webview-types.js"
+import type { WebviewStateCache } from "./webview-state-cache.js"
+import type { PanelControls, PersistedPanel, ViewRegistration, WebviewViewProvider } from "./webview-types.js"
 import type { WebviewWorkspace } from "./webview-workspace.js"
 
 interface MessageOwner {
@@ -11,6 +13,20 @@ interface MessageOwner {
   views: Map<string, ViewRegistration>
   panels: Map<string, PanelControls>
   early: EarlyViewMessages
+}
+
+/** Provider replacement preserves the renderer's mounted lifetime. */
+export function registerMountedProvider(route: MessageOwner, owners: Map<string, { extensionId: string; providerPath: string | undefined }>, mounted: Set<string>, resolve: (id: string) => void, viewId: string, provider: WebviewViewProvider, extensionRoot: string | undefined, extensionId: string): { dispose: () => void } {
+  const registration = { provider, extensionRoot, extensionId, generation: randomUUID() }
+  owners.set(viewId, { extensionId, providerPath: extensionRoot })
+  if (route.views.has(viewId)) disposeOwnedMessage(route, viewId)
+  route.views.set(viewId, registration)
+  if (mounted.has(viewId)) resolve(viewId)
+  return { dispose: () => {
+    if (route.views.get(viewId) !== registration) return
+    disposeOwnedMessage(route, viewId)
+    route.views.delete(viewId)
+  } }
 }
 
 export function deliverOwnedMessage(route: MessageOwner, id: string, msg: unknown, owner?: string): void {
@@ -31,6 +47,13 @@ export function disposeOwnedMessage(route: MessageOwner, id: string): void {
   const key = ViewOwnerKey.parse(id) ? id : (route.active.get(id) ?? id)
   route.early.take(key)
   route.panels.get(key)?.fireDispose()
+}
+
+export function disposeMountedMessage(route: MessageOwner, mounted: Set<string>, id: string): void {
+  const owner = ViewOwnerKey.parse(id)
+  const active = owner && route.active.get(owner.viewId)
+  if (!owner || active === id || (!active && owner.projectRoot === route.workspace.project())) mounted.delete(owner?.viewId ?? id)
+  disposeOwnedMessage(route, id)
 }
 
 interface SnapshotOwner {
@@ -67,7 +90,7 @@ export function forgetExtensionViews(
   owner: string | undefined,
   contributed: string[],
   owners: Map<string, { extensionId: string; providerPath: string | undefined }>,
-  states: Map<string, unknown>,
+  states: WebviewStateCache,
   dispose: (id: string) => void,
   forget: (id: string) => void,
   panels: Map<string, PanelControls>,
@@ -83,10 +106,7 @@ export function forgetExtensionViews(
       dispose(id)
       owners.delete(id)
     }
-    for (const key of states.keys()) {
-      const parsed = ViewOwnerKey.parse(key)
-      if (parsed?.extensionId === extensionId && parsed.providerPath === owner && parsed.viewId === id) states.delete(key)
-    }
+    states.forgetOwner(extensionId, owner, id)
     forget(id)
   }
 }

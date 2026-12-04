@@ -1,11 +1,13 @@
 //! Дисковая часть того же инварианта, что проверяется скрытыми панелями.
 use super::*;
+use serde_json::Value;
 
 pub(crate) fn verify_cache_revisions() {
     let root = std::env::temp_dir().join(format!("kamin-host-audit-{}", std::process::id()));
     let cache = Arc::new(HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),
+        recent: Mutex::default(),
         root,
     });
     let id = "hidden/view";
@@ -110,6 +112,7 @@ fn host_audit_generation_change_preserves_accepted_html_before_disk_catches_up()
     let cache = Arc::new(HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),
+        recent: Mutex::default(),
         root: std::env::temp_dir().join(format!("kamin-host-generation-{}", std::process::id())),
     });
     let id = "generation/view";
@@ -158,6 +161,7 @@ fn host_audit_cold_html_precedes_registration_and_forget_is_owner_scoped() {
     let cache = HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),
+        recent: Mutex::default(),
         root: root.clone(),
     };
     let id = "cold/view";
@@ -168,6 +172,7 @@ fn host_audit_cold_html_precedes_registration_and_forget_is_owner_scoped() {
     let cold = HtmlCache {
         current: Mutex::default(),
         latest: Mutex::default(),
+        recent: Mutex::default(),
         root,
     };
     let stamp = cold.cold(id, "installed/owner").unwrap();

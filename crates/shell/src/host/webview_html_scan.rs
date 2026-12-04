@@ -49,17 +49,19 @@ pub(super) fn files(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
 impl HtmlCache {
     pub(super) fn delete_owner(&self, owner: &ViewOwnerKey) -> Result<(), String> {
         let mut errors = Vec::new();
-        match files(&self.root.join("webview-html-v4")) {
-            Ok(files) => {
-                for (key, _) in files {
-                    if ViewOwnerKey::parse(&key).is_some_and(|key| owner.same_owner(&key))
-                        && let Err(error) = self.delete_snapshot(&key, &owner.1)
-                    {
-                        errors.push(error);
+        for directory in ["webview-html-v4", "webview-state-v1"] {
+            match files(&self.root.join(directory)) {
+                Ok(files) => {
+                    for (key, _) in files {
+                        if ViewOwnerKey::parse(&key).is_some_and(|key| owner.same_owner(&key))
+                            && let Err(error) = self.delete_snapshot(&key, &owner.1)
+                        {
+                            errors.push(error);
+                        }
                     }
                 }
+                Err(error) => errors.push(error),
             }
-            Err(error) => errors.push(error),
         }
         // v3/v2 carry provider + id, but no project. The captured legacy claim
         // gives them one project; uninstall of that provider clears it as well.

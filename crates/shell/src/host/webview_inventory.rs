@@ -34,6 +34,25 @@ fn json(path: &Path) -> Result<Option<Value>, String> {
 }
 
 type Owners = HashMap<String, (String, String)>;
+fn view_ids(manifest: &Value) -> Option<Vec<&str>> {
+    let Some(contributes) = manifest.get("contributes") else {
+        return Some(Vec::new());
+    };
+    let contributes = contributes.as_object()?;
+    let Some(views) = contributes.get("views") else {
+        return Some(Vec::new());
+    };
+    let mut ids = Vec::new();
+    for container in views.as_object()?.values() {
+        for view in container.as_array()? {
+            let view = view.as_object()?;
+            if view.get("type").and_then(Value::as_str) == Some("webview") {
+                ids.push(view.get("id")?.as_str()?);
+            }
+        }
+    }
+    Some(ids)
+}
 fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
     let stored = match json(&data_dir.join("global-state.json")) {
         Ok(Some(value)) if value.is_object() => value,
@@ -121,16 +140,15 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
                 manifest["publisher"].as_str().unwrap_or("unknown"),
                 manifest["name"].as_str().unwrap_or("unnamed")
             );
-            let Some(containers) = manifest["contributes"]["views"].as_object() else {
+            let Some(ids) = view_ids(&manifest) else {
+                complete = false;
+                crate::web::startup_log(format!(
+                    "[wv:inventory-untrusted] {}: invalid contributes.views",
+                    path.display()
+                ));
                 continue;
             };
-            for view in containers.values().filter_map(Value::as_array).flatten() {
-                if view["type"] != "webview" {
-                    continue;
-                }
-                let Some(id) = view["id"].as_str() else {
-                    continue;
-                };
+            for id in ids {
                 if legacy
                     .insert(
                         id.to_owned(),
@@ -162,53 +180,5 @@ fn owners(roots: &[PathBuf], data_dir: &Path) -> (Owners, Option<Owners>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn host_audit_cold_inventory_excludes_disabled_and_ambiguous_owners() {
-        let root = std::env::temp_dir().join(format!("kamin-inventory-{}", std::process::id()));
-        for (dir, name, view) in [
-            ("a", "enabled", "form"),
-            ("b", "disabled", "disabled"),
-            ("c", "duplicate", "ambiguous"),
-            ("d", "duplicate2", "ambiguous"),
-        ] {
-            let path = root.join("extensions").join(dir);
-            std::fs::create_dir_all(&path).unwrap();
-            std::fs::write(path.join("package.json"), serde_json::json!({"publisher":"test","name":name,"contributes":{"views":{"sidebar":[{"id":view,"type":"webview"}]}}}).to_string()).unwrap();
-        }
-        std::fs::write(
-            root.join("global-state.json"),
-            r#"{"byExt":{"kaminide.core":{"disabledExtensions":["test.disabled"]}}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            owners(&[root.join("extensions")], &root).0,
-            HashMap::from([(
-                "form".into(),
-                (
-                    "test.enabled".into(),
-                    root.join("extensions")
-                        .join("a")
-                        .to_string_lossy()
-                        .into_owned()
-                )
-            )])
-        );
-        for invalid in [
-            "{",
-            r#"{"byExt":null}"#,
-            r#"{"byExt":{"kaminide.core":null}}"#,
-            r#"{"byExt":{"kaminide.core":{"disabledExtensions":null}}}"#,
-            r#"{"byExt":"invalid"}"#,
-            r#"{"byExt":{"kaminide.core":{"disabledExtensions":"unknown"}}}"#,
-        ] {
-            std::fs::write(root.join("global-state.json"), invalid).unwrap();
-            assert!(
-                owners(&[root.join("extensions")], &root).0.is_empty(),
-                "untrusted disabled inventory enabled cold HTML"
-            );
-        }
-    }
-}
+#[path = "webview_inventory_tests.rs"]
+mod tests;

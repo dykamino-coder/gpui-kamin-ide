@@ -30,6 +30,10 @@ fn encoded_path(root: PathBuf, key: &str) -> PathBuf {
         .join("snapshot.json")
 }
 
+pub(crate) fn state_path(root: &Path, id: &str) -> PathBuf {
+    encoded_path(root.join("webview-state-v1"), id)
+}
+
 fn v2_files(root: &Path, provider: &str, id: &str) -> Result<Vec<PathBuf>, String> {
     Ok(super::scan::files(root)?
         .into_iter()
@@ -137,6 +141,7 @@ impl HtmlCache {
             Vec::new()
         };
         files.push(self.path(id, provider));
+        files.push(state_path(&self.root, id));
         if legacy_allowed {
             files.push(encoded_path(
                 self.root.join("webview-html-v3"),
@@ -177,8 +182,14 @@ impl HtmlCache {
 fn candidate(path: &Path, raw: bool, id: &str) -> Option<String> {
     let result = if raw {
         std::fs::read_to_string(path)
-            .map(|html| legacy_document(id, &html).to_owned())
             .map_err(|error| error.to_string())
+            .and_then(|html| {
+                if html.starts_with("<style id=\"__kaminThemeVars\">") {
+                    Err("legacy document contains a baked theme".into())
+                } else {
+                    Ok(legacy_document(id, &html).to_owned())
+                }
+            })
     } else {
         read_snapshot(path)
     };

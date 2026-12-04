@@ -1,6 +1,34 @@
 import { expect, it, vi } from "vitest"
 import { Webviews } from "./webview.js"
 
+it("bounds historical form memory and restores an evicted project's accepted snapshot", () => {
+  let root = "project-0"
+  let change!: (root: string | null) => void
+  const disk = new Map<string, unknown>()
+  const store = { load: () => [], save: vi.fn(),
+    loadViewState: (key: string) => disk.get(key),
+    saveViewState: (key: string, value: unknown) => { disk.set(key, value) },
+    forgetViewStates: vi.fn(),
+  }
+  const host = new Webviews(vi.fn(), {
+    getFolderPath: () => root,
+    onDidChangeFolder: fn => { change = fn; return () => { /* done */ } },
+  }, store)
+  const seen: unknown[] = []
+  host.registerWebviewViewProvider("form", { resolveWebviewView: (_view, context) => { seen.push(context.state) } }, "/owner", "test.owner")
+  for (let i = 0; i < 20; i++) {
+    root = `project-${String(i)}`; change(root)
+    host.resolveView("form")
+    expect(host.persistPanelState("form", { project: i, draft: "x".repeat(100_000) }, "/owner")).toBe(true)
+  }
+  expect((host as unknown as { viewStates: Map<string, unknown> }).viewStates.size).toBeLessThanOrEqual(8)
+  root = "project-0"; change(root); host.resolveView("form")
+  expect(seen.at(-1)).toEqual({ project: 0, draft: "x".repeat(100_000) })
+  host.disposeForExtension("test.owner", "/owner", ["form"])
+  expect(store.forgetViewStates).toHaveBeenCalledWith("test.owner", "/owner", "form")
+  host.dispose()
+})
+
 function fixture() {
   let root: string | null = "A"
   let change: (root: string | null) => void = () => { /* no listener */ }

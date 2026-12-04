@@ -64,4 +64,7 @@ export interface PersistedPanel { viewType: string; title: string; state: unknow
 export interface WebviewStore {
   load: (root?: string | null) => PersistedPanel[]
   save: (panels: PersistedPanel[], root?: string | null) => void
+  loadViewState?: (key: string) => unknown
+  saveViewState?: (key: string, state: unknown) => void
+  forgetViewStates?: (extensionId: string, provider: string, viewId: string) => void
 }

@@ -155,6 +155,7 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
                 deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
             }
             let jobs = std::mem::take(&mut *work.lock().unwrap());
+            worker.trim();
             let mut retries = Vec::new();
             for job in jobs {
                 if retries.iter().any(|failed| blocks(failed, &job)) {
@@ -167,6 +168,7 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
                         retries.push(job);
                     }
                 }
+                worker.trim();
             }
             let mut pending = work.lock().unwrap();
             // Новый Forget отменяет и ещё не выполненный retry того же полного key.

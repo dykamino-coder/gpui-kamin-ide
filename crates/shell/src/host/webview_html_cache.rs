@@ -3,6 +3,7 @@ use super::*;
 
 impl HtmlCache {
     pub(super) fn begin(&self, id: &str, provider: &str, generation: &str) -> Option<Stamp> {
+        self.touch(id);
         let mut current = self.current.lock().unwrap();
         let stamp = Stamp {
             provider: provider.into(),
@@ -25,6 +26,7 @@ impl HtmlCache {
     }
 
     pub(super) fn cold(&self, id: &str, provider: &str) -> Option<Stamp> {
+        self.touch(id);
         let mut current = self.current.lock().unwrap();
         if current.contains_key(id) {
             return None;
@@ -44,6 +46,7 @@ impl HtmlCache {
         if current.get(id).is_some_and(|s| s.provider == provider) {
             current.remove(id);
             self.latest.lock().unwrap().remove(id);
+            self.recent.lock().unwrap().retain(|key| key != id);
             crate::host::webview_state::forget(id);
             publish();
             return true;

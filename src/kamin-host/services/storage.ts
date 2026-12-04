@@ -20,6 +20,7 @@ import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { JsonStore } from "../json-store.js"
 import { isDefaultDataDir } from "./default-profile.js"
+import * as viewStates from "./webview-state-store.js"
 import { getWorkspaceFolder } from "./workspace.js"
 
 type Kv = Record<string, unknown>
@@ -61,6 +62,10 @@ export function saveWebviewPanels(panels: PersistedWebviewPanel[], root = getWor
   const all = webviewPanelStore?.get().byFolder ?? {}
   webviewPanelStore?.set({ byFolder: { ...all, [folderKey(root) ?? ""]: panels } })
 }
+
+export const loadWebviewState = (key: string): unknown => viewStates.loadViewState(dataRoot, key)
+export const saveWebviewState = (key: string, state: unknown): void => { viewStates.saveViewState(dataRoot, key, state) }
+export const forgetWebviewStates = (extensionId: string, provider: string, viewId: string): void => { viewStates.forgetViewStates(dataRoot, extensionId, provider, viewId) }
 
 /** Stable short hash of the open folder, or null when no folder is open. */
 function folderKey(p = getWorkspaceFolder().path): string | null {

@@ -12,6 +12,27 @@ function fixture(saved: PersistedPanel[]) {
 }
 
 describe("host audit panel state", () => {
+  it("reconnects an open view through public provider registration without a renderer resolve", () => {
+    const host = new Webviews(vi.fn())
+    const received: string[] = []
+    const provider = (label: string) => ({ resolveWebviewView: (view: unknown) => {
+      const webview = (view as { webview: { html: string; onDidReceiveMessage: (listener: () => void) => unknown } }).webview
+      webview.html = label
+      webview.onDidReceiveMessage(() => { received.push(label) })
+    } })
+    const first = host.registerWebviewViewProvider("form", provider("first"), "/owner")
+    host.resolveView("form")
+    host.deliverMessage("form", "ping")
+    first.dispose()
+    host.registerWebviewViewProvider("form", provider("replacement"), "/owner")
+    host.deliverMessage("form", "ping")
+    expect(received).toEqual(["first", "replacement"])
+    host.disposeFromRenderer("form")
+    host.registerWebviewViewProvider("form", provider("closed"), "/owner")
+    host.deliverMessage("form", "ping")
+    expect(received).toEqual(["first", "replacement"])
+  })
+
   it("fences HTML by provider document and orders revisions across repeat resolves", () => {
     const broadcast = vi.fn()
     const host = new Webviews(broadcast)

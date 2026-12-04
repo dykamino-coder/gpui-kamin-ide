@@ -5,12 +5,14 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
+#[path = "webview_state_storage.rs"]
+pub(super) mod storage;
 #[path = "webview_state_sync.rs"]
 mod sync;
 pub(crate) use sync::restore_panels;
 
-#[derive(Default)]
-struct Snapshot {
+#[derive(Clone, Default)]
+pub(crate) struct Snapshot {
     provider: String,
     project: Value,
     document: u64,
@@ -85,6 +87,7 @@ pub(crate) fn bootstrap(id: &str) -> String {
 pub(crate) fn for_provider(id: &str) -> Value {
     let key = super::webview_owner::key(id);
     let id = key.as_str();
+    super::webview_html::restore_state(id);
     let states = STATES.lock().unwrap();
     states.get(id).map_or(Value::Null, |s| match &s.state {
         Some(state) => serde_json::json!({"key": id,"provider": s.provider, "project": s.project, "state": state.as_ref()}),
