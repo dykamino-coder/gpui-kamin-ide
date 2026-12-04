@@ -15,15 +15,25 @@ fn connection(
         let mut ws = tungstenite::accept(stream).unwrap();
         while let Ok(Message::Text(text)) = ws.read() {
             if let RpcFrame::Req { id, method, params } = serde_json::from_str(&text).unwrap() {
-                assert_eq!(method, "kamin:webviewView:resolve");
-                deliveries
-                    .send((label, params[0].as_str().unwrap().into()))
-                    .unwrap();
+                if method == "kamin:webviewView:resolve" {
+                    deliveries
+                        .send((label, params[0].as_str().unwrap().into()))
+                        .unwrap();
+                }
                 ws.send(Message::text(
                     serde_json::to_string(&RpcFrame::Res {
                         id,
                         ok: true,
-                        value: Some(Value::Null),
+                        value: Some(
+                            if matches!(
+                                method.as_str(),
+                                "kamin:webview:persistState" | "kamin:webview:flushState"
+                            ) {
+                                Value::Bool(true)
+                            } else {
+                                Value::Null
+                            },
+                        ),
                         error: None,
                     })
                     .unwrap(),
