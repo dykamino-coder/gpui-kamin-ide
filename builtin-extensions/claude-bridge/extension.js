@@ -41015,7 +41015,11 @@ async function lspDiagnostics(input, context) {
     const code = d.code != null ? ` [${typeof d.code === "object" ? JSON.stringify(d.code) : String(d.code)}]` : "";
     return `[${label}] ${file}:${line}:${col} ${d.message ?? ""}${src}${code}`;
   });
-  return textResult7(lines.join("\n"));
+  const text = lines.join("\n");
+  return errors.length ? errorResult2(`${text}
+
+Diagnostics incomplete:
+${errors.join("\n")}`) : textResult7(text);
 }
 async function queryProviders(providers, collect = false) {
   const errors = [];
@@ -41036,7 +41040,7 @@ async function queryProviders(providers, collect = false) {
       clearTimeout(timer);
     }
   }
-  return { values: combined, errors: combined.length ? [] : errors };
+  return { values: combined, errors };
 }
 function queryResult({ values, errors }, empty, format) {
   if (values.length) return textResult7(format(values));
@@ -44011,7 +44015,7 @@ var InvokeDeadline = class {
   waiting = false;
   ended = false;
   arm() {
-    this.started = Date.now();
+    this.started = performance.now();
     this.timer = setTimeout(() => {
       this.ended = true;
       this.expire();
@@ -44023,7 +44027,7 @@ var InvokeDeadline = class {
     this.waiting = waiting2;
     if (waiting2) {
       clearTimeout(this.timer);
-      this.remaining = Math.max(0, this.remaining - (Date.now() - this.started));
+      this.remaining = Math.max(0, this.remaining - (performance.now() - this.started));
     } else this.arm();
   }
   dispose() {
@@ -44106,6 +44110,9 @@ var DeferredReplies = class {
     const state = this.byView.get(view);
     if (!state || state.generation !== generation || typeof id !== "number") return;
     return state.slots.get(id);
+  }
+  phases(view) {
+    return [...this.byView.get(view)?.slots.values() ?? []].filter((ticket) => ticket.phase);
   }
   defer(view, entry) {
     if (!this.isCurrent(view, entry.ticket)) return;
@@ -57225,6 +57232,7 @@ var BridgeHost = class {
   /** Send the invoke replies this view refused while it was hidden, oldest
    *  first. A reply the view still refuses stays held for the next reveal. */
   async flushDeferredReplies(webview) {
+    for (const ticket of this.deferredReplies.phases(webview)) await this.deliverPhase(webview, ticket);
     const pending2 = this.deferredReplies.take(webview);
     for (let i = 0; i < pending2.length; i++) {
       if (!this.deferredReplies.isCurrent(webview, pending2[i].ticket)) continue;
@@ -57240,6 +57248,26 @@ var BridgeHost = class {
         return;
       }
       this.deferredReplies.release(webview, pending2[i].ticket);
+    }
+  }
+  async deliverPhase(view, ticket) {
+    if (ticket.deliveringPhase) return ticket.deliveringPhase;
+    ticket.deliveringPhase = (async () => {
+      while (ticket.phase && this.deferredReplies.isCurrent(view, ticket)) {
+        const phase = ticket.phase;
+        let accepted = false;
+        try {
+          accepted = await view.postMessage(phase);
+        } catch {
+        }
+        if (!accepted) return;
+        if (ticket.phase === phase) ticket.phase = void 0;
+      }
+    })();
+    try {
+      await ticket.deliveringPhase;
+    } finally {
+      ticket.deliveringPhase = void 0;
     }
   }
   /** Read-only view of the external-MCP manager — for the status-bar
@@ -57297,7 +57325,8 @@ var BridgeHost = class {
       const ticket = this.deferredReplies.request(source, msg.generation, msg.id);
       if (ticket && typeof msg.waiting === "boolean") {
         ticket.deadline?.human(msg.waiting);
-        await source.postMessage({ kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting });
+        ticket.phase = { kind: msg.kind, id: msg.id, generation: msg.generation, waiting: msg.waiting };
+        await this.deliverPhase(source, ticket);
       }
       return;
     }
