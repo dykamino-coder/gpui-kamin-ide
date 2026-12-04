@@ -10,6 +10,8 @@ type Request = {
   opened: boolean
   deliveredAt: number
   returnedAt?: number
+  closedAt?: number
+  freshFrame?: boolean
   quietAt?: number
   returnedFromPicker?: boolean
   stamp?: string
@@ -48,10 +50,14 @@ export class AntigravityNavigation {
       const request = this.request
       if (!request || request.result) return
       if (buffer.type === 'normal') {
-        if (request.opened) request.returnedFromPicker = true
+        if (request.opened) {
+          request.returnedFromPicker = true
+          request.closedAt = Date.now()
+        }
         return
       }
       request.opened = true
+      request.closedAt = undefined
       request.returnedAt = undefined
       request.quietAt = undefined
       request.proof = undefined
@@ -92,25 +98,31 @@ export class AntigravityNavigation {
   output(data: string): void {
     this.terminal.write(data, () => {
       if (this.disposed) return
-      const buffer = this.terminal.buffer.active
-      const { lines, cursor } = terminalFrame(this.terminal)
-      const frame = lines.join('\n')
-      const changed = frame !== this.frame
-      this.frame = frame
-      const request = this.request
-      if (!request || request.result) return
-      if (
-        buffer.type === 'normal' &&
-        (changed || request.returnedFromPicker) &&
-        antigravityPromptFrame(lines, cursor) &&
-        (request.opened || request.target || !request.from)
-      ) {
-        // A cached composer at delivery is not a fresh return to input.
-        request.returnedAt ??= Date.now()
-        request.quietAt ??= request.returnedAt
-        this.progress(request.id, !!request.root && !request.textDelivered)
-      }
+      this.refresh()
     })
+  }
+
+  /** Catalog recovery can complete an already rendered frame without another
+   * PTY byte. Preserve its freshness boundary, never accept a pre-request frame. */
+  refresh(): void {
+    if (this.disposed) return
+    const { lines, cursor } = terminalFrame(this.terminal)
+    const frame = lines.join('\n')
+    const changed = frame !== this.frame
+    this.frame = frame
+    const request = this.request
+    if (!request || request.result) return
+    request.freshFrame ||= changed || request.returnedFromPicker
+    if (this.terminal.buffer.active.type !== 'normal' || !antigravityPromptFrame(lines, cursor)) {
+      request.returnedAt = undefined
+      request.quietAt = undefined
+      return
+    }
+    if (request.freshFrame && (request.opened || request.target || !request.from)) {
+      request.returnedAt ??= Date.now()
+      request.quietAt ??= request.returnedAt
+      this.progress(request.id, !!request.root && !request.textDelivered)
+    }
   }
 
   /** The process exited its owned stream without a revert. It has no new UUID
@@ -159,8 +171,7 @@ export class AntigravityNavigation {
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
         const interacting = this.terminal.buffer.active.type === 'alternate' || (request.root && !request.textDelivered)
-        const deadline =
-          !interacting && (!request.opened || returned) && now - (request.returnedAt ?? request.deliveredAt) >= 120_000
+        const deadline = !interacting && now - (request.closedAt ?? request.deliveredAt) >= 120_000
         const quiet = returned && drained && !request.root && now - request.quietAt! >= 5000
         if (!deadline && !quiet) return
         request.result = { outcome: quiet && request.opened ? 'unchanged' : 'unconfirmed', to: request.from }

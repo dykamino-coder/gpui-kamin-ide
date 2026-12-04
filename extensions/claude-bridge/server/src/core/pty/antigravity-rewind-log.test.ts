@@ -48,6 +48,39 @@ afterEach(() => {
 })
 
 describe('process-owned rewind provenance', () => {
+  it.each([next, null])('first resume without an old UUID: %s', async (target) => {
+    const f = fixture()
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation('resume', (id, from, to) => f.log.arm(from, id, to ?? null), finish)
+    try {
+      nav.delivered('first-resume', '', target ?? undefined)
+      nav.output(
+        (target ? '' : '\x1b[?1049hChoose conversation') +
+          '\x1b[?1049l\x1b[H\x1b[2J────────────\r\n> \r\n────────────\r\n? for shortcuts Gemini 4 Neon · low',
+      )
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      f.append(selected() + stream())
+      const proof = f.log.poll()
+      expect(proof).toEqual({ requestId: 'first-resume', from: '', to: next })
+      expect(f.log.caughtUp).toBe(true)
+      nav.confirm(proof!)
+      nav.poll('fresh')
+      expect(finish).toHaveBeenCalledExactlyOnceWith('first-resume', 'new-conversation', '', next, !target)
+    } finally {
+      nav.dispose()
+    }
+  })
+
+  it.each([0, 100])('replacement log with %i extra bytes cannot prove quiescence', (extra) => {
+    const f = fixture()
+    const replacement = stamped(selected() + stream())
+    f.rawAppend(' '.repeat(replacement.length))
+    f.log.arm(old, 'owner', next)
+    fs.renameSync(f.file, f.file + '.old')
+    fs.writeFileSync(f.file, replacement + ' '.repeat(extra))
+    expect(f.log.poll()).toBeUndefined()
+    expect(f.log.caughtUp).toBe(false)
+  })
   it.each(['rewind', 'resume'] as const)(
     'preserves microseconds across repeated %s requests through the reader and navigator',
     async (kind) => {

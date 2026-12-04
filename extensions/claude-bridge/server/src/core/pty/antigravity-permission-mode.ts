@@ -37,10 +37,15 @@ export function antigravityPromptFooter(
       // available. The bordered composer and complete idle footer are the
       // readiness boundary; the cursor is not a reliable signal in this CLI.
       const footer = lines.slice(bottom + 1)
-      const last = [...footer].reverse().find((line) => line.trim())
+      const nonempty = footer.filter((line) => line.trim())
       // A retained model suffix does not complete a partially redrawn hint.
       // Native returns may omit the hint entirely, but never show its prefix.
-      if (last && modelFooter(last)) return footer
+      // A redraw may retain the old model while painting a new owner of the
+      // keys on another line, including inside the old composer. All consumers
+      // require the same complete idle frame, not just its last model suffix.
+      const body = lines.slice(n, bottom)
+      if (body.some((line) => /^\s*(?:esc\b|↑|↓|Keyboard:)/i.test(line))) return undefined
+      if (nonempty.length === 1 && !/^\s*esc\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return footer
     }
   }
   return undefined

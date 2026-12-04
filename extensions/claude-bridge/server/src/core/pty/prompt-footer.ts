@@ -70,28 +70,7 @@ export class PromptFooter {
     this.lastOutputAt = Date.now()
     if (this.terminal) {
       this.terminal.write(data, () => {
-        const buffer = this.terminal!.buffer.active
-        if (buffer.type === 'alternate') {
-          this.shown = false
-          this.navigating = true
-          this.hint = 'alternate-screen panel'
-          return
-        }
-        const { lines, cursor } = terminalFrame(this.terminal!)
-        const footer = this.options.frame!(lines, cursor)
-        // An incomplete redraw revokes the previous frame's readiness.
-        this.shown = false
-        // Alternate-screen ownership ends with that screen, even when the
-        // normal composer has not finished repainting. Readiness stays false.
-        this.navigating = false
-        this.hint = ''
-        if (!footer) return
-        const text = footer.join('\n')
-        const other = text.match(this.options.elsewhere)?.[0]
-        this.shown = !other
-        this.shownAt = Date.now()
-        this.hint = other ?? ''
-        this.navigating = !!other && !!this.options.navigation?.test(other)
+        this.refresh()
       })
       return
     }
@@ -127,6 +106,28 @@ export class PromptFooter {
       this.hint = navigation || hint
       this.navigating = !!navigation || this.navigating
     }
+  }
+
+  /** Re-evaluate the retained screen after external driver data recovers. */
+  refresh(): void {
+    if (!this.terminal) return
+    if (this.terminal.buffer.active.type === 'alternate') {
+      this.shown = false
+      this.navigating = true
+      this.hint = 'alternate-screen panel'
+      return
+    }
+    const { lines, cursor } = terminalFrame(this.terminal)
+    const footer = this.options.frame!(lines, cursor)
+    this.shown = false
+    this.navigating = false
+    this.hint = ''
+    if (!footer) return
+    const other = footer.join('\n').match(this.options.elsewhere)?.[0]
+    this.shown = !other
+    this.shownAt = Date.now()
+    this.hint = other ?? ''
+    this.navigating = !!other && !!this.options.navigation?.test(other)
   }
 
   /** A menu, panel or picker has the keys: arrows move its selection, not

@@ -42,6 +42,7 @@ import {
   type AgyModel,
 } from './antigravity-catalog'
 import { cliDebugLogPath } from './session-plugin-args'
+import { AntigravityModelReadiness } from './antigravity-model-readiness'
 import { readModelSelection } from './model-selection'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { SessionCliControl } from './session-cli-control'
@@ -1276,7 +1277,14 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       void Promise.all([loadAntigravityDefaultModel(), loadAntigravityModels().catch(() => null)])
         .then(([id]) => defaultModel(id, false))
         .catch(() => diagnostic('default model unavailable'))
+    const modelReadiness = new AntigravityModelReadiness()
     timer = setInterval(() => {
+      modelReadiness.poll(() => {
+        if (cliExited) return
+        promptFooter.refresh()
+        rewind.refresh()
+        resume.refresh()
+      })
       try {
         drain(true)
         const fork = rewindLog.poll()

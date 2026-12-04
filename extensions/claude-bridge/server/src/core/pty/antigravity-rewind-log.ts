@@ -32,6 +32,7 @@ function emittedAt(line: string, now: number): number | undefined {
 export class AntigravityRewindLog {
   private offset = 0
   private continuous = true
+  private identity?: string
   private tail = ''
   private from: string | undefined
   private owner: string | undefined
@@ -55,9 +56,10 @@ export class AntigravityRewindLog {
     this.cancel()
     this.owner = owner
     this.armedAt = this.now()
-    const size = this.size()
-    this.continuous = size !== undefined
-    this.offset = size ?? 0
+    const stat = this.stat()
+    this.identity = stat && `${stat.dev}:${stat.ino}`
+    this.continuous = stat !== undefined
+    this.offset = stat?.size ?? 0
     this.from = from.toLowerCase()
     this.resumeTarget = resumeTarget
   }
@@ -82,9 +84,9 @@ export class AntigravityRewindLog {
     return this.stopped && this.exited && this.step === undefined
   }
 
-  private size(): number | undefined {
+  private stat(): fs.Stats | undefined {
     try {
-      return fs.statSync(this.file).size
+      return fs.statSync(this.file)
     } catch {
       return undefined
     }
@@ -93,31 +95,37 @@ export class AntigravityRewindLog {
   get checkpoint(): string {
     try {
       const stat = fs.statSync(this.file)
-      return `${stat.size}:${stat.mtimeMs}:${this.offset}`
+      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${this.offset}`
     } catch {
       return 'missing'
     }
   }
 
   get caughtUp(): boolean {
-    const size = this.size()
-    if (this.from && (size === undefined || size < this.offset)) this.continuous = false
-    return !this.from || (this.continuous && this.offset === size && !this.tail)
+    if (this.owner === undefined) return true
+    const stat = this.stat()
+    if (!stat || `${stat.dev}:${stat.ino}` !== this.identity || stat.size < this.offset) this.continuous = false
+    return this.continuous && this.offset === stat?.size && !this.tail
   }
 
   poll(): { requestId: string; from: string; to: string } | undefined {
-    if (!this.from) return
-    const size = this.size()
+    if (this.owner === undefined || this.from === undefined) return
+    const stat = this.stat()
     // A truncated log cannot prove continuity of this process.
-    if (!this.continuous || size === undefined || size < this.offset) {
+    if (!this.continuous || !stat || `${stat.dev}:${stat.ino}` !== this.identity || stat.size < this.offset) {
       this.continuous = false
       return
     }
-    if (size === this.offset) return this.result
+    if (stat.size === this.offset) return this.result
     let fd: number | undefined
     try {
       fd = fs.openSync(this.file, 'r')
-      const buffer = Buffer.alloc(Math.min(size - this.offset, 64 * 1024))
+      const opened = fs.fstatSync(fd)
+      if (`${opened.dev}:${opened.ino}` !== this.identity || opened.size < this.offset) {
+        this.continuous = false
+        return
+      }
+      const buffer = Buffer.alloc(Math.min(opened.size - this.offset, 64 * 1024))
       const count = fs.readSync(fd, buffer, 0, buffer.length, this.offset)
       this.offset += count
       const lines = (this.tail + buffer.toString('utf8', 0, count)).split('\n')

@@ -19,6 +19,23 @@ const composer =
   '\x1b[2A\r\x1b[2C'
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 15))
 describe('process-journal navigation lifecycle', () => {
+  it.each(['rewind', 'resume'] as const)('bounds a closed %s with an incomplete composer', async (kind) => {
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation(kind, vi.fn(), finish)
+    try {
+      nav.delivered('owner', old)
+      nav.output(picker())
+      await tick()
+      nav.output('\x1b[?1049l' + paint('────\n> \n────\n? for shortcuts au'))
+      await tick()
+      nav.poll('partial', Date.now() + 600000)
+      nav.poll('partial', Date.now() + 600100)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, true)
+      expect(nav.occupied).toBe(false)
+    } finally {
+      nav.dispose()
+    }
+  })
   it.each(['rewind', 'resume'] as const)(
     'starts %s reconciliation after a long picker closes, not at delivery',
     async (kind) => {
