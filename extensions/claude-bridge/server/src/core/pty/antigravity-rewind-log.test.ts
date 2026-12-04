@@ -48,6 +48,26 @@ afterEach(() => {
 })
 
 describe('process-owned rewind provenance', () => {
+  it.each([0, 4096])('rejects same-inode rewrite and regrowth by %s bytes', (extra) => {
+    const f = fixture()
+    f.rawAppend('a'.repeat(4095) + '\n')
+    f.log.arm(old, 'owner')
+    const before = fs.statSync(f.file)
+    fs.writeFileSync(f.file, 'b'.repeat(4095 + extra) + '\n')
+    expect(fs.statSync(f.file).ino).toBe(before.ino)
+    expect(f.log.poll()).toBeUndefined()
+    expect(f.log.caughtUp).toBe(false)
+    f.log.arm(old, 'next')
+    expect(f.log.caughtUp).toBe(true)
+  })
+  it('checks continuity even when caughtUp is queried before poll', () => {
+    const f = fixture()
+    f.rawAppend('original\n')
+    f.log.arm(old, 'owner')
+    fs.writeFileSync(f.file, 'replaced\n')
+    expect(f.log.caughtUp).toBe(false)
+  })
+
   it.each([next, null])('first resume without an old UUID: %s', async (target) => {
     const f = fixture()
     const finish = vi.fn()

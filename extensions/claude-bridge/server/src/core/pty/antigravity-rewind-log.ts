@@ -33,6 +33,7 @@ export class AntigravityRewindLog {
   private offset = 0
   private continuous = true
   private identity?: string
+  private boundary: Buffer = Buffer.alloc(0)
   private tail = ''
   private from: string | undefined
   private owner: string | undefined
@@ -60,6 +61,15 @@ export class AntigravityRewindLog {
     this.identity = stat && `${stat.dev}:${stat.ino}`
     this.continuous = stat !== undefined
     this.offset = stat?.size ?? 0
+    let fd: number | undefined
+    try {
+      fd = fs.openSync(this.file, 'r')
+      this.boundary = this.readBoundary(fd)
+    } catch {
+      this.continuous = false
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd)
+    }
     this.from = from.toLowerCase()
     this.resumeTarget = resumeTarget
   }
@@ -69,6 +79,7 @@ export class AntigravityRewindLog {
     this.owner = undefined
     this.from = undefined
     this.tail = ''
+    this.boundary = Buffer.alloc(0)
     this.stopped = false
     this.exited = false
     this.streamed = false
@@ -103,9 +114,29 @@ export class AntigravityRewindLog {
 
   get caughtUp(): boolean {
     if (this.owner === undefined) return true
-    const stat = this.stat()
-    if (!stat || `${stat.dev}:${stat.ino}` !== this.identity || stat.size < this.offset) this.continuous = false
-    return this.continuous && this.offset === stat?.size && !this.tail
+    let fd: number | undefined
+    try {
+      fd = fs.openSync(this.file, 'r')
+      this.continuous &&= this.readBoundary(fd).equals(this.boundary)
+      return this.continuous && this.offset === fs.fstatSync(fd).size && !this.tail
+    } catch {
+      this.continuous = false
+      return false
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd)
+    }
+  }
+
+  /** Identity and length cannot detect truncate+regrow between observations.
+   * Compare the already consumed tail even when there are no new bytes. */
+  private readBoundary(fd: number): Buffer {
+    const stat = fs.fstatSync(fd)
+    if (`${stat.dev}:${stat.ino}` !== this.identity || stat.size < this.offset)
+      throw new Error('CLI journal continuity lost')
+    const buffer = Buffer.alloc(Math.min(this.offset, 4096))
+    if (fs.readSync(fd, buffer, 0, buffer.length, this.offset - buffer.length) !== buffer.length)
+      throw new Error('CLI journal boundary unreadable')
+    return buffer
   }
 
   poll(): { requestId: string; from: string; to: string } | undefined {
@@ -116,18 +147,23 @@ export class AntigravityRewindLog {
       this.continuous = false
       return
     }
-    if (stat.size === this.offset) return this.result
     let fd: number | undefined
     try {
       fd = fs.openSync(this.file, 'r')
+      if (!this.readBoundary(fd).equals(this.boundary)) {
+        this.continuous = false
+        return
+      }
       const opened = fs.fstatSync(fd)
       if (`${opened.dev}:${opened.ino}` !== this.identity || opened.size < this.offset) {
         this.continuous = false
         return
       }
+      if (opened.size === this.offset) return this.result
       const buffer = Buffer.alloc(Math.min(opened.size - this.offset, 64 * 1024))
       const count = fs.readSync(fd, buffer, 0, buffer.length, this.offset)
       this.offset += count
+      this.boundary = Buffer.concat([this.boundary, buffer.subarray(0, count)]).subarray(-4096)
       const lines = (this.tail + buffer.toString('utf8', 0, count)).split('\n')
       this.tail = lines.pop()!.slice(-4096)
       for (const line of lines) {

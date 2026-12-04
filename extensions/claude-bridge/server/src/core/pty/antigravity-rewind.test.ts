@@ -36,39 +36,42 @@ describe('process-journal navigation lifecycle', () => {
       nav.dispose()
     }
   })
-  it.each(['rewind', 'resume'] as const)(
-    'starts %s reconciliation after a long picker closes, not at delivery',
-    async (kind) => {
-      const finish = vi.fn()
-      const nav = new AntigravityNavigation(kind, vi.fn(), finish)
-      const clock = vi.spyOn(Date, 'now')
-      let now = 1000
-      clock.mockImplementation(() => now)
-      try {
-        nav.delivered('long', old)
-        nav.output(kind === 'rewind' ? picker() : list)
-        await tick()
-        now += 136000
-        nav.poll('partial', now, false)
-        expect(nav.occupied).toBe(true)
-        nav.output('\x1b[?1049l')
-        await tick()
-        nav.poll('partial', now, false)
-        expect(finish).not.toHaveBeenCalled()
-        nav.output(composer)
-        await tick()
-        nav.poll('partial', now, false)
-        expect(finish).not.toHaveBeenCalled()
-        now += 1000
-        nav.confirm({ requestId: 'long', from: old, to: next })
-        nav.poll('complete', now)
-        expect(finish).toHaveBeenCalledExactlyOnceWith('long', 'new-conversation', old, next, true)
-      } finally {
-        clock.mockRestore()
-        nav.dispose()
-      }
-    },
-  )
+  it.each(['rewind', 'resume'] as const)('bounds an open %s picker', async (kind) => {
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation(kind, vi.fn(), finish)
+    try {
+      nav.delivered('long', old)
+      nav.output(kind === 'rewind' ? picker() : list)
+      await tick()
+      nav.poll('partial', Date.now() + 120010, false)
+      nav.poll('partial', Date.now() + 130000, false)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('long', 'unconfirmed', old, old, true)
+      expect(nav.occupied).toBe(false)
+    } finally {
+      nav.dispose()
+    }
+  })
+  it.each(['rewind', 'resume'] as const)('latches composer return before a fast busy %s frame', async (kind) => {
+    const finish = vi.fn()
+    const nav = new AntigravityNavigation(kind, vi.fn(), finish)
+    try {
+      nav.delivered('fast', old)
+      nav.output(kind === 'rewind' ? picker() : list)
+      nav.output(composer)
+      await tick()
+      nav.output(
+        paint('Previous reply\n────────────────────\n> \n────────────────────\nesc to cancel auto · model · low'),
+      )
+      await tick()
+      nav.confirm({ requestId: 'fast', from: old, to: next })
+      nav.poll('complete', Date.now() + 120010)
+      nav.poll('complete', Date.now() + 130000)
+      expect(finish).toHaveBeenCalledExactlyOnceWith('fast', 'new-conversation', old, next, true)
+      expect(nav.occupied).toBe(false)
+    } finally {
+      nav.dispose()
+    }
+  })
   it.each(['rewind', 'resume'] as const)('history phrases never own a %s picker', async (kind) => {
     const started = vi.fn(),
       finish = vi.fn()
@@ -108,23 +111,10 @@ describe('process-journal navigation lifecycle', () => {
         nav.poll('before', Date.now() + 1000, false)
         nav.poll('after', Date.now() + 120010, false)
         nav.poll('again', Date.now() + 130000, false)
-        if (state === 'open' || state === 'root-awaiting-text') {
-          expect(finish).not.toHaveBeenCalled()
-          expect(nav.occupied).toBe(true)
-          if (state === 'open') nav.output(composer)
-          await tick()
-          nav.confirm({ requestId: 'owner', from: old, to: state === 'open' ? old : next })
-          nav.poll('after')
-          expect(finish).toHaveBeenCalledExactlyOnceWith(
-            'owner',
-            state === 'open' ? 'applied' : 'new-conversation',
-            old,
-            state === 'open' ? old : next,
-            true,
-          )
-        } else {
-          expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, state !== 'unopened')
-        }
+        expect(finish).toHaveBeenCalledExactlyOnceWith('owner', 'unconfirmed', old, old, state !== 'unopened')
+        // A still-visible picker remains foreign to the following request.
+        nav.output(composer)
+        await tick()
         expect(nav.occupied).toBe(false)
         nav.delivered('next', old)
         await tick()
@@ -229,7 +219,7 @@ describe('process-journal navigation lifecycle', () => {
       }
     },
   )
-  it('root exit allows text, retains ownership, and accepts only a transition after delivery', async () => {
+  it('root exit allows text and retains ownership before its deadline', async () => {
     const finish = vi.fn(),
       progress = vi.fn()
     const nav = new AntigravityNavigation('rewind', vi.fn(), finish, progress)
@@ -240,7 +230,7 @@ describe('process-journal navigation lifecycle', () => {
       await tick()
       nav.rootExited()
       expect(progress).toHaveBeenLastCalledWith('root', true)
-      nav.poll('', Date.now() + 130000)
+      nav.poll('', Date.now() + 10000)
       expect(finish).not.toHaveBeenCalled()
       nav.delivered('busy', old)
       await tick()

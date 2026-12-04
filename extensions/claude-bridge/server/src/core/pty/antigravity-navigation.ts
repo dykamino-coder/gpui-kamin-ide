@@ -10,7 +10,6 @@ type Request = {
   opened: boolean
   deliveredAt: number
   returnedAt?: number
-  closedAt?: number
   freshFrame?: boolean
   quietAt?: number
   returnedFromPicker?: boolean
@@ -52,15 +51,10 @@ export class AntigravityNavigation {
       if (buffer.type === 'normal') {
         if (request.opened) {
           request.returnedFromPicker = true
-          request.closedAt = Date.now()
         }
         return
       }
       request.opened = true
-      request.closedAt = undefined
-      request.returnedAt = undefined
-      request.quietAt = undefined
-      request.proof = undefined
     })
   }
 
@@ -114,8 +108,8 @@ export class AntigravityNavigation {
     if (!request || request.result) return
     request.freshFrame ||= changed || request.returnedFromPicker
     if (this.terminal.buffer.active.type !== 'normal' || !antigravityPromptFrame(lines, cursor)) {
-      request.returnedAt = undefined
-      request.quietAt = undefined
+      // Return is an observed transition owned by this request, not the
+      // current screen state. A fast subsequent turn cannot undo that fact.
       return
     }
     if (request.freshFrame && (request.opened || request.target || !request.from)) {
@@ -155,9 +149,9 @@ export class AntigravityNavigation {
     request.proof = proof
   }
 
-  /** The user can keep a picker open indefinitely. Reconciliation starts on
-   * return, independently of journal quiescence. Only an owned, closed picker
-   * and a drained quiet journal establish the successful no-change outcome. */
+  /** Every phase is bounded, including an open picker or root awaiting text.
+   * Only an owned, closed picker and a drained quiet journal establish the
+   * successful no-change outcome; expiry alone is never success. */
   poll(stamp: string, now = Date.now(), drained = true): void {
     const request = this.request
     if (!request) return
@@ -165,14 +159,18 @@ export class AntigravityNavigation {
       if (request.stamp !== undefined && request.stamp !== stamp && request.returnedAt !== undefined)
         request.quietAt = now
       request.stamp = stamp
-      const returned = request.returnedAt !== undefined && this.terminal.buffer.active.type === 'normal'
+      const returned = request.returnedAt !== undefined
       if (request.proof && returned) {
         const to = request.proof.to
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
-        const interacting = this.terminal.buffer.active.type === 'alternate' || (request.root && !request.textDelivered)
-        const deadline = !interacting && now - (request.closedAt ?? request.deliveredAt) >= 120_000
-        const quiet = returned && drained && !request.root && now - request.quietAt! >= 5000
+        const deadline = now - request.deliveredAt >= 120_000
+        const quiet =
+          returned &&
+          this.terminal.buffer.active.type === 'normal' &&
+          drained &&
+          !request.root &&
+          now - request.quietAt! >= 5000
         if (!deadline && !quiet) return
         request.result = { outcome: quiet && request.opened ? 'unchanged' : 'unconfirmed', to: request.from }
       }
