@@ -113,9 +113,11 @@ it.each(['application/pdf', 'image/png'])('reads every original byte of a large 
 })
 it('does not acknowledge an agy step before its media file becomes readable', () => {
   const dir = temp(),
-    input = path.join(dir, 'input'),
+    input = path.join(dir, 'transcript', 'input'),
     output = path.join(dir, 'output'),
-    picture = path.join(dir, 'picture')
+    picture = path.join(dir, 'steps', '0', 'picture')
+  fs.mkdirSync(path.dirname(input), { recursive: true })
+  fs.mkdirSync(path.dirname(picture), { recursive: true })
   fs.writeFileSync(
     input,
     JSON.stringify({

@@ -8,6 +8,7 @@ export function antigravityMedia(
   input: string,
   row: Record<string, unknown>,
   diagnostic: (reason: string) => void,
+  waitForMedia = false,
 ): ContentBlock[] {
   if (!Array.isArray(row.media)) return []
   const blocks: ContentBlock[] = []
@@ -33,7 +34,10 @@ export function antigravityMedia(
         type: 'image',
         source: { type: 'base64', media_type: item.mime_type, data: data.toString('base64') },
       })
-    } catch {
+    } catch (error) {
+      // The native step can precede its offloaded file. Journal import must
+      // retry that row, rather than persist an irreversible text replacement.
+      if (waitForMedia && (error as NodeJS.ErrnoException).code === 'ENOENT') throw error
       diagnostic('native tool media unavailable or outside the conversation step')
       blocks.push({ type: 'text', text: 'Native tool media unavailable in the conversation journal.' })
     }

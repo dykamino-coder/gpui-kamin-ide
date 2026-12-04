@@ -600,7 +600,7 @@ export class AntigravityTranscript {
         media = Array.isArray(row.media)
           ? row.media.flatMap((item) =>
               object(item) && typeof item.uri === 'string' && (item.uri.startsWith('file:') || item.uri.startsWith('/'))
-                ? antigravityMedia(this.input, { ...row, media: [item] }, this.diagnostic)
+                ? antigravityMedia(this.input, { ...row, media: [item] }, this.diagnostic, true)
                 : stepMedia({ ...row, media: [item] }),
             )
           : []
