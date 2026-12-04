@@ -17,7 +17,7 @@ describe('shared notification navigation', () => {
     return { ...toast, ...activation, route }
   }
   const finished = { kind: 'finished' as const, tabId: 'finished-tab', title: 'Done', message: 'Ready' }
-  const flush = () => Promise.resolve()
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
   it('routes finished Open to the existing browser chat channel without a native session hook', async () => {
     const f = await fixture()

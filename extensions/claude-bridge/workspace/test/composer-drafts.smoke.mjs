@@ -32,15 +32,15 @@ test('composer drafts survive zero pages and host restart, isolate sessions and 
   async function open() {
     const page = await context.newPage()
     page.setDefaultTimeout(15000)
-    page.on('pageerror', error => {
-      if (error.message !== 'Unsupported workspace invoke: get-editor-selection') errors.push(error.message)
-    })
+    page.on('pageerror', error => errors.push(error.message))
     await page.goto(fixture.origin)
     if (await page.locator('#workspace-token').isVisible()) {
       await page.locator('#workspace-token').fill('synthetic-preview-token')
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     }
     await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.kaminBridge.invoke('get-editor-selection')), null)
+    assert.equal(await page.locator('.browser-notice.level-error').count(), 0)
     return page
   }
   async function waitRead(page, predicate, arg) {

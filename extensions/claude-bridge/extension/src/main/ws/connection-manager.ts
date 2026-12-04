@@ -1,5 +1,6 @@
 import WebSocket from 'ws'
 import * as vscode from 'vscode'
+import { humanWindow } from '../../human-window'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
 import type { BrowserWindow } from '@kaminide/host-compat'
@@ -859,7 +860,7 @@ export class ConnectionManager {
     const items = reason === 'establish' ? [NEW] : [NEW, RETRY]
     let shown: Thenable<string | undefined> | undefined
     try {
-      shown = vscode.window.showWarningMessage(message, ...items)
+      shown = humanWindow.showWarningMessage(message, ...items)
     } catch {
       shown = undefined
     }
@@ -1243,7 +1244,7 @@ export class ConnectionManager {
   }
 
   private reportMcpDeliveryFailure(): void {
-    void vscode.window.showWarningMessage(
+    void humanWindow.showWarningMessage(
       'Bridge did not acknowledge a tool result. Delivery stopped; the session may still be waiting. Check the session and tool outcome before continuing.',
     )
   }

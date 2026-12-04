@@ -72,6 +72,8 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     return wait(framesA, eventsA, frame => frame.kind === 'invoke-reply' && frame.id === requestId)
   }
   assert.equal((await invoke('get-version')).result, 'fixture')
+  assert.deepEqual(await invoke('get-editor-selection'), { kind: 'invoke-reply', id,
+    generation: 'runtime-fixture', ok: true, result: null })
   assert.equal((await invoke('get-cwd')).result, root)
   assert.equal((await invoke('get-config')).result.token, '[workspace credential]')
   const configFile = path.join(root, 'storage', 'open-claude-bridge-config.json')

@@ -4,12 +4,13 @@ const path = require('node:path')
 const { createSharedBackend } = require('../../dist/runtime.cjs')
 
 async function main() {
-  const { startWorkspaceServer, WorkspaceAuth } = await import('../../dist/index.js')
-  const [root, upstream] = process.argv.slice(2)
+  const { startWorkspaceServer, WorkspaceAuth, createBrowserEnvironment } = await import('../../dist/index.js')
+  const [root, upstream, mode] = process.argv.slice(2)
+  const browser = mode === 'browser' ? createBrowserEnvironment({ root }) : undefined
   let clipboard = ''
   const backend = createSharedBackend({
     root, storage: path.join(root, 'storage'), serverUrl: upstream, token: 'synthetic-workspace-token', version: 'fixture',
-    environment: {
+    environment: browser?.environment ?? {
       clipboard: { readText: async () => clipboard, writeText: async text => { clipboard = text } },
       message: async () => undefined,
       pickPaths: async () => { throw new Error('No browser path chooser in this fixture') },
@@ -20,7 +21,7 @@ async function main() {
     },
   })
   const auth = new WorkspaceAuth('synthetic-workspace-token', async () => ({ id: 'fixture' }))
-  const server = await startWorkspaceServer({ backend, auth, port: 0 })
+  const server = await startWorkspaceServer({ backend: browser ? browser.wrap(backend) : backend, auth, port: 0 })
   process.on('message', async message => {
     if (message === 'shutdown') {
       await server.close()

@@ -15,6 +15,7 @@ import {
 import { powerShellSingleQuote, toPosixShellPath } from '../../utils/command-runtime'
 import { startWarmShell, takeWarmShell, warmKey, type WarmKind } from './warm-shell'
 import { POWERSHELL_OUTPUT_SETUP } from './powershell-output'
+import { errorResult } from '../tool-result'
 
 async function shellEnv(): Promise<NodeJS.ProcessEnv> {
   const binDirs = await listEnabledPluginBinDirs()
@@ -34,10 +35,6 @@ export type McpResult = {
 
 function textResult(text: string): McpResult {
   return { content: [{ type: 'text', text }] }
-}
-
-function errorResult(message: string): McpResult {
-  return { content: [{ type: 'text', text: `Error: ${message}` }] }
 }
 
 /**
