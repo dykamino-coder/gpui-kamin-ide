@@ -1,4 +1,20 @@
 import type { TerminalCursor } from './terminal-frame'
+import { lastAntigravityModels } from './antigravity-catalog'
+
+/** Match the complete native model suffix, using the CLI's own catalog. A
+ * prefix left by a redraw (including a partial busy hint) is never a model. */
+function modelFooter(value: string): boolean {
+  const plain = value
+    .trim()
+    .replace(/^(?:\? for shortcuts|esc to cancel)\s+/, '')
+    .replace(/^(?:accept-edits|auto|plan)\s*·\s*/, '')
+  return (lastAntigravityModels() ?? []).some((model) => {
+    const variant = /^(.*)\s+\(([^()]*)\)$/.exec(model.name)
+    if (!variant) return plain === model.name
+    const level = model.id.slice(model.id.lastIndexOf('-') + 1)
+    return plain === `${variant[1]} · ${level}`
+  })
+}
 
 /** agy 1.5.20 renders the active mode in the bottom prompt footer. During
  * tools it replaces the shortcuts hint with "esc to cancel". */
@@ -22,13 +38,7 @@ export function antigravityPromptFooter(
       const last = [...footer].reverse().find((line) => line.trim())
       // A retained model suffix does not complete a partially redrawn hint.
       // Native returns may omit the hint entirely, but never show its prefix.
-      if (
-        last &&
-        /^\s*(?:(?:\? for shortcuts|esc to cancel)\s+)?(?!esc(?:\s|$)|\?(?:\s|$))\S.+\s·\s(?:minimal|low|medium|high|max)\s*$/.test(
-          last,
-        )
-      )
-        return footer
+      if (last && modelFooter(last)) return footer
     }
   }
   return undefined
@@ -41,5 +51,5 @@ export function antigravityPermissionMode(lines: readonly string[]): string | un
   if (match) return match[1] === 'accept-edits' ? 'acceptEdits' : match[1]
   // The ordinary mode has no label. Require the complete model/effort suffix
   // observed in the native footer rather than treating a partial label as default.
-  if (footer && /^\S.+\s·\s(?:minimal|low|medium|high|max)\s*$/.test(footer)) return 'default'
+  if (footer && modelFooter(footer)) return 'default'
 }

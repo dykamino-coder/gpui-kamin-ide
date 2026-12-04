@@ -949,6 +949,24 @@ describe('Antigravity transcript projection', () => {
     expect(chat(output).map((row) => row.message.content[0].text)).toEqual([answer])
   })
 
+  it.each(['missing', 'removed', 'truncated', 'partial'] as const)(
+    'does not report an unread %s source as caught up',
+    (state) => {
+      const input = path.join(root, 'native.jsonl'),
+        output = path.join(root, 'projection.jsonl')
+      if (state !== 'missing') fs.writeFileSync(input, stepLine('USER_INPUT', { content: 'before' }))
+      const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+      mapper.drain()
+      if (state === 'removed') fs.unlinkSync(input)
+      if (state === 'truncated') fs.truncateSync(input)
+      if (state === 'partial') {
+        fs.appendFileSync(input, '{"step')
+        mapper.drain()
+      }
+      expect(mapper.caughtUp).toBe(false)
+    },
+  )
+
   it('skips malformed records and recovers the last checkpoint after a torn output', () => {
     const input = path.join(root, 'native.jsonl'),
       output = path.join(root, 'projection.jsonl')

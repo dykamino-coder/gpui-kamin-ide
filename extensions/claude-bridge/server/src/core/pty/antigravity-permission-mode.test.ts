@@ -2,7 +2,28 @@ import { describe, expect, it, vi } from 'vitest'
 import { antigravityPermissionMode, antigravityPromptFrame } from './antigravity-permission-mode'
 import { CommandRefusalScreen } from './command-refusal-screen'
 
+vi.mock('./antigravity-catalog', async (original) => ({
+  ...(await original<object>()),
+  lastAntigravityModels: () => [
+    { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+    { id: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (Extra High)' },
+    { id: 'future-model-ultra', name: 'Future Model (Ultra)' },
+  ],
+}))
+
 describe('native Antigravity permission footer', () => {
+  it.each([
+    ['Gemini 4 Hydrogen · xhigh', true],
+    ['Future Model · ultra', true],
+    ['Gemini 4 Neon · low', true],
+    ['eGemini 4 Neon · low', false],
+    ['esGemini 4 Neon · low', false],
+    ['esc Gemini 4 Neon · low', false],
+    ['esc to cancelGemini 4 Neon · low', false],
+    ['? for shortcuts auto · Future Model · ultra', true],
+  ])('catalog composer readiness: %s', (footer, ready) => {
+    expect(antigravityPromptFrame(['────', '> ', '────', footer], { row: 1, column: 2 })).toBe(ready)
+  })
   it.each([
     ['? for shortcuts             plan · Gemini 4 Neon · low', 'plan'],
     ['? for shortcuts   accept-edits · Gemini 4 Neon', 'acceptEdits'],

@@ -347,7 +347,10 @@ export class CliSubmissions {
     // console (Stop's Ctrl+C, arrows in agy's /rewind picker) cannot reorder
     // them, and a draft they leave holds the next delivery (rawInputDirty).
     if (this.mod.holdsWhileBusy) return
-    if (/\x1b(?:\[A|OA)/.test(data) || this.dispatching) this.disableReceipts()
+    const nativeQueue = [...this.items.values()].some((item) => item.state === 'native')
+    // History/picker navigation at idle cannot edit a queued message. This also
+    // covers a picker opened by a chat command, whose receipt is command-owned.
+    if ((nativeQueue && /\x1b(?:\[A|OA)/.test(data)) || this.dispatching) this.disableReceipts()
   }
 
   uncertain(): void {

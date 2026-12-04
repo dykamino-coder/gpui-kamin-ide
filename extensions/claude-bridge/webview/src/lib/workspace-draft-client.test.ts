@@ -16,6 +16,22 @@ function fixture() {
   return { client, calls, rendered, saved: (next: WorkspaceDraftState) => { saved = next } }
 }
 describe('host-owned composer drafts', () => {
+  it('applies a received refusal to newer local typing and preserves attachments', async () => {
+    const { client, calls, rendered } = fixture()
+    await tick()
+    client.save('tab', value('first'))
+    client.save('tab', { text: 'new typing', attachments: [{ id: 'image', name: 'image.png', path: '/image.png' }] } as any)
+    let edited: unknown
+    await client.edit('tab', draft => {
+      edited = draft.attachments
+      return { ...draft, text: draft.text + '\n/compact' }
+    })
+    expect(edited).toEqual([{ id: 'image', name: 'image.png', path: '/image.png' }])
+    expect(rendered.at(-1)).toBe('new typing\n/compact')
+    calls[0].resolve({ accepted: true, state: state(1, 'first') })
+    await tick()
+    expect(calls[1].text).toBe('new typing\n/compact')
+  })
   it('coalesces local edits with CAS while accepted events never overwrite newer typing', async () => {
     const { client, calls, rendered } = fixture()
     await tick()

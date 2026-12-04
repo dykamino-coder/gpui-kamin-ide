@@ -54,6 +54,14 @@ export class WorkspaceDraftClient {
     this.changed()
     void this.pump(id, entry)
   }
+  /** A live action in this browser, including a delivery refusal it received. */
+  async edit(id: string, change: (value: WorkspaceDraft) => WorkspaceDraft): Promise<void> {
+    const entry = this.entry(id)
+    if (!entry.loaded) await this.read(id)
+    const value = change(structuredClone(entry.desired ?? entry.state.value))
+    this.save(id, value)
+    for (const listener of entry.listeners) listener(structuredClone(value))
+  }
   resolve(id: string, keepLocal: boolean): void {
     const entry = this.entry(id)
     if (!entry.loaded || entry.flight) return

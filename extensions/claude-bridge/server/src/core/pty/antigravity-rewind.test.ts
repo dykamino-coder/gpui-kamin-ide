@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AntigravityNavigation } from './antigravity-navigation'
+vi.mock('./antigravity-catalog', async (original) => ({
+  ...(await original<object>()),
+  lastAntigravityModels: () => [{ id: 'model-low', name: 'model (Low)' }],
+}))
 const old = 'ccc16cda-e1a6-43d7-b5b2-1fc161522b24'
 const next = 'cb898622-6ba0-4ecc-93f1-58fc13def060'
 const foreign = '30af9b66-c0a6-40a8-95d3-85658961ef92'
@@ -30,6 +34,10 @@ describe('process-journal navigation lifecycle', () => {
         now += 136000
         nav.poll('partial', now, false)
         expect(nav.occupied).toBe(true)
+        nav.output('\x1b[?1049l')
+        await tick()
+        nav.poll('partial', now, false)
+        expect(finish).not.toHaveBeenCalled()
         nav.output(composer)
         await tick()
         nav.poll('partial', now, false)

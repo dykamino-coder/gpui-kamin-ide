@@ -2,6 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROMPT_QUIET_MS, PromptFooter, type PromptFooterOptions } from './prompt-footer'
 import { AGY_KEYS_ELSEWHERE, AGY_KEYS_NAVIGATE, AGY_PROMPT_READY } from '../engine/engines'
 import { antigravityPromptFooter } from './antigravity-permission-mode'
+vi.mock('./antigravity-catalog', async (original) => ({
+  ...(await original<object>()),
+  lastAntigravityModels: () => [
+    { id: 'model-low', name: 'model (Low)' },
+    { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+  ],
+}))
 
 const footer = (extra: Partial<PromptFooterOptions> = {}) =>
   new PromptFooter({ prompt: AGY_PROMPT_READY, elsewhere: AGY_KEYS_ELSEWHERE, navigation: AGY_KEYS_NAVIGATE, ...extra })

@@ -16,8 +16,6 @@ export class WorkspacePresentation {
   private questions = new Map<string, HostFrame>()
   private submissions = new Map<string, HostFrame>()
   private accepted = new Map<string, { digest: string; bytes: number }>()
-  /** Live sends from this host; persisted identities are never draft origins. */
-  private submittedHere = new Set<string>()
   private acceptedBytes = 0
   private consumedQueueRows = new Map<string, Set<string>>()
   private engines = new Map<string, string>()
@@ -25,8 +23,7 @@ export class WorkspacePresentation {
 
   constructor(private publish: (channel: string, ...args: unknown[]) => void,
     private entries: (tabId: string) => readonly QueueEntry[] = () => [],
-    private storage?: SubmissionStorage,
-    private restoreRejected?: (tabId: string, text: string) => void) {}
+    private storage?: SubmissionStorage) {}
 
   restore(tabIds: Set<string>): void {
     const state = this.storage?.load()
@@ -96,10 +93,6 @@ export class WorkspacePresentation {
       if (receipt.state === 'fallback' && receipt.committed && receipt.fallbackQueue && !receipt.fallbackQueue.consumed)
         receipt.fallbackQueue = { ...receipt.fallbackQueue, consumed: true }
       this.submissions.set(key, { ...frame, args: [args[0], receipt] })
-      if (!args[1].snapshot && receipt.rejected && this.submittedHere.has(key) &&
-          !(previous?.[1] as SubmissionUpdate)?.rejected &&
-          (previous?.[1] as SubmissionUpdate)?.state !== 'cancelled')
-        this.restoreRejected?.(args[0], receipt.text ?? '')
       if (!receipt.committed) this.reconcileCommitted(args[0], this.entries(args[0]))
       if (args[1].state === 'fallback') this.reconcileFallback(args[0], this.entries(args[0]))
       if (!receipt.committed) this.reconcileTranscript(args[0], this.entries(args[0]))
@@ -209,7 +202,6 @@ export class WorkspacePresentation {
       const bytes = Buffer.byteLength(args[1])
       if (this.accepted.size >= 10000 || this.acceptedBytes + bytes > 32 * 1024 * 1024) throw new Error('Submission limit reached; end a session before sending more')
       this.accepted.set(key, { digest, bytes })
-      this.submittedHere.add(key)
       this.acceptedBytes += bytes
       const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true,
         fallbackQueue: { afterOrd: queueWatermark(this.entries(args[0])), enqueuedAt: Date.now() } }
@@ -223,7 +215,6 @@ export class WorkspacePresentation {
         this.submissions.delete(key) // the refusal is this identity's first receipt
         this.publish('session:submission', args[0], { id: args[2], text: args[1], state: 'cancelled', rejected: true,
           cancelable: false, warning: STORAGE_REFUSED_WARNING })
-        this.submittedHere.delete(key)
         this.submissions.delete(key) // nothing of a refused send stays in memory
         return false
       }
@@ -295,7 +286,6 @@ export class WorkspacePresentation {
     for (const [key, value] of this.accepted) if (key.startsWith(`${tabId}:`)) {
       this.acceptedBytes -= value.bytes
       this.accepted.delete(key)
-      this.submittedHere.delete(key)
     }
     this.persist()
   }
@@ -305,7 +295,6 @@ export class WorkspacePresentation {
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.submissions.clear()
     this.accepted.clear()
-    this.submittedHere.clear()
     this.acceptedBytes = 0
     this.consumedQueueRows.clear()
     this.persist()

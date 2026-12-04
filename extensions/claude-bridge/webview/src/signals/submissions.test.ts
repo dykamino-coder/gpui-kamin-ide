@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as draftPort from '../lib/input-draft-port'
+import { WorkspaceDraftClient } from '../lib/workspace-draft-client'
 import { jsonlEntriesByTab } from './jsonl'
 import { forgetModCapability, modCapabilities, noteSubmissionRows, optimisticSubmission, pendingSubmissionRows, receiveSubmission, shouldToastDelivery, submissions } from './submissions'
 import type { JsonlEntryData } from '../types/jsonl'
@@ -6,7 +8,41 @@ import { clearLocalQueue, enqueueLocal, localQueue, reconcileQueueWithEntries, s
 import { storage } from '../lib/storage'
 
 beforeEach(() => { clearLocalQueue('tab'); submissions.value = new Map(); jsonlEntriesByTab.value = new Map(); modCapabilities.value = new Map() })
+afterEach(() => vi.restoreAllMocks())
 describe('submission transcript identity', () => {
+  it.each([true, false].flatMap(local => [true, false].map(snapshot => ({ local, snapshot }))))(
+    'browser draft and notification share the live outcome decision: %j', async ({ local, snapshot }) => {
+      const writes: string[] = []
+      let rendered = ''
+      const client = new WorkspaceDraftClient({
+        get: async () => ({ revision: 0, value: { text: '', attachments: [] } }),
+        update: async (_id, revision, value) => {
+          writes.push(value.text)
+          return { accepted: true, state: { revision: revision + 1, value } }
+        },
+      })
+      client.watch('tab', value => { rendered = value.text })
+      await client.edit('tab', value => value)
+      let editing: Promise<void> | undefined
+      vi.spyOn(draftPort, 'inputDraftPort').mockReturnValue({
+        watch: (id, apply) => client.watch(id, apply),
+        save: (id, value) => client.save(id, value),
+        edit: (id, change) => { editing = client.edit(id, change) },
+        ready: () => true,
+      })
+      const id = local ? optimisticSubmission('tab', '/compact') : 'observer'
+      const refusal = { id, text: '/compact', state: 'cancelled' as const, rejected: true, snapshot, warning: 'Nothing to compact' }
+      const shown = () => submissions.peek().get('tab')?.find(item => item.id === id)
+      expect(shouldToastDelivery(refusal, shown())).toBe(local && !snapshot)
+      receiveSubmission('tab', refusal)
+      await editing
+      expect(rendered).toBe(local && !snapshot ? '/compact' : '')
+      expect(writes).toEqual(local && !snapshot ? ['/compact'] : [])
+      expect(shouldToastDelivery({ ...refusal, snapshot: false }, shown())).toBe(false)
+      receiveSubmission('tab', { ...refusal, snapshot: false })
+      await editing
+      expect(writes).toEqual(local && !snapshot ? ['/compact'] : [])
+    })
   it('does not restore a cancelled prompt on a later transport refusal', () => {
     storage.removeItem('input-draft:tab')
     receiveSubmission('tab', { id: 'cancelled', text: 'cancelled text', state: 'cancelled' })

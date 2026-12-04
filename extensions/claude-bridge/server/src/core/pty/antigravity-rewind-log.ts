@@ -31,6 +31,7 @@ function emittedAt(line: string, now: number): number | undefined {
  * item labels or input. Log checkpoints also bound journal quiescence. */
 export class AntigravityRewindLog {
   private offset = 0
+  private continuous = true
   private tail = ''
   private from: string | undefined
   private owner: string | undefined
@@ -54,7 +55,9 @@ export class AntigravityRewindLog {
     this.cancel()
     this.owner = owner
     this.armedAt = this.now()
-    this.offset = this.size()
+    const size = this.size()
+    this.continuous = size !== undefined
+    this.offset = size ?? 0
     this.from = from.toLowerCase()
     this.resumeTarget = resumeTarget
   }
@@ -79,11 +82,11 @@ export class AntigravityRewindLog {
     return this.stopped && this.exited && this.step === undefined
   }
 
-  private size(): number {
+  private size(): number | undefined {
     try {
       return fs.statSync(this.file).size
     } catch {
-      return 0
+      return undefined
     }
   }
 
@@ -97,20 +100,23 @@ export class AntigravityRewindLog {
   }
 
   get caughtUp(): boolean {
-    return !this.from || (this.offset === this.size() && !this.tail)
+    const size = this.size()
+    if (this.from && (size === undefined || size < this.offset)) this.continuous = false
+    return !this.from || (this.continuous && this.offset === size && !this.tail)
   }
 
   poll(): { requestId: string; from: string; to: string } | undefined {
     if (!this.from) return
     const size = this.size()
     // A truncated log cannot prove continuity of this process.
-    if (size < this.offset) {
-      this.cancel()
+    if (!this.continuous || size === undefined || size < this.offset) {
+      this.continuous = false
       return
     }
     if (size === this.offset) return this.result
-    const fd = fs.openSync(this.file, 'r')
+    let fd: number | undefined
     try {
+      fd = fs.openSync(this.file, 'r')
       const buffer = Buffer.alloc(Math.min(size - this.offset, 64 * 1024))
       const count = fs.readSync(fd, buffer, 0, buffer.length, this.offset)
       this.offset += count
@@ -172,8 +178,11 @@ export class AntigravityRewindLog {
           this.result = { requestId: this.owner!, from: this.from, to: this.candidate }
         }
       }
+    } catch {
+      this.continuous = false
+      return
     } finally {
-      fs.closeSync(fd)
+      if (fd !== undefined) fs.closeSync(fd)
     }
     return this.result
   }

@@ -432,10 +432,17 @@ const openPanelMode = () =>
 // Footer of agy's prompt; Bridge waits for it before typing (AGY_PROMPT_READY).
 // A full-screen input frame, including the editing cursor. A bare `agy>` is
 // not the native CLI's completion of a redraw.
-const PROMPT = `\r\n\x1b[J─────────────────────────\r\n> agy> \r\n─────────────────────────\r\n? for shortcuts ${args.includes('--mode') ? `${value('--mode')} · ` : ''}Gemini 4 Neon · low\x1b[2A\r\x1b[7C`
+const promptFrame = () => {
+  const name = CATALOG.find(([id]) => id === model)?.[1] ?? model
+  const variant = /^(.*)\s+\(([^()]*)\)$/.exec(name)
+  const footer = variant ? `${variant[1]} · ${model.slice(model.lastIndexOf('-') + 1)}` : name
+  return `\r\n\x1b[J─────────────────────────\r\n> agy> \r\n─────────────────────────\r\n? for shortcuts ${args.includes('--mode') ? `${value('--mode')} · ` : ''}${footer}\x1b[2A\r\x1b[7C`
+}
 await status('idle')
 const signedIn = () => fs.existsSync(credentials)
-process.stdout.write(`Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
+process.stdout.write(
+  `Fake agy interactive console (${id}) ${signedIn() ? 'signed-in' : 'signed-out'}\r\n${promptFrame()}`,
+)
 process.stdin.setRawMode?.(true)
 process.stdin.resume()
 let child
@@ -476,7 +483,7 @@ async function turn(text) {
       reloads++
       loadConfiguration()
     }
-    process.stdout.write(`\r\nSkills: ${Object.keys(configuration.skills).join(', ')}\r\n${PROMPT}`)
+    process.stdout.write(`\r\nSkills: ${Object.keys(configuration.skills).join(', ')}\r\n${promptFrame()}`)
     await status('idle')
     return
   }
@@ -495,7 +502,7 @@ async function turn(text) {
     userSteps.length = 0
     createConversation()
     if (!fs.existsSync(state('fake-defer-clear-id'))) await status('idle')
-    process.stdout.write(`\r\nStarted a new conversation (${id})\r\n${PROMPT}`)
+    process.stdout.write(`\r\nStarted a new conversation (${id})\r\n${promptFrame()}`)
     return
   }
   if (text === '/rewind') {
@@ -516,7 +523,7 @@ async function turn(text) {
   if (text === '/compact' && !userSteps.length) {
     // As agy 1.5.20 live (02.12): no turn, no step, only its line.
     process.stdout.write(
-      `\r\nNothing to compact yet.\r\n${process.env.FAKE_AGY_LONG_REFUSAL ? 'footer '.repeat(500) : ''}${PROMPT}`,
+      `\r\nNothing to compact yet.\r\n${process.env.FAKE_AGY_LONG_REFUSAL ? 'footer '.repeat(500) : ''}${promptFrame()}`,
     )
     return
   }
@@ -533,7 +540,7 @@ async function turn(text) {
   }
   if (text.startsWith('/login ')) {
     fs.writeFileSync(credentials, JSON.stringify({ refresh_token: text.slice(7) }), { mode: 0o600 })
-    process.stdout.write('\r\nsigned-in\r\n' + PROMPT)
+    process.stdout.write('\r\nsigned-in\r\n' + promptFrame())
     return
   }
   if (text.startsWith('/effort ')) {
@@ -543,17 +550,17 @@ async function turn(text) {
       model = next
       fs.writeFileSync(state('fake-model.txt'), model)
     }
-    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\n${PROMPT}`)
+    process.stdout.write(`\r\n${next ? `Effort set: ${model}` : 'Effort not available'}\r\n${promptFrame()}`)
     return
   }
   if (text === '/whoami') {
-    process.stdout.write(`\r\n${signedIn() ? 'signed-in' : 'signed-out'}\r\n${PROMPT}`)
+    process.stdout.write(`\r\n${signedIn() ? 'signed-in' : 'signed-out'}\r\n${promptFrame()}`)
     return
   }
   if (text === '/relay-down') {
     // Хуки дальше идут в закрытый порт: Bridge недоступен.
     process.env.BRIDGE_AGY_HOOK_BASE = 'http://127.0.0.1:1/api/hooks/down'
-    process.stdout.write('\r\n' + PROMPT)
+    process.stdout.write('\r\n' + promptFrame())
     return
   }
   if (text === '/child') {
@@ -581,7 +588,7 @@ async function turn(text) {
   step('USER_INPUT', 'USER_EXPLICIT', { content: `<USER_REQUEST>\n${request}\n</USER_REQUEST>${metadata}` })
   if (text === '/compact') {
     if (process.env.FAKE_AGY_REFUSAL_REPAINT) {
-      process.stdout.write(`\x1b[2J\x1b[HNothing to compact yet.\r\n${PROMPT}`)
+      process.stdout.write(`\x1b[2J\x1b[HNothing to compact yet.\r\n${promptFrame()}`)
       await new Promise((resolve) => setTimeout(resolve, 150))
     }
     // As agy 1.5.20 live (02.12): the same conversation, its request row, then a
@@ -595,7 +602,7 @@ async function turn(text) {
     })
     await status('idle')
     await hook('Stop', { executionNum: 1, terminationReason: 'completed', fullyIdle: true })
-    process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
+    process.stdout.write(`\r\nturn-end ${text}\r\n${promptFrame()}`)
     return
   }
   if (text.startsWith('fail')) {
@@ -608,7 +615,7 @@ async function turn(text) {
       error: 'RESOURCE_EXHAUSTED (429): fake quota exceeded',
       fullyIdle: true,
     })
-    process.stdout.write(`\r\nError: fake quota exceeded\r\n${PROMPT}`)
+    process.stdout.write(`\r\nError: fake quota exceeded\r\n${promptFrame()}`)
     return
   }
   if (text === 'slow') {
@@ -622,11 +629,11 @@ async function turn(text) {
     // FAKE_AGY_CANCEL=screen: as agy 1.5.20 live (02.12), only its own line and
     // the prompt, no Stop hook.
     if (process.env.FAKE_AGY_CANCEL === 'screen') {
-      process.stdout.write('\r\n  ⎿ Interrupted · What should Antigravity CLI do instead?\r\n' + PROMPT)
+      process.stdout.write('\r\n  ⎿ Interrupted · What should Antigravity CLI do instead?\r\n' + promptFrame())
       return
     }
     await hook('Stop', { executionNum: 1, terminationReason: 'USER_CANCELED', fullyIdle: true })
-    process.stdout.write('\r\nInterrupted\r\n' + PROMPT)
+    process.stdout.write('\r\nInterrupted\r\n' + promptFrame())
     return
   }
   // The model's own text may quote agy's interrupt line: the turn goes on.
@@ -722,7 +729,7 @@ async function turn(text) {
     if (!['continue', 'deny', 'block'].includes(answer?.decision) || ++loops >= 3) break
   }
   fs.writeFileSync(state('fake-stop-loops'), String(loops))
-  process.stdout.write(`\r\nturn-end ${text}\r\n${PROMPT}`)
+  process.stdout.write(`\r\nturn-end ${text}\r\n${promptFrame()}`)
 }
 let line = ''
 let cursor = 0
@@ -748,11 +755,11 @@ process.stdin.on('data', (chunk) => {
     picker.choice = Math.max(0, picker.choice - data.split('\x1b[A').length + 1)
     if (data === '\x1b') {
       picker = null
-      process.stdout.write(`\x1b[?1049l\r\n${PROMPT}`)
+      process.stdout.write(`\x1b[?1049l\r\n${promptFrame()}`)
     } else if (data.includes('\r') && process.env.FAKE_AGY_REWIND_CURRENT && picker.choice === userSteps.length) {
       // Selecting current returns to input without a native rewind record.
       picker = null
-      process.stdout.write(`\x1b[?1049l\r\n${PROMPT}`)
+      process.stdout.write(`\x1b[?1049l\r\n${promptFrame()}`)
     } else if (data.includes('\r') && picker.choice < userSteps.length) {
       const chosen = userSteps[picker.choice]
       userSteps.splice(picker.choice)
@@ -770,7 +777,7 @@ process.stdin.on('data', (chunk) => {
       picker = null
       fs.appendFileSync(state('fake-rewound.txt'), `${chosen.index}\n`)
       // Native 1.5.20 omits the empty-prompt shortcut hint after selection.
-      const prompt = process.env.FAKE_AGY_FILLED_PROMPT ? PROMPT.replace('? for shortcuts ', '') : PROMPT
+      const prompt = process.env.FAKE_AGY_FILLED_PROMPT ? promptFrame().replace('? for shortcuts ', '') : promptFrame()
       process.stdout.write(`\x1b[?1049l\r\n${prompt}${line}`)
     }
     return
@@ -784,7 +791,7 @@ process.stdin.on('data', (chunk) => {
       // the tools but shows no loaded row (Esc exits), `stuck` never exits.
       if (panelMode === 'stuck' || (!mcpReady && panelMode !== 'silent')) continue
       panel = false
-      process.stdout.write(`\r\n${PROMPT}`)
+      process.stdout.write(`\r\n${promptFrame()}`)
       continue
     }
     if (inputEscape === '\x1b' && char !== '[' && char !== 'O') inputEscape = ''
@@ -849,7 +856,7 @@ process.stdin.on('data', (chunk) => {
         process.exit(130)
       }
       exitArmedAt = Date.now()
-      process.stdout.write('\r\nPress Ctrl+C again to exit\r\n' + PROMPT)
+      process.stdout.write('\r\nPress Ctrl+C again to exit\r\n' + promptFrame())
       continue
     }
     if (char === '\r' || char === '\n') {
@@ -892,7 +899,7 @@ process.stdout.on('resize', () => {
   if (picker) process.stdout.write('\r\nRewind Conversation\r\n> (current)\r\n')
   else if (panel) process.stdout.write('\r\nKeyboard: ↑/↓ Navigate  enter Actions  esc Exit\r\n')
   else if (busy) process.stdout.write('\r\nesc to cancel\r\n')
-  else process.stdout.write(`\r\n${PROMPT}${line}`)
+  else process.stdout.write(`\r\n${promptFrame()}${line}`)
 })
 process.on('SIGTERM', () => {
   if (holdSignals) return

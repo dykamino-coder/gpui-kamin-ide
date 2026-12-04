@@ -258,7 +258,11 @@ export class AntigravityTranscript {
   }
 
   get caughtUp(): boolean {
-    return !fs.existsSync(this.input) || (this.position === fs.statSync(this.input).size && !this.pending.length)
+    try {
+      return this.position === fs.statSync(this.input).size && !this.pending.length
+    } catch {
+      return false
+    }
   }
 
   drain(): void {

@@ -365,6 +365,9 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       { mode: 0o600 },
     )
   }
+  // Readiness uses the native model/effort catalog even when the session was
+  // started with an explicit model. Prime it before observing the first frame.
+  await loadAntigravityModels().catch(() => diagnostic('model catalog unavailable'))
   const drain = (required = false) => {
     const owner = conversation
     try {
@@ -1267,6 +1270,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
     attachOutputDebounce(session)
     wireInteractiveLifecycle(launch, session)
     if (config.resumeConversationId) adopt({ conversationId: config.resumeConversationId })
+    // Readiness uses the native model/effort catalog even for an explicit model.
     if (!config.model)
       // The model list first: an effort level waiting for the model needs its variants.
       void Promise.all([loadAntigravityDefaultModel(), loadAntigravityModels().catch(() => null)])

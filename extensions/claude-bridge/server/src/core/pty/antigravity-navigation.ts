@@ -159,7 +159,8 @@ export class AntigravityNavigation {
         request.result = { outcome: to === request.from ? 'applied' : 'new-conversation', to }
       } else {
         const interacting = this.terminal.buffer.active.type === 'alternate' || (request.root && !request.textDelivered)
-        const deadline = !interacting && now - (request.returnedAt ?? request.deliveredAt) >= 120_000
+        const deadline =
+          !interacting && (!request.opened || returned) && now - (request.returnedAt ?? request.deliveredAt) >= 120_000
         const quiet = returned && drained && !request.root && now - request.quietAt! >= 5000
         if (!deadline && !quiet) return
         request.result = { outcome: quiet && request.opened ? 'unchanged' : 'unconfirmed', to: request.from }

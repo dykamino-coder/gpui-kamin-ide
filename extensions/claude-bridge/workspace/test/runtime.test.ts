@@ -172,8 +172,8 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   if (lifecycle === 'detach then shutdown') {
     const activeTab = (await invoke('tab:get-active')).result
     const send = (channel: string, args: unknown[]) => a.send(JSON.stringify({ kind: 'send', channel, args }))
-    // Exercise the actual host callback and persisted shared draft, before the
-    // browser renderer sees a receipt. A renderer-only snapshot guard is too late.
+    // Exercise the upstream callback while every browser is disconnected.
+    // The host must retain the receipt without deciding to restore a draft.
     const rejectedText = 'one\ntwo\nthree\nfour'
     send('pty-submit-text', [activeTab, rejectedText, 'offline-refusal'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'offline-refusal')
@@ -209,7 +209,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.equal(peer!.readyState, WebSocket.OPEN, 'Socket loss must keep the upstream connection')
     assert.match(JSON.stringify((await tool('Read', { file_path: file })).result), /after/)
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'offline-refusal', text: rejectedText,
-      state: 'cancelled', rejected: true, snapshot: true }))
+      state: 'cancelled', rejected: true }))
     peer!.send(JSON.stringify({ type: 'streaming:delta', msgId: 'stream-turn', blockIdx: 0, appendText: ' during absence', kind: 'text' }))
     peer!.send(JSON.stringify({ type: 'jsonl:entries', entries: [
       { type: 'user', uuid: 'native-history', _ord: 0, message: { role: 'user', content: 'message once' } },
@@ -223,7 +223,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     a.on('message', raw => { framesA.push(JSON.parse(raw.toString())); eventsA.emit('frame') })
     await once(a, 'open')
     assert.equal((await invoke('tab:list')).result.length, 3)
-    assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, '', 'Upstream terminal snapshot must not restore the host draft while no browser exists')
+    assert.equal((await invoke('workspace:draft:get', [activeTab])).result.value.text, '', 'A live upstream refusal unseen by every browser must not restore the host draft')
     const start = framesA.length
     send('workspace:sync', [])
     await wait(framesA, eventsA, frame => framesA.indexOf(frame) >= start && frame.channel === 'workspace:snapshot-end')
@@ -245,12 +245,12 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     send('pty-submit-text', [activeTab, rejectedText, 'live-refusal'])
     await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'session:submitText' && frame.submissionId === 'live-refusal')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
-    await wait(framesA, eventsA, frame => frame.channel === 'workspace:draft:state' && frame.args[1].value.text === rejectedText)
+    await wait(framesA, eventsA, frame => frame.channel === 'session:submission' && frame.args[1].id === 'live-refusal' && !frame.args[1].snapshot)
     const restored = (await invoke('workspace:draft:get', [activeTab])).result
-    assert.equal(restored.value.text, rejectedText, 'A new live refusal still restores its submitting workspace')
+    assert.equal(restored.value.text, '', 'Only the browser that receives the outcome may restore its draft')
     peer!.send(JSON.stringify({ type: 'session:submission', id: 'live-refusal', text: rejectedText, state: 'cancelled', rejected: true }))
     await tool('Read', { file_path: file })
-    assert.deepEqual((await invoke('workspace:draft:get', [activeTab])).result, restored, 'The live refusal restores exactly once')
+    assert.deepEqual((await invoke('workspace:draft:get', [activeTab])).result, restored, 'Repeated refusals cannot mutate the host draft')
     send('pty-submit-text', [activeTab, 'message once', 'stable-submission'])
     send('permission-response', ['reopen-permission', 'allow'])
     const permitted = await wait(upstreamFrames, upstreamEvents, frame => frame.type === 'mcp:response' && frame.requestId === 'reopen-permission')

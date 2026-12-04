@@ -64,6 +64,27 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(['idle', 'read', 'chat-picker', 'native-queue'] as const)(
+    'invalidates console arrow edits only when a native message can be reordered: %s',
+    (state) => {
+      const f = fixture(state === 'read' || state === 'native-queue')
+      if (state === 'chat-picker') {
+        f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+          accepted?.()
+          return true
+        })
+        f.queue.submit('picker', '/rewind')
+      } else if (state !== 'idle') {
+        f.queue.submit('message', 'hello')
+        f.armed[0]!()
+        if (state === 'read') f.queue.transcript([prompt('hello', 'native-message')])
+      }
+      f.queue.rawInput('\x1b[A\r')
+      expect(f.frames.some((frame) => frame.capable === false)).toBe(state === 'native-queue')
+      f.queue.close()
+    },
+  )
+
   it('retains root navigation ownership while admitting text and refusing another navigation after reload', () => {
     const f = fixture(false)
     f.session.engine = 'antigravity'

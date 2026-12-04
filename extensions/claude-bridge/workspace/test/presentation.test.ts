@@ -3,27 +3,22 @@ import { test } from 'node:test'
 import { WorkspacePresentation } from '../src/presentation.js'
 
 for (const local of [true, false]) for (const snapshot of [true, false])
-test(`first refusal restores only its sender's draft (local=${local}, snapshot=${snapshot})`, () => {
-  const restored: unknown[] = []
-  const state = new WorkspacePresentation(() => {}, undefined, undefined,
-    (tab, text) => restored.push([tab, text]))
+test(`host retains refusal as a snapshot without restoring browser drafts (local=${local}, snapshot=${snapshot})`, () => {
+  const state = new WorkspacePresentation(() => {})
   const refusal = { kind: 'event', channel: 'session:submission',
     args: ['tab', { id: 'rejected', text: 'one\ntwo\nthree\nfour', state: 'cancelled', rejected: true, snapshot }] } as const
   if (local) state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', refusal.args[1].text, 'rejected'] })
   state.observe({ ...refusal, args: [...refusal.args] })
   state.observe({ ...refusal, args: [...refusal.args] })
   state.snapshot(); state.snapshot()
-  assert.deepEqual(restored, local && !snapshot ? [['tab', 'one\ntwo\nthree\nfour']] : [])
-  // A reconnect snapshot consumes terminal state, never turning a duplicate
-  // live event into a new refusal (the host runs before webview draft handling).
+  // The host has no draft writer: only the originating browser can decide
+  // whether it saw a live outcome. Reconnects replay terminal state as snapshots.
   state.observe({ ...refusal, args: ['tab', { ...refusal.args[1], snapshot: false }] })
-  assert.equal(restored.length, local && !snapshot ? 1 : 0)
-  const count = restored.length
   assert.ok(state.snapshot().filter(frame => frame.channel === 'session:submission').every(frame => (frame.args as any)[1].snapshot))
   state.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'cancelled text', 'cancelled'] })
   state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id: 'cancelled', state: 'cancelled' }] })
   state.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { ...refusal.args[1], id: 'cancelled' }] })
-  assert.equal(restored.length, count, 'Cancel must not restore a later refusal')
+  assert.ok(state.snapshot().filter(frame => frame.channel === 'session:submission').every(frame => (frame.args as any)[1].snapshot))
 })
 
 test('INC-2026-0077 clears a resolved permission across views before transport acknowledgement', () => {

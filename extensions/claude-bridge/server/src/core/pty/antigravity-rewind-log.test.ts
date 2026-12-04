@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AntigravityRewindLog } from './antigravity-rewind-log'
 import { AntigravityNavigation } from './antigravity-navigation'
 
+vi.mock('./antigravity-catalog', async (original) => ({
+  ...(await original<object>()),
+  lastAntigravityModels: () => [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' }],
+}))
+
 const old = 'ccc16cda-e1a6-43d7-b5b2-1fc161522b24'
 const next = 'cb898622-6ba0-4ecc-93f1-58fc13def060'
 const foreign = '30af9b66-c0a6-40a8-95d3-85658961ef92'
@@ -190,9 +195,28 @@ describe('process-owned rewind provenance', () => {
     f.log.arm(old)
     fs.writeFileSync(f.file, '')
     expect(f.log.poll()).toBeUndefined()
+    expect(f.log.caughtUp).toBe(false)
     f.append(stop + start() + create() + stream())
     expect(f.log.poll()).toBeUndefined()
   })
+
+  it.each(['missing at arm', 'removed', 'partial line'])(
+    'does not classify an unreadable source as drained: %s',
+    (state) => {
+      const f = fixture()
+      if (state === 'missing at arm') fs.unlinkSync(f.file)
+      f.log.arm(old, 'owner')
+      if (state === 'removed') fs.unlinkSync(f.file)
+      if (state === 'partial line') f.rawAppend('I1204 partial')
+      expect(f.log.poll()).toBeUndefined()
+      expect(f.log.caughtUp).toBe(false)
+      fs.writeFileSync(f.file, '')
+      f.log.poll()
+      expect(f.log.caughtUp).toBe(false)
+      f.log.arm(old, 'next')
+      expect(f.log.caughtUp).toBe(true)
+    },
+  )
 
   it.each(['rewind', 'resume'] as const)('rejects delayed records of an earlier %s to the same UUID', (kind) => {
     const f = fixture()
