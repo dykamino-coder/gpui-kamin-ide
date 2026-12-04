@@ -12,6 +12,8 @@ export class WebviewRestoration {
   private readonly running = new Map<PersistedPanel, { registration: Registration; cancel: () => void }>()
   private readonly serializers = new Map<string, Registration>()
   private ready = false
+  private activate: ((viewType: string) => Promise<void>) | undefined
+  private readonly activating = new Set<string>()
 
   constructor(saved: PersistedPanel[], private readonly create: (entry: PersistedPanel, registration: Registration) => Attempt) {
     this.pending = new Set(saved)
@@ -39,7 +41,18 @@ export class WebviewRestoration {
     } }
   }
 
-  restore(): void {
+  replace(saved: PersistedPanel[]): void {
+    for (const [entry, attempt] of this.running) {
+      this.running.delete(entry)
+      attempt.cancel()
+    }
+    this.pending.clear()
+    for (const entry of saved) this.pending.add(entry)
+    if (this.ready) this.retry()
+  }
+
+  restore(activate?: (viewType: string) => Promise<void>): void {
+    if (activate) this.activate = activate
     this.ready = true
     this.retry()
   }
@@ -48,6 +61,14 @@ export class WebviewRestoration {
     for (const entry of this.pending) {
       if (viewType !== undefined && entry.viewType !== viewType) continue
       const registration = this.serializers.get(entry.viewType)
+      if (!registration && this.activate && !this.activating.has(entry.viewType)) {
+        this.activating.add(entry.viewType)
+        void this.activate(entry.viewType).then(() => {
+          // Registration itself retries; no loop if activation supplied no serializer.
+          if (this.serializers.has(entry.viewType)) this.retry(entry.viewType)
+        }).catch((error: unknown) => { console.warn("webview: activation failed", entry.viewType, error) })
+          .finally(() => { this.activating.delete(entry.viewType) })
+      }
       if (!registration || this.running.has(entry)) continue
       let attempt: Attempt | undefined
       const running = { registration, cancelled: false, cancel: (): void => { running.cancelled = true; attempt?.finish(false) } }

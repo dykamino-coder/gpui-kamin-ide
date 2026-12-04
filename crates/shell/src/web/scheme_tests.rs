@@ -60,6 +60,14 @@ fn host_audit_state_survives_document_rebuild_and_rejects_stale_writes() {
             .unwrap()
             .contains("window.__kaminInitialState=null;")
     );
+    assert!(handle_inbound(
+        json!({"__view":id,"__kaminState":true,"document":second,"sequence":2}).to_string()
+    ));
+    assert!(
+        document(id)
+            .0
+            .contains("window.__kaminInitialState=undefined;")
+    );
     stage_html(
         "host-audit-other-state",
         vscode_api_shim("host-audit-other-state"),

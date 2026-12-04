@@ -1,13 +1,11 @@
 //! Единственный владелец HTML-кэша: поставщик и поколение разрешают публикацию,
 //! ревизия отменяет устаревшие I/O. Диск обслуживает один поток, никогда кадр UI.
-
 use super::events::TermEvent;
 use crate::host_link::ShellEvent;
 use serde_json::Value;
 use smol::channel::Sender;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
-
 #[derive(Clone, Debug, PartialEq)]
 struct Stamp {
     provider: String,
@@ -22,16 +20,17 @@ pub(crate) struct HtmlCache {
 enum Job {
     Load(String, Stamp, Sender<ShellEvent>),
     Save(String),
+    Forget(String, String),
     #[cfg(test)]
     Pause(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
-
+#[path = "webview_html_paths.rs"]
+mod paths;
 #[path = "webview_html_storage.rs"]
 mod storage;
 #[path = "webview_html_worker.rs"]
 mod worker;
 use worker::{Queue, start_worker};
-
 fn owner() -> &'static (Arc<HtmlCache>, Queue) {
     static OWNER: OnceLock<(Arc<HtmlCache>, Queue)> = OnceLock::new();
     OWNER.get_or_init(|| {
@@ -47,7 +46,6 @@ fn owner() -> &'static (Arc<HtmlCache>, Queue) {
         (cache, tx)
     })
 }
-
 impl HtmlCache {
     fn begin(&self, id: &str, provider: &str, generation: &str) -> Option<Stamp> {
         let mut current = self.current.lock().unwrap();
@@ -161,7 +159,7 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
         if let Some(provider) = provider {
             let (cache, jobs) = owner();
             cache.forget(id, provider, || {
-                jobs.forget(id);
+                jobs.forget(id, provider);
                 super::connect::dynamic_webviews()
                     .lock()
                     .unwrap()
@@ -239,3 +237,6 @@ fn prepare(id: &str, html: &str) -> String {
 mod tests;
 #[cfg(test)]
 pub(crate) use tests::verify_cache_revisions;
+#[cfg(test)]
+#[path = "webview_html_lifecycle_tests.rs"]
+mod lifecycle_tests;

@@ -324,6 +324,10 @@ export class ExtensionLoader {
     await this.activation.fireEvent(`onLanguage:${languageId}`)
   }
 
+  async activateByWebviewPanel(viewType: string): Promise<void> {
+    await this.activation.fireEvent(`onWebviewPanel:${viewType}`)
+  }
+
   /** Run the activation pass. `*` and `onStartupFinished` fire IMMEDIATELY and
    *  do NOT wait for the workspace listing: extensions that activate on those
    *  events (claude-bridge and its webview views among them) have nothing to do

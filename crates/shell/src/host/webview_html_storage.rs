@@ -2,18 +2,6 @@
 use super::*;
 
 impl HtmlCache {
-    pub(super) fn path(&self, id: &str, provider: &str) -> std::path::PathBuf {
-        // Однозначная кодировка без разделителей, компоненты короче лимита Windows.
-        let key = format!("{}\0{provider}\0{id}", env!("CARGO_PKG_VERSION"));
-        let key: String = key.bytes().map(|b| format!("{b:02x}")).collect();
-        key.as_bytes()
-            .chunks(100)
-            .fold(self.root.join("webview-html-v2"), |path, part| {
-                path.join(std::str::from_utf8(part).unwrap())
-            })
-            .join("snapshot.json")
-    }
-
     pub(super) fn load(
         &self,
         id: &str,
@@ -34,7 +22,8 @@ impl HtmlCache {
                 return Ok(());
             }
         }
-        let path = self.path(id, &stamp.provider);
+        let path = self.read_path(id, &stamp.provider)?;
+        let Some(path) = path else { return Ok(()) };
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -82,7 +71,12 @@ impl HtmlCache {
             Ok::<_, std::io::Error>(())
         })();
         if tmp.exists() {
-            let _ = std::fs::remove_file(&tmp);
+            if let Err(error) = std::fs::remove_file(&tmp) {
+                crate::web::startup_log(format!(
+                    "[wv:html-temp-cleanup-failed] {}: {error}",
+                    tmp.display()
+                ));
+            }
         }
         result.map_err(|e| format!("write {}: {e}", path.display()))
     }

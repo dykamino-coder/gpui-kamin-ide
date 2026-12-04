@@ -1,6 +1,8 @@
 // Shared contracts for the webview registry and its lifecycle owners.
 import type { URI } from "vscode-uri"
 
+export type Broadcast = (channel: string, payload: unknown) => void
+
 /** `webview.options` slice (d.ts WebviewOptions). */
 export interface WebviewOptions {
   enableScripts?: boolean
@@ -46,6 +48,7 @@ export interface ViewRegistration {
 /** Read live workspace folder paths for default localResourceRoots. */
 export interface WorkspaceRootsHost {
   getFolderPath: () => string | null
+  onDidChangeFolder?: (fn: (path: string | null) => void) => () => void
 }
 
 /** `WebviewPanelSerializer` — restores a panel's content across restarts. */
@@ -58,6 +61,6 @@ export interface PersistedPanel { viewType: string; title: string; state: unknow
 
 /** Disk persistence of open panels (injected; backed by a JsonStore in the host). */
 export interface WebviewStore {
-  load: () => PersistedPanel[]
-  save: (panels: PersistedPanel[]) => void
+  load: (root?: string | null) => PersistedPanel[]
+  save: (panels: PersistedPanel[], root?: string | null) => void
 }

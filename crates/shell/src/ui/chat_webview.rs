@@ -7,6 +7,7 @@
 
 use crate::host::events::TermEvent;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value;
@@ -88,7 +89,8 @@ pub fn stage_html(view_id: &str, html: String) -> String {
         {
             return view_url(view_id);
         }
-        let rev = store.get(view_id).map(|(_, r)| r + 1).unwrap_or(1);
+        static REVISIONS: AtomicU64 = AtomicU64::new(1);
+        let rev = REVISIONS.fetch_add(1, Ordering::Relaxed);
         store.insert(view_id.to_string(), (html, rev));
     }
     // Путь = РОВНО `/{view_id}`: бандл Customize определяет свой раздел из

@@ -104,7 +104,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),
     env: buildEnvHost(deps),
-    webviewStore: { load: () => storage.loadWebviewPanels(), save: (panels) => { storage.saveWebviewPanels(panels) } },
+    webviewStore: { load: (root) => storage.loadWebviewPanels(root), save: (panels, root) => { storage.saveWebviewPanels(panels, root) } },
     sessionsHost: buildSessionsHost(deps),
   })
 

@@ -252,8 +252,8 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     webviewViewState: (id, active, visible) => { webviews.updateViewState(id, active, visible) },
     webviewDisposed: (id) => { webviews.disposeFromRenderer(id) },
     resolveWebviewView: (viewId, snapshot) => { webviews.resolveView(viewId, snapshot) },
-    restoreWebviews: () => { webviews.restore() },
-    webviewPersistState: (id, state, provider) => { webviews.persistPanelState(id, state, provider) },
+    restoreWebviews: () => { webviews.restore(type => loader.activateByWebviewPanel(type)) },
+    webviewPersistState: (id, state, provider, hasState) => { webviews.persistPanelState(id, state, provider, hasState) },
     treeGetChildren: (viewId, handle) => treeViews.getChildren(viewId, handle),
     treeReportSelection: (viewId, handles) => { treeViews.reportSelection(viewId, handles) },
     treeReportExpansion: (viewId, handle, expanded) => { treeViews.reportExpansion(viewId, handle, expanded) },
@@ -267,6 +267,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     statusBarSnapshot: () => statusBar.snapshot(),
     diagnosticsSnapshot: () => diagnostics.snapshotDtos(),
     dispose() {
+      webviews.dispose()
       subUpdate.dispose()
       sessionsApi.dispose()
       loader.unloadAll()

@@ -4,7 +4,10 @@
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock, mpsc};
+use std::sync::{Arc, LazyLock, Mutex};
+#[path = "webview_state_sync.rs"]
+mod sync;
+pub(crate) use sync::restore_panels;
 
 #[derive(Default)]
 struct Snapshot {
@@ -58,25 +61,15 @@ pub(crate) fn bootstrap(id: &str) -> String {
 }
 
 pub(crate) fn for_provider(id: &str) -> Value {
-    let saved = STATES
-        .lock()
-        .unwrap()
-        .get(id)
-        .and_then(|s| s.state.as_ref().map(|v| (s.provider.clone(), v.clone())));
-    saved.map_or(
-        Value::Null,
-        |(provider, state)| serde_json::json!({"provider": provider, "state": state.as_ref()}),
-    )
+    let states = STATES.lock().unwrap();
+    states.get(id).map_or(Value::Null, |s| match &s.state {
+        Some(state) => serde_json::json!({"provider": s.provider, "state": state.as_ref()}),
+        None => serde_json::json!({"provider": s.provider, "state": null, "hasState": false}),
+    })
 }
 
 pub(crate) fn forget(id: &str) {
     STATES.lock().unwrap().remove(id);
-}
-
-pub(crate) fn restore_panels(client: &kamin_ws::WsClient) {
-    if let Err(error) = client.request("kamin:webview:restore", vec![]) {
-        crate::web::startup_log(format!("[wv:restore-failed] {error}"));
-    }
 }
 
 pub(crate) fn receive(message: &Value) -> bool {
@@ -99,7 +92,7 @@ pub(crate) fn receive(message: &Value) -> bool {
         ));
         return false;
     }
-    let state = Arc::new(message.get("state").cloned().unwrap_or(Value::Null));
+    let state = message.get("state").cloned().map(Arc::new);
     let mut states = STATES.lock().unwrap();
     let Some(snapshot) = states.get_mut(id) else {
         return false;
@@ -108,46 +101,9 @@ pub(crate) fn receive(message: &Value) -> bool {
         return false;
     }
     snapshot.sequence = sequence;
-    snapshot.state = Some(state);
+    snapshot.state = state;
     snapshot.dirty = true;
     drop(states);
-    // Очередь создаётся один раз. Отправка в хост идёт в порядке принятых
-    // снимков, вне CEF и вне блокировки STATES.
-    static WRITER: OnceLock<mpsc::SyncSender<()>> = OnceLock::new();
-    let writer = WRITER.get_or_init(|| {
-        let (tx, rx) = mpsc::sync_channel(1);
-        std::thread::spawn(move || {
-            while rx.recv().is_ok() {
-                let dirty: Vec<_> = {
-                    let mut states = STATES.lock().unwrap();
-                    states
-                        .iter_mut()
-                        .filter_map(|(id, s)| {
-                            if !std::mem::take(&mut s.dirty) {
-                                return None;
-                            }
-                            Some((id.clone(), s.provider.clone(), s.state.clone()))
-                        })
-                        .collect()
-                };
-                if let Some(client) = crate::host_link::client() {
-                    for (id, provider, state) in dirty {
-                        client.send(
-                            "kamin:webview:persistState",
-                            vec![
-                                Value::String(id),
-                                state.as_deref().cloned().unwrap_or(Value::Null),
-                                Value::String(provider),
-                            ],
-                        );
-                    }
-                }
-            }
-        });
-        tx
-    });
-    if let Err(mpsc::TrySendError::Disconnected(_)) = writer.try_send(()) {
-        crate::web::startup_log("[wv:state-writer-stopped] snapshot retained for resolve".into());
-    }
+    sync::wake();
     true
 }

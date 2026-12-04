@@ -54,17 +54,16 @@ export function initStorage(dataDir: string): void {
 }
 
 // ── webview panels (WebviewPanelSerializer cross-restart, per-folder) ────
-export function loadWebviewPanels(): PersistedWebviewPanel[] {
-  return webviewPanelStore?.get().byFolder[folderKey() ?? ""] ?? []
+export function loadWebviewPanels(root = getWorkspaceFolder().path): PersistedWebviewPanel[] {
+  return webviewPanelStore?.get().byFolder[folderKey(root) ?? ""] ?? []
 }
-export function saveWebviewPanels(panels: PersistedWebviewPanel[]): void {
+export function saveWebviewPanels(panels: PersistedWebviewPanel[], root = getWorkspaceFolder().path): void {
   const all = webviewPanelStore?.get().byFolder ?? {}
-  webviewPanelStore?.set({ byFolder: { ...all, [folderKey() ?? ""]: panels } })
+  webviewPanelStore?.set({ byFolder: { ...all, [folderKey(root) ?? ""]: panels } })
 }
 
 /** Stable short hash of the open folder, or null when no folder is open. */
-function folderKey(): string | null {
-  const p = getWorkspaceFolder().path
+function folderKey(p = getWorkspaceFolder().path): string | null {
   return p ? createHash("sha1").update(p).digest("hex").slice(0, HASH_LEN) : null
 }
 

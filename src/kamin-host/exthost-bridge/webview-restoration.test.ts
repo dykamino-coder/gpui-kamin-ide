@@ -24,26 +24,28 @@ function endpoints(): [RpcEndpoint, RpcEndpoint] {
   return [new RpcEndpoint(port(0)), new RpcEndpoint(port(1))]
 }
 
-it("delivers the Rust snapshot and early restore through RPC to extension callbacks", async () => {
+it.each(["startup", "webview"])("delivers snapshot and restores through real RPC with %s activation", async (activation) => {
   const root = mkdtempSync(join(tmpdir(), "kamin-webview-rpc-"))
   const extensionRoot = join(root, "extensions", "fixture")
   mkdirSync(extensionRoot, { recursive: true })
   writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({
-    publisher: "audit", name: "restoration", version: "1.0.0", main: "extension.cjs", activationEvents: ["*"],
+    publisher: "audit", name: "restoration", version: "1.0.0", main: "extension.cjs", activationEvents: activation === "startup" ? ["*"] : ["onWebviewPanel:audit.panel"],
   }))
   // Registration is deliberately late: restore reaches the real host first.
   writeFileSync(join(extensionRoot, "extension.cjs"), `
     const vscode = require('vscode');
     exports.activate = async context => {
       const received = { views: [], panels: [] };
-      context.subscriptions.push(vscode.commands.registerCommand('audit.register', () => {
+      const register = () => {
         context.subscriptions.push(vscode.window.registerWebviewViewProvider('audit.form', {
           resolveWebviewView(view, context) { received.views.push(context.state); }
         }));
         context.subscriptions.push(vscode.window.registerWebviewPanelSerializer('audit.panel', {
-          deserializeWebviewPanel(panel, state) { received.panels.push(state); }
+          deserializeWebviewPanel(panel, state) { received.panels.push(state); panel.webview.html = 'restored-without-command'; }
         }));
-      }));
+      };
+      ${activation === "webview" ? "register();" : ""}
+      context.subscriptions.push(vscode.commands.registerCommand('audit.register', register));
       context.subscriptions.push(vscode.commands.registerCommand('audit.received', () => received));
     };
   `)
@@ -58,8 +60,9 @@ it("delivers the Rust snapshot and early restore through RPC to extension callba
       onChange: () => ({ dispose() { /* fixture */ } }), onActiveChange: () => ({ dispose() { /* fixture */ } }),
     },
   }
+  const publications: unknown[] = []
   const host = await startExtHost({
-    builtinDir: join(root, "extensions"), userExtDir: join(root, "empty"), broadcast: () => undefined,
+    builtinDir: join(root, "extensions"), userExtDir: join(root, "empty"), broadcast: (_method, payload) => { publications.push(payload) },
     showMessage: () => Promise.resolve(undefined), showInputBox: () => Promise.resolve(undefined), showQuickPick: () => Promise.resolve(null),
     showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false),
     readClipboard: () => Promise.resolve(""), emitOutputEvent: () => undefined,
@@ -83,10 +86,19 @@ it("delivers the Rust snapshot and early restore through RPC to extension callba
       return handler(...params)
     }
     await call("kamin:webview:restore")
-    await host.executeCommand("audit.register")
+    if (activation === "startup") await host.executeCommand("audit.register")
+    await expect.poll(() => publications).toContainEqual(expect.objectContaining({ html: "restored-without-command" }))
     await call("kamin:webviewView:resolve", "audit.form", { provider: extensionRoot, state: { draft: "from Rust" } })
     await expect.poll(() => host.executeCommand("audit.received")).toEqual({
       views: [{ draft: "from Rust" }], panels: [{ panelDraft: "saved" }],
+    })
+    for (const hasState of [true, false]) {
+      await call("kamin:webview:persistState", "audit.form", null, extensionRoot, hasState)
+      await call("kamin:webview:closed", "audit.form")
+      await call("kamin:webviewView:resolve", "audit.form")
+    }
+    await expect.poll(() => host.executeCommand("audit.received")).toEqual({
+      views: [{ draft: "from Rust" }, null, undefined], panels: [{ panelDraft: "saved" }],
     })
   } finally {
     host.dispose()

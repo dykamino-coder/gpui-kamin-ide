@@ -3,29 +3,17 @@
 import { randomUUID } from "node:crypto"
 import { EventEmitter } from "./shared.js"
 import { EarlyViewMessages } from "./webview-early.js"
-import { splitCreateOptions } from "./webview-options.js"
+import { splitCreateOptions, viewColumnOf } from "./webview-options.js"
 import { WebviewPostQueue } from "./webview-post-queue.js"
 import { WebviewRestoration } from "./webview-restoration.js"
-import type { CreateWebviewOptions, PanelControls, PersistedPanel, ViewRegistration, WebviewOptions, WebviewPanelSerializerLike, WebviewStore, WebviewViewProvider, WorkspaceRootsHost } from "./webview-types.js"
+import type { Broadcast, CreateWebviewOptions, PanelControls, PersistedPanel, ViewRegistration, WebviewOptions, WebviewPanelSerializerLike, WebviewStore, WebviewViewProvider, WorkspaceRootsHost } from "./webview-types.js"
 export type { CreateWebviewOptions, PersistedPanel, WebviewOptions, WebviewPanelOptions, WebviewStore } from "./webview-types.js"
 import { asWebviewUriFor, resolveRoots, WEBVIEW_CSP_SOURCE } from "./webview-uris.js"
+import { WebviewWorkspace } from "./webview-workspace.js"
 
 // NOTE(multi-window): `broadcast` fans out to every connected renderer, so a
 // panel renders in all windows. Single-window is the architectural invariant
 // today (same as the B5b-2b editor write path); revisit for multi-window.
-type Broadcast = (channel: string, payload: unknown) => void
-
-const VIEW_COLUMN_ONE = 1
-
-/** vscode ShowOptions: a ViewColumn number or `{ viewColumn, preserveFocus }`. */
-function viewColumnOf(showOptions: unknown): number {
-  if (typeof showOptions === "number") return showOptions
-  if (showOptions && typeof showOptions === "object" && "viewColumn" in showOptions) {
-    const v = (showOptions).viewColumn
-    if (typeof v === "number") return v
-  }
-  return VIEW_COLUMN_ONE
-}
 
 /** The `webview-${n}` id used as the panel's renderer tab key (`webview://id`). */
 const idOf = (n: number): string => `webview-${String(n)}`
@@ -55,13 +43,15 @@ export class Webviews {
   // Relay queue for postMessage — coalescing, frame cap, ordering vs other
   // broadcasts, purge-on-close. See webview-post-queue.ts.
   private readonly posts: WebviewPostQueue
+  private readonly workspace: WebviewWorkspace
 
   // workspaceHost is optional so unit tests can `new Webviews(broadcast)`; when
   // absent, default localResourceRoots simply omit the workspace folder. store
   // is optional too (no cross-restart persistence in tests).
-  constructor(private readonly broadcast: Broadcast, private readonly workspaceHost?: WorkspaceRootsHost, private readonly store?: WebviewStore) {
+  constructor(private readonly broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore) {
     this.posts = new WebviewPostQueue(broadcast)
-    this.restoration = new WebviewRestoration(store?.load() ?? [], (entry, registration) => {
+    this.workspace = new WebviewWorkspace(workspaceHost, store)
+    this.restoration = new WebviewRestoration(this.workspace.load(), (entry, registration) => {
       const id = idOf(this.seq + 1)
       this.restoringIds.add(id)
       const panel = this.createPanel(entry.viewType, entry.title, 1, { enableScripts: true }, registration.extensionRoot, entry.state)
@@ -71,11 +61,21 @@ export class Webviews {
         this.persist()
       } }
     })
+    this.workspace.listen(() => {
+      this.restoration.replace([])
+      for (const id of [...this.panelMeta.keys()]) this.panels.get(id)?.hostDispose?.()
+    }, saved => { this.restoration.replace(saved) }, () => { this.persist() })
+  }
+
+  dispose(): void {
+    this.persist()
+    this.workspace.dispose()
+    this.restoration.replace([])
   }
 
   /** Write all live panels' {viewType,title,state} to disk (best-effort). */
   private persist(): void {
-    this.store?.save([...this.restoration.entries(), ...[...this.panelMeta]
+    this.workspace.save([...this.restoration.entries(), ...[...this.panelMeta]
       .filter(([id]) => !this.restoringIds.has(id)).map(([, meta]) => meta)])
   }
 
@@ -85,7 +85,8 @@ export class Webviews {
   }
 
   /** Renderer reports a panel's latest getState/setState value → persist it. */
-  persistPanelState(id: string, state: unknown, provider?: string): void {
+  persistPanelState(id: string, state: unknown, provider?: string, hasState = true): void {
+    if (!hasState) state = undefined
     const meta = this.panelMeta.get(id)
     if (!meta) {
       const registration = this.viewProviders.get(id)
@@ -97,14 +98,10 @@ export class Webviews {
   }
 
   /** Start restoration once a renderer connects; retry failed/pending entries. */
-  restore(): void {
-    this.restoration.restore()
+  restore(activate?: (viewType: string) => Promise<void>): void {
+    this.restoration.restore(activate)
   }
 
-  private workspaceRoots(): string[] {
-    const p = this.workspaceHost?.getFolderPath()
-    return p ? [p] : []
-  }
 
   /** `window.registerWebviewViewProvider(viewId, provider)` — store the provider;
    *  it's invoked when the renderer first shows the view (resolveView). */
@@ -124,10 +121,10 @@ export class Webviews {
   /** Renderer asks to show a webview VIEW (its sidebar body mounted). Resolve it
    *  once: build a webview keyed by `viewId`, call the provider (which sets
    *  `.webview.html`), and route inbound messages/lifecycle via the panels Map. */
-  resolveView(viewId: string, snapshot?: { provider: string; state: unknown }): void {
+  resolveView(viewId: string, snapshot?: { provider: string; state: unknown; hasState?: boolean }): void {
     const registration = this.viewProviders.get(viewId)
     if (!registration) throw new Error(`Webview view provider not registered: ${viewId}`)
-    if (snapshot?.provider === (registration.extensionRoot ?? "anonymous")) this.viewStates.set(viewId, snapshot.state)
+    if (snapshot?.provider === (registration.extensionRoot ?? "anonymous")) this.viewStates.set(viewId, snapshot.hasState === false ? undefined : snapshot.state)
     if (!this.resolvedViews.has(viewId)) registration.generation = randomUUID()
     const identity = { id: viewId, provider: registration.extensionRoot ?? "anonymous", generation: registration.generation }
     this.posts.broadcastAfterPosts("kamin:webviewView:identity", identity)
@@ -141,7 +138,7 @@ export class Webviews {
     const isCurrent = (): boolean => this.viewProviders.get(viewId) === registration && registration.generation === identity.generation && this.resolvedViews.has(viewId)
     const broadcast = this.posts.broadcastAfterPosts.bind(this.posts) // ordered vs queued posts
     const enqueuePost = this.posts.enqueue.bind(this.posts)
-    const roots = resolveRoots(undefined, registration.extensionRoot, this.workspaceRoots())
+    const roots = resolveRoots(undefined, registration.extensionRoot, this.workspace.roots())
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onVisibility = new EventEmitter<void>()
@@ -208,7 +205,7 @@ export class Webviews {
       if (meta) { Object.assign(meta, patch); this.persist() }
     }
     const dropMeta = (): void => { this.panelMeta.delete(id); this.panelOwner.delete(id); this.persist() }
-    const roots = resolveRoots(options.localResourceRoots, extensionRoot, this.workspaceRoots())
+    const roots = resolveRoots(options.localResourceRoots, extensionRoot, this.workspace.roots())
     const recv = new EventEmitter<unknown>()
     const onDispose = new EventEmitter<void>()
     const onViewState = new EventEmitter<unknown>()
@@ -218,7 +215,7 @@ export class Webviews {
     const webview = {
       options: webviewOptions,
       get html(): string { return state.html },
-      set html(v: string) { state.html = v; broadcast("kamin:webview:html", { id, html: v }) },
+      set html(v: string) { if (state.disposed) return; state.html = v; broadcast("kamin:webview:html", { id, html: v }) },
       postMessage: (msg: unknown): Promise<boolean> => {
         // false when the panel can't receive (disposed, or hidden with no
         // retainContextWhenHidden — its iframe is unmounted). A RETAINED hidden
@@ -248,7 +245,7 @@ export class Webviews {
       webview,
       viewType,
       get title(): string { return state.title },
-      set title(v: string) { state.title = v; updateMeta({ title: v }); broadcast("kamin:webview:title", { id, title: v }) },
+      set title(v: string) { if (state.disposed) return; state.title = v; updateMeta({ title: v }); broadcast("kamin:webview:title", { id, title: v }) },
       iconPath: undefined as unknown,
       options: panelOptions,
       get viewColumn(): number { return state.viewColumn },
@@ -257,6 +254,7 @@ export class Webviews {
       onDidChangeViewState: onViewState.event,
       onDidDispose: onDispose.event,
       reveal: (viewColumn?: number, preserveFocus?: boolean): void => {
+        if (state.disposed) return
         if (typeof viewColumn === "number") state.viewColumn = viewColumn
         broadcast("kamin:webview:reveal", { id, viewColumn: state.viewColumn, preserveFocus: preserveFocus ?? false })
       },

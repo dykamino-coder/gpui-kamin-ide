@@ -11,7 +11,7 @@ use serde_json::Value;
 use tungstenite::Message;
 
 #[test]
-fn host_audit_startup_requests_panel_restore_before_hydration() {
+fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
     let _serial = super::view_resolution::serial_test();
     super::super::host_link::view_resolution()
         .lock()
@@ -22,6 +22,23 @@ fn host_audit_startup_requests_panel_restore_before_hydration() {
         port: listener.local_addr().unwrap().port(),
         token: "audit-startup".into(),
     };
+    let view = "host-audit-offline-ack";
+    super::webview_state::bind(view, "audit-owner");
+    super::webview_state::begin_document(view);
+    let bootstrap = super::webview_state::bootstrap(view);
+    let document: u64 = bootstrap
+        .split("window.__kaminDocument=")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(super::webview_state::receive(
+        &serde_json::json!({"__view":view,"document":document,"sequence":1,"state":"offline"})
+    ));
+    std::thread::sleep(Duration::from_millis(100));
     let (seen_tx, seen_rx) = std::sync::mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let dead = stop.clone();
@@ -31,6 +48,9 @@ fn host_audit_startup_requests_panel_restore_before_hydration() {
             .set_read_timeout(Some(Duration::from_millis(20)))
             .unwrap();
         let mut ws = tungstenite::accept(stream).unwrap();
+        let mut held_restore = None;
+        let mut hydration = std::collections::HashSet::new();
+        let mut persisted = 0;
         while !dead.load(Ordering::SeqCst) {
             let text = match ws.read() {
                 Ok(Message::Text(text)) => text,
@@ -45,15 +65,35 @@ fn host_audit_startup_requests_panel_restore_before_hydration() {
                 }
                 Err(_) => break,
             };
-            let Ok(RpcFrame::Req { id, method, .. }) = serde_json::from_str(&text) else {
+            let Ok(RpcFrame::Req { id, method, params }) = serde_json::from_str(&text) else {
                 continue;
             };
-            let _ = seen_tx.send(method);
+            let _ = seen_tx.send((method.clone(), params.clone()));
+            if method == "kamin:webview:restore" && held_restore.is_none() && hydration.len() < 2 {
+                held_restore = Some(id);
+                continue;
+            }
+            if matches!(
+                method.as_str(),
+                "kamin:sessions:list" | "kamin:workspace:get"
+            ) {
+                hydration.insert(method.clone());
+            }
+            let is_state = method == "kamin:webview:persistState"
+                && params.first().and_then(Value::as_str) == Some(view);
+            if is_state {
+                persisted += 1;
+                if persisted == 2 {
+                    super::webview_state::receive(
+                        &serde_json::json!({"__view":view,"document":document,"sequence":2,"state":"newer-than-ack"}),
+                    );
+                }
+            }
             let response = RpcFrame::Res {
                 id,
-                ok: true,
+                ok: !is_state || persisted != 1,
                 value: Some(Value::Null),
-                error: None,
+                error: (is_state && persisted == 1).then(|| "transient persist failure".into()),
             };
             if ws
                 .send(Message::text(serde_json::to_string(&response).unwrap()))
@@ -61,13 +101,43 @@ fn host_audit_startup_requests_panel_restore_before_hydration() {
             {
                 break;
             }
+            if hydration.len() == 2 {
+                if let Some(id) = held_restore.take() {
+                    let response = RpcFrame::Res {
+                        id,
+                        ok: false,
+                        value: None,
+                        error: Some("transient restore failure".into()),
+                    };
+                    ws.send(Message::text(serde_json::to_string(&response).unwrap()))
+                        .unwrap();
+                }
+            }
         }
     });
     let state = HostState::default();
     state.set(endpoint.clone());
     let (tx, _rx) = smol::channel::unbounded();
     super::connect::connect_ws(endpoint, tx, state.clone());
-    let first_request = seen_rx.recv_timeout(Duration::from_secs(10));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut requests = Vec::new();
+    while Instant::now() < deadline {
+        if let Ok(request) = seen_rx.recv_timeout(Duration::from_millis(20)) {
+            requests.push(request);
+        }
+        let restored = requests
+            .iter()
+            .filter(|(m, _)| m == "kamin:webview:restore")
+            .count()
+            >= 2;
+        let state = requests.iter().any(|(m, p)| {
+            m == "kamin:webview:persistState"
+                && p.get(1) == Some(&serde_json::json!("newer-than-ack"))
+        });
+        if restored && state {
+            break;
+        }
+    }
     // Закрываем только свой сервер; повтор к этому endpoint уже запрещён.
     state.set(HostEndpoint {
         port: 0,
@@ -80,5 +150,27 @@ fn host_audit_startup_requests_panel_restore_before_hydration() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(crate::host_link::client().is_none());
-    assert_eq!(first_request.unwrap(), "kamin:webview:restore");
+    super::webview_state::forget(view);
+    for method in ["kamin:sessions:list", "kamin:workspace:get"] {
+        assert!(
+            requests.iter().any(|(m, _)| m == method),
+            "restore blocked {method}: {requests:?}"
+        );
+    }
+    assert!(
+        requests
+            .iter()
+            .filter(|(m, _)| m == "kamin:webview:restore")
+            .count()
+            >= 2,
+        "restore was not retried on the same connection: {requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|(m, p)| m == "kamin:webview:persistState"
+                && p.get(1) == Some(&serde_json::json!("newer-than-ack"))
+                && p.get(3) == Some(&Value::Bool(true))),
+        "offline/rejected/racing snapshot was lost: {requests:?}"
+    );
 }
