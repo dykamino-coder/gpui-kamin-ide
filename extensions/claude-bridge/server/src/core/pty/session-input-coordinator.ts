@@ -400,6 +400,10 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
     queued.prepare = undefined
   }
 
+  // Clearing or pasting can already paint native command completion. Capture
+  // ownership before any transaction write, not after our own UI appears.
+  const surface = inputSurfaces.get(session)
+  const boundary = surface && { ...surface }
   const active: ActiveSubmission = {
     ...queued,
     clearTimer: null,
@@ -440,10 +444,6 @@ function startSubmission(session: PtySession, state: SessionInputState, queued: 
       let submitted = false
       if (session.state === 'running') {
         try {
-          // The Enter may synchronously paint its own picker. Ownership is
-          // determined by the screen before delivery, never its resulting UI.
-          const surface = inputSurfaces.get(session)
-          const boundary = surface && { ...surface }
           session.pty.write(active.submitKey ?? '\r')
           active.fired = true
           state.promptReady = false

@@ -94,30 +94,35 @@ describe('PTY input coordinator', () => {
     },
   )
 
-  it.each(['claude', 'codex', 'antigravity'] as const)(
-    '%s captures the input owner before Enter can paint its own selection',
-    (engine) => {
-      const f = fakePty()
-      f.session.engine = engine
-      const before = { kind: 'composer' as const, revision: 2, panel: 0, returned: 0, draft: '' }
-      reconcileSessionInputSurface(f.session, before)
-      const write = f.session.pty.write.bind(f.session.pty)
-      f.session.pty.write = (data) => {
-        write(data)
-        if (data === '\r') {
-          reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 3, panel: 1, returned: 0 })
-        }
+  it.each(
+    (['claude', 'codex', 'antigravity'] as const).flatMap((engine) =>
+      ['clear', 'paste', 'enter'].map((phase) => ({ engine, phase })),
+    ),
+  )('$engine captures the input owner before $phase can paint its own selection', ({ engine, phase }) => {
+    const f = fakePty()
+    f.session.engine = engine
+    const before = { kind: 'composer' as const, revision: 2, panel: 0, returned: 0, draft: '' }
+    reconcileSessionInputSurface(f.session, before)
+    const write = f.session.pty.write.bind(f.session.pty)
+    f.session.pty.write = (data) => {
+      write(data)
+      if (
+        (phase === 'clear' && data === '\x15') ||
+        (phase === 'paste' && data.startsWith('\x1b[200~')) ||
+        (phase === 'enter' && data === '\r')
+      ) {
+        reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 3, panel: 1, returned: 0 })
       }
-      const accepted = vi.fn()
-      const prepared = vi.fn()
-      submitCoordinatedText(f.session, '/rewind', accepted, () => ({ text: '/rewind', accepted: prepared }))
-      finishSubmission(f, '/rewind')
-      expect(prepared).toHaveBeenCalledOnce()
-      expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
-      expect(accepted.mock.calls[0]![1]).not.toBe(before)
-      clearSessionInputState(f.session)
-    },
-  )
+    }
+    const accepted = vi.fn()
+    const prepared = vi.fn()
+    submitCoordinatedText(f.session, '/rewind', accepted, () => ({ text: '/rewind', accepted: prepared }))
+    finishSubmission(f, '/rewind')
+    expect(prepared).toHaveBeenCalledOnce()
+    expect(accepted).toHaveBeenCalledExactlyOnceWith(true, before)
+    expect(accepted.mock.calls[0]![1]).not.toBe(before)
+    clearSessionInputState(f.session)
+  })
 
   it('a returned nonempty native draft remains owned by the user', () => {
     const f = fakePty()

@@ -74,7 +74,7 @@ export class AntigravityNavigation {
       this.request = { id, from, target, opened: false, deliveredAt: Date.now(), revision, panel }
       this.progress(id, false)
       // Output may already contain this request's picker. Compare it to the
-      // pre-Enter owner, not to an asynchronous post-delivery snapshot.
+      // pre-transaction owner, not to an asynchronous post-delivery snapshot.
       this.refresh()
     }
     if (boundary) arm(boundary)
