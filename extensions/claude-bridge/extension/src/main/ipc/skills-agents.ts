@@ -44,21 +44,22 @@ function resolvePluginComponentPath(pluginRoot: string, ref: string): string | n
 }
 
 export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
-  function skillRoots(): SkillRoots {
-    const cwd = ctx.getUserCwd()
+  function skillRoots(cwd = ctx.getUserCwd()): SkillRoots {
     return {
       projectClaudeDir: cwd ? path.join(cwd, '.claude') : null,
       userClaudeDir: path.join(os.homedir(), '.claude'),
     }
   }
 
-  // Кэш skills:list: полный рекурсивный обход ~/.claude/plugins + команд + skills
-  // (сотни-тысячи readFile) стоил ~10с и запускался ЗАНОВО на КАЖДОЙ открытой
-  // странице настроек (useInit каждой customize-вью). Держим последний
-  // результат + дедуп конкурентных вызовов (один in-flight промис): страницы
-  // настроек, открываемые подряд, переиспользуют один скан. TTL 30с — свежий
-  // плагин/скилл подхватится при следующем открытии после протухания.
-  ipcMain.handle('skills:list', async () => {
+  // Settings views share a 30-second scan and deduplicate concurrent requests.
+  // Conversation requests bypass this cache and use their own project directory.
+  ipcMain.handle('skills:list', async (_event, tabId?: string) => {
+    // Conversation help always scans this conversation, without the settings cache.
+    if (tabId !== undefined) {
+      const tab = ctx.getTabManager()?.getTab(tabId)
+      if (!tab) throw new Error('Conversation is no longer available.')
+      return scanSkills(tab.config.cwd ?? null)
+    }
     const now = Date.now()
     if (skillsCache && now - skillsCache.at < SKILLS_TTL_MS) return skillsCache.rows
     if (skillsInFlight) return skillsInFlight
@@ -73,7 +74,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     return request
   })
 
-  async function scanSkills(): Promise<unknown[]> {
+  async function scanSkills(cwd = ctx.getUserCwd()): Promise<unknown[]> {
     type SkillRow = {
       name: string
       fileName: string
@@ -124,7 +125,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     }
 
     async function safeReadFile(p: string): Promise<string | null> {
-      try { return await fs.promises.readFile(p, 'utf-8') } catch { return null }
+      try { return await fs.promises.readFile(p, 'utf-8') } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error }
     }
 
     const enabledPlugins = await loadEnabledPluginsMap()
@@ -132,7 +133,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     async function scanSkillDirs(skillsDir: string, source: string): Promise<SkillRow[]> {
       let dirs: import('fs').Dirent[]
       try { dirs = (await fs.promises.readdir(skillsDir, { withFileTypes: true })).filter(d => d.isDirectory()) }
-      catch { return [] }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
       const rows = await Promise.all(dirs.map(async (d): Promise<SkillRow | null> => {
         const skillMd = path.join(skillsDir, d.name, 'SKILL.md')
         const content = await safeReadFile(skillMd)
@@ -142,14 +143,14 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       return rows.filter((r): r is SkillRow => r !== null)
     }
 
-    const { projectClaudeDir, userClaudeDir } = skillRoots()
+    const { projectClaudeDir, userClaudeDir } = skillRoots(cwd)
     const projectPromise = (async (): Promise<SkillRow[]> => {
       if (!projectClaudeDir) return []
       // Legacy `.claude/commands/*.md` still load in the CLI next to skills.
       const commandsDir = path.join(projectClaudeDir, 'commands')
       let files: string[] = []
       try { files = (await fs.promises.readdir(commandsDir)).filter(f => f.endsWith('.md')) }
-      catch { /* no dir */ }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
       const [commands, skills] = await Promise.all([
         Promise.all(files.map(async (f): Promise<SkillRow | null> => {
           const filePath = path.join(commandsDir, f)
@@ -168,14 +169,13 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
     const pluginsPromise = (async (): Promise<SkillRow[]> => {
       const raw = await safeReadFile(pluginsFile)
       if (!raw) return []
-      let data: any
-      try { data = JSON.parse(raw) } catch { return [] }
+      const data = JSON.parse(raw)
       if (data.version !== 2 || !data.plugins) return []
 
       async function scanCommandsDir(dir: string, prefix = ''): Promise<{ relName: string; filePath: string }[]> {
         let entries: import('fs').Dirent[]
         try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) }
-        catch { return [] }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
         const nested = await Promise.all(entries.map(async (e) => {
           if (e.isDirectory()) {
             return scanCommandsDir(path.join(dir, e.name), prefix ? `${prefix}/${e.name}` : e.name)
@@ -192,7 +192,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
       async function scanSkillFiles(dir: string): Promise<string[]> {
         let entries: import('fs').Dirent[]
         try { entries = await fs.promises.readdir(dir, { withFileTypes: true }) }
-        catch { return [] }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
         const nested = await Promise.all(entries.map(async (entry): Promise<string[]> => {
           const full = path.join(dir, entry.name)
           if (entry.isDirectory()) return scanSkillFiles(full)
@@ -240,7 +240,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
             const relative = path.relative(pluginRoot, resolved)
             if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) continue
             let stat: fs.Stats
-            try { stat = await fs.promises.stat(resolved) } catch { continue }
+            try { stat = await fs.promises.stat(resolved) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
             if (stat.isDirectory()) {
               for (const filePath of await scanSkillFiles(resolved)) skillPaths.add(filePath)
             } else if (stat.isFile() && path.basename(resolved).toLowerCase() === 'skill.md') {
@@ -265,7 +265,7 @@ export function registerSkillsAgentsIPC(ctx: SkillsAgentsContext): void {
               const resolved = resolvePluginComponentPath(pluginRoot, item)
               if (!resolved) continue
               let stat: fs.Stats
-              try { stat = await fs.promises.stat(resolved) } catch { continue }
+              try { stat = await fs.promises.stat(resolved) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error }
               const declared = stat.isDirectory()
                 ? await scanCommandsDir(resolved)
                 : [{ relName: path.basename(resolved, '.md'), filePath: resolved }]

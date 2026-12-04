@@ -5,6 +5,7 @@ import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeSessionTitle } from '../../signals/tabs'
 import { serverPathVisible } from '../../signals/ui'
+import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { CliXmlContent } from './CliXmlContent'
 import { ToolResultBlock } from './ToolResultBlock'
@@ -102,10 +103,12 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   // Узкий computed вместо широкого tabs: запись tabs (флап соединения)
   // ререндерила все баблы ленты (аудит #70 D3).
   const agentColor = getAgentColor(activeSessionTitle.value)
-  const roleColor = agentColor || 'var(--accent-green)'
+  const roleColor = entry.localCommand ? 'var(--text-subtext)' : agentColor || 'var(--accent-green)'
   // Propagate the agent accent through a CSS variable so nested `.tool-name`
   // chips match the same pink/red/green hue the session's header uses.
-  const cardStyle = `border-left-color:${roleColor};--agent-color:${roleColor}`
+  const cardStyle = entry.localCommand
+    ? `border-left:none;--agent-color:${roleColor}`
+    : `border-left-color:${roleColor};--agent-color:${roleColor}`
 
   return (
     <div class="jsonl-entry jsonl-entry-assistant" style={cardStyle}>
@@ -115,7 +118,7 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
             <span class="entry-role-dot" style={`background:${roleColor}`} aria-hidden="true" />
             {entry.isSidechain
               ? <><i class="fas fa-robot" style="font-size:10px" />{' '}Assistant</>
-              : 'Assistant'}
+              : entry.localCommand ? (entry.localResponseTitle ?? 'CLI · Local command') : 'Assistant'}
           </span>
           {' '}
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
@@ -143,7 +146,9 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           defaultName={`assistant-${entry.timestamp ?? Date.now()}.md`}
         />
       </div>
-      {typeof content === 'string'
+      {entry.localCommand && typeof content === 'string'
+        ? <><div style="max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin-bottom:8px">{content}</div><OpenTerminalButton primary /></>
+        : typeof content === 'string'
         ? <JsonlTextBlock text={content} />
         : Array.isArray(content)
           ? renderContentBlocks(

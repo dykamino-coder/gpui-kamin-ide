@@ -7,13 +7,13 @@ export class PermissionConsoleFocus {
   private view?: WebviewView
 
   constructor(
-    private readonly activeClaudeSession: (tabId: string) => string | undefined,
+    private readonly activeConsoleSession: (tabId: string) => string | undefined,
     private readonly reveal: () => void,
     private readonly focus: () => void,
   ) {}
 
   request(tabId: string): void {
-    const sessionId = this.activeClaudeSession(tabId)
+    const sessionId = this.activeConsoleSession(tabId)
     if (!sessionId) return
     this.pending = { tabId, sessionId }
     this.reveal()
@@ -21,7 +21,7 @@ export class PermissionConsoleFocus {
   }
 
   private currentRequest() {
-    if (this.pending && this.activeClaudeSession(this.pending.tabId) !== this.pending.sessionId) this.pending = undefined
+    if (this.pending && this.activeConsoleSession(this.pending.tabId) !== this.pending.sessionId) this.pending = undefined
     return this.pending
   }
 

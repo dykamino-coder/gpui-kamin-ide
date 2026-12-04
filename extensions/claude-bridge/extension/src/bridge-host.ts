@@ -395,7 +395,7 @@ export class BridgeHost {
 
     // The sidebar asks to reveal the center chat panel when a session activates.
     if (opts?.onOpenPermissionConsole) ipcMain.on("bridge:open-console", (_event, id: string) => {
-      if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.getEngine() === 'claude') {
+      if (id === this.tabManager.getActiveTabId() && this.tabManager.getConnection(id)?.hasConsole()) {
         opts.onOpenPermissionConsole?.(id)
       }
     })

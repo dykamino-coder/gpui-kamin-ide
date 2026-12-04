@@ -1,3 +1,4 @@
+import { skillCommands } from '../lib/session-commands'
 import { useEffect } from 'preact/hooks'
 
 import type { KaminBridgeApi } from '../../shared/types'
@@ -73,56 +74,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat'): voi
     // the right plugin instead of silently hitting whichever one CLI loaded
     // first.
     bridge.listSkills().then(list => {
-      interface Raw { name: string; source: string; description: string; displayName?: string; argumentHint?: string }
-      const raws: Raw[] = list.map((s: any) => ({
-        name: String(s.name),
-        source: typeof s.source === 'string' ? s.source : 'user',
-        description: s.description || '',
-        displayName: typeof s.displayName === 'string' ? s.displayName : undefined,
-        argumentHint: typeof s.argumentHint === 'string' ? s.argumentHint : undefined,
-      }))
-
-      function canonicalName(r: Raw): string | null {
-        if (!r.source.startsWith('plugin:')) return null
-        const pluginName = r.source.slice('plugin:'.length)
-        const slug = r.name.replace(/\//g, ':')
-        return `${pluginName}:${slug}`
-      }
-      function shortName(r: Raw): string | null {
-        if (!r.source.startsWith('plugin:')) return r.displayName ?? r.name
-        return r.displayName ?? null
-      }
-
-      // Tally displayName collisions among plugin rows so we can fall back to
-      // the canonical form for the duplicates.
-      const shortCount = new Map<string, number>()
-      for (const r of raws) {
-        const sh = shortName(r)
-        if (sh) shortCount.set(sh, (shortCount.get(sh) ?? 0) + 1)
-      }
-
-      installedSkills.value = raws.map(r => {
-        const isPlugin = r.source.startsWith('plugin:')
-        const pluginName = isPlugin ? r.source.slice('plugin:'.length) : ''
-        const sh = shortName(r)
-        const canon = canonicalName(r)
-        let slashName: string
-        if (isPlugin) {
-          // Collision → use canonical `/<plugin>:<slug>` for unambiguous
-          // routing. Otherwise prefer the short frontmatter name, falling
-          // back to canonical if the plugin didn't supply one.
-          slashName = sh && (shortCount.get(sh) ?? 0) > 1
-            ? `/${canon}`
-            : `/${sh ?? canon}`
-        } else {
-          slashName = `/${sh}`
-        }
-        let description = isPlugin
-          ? `(${pluginName}) ${r.description || 'Plugin skill'}`
-          : (r.description || 'User skill')
-        if (r.argumentHint) description += ` (${r.argumentHint})`
-        return { name: slashName, description }
-      })
+      installedSkills.value = skillCommands(list)
     }).catch(() => { /* skills dir may not exist yet */ })
 
     // Hydrate persisted file-panel visibility + split. The width itself

@@ -3,7 +3,7 @@ import * as vscode from 'vscode'
 import { humanWindow } from '../../human-window'
 import { randomUUID } from 'node:crypto'
 import { appendStreamingText } from '../../shared/streaming-delta'
-import type { BrowserWindow } from '@kaminide/host-compat'
+import { ipcMain, type BrowserWindow } from '@kaminide/host-compat'
 import type { AgentEngine, AgentEngineInfo, ConnectionConfig, ConnectionRefusal, ConnectionState, PermissionDecision, SubmissionUpdate } from '../../shared/types'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '../../shared/types'
 import type { ClientMessage, ServerMessage } from '../../shared/mcp-protocol'
@@ -17,6 +17,7 @@ import { McpTaskExecutor } from './mcp-task-executor'
 import { mcpExecutorJournal } from './mcp-executor-journal'
 import { ClientCommands } from './client-commands'
 import { SubmissionHandoff } from './submission-handoff'
+import { SessionHelpSnapshots } from './session-help-snapshots'
 import { CHANGED_WARNING, EXPIRED_WARNING, ReconnectOutbox } from './reconnect-outbox'
 import { TranscriptMirror } from './transcript-mirror'
 import { toRendererConnectionState } from './connection-state'
@@ -161,6 +162,7 @@ const DELETION_TIMEOUT_MS = 60_000
 
 export class ConnectionManager {
   private disposed = false
+  private helpSnapshots = new SessionHelpSnapshots()
   private submissions = new SubmissionHandoff(update => this.window.webContents.send('session:submission', this.tabId, update))
   private outbox = new ReconnectOutbox(
     update => this.window.webContents.send('session:submission', this.tabId, update),
@@ -1183,15 +1185,15 @@ export class ConnectionManager {
     }
   }
 
-  submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt'): void {
+  submissionAction(id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss', dialogEpoch?: string): void {
     if (this.outbox.has(id)) {
       // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
       const held = action === 'cancel' ? this.outbox.cancel(id) : undefined
       if (held) this.window.webContents.send('session:submission', this.tabId, { id, text: held.text, state: 'cancelled', cancelable: false })
       return
     }
-    if (this.submissions.action(id, action, this.state.status === 'authenticated', (text, id) => this.submitText(text, id))) return
-    this.send({ type: 'session:submission-action', id, action })
+    if (action !== 'close-dialog' && action !== 'dismiss' && this.submissions.action(id, action, this.state.status === 'authenticated', (text, id) => this.submitText(text, id))) return
+    this.send({ type: 'session:submission-action', id, action, ...(dialogEpoch ? { dialogEpoch } : {}) })
   }
 
   resize(cols: number, rows: number): void {
@@ -1529,6 +1531,12 @@ export class ConnectionManager {
   /** The registered engines as the server last described them (agent:preferences). */
   static engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
 
+  hasConsole(): boolean {
+    const id = this.getEngine()
+    return (ConnectionManager.engines.find(info => info.id === id)?.hasConsole
+      ?? KNOWN_ENGINES.find(info => info.id === id)?.hasConsole) === true
+  }
+
   /** Where the chat's modes come from, by its engine's description. */
   private engineModes(): AgentEngineInfo['modes'] {
     const id = this.getEngine()
@@ -1742,12 +1750,22 @@ export class ConnectionManager {
 
   private dispatchMessage(msg: ServerMessage): void {
     if (this.disposed) return
+    if (msg.type === 'session:submission' && msg.localResponseKind === 'session-help' && msg.state === 'read' && !msg.localResponseTitle) {
+      const receipt = msg
+      const engine = receipt.localResponseEngine ?? this.engine ?? LEGACY_ENGINE
+      const info = ConnectionManager.engines.find(info => info.id === engine)
+        ?? KNOWN_ENGINES.find(info => info.id === engine) ?? KNOWN_ENGINES[0]
+      void this.helpSnapshots.resolve(receipt, info, () =>
+        ipcMain.invokeHandler('skills:list', { sender: this.window.webContents }, this.tabId) as Promise<Parameters<typeof import('../../../../webview/shared/session-commands').skillCommands>[0]>,
+      ).then(card => this.dispatchMessage({ ...receipt, ...card }))
+      return
+    }
     if (msg.type === 'session:handoff') {
       if (msg.sessionId === this.handoffWait?.sessionId) this.handoffWait?.finish(msg.transferable)
       return
     }
     if (msg.type === 'session:submission') {
-      this.submissions.receive(msg)
+      if (!msg.actionRejected) this.submissions.receive(msg)
       msg = { ...msg, retryable: false }
       if (msg.known) msg = { ...msg, known: [...new Set([...msg.known, ...this.submissions.tracked()])] }
     }
