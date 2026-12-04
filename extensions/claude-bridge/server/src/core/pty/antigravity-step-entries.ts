@@ -41,8 +41,10 @@ export interface StepContext {
   turnStarted(): void
   /** Whether a compaction was asked for in the chat (`/compact`) or is agy's own. */
   compactTrigger?(): 'manual' | 'auto'
-  media?: ContentBlock[]
+  resolvedMedia?: ContentBlock[]
   diagnostic(reason: string): void
+  /** Resolve only media belonging to this native conversation and step. */
+  media?(row: Record<string, unknown>): ContentBlock[]
 }
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -166,7 +168,10 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
         ...base(id(), 'user'),
         message: {
           role: 'user',
-          content: [{ type: 'text', text: userRequest(text, ctx.modeCommands) }, ...(ctx.media ?? stepMedia(row))],
+          content: [
+            { type: 'text', text: userRequest(text, ctx.modeCommands) },
+            ...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)),
+          ],
         },
       })
       return
@@ -175,7 +180,7 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       const blocks: ContentBlock[] = []
       if (typeof row.thinking === 'string' && row.thinking) blocks.push({ type: 'thinking', thinking: row.thinking })
       if (text) blocks.push({ type: 'text', text })
-      blocks.push(...(ctx.media ?? stepMedia(row)))
+      blocks.push(...(ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)))
       const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : []
       toolCalls.forEach((call, k) => {
         if (!object(call) || typeof call.name !== 'string') return
@@ -187,7 +192,9 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
       if (blocks.length)
         write({
           ...base(id(), 'assistant'),
-          message: { role: 'assistant', content: blocks, ...(model ? { model } : {}) },
+          ...(typeof row.thinkingDurationMs === 'number' ? { thinkingDurationMs: row.thinkingDurationMs } : {}),
+          ...(typeof row.thinkingExpanded === 'boolean' ? { thinkingExpanded: row.thinkingExpanded } : {}),
+          message: { id: id(), role: 'assistant', content: blocks, ...(model ? { model } : {}) },
         })
       writeUsage()
       if (status === 'ERROR') error()
@@ -240,13 +247,11 @@ export function projectStep(row: Record<string, unknown> & { type: string; statu
           message: { role: 'assistant', content: [{ type: 'tool_use', id: callId, name, input: {} }] },
         })
       }
+      const media = ctx.resolvedMedia ?? ctx.media?.(row) ?? stepMedia(row)
       const block: ToolResultBlock & { is_error?: boolean } = {
         type: 'tool_result',
         tool_use_id: callId,
-        content:
-          Array.isArray(row.media) && row.media.length
-            ? [{ type: 'text', text: result }, ...(ctx.media ?? stepMedia(row))]
-            : result,
+        content: media.length ? [{ type: 'text', text: result }, ...media] : result,
       }
       if (failed) block.is_error = true
       write({ ...base(id(), 'user'), message: { role: 'user', content: [block] } })

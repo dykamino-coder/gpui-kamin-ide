@@ -9,6 +9,8 @@ import { ThinkingBlock, thoughtLabel } from './ThinkingBlock'
 import { contentWithThinkingDuration } from './thinking-duration'
 import { mergeAssistantEntriesByMessageId } from './utils'
 import { mergeAssistantEntry } from '../../signals/merge-assistant'
+import { activeTabId } from '../../signals/tabs'
+import { setThinkingExpanded, clearThinkingExpanded } from '../../signals/thinking-display'
 
 interface VNodeLike { type: unknown; props: Record<string, unknown> & { children?: unknown } }
 
@@ -18,6 +20,17 @@ function kids(node: VNodeLike): VNodeLike[] {
 }
 
 const LONG = Array.from({ length: 400 }, (_, i) => `Synthetic reasoning line ${String(i)} with **markdown**.`).join('\n')
+
+it('follows the native thinking preference without inventing a duration', () => {
+  activeTabId.value = 'native-thinking'
+  setThinkingExpanded('native-thinking', true)
+  expect((ThinkingBlock({ thinking: 'Native text', expanded: false }) as unknown as VNodeLike).props.open).toBe(true)
+  setThinkingExpanded('native-thinking', false)
+  expect((ThinkingBlock({ thinking: 'Native text', expanded: true }) as unknown as VNodeLike).props.open).toBe(false)
+  expect(thoughtLabel()).toBe('thought')
+  clearThinkingExpanded('native-thinking')
+  activeTabId.value = null
+})
 
 it('folds the thinking under a brain row and keeps the full text inside through the assistant text renderer', () => {
   const node = ThinkingBlock({ thinking: LONG, durationMs: 4400 }) as unknown as VNodeLike

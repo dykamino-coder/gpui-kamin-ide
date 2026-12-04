@@ -1,4 +1,7 @@
 import { ENGINE_ICONS } from '../../../server/src/shared/engine-icons'
+import { ANTIGRAVITY_CHAT_COMMANDS } from '../../../server/src/shared/antigravity-chat-commands'
+import { SLASH_COMMANDS } from '../../../server/src/shared/claude-chat-commands'
+import { CODEX_CHAT_COMMANDS } from '../../../server/src/shared/codex-chat-commands'
 
 // Server URL and connection state
 export interface SessionUsageWindow {
@@ -79,6 +82,11 @@ export interface AgentEngineInfo {
   consoleModeHint: string | null
   consoleWaitsForOutput: boolean
   saysNoPlanLimits: boolean
+  /** The native CLI delegates permission enforcement to the client gateway. */
+  workspacePermissionsFollowMode?: boolean
+  immediateClarification?: boolean
+  /** Native interactive commands; absent on legacy servers. */
+  slashCommands?: readonly { name: string; description: string }[]
   /** Price table of the engine's usage lines (server shared/engine-pricing.ts); absent from older servers. */
   pricing?: 'anthropic' | 'openai' | 'google' | 'unpriced'
 }
@@ -88,24 +96,65 @@ export const LEGACY_ENGINE: AgentEngine = 'claude'
 
 /** The registry as it was before servers sent it (agent:preferences without
  *  `engines`); a newer server's list replaces it. */
-export const KNOWN_ENGINES: readonly AgentEngineInfo[] = [
+export type DescribedEngineInfo = AgentEngineInfo & {
+  slashCommands: NonNullable<AgentEngineInfo['slashCommands']>
+}
+export const KNOWN_ENGINES: readonly DescribedEngineInfo[] = [
   {
-    hasConsole: true, chatCommands: ['/help', '/compact', '/clear', '/model'], supportsUserCommands: true,
-    id: 'claude', name: 'Claude', icon: 'fa-gem', brandIcon: ENGINE_ICONS.claude, newChats: 'New chats run Claude Code', cliName: 'Claude Code',
-    modes: 'session', reportsEffort: false, consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'anthropic',
-    consoleModeHint: 'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
+    hasConsole: true,
+    chatCommands: ['/help', '/compact', '/clear', '/model'],
+    supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.claude,
+    id: 'claude',
+    name: 'Claude',
+    icon: 'fa-gem',
+    newChats: 'New chats run Claude Code',
+    cliName: 'Claude Code',
+    modes: 'session',
+    reportsEffort: false,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: 'anthropic',
+    slashCommands: SLASH_COMMANDS,
+    consoleModeHint:
+      'At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code.',
   },
   {
-    hasConsole: true, chatCommands: ['/help', '/model', '/status', '/compact'],
-    id: 'codex', name: 'ChatGPT', icon: 'fa-robot', brandIcon: ENGINE_ICONS.codex, newChats: 'New chats run ChatGPT through Codex', cliName: 'Codex',
-    modes: 'collaboration', reportsEffort: true, consoleModeHint: null, consoleWaitsForOutput: true, saysNoPlanLimits: true,
+    hasConsole: true,
+    chatCommands: ['/help', '/model', '/status', '/compact'],
+    brandIcon: ENGINE_ICONS.codex,
+    id: 'codex',
+    name: 'ChatGPT',
+    icon: 'fa-robot',
+    newChats: 'New chats run ChatGPT through Codex',
+    cliName: 'Codex',
+    modes: 'collaboration',
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: true,
+    saysNoPlanLimits: true,
+
     pricing: 'openai',
+    slashCommands: CODEX_CHAT_COMMANDS,
   },
   {
-    hasConsole: true, chatCommands: ['/help', '/model'],
-    id: 'antigravity', name: 'Antigravity', icon: 'fa-rocket', brandIcon: ENGINE_ICONS.antigravity, newChats: 'New chats run the Antigravity CLI',
-    cliName: 'Antigravity CLI', modes: 'session', reportsEffort: true, consoleModeHint: null,
-    consoleWaitsForOutput: false, saysNoPlanLimits: false, pricing: 'google',
+    hasConsole: true,
+    chatCommands: ['/help', '/model'],
+    brandIcon: ENGINE_ICONS.antigravity,
+    id: 'antigravity',
+    name: 'Antigravity',
+    icon: 'fa-rocket',
+    newChats: 'New chats run the Antigravity CLI',
+    cliName: 'Antigravity CLI',
+    modes: 'session',
+    reportsEffort: true,
+    consoleModeHint: null,
+    consoleWaitsForOutput: false,
+    saysNoPlanLimits: false,
+    pricing: 'google',
+    workspacePermissionsFollowMode: true,
+    immediateClarification: true,
+    slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
   },
 ]
 
@@ -213,8 +262,16 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
-  claudePermissions?: { available: string[]; selected?: string; requested?: string; reason?: string }
-  codexCollaboration?: { selected: 'default' | 'plan'; available: ('default' | 'plan')[] }
+  claudePermissions?: {
+    available: string[]
+    selected?: string
+    requested?: string
+    reason?: string
+  }
+  codexCollaboration?: {
+    selected: 'default' | 'plan'
+    available: ('default' | 'plan')[]
+  }
   id: string
   cwd: string
   label: string // "#1", "#2", etc.
@@ -504,7 +561,13 @@ export interface KaminBridgeApi {
   sendInput(tabId: string, data: string): void
   /** Submit a full user message via server-side paste + quiet-window Enter gate. */
   submitText(tabId: string, text: string, submissionId?: string): void
-  submissionAction(tabId: string, id: string, action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss', dialogEpoch?: string): void
+  submissionAction(
+    tabId: string,
+    id: string,
+    action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss',
+    dialogEpoch?: string,
+  ): void
+
   onSubmission(callback: (tabId: string, data: SubmissionUpdate) => void): () => void
   resize(tabId: string, cols: number, rows: number): void
   onOutput(callback: (tabId: string, data: string) => void): () => void
@@ -721,7 +784,6 @@ export interface KaminBridgeApi {
     }) => void,
   ): () => void
   openExternal(url: string): Promise<void>
-
 
   // ─── Voice input (Whisper) ──────────────────────────
   whisperTranscribe(audioBase64: string, mimeType: string): Promise<{ text?: string; error?: string }>
@@ -1037,7 +1099,6 @@ export interface KaminBridgeApi {
   // ─── Session activity (OSC spinner) ──────────────────────
   onSessionActivity(callback: (tabId: string, data: { rawTitle: string; isWorking: boolean }) => void): () => void
 
-
   // ─── FilePanel terminal (PTY) ────────────────────────
   shellsList(): Promise<
     Array<{
@@ -1107,11 +1168,15 @@ export interface KaminBridgeApi {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
 }
 
-
 /** Immutable owner and ordered attachment manifest accepted with a submission. */
 export interface SubmissionContext {
   owner: { scope: string; tabId: string; generation: number }
-  attachments: Array<{ id: string; path: string; name?: string; ownership: 'managed' | 'user' }>
+  attachments: Array<{
+    id: string
+    path: string
+    name?: string
+    ownership: 'managed' | 'user'
+  }>
 }
 export interface SubmissionRestore extends SubmissionContext {
   operationId: string
@@ -1135,7 +1200,10 @@ export interface SubmissionUpdate {
   dialogEpoch?: string
   /** Local transport refused this prompt before sending it; restore its draft. */
   rejected?: boolean
+  /** Repeated state on attach or duplicate send; never restores a draft. */
+  snapshot?: boolean
   committed?: boolean
+
   id: string
   text?: string
   state?: 'queued' | 'sending' | 'native' | 'read' | 'cancelled' | 'uncertain' | 'fallback'

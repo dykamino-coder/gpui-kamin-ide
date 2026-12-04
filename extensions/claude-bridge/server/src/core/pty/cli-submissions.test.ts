@@ -2,9 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CliSubmissions } from './cli-submissions'
 import type { SubmissionTransport } from './cli-submissions'
 import type { PtySession } from './types'
-import { driverSettles, refuseTerminalCommand, settleTerminalCommand } from './terminal-command-receipts'
-import { closeTerminalCommands } from './terminal-command-receipts'
+import {
+  cancelTerminalCommand,
+  driverSettles,
+  driverNavigation,
+  terminalCommandProgress,
+  refuseTerminalCommand,
+  settleTerminalCommand,
+} from './terminal-command-receipts'
+import { closeTerminalCommands, replayTerminalCommandReceipts } from './terminal-command-receipts'
 import { engineDrivers } from './engine-drivers'
+import { terminalDelivery } from './terminal-delivery'
+import { publishSubmission, replaySubmissionReceipts, submissionReceiptIds } from './submission-receipts'
 
 const input = vi.hoisted(() => ({
   rawInputDirty: false,
@@ -58,6 +67,33 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(['read', 'cancelled', 'rejected', 'dismissed'])(
+    'retains queue-owned %s outcome through registry churn',
+    (outcome) => {
+      const f = fixture(false)
+      if (outcome === 'cancelled') input.activeKind = 'user'
+      f.queue.submit('original', 'original text')
+      if (outcome === 'read') f.queue.transcript([prompt('original text', 'native-row')])
+      else if (outcome === 'rejected') vi.mocked(f.mod.submit).mock.calls[0]![4]!()
+      else if (outcome === 'cancelled') f.queue.action('original', 'cancel')
+      else {
+        f.queue.uncertain('original')
+        f.queue.action('original', 'dismiss')
+      }
+      const receipt = f.frames.findLast((frame) => frame.id === 'original')
+      for (let i = 0; i < 300; i++) publishSubmission(f.session, { id: `help-${i}`, text: '/help', state: 'read' })
+      f.frames.length = 0
+      for (let reconnect = 0; reconnect < 2; reconnect++) {
+        replaySubmissionReceipts(f.session)
+        expect(submissionReceiptIds(f.session)).toContain('original')
+        expect(f.frames.filter((frame) => frame.id === 'original')).toEqual([
+          { ...receipt, ...(outcome === 'dismissed' ? {} : { snapshot: true }) },
+        ])
+        f.frames.length = 0
+      }
+      f.queue.close()
+    },
+  )
   it.each(['claude', 'codex', 'antigravity'])(
     'keeps a dismissed %s receipt closed across replay, duplicate ID and late callbacks',
     (engine) => {
@@ -183,10 +219,208 @@ describe('hybrid message receipts', () => {
   })
 
   it.each(
+    engineDrivers()
+      .filter((driver) => driver.terminalCommands?.compact)
+      .map((driver) => driver.id),
+  )('%s retains the pre-Enter owner through delivery and publishes one final receipt', (engine) => {
+    const f = fixture(false)
+    f.queue.close()
+    f.session.engine = engine
+    const boundary = { kind: 'composer' as const, revision: 2, panel: 0, returned: 0, draft: '' }
+    deliver.mockImplementation((_session, _text, written) => written?.(true, boundary))
+    const delivered = vi.fn()
+    driverSettles(f.session, delivered)
+    const queue = new CliSubmissions(f.session, terminalDelivery(f.session), () => false, f.abort)
+    queue.submit('owner', '/compact')
+    expect(delivered).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'owner', inputBoundary: boundary }))
+    expect(settleTerminalCommand(f.session, 'compact', '', Date.now(), 'owner')).toBe(true)
+    expect(settleTerminalCommand(f.session, 'compact', '', Date.now(), 'owner')).toBe(false)
+    expect(f.frames.filter((row) => row.id === 'owner' && row.committed)).toHaveLength(1)
+    f.frames.length = 0
+    queue.replay()
+    replayTerminalCommandReceipts(f.session)
+    expect(f.frames.filter((row) => row.id === 'owner')).toEqual([
+      expect.objectContaining({ committed: true, snapshot: true }),
+    ])
+    queue.close()
+  })
+  it.each(['idle', 'read', 'chat-picker', 'native-queue'] as const)(
+    'invalidates console arrow edits only when a native message can be reordered: %s',
+    (state) => {
+      const f = fixture(state === 'read' || state === 'native-queue')
+      if (state === 'chat-picker') {
+        f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+          accepted?.()
+          return true
+        })
+        f.queue.submit('picker', '/rewind')
+      } else if (state !== 'idle') {
+        f.queue.submit('message', 'hello')
+        f.armed[0]!()
+        if (state === 'read') f.queue.transcript([prompt('hello', 'native-message')])
+      }
+      f.queue.rawInput('\x1b[A\r')
+      expect(f.frames.some((frame) => frame.capable === false)).toBe(state === 'native-queue')
+      f.queue.close()
+    },
+  )
+
+  it('retains root navigation ownership while admitting text and refusing another navigation after reload', () => {
+    const f = fixture(false)
+    f.session.engine = 'antigravity'
+    let owner = false
+    const deliveredText = vi.fn()
+    driverNavigation(f.session, () => (owner ? 'Навигация занята' : undefined), deliveredText)
+    driverSettles(f.session, () => {
+      owner = true
+    })
+    f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+      accepted?.()
+      return true
+    })
+    f.queue.submit('root', '/rewind')
+    terminalCommandProgress(f.session, 'root', 'Проверяем результат перемотки', true)
+    f.queue.replay()
+    f.queue.submit('other-client', '/resume')
+    expect(f.frames.at(-1)).toMatchObject({ id: 'other-client', rejected: true, warning: 'Навигация занята' })
+    f.queue.submit('text', 'new conversation text')
+    expect(deliveredText).toHaveBeenCalledOnce()
+    expect(f.mod.submit).toHaveBeenCalledTimes(2)
+    f.queue.replay()
+    expect(f.frames.filter((row) => row.id === 'root').at(-1)).toMatchObject({
+      snapshot: true,
+      warning: 'Проверяем результат перемотки',
+    })
+    expect(settleTerminalCommand(f.session, 'rewind', '', Date.now(), 'root')).toBe(true)
+    owner = false
+    f.queue.transcript([prompt('new conversation text', 'new-conversation-first-text')])
+    f.queue.submit('next', '/rewind')
+    expect(f.mod.submit).toHaveBeenCalledTimes(3)
+    f.queue.close()
+  })
+
+  it.each(['commit', 'refusal'] as const)(
+    'retries a queue-owned %s after socket publication fails without a second final outcome',
+    (result) => {
+      const f = fixture(false)
+      driverSettles(f.session)
+      f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+        accepted?.()
+        return true
+      })
+      f.queue.submit('command', '/compact')
+      const send = f.session.ws!.send
+      f.session.ws!.send = () => {
+        throw new Error('socket publication interrupted')
+      }
+      const complete = () =>
+        result === 'commit'
+          ? settleTerminalCommand(f.session, 'compact', '')
+          : refuseTerminalCommand(f.session, 'compact', 'CLI did not confirm')
+      expect(complete).toThrow('socket publication interrupted')
+      f.session.ws!.send = send
+      settleTerminalCommand(f.session, 'compact', '')
+      f.frames.length = 0
+      f.queue.replay()
+      replayTerminalCommandReceipts(f.session)
+      expect(f.frames.filter((row) => row.id === 'command')).toEqual([
+        expect.objectContaining(
+          result === 'commit' ? { committed: true, snapshot: true } : { rejected: true, snapshot: true },
+        ),
+      ])
+      f.queue.close()
+    },
+  )
+
+  it('prioritizes an immediate clarification while preserving the ordinary next turn', () => {
+    const f = fixture()
+    const steer = vi.fn((_text, accepted) => {
+      accepted()
+      return true
+    })
+    Object.assign(f.mod, { holdsWhileBusy: true, steer })
+    f.queue.submit('next', 'next turn')
+    f.queue.submit('urgent', 'skip the next tool')
+    expect(steer).not.toHaveBeenCalled()
+    f.queue.action('urgent', 'steer')
+    f.queue.action('urgent', 'steer')
+    expect(steer).toHaveBeenCalledExactlyOnceWith('skip the next tool', expect.any(Function), expect.any(Function))
+    expect(f.mod.submit).not.toHaveBeenCalled()
+    expect(f.mod.arm).not.toHaveBeenCalled()
+    expect(f.frames.filter((frame) => frame.id === 'urgent').at(-1)?.state).toBe('sending')
+    f.queue.transcript([prompt('skip the next tool', 'native-urgent')])
+    expect(f.frames.filter((frame) => frame.id === 'urgent').at(-1)).toMatchObject({
+      state: 'read',
+      uuid: 'native-urgent',
+    })
+    expect(f.frames.filter((frame) => frame.id === 'next').at(-1)?.state).toBe('queued')
+    f.queue.close()
+  })
+  it.each(['dialog', 'draft', 'transaction', 'slash', 'unsupported'] as const)(
+    'holds immediate clarification when blocked by %s, without losing cancellation',
+    (guard) => {
+      const f = fixture()
+      const steer = vi.fn(() => true)
+      Object.assign(f.mod, {
+        holdsWhileBusy: true,
+        steer,
+        steerWait: () => (guard === 'dialog' ? 'Waiting for dialog' : undefined),
+      })
+      if (guard === 'draft') input.rawInputDirty = true
+      if (guard === 'transaction') input.activeKind = 'user'
+      if (guard === 'unsupported') Object.assign(f.mod, { steer: undefined })
+      f.queue.submit('held', guard === 'slash' ? '/compact' : 'clarify')
+      f.queue.action('held', 'steer')
+      vi.advanceTimersByTime(500)
+      expect(steer).not.toHaveBeenCalled()
+      expect(f.mod.submit).not.toHaveBeenCalled()
+      expect(f.frames.filter((frame) => frame.id === 'held').at(-1)?.state).toBe('queued')
+      f.queue.action('held', 'cancel')
+      expect(f.frames.filter((frame) => frame.id === 'held').at(-1)?.state).toBe('cancelled')
+      f.queue.close()
+    },
+  )
+  it.each(
+    [32, 255, 256, 257].flatMap((count) =>
+      ['committed', 'rejected', 'cancelled'].map((outcome) => ({ count, outcome })),
+    ),
+  )('replays one queue-owned final outcome within the same retention window: %j', ({ count, outcome }) => {
+    const f = fixture(false)
+    f.session.engine = 'antigravity'
+    driverSettles(f.session)
+    f.mod.submit = vi.fn((_text, _fallback, _id, accepted) => {
+      accepted?.()
+      return true
+    })
+    f.queue.submit('first', '/compact')
+    if (outcome === 'committed') settleTerminalCommand(f.session, 'compact', '')
+    else if (outcome === 'cancelled') cancelTerminalCommand(f.session, 'compact')
+    else refuseTerminalCommand(f.session, 'compact', 'Nothing to compact yet')
+    for (let i = 0; i < count; i++) {
+      f.queue.submit(`later-${i}`, '/rewind')
+      expect(settleTerminalCommand(f.session, 'rewind', '')).toBe(true)
+    }
+    f.frames.length = 0
+    f.queue.replay()
+    replayTerminalCommandReceipts(f.session)
+    const receipts = f.frames.filter((frame) => frame.id)
+    expect(receipts).toHaveLength(Math.min(256, count + 1))
+    expect(new Set(receipts.map((frame) => frame.id)).size).toBe(receipts.length)
+    expect(receipts.every((frame) => frame.snapshot && (frame.committed || frame.state === 'cancelled'))).toBe(true)
+    expect(receipts.filter((frame) => frame.id === 'first')).toHaveLength(count < 256 ? 1 : 0)
+    // Reattach uses the common registry, not queue.replay(). Both must know
+    // exactly the same retained outcomes, including the eviction boundary.
+    expect(submissionReceiptIds(f.session).sort()).toEqual(f.queue.ids().sort())
+    f.frames.length = 0
+    replaySubmissionReceipts(f.session)
+    expect(f.frames.filter((frame) => frame.id)).toEqual(receipts)
+    f.queue.close()
+  })
+  it.each(
     engineDrivers().flatMap((driver) =>
       Object.entries(driver.terminalCommands ?? {}).flatMap(([command, source]) =>
         (['mod', 'fallback', 'arm'] as const).flatMap((route) =>
-          (['committed', 'rejected', 'closed'] as const).map(
+          (['committed', 'rejected', 'cancelled', 'closed'] as const).map(
             (outcome) => [driver.id, command, source, route, outcome] as const,
           ),
         ),
@@ -208,6 +442,7 @@ describe('hybrid message receipts', () => {
     if (route === 'arm') f.armed[0]!()
     if (outcome === 'committed') expect(settleTerminalCommand(f.session, source, '')).toBe(true)
     if (outcome === 'rejected') expect(refuseTerminalCommand(f.session, source, 'CLI refused')).toBe(true)
+    if (outcome === 'cancelled') expect(cancelTerminalCommand(f.session, source)).toBe(true)
     f.queue.close()
     closeTerminalCommands(f.session)
     // Exit cleanup and late transport callbacks must not produce another outcome.
@@ -216,18 +451,27 @@ describe('hybrid message receipts', () => {
     f.armed.forEach((accepted) => accepted())
     expect(settleTerminalCommand(f.session, source, '')).toBe(false)
     expect(refuseTerminalCommand(f.session, source, 'Late refusal')).toBe(false)
+    expect(cancelTerminalCommand(f.session, source)).toBe(false)
     const receipts = f.frames.filter(
-      (frame) => frame.id === 'command' && (frame.committed || frame.rejected || frame.state === 'uncertain'),
+      (frame) =>
+        frame.id === 'command' &&
+        (frame.committed || frame.rejected || frame.state === 'uncertain' || frame.state === 'cancelled'),
     )
     expect(receipts).toEqual([
       expect.objectContaining(
         outcome === 'committed'
           ? { committed: true }
-          : outcome === 'closed'
-            ? { state: 'uncertain' }
-            : { rejected: true },
+          : outcome === 'cancelled'
+            ? { state: 'cancelled' }
+            : outcome === 'closed'
+              ? { state: 'uncertain' }
+              : { rejected: true },
       ),
     ])
+    if (outcome === 'cancelled') {
+      expect(receipts[0].committed).toBeUndefined()
+      expect(receipts[0].rejected).toBeUndefined()
+    }
   })
 
   it.each(['mod', 'fallback', 'arm'] as const)(

@@ -78,5 +78,5 @@
   {"id":"event:workspace:terminal-removed","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
   {"id":"event:workspace:terminal-state","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"workspace/src/terminals.ts":1}},
   {"id":"event:workspace:shell:state","status":"supported-in-browser-host","provider":"shell","sources":{"workspace/src/shell-state.ts":2,"webview/src/browser/shell/state.ts":1}},
-  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"webview/src/browser/drafts.tsx":1,"workspace/src/runtime.ts":2}}
+  {"id":"event:workspace:draft:state","status":"supported-in-browser-host","provider":"drafts","sources":{"webview/src/browser/drafts.tsx":1,"workspace/src/runtime.ts":1}}
 ]

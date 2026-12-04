@@ -24,7 +24,7 @@ import { tabAgentTrees, tabJsonlLive, ingestAgentEntries, clearAgentTabState } f
 
 // Terminal registry for bridge.onOutput routing
 import { terminalSnapshots } from '../signals/terminal-snapshots'
-import { terminalRegistry, resetConsoleForReconnect } from '../signals/terminal-registry'
+import { terminalRegistry, resetConsoleForReconnect, queueTerminalOutput, cancelTerminalOutput } from '../signals/terminal-registry'
 
 // Agent tree helpers
 import { parseAgentEntries, markAllAgentsExited, scheduleCleanup, mergeAgentTree, touchAgentAlive } from './useAgentTree'
@@ -246,10 +246,7 @@ export function useBridgeListeners(
       tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, [{ id: tabId, status: state.status }])
     })
 
-    // PTY output — accumulate chunks and flush at most once per animation
-    // frame. Collapses bursts of small PTY frames (e.g. every character of
-    // token-by-token streaming output) into one xterm.write call, keeping
-    // the main thread free for scrolling / selection.
+    // Batch PTY writes while ensuring hidden documents also advance the parser.
     const unsubOutput = bridge.onOutput((tabId: string, data: string) => {
       const entry = terminalRegistry.get(tabId)
       if (entry) {
@@ -258,25 +255,9 @@ export function useBridgeListeners(
           // parser state too (including a split sequence from the old process).
           entry.terminal.reset()
           entry.needsClear = false
-          entry.pendingOutput.length = 0
+          cancelTerminalOutput(entry)
         }
-        entry.pendingOutput.push(data)
-        if (entry.rafHandle === null) {
-          entry.rafHandle = requestAnimationFrame(() => {
-            // Re-resolve the entry inside rAF — the tab may have been closed
-            // between scheduling and this callback firing. Writing to a
-            // disposed terminal silently grows its scrollback + leaks memory.
-            const live = terminalRegistry.get(tabId)
-            if (!live) return
-            live.rafHandle = null
-            if (live.pendingOutput.length === 0) return
-            const joined = live.pendingOutput.join('')
-            live.pendingOutput.length = 0
-            // xterm's parser retains incomplete sequences across writes. Pass
-            // modes through intact so the application owns mouse/wheel input.
-            live.terminal.write(joined)
-          })
-        }
+        queueTerminalOutput(tabId, entry, data)
       }
       // Detect CLI prompt readiness (debounced, per-tab lastSendAt).
       // Skip entirely once the tab is hook-driven: the Stop hook owns

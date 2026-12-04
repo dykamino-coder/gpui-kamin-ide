@@ -11,6 +11,7 @@ import {
   LEGACY_MODEL_REQUESTS,
   type AgentEngine,
   type AgentEngineInfo,
+  type DescribedEngineInfo,
   type AgentPreferencesPayload,
   type CodexAccountInfo,
   type CodexModelsPayload,
@@ -25,12 +26,20 @@ export const defaultEngine = signal<AgentEngine>(LEGACY_ENGINE)
 export const engines = signal<readonly AgentEngineInfo[]>(KNOWN_ENGINES)
 
 /** The description of `engine`; an unknown or missing one is the legacy engine's. */
-export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = engines.value): AgentEngineInfo {
-  const offered = list.find(info => info.id === engine)
-  const id = offered?.id ?? (isAgentEngine(engine) ? engine : LEGACY_ENGINE)
-  if (offered && !KNOWN_ENGINES.some(info => info.id === id)) return offered
-  const fallback = KNOWN_ENGINES.find(info => info.id === id) ?? KNOWN_ENGINES[0]!
-  return { ...fallback, ...list.find(info => info.id === id) }
+export function engineInfo(engine: unknown, list: readonly AgentEngineInfo[] = engines.value): DescribedEngineInfo {
+  const current = list.find((info) => info.id === engine)
+  const id = current?.id ?? (isAgentEngine(engine) ? engine : LEGACY_ENGINE)
+  if (current && !KNOWN_ENGINES.some((info) => info.id === id)) {
+    return { ...current, slashCommands: current.slashCommands ?? [] }
+  }
+  const fallback = KNOWN_ENGINES.find((info) => info.id === id) ?? KNOWN_ENGINES[0]!
+  return current
+    ? {
+        ...fallback,
+        ...current,
+        slashCommands: current.slashCommands ?? fallback.slashCommands,
+      }
+    : fallback
 }
 
 /** Last engine:models reply per engine; absent until the selector first asks. */
@@ -47,7 +56,10 @@ export function receiveEngineModels(payload: EngineModelsPayload): void {
   const engine = payload.engine
   if (!isAgentEngine(engine)) return
   const models = Array.isArray(payload.models) ? payload.models : []
-  engineCatalogs.value = { ...engineCatalogs.value, [engine]: { ...payload, models } }
+  engineCatalogs.value = {
+    ...engineCatalogs.value,
+    [engine]: { ...payload, models },
+  }
   const loading = new Set(catalogsLoading.value)
   loading.delete(engine)
   catalogsLoading.value = loading
@@ -59,12 +71,18 @@ export function receiveEngineAccount(engine: unknown, account: CodexAccountInfo)
   const catalog = engineCatalogs.value[engine] ?? { engine, models: [] }
   engineCatalogs.value = {
     ...engineCatalogs.value,
-    [engine]: { ...catalog, signedOut: account.loggedIn ? null : accountReason(engine, account) },
+    [engine]: {
+      ...catalog,
+      signedOut: account.loggedIn ? null : accountReason(engine, account),
+    },
   }
 }
 
 function accountReason(engine: AgentEngine, account: CodexAccountInfo): string {
-  return account.error?.message ?? `${engineInfo(engine).name} is not signed in. An administrator signs in from the Bridge dashboard.`
+  return (
+    account.error?.message ??
+    `${engineInfo(engine).name} is not signed in. An administrator signs in from the Bridge dashboard.`
+  )
 }
 
 /** Which engines the server is signed in to; null until the server says. */
@@ -106,7 +124,7 @@ export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
     serverListsEngines.value = Array.isArray(data.engines)
   }
   if (Array.isArray(data.engines)) {
-    const known = data.engines.filter(info => isAgentEngine(info?.id))
+    const known = data.engines.filter((info) => isAgentEngine(info?.id))
     if (known.length) engines.value = known
   }
   if (data.auth && typeof data.auth === 'object') engineAuth.value = data.auth
@@ -116,12 +134,16 @@ export function receiveAgentPreferences(data: AgentPreferencesPayload): void {
  *  server neither signs in nor lists (it would only be an empty group). */
 export const offeredEngines = computed(() => {
   const auth = engineAuth.value
-  return engines.value.filter(info => !auth || auth[info.id] !== undefined || engineCatalogs.value[info.id])
+  return engines.value.filter((info) => !auth || auth[info.id] !== undefined || engineCatalogs.value[info.id])
 })
 
 /** Why chats on `engine` cannot run on this server, or null when they can
  *  (or the state is not known yet — nothing is disabled on a guess). */
-export function engineBlock(engine: AgentEngine, auth: EngineAuthState | null, catalog: EngineModelsPayload | undefined): string | null {
+export function engineBlock(
+  engine: AgentEngine,
+  auth: EngineAuthState | null,
+  catalog: EngineModelsPayload | undefined,
+): string | null {
   const name = engineInfo(engine).name
   if (catalog?.unavailable) return `${name} is unavailable: ${catalog.unavailable}`
   // The live push (agent:preferences) is newer than the last list reply.
@@ -133,15 +155,22 @@ export function engineBlock(engine: AgentEngine, auth: EngineAuthState | null, c
 
 /** No engine can run chats: one line pointing at the dashboard. */
 export function noEngineNotice(names: readonly string[]): string {
-  const list = names.length < 2 ? (names[0] ?? 'No agent')
-    : names.length === 2 ? `Neither ${names[0]} nor ${names[1]}`
-      : `None of ${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
+  const list =
+    names.length < 2
+      ? (names[0] ?? 'No agent')
+      : names.length === 2
+        ? `Neither ${names[0]} nor ${names[1]}`
+        : `None of ${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
   const verb = names.length < 2 ? 'is not' : 'is'
   return `${list} ${verb} signed in on this Bridge server. Sign in from the Bridge dashboard.`
 }
 
 /** The Bridge dashboard of the server behind `serverUrl` (ws(s)://host/ws/session). */
 export function dashboardUrl(serverUrl: string): string {
-  const base = serverUrl.trim().replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/ws\/session\/?$/, '').replace(/\/+$/, '')
+  const base = serverUrl
+    .trim()
+    .replace(/^ws(s?):\/\//i, 'http$1://')
+    .replace(/\/ws\/session\/?$/, '')
+    .replace(/\/+$/, '')
   return `${base}/ui`
 }

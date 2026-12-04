@@ -75,7 +75,16 @@ const emit = (...entries) => {
       )
 }
 const screen = (text) =>
-  process.stdout.write(stream ? '' : `\x1b[2J\x1b[H[FAKE CLAUDE - ${conversation}]\r\n${text}\r\n\u276f `)
+  process.stdout.write(
+    stream
+      ? ''
+      : process.env.BRIDGE_FAKE_CLI_INPUT_RECORDING === 'claude-w19'
+        ? '\x1b[?1049h' +
+          JSON.parse(
+            fs.readFileSync(new URL('../src/core/pty/__fixtures__/claude-w19-startup.json', import.meta.url), 'utf8'),
+          ).join('')
+        : `\x1b[2J\x1b[H[FAKE CLAUDE - ${conversation}]\r\n${text}\r\n\u276f `,
+  )
 const settings = fs.existsSync('.claude/settings.json')
   ? JSON.parse(fs.readFileSync('.claude/settings.json', 'utf8'))
   : {}

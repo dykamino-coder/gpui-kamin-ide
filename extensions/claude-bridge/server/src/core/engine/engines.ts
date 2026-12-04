@@ -21,6 +21,9 @@ import { shellCommand, type EngineAccountDriver, type EngineTerminalLaunch } fro
 import type { EngineAdminDriver } from './admin-driver'
 import { claudeCardDriver, codexCardDriver, antigravityCardDriver } from './card-drivers'
 import { ENGINE_ICONS } from '../../shared/engine-icons'
+import { ANTIGRAVITY_CHAT_COMMANDS } from '../../shared/antigravity-chat-commands'
+import { SLASH_COMMANDS } from '../../shared/claude-chat-commands'
+import { CODEX_CHAT_COMMANDS } from '../../shared/codex-chat-commands'
 import { claudeNetwork, codexNetwork, antigravityNetwork, type EngineNetworkDriver } from './network-endpoints'
 import type { PricingTable } from '../../shared/engine-pricing'
 import { CLAUDE_RUNTIME_TEXT, type EngineRuntimeText } from '../pty/runtime-settings-context'
@@ -94,6 +97,13 @@ export interface EngineChatTraits {
   readonly consoleWaitsForOutput: boolean
   /** The limits row says when the server has no plan windows for a chat. */
   readonly saysNoPlanLimits: boolean
+  /** Commands supported by this driver. Every descriptor supplies its catalog;
+   * an empty list deliberately offers no built-ins. */
+  readonly slashCommands: readonly { name: string; description: string }[]
+  /** The native CLI delegates permission enforcement to the client gateway. */
+  readonly workspacePermissionsFollowMode?: boolean
+  /** The native CLI accepts an immediate clarification during a running turn. */
+  readonly immediateClarification?: boolean
 }
 
 // Names found in the official 1.5.20 binary, meaning inferred from the name
@@ -123,11 +133,11 @@ const AGY_TERMINAL = `mkdir -p "$BRIDGE_ANTIGRAVITY_HOME/.gemini/antigravity-cli
 export const AGY_PROMPT_READY = 'for shortcuts'
 // The hints that replace it on that line while something else takes the keys
 // (live 02.12): a turn and the command menu ("esc to cancel"), a panel or a
-// picker ("↑/↓ Navigate … esc Exit", "↑/↓ Scroll … esc Close"); /rewind's
-// picker is named by its title.
-export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓ (?:Navigate|Scroll)|Rewind Conversation/
+// picker ("↑/↓ Navigate … esc Exit", "↑/↓ Scroll … esc Close"). Picker
+// titles are conversation text too; alternate-screen ownership is structural.
+export const AGY_KEYS_ELSEWHERE = /esc to cancel|↑\/↓ (?:Navigate|Scroll)/
 // Of those, the ones where arrows move a selection (menu, panel, picker).
-export const AGY_KEYS_NAVIGATE = /↑\/↓ (?:Navigate|Scroll)|Rewind Conversation/
+export const AGY_KEYS_NAVIGATE = /↑\/↓ (?:Navigate|Scroll)/
 // agy 1.5.20 in the Bridge image showed its prompt 0.8–1.6 s after the console
 // opened (first launch of the server included); the wait allows ten times that.
 // The same limit bounds agy's `authenticating` state (pty/antigravity-launch.ts).
@@ -188,6 +198,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       supportsUserCommands: true,
       icon: 'fa-gem',
       newChats: 'New chats run Claude Code',
+      slashCommands: SLASH_COMMANDS,
       cliName: 'Claude Code',
       modes: 'session',
       reportsEffort: false,
@@ -258,6 +269,7 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       icon: 'fa-robot',
       newChats: 'New chats run ChatGPT through Codex',
       cliName: 'Codex',
+      slashCommands: CODEX_CHAT_COMMANDS,
       modes: 'collaboration',
       reportsEffort: true,
       consoleModeHint: null,
@@ -340,6 +352,9 @@ const DESCRIPTORS: { readonly [K in DashboardEngineId]: EngineDescriptor & { rea
       newChats: 'New chats run the Antigravity CLI',
       cliName: 'Antigravity CLI',
       modes: 'session',
+      workspacePermissionsFollowMode: true,
+      immediateClarification: true,
+      slashCommands: ANTIGRAVITY_CHAT_COMMANDS,
       reportsEffort: true,
       consoleModeHint: null,
       consoleWaitsForOutput: false,

@@ -115,7 +115,7 @@ it('does not inspect attachment payloads when only the text changes', () => {
   let reads = 0
   const attachment = { path: '/image.png', name: 'image.png', ext: 'png', get dataUri() { reads++; return 'data:image/png;base64,AAAA' } }
   const save = vi.fn()
-  const dispose = bindWorkspaceDraft({ ready: () => true, save, watch(_id, apply) { apply({ text: '', attachments: [attachment] }); return () => {} } }, 'a', el, () => {})
+  const dispose = bindWorkspaceDraft({ ready: () => true, save, edit: vi.fn(), watch(_id, apply) { apply({ text: '', attachments: [attachment] }); return () => {} } }, 'a', el, () => {})
   reads = 0
   el.value = 'new text'; el.dispatchEvent(new Event('input'))
   expect(reads).toBe(0)

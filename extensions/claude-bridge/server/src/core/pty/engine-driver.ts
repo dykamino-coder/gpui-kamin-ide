@@ -18,6 +18,7 @@ import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from './types'
 import type { UserConfigRoots } from './user-config-snapshot'
+import type { TerminalInputGrammar } from './terminal-input-screen'
 
 /** Configuration refusal is recoverable without discarding the transport. */
 export class EngineConfigurationError extends Error {}
@@ -74,6 +75,9 @@ export interface EngineDriver {
     working(session: PtySession): boolean
     interrupt(session: PtySession): void | Promise<void>
   }
+  readonly inputGrammar?: TerminalInputGrammar
+  /** Gateway-owned plan approval, for engines without a native plan review tool. */
+  planModeGateway?(session: PtySession, mode: 'plan' | 'acceptEdits', signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
   /** With no argument these commands open a picker, without a completion event. */

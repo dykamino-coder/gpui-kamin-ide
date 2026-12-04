@@ -51,6 +51,7 @@ export function buildHookCommandRelay(
   // У fetch есть скрытый 300-секундный headersTimeout, тогда как dispatcher
   // и CLI разрешают хуку работать 600 секунд. Сроком управляет исполнитель.
   return [
+    'const emittedAt=Date.now();',
     `const context=${JSON.stringify(labels)};`,
     `const fail=m=>{process.stderr.write(m);${failure.stdout ? `process.stdout.write(${JSON.stringify(failure.stdout)});` : ''}process.exitCode=${Number(failure.exitCode) | 0}};`,
     // Сообщения исключений и HTTP body могут содержать URL, заголовки и
@@ -69,7 +70,7 @@ export function buildHookCommandRelay(
     'if(!k){fail("Missing hook relay credential");return}',
     'const {request}=require("node:http");',
     `const r=await new Promise((resolve,reject)=>{const q=request(${target},`,
-    `{method:"POST",agent:false,headers:{"Content-Type":"application/json","Authorization":"Bearer "+k,"X-Bridge-Hook-Relay":"command"${bashCondition ? `,${JSON.stringify(BASH_HOME_HEADER)}:process.env[${JSON.stringify(BASH_HOME_ENV)}]||""` : ''}}},`,
+    `{method:"POST",agent:false,headers:{"Content-Type":"application/json","Authorization":"Bearer "+k,"X-Bridge-Hook-Relay":"command","X-Bridge-Hook-Emitted-At":String(emittedAt)${bashCondition ? `,${JSON.stringify(BASH_HOME_HEADER)}:process.env[${JSON.stringify(BASH_HOME_ENV)}]||""` : ''}}},`,
     's=>{let t="";s.setEncoding("utf8");s.on("data",c=>t+=c);s.on("error",reject);',
     's.on("end",()=>resolve({status:s.statusCode,text:t}))});q.on("error",reject);q.end(d)});',
     'const t=r.text;',

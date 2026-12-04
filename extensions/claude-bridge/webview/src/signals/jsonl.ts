@@ -10,6 +10,7 @@ import { trimHeavyToolResults } from './heavy-tool-result'
 import { appendStreamingText } from '../../../extension/src/shared/streaming-delta'
 import { CHAT_STORED_ENTRY_TYPES, isChatStoredEntry } from '../../../extension/src/shared/chat-stored-entries'
 import { stripBridgeContext } from '../utils/bridge-context'
+import { setThinkingExpanded, clearThinkingExpanded } from './thinking-display'
 
 // Global per-tab JSONL entries store — single source of truth.
 // Updated by useBridgeListeners (onJsonlEntries handler).
@@ -525,6 +526,12 @@ export function appendJsonlEntries(tabId: string, entries: JsonlEntryData[]): bo
  *  window, and later surfaced inside the current conversation (INC-2026-0104). */
 function ingestEntries(tabId: string, entries: JsonlEntryData[], ofShownWindow: boolean): boolean {
   if (entries.length === 0) return false
+  if (!ofShownWindow) for (const entry of entries) {
+    if (entry.subtype === 'engine_thinking_display' && typeof entry.thinkingExpanded === 'boolean') {
+      setThinkingExpanded(tabId, entry.thinkingExpanded)
+    }
+  }
+  entries = entries.filter(entry => entry.subtype !== 'engine_thinking_display')
   // Drop the rows nothing reads before they enter the store, or the archived
   // view's pending buffer. They used to reach the renderer and be filtered at the
   // last moment, so each one still took a slot, a vnode and a place in every
@@ -682,6 +689,7 @@ export function getJsonlGeneration(tabId: string): number {
 }
 
 export function clearJsonlEntries(tabId: string): void {
+  clearThinkingExpanded(tabId)
   generationByTab.set(tabId, getJsonlGeneration(tabId) + 1)
   liveWindows.delete(tabId)
   archivedLiveEntries.delete(tabId)

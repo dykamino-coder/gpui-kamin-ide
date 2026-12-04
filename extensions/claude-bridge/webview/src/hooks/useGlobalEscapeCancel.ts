@@ -16,7 +16,8 @@
 //     handleCancel priority 2 → popQueue. CLI input rehydrated.
 //
 // Bridge wants the local queue to live ONLY in our textarea. So:
-//   1. Block Esc at xterm level (useTerminal.ts) — never reach CLI as \x1b.
+//   1. Handle Esc outside native console input; the focused console owns its
+//      own Escape (including dismissing native menus).
 //   2. Send \x03 (Ctrl+C) to the PTY — cancels turn / triggers handleCancel.
 //   3. Send \x15 (Ctrl+U) right after — Ink TextInput scrubs the current
 //      line. Idempotent: if pristine, no-op; if popQueue rehydrated, clears.

@@ -1,7 +1,14 @@
 // VSIX bridge host → Server
 export type ClientMessage =
   | { type: 'mcp:executor-ready'; executorId: string }
-  | { type: 'mcp:receipt'; sessionId: string; requestId: string; taskOwner: string; executorId: string; state: 'running' | 'indeterminate' | 'acknowledged' }
+  | {
+      type: 'mcp:receipt'
+      sessionId: string
+      requestId: string
+      taskOwner: string
+      executorId: string
+      state: 'running' | 'indeterminate' | 'acknowledged'
+    }
   | { type: 'commands:list' }
   | { type: 'commands:clear' }
   | { type: 'commands:stop'; id: string }
@@ -21,16 +28,30 @@ export type ClientMessage =
     }
   | { type: 'agent:set-default-engine'; engine: import('./types').AgentEngine }
   | { type: 'codex:models' }
-  | { type: 'engine:models'; engine: import('./types').AgentEngine; preferences?: true }
+  | {
+      type: 'engine:models'
+      engine: import('./types').AgentEngine
+      preferences?: true
+    }
   | { type: 'session:input'; data: string }
   | { type: 'session:interrupt' }
   | { type: 'session:warm' }
-  | { type: 'session:conversation-id-ack'; sessionId: string; conversationId: string; revision: number }
-  | { type: 'session:submitText'; data: string; submissionId?: string; submissionContext?: import('./types').SubmissionContext }
+  | {
+      type: 'session:conversation-id-ack'
+      sessionId: string
+      conversationId: string
+      revision: number
+    }
+  | {
+      type: 'session:submitText'
+      data: string
+      submissionId?: string
+      submissionContext?: import('./types').SubmissionContext
+    }
   | {
       type: 'session:submission-action'
       id: string
-      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss'
+      action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
       dialogEpoch?: string
     }
   | { type: 'session:resize'; cols: number; rows: number }
@@ -72,11 +93,24 @@ export type ClientMessage =
       history?: { mode: 'paged' }
       engine?: import('./types').AgentEngine
     }
-  | { type: 'session:change-claude-permission-mode'; sessionId: string; mode: string }
-  | { type: 'session:codex-collaboration'; sessionId: string; mode: 'default' | 'plan' }
+  | {
+      type: 'session:change-claude-permission-mode'
+      sessionId: string
+      mode: string
+    }
+  | {
+      type: 'session:codex-collaboration'
+      sessionId: string
+      mode: 'default' | 'plan'
+    }
   | { type: 'session:change-effort'; effort: string }
   | { type: 'session:change-model'; model: string }
-  | { type: 'session:switch-engine'; engine: import('./types').AgentEngine; model: string; shownTurn?: unknown }
+  | {
+      type: 'session:switch-engine'
+      engine: import('./types').AgentEngine
+      model: string
+      shownTurn?: unknown
+    }
   | { type: 'session:delete-data'; conversationId: string }
   | {
       type: 'hook:response'
@@ -119,8 +153,20 @@ export type ClientMessage =
 
 // Server → VSIX bridge host
 export type ServerMessage =
-  | { type: 'session:claude-permissions'; sessionId: string; available: string[]; selected?: string; requested?: string; reason?: string }
-  | { type: 'session:delete-result'; conversationId: string; ok: boolean; error?: string }
+  | {
+      type: 'session:claude-permissions'
+      sessionId: string
+      available: string[]
+      selected?: string
+      requested?: string
+      reason?: string
+    }
+  | {
+      type: 'session:delete-result'
+      conversationId: string
+      ok: boolean
+      error?: string
+    }
   | { type: 'commands:request' }
   | {
       type: 'commands:snapshot'
@@ -129,8 +175,20 @@ export type ServerMessage =
   | { type: 'commands:output'; id: string; output: string }
   | { type: 'commands:stop-shell'; id: string; owner: string }
   | { type: 'mcp:cancel'; requestId: string; taskOwner?: string }
-  | { type: 'mcp:task-status'; requestId: string; taskOwner: string; executorId: string; cancelRequested?: boolean }
-  | { type: 'mcp:receipt-ack'; sessionId: string; requestId: string; taskOwner: string; executorId: string }
+  | {
+      type: 'mcp:task-status'
+      requestId: string
+      taskOwner: string
+      executorId: string
+      cancelRequested?: boolean
+    }
+  | {
+      type: 'mcp:receipt-ack'
+      sessionId: string
+      requestId: string
+      taskOwner: string
+      executorId: string
+    }
   | {
       type: 'mcp:result-ack'
       taskOwner?: string
@@ -140,7 +198,11 @@ export type ServerMessage =
       accepted: boolean
     }
   | { type: 'session:resume-not-found' }
-  | { type: 'session:codex-collaboration'; sessionId: string; codexCollaboration: NonNullable<import('./types').TabInfo['codexCollaboration']> }
+  | {
+      type: 'session:codex-collaboration'
+      sessionId: string
+      codexCollaboration: NonNullable<import('./types').TabInfo['codexCollaboration']>
+    }
   | {
       type: 'session:created'
       codexCollaboration?: import('./types').TabInfo['codexCollaboration']
@@ -157,10 +219,18 @@ export type ServerMessage =
   | ({ type: 'agent:preferences' } & import('./types').AgentPreferencesPayload)
   | ({ type: 'codex:models' } & import('./types').CodexModelsPayload)
   | ({ type: 'engine:models' } & import('./types').EngineModelsPayload)
-  | ({ type: 'codex:auth'; sessionId?: string } & import('./types').CodexAccountInfo)
+  | ({
+      type: 'codex:auth'
+      sessionId?: string
+    } & import('./types').CodexAccountInfo)
   | { type: 'session:output'; data: string }
   | { type: 'session:exit'; code: number; sessionId: string }
-  | { type: 'session:error'; error: string; fatal?: boolean; configurationRejected?: boolean }
+  | {
+      type: 'session:error'
+      error: string
+      fatal?: boolean
+      configurationRejected?: boolean
+    }
   | {
       type: 'mcp:call'
       executorId?: string
@@ -171,7 +241,13 @@ export type ServerMessage =
       toolName: string
       input: Record<string, unknown>
     }
-  | { type: 'jsonl:entries'; entries: unknown[]; sessionId?: string; conversationId?: string; revision?: number }
+  | {
+      type: 'jsonl:entries'
+      entries: unknown[]
+      sessionId?: string
+      conversationId?: string
+      revision?: number
+    }
   | {
       type: 'jsonl:status'
       sessionId?: string
@@ -220,7 +296,11 @@ export type ServerMessage =
       model?: string
       /** Set when the chat moved to another engine (session:switch-engine). */
       engine?: import('./types').AgentEngine
-      engineSwitch?: { prepareMs: number; startMs: number; contextBytes?: number }
+      engineSwitch?: {
+        prepareMs: number
+        startMs: number
+        contextBytes?: number
+      }
     }
   /** The engine switch was refused; the chat keeps running as it was. */
   | { type: 'session:engine-switch-failed'; error: string }

@@ -2,15 +2,27 @@ import 'reflect-metadata'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { engineDrivers } from './engine-drivers'
 import { attachClaudeCommandReceipts } from './claude-launch'
+import { ANTIGRAVITY_COMMAND_OPERATIONS } from '../../shared/antigravity-chat-commands'
 
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>)
+const delivery = vi.hoisted(() => ({ fail: false }))
 vi.mock('./session-io', () => ({
-  sendToClient: (_ws: unknown, msg: Record<string, unknown>) => (sent.push(msg), true),
+  sendToClient: (_ws: unknown, msg: Record<string, unknown>) => {
+    if (delivery.fail) {
+      delivery.fail = false
+      throw new Error('delivery interrupted')
+    }
+    sent.push(msg)
+    return true
+  },
 }))
 
 import type { PtySession } from './types'
 import {
   driverSettles,
+  cancelTerminalCommand,
+  awaitTerminalCommandHistory,
+  settleTerminalCommandHistory,
   hasPendingTerminalCommand,
   replayTerminalCommandReceipts,
   refuseTerminalCommand,
@@ -20,6 +32,7 @@ import {
   trackTerminalCommand,
   terminalCommandPromptReady,
   closeTerminalCommands,
+  latchTerminalCommandOutcome,
 } from './terminal-command-receipts'
 
 const A = '0b6e1f1c-5a8a-4c4e-9d43-3f6a3c1f2b10'
@@ -35,9 +48,81 @@ it('does not wait for SessionStart when /resume only opens the native picker', (
 const settledIds = () => sent.map((msg) => msg.id)
 
 describe('terminal command receipts', () => {
+  // RPC drivers correlate their responses by JSON-RPC id, not this terminal observer.
+  it.each(['claude', 'antigravity'] as const)(
+    '%s rejects an older completion after a second request to the same conversation',
+    (engine) => {
+      const s = session()
+      s.engine = engine
+      driverSettles(s)
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+      try {
+        trackTerminalCommand(s, 'first', '/compact', 1)
+        refuseTerminalCommand(s, 'compact', 'cancelled', 'first')
+        clock.mockReturnValue(2000)
+        trackTerminalCommand(s, 'second', '/compact', 2)
+        sent.length = 0
+        settleTerminalCommand(s, 'compact', A, 1000)
+        settleTerminalCommand(s, 'compact', A, 2000, 'first')
+        expect(sent).toEqual([])
+        expect(hasPendingTerminalCommand(s)).toBe(true)
+        settleTerminalCommand(s, 'compact', A, 2000, 'second')
+        settleTerminalCommand(s, 'compact', A, 2000, 'second')
+        expect(settledIds()).toEqual(['second'])
+        expect(hasPendingTerminalCommand(s)).toBe(false)
+      } finally {
+        clock.mockRestore()
+      }
+    },
+  )
+  it('retains a proven commit when pointer publication fails and the session stops', () => {
+    const s = session()
+    s.engine = 'antigravity'
+    driverSettles(s)
+    trackTerminalCommand(s, 'rewind', '/rewind', 1)
+    latchTerminalCommandOutcome(s, 'rewind', { committed: true })
+    closeTerminalCommands(s)
+    expect(sent).toContainEqual(expect.objectContaining({ id: 'rewind', committed: true }))
+    expect(hasPendingTerminalCommand(s)).toBe(false)
+  })
   beforeEach(() => {
     sent.length = 0
+    delivery.fail = false
   })
+
+  it.each(['commit', 'refusal', 'cancel'] as const)(
+    'retains the same %s across failed publication and two client replays',
+    (result) => {
+      const s = session()
+      driverSettles(s)
+      trackTerminalCommand(s, 'same-id', '/compact', 1)
+      const complete = () =>
+        result === 'commit'
+          ? settleTerminalCommand(s, 'compact', A)
+          : result === 'refusal'
+            ? refuseTerminalCommand(s, 'compact', 'CLI did not confirm')
+            : cancelTerminalCommand(s, 'compact')
+      delivery.fail = true
+      expect(complete).toThrow('delivery interrupted')
+      expect(hasPendingTerminalCommand(s)).toBe(true)
+      const snapshot = () => {
+        sent.length = 0
+        replayTerminalCommandReceipts(s)
+        return [...sent]
+      }
+      const first = snapshot()
+      expect(first).toHaveLength(1)
+      // An opposite late signal cannot change the latched outcome.
+      settleTerminalCommand(s, 'compact', A)
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(snapshot()).toEqual(first)
+      expect(snapshot()).toEqual(first)
+      const other = session()
+      trackTerminalCommand(other, 'same-id', '/compact', 2)
+      refuseTerminalCommand(other, 'compact', 'other session')
+      expect(snapshot()).toEqual(first)
+    },
+  )
 
   it('parses only commands whose completion SessionStart reports', () => {
     expect(sessionStartCommand(`/resume ${A}`)).toEqual({ source: 'resume', target: A })
@@ -225,5 +310,68 @@ describe('terminal command receipts', () => {
     settleTerminalCommand(agy, 'rewind', A)
     settleTerminalCommand(agy, 'rewind', A)
     expect(settledIds()).toEqual(['rw'])
+  })
+
+  it.each(['other conversation', 'selected conversation', 'session ended'])(
+    'a selected rewind waits for native history: %s',
+    (event) => {
+      const s = session()
+      s.engine = 'antigravity'
+      driverSettles(s)
+      trackTerminalCommand(s, 'rw', '/rewind', 1)
+      expect(hasPendingTerminalCommand(s)).toBe(true)
+      awaitTerminalCommandHistory(s, 'rewind', A)
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(sent).toEqual([])
+      // A later picker must not steal the selected command's native receipt.
+      trackTerminalCommand(s, 'later', '/rewind', 2)
+      if (event === 'session ended') closeTerminalCommands(s)
+      else settleTerminalCommandHistory(s, 'rewind', event === 'selected conversation' ? A : B)
+      expect(sent).toEqual(
+        event === 'session ended'
+          ? [
+              expect.objectContaining({ id: 'rw', state: 'uncertain' }),
+              expect.objectContaining({ id: 'later', state: 'uncertain' }),
+            ]
+          : event === 'selected conversation'
+            ? [expect.objectContaining({ id: 'rw', committed: true })]
+            : [],
+      )
+    },
+  )
+
+  it.each(
+    ANTIGRAVITY_COMMAND_OPERATIONS.flatMap((operation) =>
+      operation.spellings.flatMap((spelling) =>
+        ['selection', 'escape', 'repeat'].map((event) => ({ operation, spelling, event })),
+      ),
+    ),
+  )('catalog /$spelling $event owns its native outcome', ({ operation, spelling, event }) => {
+    const s = session()
+    s.engine = 'antigravity'
+    driverSettles(s)
+    trackTerminalCommand(s, 'first', `/${spelling}`, 1)
+    expect(sessionStartCommand(`/${spelling}`, s)?.source).toBe(operation.completion)
+    if (!operation.completion) {
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      expect(sent).toEqual([])
+      return
+    }
+    const source = operation.completion
+    if (event === 'repeat') {
+      awaitTerminalCommandHistory(s, source, A, 'first')
+      trackTerminalCommand(s, 'second', `/${spelling}`, 2)
+      expect(cancelTerminalCommand(s, source)).toBe(true)
+      expect(sent).toEqual([expect.objectContaining({ id: 'second', cancelled: true })])
+      expect(hasPendingTerminalCommand(s)).toBe(false)
+      settleTerminalCommandHistory(s, source, A)
+    } else if (event === 'escape') cancelTerminalCommand(s, source, 'first')
+    else settleTerminalCommand(s, source, A)
+    expect(hasPendingTerminalCommand(s)).toBe(false)
+    expect(sent.filter((item) => item.id === 'first')).toEqual([
+      expect.objectContaining(event === 'escape' ? { cancelled: true } : { committed: true }),
+    ])
+    expect(cancelTerminalCommand(s, source)).toBe(false)
+    expect(settleTerminalCommand(s, source, A)).toBe(false)
   })
 })

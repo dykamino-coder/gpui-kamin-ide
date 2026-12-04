@@ -117,6 +117,9 @@ export interface JsonlEntry {
 
   // Only on assistant entries
   requestId?: string
+  /** Native thinking observations, absent when the engine supplied none. */
+  thinkingDurationMs?: number
+  thinkingExpanded?: boolean
 
   // file-history-snapshot
   snapshot?: {

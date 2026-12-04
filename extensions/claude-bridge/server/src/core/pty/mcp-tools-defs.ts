@@ -434,7 +434,9 @@ Usage notes:
   },
   // NOTE: Agent, SendMessage, TaskCreate/Get/Update/List/Output/Stop,
   // EnterPlanMode, ExitPlanMode, Skill, ToolSearch, WebSearch
-  // are ALL native CLI tools — NOT provided via MCP. (TeamCreate/TeamDelete
+  // are native CLI tools. Drivers without native planning tools may advertise
+  // the gateway EnterPlanMode/ExitPlanMode through their session catalog.
+  // (TeamCreate/TeamDelete
   // were removed from the CLI in 2.1.178 — implicit single team per session.)
 
   // ── Notification & todo (bridge-side) ───────────────

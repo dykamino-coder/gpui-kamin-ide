@@ -4363,8 +4363,8 @@ function renderSnapshot(output, baseEnv, platform = process.platform, plainPath 
   lines.push(sections.get("functions")?.trimEnd() ?? "");
   lines.push("shopt -s expand_aliases");
   lines.push(sections.get("shopt")?.trimEnd() ?? "");
-  const aliases = (sections.get("aliases") ?? "").split("\n").filter((line) => line && !/\bwinpty\b/.test(line));
-  lines.push(aliases.join("\n"));
+  const aliases2 = (sections.get("aliases") ?? "").split("\n").filter((line) => line && !/\bwinpty\b/.test(line));
+  lines.push(aliases2.join("\n"));
   const plain = new Set(plainPath.split(":"));
   const added = [...new Set((sections.get("path") ?? "").trim().split(":"))].filter((p) => p && !plain.has(p));
   if (added.length) lines.push(`export PATH=${shellQuote(added.join(":"))}:"$PATH"`);
@@ -13974,7 +13974,7 @@ async function buildPluginSnapshots(cwd) {
     const themeSpec = experimental.themes ?? manifest.themes;
     const themeRefs = themeSpec !== void 0 ? manifestPathRefs(themeSpec) : ["themes"];
     const workflowRefs = manifest.workflows !== void 0 ? manifestPathRefs(manifest.workflows) : ["workflows"];
-    const [skills, agents, commands7, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
+    const [skills, agents, commands8, workflows, outputStyles, themes, hooks, monitorHooks, settings, moduleTree, rules] = await Promise.all([
       collectComponentFiles(plugin.installPath, skillsRefs, "skills", options),
       collectComponentFiles(plugin.installPath, agentsRefs, "agents", options),
       collectComponentFiles(plugin.installPath, commandsRefs, "commands", options),
@@ -14003,7 +14003,7 @@ async function buildPluginSnapshots(cwd) {
       skills,
       rules,
       agents,
-      commands: commands7,
+      commands: commands8,
       workflows,
       outputStyles,
       themes,
@@ -44230,6 +44230,183 @@ var ENGINE_ICONS = {
   }
 };
 
+// ../server/src/shared/antigravity-chat-commands.ts
+var commands2 = [
+  ["add-dir", "Add a directory to the workspace"],
+  ["agents", "List available custom agents"],
+  ["artifact", "View and review artifacts"],
+  ["btw", "Ask a side question without interrupting the current task"],
+  ["changelog", "Show release notes"],
+  ["clear", "Clear the conversation and start a new one"],
+  ["codesearch", "Search code in the workspace"],
+  ["config", "Open settings"],
+  ["context", "Visualize context usage"],
+  ["copy", "Copy the last planner response"],
+  ["credits", "Show remaining credits"],
+  ["diff", "View uncommitted and per-turn changes"],
+  ["effort", "Choose reasoning effort"],
+  ["exit", "Exit the CLI"],
+  ["feedback", "Send feedback"],
+  ["fork", "Branch the current conversation"],
+  ["help", "Show commands and keybindings"],
+  ["hooks", "Configure tool event hooks"],
+  ["keybindings", "Customize keybindings"],
+  ["logout", "Sign out of the CLI"],
+  ["mcp", "Manage MCP servers"],
+  ["model", "Choose a model"],
+  ["open", "Open a file or view opened and edited files"],
+  ["permissions", "Manage tool permissions"],
+  ["plugin", "Manage plugins"],
+  ["projects", "Create and edit projects"],
+  ["record", "Dictate a prompt"],
+  ["remote-control", "Turn on remote control"],
+  ["rename", "Rename the conversation"],
+  ["resume", "Browse and resume past conversations"],
+  ["rewind", "Return to a previous message"],
+  ["skills", "List available skills"],
+  ["statusline", "Toggle the status line"],
+  ["tasks", "View background tasks"],
+  ["thinking", "Toggle streaming of full model thinking"],
+  ["title", "Set the terminal title"],
+  ["usage", "Show model quotas"],
+  ["voice", "Dictate or talk to the agent"],
+  ["goal", "Run until a goal is complete"],
+  ["compact", "Summarize and compact the conversation"],
+  ["schedule", "Schedule recurring instructions"],
+  ["browser", "Run browser tasks"],
+  ["plan", "Plan carefully before executing a task"],
+  ["grill-me", "Interview to align on a plan"],
+  ["teamwork", "Work with a team of agents"],
+  ["learn", "Reflect on successes and corrections"],
+  ["boost", "Boost the multi-agent orchestrator"],
+  ["agy-customizations", "Guide to customizations"],
+  ["antigravity-guide", "Quick reference guide"],
+  ["run-workflow", "Write and run a dynamic workflow"],
+  ["swarm", "Preview the quota-heavy swarm"]
+];
+var aliases = {
+  clear: ["new"],
+  codesearch: ["cs", "search"],
+  config: ["settings"],
+  exit: ["quit"],
+  fork: ["branch"],
+  resume: ["switch", "conversation"],
+  rewind: ["undo"],
+  usage: ["quota"]
+};
+var completions = { clear: "clear", resume: "resume", rewind: "rewind", compact: "compact" };
+var ANTIGRAVITY_COMMAND_OPERATIONS = commands2.map(([name, description]) => ({
+  name,
+  description,
+  spellings: [name, ...aliases[name] ?? [], ...name === "clear" ? ["reset"] : []],
+  completion: completions[name]
+}));
+var ANTIGRAVITY_TERMINAL_COMMANDS = Object.fromEntries(
+  ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+    (operation) => operation.completion ? operation.spellings.map((name) => [name, operation.completion]) : []
+  )
+);
+var ANTIGRAVITY_CHAT_COMMANDS = ANTIGRAVITY_COMMAND_OPERATIONS.flatMap(
+  (operation) => operation.spellings.filter((name) => name !== "reset").map((name) => ({ name: `/${name}`, description: operation.description }))
+);
+
+// ../server/src/shared/claude-chat-commands.ts
+var SLASH_COMMANDS = [
+  { name: "/add-dir", description: "Add a new working directory" },
+  { name: "/advisor", description: "Configure the advisor model" },
+  { name: "/agents", description: "Manage agent configurations" },
+  { name: "/branch", description: "Create a branch of the current conversation at this point" },
+  { name: "/brief", description: "Toggle brief-only mode" },
+  { name: "/btw", description: "Ask a quick side question without interrupting the main conversation" },
+  { name: "/bug", description: "Report a bug" },
+  { name: "/chrome", description: "Claude in Chrome (Beta) settings" },
+  { name: "/clear", description: "Clear conversation history and free up context" },
+  { name: "/color", description: "Set the prompt bar color for this session" },
+  { name: "/commit", description: "Create a git commit" },
+  { name: "/commit-push-pr", description: "Commit, push, and open a PR" },
+  {
+    name: "/compact",
+    description: "Clear conversation history but keep a summary in context. Optional: /compact [instructions]"
+  },
+  { name: "/config", description: "Open config panel" },
+  { name: "/context", description: "Visualize current context usage as a colored grid" },
+  { name: "/copy", description: "Copy Claude's last response to clipboard (or /copy N for the Nth-latest)" },
+  { name: "/cost", description: "Show the total cost and duration of the current session" },
+  { name: "/desktop", description: "Continue the current session in Claude Desktop" },
+  { name: "/diff", description: "View uncommitted changes and per-turn diffs" },
+  { name: "/doctor", description: "Diagnose and verify your Claude Code installation and settings" },
+  { name: "/effort", description: "Set effort level for model usage" },
+  { name: "/exit", description: "Exit the REPL" },
+  { name: "/export", description: "Export the current conversation to a file or clipboard" },
+  { name: "/cd", description: "Change the working directory" },
+  { name: "/fast", description: "Toggle fast mode (Opus with faster output)" },
+  { name: "/feedback", description: "Submit feedback about Claude Code" },
+  { name: "/files", description: "List all files currently in context" },
+  { name: "/help", description: "Show help and available commands" },
+  { name: "/hooks", description: "View hook configurations for tool events" },
+  { name: "/ide", description: "Manage IDE integrations and show status" },
+  { name: "/init", description: "Initialize a new CLAUDE.md file with codebase documentation" },
+  { name: "/insights", description: "Generate a report analyzing your Claude Code sessions" },
+  { name: "/install-github-app", description: "Set up Claude GitHub Actions for a repository" },
+  { name: "/install-slack-app", description: "Install the Claude Slack app" },
+  { name: "/keybindings", description: "Open or create your keybindings configuration file" },
+  { name: "/login", description: "Sign in to your Anthropic account" },
+  { name: "/logout", description: "Sign out from your Anthropic account" },
+  { name: "/mcp", description: "Manage MCP servers" },
+  { name: "/memory", description: "Edit Claude's memory files (CLAUDE.md)" },
+  { name: "/mobile", description: "Show QR code to download the Claude mobile app" },
+  { name: "/model", description: "Set the AI model for Claude Code (e.g. /model opus, /model sonnet)" },
+  { name: "/output-style", description: "Deprecated: use /config to change output style" },
+  { name: "/passes", description: "Show available referrer-reward passes" },
+  { name: "/permissions", description: "Manage allow & deny tool permission rules" },
+  { name: "/plan", description: "Enable plan mode or view the current session plan" },
+  { name: "/plugin", description: "Manage Claude Code plugins" },
+  { name: "/pr-comments", description: "Get comments from a GitHub pull request" },
+  { name: "/privacy-settings", description: "View and update your privacy settings" },
+  { name: "/quit", description: "Exit Claude Code" },
+  { name: "/rate-limit-options", description: "Show options when rate limit is reached" },
+  { name: "/release-notes", description: "View release notes" },
+  { name: "/reload-plugins", description: "Activate pending plugin changes in the current session" },
+  { name: "/remote-control", description: "Remote-control (bridge) settings" },
+  { name: "/remote-env", description: "Configure the default remote environment for teleport sessions" },
+  { name: "/recap", description: "Show a recap of recent work in this session" },
+  { name: "/reload-skills", description: "Reload skills from disk into the current session" },
+  { name: "/rename", description: "Rename the current conversation" },
+  { name: "/resume", description: "Resume a previous conversation" },
+  { name: "/review", description: "Review a pull request" },
+  { name: "/goal", description: "Set a goal the session keeps working toward" },
+  { name: "/sandbox", description: "Toggle sandboxed command execution" },
+  { name: "/security-review", description: "Complete a security review of the pending changes on the current branch" },
+  { name: "/session", description: "Show remote session URL and QR code" },
+  { name: "/skills", description: "List available skills" },
+  { name: "/stats", description: "Show your Claude Code usage statistics and activity" },
+  { name: "/status", description: "Show session status for the current engine" },
+  { name: "/statusline", description: "Set up Claude Code's status line UI" },
+  { name: "/tag", description: "Toggle a searchable tag on the current session" },
+  { name: "/teleport", description: "Continue the current session on a remote environment" },
+  { name: "/usage-credits", description: "Configure extra usage to keep working when limits are hit" },
+  { name: "/terminal-setup", description: "Configure the terminal for Claude Code's best experience" },
+  { name: "/theme", description: "Change the theme" },
+  { name: "/think", description: "Enable extended thinking" },
+  { name: "/think-back", description: "Your 2025 Claude Code Year in Review" },
+  { name: "/ultrareview", description: "~10\u201320 min \xB7 Finds and verifies bugs in your branch (runs on the web)" },
+  {
+    name: "/ultraplan",
+    description: "~10\u201330 min \xB7 Drafts an advanced plan you can edit and approve (runs on the web)"
+  },
+  { name: "/upgrade", description: "Upgrade to Max for higher rate limits and more Opus" },
+  { name: "/usage", description: "Show plan usage limits" },
+  { name: "/version", description: "Print the version this session is running (not what autoupdate downloaded)" },
+  { name: "/vim", description: "Toggle between Vim and Normal editing modes" },
+  { name: "/voice", description: "Toggle voice mode" },
+  { name: "/web-setup", description: "Setup Claude Code on the web (requires connecting your GitHub account)" }
+];
+
+// ../server/src/shared/codex-chat-commands.ts
+var CODEX_CHAT_COMMANDS = [
+  { name: "/compact", description: "Compact conversation context" }
+];
+
 // src/shared/types.ts
 var AGENT_ENGINES = ["claude", "codex", "antigravity"];
 function isAgentEngine(value) {
@@ -44241,10 +44418,10 @@ var KNOWN_ENGINES = [
     hasConsole: true,
     chatCommands: ["/help", "/compact", "/clear", "/model"],
     supportsUserCommands: true,
+    brandIcon: ENGINE_ICONS.claude,
     id: "claude",
     name: "Claude",
     icon: "fa-gem",
-    brandIcon: ENGINE_ICONS.claude,
     newChats: "New chats run Claude Code",
     cliName: "Claude Code",
     modes: "session",
@@ -44252,15 +44429,16 @@ var KNOWN_ENGINES = [
     consoleWaitsForOutput: false,
     saysNoPlanLimits: false,
     pricing: "anthropic",
+    slashCommands: SLASH_COMMANDS,
     consoleModeHint: "At the idle prompt, use Shift+Tab for Manual, Accept edits, Plan and any extra modes enabled by Claude Code."
   },
   {
     hasConsole: true,
     chatCommands: ["/help", "/model", "/status", "/compact"],
+    brandIcon: ENGINE_ICONS.codex,
     id: "codex",
     name: "ChatGPT",
     icon: "fa-robot",
-    brandIcon: ENGINE_ICONS.codex,
     newChats: "New chats run ChatGPT through Codex",
     cliName: "Codex",
     modes: "collaboration",
@@ -44268,15 +44446,16 @@ var KNOWN_ENGINES = [
     consoleModeHint: null,
     consoleWaitsForOutput: true,
     saysNoPlanLimits: true,
-    pricing: "openai"
+    pricing: "openai",
+    slashCommands: CODEX_CHAT_COMMANDS
   },
   {
     hasConsole: true,
     chatCommands: ["/help", "/model"],
+    brandIcon: ENGINE_ICONS.antigravity,
     id: "antigravity",
     name: "Antigravity",
     icon: "fa-rocket",
-    brandIcon: ENGINE_ICONS.antigravity,
     newChats: "New chats run the Antigravity CLI",
     cliName: "Antigravity CLI",
     modes: "session",
@@ -44284,7 +44463,10 @@ var KNOWN_ENGINES = [
     consoleModeHint: null,
     consoleWaitsForOutput: false,
     saysNoPlanLimits: false,
-    pricing: "google"
+    pricing: "google",
+    workspacePermissionsFollowMode: true,
+    immediateClarification: true,
+    slashCommands: ANTIGRAVITY_CHAT_COMMANDS
   }
 ];
 
@@ -44630,7 +44812,7 @@ function checkToolPermission(ctx, requestId, toolName, input) {
   const mode = ctx.permissionMode();
   if (mode === "bypassPermissions") return { allowed: true };
   const category = ctx.permissionManager.getToolCategory(toolName);
-  if (mode === "readOnly" && category !== "read-only") {
+  if (mode === "readOnly" && category !== "read-only" && category !== "ui") {
     return { allowed: false, reason: "Workspace tool blocked by read-only policy" };
   }
   const decision = ctx.permissionManager.checkPermission(toolName, input, mode === "acceptEdits");
@@ -45322,10 +45504,10 @@ var ClientCommands = class {
   list(sessionId, force = false) {
     const shells = localBackgroundShellSnapshot(this.tabId);
     const serverAvailable = this.remote?.snapshot.sessionId === sessionId && Date.now() - this.remote.at < SERVER_FRESH_MS;
-    const commands7 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !shells.some((s) => s.id === c.id)) : [];
+    const commands8 = serverAvailable ? this.remote.snapshot.commands.filter((c) => !shells.some((s) => s.id === c.id)) : [];
     for (const shell2 of shells) {
       if (!shell2.hiddenFromCommands) {
-        commands7.push({
+        commands8.push({
           id: shell2.id,
           tool: shell2.tool,
           command: shell2.command,
@@ -45338,8 +45520,8 @@ var ClientCommands = class {
         });
       }
     }
-    commands7.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
-    const snapshot2 = { sessionId, commands: commands7, serverAvailable };
+    commands8.sort((a, b) => Number(b.background) - Number(a.background) || a.startedAt - b.startedAt);
+    const snapshot2 = { sessionId, commands: commands8, serverAvailable };
     const key2 = JSON.stringify(snapshot2);
     if (!force && key2 === this.published) return;
     this.published = key2;
@@ -45452,7 +45634,7 @@ var SubmissionHandoff = class {
 };
 
 // ../webview/shared/session-commands.ts
-var SLASH_COMMANDS = [
+var SLASH_COMMANDS2 = [
   { name: "/add-dir", description: "Add a new working directory" },
   { name: "/advisor", description: "Configure the advisor model" },
   { name: "/agents", description: "Manage agent configurations" },
@@ -45577,16 +45759,16 @@ function skillCommands(list) {
 }
 function chatCommands(info, skills = []) {
   const allowed = new Set(info.chatCommands ?? []);
-  const builtIns = new Set(SLASH_COMMANDS.map((command) => command.name));
+  const builtIns = new Set(SLASH_COMMANDS2.map((command) => command.name));
   return [
-    ...SLASH_COMMANDS.filter((command) => allowed.has(command.name)),
+    ...SLASH_COMMANDS2.filter((command) => allowed.has(command.name)),
     ...info.supportsUserCommands ? skills.filter((command) => !builtIns.has(command.name)) : []
   ];
 }
-function sessionHelp(commands7) {
+function sessionHelp(commands8) {
   return [
     "Conversation commands",
-    ...commands7.map((command) => `${command.name} \u2014 ${command.description}`),
+    ...commands8.map((command) => `${command.name} \u2014 ${command.description}`),
     "",
     "Chat keys",
     "Enter \u2014 send; Shift+Enter \u2014 new line",
@@ -45651,6 +45833,10 @@ var ReconnectOutbox = class {
   }
   has(id) {
     return this.held.has(id);
+  }
+  steer(id) {
+    const item = this.held.get(id);
+    if (item) item.action = "steer";
   }
   /** All held messages in the order they were written; the outbox is empty after. */
   take() {
@@ -46918,7 +47104,9 @@ var DELETION_TIMEOUT_MS = 6e4;
 var ConnectionManager = class _ConnectionManager {
   disposed = false;
   helpSnapshots = new SessionHelpSnapshots();
-  submissions = new SubmissionHandoff((update) => this.window.webContents.send("session:submission", this.tabId, update));
+  submissions = new SubmissionHandoff(
+    (update) => this.window.webContents.send("session:submission", this.tabId, update)
+  );
   outbox = new ReconnectOutbox(
     (update) => this.window.webContents.send("session:submission", this.tabId, update),
     (held) => this.returnToComposer(held.id, held.text, EXPIRED_WARNING)
@@ -47148,7 +47336,12 @@ var ConnectionManager = class _ConnectionManager {
   codexCollaboration;
   changeClaudePermissionMode(mode, sessionId) {
     if (this.state.status !== "authenticated" || !sessionId || sessionId !== this.getSessionId()) return;
-    if (this.claudePermissions?.available.includes(mode)) this.send({ type: "session:change-claude-permission-mode", sessionId, mode });
+    if (this.claudePermissions?.available.includes(mode))
+      this.send({
+        type: "session:change-claude-permission-mode",
+        sessionId,
+        mode
+      });
   }
   changeCodexCollaboration(mode, sessionId) {
     if (sessionId === this.getSessionId() && this.codexCollaboration && (mode === "default" || mode === "plan" && this.codexCollaboration.available.includes(mode))) {
@@ -47305,7 +47498,10 @@ var ConnectionManager = class _ConnectionManager {
       this.sendRaw({
         type: "session:resume",
         ...this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {},
-        ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
+        ...this.prepareHookSnapshot ? {
+          codexHookProtocol: 1,
+          hookSyncFailed: this.hookSyncFailed
+        } : {},
         noSpawnOnNotFound: true,
         token: this.config.token,
         conversationId: this.conversationId,
@@ -47326,7 +47522,10 @@ var ConnectionManager = class _ConnectionManager {
       this.sendRaw({
         type: "session:create",
         ...this.lastEffort || this.config.effort ? { effort: this.lastEffort || this.config.effort } : {},
-        ...this.prepareHookSnapshot ? { codexHookProtocol: 1, hookSyncFailed: this.hookSyncFailed } : {},
+        ...this.prepareHookSnapshot ? {
+          codexHookProtocol: 1,
+          hookSyncFailed: this.hookSyncFailed
+        } : {},
         token: this.config.token,
         cwd: this.config.cwd,
         cols: 120,
@@ -47463,7 +47662,10 @@ var ConnectionManager = class _ConnectionManager {
       this.cachedStreamingEntry = null;
       this.lastSegmentIndex = null;
       this.batcher.clear();
-      this.window.webContents.send("jsonl-status", this.tabId, { status: "searching", compacted: true });
+      this.window.webContents.send("jsonl-status", this.tabId, {
+        status: "searching",
+        compacted: true
+      });
     }
     this.conversationId = id;
     this.ensureMirror();
@@ -47548,7 +47750,8 @@ var ConnectionManager = class _ConnectionManager {
     }
   }
   announceExecutor() {
-    if (this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner) return;
+    if (this.executorAnnouncement || this.state.status !== "authenticated" || !this.mcpSessionId || !this.mcpTaskOwner)
+      return;
     const sessionId = this.mcpSessionId;
     const socket = this.ws;
     const owner = this.mcpTaskOwner;
@@ -47716,7 +47919,11 @@ var ConnectionManager = class _ConnectionManager {
    *  paste+retry dance. */
   submitText(text, submissionId) {
     if (this.disposed) return;
-    const reject = () => this.returnToComposer(submissionId ?? (0, import_node_crypto7.randomUUID)(), text, "Message not sent: the chat is reconnecting. Your text was returned to the composer.");
+    const reject = () => this.returnToComposer(
+      submissionId ?? (0, import_node_crypto7.randomUUID)(),
+      text,
+      "Message not sent: the chat is reconnecting. Your text was returned to the composer."
+    );
     if (this.identityHold || this.handoffWait) {
       reject();
       return;
@@ -47731,7 +47938,13 @@ var ConnectionManager = class _ConnectionManager {
       return;
     }
     try {
-      this.ws.send(JSON.stringify({ type: "session:submitText", data: text, submissionId }));
+      this.ws.send(
+        JSON.stringify({
+          type: "session:submitText",
+          data: text,
+          submissionId
+        })
+      );
     } catch {
       reject();
       return;
@@ -47755,18 +47968,38 @@ var ConnectionManager = class _ConnectionManager {
   /** The chat is back: send what waited for it, in order, into the same conversation only. */
   flushOutbox() {
     for (const held of this.outbox.take()) {
-      if (!this.identityHold && this.conversationId === held.conversationId) this.submitText(held.text, held.id);
-      else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
+      if (!this.identityHold && this.conversationId === held.conversationId) {
+        this.submitText(held.text, held.id);
+        if (held.action) this.submissionAction(held.id, held.action);
+      } else this.returnToComposer(held.id, held.text, CHANGED_WARNING);
     }
   }
   submissionAction(id, action, dialogEpoch) {
     if (this.outbox.has(id)) {
+      if (action === "steer") this.outbox.steer(id);
       const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
-      if (held) this.window.webContents.send("session:submission", this.tabId, { id, text: held.text, state: "cancelled", cancelable: false });
+      if (held)
+        this.window.webContents.send("session:submission", this.tabId, {
+          id,
+          text: held.text,
+          state: "cancelled",
+          cancelable: false
+        });
       return;
     }
-    if (action !== "close-dialog" && action !== "dismiss" && this.submissions.action(id, action, this.state.status === "authenticated", (text, id2) => this.submitText(text, id2))) return;
-    this.send({ type: "session:submission-action", id, action, ...dialogEpoch ? { dialogEpoch } : {} });
+    if (action !== "close-dialog" && action !== "dismiss" && this.submissions.action(
+      id,
+      action,
+      this.state.status === "authenticated",
+      (text, id2) => this.submitText(text, id2)
+    ))
+      return;
+    this.send({
+      type: "session:submission-action",
+      id,
+      action,
+      ...dialogEpoch ? { dialogEpoch } : {}
+    });
   }
   resize(cols, rows) {
     this.send({ type: "session:resize", cols, rows });
@@ -47849,7 +48082,11 @@ var ConnectionManager = class _ConnectionManager {
   }
   async queueMcpResult(outcome) {
     const call = this.pendingMcpCalls.get(outcome.requestId);
-    outcome = { ...outcome, taskOwner: call?.taskOwner, executorId: call?.executorId };
+    outcome = {
+      ...outcome,
+      taskOwner: call?.taskOwner,
+      executorId: call?.executorId
+    };
     if (outcome.executorId) outcome = await this.taskExecutor.complete(outcome);
     if (outcome.executorId && (!this.mcpSessionId || outcome.taskOwner !== this.mcpTaskOwner)) return outcome;
     if (!this.mcpSessionId) throw new Error("MCP server session ended");
@@ -47883,9 +48120,16 @@ var ConnectionManager = class _ConnectionManager {
     return {
       entries: newestInFileOrder(this.cachedJsonlEntries.filter(isChatStoredEntry), count),
       streaming: this.cachedStreamingEntry,
-      subagents: [...this.cachedSubagentEntries].map(([key2, slot]) => ({ ...slot, agentId: slot.agentId ?? key2, entries: slot.entries.slice(-count) })),
+      subagents: [...this.cachedSubagentEntries].map(([key2, slot]) => ({
+        ...slot,
+        agentId: slot.agentId ?? key2,
+        entries: slot.entries.slice(-count)
+      })),
       boundaries: this.lastSegmentIndex,
-      status: this.cachedJsonlStatus ?? { status: "watching", replayComplete: this.state.status !== "authenticated" }
+      status: this.cachedJsonlStatus ?? {
+        status: "watching",
+        replayComplete: this.state.status !== "authenticated"
+      }
     };
   }
   replayJsonlToRenderer() {
@@ -47985,7 +48229,10 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** Continue the chat on `engine`; session:restarted reports the result. */
   switchEngine(engine, model, shownTurn) {
-    this.switchUndo ??= { engine: this.config.engine, chosenModel: this.chosenModel };
+    this.switchUndo ??= {
+      engine: this.config.engine,
+      chosenModel: this.chosenModel
+    };
     this.chosenModel = model;
     this.config = { ...this.config, engine };
     this.send({ type: "session:switch-engine", engine, model, ...shownTurn === void 0 ? {} : { shownTurn } });
@@ -48021,7 +48268,11 @@ var ConnectionManager = class _ConnectionManager {
   }
   /** An engine's model list from its server driver (reply: engine:models). */
   requestEngineModels(engine, preferences = false) {
-    this.send({ type: "engine:models", engine, ...preferences ? { preferences: true } : {} });
+    this.send({
+      type: "engine:models",
+      engine,
+      ...preferences ? { preferences: true } : {}
+    });
   }
   /** The user's main agent for new chats; the server stores it per token. */
   setDefaultEngine(engine) {
@@ -48201,7 +48452,11 @@ var ConnectionManager = class _ConnectionManager {
     if (msg.type === "session:submission") {
       if (!msg.actionRejected) this.submissions.receive(msg);
       msg = { ...msg, retryable: false };
-      if (msg.known) msg = { ...msg, known: [.../* @__PURE__ */ new Set([...msg.known, ...this.submissions.tracked()])] };
+      if (msg.known)
+        msg = {
+          ...msg,
+          known: [.../* @__PURE__ */ new Set([...msg.known, ...this.submissions.tracked()])]
+        };
     }
     if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
       if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
@@ -48265,7 +48520,10 @@ var ConnectionManager = class _ConnectionManager {
           send: (frame) => this.send(frame),
           deliver: (outcome) => this.mcpResults.deliver(sessionId, outcome)
         };
-        void (msg.type === "mcp:task-status" ? this.taskExecutor.status(msg, transport) : this.taskExecutor.offer(msg, { ...transport, execute: (offer) => handleMcpCall(this.mcpCallCtx(), offer) })).catch((error) => {
+        void (msg.type === "mcp:task-status" ? this.taskExecutor.status(msg, transport) : this.taskExecutor.offer(msg, {
+          ...transport,
+          execute: (offer) => handleMcpCall(this.mcpCallCtx(), offer)
+        })).catch((error) => {
           console.warn("[Bridge] Durable MCP offer/outcome will be retried", error);
           this.reportMcpDeliveryFailure();
         });
@@ -48279,7 +48537,8 @@ var ConnectionManager = class _ConnectionManager {
       if (this.recentMcpCalls.size > 4096) this.recentMcpCalls.delete(this.recentMcpCalls.keys().next().value);
     }
     if (msg.type === "mcp:receipt-ack") {
-      if (msg.sessionId === this.mcpSessionId) void this.taskExecutor.release(msg, this.mcpTaskOwner).catch((error) => console.warn("[Bridge] MCP receipt cleanup failed; announcement will retry", error));
+      if (msg.sessionId === this.mcpSessionId)
+        void this.taskExecutor.release(msg, this.mcpTaskOwner).catch((error) => console.warn("[Bridge] MCP receipt cleanup failed; announcement will retry", error));
       return;
     }
     if (msg.type === "mcp:result-ack") {
@@ -48314,7 +48573,13 @@ var ConnectionManager = class _ConnectionManager {
       rejectConfiguration: (error) => {
         this.clearEstablishTimer();
         this.cancelReconnect();
-        this.setState({ ...this.state, status: "error", error, nextRetryAt: void 0, retryAttempt: void 0 });
+        this.setState({
+          ...this.state,
+          status: "error",
+          error,
+          nextRetryAt: void 0,
+          retryAttempt: void 0
+        });
       },
       setLastModel: (m) => {
         this.lastModel = m;
@@ -48324,13 +48589,20 @@ var ConnectionManager = class _ConnectionManager {
       },
       setConversationId: (id, revision, sessionId) => {
         if (revision !== void 0) {
-          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1) return false;
+          if (!sessionId || sessionId !== this.state.sessionId || !Number.isSafeInteger(revision) || revision < 1)
+            return false;
           const current2 = this.conversationIdentityRevision;
           if (current2 && current2.sessionId === sessionId && revision < current2.revision) return false;
-          if (current2 && current2.sessionId === sessionId && revision === current2.revision && id !== this.conversationId) return false;
+          if (current2 && current2.sessionId === sessionId && revision === current2.revision && id !== this.conversationId)
+            return false;
           if (!this.adoptConversationId(id)) return false;
           this.conversationIdentityRevision = { sessionId, revision };
-          this.send({ type: "session:conversation-id-ack", sessionId, conversationId: id, revision });
+          this.send({
+            type: "session:conversation-id-ack",
+            sessionId,
+            conversationId: id,
+            revision
+          });
           return true;
         }
         return this.adoptConversationId(id);
@@ -48461,7 +48733,11 @@ var ConnectionManager = class _ConnectionManager {
       notifySessionTitle: (t) => _ConnectionManager.onSessionTitle?.(this.tabId, t),
       notifyConversationId: (id) => _ConnectionManager.onConversationId?.(this.tabId, id),
       noteClaudePermissions: (value, id) => {
-        if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") this.claudePermissions = value;
+        if (id === void 0 || id === this.getSessionId() && this.engineModes() === "session") {
+          this.claudePermissions = value;
+          const info = _ConnectionManager.engines.find((info2) => info2.id === this.getEngine());
+          if (info?.workspacePermissionsFollowMode && value?.selected) this.setPermissionMode(value.selected);
+        }
       },
       noteCollaboration: (value, id) => {
         if (!id || id === this.getSessionId()) this.codexCollaboration = value;
@@ -48472,7 +48748,12 @@ var ConnectionManager = class _ConnectionManager {
       settleDeletion: (id, ok, error) => {
         const settle = this.pendingDeletions.get(id);
         this.pendingDeletions.delete(id);
-        settle?.(ok ? { ok } : { ok, error: error ?? "The server could not delete this conversation." });
+        settle?.(
+          ok ? { ok } : {
+            ok,
+            error: error ?? "The server could not delete this conversation."
+          }
+        );
       },
       noteSessionEngine: (engine, model) => this.noteSessionEngine(engine, model),
       settleEngineSwitch: (ok) => this.settleEngineSwitch(ok),
@@ -48536,13 +48817,22 @@ var ConnectionManager = class _ConnectionManager {
    *  within the limit, is reported as unknown, never as success. */
   deleteConversationData(conversationId, timeoutMs = DELETION_TIMEOUT_MS) {
     if (this.ws?.readyState !== wrapper_default.OPEN || this.state.status !== "authenticated")
-      return Promise.resolve({ ok: false, error: "Bridge is not connected; the conversation was not deleted." });
-    this.pendingDeletions.get(conversationId)?.({ ok: false, error: "A newer deletion of this conversation replaced this one." });
+      return Promise.resolve({
+        ok: false,
+        error: "Bridge is not connected; the conversation was not deleted."
+      });
+    this.pendingDeletions.get(conversationId)?.({
+      ok: false,
+      error: "A newer deletion of this conversation replaced this one."
+    });
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (this.pendingDeletions.get(conversationId) !== finish) return;
         this.pendingDeletions.delete(conversationId);
-        resolve({ ok: false, error: "The server did not confirm the deletion; check the conversation and try again." });
+        resolve({
+          ok: false,
+          error: "The server did not confirm the deletion; check the conversation and try again."
+        });
       }, timeoutMs);
       const finish = (result) => {
         clearTimeout(timer);
@@ -48736,7 +49026,7 @@ async function syncUserDataOnce(serverUrl, token) {
   }
   const hash = tokenHash(token);
   const claudeDir = import_path9.default.join(import_os5.default.homedir(), ".claude");
-  const [skills, agents, commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
+  const [skills, agents, commands8, plugins, settings, claudeMd, agentsMd, toolHookPlugins, rules] = await Promise.all([
     readEntrypointMd(import_path9.default.join(claudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(claudeDir, "agents"), "agents"),
     readEntrypointMd(import_path9.default.join(claudeDir, "commands"), "commands"),
@@ -48747,7 +49037,7 @@ async function syncUserDataOnce(serverUrl, token) {
     scopedToolHookPlugins(),
     readEntrypointMd(import_path9.default.join(claudeDir, "rules"), "commands")
   ]);
-  const data = { skills, rules, agents, commands: commands7, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
+  const data = { skills, rules, agents, commands: commands8, plugins, settings, claudeMd, agentsMd, toolHookPlugins };
   const url = `${toHttpUrl(serverUrl)}/api/sync/${hash}/user`;
   try {
     const resp = await fetch(url, {
@@ -48790,7 +49080,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
   }
   const hash = tokenHash(token);
   const dotClaudeDir = import_path9.default.join(projectPath, ".claude");
-  const [skills, rules, agents, commands7, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
+  const [skills, rules, agents, commands8, settings, claudeMd, dotClaudeMd, claudeJson, agentsMd, dotAgentsMd, toolHookPlugins, plugins] = await Promise.all([
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "skills"), "skills"),
     readEntrypointMd(import_path9.default.join(dotClaudeDir, "rules"), "commands"),
     // rules: flat .md, treat like commands
@@ -48809,7 +49099,7 @@ async function syncProjectDataOnce(serverUrl, token, projectPath) {
     skills,
     rules,
     agents,
-    commands: commands7,
+    commands: commands8,
     settings,
     claudeMd,
     dotClaudeMd,
@@ -48937,7 +49227,9 @@ var TabManager = class {
   createTab(config, opts = {}) {
     const tabId = opts.restored?.id ?? (0, import_crypto4.randomUUID)();
     const folderName = config.cwd ? import_path10.default.basename(config.cwd) : "default";
-    tabLog(`createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || "none"} total=${this.tabs.size + 1} stack=${new Error().stack?.split("\n").slice(1, 4).map((l) => l.trim()).join(" | ")}`);
+    tabLog(
+      `createTab: tabId=${tabId.slice(0, 8)} folder=${folderName} cwd=${config.cwd || "none"} total=${this.tabs.size + 1} stack=${new Error().stack?.split("\n").slice(1, 4).map((l) => l.trim()).join(" | ")}`
+    );
     const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
     this.folderCounters.set(folderName, counter);
     const label = opts.restored?.label ?? `#${counter}`;
@@ -49084,7 +49376,13 @@ var TabManager = class {
    */
   getConnectionState(tabId) {
     const tab = this.tabs.get(tabId);
-    return tab?.connection.getState() ?? { status: "disconnected", authority: "missing", authorityGeneration: 0, authoritySequence: 0, revision: 0 };
+    return tab?.connection.getState() ?? {
+      status: "disconnected",
+      authority: "missing",
+      authorityGeneration: 0,
+      authoritySequence: 0,
+      revision: 0
+    };
   }
   /**
    * Send PTY input to a specific tab.
@@ -49166,11 +49464,19 @@ var TabManager = class {
   resumeSession(config, opts = {}) {
     const tabId = opts.restored?.id ?? (0, import_crypto4.randomUUID)();
     const folderName = config.cwd ? import_path10.default.basename(config.cwd) : "default";
-    tabLog(`resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || "none"} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`);
+    tabLog(
+      `resumeSession: tabId=${tabId.slice(0, 8)} convId=${config.conversationId.slice(0, 8)} folder=${folderName} label=${config.sessionLabel || "none"} bg=${opts.background ? 1 : 0} total=${this.tabs.size + 1}`
+    );
     const counter = opts.restored ? Math.max(this.folderCounters.get(folderName) ?? 0, Number(opts.restored.label.slice(1))) : (this.folderCounters.get(folderName) ?? 0) + 1;
     this.folderCounters.set(folderName, counter);
     const label = opts.restored?.label ?? `#${counter}`;
-    const connection = new ConnectionManager(config, this.window, tabId, config.conversationId, opts.workspacePermission);
+    const connection = new ConnectionManager(
+      config,
+      this.window,
+      tabId,
+      config.conversationId,
+      opts.workspacePermission
+    );
     connection.prepareHookSnapshot = () => this.triggerSync(config, false);
     const tab = {
       id: tabId,
@@ -49693,9 +49999,12 @@ function registerSessionsIPC(ctx) {
     const conn = activeMenuConnection(tabId);
     if (conn && (sessionId === void 0 || sessionId === conn.getSessionId())) conn.setPermissionMode(mode);
   });
-  ipcMain.on("claude:change-permission-mode", (_event, tabId, sessionId, mode) => {
-    activeMenuConnection(tabId)?.changeClaudePermissionMode(mode, sessionId);
-  });
+  ipcMain.on(
+    "claude:change-permission-mode",
+    (_event, tabId, sessionId, mode) => {
+      activeMenuConnection(tabId)?.changeClaudePermissionMode(mode, sessionId);
+    }
+  );
   ipcMain.on("codex:change-collaboration", (_event, tabId, sessionId, mode) => {
     activeMenuConnection(tabId)?.changeCodexCollaboration(mode, sessionId);
   });
@@ -49708,7 +50017,8 @@ function registerSessionsIPC(ctx) {
     if (conn) conn.changeModel(model, isAgentEngine(engine) ? engine : void 0, shownTurn);
   });
   ipcMain.on("engine:models", (_event, tabId, engine, preferences) => {
-    if (isAgentEngine(engine)) tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true);
+    if (isAgentEngine(engine))
+      tm()?.getConnection(tabId)?.requestEngineModels(engine, preferences === true);
   });
   const prevAgentPreferences = ConnectionManager.onAgentPreferences;
   ConnectionManager.onAgentPreferences = (tabId, engine) => {
@@ -49740,7 +50050,10 @@ function registerSessionsIPC(ctx) {
         token: config.token
       });
       const saved = ctx.configStore.getSavedSessions().find((session) => session.conversationId === config.conversationId);
-      return tm()?.resumeSession({ ...config, sessionLabel: config.sessionLabel ?? saved?.label }) ?? null;
+      return tm()?.resumeSession({
+        ...config,
+        sessionLabel: config.sessionLabel ?? saved?.label
+      }) ?? null;
     }
   );
   ipcMain.handle("session:get-saved", () => {
@@ -49751,7 +50064,11 @@ function registerSessionsIPC(ctx) {
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
     const conn = tm()?.getFirstConnection();
-    if (!conn) return { ok: false, error: "Bridge is not connected; the conversation was not deleted." };
+    if (!conn)
+      return {
+        ok: false,
+        error: "Bridge is not connected; the conversation was not deleted."
+      };
     return conn.deleteConversationData(conversationId);
   });
   ipcMain.on("tree:request", (event) => {
@@ -50240,7 +50557,7 @@ function registerSkillsAgentsIPC(ctx) {
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
-      const [commands7, skills] = await Promise.all([
+      const [commands8, skills] = await Promise.all([
         Promise.all(files.map(async (f) => {
           const filePath = import_path15.default.join(commandsDir, f);
           const content = await safeReadFile2(filePath);
@@ -50249,7 +50566,7 @@ function registerSkillsAgentsIPC(ctx) {
         })),
         scanSkillDirs(import_path15.default.join(projectClaudeDir, "skills"), "project")
       ]);
-      return [...skills, ...commands7.filter((r) => r !== null)];
+      return [...skills, ...commands8.filter((r) => r !== null)];
     })();
     const userPromise = scanSkillDirs(import_path15.default.join(userClaudeDir, "skills"), "user");
     const pluginsFile = import_path15.default.join(import_os8.default.homedir(), ".claude", "plugins", "installed_plugins.json");

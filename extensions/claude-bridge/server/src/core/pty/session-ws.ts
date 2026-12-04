@@ -227,6 +227,18 @@ const URGENT_WAKE = new Set([
   'session:switch-engine',
 ])
 
+// Preparation can read attachments through the source's workspace executor.
+// Its outcomes must settle before the switch can commit; only new commands wait.
+const SWITCH_COMPLETIONS = new Set([
+  'session:end',
+  'mcp:executor-ready',
+  'mcp:receipt',
+  'mcp:response',
+  'mcp:denied',
+  'hook:response',
+  'elicitation:response',
+])
+
 export function sleepAction(type: string): 'wake' | 'warm' | 'pass' | 'ignore' | 'release' {
   switch (type) {
     case 'session:warm':
@@ -673,7 +685,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
           return
         }
       }
-      if (engineSwitch && msg.type !== 'session:end') {
+      if (engineSwitch && !SWITCH_COMPLETIONS.has(msg.type)) {
         await engineSwitch.catch(() => {})
         if (socketGone || ws.readyState !== WS.OPEN) return
       }
@@ -1476,8 +1488,8 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               return
             }
             operation = beginStartup('engine_switch')
-            sessionWsMap.delete(oldSessionId)
-            authenticatedSessionId = null
+            // Keep the source authenticated while preparation uses its MCP
+            // executor. Transfer ownership only after the target has committed.
             const {
               session: next,
               timings,
@@ -1496,6 +1508,7 @@ export function attachSessionWebSocket(_server: HttpServer): void {
               releaseLateSession(next, operation)
               return
             }
+            sessionWsMap.delete(oldSessionId)
             authenticatedSessionId = next.id
             sessionWsMap.set(next.id, ws)
             ws.send(

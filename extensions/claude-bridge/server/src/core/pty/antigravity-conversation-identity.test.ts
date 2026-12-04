@@ -2,6 +2,47 @@ import { describe, expect, it, vi } from 'vitest'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 
 describe('Antigravity terminal conversation identity', () => {
+  const resumed = '30af9b66-c0a6-40a8-95d3-85658961ef92'
+
+  it.each([
+    { input: `/resume ${resumed}\r`, incoming: resumed, inTurn: false, accepted: false },
+    { input: `/resume ${resumed}\r`, incoming: 'unrelated', inTurn: false, accepted: false },
+    { input: `/resume ${resumed}\r`, incoming: resumed, inTurn: true, accepted: false },
+    { input: `/resume ${resumed}`, incoming: resumed, inTurn: false, accepted: false },
+    { input: `/resume ${resumed}\x03ordinary\r`, incoming: resumed, inTurn: false, accepted: false },
+    { input: `/resume ${resumed}\x1b[A\r`, incoming: resumed, inTurn: false, accepted: false },
+    { input: '/resume title search\r', incoming: resumed, inTurn: false, accepted: false },
+  ])('never authorizes resume through a hook: %j', ({ input, incoming, inTurn, accepted }) => {
+    const identity = new AntigravityConversationIdentity()
+    for (const ch of input) identity.input(ch)
+    expect(identity.accepts('parent', 'Status', { conversationId: incoming, agent_state: 'idle' }, inTurn)).toBe(
+      accepted,
+    )
+    if (accepted) {
+      identity.committed()
+      expect(identity.accepts('parent', 'Status', { conversationId: incoming, agent_state: 'idle' }, false)).toBe(false)
+    }
+  })
+
+  it.each(['resume', 'switch', 'conversation'])('leaves /%s adoption to the owned journal', (name) => {
+    const identity = new AntigravityConversationIdentity()
+    identity.input(`/${name}\r`)
+    expect(identity.accepts('parent', 'Status', { conversationId: resumed, agent_state: 'idle' }, false)).toBe(false)
+    identity.committed()
+    identity.input(`/${name}\r`)
+    identity.cancelled()
+    expect(identity.accepts('parent', 'Status', { conversationId: 'unrelated', agent_state: 'idle' }, false)).toBe(
+      false,
+    )
+  })
+
+  it('does not let an explicit resume adopt an observed child', () => {
+    const identity = new AntigravityConversationIdentity()
+    expect(identity.accepts('parent', 'PreInvocation', { conversationId: resumed }, true)).toBe(false)
+    identity.input(`/resume ${resumed}\r`)
+    expect(identity.accepts('parent', 'Status', { conversationId: resumed, agent_state: 'idle' }, false)).toBe(false)
+  })
+
   it.each([
     '/cler\x1bODa\r',
     '/clear😀\x7f\r',
@@ -26,6 +67,20 @@ describe('Antigravity terminal conversation identity', () => {
     const identity = new AntigravityConversationIdentity()
     for (const ch of input) identity.input(ch)
     expect(identity.accepts('parent', 'PreInvocation', { conversationId: 'child' }, false)).toBe(false)
+  })
+
+  it.each([
+    ['plain', ['first text', '\r'], 1],
+    ['chunked', ['fir', 'st', '\r'], 1],
+    ['paste', ['\x1b[200~first\nsecond\x1b[201~', '\r'], 1],
+    ['command', ['/rewind', '\r'], 0],
+    ['empty', ['\r'], 0],
+    ['cancelled', ['draft\x03', '\r'], 0],
+  ] as const)('observes actual PTY text once (%s)', (_label, chunks, count) => {
+    const identity = new AntigravityConversationIdentity(),
+      text = vi.fn()
+    for (const chunk of chunks) identity.input(chunk, text)
+    expect(text).toHaveBeenCalledTimes(count)
   })
 
   it('keeps a candidate repeatable until its owner commits the transition', () => {

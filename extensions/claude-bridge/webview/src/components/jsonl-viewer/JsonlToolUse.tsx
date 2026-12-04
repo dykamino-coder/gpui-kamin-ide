@@ -10,6 +10,7 @@ import { TaskCreateRender, TaskUpdateRender } from './tool-renderers/TaskRender'
 import { AskUserQuestionRender } from './tool-renderers/AskUserQuestionRender'
 import { AgentToolRender } from './tool-renderers/AgentToolRender'
 import { GenericToolInput } from './tool-renderers/GenericToolInput'
+import { ToolResultBlock } from './ToolResultBlock'
 
 function truncate(s: string, max: number): string {
   return s.length > max ? s.slice(0, max) + '...' : s
@@ -108,10 +109,7 @@ function renderResultBody(toolName: string, result: { content: string; isError: 
   }
   return (
     <div class="result-body" style={result.isError ? 'color:var(--accent-red)' : undefined}>
-      {result.content.length > 2000
-        ? result.content.slice(0, 2000) + '\n... (truncated)'
-        : result.content
-      }
+      <ToolResultBlock block={{ type: 'tool_result', content: result.content, is_error: result.isError }} />
     </div>
   )
 }

@@ -52,12 +52,15 @@ import { spawnInteractivePty, interactiveSession, wireInteractiveLifecycle } fro
 import { CommandRefusalScreen } from './command-refusal-screen'
 import { driverSettles, refuseTerminalCommand } from './terminal-command-receipts'
 import { nativeConversationIdentity } from './session-conversation-identity'
+import { claudeInputGrammar } from './claude-input-grammar'
+import { TerminalInputScreen } from './terminal-input-screen'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 
 export const claudeDriver: EngineDriver = {
   id: 'claude',
+  inputGrammar: claudeInputGrammar,
   terminalCommands: {
     resume: 'resume',
     continue: 'resume',
@@ -394,7 +397,16 @@ async function launchClaude(launch: EngineLaunch): Promise<PtySession> {
     streamingProxy,
   }
 
-  new SessionCliControl(session, cliMod, () => publishClaudePermissions(session))
+  const inputScreen = new TerminalInputScreen(claudeInputGrammar)
+  const control = new SessionCliControl(session, cliMod, () => publishClaudePermissions(session), { inputScreen })
+  pty.onData((data) => {
+    inputScreen.resize(pty.cols, pty.rows)
+    inputScreen.output(data)
+  })
+  pty.onExit(() => {
+    control.close()
+    inputScreen.dispose()
+  })
   host.register(session)
   attachClaudeCommandReceipts(session)
 

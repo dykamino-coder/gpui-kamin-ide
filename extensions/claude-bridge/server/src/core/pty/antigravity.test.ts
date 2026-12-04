@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineLaunch } from './engine-driver'
 import type { PtySession } from './types'
@@ -229,13 +230,58 @@ describe('Antigravity quota in the chat limits row', () => {
 
 describe('Antigravity transcript projection', () => {
   const project = (lines: string) => {
-    const input = path.join(root, 'transcript.jsonl'),
+    const input = path.join(root, '.system_generated', 'logs', 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')
+    fs.mkdirSync(path.dirname(input), { recursive: true })
     fs.writeFileSync(input, lines)
     const diagnostic = vi.fn()
     new AntigravityTranscript(input, output, 'native', diagnostic).drain()
     return { rows: rows(output), diagnostic }
   }
+
+  it.each(['own step', 'other step', 'outside', 'missing', 'unsupported', 'oversized', 'linked step', 'linked file'])(
+    'preserves native image media only from its conversation step: %s',
+    (kind) => {
+      const step = path.join(root, '.system_generated', 'steps', '44')
+      fs.mkdirSync(step, { recursive: true })
+      const file = kind === 'outside' ? path.join(root, 'private.png') : path.join(step, 'media_0.png')
+      if (kind !== 'missing')
+        fs.writeFileSync(file, kind === 'oversized' ? Buffer.alloc(4 * 1024 * 1024 + 1) : Buffer.from('native-image'))
+      if (kind === 'linked step') {
+        const target = path.join(root, 'outside-step')
+        fs.renameSync(step, target)
+        fs.symlinkSync(target, step, 'junction')
+      } else if (kind === 'linked file') {
+        const target = path.join(root, 'private.png')
+        fs.renameSync(file, target)
+        fs.symlinkSync(target, file)
+      }
+      const { rows: out, diagnostic } = project(
+        stepLine('GENERIC', {
+          step_index: kind === 'other step' ? 45 : 44,
+          content: 'image result',
+          media: [
+            {
+              mime_type: kind === 'unsupported' ? 'text/plain' : 'image/png',
+              uri: pathToFileURL(file).href,
+            },
+          ],
+        }),
+      )
+      const content = out.at(-1).message.content[0].content
+      expect(content[0]).toEqual({ type: 'text', text: 'image result' })
+      if (kind === 'own step') {
+        expect(content[1]).toEqual({
+          type: 'image',
+          source: { type: 'base64', media_type: 'image/png', data: Buffer.from('native-image').toString('base64') },
+        })
+        expect(diagnostic).not.toHaveBeenCalled()
+      } else {
+        expect(content[1]).toEqual({ type: 'text', text: 'Native tool media unavailable in the conversation journal.' })
+        expect(diagnostic).toHaveBeenCalled()
+      }
+    },
+  )
 
   it('maps a turn: user text, thinking, text, tool calls with their results and the response tokens', () => {
     const { rows: out } = project(
@@ -483,6 +529,200 @@ describe('Antigravity transcript projection', () => {
       expect(bridgeToolName({ name }, 'bridge'), name).toBeUndefined()
   })
 
+  it.each(['legacy', 'preview', 'full'] as const)(
+    'binds the cursor to the full native source after %s projection',
+    (source) => {
+      const preview = path.join(root, 'transcript.jsonl')
+      const full = path.join(root, 'transcript_full.jsonl')
+      const output = path.join(root, 'projected.jsonl')
+      const complete = Array.from({ length: 120 }, (_, i) => `MARK_${i.toString().padStart(3, '0')} `).join('')
+      fs.writeFileSync(
+        preview,
+        stepLine('PLANNER_RESPONSE', {
+          step_index: 1,
+          content: 'MARK_000 <truncated 3810 bytes>',
+          truncated_fields: ['content'],
+        }),
+      )
+      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { step_index: 1, content: complete }))
+      new AntigravityTranscript(source === 'full' ? full : preview, output, 'native', () => {}).drain()
+      if (source === 'legacy') {
+        const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+        delete cursor.source
+        fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+      }
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      expect(chat(output).map((row) => row.message.content[0].text)).toEqual([complete])
+    },
+  )
+
+  it.each(['none', 'before replacement', 'after replacement', 'before checkpoint'] as const)(
+    'preserves main-format cursor observations when migrating full history (%s interruption)',
+    (interruption) => {
+      const preview = path.join(root, 'transcript.jsonl')
+      const full = path.join(root, 'transcript_full.jsonl')
+      const output = path.join(root, 'projected.jsonl')
+      fs.writeFileSync(preview, stepLine('PLANNER_RESPONSE', { step_index: 1, content: 'preview '.repeat(600) }))
+      fs.writeFileSync(full, stepLine('PLANNER_RESPONSE', { step_index: 1, content: 'complete native answer' }))
+      const old = new AntigravityTranscript(preview, output, 'native', () => {})
+      old.cost(1.25, false)
+      old.cost(2.5, true)
+      old.context(12345)
+      old.title('Keep this title')
+      old.thinkingDisplay(false)
+      const observations = rows(output).filter((entry) => entry.type !== 'assistant')
+      const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+      delete cursor.source // The format written by main before source tracking.
+      fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+      if (interruption !== 'none') {
+        const rename = fs.renameSync
+        const fault = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+          if (to === output && interruption === 'before replacement') throw new Error('interrupted migration')
+          if (to === `${output}.cursor` && interruption === 'before checkpoint')
+            throw new Error('interrupted migration')
+          rename(from, to)
+          if (to === output && interruption === 'after replacement') throw new Error('interrupted migration')
+        })
+        try {
+          expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow('interrupted migration')
+        } finally {
+          fault.mockRestore()
+        }
+      }
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      new AntigravityTranscript(full, output, 'native', () => {}).drain()
+      expect(rows(output).filter((entry) => entry.type !== 'assistant')).toEqual(observations)
+      expect(
+        rows(output)
+          .filter((entry) => entry.type === 'assistant')
+          .map((entry) => entry.message.content[0].text),
+      ).toEqual(['complete native answer'])
+      expect(JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))).toMatchObject({
+        source: full,
+        costUsd: 2.5,
+        contextTokens: 12345,
+        title: 'Keep this title',
+        thinkingExpanded: false,
+      })
+    },
+  )
+
+  it.each([false, true])(
+    'keeps foreign chain entries at their native anchor across source migration (indexless=%s)',
+    (indexless) => {
+      const preview = path.join(root, 'transcript.jsonl')
+      const full = path.join(root, 'transcript_full.jsonl')
+      const output = path.join(root, 'projected.jsonl')
+      const native = (complete: boolean) =>
+        [0, 1]
+          .map((index) => {
+            const row = JSON.parse(
+              stepLine('PLANNER_RESPONSE', {
+                step_index: index,
+                content: `${index}: ${complete ? 'full answer '.repeat(40) : 'preview'}`,
+              }),
+            )
+            if (indexless) delete row.step_index
+            return JSON.stringify(row) + '\n'
+          })
+          .join('')
+      fs.writeFileSync(preview, native(false))
+      fs.writeFileSync(full, native(true))
+      new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+      const [first, second] = rows(output)
+      const note = { type: 'system', uuid: 'bridge-note', parentUuid: first.uuid, content: 'Bridge explanation' }
+      const future = { type: 'future-entry', uuid: 'bridge-future', parentUuid: note.uuid, content: 'Keep me' }
+      const existing = [first, note, future, { ...second, parentUuid: future.uuid }]
+      fs.writeFileSync(output, existing.map((row) => JSON.stringify(row) + '\n').join(''))
+      const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+      cursor.output = fs.statSync(output).size
+      delete cursor.source
+      fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+      for (let reopen = 0; reopen < 2; reopen++) {
+        new AntigravityTranscript(full, output, 'native', () => {}).drain()
+        const result = rows(output)
+        expect(result.map((row) => row.uuid)).toEqual(existing.map((row) => row.uuid))
+        expect(result.slice(1, 3)).toEqual([note, future])
+        expect(result[3].parentUuid).toBe(future.uuid)
+        expect(result[3].message.content[0].text).toContain('full answer')
+      }
+    },
+  )
+
+  it('continues the full native parent chain including turns made outside Bridge', () => {
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl')
+    const output = path.join(root, 'projected.jsonl')
+    const q1 = stepLine('USER_INPUT', { step_index: 0, content: 'Q1' })
+    fs.writeFileSync(preview, q1)
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    fs.writeFileSync(
+      full,
+      q1 +
+        stepLine('USER_INPUT', { step_index: 1, content: 'Q2' }) +
+        stepLine('PLANNER_RESPONSE', { step_index: 2, content: 'A2' }),
+    )
+    const migrated = new AntigravityTranscript(full, output, 'native', () => {})
+    fs.appendFileSync(full, stepLine('USER_INPUT', { step_index: 3, content: 'Q3' }))
+    migrated.drain()
+    const result = chat(output)
+    expect(result.map((row) => row.message.content[0].text)).toEqual(['Q1', 'Q2', 'A2', 'Q3'])
+    expect(result.map((row) => row.parentUuid)).toEqual([null, ...result.slice(0, -1).map((row) => row.uuid)])
+  })
+
+  it('preserves manual compact metadata across full-source migration', () => {
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl')
+    const output = path.join(root, 'projected.jsonl')
+    const line = stepLine('CHECKPOINT', { step_index: 0, content: '' })
+    fs.writeFileSync(preview, line)
+    fs.writeFileSync(full, line)
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    const original = rows(output)
+    expect(original).toHaveLength(1)
+    original[0].compactMetadata = { trigger: 'manual', preTokens: 123 }
+    fs.writeFileSync(output, original.map((row) => JSON.stringify(row) + '\n').join(''))
+    const cursor = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
+    cursor.output = fs.statSync(output).size
+    fs.writeFileSync(`${output}.cursor`, JSON.stringify(cursor))
+    new AntigravityTranscript(full, output, 'native', () => {}).drain()
+    expect(rows(output)[0].compactMetadata).toEqual(original[0].compactMetadata)
+  })
+
+  it.each(['missing', 'empty', 'torn'])('keeps the prior projection when the full source is %s', (state) => {
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl')
+    const output = path.join(root, 'projected.jsonl')
+    fs.writeFileSync(preview, stepLine('USER_INPUT', { content: 'Keep history' }))
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    if (state !== 'missing') fs.writeFileSync(full, state === 'empty' ? '' : '{"step":')
+    const before = fs.readFileSync(output, 'utf8'),
+      cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
+    expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow(/Full native transcript/)
+    expect(fs.readFileSync(output, 'utf8')).toBe(before)
+    expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
+  })
+
+  it('retains the projection and cursor until a valid full-source prefix catches up', () => {
+    const preview = path.join(root, 'transcript.jsonl'),
+      full = path.join(root, 'transcript_full.jsonl'),
+      output = path.join(root, 'projected.jsonl')
+    const first = stepLine('USER_INPUT', { step_index: 0, content: 'first' }),
+      second = stepLine('USER_INPUT', { step_index: 1, content: 'second' })
+    fs.writeFileSync(preview, first + second)
+    new AntigravityTranscript(preview, output, 'native', () => {}).drain()
+    const before = fs.readFileSync(output, 'utf8'),
+      cursor = fs.readFileSync(`${output}.cursor`, 'utf8')
+    fs.writeFileSync(full, first)
+    expect(() => new AntigravityTranscript(full, output, 'native', () => {})).toThrow(/Full native transcript/)
+    expect(fs.readFileSync(output, 'utf8')).toBe(before)
+    expect(fs.readFileSync(`${output}.cursor`, 'utf8')).toBe(cursor)
+    fs.appendFileSync(full, second)
+    new AntigravityTranscript(full, output, 'native', () => {}).drain()
+    expect(chat(output).map((row) => row.message.content[0].text)).toEqual(['first', 'second'])
+  })
+
   it('projects a repeated step line once', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')
@@ -622,6 +862,50 @@ describe('Antigravity transcript projection', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe('damaged history')
   })
 
+  it.each(['native DB', 'journal'] as const)(
+    'streams growing %s snapshots once and stores one final answer',
+    (source) => {
+      const input = path.join(root, 'stream.jsonl'),
+        output = path.join(root, 'projected.jsonl')
+      const mapper = new AntigravityTranscript(input, output, 'native', vi.fn())
+      const streaming = vi.fn()
+      mapper.streaming = streaming
+      mapper.thinking = () => ({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
+      for (const content of ['Hello', 'Hello', 'Hello world']) {
+        if (source === 'native DB') mapper.preview({ step_index: 3, content, thinking: 'Native thought' })
+        else {
+          fs.appendFileSync(
+            input,
+            stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content, thinking: 'Native thought' }),
+          )
+          mapper.drain()
+        }
+      }
+      expect(streaming).toHaveBeenCalledTimes(2)
+      expect(rows(output)).toEqual([])
+      fs.appendFileSync(
+        input,
+        stepLine('PLANNER_RESPONSE', { step_index: 3, content: 'Hello world', thinking: 'Native thought' }),
+      )
+      mapper.drain()
+      const final = rows(output).filter((entry) => entry.type === 'assistant')
+      expect(final).toHaveLength(1)
+      expect(streaming.mock.calls.map(([entry]) => entry.message.id)).toEqual([
+        final[0].message.id,
+        final[0].message.id,
+      ])
+      expect(streaming.mock.calls[0]![0].uuid).not.toBe(final[0].uuid)
+      expect(final[0]).toMatchObject({ thinkingDurationMs: 6399.529872, thinkingExpanded: false })
+      fs.appendFileSync(input, stepLine('PLANNER_RESPONSE', { step_index: 3, status: 'GENERATING', content: 'stale' }))
+      mapper.drain()
+      expect(streaming).toHaveBeenCalledTimes(2)
+      mapper.preview({ step_index: 3, content: 'stale DB snapshot', thinking: '' })
+      expect(streaming).toHaveBeenCalledTimes(2)
+      new AntigravityTranscript(input, output, 'native', vi.fn()).drain()
+      expect(rows(output)).toHaveLength(1)
+    },
+  )
+
   it('keeps split UTF-8, reports broken lines and resumes from the committed offset with pending calls', () => {
     const input = path.join(root, 'transcript.jsonl'),
       output = path.join(root, 'projected.jsonl')
@@ -710,7 +994,35 @@ describe('Antigravity transcript projection', () => {
     expect(mapper.bytesRead).toBe(fs.statSync(input).size)
   }, 40000)
 
-  it('skips invalid large records and recovers the last checkpoint after a crash', () => {
+  it.each([1100000, 4500000])('keeps a valid %i-byte native answer across bounded drain passes', (size) => {
+    const input = path.join(root, 'native.jsonl'),
+      output = path.join(root, 'projection.jsonl')
+    const answer = 'a'.repeat(size)
+    fs.writeFileSync(input, stepLine('PLANNER_RESPONSE', { content: answer }))
+    const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+    for (let i = 0; i < 4 && !mapper.caughtUp; i++) mapper.drain()
+    expect(chat(output).map((row) => row.message.content[0].text)).toEqual([answer])
+  })
+
+  it.each(['missing', 'removed', 'truncated', 'partial'] as const)(
+    'does not report an unread %s source as caught up',
+    (state) => {
+      const input = path.join(root, 'native.jsonl'),
+        output = path.join(root, 'projection.jsonl')
+      if (state !== 'missing') fs.writeFileSync(input, stepLine('USER_INPUT', { content: 'before' }))
+      const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+      mapper.drain()
+      if (state === 'removed') fs.unlinkSync(input)
+      if (state === 'truncated') fs.truncateSync(input)
+      if (state === 'partial') {
+        fs.appendFileSync(input, '{"step')
+        mapper.drain()
+      }
+      expect(mapper.caughtUp).toBe(false)
+    },
+  )
+
+  it('skips malformed records and recovers the last checkpoint after a torn output', () => {
     const input = path.join(root, 'native.jsonl'),
       output = path.join(root, 'projection.jsonl')
     const diagnostic = vi.fn()
@@ -1812,7 +2124,12 @@ describe('Antigravity model and effort through its driver', () => {
   it('launches with the variant id only, never Claude flags, and its effort is the variant level', async () => {
     const cli = await start({ model: 'fake-pro-high' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--model', 'fake-pro-high'])
+    expect(argv).toEqual([
+      '--model',
+      'fake-pro-high',
+      '--log-file',
+      path.join(cli.session.settingsDir, 'cli-debug.log'),
+    ])
     expect(cli.session.effort).toBe('high')
     const { antigravityDriver } = await import('./antigravity-launch')
     // Another engine's level does not move agy's variant on a switch.
@@ -1900,7 +2217,14 @@ describe('Antigravity model and effort through its driver', () => {
     await done
     const resumed = await start({ resume: cli.session, model: null })
     const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--model', 'fake-pro-low', '--conversation', id])
+    expect(argv).toEqual([
+      '--model',
+      'fake-pro-low',
+      '--conversation',
+      id,
+      '--log-file',
+      path.join(resumed.session.settingsDir, 'cli-debug.log'),
+    ])
     expect(resumed.session).toMatchObject({ model: 'fake-pro-low', effort: 'low' })
   }, 40000)
 
@@ -1943,7 +2267,7 @@ describe('Antigravity model and effort through its driver', () => {
     // status line of agy 1.5.21 has `model: null` before a turn).
     const cli = await start({ model: null, effort: 'low' })
     const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual([])
+    expect(argv).toEqual(['--log-file', path.join(cli.session.settingsDir, 'cli-debug.log')])
     // agy's default has a low variant: switched in place with `/effort`.
     await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-pro-low')
     expect(cli.session.effort).toBe('low')
@@ -2093,35 +2417,42 @@ describe('Antigravity model and effort through its driver', () => {
 })
 
 describe('Antigravity permission modes, launch flags and native data', () => {
-  it('launches the picked mode as agy --mode, then the debug log and the session flags, and reports the modes', async () => {
-    vi.stubEnv('BRIDGE_CLI_DEBUG_LOG', '1')
-    const cli = await start({ config: { permissionMode: 'plan', extraArgs: ['--add-dir', '/fake/extra'] } })
-    const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual([
-      '--mode',
-      'plan',
-      '--model',
-      'fake-google-model',
-      '--log-file',
-      path.join(cli.session.settingsDir, 'cli-debug.log'),
-      '--add-dir',
-      '/fake/extra',
-    ])
-    const { AGY_PERMISSION_MODES } = await import('./antigravity-launch')
-    expect(cli.session.permissionModes).toEqual(AGY_PERMISSION_MODES)
-    const { publishClaudePermissions } = await import('./claude-permissions')
-    publishClaudePermissions(cli.session)
-    expect(cli.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
-      available: ['default', 'plan'],
-      selected: 'plan',
-      requested: 'plan',
-    })
-    const { engineModeChangeBlocker } = await import('./permission-modes')
-    expect(engineModeChangeBlocker(cli.session, 'bypassPermissions')).toBe('This engine has no such permission mode.')
-    // agy's accept-edits would change nothing for gateway tools: not offered.
-    expect(engineModeChangeBlocker(cli.session, 'acceptEdits')).toBe('This engine has no such permission mode.')
-    expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
-  }, 40000)
+  it.each([
+    ['plan', 'plan'],
+    ['acceptEdits', 'accept-edits'],
+    ['auto', 'auto'],
+  ])(
+    'launches %s as agy --mode %s, then the debug log and session flags, and reports the modes',
+    async (mode, flag) => {
+      vi.stubEnv('BRIDGE_CLI_DEBUG_LOG', '')
+      const cli = await start({ config: { permissionMode: mode, extraArgs: ['--add-dir', '/fake/extra'] } })
+      const argv = JSON.parse(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-args.json'), 'utf8'))
+      expect(argv).toEqual([
+        '--mode',
+        flag,
+        '--model',
+        'fake-google-model',
+        '--log-file',
+        path.join(cli.session.settingsDir, 'cli-debug.log'),
+        '--add-dir',
+        '/fake/extra',
+      ])
+      const { AGY_PERMISSION_MODES } = await import('./antigravity-launch')
+      expect(cli.session.permissionModes).toEqual(AGY_PERMISSION_MODES)
+      const { publishClaudePermissions } = await import('./claude-permissions')
+      publishClaudePermissions(cli.session)
+      expect(cli.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
+        available: ['default', 'acceptEdits', 'auto', 'plan'],
+        selected: mode,
+        requested: mode,
+      })
+      const { engineModeChangeBlocker } = await import('./permission-modes')
+      expect(engineModeChangeBlocker(cli.session, 'bypassPermissions')).toBe('This engine has no such permission mode.')
+      expect(engineModeChangeBlocker(cli.session, 'acceptEdits')).toBeUndefined()
+      expect(engineModeChangeBlocker(cli.session, 'default')).toBeUndefined()
+    },
+    40000,
+  )
 
   it("publishes the account's quota windows to the chat's limits row, at start and after a turn", async () => {
     const cli = await start()
@@ -2315,12 +2646,11 @@ describe('Antigravity permission modes, launch flags and native data', () => {
       .toBe(point)
   }, 60000)
 
-  it('resumes in default a conversation whose stored mode agy does not offer', async () => {
+  it('resumes a conversation in its confirmed acceptEdits mode', async () => {
     const cli = await start()
     cli.session.pty.write('hello\r')
     await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end hello')
     const id = cli.session.cliConversationId!
-    // acceptEdits, as an older build kept it for this conversation.
     const { retainModeSelection } = await import('./permission-selections')
     retainModeSelection('fixture', id, 'acceptEdits', [cli.session.settingsDir, id])
     const done = exited(cli.session)
@@ -2329,14 +2659,13 @@ describe('Antigravity permission modes, launch flags and native data', () => {
     const resumed = await start({ resume: cli.session })
     const argv = JSON.parse(fs.readFileSync(path.join(resumed.session.settingsDir, 'fake-args.json'), 'utf8'))
     expect(argv).toContain('--conversation')
-    expect(argv).not.toContain('--mode')
+    expect(argv.slice(argv.indexOf('--mode'), argv.indexOf('--mode') + 2)).toEqual(['--mode', 'accept-edits'])
     expect(resumed.session.state).toBe('running')
-    // The mode the chat shows is the one it runs, not the stale pick.
     const { publishClaudePermissions } = await import('./claude-permissions')
     publishClaudePermissions(resumed.session)
     expect(resumed.messages.filter((m) => m.type === 'session:claude-permissions').at(-1)).toMatchObject({
-      available: ['default', 'plan'],
-      selected: 'default',
+      available: ['default', 'acceptEdits', 'auto', 'plan'],
+      selected: 'acceptEdits',
     })
   }, 40000)
 
@@ -2375,13 +2704,21 @@ describe('Antigravity permission modes, launch flags and native data', () => {
   it('runs agy own review by default and refuses a session flag that contradicts the picked mode', async () => {
     const plain = await start()
     const argv = JSON.parse(fs.readFileSync(path.join(plain.session.settingsDir, 'fake-args.json'), 'utf8'))
-    expect(argv).toEqual(['--model', 'fake-google-model'])
+    expect(argv).toEqual([
+      '--model',
+      'fake-google-model',
+      '--log-file',
+      path.join(plain.session.settingsDir, 'cli-debug.log'),
+    ])
     await expect(
       start({
         dir: path.join(root, 'conflict'),
         config: { permissionMode: 'plan', extraArgs: ['--mode', 'auto'] },
       }),
     ).rejects.toThrow('Conflicting launch flags')
+    await expect(
+      start({ dir: path.join(root, 'foreign-log'), config: { extraArgs: ['--log-file=/tmp/foreign.log'] } }),
+    ).rejects.toThrow('The session owns its Antigravity log file.')
   }, 40000)
 
   it('keeps a mode picked before agy named the conversation for its cold resume', async () => {

@@ -252,9 +252,10 @@ export type ClientToServerMsg =
   | {
       type: 'session:submission-action'
       id: string
-      action: 'cancel' | 'push' | 'interrupt' | 'close-dialog' | 'dismiss'
+      action: 'cancel' | 'push' | 'interrupt' | 'steer' | 'close-dialog' | 'dismiss'
       dialogEpoch?: string
     }
+
   /** The user started typing in a chat reported `hibernation: 'asleep'`:
    *  start its CLI now (behind wakes that already carry a message). */
   | { type: 'session:warm' }
