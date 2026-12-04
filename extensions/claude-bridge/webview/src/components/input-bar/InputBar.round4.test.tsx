@@ -19,7 +19,13 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { attachActiveFile, activeSelectionByTab } from '../../signals/file-viewer'
-import { draftOperations, draftOwner, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
+import { draftOperations, draftOwner, flushOwnedDraft, ownsDraft, startDraftOperation } from '../../lib/draft-owner'
+import { attachFiles } from '../../lib/attach-files'
+import { pendingAttachments } from '../../signals/ui'
+import { storage } from '../../lib/storage'
+import { restoreRejectedInputDraft } from '../../lib/rejected-input-draft'
+import { toasts } from '../../signals/toasts'
+import type { KaminBridgeApi } from '../../../shared/types'
 import type { TabInfo } from '../../../shared/types'
 let root: HTMLDivElement
 let serial = 0
@@ -49,7 +55,7 @@ it.each(['claude', 'codex', 'antigravity'] as const)('%s: pending input blocks E
   const id = activeTabId.peek()!
   for (const label of ['File selection', 'Dictation']) {
     let finish!: () => void
-    startDraftOperation(draftOwner(id), label, () => new Promise(resolve => { finish = () => resolve({}) }))
+    startDraftOperation(draftOwner(id), label, () => new Promise(resolve => { finish = () => resolve({}) }), label === 'Dictation' ? 'transcribing' : 'file')
     await tick()
     expect(button().disabled).toBe(true)
     expect(root.textContent).toContain(label === 'Dictation' ? 'Transcribing…' : 'Attaching file…')
@@ -104,3 +110,92 @@ it('native closed chat releases owner, pending file and failed dictation without
   expect(draftOperations.peek()).not.toContain(failed)
   expect(draftOperations.peek()).not.toContain(pending)
 })
+
+for (const engine of ['claude', 'codex', 'antigravity'] as const) {
+  it(`${engine}: Stop survives a ready file and a second real file upload`, async () => {
+    tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
+    await mount()
+    const id = activeTabId.peek()!
+    let finish!: (path: string) => void
+    const saveDroppedFile = vi.fn().mockResolvedValueOnce('/ready.txt').mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const files = ['ready.txt', 'loading.txt'].map(name => ({ name, type: 'text/plain', arrayBuffer: async () => new ArrayBuffer(1) }) as File)
+    await act(() => attachFiles({ saveDroppedFile } as unknown as KaminBridgeApi, files))
+    await tick()
+    expect(saveDroppedFile).toHaveBeenCalledTimes(2)
+    expect(pendingAttachments.peek()).toHaveLength(1)
+    expect(draftOperations.peek().filter(op => op.owner.tabId === id)).toHaveLength(1)
+    await act(() => { tabPromptReady.value = new Map([[id, false]]) })
+    expect(button().getAttribute('aria-label')).toBe('Stop')
+    expect(button().disabled).toBe(false)
+    await act(() => button().click())
+    expect(f.stop).toHaveBeenCalledWith(id); expect(f.sent).not.toHaveBeenCalled()
+    finish('/loading.txt'); await tick()
+  })
+
+  it(`${engine}: operation type owns the reason, regardless of filename`, async () => {
+    tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
+    await mount(); await type('message')
+    for (const [kind, label, reason] of [
+      ['file', 'transcript-invoice.txt', 'Attaching file…'],
+      ['file-picker', 'File selection', 'Choosing file…'],
+      ['microphone', 'Dictation', 'Requesting microphone access…'],
+      ['recording', 'Dictation', 'Recording…'],
+      ['transcribing', 'Dictation', 'Transcribing…'],
+    ] as const) {
+      const op = startDraftOperation(draftOwner(activeTabId.peek()!), label, () => new Promise(() => {}), kind)
+      await tick()
+      expect(root.querySelector('.draft-operations > span')?.textContent).toBe(reason)
+      expect(button().disabled).toBe(true)
+      await act(() => enterNow()); expect(field().value).toBe('message')
+      op.discard(); await tick()
+    }
+  })
+
+  it(`${engine}: background dictation appends to rejected text restored in storage`, async () => {
+    const id = activeTabId.peek()!, other = id + '-other'
+    tabs.value = [...tabs.peek().map(tab => ({ ...tab, engine })), { id: other, status: 'connected', engine } as TabInfo]
+    await mount(); await type('original')
+    const owner = draftOwner(id)
+    let finish!: () => void
+    startDraftOperation(owner, 'Dictation', () => new Promise(resolve => { finish = () => resolve({ text: 'dictated' }) }))
+    await act(() => { activeTabId.value = other; boundTabId.value = other })
+    await tick(); await type('other draft')
+    restoreRejectedInputDraft(id, 'rejected')
+    expect(storage.getItem('input-draft:' + id)).toBe('original\nrejected')
+    finish(); await tick(); flushOwnedDraft(owner)
+    expect(field().value).toBe('other draft')
+    await act(() => { activeTabId.value = id; boundTabId.value = id })
+    await tick()
+    expect(field().value).toBe('original\nrejected dictated')
+  })
+
+  it(`${engine}: sending removes empty native draft keys`, async () => {
+    tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
+    await mount(); await type('send me')
+    const id = activeTabId.peek()!
+    flushOwnedDraft(draftOwner(id))
+    expect(storage.getItem('input-draft:' + id)).toBe('send me')
+    await act(() => enterNow()); flushOwnedDraft(draftOwner(id))
+    expect(f.sent).toHaveBeenCalledOnce()
+    expect(storage.getItem('input-draft:' + id)).toBeNull()
+    expect(storage.getItem('input-attachments:' + id)).toBeNull()
+  })
+
+  it(`${engine}: empty disconnected Enter stays silent`, async () => {
+    tabs.value = tabs.peek().map(tab => ({ ...tab, engine, status: 'disconnected' }))
+    await mount()
+    const before = toasts.peek()
+    await act(() => enterNow())
+    expect(toasts.peek()).toBe(before); expect(f.sent).not.toHaveBeenCalled()
+    await type('real message'); await act(() => enterNow())
+    expect(toasts.peek()).not.toBe(before)
+  })
+
+  it.each(['prefix', 'prefix ', 'prefix\n', ''])(`${engine}: dictation uses one word separator after %j`, async prefix => {
+    tabs.value = tabs.peek().map(tab => ({ ...tab, engine }))
+    await mount(); await type(prefix)
+    const op = startDraftOperation(draftOwner(activeTabId.peek()!), 'Dictation', async () => ({ text: 'words' }))
+    await op.done; await tick()
+    expect(field().value).toBe(prefix + (prefix && !/\s$/.test(prefix) ? ' ' : '') + 'words')
+  })
+}

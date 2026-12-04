@@ -16,8 +16,9 @@ interface Entry {
   listeners: Set<(value: WorkspaceDraft) => void>; loading?: Promise<void>
   loaded: boolean; unwatch?: () => void; timer?: ReturnType<typeof setTimeout>; persisted?: WorkspaceDraft
 }
+export type DraftOperationType = 'file' | 'file-picker' | 'microphone' | 'recording' | 'transcribing'
 export interface DraftOperation {
-  id: string; owner: DraftOwner; label: string
+  id: string; owner: DraftOwner; label: string; type: DraftOperationType
   status: 'pending' | 'failed' | 'cancelled'; error?: string
   retry: () => void; discard: () => void; done: Promise<void>
 }
@@ -115,8 +116,10 @@ export function flushOwnedDraft(owner: DraftOwner): void {
   if (!e || inputDraftPort()) return
   clearTimeout(e.timer); e.timer = undefined
   const value = e.current.value
-  if (e.persisted?.text !== value.text) storage.setItem('input-draft:' + owner.tabId, value.text)
-  if (e.persisted?.attachments !== value.attachments) storage.setItem('input-attachments:' + owner.tabId, JSON.stringify(value.attachments))
+  if (!value.text) storage.removeItem('input-draft:' + owner.tabId)
+  else if (e.persisted?.text !== value.text) storage.setItem('input-draft:' + owner.tabId, value.text)
+  if (!value.attachments.length) storage.removeItem('input-attachments:' + owner.tabId)
+  else if (e.persisted?.attachments !== value.attachments) storage.setItem('input-attachments:' + owner.tabId, JSON.stringify(value.attachments))
   e.persisted = value
 }
 export function bindOwnedDraft(tabId: string, apply: (value: WorkspaceDraft) => void): () => void {
@@ -150,12 +153,18 @@ export function applyDraftResult(owner: DraftOwner, id: string, result: { text?:
     const index = later < 0 ? attachments.length : later
     attachments = [...attachments.slice(0, index), ...result.attachments, ...attachments.slice(index)]
   }
-  const next = { text: state.value.text + (result.text ?? ''), attachments }
+  // An inactive native draft can receive rejected text directly in storage.
+  if (result.text && !inputDraftPort() && !e.listeners.size && !e.timer) {
+    state.value = { ...state.value, text: storage.getItem('input-draft:' + owner.tabId) ?? '' }
+  }
+  const text = state.value.text
+  const next = { text: text + (result.text && text && !/\s$/.test(text) ? ' ' : '') + (result.text ?? ''), attachments }
   writeDraft(owner, next)
   state.applied.add(id)
 }
 export function startDraftOperation(owner: DraftOwner, label: string,
-  task: ((id: string, signal: AbortSignal) => Promise<{ text?: string; attachments?: FileAttachment[] }>) | undefined): DraftOperation {
+  task: ((id: string, signal: AbortSignal, setType: (type: DraftOperationType) => void) => Promise<{ text?: string; attachments?: FileAttachment[] }>) | undefined,
+  type: DraftOperationType = 'file'): DraftOperation {
   const id = crypto.randomUUID()
   const state = states.get(owner)
   if (state) state.order.set(id, state.nextOrder++)
@@ -163,7 +172,7 @@ export function startDraftOperation(owner: DraftOwner, label: string,
   let running = false
   let cancel!: () => void
   const cancelled = new Promise<void>(resolve => { cancel = resolve })
-  const op: DraftOperation = { id, owner, label, status: 'pending', done: Promise.resolve(),
+  const op: DraftOperation = { id, owner, label, type, status: 'pending', done: Promise.resolve(),
     retry: run, discard: () => {
       op.status = 'cancelled'; task = undefined; controller.abort(); cancel()
       draftOperations.value = draftOperations.peek().filter(item => item !== op)
@@ -178,7 +187,7 @@ export function startDraftOperation(owner: DraftOwner, label: string,
         if (e?.loading) await e.loading
         controller.signal.throwIfAborted()
         if (!ownsDraft(owner)) { op.discard(); return }
-        const result = await task!(id, controller.signal)
+        const result = await task!(id, controller.signal, type => { op.type = type; publish() })
         if (op.status === 'cancelled' || !ownsDraft(owner)) return
         applyDraftResult(owner, id, result)
         draftOperations.value = draftOperations.peek().filter(item => item !== op)

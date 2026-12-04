@@ -6,7 +6,7 @@ import { useInputHistory } from '../../hooks/useInputHistory'
 import { useClipboardPaste } from '../../hooks/useClipboardPaste'
 import { useVoiceInput } from '../../hooks/useVoiceInput'
 import { tabPromptReady } from '../../signals/connection'
-import { tabWorking, tabHibernation, setTabHibernation, pendingAttachments } from '../../signals/ui'
+import { tabWorking, tabHibernation, setTabHibernation } from '../../signals/ui'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { sessionBindingPending } from '../../signals/session-binding'
 import { replayProgressByTab } from '../../signals/replay-progress'
@@ -90,9 +90,10 @@ export function InputBar(): JSX.Element {
   const operations = draftOperations.value.filter(op => op.owner.tabId === tabId && ownsDraft(op.owner))
   const currentOwner = tabId ? captureDraftOwner() : undefined
   const currentOperations = operations.filter(op => op.owner === currentOwner)
-  const sendMode: SendMode = (isBusy && !hasText && !pendingAttachments.value.length) ? 'stop' : 'send'
+  const sendMode: SendMode = (isBusy && !hasText) ? 'stop' : 'send'
+  const preparationType = currentOperations.find(op => op.type !== 'file' && op.type !== 'file-picker')?.type ?? currentOperations[0]?.type ?? 'file'
   const preparationReason = currentOperations.some(op => op.status === 'failed') ? 'Resolve the failed attachment or transcription before sending.'
-    : currentOperations.some(op => /voice|transcri|dictat/i.test(op.label)) ? 'Transcribing…' : 'Attaching file…'
+    : { file: 'Attaching file…', 'file-picker': 'Choosing file…', microphone: 'Requesting microphone access…', recording: 'Recording…', transcribing: 'Transcribing…' }[preparationType]
 
   function handleButtonClick(): void {
     if (!tabId) return
@@ -106,12 +107,6 @@ export function InputBar(): JSX.Element {
     // while its transcript is still downloading. A reconnecting chat takes the
     // message (the host holds it for the chat's conversation); a disconnected
     // one keeps it in the box and says so.
-    const gate = sendGate(connStatus, isNotReady)
-    if (gate === 'wait') return
-    if (gate === 'not-connected') {
-      showToast({ type: 'info', title: 'Message delivery', message: NOT_CONNECTED_WARNING })
-      return
-    }
     const owner = captureDraftOwner()
     if (!owner) return
     // Re-read at the event boundary: a picker can start before the next render.
@@ -119,6 +114,12 @@ export function InputBar(): JSX.Element {
     try {
       const message = send.buildMessage(textareaRef.current)
       if (!message) return
+      const gate = sendGate(connStatus, isNotReady)
+      if (gate === 'wait') return
+      if (gate === 'not-connected') {
+        showToast({ type: 'info', title: 'Message delivery', message: NOT_CONNECTED_WARNING })
+        return
+      }
       history.push(tabId, message)
       history.reset(tabId)
       send.sendToTerminal(tabId, message)

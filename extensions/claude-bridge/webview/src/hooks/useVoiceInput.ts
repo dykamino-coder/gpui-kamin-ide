@@ -129,7 +129,8 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
     let recording: Promise<Blob> | undefined
     let encoded: string | undefined
     let firstAttempt = true
-    operation.current = startDraftOperation(owner, 'Dictation', async (_id, signal) => {
+    operation.current = startDraftOperation(owner, 'Dictation', async (_id, signal, setType) => {
+      setType(recording ? 'transcribing' : 'microphone')
       const initial = firstAttempt
       firstAttempt = false
       let recorder: MediaRecorder | undefined
@@ -170,6 +171,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
               })
               mediaRecorderRef.current = mr
               mr.start()
+              setType('recording')
               updateState('recording')
               maxDurationRef.current = setTimeout(stopRecording, MAX_RECORDING_MINUTES * 60 * 1000)
               try { return await result }
@@ -180,6 +182,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
         }
         const blob = await recording
         signal.throwIfAborted()
+        setType('transcribing')
         encoded ??= await encodeRecording(blob)
         signal.throwIfAborted()
         if (controlsMicrophone()) updateState('processing')
@@ -196,7 +199,7 @@ export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
           updateState('idle')
         }
       }
-    })
+    }, 'microphone')
     const started = operation.current
     void started.done.then(() => {
       // Cancellation can precede task startup while a browser draft is loading.

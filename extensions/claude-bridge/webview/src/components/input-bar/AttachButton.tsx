@@ -27,7 +27,7 @@ export function AttachButton(): JSX.Element {
           }] }))
       }
       return {}
-    })
+    }, 'file-picker')
   }
 
   return (

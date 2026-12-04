@@ -14,6 +14,7 @@ const f = vi.hoisted(() => ({
 vi.mock('../../lib/storage', () => ({ storage: {
   getItem: (key: string) => f.storage.get(key) ?? null,
   setItem: (key: string, value: string) => { f.storage.set(key, value); f.persist(key, value) },
+  removeItem: (key: string) => f.storage.delete(key),
 } }))
 vi.mock('../../lib/input-draft-port', () => ({ inputDraftPort: () => f.port }))
 const bridge = { ...f.bridge, getEditorSelection: f.selection, interruptSession: f.stop }

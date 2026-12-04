@@ -18,9 +18,10 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
       'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
       'bridge:server-fetch': { ok: false, status: 404, data: null },
     }
-    let view, picker, transcription
+    let view, picker, transcription, droppedFile
     let draft = { revision: 0, value: { text: '', attachments: [] } }
     const sent = []
+    const interrupts = []
     const reply = (frame, result) => view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result })
     const ready = () => view.postMessage({ kind: 'event', channel: 'session:activity', args: [tab.id, { hookDriven: true, isWorking: false, promptReady: true }] })
     const server = await startWorkspaceServer({ port: 0,
@@ -31,6 +32,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
           if (frame.kind === 'invoke') {
             if (frame.channel === 'open-file-dialog') { picker = frame; return }
             if (frame.channel === 'whisper:transcribe') { transcription = frame; return }
+            if (frame.channel === 'save-dropped-file') { droppedFile = frame; return }
             let result = replies[frame.channel] ?? null
             if (frame.channel === 'workspace:draft:get') result = draft
             if (frame.channel === 'workspace:draft:update') {
@@ -40,6 +42,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
             await reply(frame, result)
           }
           if (frame.kind === 'send' && frame.channel === 'pty-submit-text') sent.push(frame)
+          if (frame.kind === 'send' && frame.channel === 'session:interrupt') interrupts.push(frame)
           if (frame.kind === 'send' && frame.channel === 'jsonl:request-replay') {
             setTimeout(() => {
               void view.postMessage({ kind: 'event', channel: 'jsonl-entries', args: [tab.id, [{ type: 'user', uuid: 'preparation-user', timestamp: '2026-12-04T14:30:00Z', message: { role: 'user', content: 'Composer readiness check.' } }]] })
@@ -64,7 +67,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     await field.waitFor()
     await field.fill('Review this file')
     await page.locator('.attach-btn[data-tooltip="Attach file"]').click()
-    await page.waitForFunction(() => document.querySelector('.draft-operations')?.textContent.includes('Attaching file…'))
+    await page.waitForFunction(() => document.querySelector('.draft-operations')?.textContent.includes('Choosing file…'))
     assert.ok(picker)
     assert.equal(await send.isDisabled(), true)
     assert.ok(Number(await send.evaluate(button => getComputedStyle(button).opacity)) < 1)
@@ -73,7 +76,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     assert.equal(sent.length, 0)
     const panel = page.locator('.ws-panel-content').filter({ has: page.locator('#content-area') })
     const screenshot = async state => {
-      if (process.env.BRIDGEWEB_ACC_CONTAINER) await panel.screenshot({ path: `/reports/round4-${engine}-${state}.png` })
+      if (process.env.BRIDGEWEB_ACC_CONTAINER) await panel.screenshot({ path: `/reports/round5-${engine}-${state}.png` })
     }
     await screenshot('file')
     await reply(picker, [{ path: '/workspace/proof.txt', name: 'proof.txt', ext: 'txt' }])
@@ -81,6 +84,9 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     assert.equal(sent.length, 0)
     await page.locator('.voice-btn').click()
     await page.locator('.voice-btn.recording').waitFor()
+    await page.waitForFunction(() => document.querySelector('.draft-operations')?.textContent.includes('Recording…'))
+    assert.equal(await send.isDisabled(), true)
+    await screenshot('recording')
     // Let the real MediaRecorder produce a decodable audio segment.
     await page.waitForTimeout(350)
     await page.locator('.voice-btn.recording').click()
@@ -91,7 +97,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     await field.press('Enter')
     assert.equal(await field.inputValue(), 'Review this file')
     assert.equal(sent.length, 0)
-    await screenshot('voice')
+    await screenshot('transcribing')
     // The recording and resampling finish before the held transcription reply.
     await new Promise((resolve, reject) => {
       const deadline = Date.now() + 10000
@@ -111,5 +117,29 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
     assert.equal(sent.length, 1)
     assert.ok(JSON.stringify(sent[0]).includes('/workspace/proof.txt'))
     assert.ok(JSON.stringify(sent[0]).includes('and the dictated details'))
+    // A ready attachment and a second real drop in progress must not take Stop
+    // away from an ongoing response when the composer text is empty.
+    picker = undefined
+    await ready()
+    await page.locator('.attach-btn[data-tooltip="Attach file"]').click()
+    await page.waitForFunction(() => document.querySelector('.draft-operations')?.textContent.includes('Choosing file…'))
+    assert.ok(picker)
+    await reply(picker, [{ path: '/workspace/ready.txt', name: 'ready.txt', ext: 'txt' }])
+    await page.waitForFunction(() => !document.querySelector('.draft-operations'))
+    await view.postMessage({ kind: 'event', channel: 'session:activity', args: [tab.id, { hookDriven: true, isWorking: true, promptReady: false }] })
+    await field.evaluate(element => {
+      const dataTransfer = new DataTransfer()
+      dataTransfer.items.add(new File(['still loading'], 'transcript-invoice.txt', { type: 'text/plain' }))
+      element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }))
+    })
+    await page.waitForFunction(() => document.querySelector('.draft-operations')?.textContent.includes('Attaching file…') && document.querySelector('.send-btn')?.getAttribute('aria-label') === 'Stop')
+    assert.ok(droppedFile)
+    assert.equal(await send.isDisabled(), false)
+    await screenshot('stop')
+    await send.click()
+    await new Promise(resolve => setTimeout(resolve, 100))
+    assert.equal(interrupts.length, 1)
+    assert.equal(sent.length, 1)
+    await reply(droppedFile, '/workspace/transcript-invoice.txt')
   })
 }

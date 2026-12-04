@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-vi.mock('./storage', () => ({ storage: { getItem: () => null, setItem() {} } }))
+vi.mock('./storage', () => ({ storage: { getItem: () => null, setItem() {}, removeItem() {} } }))
 vi.mock('../utils/resize-image', () => ({ resizeImageBase64: vi.fn() }))
 import { resizeImageBase64 } from '../utils/resize-image'
 import { attachFiles } from './attach-files'
