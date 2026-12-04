@@ -108,7 +108,7 @@ describe('PTY input coordinator', () => {
       write(data)
       if (
         (phase === 'clear' && data === '\x15') ||
-        (phase === 'paste' && data.startsWith('\x1b[200~')) ||
+          (phase === 'paste' && typeof data === 'string' && data.startsWith('\x1b[200~')) ||
         (phase === 'enter' && data === '\r')
       ) {
         reconcileSessionInputSurface(f.session, { kind: 'panel', revision: 3, panel: 1, returned: 0 })
