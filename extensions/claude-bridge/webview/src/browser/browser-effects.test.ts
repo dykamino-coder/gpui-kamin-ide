@@ -28,12 +28,29 @@ function host() {
     onDisconnect: () => {},
     postMessage: (message: unknown) => posted.push(message),
   } as never)
-  const effect = (operation: string, payload: Record<string, unknown>) =>
-    listener({ kind: 'event', channel: 'workspace:effect', args: [{ id: operation, operation, payload }] })
-  return { effect, posted }
+  const effect = (operation: string, payload: Record<string, unknown>, id = operation) =>
+    listener({ kind: 'event', channel: 'workspace:effect', args: [{ id, operation, payload }] })
+  const cancel = (id: string) => listener({ kind: 'event', channel: 'workspace:effect-cancel', args: [id] })
+  return { effect, posted, cancel }
 }
 
 describe('browser host effects', () => {
+  it('acknowledges notices immediately and keeps dialog admission independent, with explicit overflow and cancellation', async () => {
+    const { effect, posted, cancel } = host()
+    for (let i = 0; i < 40; i++) effect('message', { level: 'error', text: `Failure ${i}`, actions: [] }, `notice-${i}`)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(posted).toHaveLength(40)
+    for (let i = 0; i < 32; i++) effect('container-folder', { defaultPath: '/workspace' }, `picker-${i}`)
+    expect(modal).toHaveLength(32)
+    effect('upload', {}, 'overflow')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(posted).toContainEqual(expect.objectContaining({ args: ['overflow', undefined, expect.stringMatching(/pending|capacity/i)] }))
+    cancel('picker-0')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(modal[0].isConnected).toBe(false)
+    effect('upload', {}, 'replacement')
+    expect(modal).toHaveLength(33)
+  })
   it('shows a notice without actions beside the page, not over it, and closes it by itself', async () => {
     const { effect, posted } = host()
     effect('message', { level: 'info', text: 'Using native terminal delivery for this message.', actions: [] })

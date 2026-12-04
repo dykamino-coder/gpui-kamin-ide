@@ -701,13 +701,15 @@ export function useBridgeListeners(
       }
     })
 
-    const unsubMcpActivity = bridge.onMcpActivity((_tabId: string, call) => {
+    const unsubMcpActivity = bridge.onMcpActivity((tabId: string, call) => {
       if (call.status !== 'failed' && call.status !== 'denied') return
       const result = call.result as { content?: Array<{ text?: string }> } | string | undefined
       const reason = typeof result === 'string'
         ? result
         : result?.content?.map(part => part.text).filter(Boolean).join('\n')
-      showToast({ type: 'error', title: call.toolName, message: reason || 'Tool execution failed', duration: 0 })
+      const source = tabs.value.find(tab => tab.id === tabId)
+      showToast({ type: 'error', title: `${call.toolName} — ${source?.sessionTitle || source?.label || 'Closed session'} [${tabId}]`,
+        message: reason || 'Tool execution failed', duration: 0 })
     })
 
     // MCP servers

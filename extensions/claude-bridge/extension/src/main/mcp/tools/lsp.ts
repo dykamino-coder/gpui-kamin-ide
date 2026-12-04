@@ -3,10 +3,8 @@
 // KaminIDE hosts language servers through its extension host. These tools reach
 // the live providers via the canonical `vscode.execute*Provider` commands
 // (registered host-side in src/exthost/lsp-commands.ts) and `vscode.languages
-// .getDiagnostics`. When no provider matches the file (no language extension
-// active, or the LSP server hasn't loaded that file), the provider result is
-// empty and we return the same graceful "no server" result as the legacy client
-// produced, so the model falls back to Grep/Read.
+// .getDiagnostics`. Empty results do not prove provider absence. Keep successful
+// emptiness distinct from provider failures and timeouts.
 import path from 'path'
 import * as vscode from 'vscode'
 import type { McpResult, ToolContext } from '../tool-registry'
@@ -28,8 +26,6 @@ function requireAbsolutePath(input: Record<string, unknown>, key = 'file'): stri
 
 const parseLine = (input: Record<string, unknown>): number => Math.max(0, Number(input.line ?? 0) || 0)
 const parseChar = (input: Record<string, unknown>): number => Math.max(0, Number(input.character ?? 0) || 0)
-
-const NO_SERVER = 'no LSP server is registered for this file extension'
 
 export async function lspDiagnostics(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
   const file = requireAbsolutePath(input)
@@ -61,14 +57,27 @@ export async function lspDiagnostics(input: Record<string, unknown>, context?: T
   return textResult(lines.join('\n'))
 }
 
-// A hung/slow language server must not stall the MCP turn forever — race every
-// provider request against a timeout and degrade to the graceful NO_SERVER path.
+// Each provider has a deadline. A successful fallback can recover a failure;
+// otherwise retain every actual failure instead of inventing server absence.
 const LSP_TIMEOUT_MS = 15_000
-async function execCmd<T>(command: string, ...args: unknown[]): Promise<T | undefined> {
-  return Promise.race([
-    vscode.commands.executeCommand(command, ...args) as Promise<T>,
-    new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), LSP_TIMEOUT_MS)),
-  ])
+async function queryProviders<T>(providers: Array<() => Promise<T[] | undefined>>): Promise<{ values: T[]; errors: string[] }> {
+  const errors: string[] = []
+  for (const provider of providers) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const values = await Promise.race([provider(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('LSP provider timed out after 15 seconds')), LSP_TIMEOUT_MS)
+      })])
+      if (values?.length) return { values, errors: [] }
+    } catch (error) { errors.push(error instanceof Error ? error.message : String(error)) }
+    finally { clearTimeout(timer) }
+  }
+  return { values: [], errors }
+}
+
+function queryResult<T>({ values, errors }: { values: T[]; errors: string[] }, empty: string, format: (values: T[]) => string): McpResult {
+  if (values.length) return textResult(format(values))
+  return errors.length ? errorResult(errors.join('\n')) : textResult(empty)
 }
 
 function hoverText(contents: any): string {
@@ -86,22 +95,20 @@ export async function lspHover(input: Record<string, unknown>, context?: ToolCon
   const line = parseLine(input), character = parseChar(input)
   const uri = vscode.Uri.file(file)
   const pos = new vscode.Position(line, character)
-  try {
-    const pluginResults = await pluginLspManager.request(file, 'textDocument/hover', { position: { line, character } }, context?.tabId)
-    const pluginBody = pluginResults.map(result => hoverText(result?.contents)).filter(Boolean).join('\n\n')
-    if (pluginBody) return textResult(`Hover at ${file}:${line + 1}:${character + 1}\n\n${pluginBody}`)
-  } catch { /* fall back to other VSIX providers */ }
-  const hovers = await execCmd<HoverDto[]>('vscode.executeHoverProvider', uri, pos)
-  if (!hovers || hovers.length === 0) return errorResult(NO_SERVER)
-  const body = hovers.map((h) => (h.contents ?? []).join('\n')).filter(Boolean).join('\n\n')
-  if (!body.trim()) return errorResult(NO_SERVER)
-  return textResult(`Hover at ${file}:${line + 1}:${character + 1}\n\n${body}`)
+  const result = await queryProviders<string>([
+    async () => (await pluginLspManager.request(file, 'textDocument/hover', { position: { line, character } }, context?.tabId))
+      .map(result => hoverText(result?.contents)).filter(value => value.trim()),
+    async () => ((await vscode.commands.executeCommand<HoverDto[]>('vscode.executeHoverProvider', uri, pos)) ?? [])
+      .map(result => hoverText(result.contents)).filter(value => value.trim()),
+  ])
+  return queryResult(result, `No hover information found for ${file}.`,
+    values => `Hover at ${file}:${line + 1}:${character + 1}\n\n${values.join('\n\n')}`)
 }
 
 async function locations(command: string, file: string, line: number, character: number): Promise<LocationDto[]> {
   const uri = vscode.Uri.file(file)
   const pos = new vscode.Position(line, character)
-  return (await execCmd<LocationDto[]>(command, uri, pos)) ?? []
+  return (await vscode.commands.executeCommand<LocationDto[]>(command, uri, pos)) ?? []
 }
 
 function formatLocations(locs: LocationDto[]): string {
@@ -143,24 +150,22 @@ export async function lspDefinition(input: Record<string, unknown>, context?: To
   const file = requireAbsolutePath(input)
   if (!file) return errorResult('file must be an absolute path')
   const line = parseLine(input), character = parseChar(input)
-  let locs: LocationDto[] = []
-  try { locs = normalizePluginLocations(await pluginLspManager.request(file, 'textDocument/definition', { position: { line, character } }, context?.tabId)) } catch {}
-  if (locs.length === 0) locs = await locations('vscode.executeDefinitionProvider', file, line, character)
-  if (locs.length === 0) return errorResult(NO_SERVER)
-  return textResult(formatLocations(locs))
+  const result = await queryProviders<LocationDto>([
+    async () => normalizePluginLocations(await pluginLspManager.request(file, 'textDocument/definition', { position: { line, character } }, context?.tabId)),
+    () => locations('vscode.executeDefinitionProvider', file, line, character),
+  ])
+  return queryResult(result, `No definitions found for ${file}.`, formatLocations)
 }
 
 export async function lspReferences(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {
   const file = requireAbsolutePath(input)
   if (!file) return errorResult('file must be an absolute path')
   const line = parseLine(input), character = parseChar(input)
-  let locs: LocationDto[] = []
-  try {
-    locs = normalizePluginLocations(await pluginLspManager.request(file, 'textDocument/references', {
+  const result = await queryProviders<LocationDto>([
+    async () => normalizePluginLocations(await pluginLspManager.request(file, 'textDocument/references', {
       position: { line, character }, context: { includeDeclaration: true },
-    }, context?.tabId))
-  } catch {}
-  if (locs.length === 0) locs = await locations('vscode.executeReferenceProvider', file, line, character)
-  if (locs.length === 0) return errorResult(NO_SERVER)
-  return textResult(formatLocations(locs))
+    }, context?.tabId)),
+    () => locations('vscode.executeReferenceProvider', file, line, character),
+  ])
+  return queryResult(result, `No references found for ${file}.`, formatLocations)
 }

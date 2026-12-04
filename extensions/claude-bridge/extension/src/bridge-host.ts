@@ -540,13 +540,17 @@ export class BridgeHost {
     const args = Array.isArray(msg.args) ? msg.args : []
 
     if (msg.kind === "send") {
+      if (msg.channel === 'bridge:invoke-release') {
+        this.deferredReplies.releaseRequest(source, args[0], args[1])
+        return
+      }
       ipcMain.emit(msg.channel, this.event, ...args)
       return
     }
 
     if (msg.kind === "invoke") {
       const trace = this.invokeDiagnostics.begin(source, msg.id, msg.channel, msg.generation)
-      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id)
+      const ticket = this.deferredReplies.reserve(source, msg.generation, msg.id, msg.channel)
       if (!ticket) {
         await trace.reply(() => source.postMessage({ kind: 'invoke-reply', id: msg.id, generation: msg.generation,
           ok: false, errorCode: 'INVOKE_CAPACITY', error: 'Invoke rejected before execution: document, request ID or capacity unavailable' }))

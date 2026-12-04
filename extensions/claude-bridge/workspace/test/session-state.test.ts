@@ -5,6 +5,29 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { WorkspaceSessionState } from '../src/session-state.js'
 
+test('invalid scope envelopes recover the readable backup before allowing writes', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-state-'))
+  t.after(() => {
+    assert.equal(path.dirname(directory), fs.realpathSync(os.tmpdir()))
+    assert.ok(path.basename(directory).startsWith('bridgeweb-state-'))
+    fs.rmSync(directory, { recursive: true })
+  })
+  const store = () => new WorkspaceSessionState(directory, '/workspace', 'ws://bridge', 'fixture-token')
+  const tabs = [{ id: 'kept', cwd: '/workspace', label: '#1', engine: 'claude', createdAt: new Date().toISOString() }]
+  store().save(tabs, 'kept')
+  const file = path.join(directory, 'workspace-sessions.json')
+  const valid = fs.readFileSync(file, 'utf8')
+  for (const scope of [undefined, null, '', 42, 'broken']) {
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(valid), scope }))
+    const recovered = store()
+    const restored = recovered.load()
+    assert.deepEqual(restored.tabs, tabs)
+    assert.equal(restored.active, 'kept')
+    assert.match(recovered.recovery.notices.join(' '), /backup/i)
+    assert.equal(fs.readFileSync(file + '.bak', 'utf8'), valid)
+  }
+})
+
 test('restart disk state is atomic, credential-free, scoped and rejects corrupt input', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-state-'))
   t.after(() => {

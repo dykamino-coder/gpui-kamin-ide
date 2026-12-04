@@ -23,7 +23,7 @@ vi.mock('../lib/webview-api', () => ({ vscodeApi: {
 } }))
 import { useBridgeListeners } from './useBridgeListeners'
 import { activeWidgets } from '../signals/widgets'
-import { activeTabId } from '../signals/tabs'
+import { activeTabId, tabs } from '../signals/tabs'
 import { jsonlEntriesByTab } from '../signals/jsonl'
 import { showToast } from '../signals/toasts'
 
@@ -31,6 +31,7 @@ afterEach(() => {
   for (const cleanup of state.effects.splice(0)) cleanup()
   activeWidgets.value = []
   activeTabId.value = null
+  tabs.value = []
   jsonlEntriesByTab.value = new Map()
   state.receivers.clear()
   state.privatePort = true
@@ -50,6 +51,26 @@ it('shows the employee the failed tool and its actual reason', () => {
   expect(showToast).not.toHaveBeenCalled()
   activity('tab', { status: 'failed', toolName: 'Write', result: { isError: true, content: [{ type: 'text', text: 'Disk is read-only' }] } })
   expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', title: expect.stringContaining('Write'), message: 'Disk is read-only' }))
+})
+
+it('attributes foreground, background and closed-tab failures to their source session', () => {
+  let activity!: (tab: string, call: any) => void
+  const bridge = new Proxy({}, { get: (_, name: string) => {
+    if (name === 'onMcpActivity') return (callback: typeof activity) => { activity = callback; return () => {} }
+    if (name.startsWith('on')) return () => () => {}
+    return () => Promise.resolve(name === 'listTabs' ? [] : null)
+  } }) as KaminBridgeApi
+  useBridgeListeners(bridge, { current: new Map() }, { value: false })
+  tabs.value = [{ id: 'source', label: '#4', sessionTitle: 'Review source' }, { id: 'other', label: '#5' }] as any
+  for (const active of ['source', 'other']) {
+    activeTabId.value = active
+    activity('source', { status: 'failed', toolName: 'Read', result: 'Permission denied' })
+    expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: expect.stringContaining('Review source'), message: 'Permission denied' }))
+    expect(vi.mocked(showToast).mock.calls.at(-1)?.[0].title).toContain('source')
+  }
+  tabs.value = []
+  activity('source', { status: 'denied', toolName: 'Write', result: 'Not approved' })
+  expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: expect.stringContaining('source'), message: 'Not approved' }))
 })
 
 it('shows the employee the skipped-tab count and reasons from every recovery stage', () => {

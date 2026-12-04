@@ -80,7 +80,8 @@ export class WorkspaceSessionState {
       try {
         if (fs.statSync(file).size > MAX_BYTES) throw new Error('Snapshot exceeds 1 MiB')
         const state = JSON.parse(fs.readFileSync(file, 'utf8'))
-        if (!state || state.version !== 1 || !Array.isArray(state.tabs)) throw new Error('Invalid snapshot envelope')
+        if (!state || state.version !== 1 || !Array.isArray(state.tabs) || typeof state.scope !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error('Invalid snapshot envelope')
         if (state.scope !== this.scope) { this.writable = true; return empty }
         const ids = new Set<string>()
         const tabs: OpenSession[] = []

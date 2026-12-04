@@ -53,21 +53,29 @@ function effectStyles(): void {
 
 /** Browser primitives only. Host paths, exports and attachment policy stay in Node. */
 export function installBrowserEffects(api: WebviewApi): void {
-  const dialogs = new Set<HTMLDialogElement>()
-  const dispose = () => { for (const dialog of dialogs) dialog.close(); dialogs.clear() }
+  const dialogs = new Map<string, () => void>()
+  const dismiss = new Set<() => void>()
+  const dispose = () => { for (const close of [...dismiss]) close() }
   api.onDisconnect?.(dispose)
   api.onHostMessage?.(frame => {
     const event = frame as { kind?: string; channel?: string; args?: unknown[] }
-    if (event?.kind !== 'event' || event.channel !== 'workspace:effect') return
+    if (event?.kind !== 'event') return
+    if (event.channel === 'workspace:effect-cancel') {
+      dialogs.get(String(event.args?.[0]))?.()
+      return
+    }
+    if (event.channel !== 'workspace:effect') return
     const effect = event.args?.[0] as Effect | undefined
-    if (!effect || typeof effect.id !== 'string' || !effect.payload || dialogs.size >= 32) return
+    if (!effect || typeof effect.id !== 'string' || !effect.payload) return
+    const notice = effect.operation === 'message' && !(Array.isArray(effect.payload.actions) && effect.payload.actions.length)
+    if (!notice && dialogs.size >= 32) { reply(effect.id, undefined, 'Browser effect capacity exceeded: too many pending dialogs'); return }
     void render(effect).then(value => reply(effect.id, value), error => reply(effect.id, undefined, error instanceof Error ? error.message : 'Browser effect failed'))
   })
   function reply(id: string, value: unknown, error?: string) {
     try { api.postMessage({ kind: 'send', channel: 'workspace:effect-result', args: error === undefined ? [id, value] : [id, value, error] }) }
     catch { /* A detached view cannot complete an effect. Host rejects on detach. */ }
   }
-  async function render({ operation, payload }: Effect): Promise<unknown> {
+  async function render({ id, operation, payload }: Effect): Promise<unknown> {
     return new Promise((resolve, reject) => {
       effectStyles()
       const dialog = document.createElement('dialog')
@@ -82,10 +90,14 @@ export function installBrowserEffects(api: WebviewApi): void {
       } as Record<string, string>)[operation] ?? 'Workspace action'
       dialog.append(title)
       let completed = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const close = () => finish(undefined, new Error('Browser connection closed'))
       function finish(value: unknown, error?: unknown) {
         if (completed) return
         completed = true
-        dialogs.delete(dialog)
+        clearTimeout(timer)
+        dialogs.delete(id)
+        dismiss.delete(close)
         dialog.remove()
         if (error) reject(error)
         else resolve(value)
@@ -168,7 +180,7 @@ export function installBrowserEffects(api: WebviewApi): void {
       })
       dialog.addEventListener('cancel', event => { event.preventDefault(); finish(undefined, new Error('Browser action cancelled')) })
       dialog.addEventListener('close', () => finish(undefined, new Error('Browser connection closed')))
-      dialogs.add(dialog)
+      dismiss.add(close)
       // Notification severity does not require a decision. Keep the page
       // usable, including Stop and recovery actions, while failures remain
       // visible until dismissed. Only effects requiring input are modal.
@@ -176,11 +188,13 @@ export function installBrowserEffects(api: WebviewApi): void {
         dialog.classList.add('browser-notice')
         Object.assign(dialog.style, { position: 'static', margin: '0', maxWidth: '100%', pointerEvents: 'none' })
         noticeStack().append(dialog)
-        dialog.show()
-        if (payload.level !== 'error') setTimeout(() => finish(null), NOTICE_MS)
+        try { dialog.show() } catch (error) { finish(undefined, error); return }
+        if (payload.level !== 'error') timer = setTimeout(() => finish(null), NOTICE_MS)
+        resolve(null)
       } else {
+        dialogs.set(id, close)
         document.body.append(dialog)
-        dialog.showModal()
+        try { dialog.showModal() } catch (error) { finish(undefined, error) }
       }
     })
   }

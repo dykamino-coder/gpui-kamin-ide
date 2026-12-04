@@ -58,7 +58,10 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
       // They are best effort; closing every page does not fail that work.
       const target = requests.getStore()?.effect ?? viewers.values().next().value
       if (!target) return undefined
-      const result = await target('message', { level, text, actions }).catch(() => undefined)
+      const result = await target('message', { level, text, actions }).catch(error => {
+        console.error('[browser environment] Could not deliver notification', error)
+        return undefined
+      })
       return typeof result === 'string' && actions.includes(result) ? result : undefined
     },
     async pickPaths(picker) {
@@ -97,14 +100,25 @@ export function createBrowserEnvironment(options: { root: string; timeoutMs?: nu
     const views = new Set<ClientView>()
     return { attach(view) {
       let closed = false
-      const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>()
+      const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer?: ReturnType<typeof setTimeout> }>()
       const contexts = new Map<string, Request>()
       async function effect(operation: string, payload: unknown): Promise<unknown> {
         if (closed) throw new Error('Browser view closed')
-        if (pending.size >= 32) throw new Error('Too many pending browser effects')
         const id = randomUUID()
+        // Delivery acknowledges a notice. Dismissing it is not a host decision.
+        if (operation === 'message' && !(payload as { actions?: unknown[] })?.actions?.length) {
+          if (!await view.postMessage({ kind: 'event', channel: EFFECT, args: [{ id, operation, payload }] })) throw new Error('Browser view unavailable')
+          return null
+        }
+        if (pending.size >= 32) throw new Error('Too many pending browser effects')
         return new Promise((resolve, reject) => {
-          const timer = setTimeout(() => { pending.delete(id); reject(new Error('Browser effect timed out')) }, options.timeoutMs ?? 120_000)
+          // Production decisions wait for the human or view disposal. An explicit
+          // deadline (e.g. a test/embedding policy) also removes its browser UI.
+          const timer = options.timeoutMs === undefined ? undefined : setTimeout(() => {
+            settle(id, undefined, 'Browser effect timed out')
+            void view.postMessage({ kind: 'event', channel: 'workspace:effect-cancel', args: [id] })
+              .catch(error => console.error('[browser environment] Could not retire effect UI', error))
+          }, options.timeoutMs)
           pending.set(id, { resolve, reject, timer })
           void view.postMessage({ kind: 'event', channel: EFFECT, args: [{ id, operation, payload }] }).then(sent => {
             if (!sent) settle(id, undefined, 'Browser view unavailable')

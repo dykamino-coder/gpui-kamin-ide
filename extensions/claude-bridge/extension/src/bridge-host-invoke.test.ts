@@ -44,6 +44,56 @@ function actualRouter(postMessage: (frame: any) => Promise<boolean>) {
   return { host, source, records, observer }
 }
 describe('BR-24 actual BridgeHost.onMessage route', () => {
+  it('never lets a late retired generation replace the current document', async () => {
+    const frames: any[] = []
+    const f = actualRouter(async frame => { frames.push(frame); return true })
+    ipc.hasHandler.mockReturnValue(true)
+    ipc.invokeHandler.mockResolvedValue('old')
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'get-config', generation: 'old' }, f.source)
+    let resolve!: (value: string) => void
+    ipc.invokeHandler.mockImplementationOnce(() => new Promise(r => { resolve = r }))
+    const current = f.host.onMessage({ kind: 'invoke', id: 1, channel: 'get-config', generation: 'current' }, f.source)
+    const count = ipc.invokeHandler.mock.calls.length
+    await f.host.onMessage({ kind: 'invoke-diagnostic', stage: 'renderer-sent', generation: 'old', id: 2 }, f.source)
+    await f.host.onMessage({ kind: 'invoke', id: 2, channel: 'get-config', generation: 'old' }, f.source)
+    expect(ipc.invokeHandler.mock.calls.length).toBe(count)
+    resolve('current-result'); await current
+    expect(frames).toContainEqual(expect.objectContaining({ generation: 'current', id: 1, result: 'current-result' }))
+    await f.host.onMessage({ kind: 'invoke-diagnostic', stage: 'renderer-ended', generation: 'current' }, f.source)
+    await f.host.onMessage({ kind: 'invoke', id: 2, channel: 'get-config', generation: 'current' }, f.source)
+    expect(ipc.invokeHandler.mock.calls.length).toBe(count)
+  })
+
+  it('reclaims abandoned running and deferred reservations without cancelling completed mutations', async () => {
+    const frames: any[] = []
+    const f = actualRouter(async frame => { frames.push(frame); return false })
+    ipc.hasHandler.mockReturnValue(true)
+    const resolves: Array<(value: string) => void> = []
+    ipc.invokeHandler.mockImplementation(() => new Promise<string>(resolve => resolves.push(resolve)))
+    const running = Array.from({ length: MAX_DEFERRED_REPLIES_PER_VIEW }, (_, i) => f.host.onMessage({ kind: 'invoke', id: i + 1, channel: 'mutation', generation: 'doc' }, f.source))
+    resolves[0]('completed'); await running[0]
+    for (const id of [1, 2]) await f.host.onMessage({ kind: 'send', channel: 'bridge:invoke-release', args: ['doc', id] }, f.source)
+    const extra = f.host.onMessage({ kind: 'invoke', id: MAX_DEFERRED_REPLIES_PER_VIEW + 1, channel: 'mutation', generation: 'doc' }, f.source)
+    expect(resolves).toHaveLength(MAX_DEFERRED_REPLIES_PER_VIEW + 1)
+    for (const resolve of resolves.slice(1)) resolve('late')
+    await Promise.all([...running, extra])
+    const sent = frames.length
+    await f.host.flushDeferredReplies(f.source)
+    expect(frames.slice(sent).some(frame => frame.id === 1 || frame.id === 2)).toBe(false)
+  })
+
+  it('bounds deferred response bytes and returns a delivery error for oversized results', async () => {
+    let visible = false
+    const frames: any[] = []
+    const f = actualRouter(async frame => { if (!visible) return false; frames.push(frame); return true })
+    ipc.hasHandler.mockReturnValue(true)
+    ipc.invokeHandler.mockResolvedValue('x'.repeat(9 * 1024 * 1024))
+    await f.host.onMessage({ kind: 'invoke', id: 1, channel: 'large-result', generation: 'doc' }, f.source)
+    visible = true
+    await f.host.flushDeferredReplies(f.source)
+    expect(frames[0]).toMatchObject({ ok: false, errorCode: 'REPLY_CAPACITY' })
+    expect(JSON.stringify(frames).length).toBeLessThan(1024)
+  })
   it('rejects absent capabilities instead of fabricating success', async () => {
     const frames: any[] = []
     const f = actualRouter(async frame => { frames.push(frame); return true })

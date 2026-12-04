@@ -6,7 +6,7 @@
 // The host (BridgeHost) turns these back into ipcMain.handle/.on calls and
 // pushes `{kind:'event'}` frames for every webContents.send.
 import type { HostPort } from './socket'
-import { INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from './invoke-policy'
+import { invokeDeadlineMs, MAX_PENDING_INVOKES } from './invoke-policy'
 
 export type Dispose = () => void
 export type EventCallback = (...args: unknown[]) => void
@@ -44,11 +44,13 @@ export function createBridgeTransport(port: HostPort, window?: Listener,
     catch (notificationError) { console.error('[bridge] Could not display command failure', notificationError) }
     return result
   }
-  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; timer: ReturnType<typeof setTimeout> }>()
+  const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; channel: string; timer?: ReturnType<typeof setTimeout> }>()
   function abandon(reason: string): void {
+    if (!pending.size) return
+    const error = failure('connection', new Error(`${reason}; ${pending.size} pending commands; operation outcome may be unknown`))
     for (const call of pending.values()) {
       clearTimeout(call.timer)
-      call.reject(failure(call.channel, new Error(`${reason}; operation outcome may be unknown`)))
+      call.reject(error)
     }
     pending.clear()
   }
@@ -100,11 +102,14 @@ export function createBridgeTransport(port: HostPort, window?: Listener,
       if (pending.size >= MAX_PENDING_INVOKES) return Promise.reject(failure(channel, new Error('Invoke capacity limit reached; command was not sent')))
       const id = ++seq
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
+        const deadline = invokeDeadlineMs(channel)
+        const timer = deadline === undefined ? undefined : setTimeout(() => {
           pending.delete(id)
+          try { port.postMessage({ kind: 'send', channel: 'bridge:invoke-release', args: [generation, id] }) }
+          catch (error) { console.error('[bridge] Could not release expired response ownership', error) }
           reject(failure(channel, new Error('Invoke deadline exceeded; operation outcome may be unknown')))
-        }, INVOKE_DEADLINE_MS)
-        ;(timer as unknown as { unref?: () => void }).unref?.()
+        }, deadline)
+        ;(timer as unknown as { unref?: () => void } | undefined)?.unref?.()
         pending.set(id, { resolve, reject, timer, channel: channel.length <= 256 ? channel : '' })
         try {
           port.postMessage({ kind: 'invoke', id, channel, args, generation })

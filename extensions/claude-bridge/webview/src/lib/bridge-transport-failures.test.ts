@@ -12,6 +12,39 @@ import { showToast } from '../signals/toasts'
 
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); vi.clearAllMocks() })
 
+it.each(['disconnect', 'pagehide'])('settles a full budget with one aggregate %s notice', async event => {
+  vi.useFakeTimers()
+  const window = new EventTarget()
+  vi.stubGlobal('window', window)
+  const { inv } = await import('./bridge-transport')
+  const frames: any[] = []
+  host.postMessage.mockImplementation(frame => { if (frame.kind === 'invoke') frames.push(frame) })
+  const calls = Array.from({ length: MAX_PENDING_INVOKES }, () => inv('tab:list').catch(error => error))
+  if (event === 'disconnect') host.disconnect()
+  else window.dispatchEvent(new Event('pagehide'))
+  const results = await Promise.all(calls)
+  expect(results.every(result => result instanceof Error && /outcome.*unknown/.test(result.message))).toBe(true)
+  expect(showToast).toHaveBeenCalledTimes(1)
+  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining(String(MAX_PENDING_INVOKES)) }))
+  await vi.advanceTimersByTimeAsync(600_000)
+  expect(frames).toHaveLength(MAX_PENDING_INVOKES)
+  expect(showToast).toHaveBeenCalledTimes(1)
+})
+
+it('keeps every human dialog pending beyond the machine deadline and accepts its answer', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', new EventTarget())
+  const { inv } = await import('./bridge-transport')
+  const frames: any[] = []
+  host.postMessage.mockImplementation(frame => { if (frame.kind === 'invoke') frames.push(frame) })
+  const calls = ['select-folder', 'open-file-dialog', 'open-image-dialog', 'save-text-as',
+    'jsonl:download', 'jsonl:download-all', 'diag:save', 'plugins:install-local'].map(channel => inv(channel).catch(error => error))
+  await vi.advanceTimersByTimeAsync(600_000)
+  expect(showToast).not.toHaveBeenCalled()
+  for (const frame of frames) host.receive({ kind: 'invoke-reply', generation: frame.generation, id: frame.id, ok: true, result: 'chosen' })
+  expect(await Promise.all(calls)).toEqual(Array(8).fill('chosen'))
+})
+
 it('admits a full workspace burst alongside long history and visibly explains every invoke failure class', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', new EventTarget())
@@ -42,7 +75,9 @@ it('admits a full workspace burst alongside long history and visibly explains ev
   await expect(denied).rejects.toThrow(/Host invoke capacity/)
   expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('not executed'), duration: 0 }))
   const timed = inv('session:resume').catch(error => error)
+  const expired = frames.at(-1)
   await vi.advanceTimersByTimeAsync(300_000)
+  expect(host.postMessage).toHaveBeenCalledWith({ kind: 'send', channel: 'bridge:invoke-release', args: [expired.generation, expired.id] })
   expect((await timed as Error).message).toMatch(/outcome.*unknown/i)
   expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Bridge: session:resume', message: expect.stringMatching(/deadline.*outcome.*unknown/i), duration: 0 }))
   const disconnected = inv('workspace:draft:update').catch(error => error)
