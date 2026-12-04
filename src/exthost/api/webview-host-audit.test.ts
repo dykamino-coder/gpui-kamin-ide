@@ -93,4 +93,65 @@ describe("host audit panel state", () => {
       expect(states).toEqual([undefined, { field: id }])
     }
   })
+
+  it("retains a same-owner snapshot through unregister and seeds a fresh extension process before resolve", () => {
+    const first = new Webviews(vi.fn())
+    const states: unknown[] = []
+    const provider = { resolveWebviewView: (_view: unknown, context: { state: unknown }) => { states.push(context.state) } }
+    const registration = first.registerWebviewViewProvider("form", provider, "/owner/a")
+    first.persistPanelState("form", { draft: "A" }, "/owner/a")
+    registration.dispose()
+    first.registerWebviewViewProvider("form", provider, "/owner/a")
+    first.resolveView("form")
+    expect(states).toEqual([{ draft: "A" }])
+    const fresh = new Webviews(vi.fn())
+    fresh.registerWebviewViewProvider("form", provider, "/owner/a")
+    fresh.resolveView("form", { provider: "/owner/a", state: { draft: "B" } })
+    expect(states.at(-1)).toEqual({ draft: "B" })
+    fresh.persistPanelState("form", { draft: "foreign" }, "/owner/b")
+    fresh.disposeFromRenderer("form")
+    fresh.resolveView("form")
+    expect(states.at(-1)).toEqual({ draft: "B" })
+    fresh.registerWebviewViewProvider("form", provider, "/owner/b")
+    fresh.resolveView("form", { provider: "/owner/a", state: { draft: "A" } })
+    expect(states.at(-1)).toBeUndefined()
+  })
+
+  it.each(["resolve", "reject", "pending"])("replaces an in-flight serializer even when the old attempt will %s", async (completion) => {
+    const entry = { viewType: "form", title: "Form", state: { draft: "saved" } }
+    const f = fixture([entry])
+    let resolve!: () => void
+    let reject!: (error: Error) => void
+    const old = vi.fn(() => new Promise<void>((yes, no) => { resolve = yes; reject = no }))
+    const registration = f.host.registerSerializer("form", { deserializeWebviewPanel: old })
+    f.host.restore()
+    registration.dispose()
+    const replacement = vi.fn()
+    f.host.registerSerializer("form", { deserializeWebviewPanel: replacement })
+    expect(replacement).toHaveBeenCalledExactlyOnceWith(expect.anything(), entry.state)
+    if (completion === "resolve") resolve()
+    if (completion === "reject") reject(new Error("obsolete"))
+    await new Promise((done) => setImmediate(done))
+    f.host.restore()
+    expect(replacement).toHaveBeenCalledTimes(1)
+    expect(f.saved()).toEqual([entry])
+    expect(f.broadcast.mock.calls.filter(([channel]) => channel === "kamin:webview:dispose")).toHaveLength(1)
+  })
+
+  it("forgets contributed snapshots on permanent owner removal but preserves other owners", () => {
+    const broadcast = vi.fn()
+    const host = new Webviews(broadcast)
+    const states = vi.fn()
+    const provider = { resolveWebviewView: (_view: unknown, context: { state: unknown }) => { states(context.state) } }
+    for (const owner of ["a", "b"]) {
+      host.registerWebviewViewProvider(owner, provider, `/owner/${owner}`)
+      host.persistPanelState(owner, { draft: owner }, `/owner/${owner}`)
+    }
+    host.disposeForExtension("extension.a", "/owner/a")
+    expect(broadcast).toHaveBeenCalledWith("kamin:webviewView:forget", { id: "a", provider: "/owner/a" })
+    host.registerWebviewViewProvider("a", provider, "/owner/a")
+    host.resolveView("a")
+    host.resolveView("b")
+    expect(states.mock.calls).toEqual([[undefined], [{ draft: "b" }]])
+  })
 })

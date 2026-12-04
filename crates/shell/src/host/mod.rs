@@ -34,5 +34,10 @@ pub mod show_message;
 pub mod status;
 pub(crate) mod view_resolution;
 pub(crate) mod webview_html;
+pub(crate) mod webview_inventory;
+pub(crate) mod webview_shim;
 pub(crate) mod webview_state;
 pub mod ws_events;
+
+#[cfg(test)]
+mod webview_startup_tests;

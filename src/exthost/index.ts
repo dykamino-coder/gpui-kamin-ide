@@ -198,7 +198,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     setExtensionEnabled: async (id, enabled) => {
       // Close the extension's open webview panels first (they aren't in its
       // subscriptions), then unload/reload it.
-      if (!enabled) webviews.disposeForExtension(id)
+      if (!enabled) webviews.disposeForExtension(id, loader.list().find((extension) => extension.id === id)?.extensionPath)
       await loader.setExtensionEnabled(id, enabled)
       opts.broadcast("kamin:extensions:changed", { id, enabled })
     },
@@ -210,7 +210,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     uninstallExtension: (id) => {
       // Close the extension's open webview panels (not in its subscriptions),
       // then unload it and hand back its dir for deletion.
-      webviews.disposeForExtension(id)
+      webviews.disposeForExtension(id, loader.list().find((extension) => extension.id === id)?.extensionPath)
       const dir = loader.uninstall(id)
       opts.broadcast("kamin:extensions:changed", { id, enabled: false })
       return dir
@@ -251,9 +251,9 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     webviewMessage: (id, msg) => { webviews.deliverMessage(id, msg) },
     webviewViewState: (id, active, visible) => { webviews.updateViewState(id, active, visible) },
     webviewDisposed: (id) => { webviews.disposeFromRenderer(id) },
-    resolveWebviewView: (viewId) => { webviews.resolveView(viewId) },
+    resolveWebviewView: (viewId, snapshot) => { webviews.resolveView(viewId, snapshot) },
     restoreWebviews: () => { webviews.restore() },
-    webviewPersistState: (id, state) => { webviews.persistPanelState(id, state) },
+    webviewPersistState: (id, state, provider) => { webviews.persistPanelState(id, state, provider) },
     treeGetChildren: (viewId, handle) => treeViews.getChildren(viewId, handle),
     treeReportSelection: (viewId, handles) => { treeViews.reportSelection(viewId, handles) },
     treeReportExpansion: (viewId, handle, expanded) => { treeViews.reportExpansion(viewId, handle, expanded) },

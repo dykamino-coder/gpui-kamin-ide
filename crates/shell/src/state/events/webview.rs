@@ -20,6 +20,14 @@ impl RootView {
                 // Загрузка/создание — в render (нужен window): pending → кадр.
                 self.pending_html.insert(view_id, html);
             }
+            ShellEvent::Term(TermEvent::WebviewForgotten(id)) => {
+                crate::ui::chat_webview::drop_html(&id);
+                self.pending_html.remove(&id);
+                self.webviews_alive.remove(&id);
+                self.view_resolve_tries.remove(&id);
+                self.view_resolve_at.remove(&id);
+                self.view_resolve_start.remove(&id);
+            }
             ShellEvent::Term(TermEvent::WvJs(id, js)) => {
                 if crate::web::enabled() {
                     crate::web::execute_script(&id, &js);

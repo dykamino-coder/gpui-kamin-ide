@@ -38,6 +38,20 @@ fn host_audit_hidden_html_keeps_latest_revision(cx: &mut TestAppContext) {
                     Some(old + 1),
                     "same HTML must not reload the document"
                 );
+                root.pending_html
+                    .insert(id.into(), "queued obsolete HTML".into());
+                root.webviews_alive.insert(id.into());
+                root.view_resolve_tries.insert(id.into(), 45);
+                root.apply(
+                    crate::host_link::ShellEvent::Term(
+                        crate::host::events::TermEvent::WebviewForgotten(id.into()),
+                    ),
+                    cx,
+                );
+                root.frame_webviews(window, cx);
+                assert!(stored_html(id).is_none());
+                assert!(!root.webviews_alive.contains(id));
+                assert!(!root.view_resolve_tries.contains_key(id));
             }
         });
     });

@@ -50,7 +50,12 @@ fn button(b: gpui::MouseButton) -> Option<MouseButtonType> {
     })
 }
 
-/// BrowserHost вызывается только через post_task на UI-потоке CEF, не из gpui.
+/// Выполнить действие над браузером НА ЕГО ПОТОКЕ.
+///
+/// Методы `BrowserHost` живут на UI-потоке CEF. Вызов их прямо из обработчика
+/// gpui (другой поток) валил приложение без паники при первом же клике —
+/// поэтому работу отдаём задачей через `post_task`.
+/// Работа, которую надо выполнить на потоке CEF.
 type Job = Box<dyn FnOnce() + Send>;
 
 pub(crate) fn on_browser(id: &str, f: impl FnOnce(&cef::BrowserHost) + Send + 'static) {
@@ -67,10 +72,6 @@ pub(crate) fn on_browser(id: &str, f: impl FnOnce(&cef::BrowserHost) + Send + 's
 /// Выполнить произвольную работу на UI-потоке CEF (методы Browser/BrowserHost
 /// живут только там).
 pub(crate) fn run_on_cef(f: impl FnOnce() + Send + 'static) {
-    #[cfg(test)]
-    let Some(f) = super::host_audit_tests::capture(Box::new(f)) else {
-        return;
-    };
     use cef::{ImplTask, Task, ThreadId, WrapTask, rc::*};
 
     let job = std::sync::Mutex::new(Some(Box::new(f) as Box<dyn FnOnce() + Send>));
@@ -114,7 +115,7 @@ pub(crate) fn click(
         modifiers: mods,
     };
     let clicks = clicks.max(1);
-    super::frame_input::on_pointer(id, move |host| {
+    on_browser(id, move |host| {
         host.send_mouse_click_event(Some(&event), kind, up as i32, clicks);
     });
 }
@@ -148,7 +149,7 @@ pub(crate) fn mouse_move(id: &str, x: f32, y: f32, mods: u32, leave: bool) {
         y: y.round() as i32,
         modifiers: mods,
     };
-    super::frame_input::on_pointer(id, move |host| {
+    on_browser(id, move |host| {
         host.send_mouse_move_event(Some(&event), leave as i32);
     });
 }
@@ -162,7 +163,7 @@ pub(crate) fn wheel(id: &str, x: f32, y: f32, dx: f32, dy: f32, mods: u32) {
         modifiers: mods,
     };
     let (dx, dy) = (dx.round() as i32, dy.round() as i32);
-    super::frame_input::on_pointer(id, move |host| {
+    on_browser(id, move |host| {
         host.send_mouse_wheel_event(Some(&event), dx, dy);
     });
 }

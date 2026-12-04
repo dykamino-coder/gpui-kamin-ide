@@ -9,7 +9,7 @@ interface Attempt { panel: unknown; finish: (success: boolean) => void }
 
 export class WebviewRestoration {
   private readonly pending: Set<PersistedPanel>
-  private readonly running = new Set<PersistedPanel>()
+  private readonly running = new Map<PersistedPanel, { registration: Registration; cancel: () => void }>()
   private readonly serializers = new Map<string, Registration>()
   private ready = false
 
@@ -22,9 +22,20 @@ export class WebviewRestoration {
   register(viewType: string, serializer: Serializer, extensionRoot?: string): { dispose: () => void } {
     const registration = { serializer, extensionRoot }
     this.serializers.set(viewType, registration)
+    for (const [entry, attempt] of this.running) {
+      if (entry.viewType !== viewType) continue
+      this.running.delete(entry)
+      attempt.cancel()
+    }
     if (this.ready) this.retry(viewType)
     return { dispose: () => {
-      if (this.serializers.get(viewType) === registration) this.serializers.delete(viewType)
+      if (this.serializers.get(viewType) !== registration) return
+      this.serializers.delete(viewType)
+      for (const [entry, attempt] of this.running) {
+        if (attempt.registration !== registration) continue
+        this.running.delete(entry)
+        attempt.cancel()
+      }
     } }
   }
 
@@ -38,9 +49,11 @@ export class WebviewRestoration {
       if (viewType !== undefined && entry.viewType !== viewType) continue
       const registration = this.serializers.get(entry.viewType)
       if (!registration || this.running.has(entry)) continue
-      this.running.add(entry)
       let attempt: Attempt | undefined
+      const running = { registration, cancelled: false, cancel: (): void => { running.cancelled = true; attempt?.finish(false) } }
+      this.running.set(entry, running)
       const finish = (success: boolean, error?: unknown): void => {
+        if (this.running.get(entry) !== running) return
         if (!success) console.warn("webview: serializer failed; saved panel remains pending", entry.viewType, error)
         if (success) this.pending.delete(entry)
         this.running.delete(entry)
@@ -48,6 +61,7 @@ export class WebviewRestoration {
       }
       try {
         attempt = this.create(entry, registration)
+        if (running.cancelled) { attempt.finish(false); continue }
         const result = registration.serializer.deserializeWebviewPanel(attempt.panel, entry.state)
         if (result) void Promise.resolve(result).then(() => { finish(true) }, (error: unknown) => { finish(false, error) })
         else finish(true)

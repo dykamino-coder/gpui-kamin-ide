@@ -1,13 +1,13 @@
 //! One resolve request per view and extension-host generation, before HTML arrives.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub(crate) struct ViewResolution {
     generation: u64,
     requested: HashSet<String>,
-    html: HashMap<String, String>,
+    html: HashMap<String, Arc<str>>,
 }
 
 impl ViewResolution {
@@ -21,12 +21,22 @@ impl ViewResolution {
         self.html.clear();
     }
 
+    pub(crate) fn forget(&mut self, id: &str) {
+        self.requested.remove(id);
+        self.html.remove(id);
+    }
+
+    #[cfg(test)]
     pub(crate) fn accept_html(&mut self, id: &str, html: &str) -> bool {
+        self.accept_shared(id, Arc::from(html))
+    }
+
+    pub(crate) fn accept_shared(&mut self, id: &str, html: Arc<str>) -> bool {
         self.requested.insert(id.into());
-        if self.html.get(id).is_some_and(|previous| previous == html) {
+        if self.html.get(id).is_some_and(|previous| previous == &html) {
             return false;
         }
-        self.html.insert(id.into(), html.into());
+        self.html.insert(id.into(), html);
         true
     }
 }

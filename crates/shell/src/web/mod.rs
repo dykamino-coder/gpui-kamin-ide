@@ -1,6 +1,9 @@
 //! CEF lifecycle (`plan/101-cef.md`); кадры и элементы — в соседних модулях.
 //!
-//! Дети CEF запускают наш exe: [`exit_if_child_process`] идёт до сайдкара/окна.
+//! На Windows дети CEF (renderer, gpu, network) запускаются копией нашего exe.
+//! [`exit_if_child_process`] должна стоять первой строкой main: до probe,
+//! сайдкара и окна. Иначе дети тоже откроют TCP-порт, kamin-host и окно.
+
 #[cfg(debug_assertions)]
 mod acceptance;
 mod availability;
@@ -32,8 +35,6 @@ pub(crate) mod diag_why;
 mod drag;
 mod element;
 mod focus;
-mod frame_input;
-mod frame_input_timer;
 mod frame_size;
 mod frames;
 mod gpu_mode;
@@ -79,6 +80,7 @@ pub use visibility::mark_visible;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+/// Пришёл новый кадр — окну пора перерисоваться.
 static DIRTY: AtomicBool = AtomicBool::new(false);
 
 /// Зовётся из хендлера кадров (чужой поток).
@@ -457,6 +459,7 @@ pub fn execute_script(view_id: &str, js: &str) {
     }
 }
 
+/// Все живые вью (для рассылок вроде смены темы `webview_theme::push_live`).
 pub fn all_view_ids() -> Vec<String> {
     browsers::ids()
 }
@@ -468,6 +471,3 @@ pub fn open(id: &str, url: &str, width: i32, height: i32, scale: f32) {
 #[cfg(test)]
 #[path = "pump_wake_tests.rs"]
 mod pump_wake_tests;
-
-#[cfg(test)]
-mod host_audit_tests;

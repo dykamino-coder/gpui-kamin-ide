@@ -28,6 +28,7 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
             // хоть одно contributed-расширение.
             std::thread::spawn(|| {
                 if let Some(client) = client() {
+                    crate::host::webview_state::restore_panels(&client);
                     let dynamic: Vec<String> =
                         dynamic_webviews().lock().unwrap().iter().cloned().collect();
                     let ids = KNOWN_WEBVIEWS

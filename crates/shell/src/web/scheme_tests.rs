@@ -1,11 +1,15 @@
-//! Публичный путь документа и IPC: снимок переживает смену HTML/браузера,
+//! Путь scheme main-frame/resource и IPC: снимок переживает смену HTML/браузера,
 //! запоздалый документ и обратный порядок POST не меняют последнюю форму.
 
-use super::chat_webview::{handle_inbound, stage_html, stored_html, vscode_api_shim};
+use crate::ui::chat_webview::{handle_inbound, stage_html, stored_html, vscode_api_shim};
 use serde_json::json;
 
 fn document(id: &str) -> (String, u64) {
-    let html = stored_html(id).unwrap();
+    let html = super::document_html(
+        id,
+        cef::ResourceType::from(cef::sys::cef_resource_type_t::RT_MAIN_FRAME),
+    )
+    .unwrap();
     let revision = html
         .split("window.__kaminDocument=")
         .nth(1)
@@ -25,10 +29,17 @@ fn host_audit_state_survives_document_rebuild_and_rejects_stale_writes() {
     };
     stage_html(id, format!("{}<form>first</form>", vscode_api_shim(id)));
     let (_, first) = document(id);
-    send(first, 2, json!({"draft": "</script>\u{2028}"}));
+    assert!(send(first, 2, json!({"draft": "</script>\u{2028}"})));
+    let resource = super::document_html(
+        id,
+        cef::ResourceType::from(cef::sys::cef_resource_type_t::RT_XHR),
+    )
+    .unwrap();
+    assert!(resource.contains(&format!("window.__kaminDocument={first};")));
+    assert!(send(first, 3, json!({"draft": "</script>\u{2028}"})));
     send(
         first,
-        3,
+        4,
         json!("я".repeat(crate::host::webview_state::MAX_SNAPSHOT_BYTES / 2)),
     );
     send(first, 1, json!({"draft": "late"}));
@@ -40,9 +51,14 @@ fn host_audit_state_survives_document_rebuild_and_rejects_stale_writes() {
             < html.find("var s=window.__kaminInitialState").unwrap()
     );
     assert!(html.ends_with("<form>second</form>"));
-    send(first, 50, json!({"draft": "old document"}));
-    send(second, 1, json!(null));
-    assert!(document(id).0.contains("window.__kaminInitialState=null;"));
+    assert_ne!(first, second);
+    assert!(!send(first, 50, json!({"draft": "old document"})));
+    assert!(send(second, 1, json!(null)));
+    assert!(
+        stored_html(id)
+            .unwrap()
+            .contains("window.__kaminInitialState=null;")
+    );
     stage_html(
         "host-audit-other-state",
         vscode_api_shim("host-audit-other-state"),

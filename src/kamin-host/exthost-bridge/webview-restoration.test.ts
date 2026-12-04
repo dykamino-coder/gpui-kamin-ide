@@ -1,0 +1,94 @@
+// GPUI's WS methods -> parent/child RPC -> a loaded extension's callbacks.
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, it } from "vitest"
+import { startExtHost } from "../../exthost/index.js"
+import type { MessagePortLike } from "../port.js"
+import type { RpcFrame } from "../protocol.js"
+import { RpcEndpoint } from "../rpc.js"
+import { initConfig } from "../services/config.js"
+import { initStorage } from "../services/storage.js"
+import { buildInvokeTable } from "./child-invoke.js"
+import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { exthostMethods } from "./parent-methods.js"
+import type { ExtHostHandle } from "./parent.js"
+import { CHILD_INVOKE, HOST_ENV } from "./protocol.js"
+
+function endpoints(): [RpcEndpoint, RpcEndpoint] {
+  const listeners: ((frame: RpcFrame) => void)[][] = [[], []]
+  const port = (side: number): MessagePortLike => ({
+    post: frame => { queueMicrotask(() => { for (const fn of listeners[1 - side] ?? []) fn(structuredClone(frame)) }) },
+    onFrame: fn => { listeners[side]?.push(fn) },
+  })
+  return [new RpcEndpoint(port(0)), new RpcEndpoint(port(1))]
+}
+
+it("delivers the Rust snapshot and early restore through RPC to extension callbacks", async () => {
+  const root = mkdtempSync(join(tmpdir(), "kamin-webview-rpc-"))
+  const extensionRoot = join(root, "extensions", "fixture")
+  mkdirSync(extensionRoot, { recursive: true })
+  writeFileSync(join(extensionRoot, "package.json"), JSON.stringify({
+    publisher: "audit", name: "restoration", version: "1.0.0", main: "extension.cjs", activationEvents: ["*"],
+  }))
+  // Registration is deliberately late: restore reaches the real host first.
+  writeFileSync(join(extensionRoot, "extension.cjs"), `
+    const vscode = require('vscode');
+    exports.activate = async context => {
+      const received = { views: [], panels: [] };
+      context.subscriptions.push(vscode.commands.registerCommand('audit.register', () => {
+        context.subscriptions.push(vscode.window.registerWebviewViewProvider('audit.form', {
+          resolveWebviewView(view, context) { received.views.push(context.state); }
+        }));
+        context.subscriptions.push(vscode.window.registerWebviewPanelSerializer('audit.panel', {
+          deserializeWebviewPanel(panel, state) { received.panels.push(state); }
+        }));
+      }));
+      context.subscriptions.push(vscode.commands.registerCommand('audit.received', () => received));
+    };
+  `)
+  initConfig(root)
+  initStorage(root)
+  const unused = <T>(): Promise<T> => Promise.reject(new Error("unused fixture host service"))
+  const deps: ChildDeps = {
+    call: (method) => method === HOST_ENV ? Promise.resolve(undefined as never) : unused(),
+    requestRenderer: unused, watchFiles: () => () => undefined,
+    sessions: {
+      snapshot: () => ({ projects: [], sessions: [], activeSessionId: null }), active: () => null,
+      onChange: () => ({ dispose() { /* fixture */ } }), onActiveChange: () => ({ dispose() { /* fixture */ } }),
+    },
+  }
+  const host = await startExtHost({
+    builtinDir: join(root, "extensions"), userExtDir: join(root, "empty"), broadcast: () => undefined,
+    showMessage: () => Promise.resolve(undefined), showInputBox: () => Promise.resolve(undefined), showQuickPick: () => Promise.resolve(null),
+    showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false),
+    readClipboard: () => Promise.resolve(""), emitOutputEvent: () => undefined,
+    workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
+    sessionsHost: buildSessionsHost(deps),
+    webviewStore: { load: () => [{ viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined },
+  })
+  try {
+    const [parent, child] = endpoints()
+    const table = buildInvokeTable(host, value => value)
+    child.handle(CHILD_INVOKE, (method, ...params) => {
+      const handler = table[method as string]
+      if (!handler) throw new Error(`Unknown fixture child method ${String(method)}`)
+      return handler(...params)
+    })
+    const invoke: ExtHostHandle["invoke"] = (method, ...params) => parent.call(CHILD_INVOKE, method, ...params)
+    const methods = new Map(exthostMethods({ invoke } as ExtHostHandle, join(root, "empty")))
+    const call = (method: string, ...params: unknown[]) => {
+      const handler = methods.get(method)
+      if (!handler) throw new Error(`Unknown fixture parent method ${method}`)
+      return handler(...params)
+    }
+    await call("kamin:webview:restore")
+    await host.executeCommand("audit.register")
+    await call("kamin:webviewView:resolve", "audit.form", { provider: extensionRoot, state: { draft: "from Rust" } })
+    await expect.poll(() => host.executeCommand("audit.received")).toEqual({
+      views: [{ draft: "from Rust" }], panels: [{ panelDraft: "saved" }],
+    })
+  } finally {
+    host.dispose()
+  }
+})

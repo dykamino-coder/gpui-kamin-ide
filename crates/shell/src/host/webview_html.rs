@@ -8,7 +8,7 @@ use smol::channel::Sender;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Stamp {
     provider: String,
     generation: String,
@@ -16,20 +16,28 @@ struct Stamp {
 }
 pub(crate) struct HtmlCache {
     current: Mutex<HashMap<String, Stamp>>,
+    latest: Mutex<HashMap<String, (String, Arc<str>)>>,
     root: std::path::PathBuf,
 }
 enum Job {
     Load(String, Stamp, Sender<ShellEvent>),
-    Save(String, Stamp, String),
+    Save(String),
     #[cfg(test)]
     Pause(mpsc::Sender<()>, mpsc::Receiver<()>),
 }
 
-fn owner() -> &'static (Arc<HtmlCache>, mpsc::Sender<Job>) {
-    static OWNER: OnceLock<(Arc<HtmlCache>, mpsc::Sender<Job>)> = OnceLock::new();
+#[path = "webview_html_storage.rs"]
+mod storage;
+#[path = "webview_html_worker.rs"]
+mod worker;
+use worker::{Queue, start_worker};
+
+fn owner() -> &'static (Arc<HtmlCache>, Queue) {
+    static OWNER: OnceLock<(Arc<HtmlCache>, Queue)> = OnceLock::new();
     OWNER.get_or_init(|| {
         let cache = Arc::new(HtmlCache {
             current: Mutex::default(),
+            latest: Mutex::default(),
             #[cfg(not(test))]
             root: crate::host_link::data_dirs().1,
             #[cfg(test)]
@@ -40,47 +48,68 @@ fn owner() -> &'static (Arc<HtmlCache>, mpsc::Sender<Job>) {
     })
 }
 
-fn start_worker(worker: Arc<HtmlCache>) -> mpsc::Sender<Job> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        for job in rx {
-            let result = match job {
-                Job::Load(id, stamp, tx) => worker.load(&id, &stamp, &tx),
-                Job::Save(id, stamp, html) => worker.save(&id, &stamp, &html),
-                #[cfg(test)]
-                Job::Pause(entered, resume) => {
-                    let _ = entered.send(());
-                    let _ = resume.recv();
-                    Ok(())
-                }
-            };
-            if let Err(error) = result {
-                eprintln!("[wv:html-cache] {error}");
-            }
-        }
-    });
-    tx
-}
-
 impl HtmlCache {
     fn begin(&self, id: &str, provider: &str, generation: &str) -> Option<Stamp> {
+        let mut current = self.current.lock().unwrap();
         let stamp = Stamp {
             provider: provider.into(),
             generation: generation.into(),
             revision: 0,
         };
-        let mut current = self.current.lock().unwrap();
         if current
             .get(id)
             .is_some_and(|old| old.provider == provider && old.generation == generation)
         {
             return None;
         }
+        super::webview_state::bind(id, provider);
+        current.insert(id.into(), stamp.clone());
+        self.latest
+            .lock()
+            .unwrap()
+            .retain(|key, (owner, _)| key != id || owner == provider);
+        Some(stamp)
+    }
+
+    fn cold(&self, id: &str, provider: &str) -> Option<Stamp> {
+        let mut current = self.current.lock().unwrap();
+        if current.contains_key(id) {
+            return None;
+        }
+        let stamp = Stamp {
+            provider: provider.into(),
+            generation: "cold-inventory".into(),
+            revision: 0,
+        };
+        super::webview_state::bind(id, provider);
         current.insert(id.into(), stamp.clone());
         Some(stamp)
     }
 
-    fn accept(&self, id: &str, stamp: &Stamp, publish: impl FnOnce()) -> bool {
+    fn forget(&self, id: &str, provider: &str, publish: impl FnOnce()) -> bool {
+        let mut current = self.current.lock().unwrap();
+        if current.get(id).is_some_and(|s| s.provider == provider) {
+            current.remove(id);
+            self.latest.lock().unwrap().remove(id);
+            super::webview_state::forget(id);
+            publish();
+            return true;
+        }
+        false
+    }
+
+    #[cfg(test)]
+    fn accept(&self, id: &str, stamp: &Stamp, html: &str, publish: impl FnOnce()) -> bool {
+        self.accept_shared(id, stamp, Arc::from(html), publish)
+    }
+
+    fn accept_shared(
+        &self,
+        id: &str,
+        stamp: &Stamp,
+        html: Arc<str>,
+        publish: impl FnOnce(),
+    ) -> bool {
         let mut current = self.current.lock().unwrap();
         let Some(old) = current.get_mut(id) else {
             return false;
@@ -92,80 +121,34 @@ impl HtmlCache {
             return false;
         }
         *old = stamp.clone();
+        self.latest
+            .lock()
+            .unwrap()
+            .insert(id.into(), (stamp.provider.clone(), html));
         publish();
         true
-    }
-
-    fn path(&self, id: &str, provider: &str) -> std::path::PathBuf {
-        // Hex encoding is injective and cannot introduce path separators.
-        let key = format!("{}\0{provider}\0{id}", env!("CARGO_PKG_VERSION"));
-        let key: String = key.bytes().map(|b| format!("{b:02x}")).collect();
-        // Avoid Windows component limits for long extension paths.
-        key.as_bytes()
-            .chunks(100)
-            .fold(self.root.join("webview-html-v2"), |path, part| {
-                path.join(std::str::from_utf8(part).unwrap())
-            })
-            .join("snapshot.json")
-    }
-
-    fn load(&self, id: &str, stamp: &Stamp, tx: &Sender<ShellEvent>) -> Result<(), String> {
-        if self.current.lock().unwrap().get(id) != Some(stamp) {
-            return Ok(());
-        }
-        let path = self.path(id, &stamp.provider);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(format!("read {}: {error}", path.display())),
-        };
-        let snapshot: Value =
-            serde_json::from_str(&text).map_err(|e| format!("decode {}: {e}", path.display()))?;
-        let html = snapshot
-            .get("html")
-            .and_then(Value::as_str)
-            .ok_or("HTML snapshot has no document")?;
-        let current = self.current.lock().unwrap();
-        if current.get(id) == Some(stamp) {
-            publish(tx, id, html.to_string());
-        }
-        Ok(())
-    }
-
-    fn save(&self, id: &str, stamp: &Stamp, html: &str) -> Result<(), String> {
-        if self.current.lock().unwrap().get(id) != Some(stamp) {
-            return Ok(());
-        }
-        let path = self.path(id, &stamp.provider);
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        let snapshot = serde_json::json!({ "generation": stamp.generation, "revision": stamp.revision, "html": html });
-        let result = (|| {
-            std::fs::create_dir_all(path.parent().unwrap())?;
-            std::fs::write(&tmp, snapshot.to_string())?;
-            // Один worker сохраняет порядок rename. Никогда не держим
-            // current через I/O: принятый HTML публикуется независимо от диска.
-            let still_current = self.current.lock().unwrap().get(id) == Some(stamp);
-            if still_current {
-                std::fs::rename(&tmp, &path)?;
-            }
-            Ok::<_, std::io::Error>(())
-        })();
-        if tmp.exists() {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        result.map_err(|e| format!("write {}: {e}", path.display()))
     }
 }
 
 fn publish(tx: &Sender<ShellEvent>, id: &str, html: String) {
-    let html = format!("{}{}", crate::ui::chat_webview::vscode_api_shim(id), html);
-    let _ = tx.try_send(ShellEvent::Term(TermEvent::WebviewHtml(id.into(), html)));
+    if let Err(error) = tx.try_send(ShellEvent::Term(TermEvent::WebviewHtml(id.into(), html))) {
+        crate::web::startup_log(format!("[wv:html-publication-failed] view={id:?} {error}"));
+    }
+}
+
+pub(super) fn bootstrap(id: &str, provider: &str, tx: &Sender<ShellEvent>) {
+    let (cache, jobs) = owner();
+    if let Some(stamp) = cache.cold(id, provider) {
+        if let Err(error) = jobs.send(Job::Load(id.into(), stamp, tx.clone())) {
+            crate::web::startup_log(error);
+        }
+    }
 }
 
 pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) -> bool {
     if !matches!(
         channel,
-        "kamin:webviewView:identity" | "kamin:webviewView:html"
+        "kamin:webviewView:identity" | "kamin:webviewView:html" | "kamin:webviewView:forget"
     ) {
         return false;
     }
@@ -173,16 +156,42 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
         .get("id")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let provider = payload.get("provider").and_then(Value::as_str);
+    if channel == "kamin:webviewView:forget" {
+        if let Some(provider) = provider {
+            let (cache, jobs) = owner();
+            cache.forget(id, provider, || {
+                jobs.forget(id);
+                super::connect::dynamic_webviews()
+                    .lock()
+                    .unwrap()
+                    .remove(id);
+                crate::host_link::view_resolution()
+                    .lock()
+                    .unwrap()
+                    .forget(id);
+                if let Err(error) =
+                    tx.try_send(ShellEvent::Term(TermEvent::WebviewForgotten(id.into())))
+                {
+                    crate::web::startup_log(format!(
+                        "[wv:forget-publication-failed] view={id:?} {error}"
+                    ));
+                }
+            });
+        }
+        return true;
+    }
     if !super::connect::webview_known(id) {
         return true;
     }
-    let provider = payload.get("provider").and_then(Value::as_str);
     let generation = payload.get("generation").and_then(Value::as_str);
     if channel == "kamin:webviewView:identity" {
         if let (Some(provider), Some(generation)) = (provider, generation) {
             let (cache, jobs) = owner();
             if let Some(stamp) = cache.begin(id, provider, generation) {
-                let _ = jobs.send(Job::Load(id.into(), stamp, tx.clone()));
+                if let Err(error) = jobs.send(Job::Load(id.into(), stamp, tx.clone())) {
+                    crate::web::startup_log(error);
+                }
             }
         }
         return true;
@@ -202,19 +211,27 @@ pub(super) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
             generation: generation.into(),
             revision,
         };
-        cache.accept(id, &stamp, || {
-            // Queue and UI publication share the accepted revision order.
-            let _ = jobs.send(Job::Save(id.into(), stamp.clone(), html.into()));
+        let shared: Arc<str> = Arc::from(html);
+        let publication = prepare(id, html);
+        cache.accept_shared(id, &stamp, shared.clone(), || {
+            // Очередь и публикация в UI следуют порядку принятых ревизий.
+            if let Err(error) = jobs.send(Job::Save(id.into())) {
+                crate::web::startup_log(error);
+            }
             if crate::host_link::view_resolution()
                 .lock()
                 .unwrap()
-                .accept_html(id, html)
+                .accept_shared(id, shared)
             {
-                publish(tx, id, html.into());
+                publish(tx, id, publication);
             }
         });
     }
     true
+}
+
+fn prepare(id: &str, html: &str) -> String {
+    format!("{}{}", super::webview_shim::vscode_api_shim(id), html)
 }
 
 #[cfg(test)]

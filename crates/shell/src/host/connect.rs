@@ -38,6 +38,7 @@ pub fn start(tx: Sender<ShellEvent>) {
             repo_root: dev_repo(),
         },
     };
+    super::webview_inventory::start(&mode, &data_dir, tx_endpoint.clone());
     kamin_sidecar::start(
         HostConfig {
             mode,
@@ -94,7 +95,13 @@ pub fn resolve_webview(id: String) {
 pub(crate) fn request_view(client: &WsClient, id: &str) {
     crate::host::view_resolution::request_once(view_resolution(), id, || {
         client
-            .request("kamin:webviewView:resolve", vec![serde_json::json!(id)])
+            .request(
+                "kamin:webviewView:resolve",
+                vec![
+                    serde_json::json!(id),
+                    super::webview_state::for_provider(id),
+                ],
+            )
             .map(|_| ())
     });
 }
@@ -220,6 +227,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                 let client = Arc::new(client);
                 *client_slot().lock().unwrap() = Some((generation, client.clone()));
                 rebind::adopt_endpoint(&endpoint, &tx);
+                super::webview_state::restore_panels(&client);
                 let _ = tx.try_send(ShellEvent::WsConnected);
                 // Гидрация: сессии + воркспейс (re-seed на реконнект — тот же путь)
                 if let Ok(snap) = client.request("kamin:sessions:list", vec![]) {

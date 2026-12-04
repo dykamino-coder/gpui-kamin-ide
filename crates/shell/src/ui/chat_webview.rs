@@ -34,11 +34,12 @@ pub fn view_url(view_id: &str) -> String {
 }
 
 pub fn stored_html(view_id: &str) -> Option<String> {
-    html_store()
+    let html = html_store()
         .lock()
         .unwrap()
         .get(view_id)
-        .map(|(h, _)| format!("{}{h}", crate::host::webview_state::bootstrap(view_id)))
+        .map(|(h, _)| h.clone());
+    html.map(|h| format!("{}{h}", crate::host::webview_state::bootstrap(view_id)))
 }
 
 /// Версия страницы вью: растёт с каждой новой. Дёшево — без копии страницы.
@@ -55,6 +56,7 @@ pub fn has_html(view_id: &str) -> bool {
 /// Нужно, чтобы снять кадр карточки терминальной ошибки (досье 71).
 pub fn drop_html(view_id: &str) {
     html_store().lock().unwrap().remove(view_id);
+    reload_set().lock().unwrap().remove(view_id);
 }
 
 /// Вью, чью страницу следующий HTML перезагрузит даже без изменений.
@@ -99,13 +101,12 @@ pub fn stage_html(view_id: &str, html: String) -> String {
 /// Разобрать сообщение страницы и передать расширению.
 ///
 /// Страница шлёт POST на `/__ipc`, его принимает `web/scheme.rs`.
-pub fn handle_inbound(body: String) {
+pub fn handle_inbound(body: String) -> bool {
     let Ok(v) = serde_json::from_str::<Value>(&body) else {
-        return;
+        return false;
     };
     if v.get("__kaminState").and_then(Value::as_bool) == Some(true) {
-        crate::host::webview_state::receive(&v);
-        return;
+        return crate::host::webview_state::receive(&v);
     }
     // Поток страницы отпускаем сразу: отправка расширению блокирующая.
     std::thread::spawn(move || {
@@ -155,47 +156,7 @@ pub fn handle_inbound(body: String) {
             );
         }
     });
+    true
 }
 
-/// Шим acquireVsCodeApi. `view_id` вшивается в каждый вью, чтобы мост знал
-/// адресата. __kaminDeliver — вход для расширение→вебвью (MessageEvent).
-pub fn vscode_api_shim(view_id: &str) -> String {
-    // JSON-строка id (кавычки/эскейп) — безопасная вставка в JS
-    let v = serde_json::Value::String(view_id.to_string()).to_string();
-    let body = concat!(
-        "<script>(function(){var s=window.__kaminInitialState,n=0,d=window.__kaminDocument;var V=__VIEW__;",
-        // Отправка — обычный POST на свой же хост: страницу отдал
-        // `web/scheme.rs`, так что запрос свой и отдельный канал не нужен.
-        "function P(o){o.__view=V;var s=JSON.stringify(o);",
-        "fetch('/__ipc',{method:'POST',body:s})}",
-        "var api={postMessage:function(m){P({__kaminWebview:true,msg:m})},",
-        "getState:function(){return s},",
-        "setState:function(v){var j=JSON.stringify(v);",
-        "if(j!==undefined&&new TextEncoder().encode(j).length>__STATE_LIMIT__){",
-        "throw new RangeError('KaminIDE setState: snapshot exceeds __STATE_LIMIT__ UTF-8 bytes')}",
-        "s=v;P({__kaminState:true,document:d,sequence:++n,state:j===undefined?undefined:JSON.parse(j)});return v}};",
-        "window.acquireVsCodeApi=function(){return api};",
-        // Доставка ДО подписки страницы теряется: ответы на стартовые invoke
-        // (skills:list, get-config, tab:list) приходят, пока бандл ещё грузится,
-        // и страница ждёт их вечно — Skills висел скелетонами. Копим до
-        // DOMContentLoaded, потом отдаём в исходном порядке.
-        "var q=[],ready=document.readyState!=='loading';",
-        "function D(m){window.dispatchEvent(new MessageEvent('message',{data:m}))}",
-        "if(!ready){document.addEventListener('DOMContentLoaded',function(){",
-        "ready=true;for(var j=0;j<q.length;j++)D(q[j]);q.length=0})}",
-        "window.__kaminDeliver=function(b){for(var i=0;i<b.length;i++){",
-        "if(ready){D(b[i])}else{q.push(b[i])}}};",
-        // Забор пачки по номеру (путь CEF). Цепочка обещаний держит ПОРЯДОК:
-        // запросы уходят параллельно, а разбирать их вразнобой нельзя —
-        // сообщения чата перемешаются.
-        "window.__kaminPull=function(){window.__kaminChain=(window.__kaminChain||",
-        "Promise.resolve()).then(function(){return fetch('/__pull/'+V)",
-        ".then(function(r){return r.json()}).then(function(b){if(b.length){window.__kaminDeliver(b)}})",
-        ".catch(function(){})})};",
-        "})();</script>"
-    );
-    body.replace("__VIEW__", &v).replace(
-        "__STATE_LIMIT__",
-        &crate::host::webview_state::MAX_SNAPSHOT_BYTES.to_string(),
-    )
-}
+pub use crate::host::webview_shim::vscode_api_shim;
