@@ -36,11 +36,9 @@ it('distinguishes duplicate, unknown and another-document replies without retryi
 })
 it('records document end as diagnostics without pretending pending mutation was cancelled', async () => {
   const { inv } = await import('./bridge-transport')
-  let settled = false
-  void inv('hooks:set-plugin-approval', 'synthetic').then(() => { settled = true })
+  const outcome = expect(inv('hooks:set-plugin-approval', 'synthetic')).rejects.toThrow(/outcome.*unknown/i)
   expect(listeners.has('pagehide')).toBe(true)
   listeners.get('pagehide')!({})
-  await Promise.resolve()
+  await outcome
   expect(posted.frames.at(-1)).toMatchObject({ kind: 'invoke-diagnostic', stage: 'renderer-ended' })
-  expect(settled).toBe(false)
 })

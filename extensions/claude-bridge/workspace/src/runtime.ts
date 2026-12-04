@@ -51,6 +51,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) } })
+  // The browser workspace has no active editor. Match the native snapshot
+  // contract instead of reporting a missing handler during composer startup.
+  ipcMain.handle('get-editor-selection', () => null)
   const config = host.getConfigStore()
   config.set({ ...config.get(), serverUrl: options.serverUrl, token: options.token, cwd: root })
   let disposed = false
@@ -61,7 +64,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   function persistSessions(): void {
     if (disposed || restoring) return
     try { sessionState.save(manager.listTabs(), manager.getActiveTabId()) }
-    catch { console.warn('Could not persist workspace session state') }
+    catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
   }
   const attachments = new Set<HostAttachment>()
   const presentation = new WorkspacePresentation((channel, ...args) => host.broadcast(channel, ...args),
@@ -104,7 +107,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       if (tab.conversationId) manager.resumeSession({ ...connection, conversationId: tab.conversationId,
         sessionLabel: tab.sessionTitle }, creation)
       else manager.createTab(connection, creation)
-    } catch { console.warn('Skipped unavailable workspace session directory') }
+    } catch (error) {
+      sessionState.recordSkippedSession(tab.id, error instanceof Error ? error.message : String(error))
+    }
   }
   presentation.restore(new Set(manager.listTabs().map(tab => tab.id)))
   const active = saved.active && manager.getTab(saved.active) ? saved.active : manager.listTabs()[0]?.id
@@ -146,7 +151,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       // No await in this capture/send block: later live events cannot overtake
       // the snapshot. The transport bounds its output; a slow view may detach.
       if (full) {
-        send('workspace:snapshot-start', tabs, active)
+        send('workspace:snapshot-start', tabs, active, sessionState.recovery)
         send('tab:list-changed', tabs)
       }
       const id = tabId || active
@@ -169,7 +174,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     const attachment: HostAttachment = {
       async receive(frame) {
         if (disposed || detached) throw new Error('Workspace view is closed')
-        if (frame.kind === 'invoke-diagnostic') { await listener?.(frame); return }
+        if (frame.kind === 'invoke-diagnostic' || frame.kind === 'invoke-release' || frame.kind === 'invoke-human-wait') { await listener?.(frame); return }
         try {
           if (frame.kind === 'send' && frame.channel === 'workspace:sync') { snapshot(undefined, true); return }
           if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update')) {
@@ -188,7 +193,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
             return
           }
           if (blocked.has(frame.channel)) throw new Error(`Browser adapter is pending for ${frame.channel}`)
-          if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw new Error(`Unsupported workspace invoke: ${frame.channel}`)
+          if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw Object.assign(new Error(`Unsupported workspace invoke: ${frame.channel}`), { code: 'UNSUPPORTED_CHANNEL' })
           if (frame.kind === 'send' && ipcMain.listenerCount(frame.channel) === 0) throw new Error(`Unsupported workspace send: ${frame.channel}`)
           const args = [...frame.args]
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
@@ -199,7 +204,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
           await webview.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation,
-            ok: false, error: error instanceof Error ? error.message : 'Workspace dispatch failed' })
+            ok: false, error: error instanceof Error ? error.message : 'Workspace dispatch failed',
+            errorCode: (error as { code?: string } | null)?.code })
         }
       },
       dispose() {

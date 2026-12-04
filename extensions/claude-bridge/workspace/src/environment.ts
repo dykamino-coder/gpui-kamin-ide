@@ -74,6 +74,7 @@ export const env = {
 }
 
 export const window = {
+  [Symbol.for('bridge.humanWaitManaged')]: true,
   showInformationMessage: (text: string, ...actions: string[]) => services().message('info', text, actions),
   showWarningMessage: (text: string, ...actions: string[]) => services().message('warning', text, actions),
   showErrorMessage: (text: string, ...actions: string[]) => services().message('error', text, actions),

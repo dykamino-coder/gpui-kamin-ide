@@ -7,6 +7,17 @@ vi.mock('../mcp/executor', () => ({ executeTool: execute }))
 
 afterEach(() => vi.clearAllMocks())
 
+it('shows the employee an acknowledged execution failure with its original reason', async () => {
+  const result = { isError: true, content: [{ type: 'text', text: 'synthetic execution reason' }] }
+  execute.mockResolvedValue(result)
+  const publish = vi.fn()
+  const ctx = { window: { webContents: { send: publish } }, tabId: 'tab', pendingMcpCalls: new Map(), pendingPermissions: new Map(),
+    permissionMode: () => 'bypassPermissions', permissionManager: {}, denyMcp: vi.fn(),
+    deliverResult: async (outcome: unknown) => outcome } as unknown as McpCallCtx
+  await handleMcpCall(ctx, { requestId: 'failed', toolName: 'Write', input: {} })
+  expect(publish.mock.calls.at(-1)?.[2]).toMatchObject({ status: 'failed', result })
+})
+
 describe('INC-2026-0057 result delivery', () => {
   it('retains a completed tool while its response has no server acknowledgement', async () => {
     execute.mockResolvedValue('synthetic result')
@@ -67,7 +78,7 @@ describe('INC-2026-0057 result delivery', () => {
       outbox.acknowledge('s', 'r', true)
       await first
       expect(ctx.pendingMcpCalls.size).toBe(0)
-      expect(publish.mock.calls.filter((call) => call[2]?.status === 'completed')).toHaveLength(1)
+      expect(publish.mock.calls.filter((call) => call[2]?.status === (kind === 'success' ? 'completed' : 'failed'))).toHaveLength(1)
       outbox.dispose()
     },
   )

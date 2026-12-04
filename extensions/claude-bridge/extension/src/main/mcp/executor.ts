@@ -1,6 +1,7 @@
 // MCP Tool Executor — dispatches tool calls to appropriate handlers
 
 import { toolRegistry, type McpResult } from './tool-registry'
+import { errorResult } from './tool-result'
 
 // External MCP server manager (set by main process after creation)
 let externalManager: {
@@ -18,7 +19,7 @@ export function setExternalMcpManager(manager: typeof externalManager): void {
  * Execute an MCP tool by name with the given input parameters.
  *
  * Returns an MCP-formatted result with content array.
- * Never throws — errors are returned as text content.
+ * Never throws — failures carry isError and a readable reason.
  *
  * Priority: built-in tools > external MCP servers
  */
@@ -40,66 +41,33 @@ export async function executeTool(
   input: Record<string, unknown>,
   context?: ToolCallContext,
 ): Promise<McpResult> {
-  if (toolName === '__bridge_mcp_resource_read') {
-    if (!externalManager || typeof input.uri !== 'string')
-      throw new Error('External MCP resource bridge is unavailable')
-    const templateServerId = typeof input.serverId === 'string' ? input.serverId : undefined
-    return (await externalManager.readCatalogResource(input.uri, templateServerId)) as McpResult
-  }
-  if (toolName === '__bridge_mcp_prompt_get') {
-    if (!externalManager || typeof input.name !== 'string') throw new Error('External MCP prompt bridge is unavailable')
-    return (await externalManager.getCatalogPrompt(
-      input.name,
-      input.arguments as Record<string, unknown> | undefined,
-    )) as McpResult
-  }
-  // 1. Check built-in tool registry
-  const handler = toolRegistry.get(toolName)
-
-  if (handler) {
-    try {
-      return await handler(input, context)
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err)
-      const stack = err instanceof Error ? err.stack : undefined
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error executing tool "${toolName}": ${message}${stack ? `\n\nStack trace:\n${stack}` : ''}`,
-          },
-        ],
-      }
+  try {
+    if (toolName === '__bridge_mcp_resource_read') {
+      if (!externalManager || typeof input.uri !== 'string')
+        throw new Error('External MCP resource bridge is unavailable')
+      const templateServerId = typeof input.serverId === 'string' ? input.serverId : undefined
+      return (await externalManager.readCatalogResource(input.uri, templateServerId)) as McpResult
     }
-  }
+    if (toolName === '__bridge_mcp_prompt_get') {
+      if (!externalManager || typeof input.name !== 'string') throw new Error('External MCP prompt bridge is unavailable')
+      return (await externalManager.getCatalogPrompt(
+        input.name,
+        input.arguments as Record<string, unknown> | undefined,
+      )) as McpResult
+    }
+    // 1. Check built-in tool registry
+    const handler = toolRegistry.get(toolName)
 
-  // 2. Check external MCP servers
-  if (externalManager?.hasExternalTool(toolName)) {
-    try {
+    if (handler) return await handler(input, context)
+
+    // 2. Check external MCP servers
+    if (externalManager?.hasExternalTool(toolName)) {
       return await externalManager.callTool(toolName, input, context?.signal)
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err)
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error executing external tool "${toolName}": ${message}`,
-          },
-        ],
-      }
     }
-  }
 
-  // 3. Unknown tool
-  const builtinTools = Array.from(toolRegistry.keys()).join(', ')
-  const externalTools = externalManager ? ` External tools: (check MCP settings)` : ''
-  return {
-    content: [
-      {
-        type: 'text',
-        text: `Error: Unknown tool "${toolName}". Built-in tools: ${builtinTools}.${externalTools}`,
-      },
-    ],
+    // 3. Unknown tool
+    throw new Error(`Unknown or unsupported tool "${toolName}"`)
+  } catch (error) {
+    return errorResult(`Error executing tool "${toolName}": ${error instanceof Error ? error.message : String(error)}`)
   }
 }
