@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROMPT_QUIET_MS, PromptFooter, type PromptFooterOptions } from './prompt-footer'
 import { antigravityInputGrammar } from './antigravity-permission-mode'
+import { claudeInputGrammar } from './claude-input-grammar'
 vi.mock('./antigravity-catalog', async (original) => ({
   ...(await original<object>()),
   lastAntigravityModels: () => [
@@ -18,6 +19,39 @@ const panel =
 const flush = (f: PromptFooter) => new Promise<void>((resolve) => f.screen.flush(resolve))
 
 describe('retained input ownership', () => {
+  it.each([
+    [antigravityInputGrammar, frame()],
+    [claudeInputGrammar, '\x1b[H\x1b[2Jhistory\r\n────────────\r\n❯ input\r\n────────────\r\n? for shortcuts'],
+  ] as const)(
+    'withdraws both normal and urgent admission on partial composer or picker redraw: %s',
+    async (grammar, full) => {
+      const f = footer({ grammar })
+      try {
+        f.output(full)
+        await flush(f)
+        vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 450 })
+        expect(f.ready(0)).toBe(true)
+        f.output('\x1b[3;1H\x1b[2Kes')
+        await flush(f)
+        expect(f.ready(0)).toBe(false)
+        expect(f.wait(0, true)).toBeDefined()
+        f.output('\x1b[3;1H\x1b[2K> partial')
+        await flush(f)
+        expect(f.ready(0)).toBe(false)
+        // The immediate path must consume the same admission decision.
+        expect(f.wait(0, true)).toBeDefined()
+        f.output('\x1b[H\x1b[2J> selected\r\n↑/↓ Navigate')
+        await flush(f)
+        expect(f.wait(0, true)).toBeDefined()
+        f.output(full)
+        await flush(f)
+        vi.setSystemTime(Date.now() + 450)
+        expect(f.ready(0)).toBe(true)
+      } finally {
+        f.dispose()
+      }
+    },
+  )
   afterEach(() => vi.useRealTimers())
 
   it.each(

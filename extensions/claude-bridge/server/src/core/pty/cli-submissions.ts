@@ -8,7 +8,7 @@ import {
   sessionInputAllowed,
 } from './session-input-coordinator'
 import { sendToClient } from './session-io'
-import { publishSubmission } from './submission-receipts'
+import { forgetQueueReceipt, publishSubmission, retainQueueReceipts } from './submission-receipts'
 import { normalizePrompt, promptRow, storesPrompt } from './transcript-prompts'
 import {
   closeTerminalCommands,
@@ -135,6 +135,7 @@ export class CliSubmissions {
     private abort: () => boolean,
     private dialogEpoch: () => string | undefined = () => undefined,
   ) {
+    retainQueueReceipts(session, (id) => this.items.has(id))
     this.timer = setInterval(() => {
       if (session.state !== 'running') {
         this.close()
@@ -363,6 +364,7 @@ export class CliSubmissions {
       for (const [key, item] of this.items) {
         if (final(item) && !this.awaiting.some((wait) => wait.item === item)) {
           this.items.delete(key)
+          forgetQueueReceipt(this.session, key)
           break
         }
       }

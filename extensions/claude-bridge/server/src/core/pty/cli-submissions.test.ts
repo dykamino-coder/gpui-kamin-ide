@@ -13,6 +13,7 @@ import {
 import { closeTerminalCommands, replayTerminalCommandReceipts } from './terminal-command-receipts'
 import { engineDrivers } from './engine-drivers'
 import { terminalDelivery } from './terminal-delivery'
+import { publishSubmission, replaySubmissionReceipts, submissionReceiptIds } from './submission-receipts'
 
 const input = vi.hoisted(() => ({
   rawInputDirty: false,
@@ -66,6 +67,33 @@ afterEach(() => {
 })
 
 describe('hybrid message receipts', () => {
+  it.each(['read', 'cancelled', 'rejected', 'dismissed'])(
+    'retains queue-owned %s outcome through registry churn',
+    (outcome) => {
+      const f = fixture(false)
+      if (outcome === 'cancelled') input.activeKind = 'user'
+      f.queue.submit('original', 'original text')
+      if (outcome === 'read') f.queue.transcript([prompt('original text', 'native-row')])
+      else if (outcome === 'rejected') vi.mocked(f.mod.submit).mock.calls[0]![4]!()
+      else if (outcome === 'cancelled') f.queue.action('original', 'cancel')
+      else {
+        f.queue.uncertain('original')
+        f.queue.action('original', 'dismiss')
+      }
+      const receipt = f.frames.findLast((frame) => frame.id === 'original')
+      for (let i = 0; i < 300; i++) publishSubmission(f.session, { id: `help-${i}`, text: '/help', state: 'read' })
+      f.frames.length = 0
+      for (let reconnect = 0; reconnect < 2; reconnect++) {
+        replaySubmissionReceipts(f.session)
+        expect(submissionReceiptIds(f.session)).toContain('original')
+        expect(f.frames.filter((frame) => frame.id === 'original')).toEqual([
+          { ...receipt, ...(outcome === 'dismissed' ? {} : { snapshot: true }) },
+        ])
+        f.frames.length = 0
+      }
+      f.queue.close()
+    },
+  )
   it.each(['claude', 'codex', 'antigravity'])(
     'keeps a dismissed %s receipt closed across replay, duplicate ID and late callbacks',
     (engine) => {
@@ -380,6 +408,12 @@ describe('hybrid message receipts', () => {
     expect(new Set(receipts.map((frame) => frame.id)).size).toBe(receipts.length)
     expect(receipts.every((frame) => frame.snapshot && (frame.committed || frame.state === 'cancelled'))).toBe(true)
     expect(receipts.filter((frame) => frame.id === 'first')).toHaveLength(count < 256 ? 1 : 0)
+    // Reattach uses the common registry, not queue.replay(). Both must know
+    // exactly the same retained outcomes, including the eviction boundary.
+    expect(submissionReceiptIds(f.session).sort()).toEqual(f.queue.ids().sort())
+    f.frames.length = 0
+    replaySubmissionReceipts(f.session)
+    expect(f.frames.filter((frame) => frame.id)).toEqual(receipts)
     f.queue.close()
   })
   it.each(

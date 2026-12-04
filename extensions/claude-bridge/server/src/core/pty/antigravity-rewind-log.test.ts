@@ -49,6 +49,27 @@ afterEach(() => {
 })
 
 describe('process-owned rewind provenance', () => {
+  it.each([0, 4096])('rejects rewritten prefix with unchanged consumed tail and %s new bytes', (growth) => {
+    const f = fixture()
+    f.rawAppend('a'.repeat(4096) + 'z'.repeat(4095) + '\n')
+    f.log.arm(old, 'owner')
+    const stat = fs.statSync(f.file)
+    fs.writeFileSync(f.file, 'b'.repeat(4096) + 'z'.repeat(4095) + '\n' + 'x'.repeat(growth))
+    fs.utimesSync(f.file, stat.atime, new Date(stat.mtimeMs + 1000))
+    expect(f.log.poll()).toBeUndefined()
+    expect(f.log.caughtUp).toBe(false)
+  })
+  it('rejects same-size modification even when sampled bytes survive', () => {
+    const f = fixture()
+    f.rawAppend('a'.repeat(16384))
+    f.log.arm(old, 'owner')
+    const stat = fs.statSync(f.file)
+    const fd = fs.openSync(f.file, 'r+')
+    fs.writeSync(fd, Buffer.from('changed'), 0, 7, 8192)
+    fs.closeSync(fd)
+    fs.utimesSync(f.file, stat.atime, new Date(stat.mtimeMs + 1000))
+    expect(f.log.caughtUp).toBe(false)
+  })
   it.each([0, 4096])('rejects same-inode rewrite and regrowth by %s bytes', (extra) => {
     const f = fixture()
     f.rawAppend('a'.repeat(4095) + '\n')

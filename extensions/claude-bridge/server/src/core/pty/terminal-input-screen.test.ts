@@ -2,12 +2,76 @@ import { describe, expect, it } from 'vitest'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { parseInputRegions, TerminalInputScreen } from './terminal-input-screen'
 import startup from './__fixtures__/claude-w19-startup.json'
+import { vi } from 'vitest'
+import { antigravityInputGrammar } from './antigravity-permission-mode'
+
+vi.mock('./antigravity-catalog', () => ({
+  lastAntigravityModels: () => [{ id: 'model-low', name: 'model (Low)' }],
+}))
 
 const paint = (lines: string[]) => '\x1b[H\x1b[2J' + lines.join('\r\n')
 const frame = (history: string[], draft = '') => [...history, '────────', `❯ ${draft}`, '────────', '? for shortcuts']
 const flush = (screen: TerminalInputScreen) => new Promise<void>((resolve) => screen.flush(resolve))
 
 describe('structural input ownership', () => {
+  it.each([
+    [claudeInputGrammar, '❯', '? for shortcuts'],
+    [antigravityInputGrammar, '>', '? for shortcuts model · low'],
+  ] as const)('keeps arbitrary multiline content opaque for %s', async (grammar, marker, hint) => {
+    const controls = [
+      '────',
+      '────────',
+      '▔▔▔▔',
+      '┌─┐│└─┘',
+      'Enter to continue · Esc to cancel',
+      '? for shortcuts',
+      '↑/↓ Navigate',
+      'Keyboard: ↑↓ Navigate enter Select esc Cancel',
+      '[1-1 of 1 items]',
+      Array.from({ length: 4 }, (_, row) =>
+        Array.from({ length: 32 }, (_, col) => String.fromCharCode(0x2500 + row * 32 + col)).join(''),
+      ).join('\n'),
+    ]
+    for (const text of controls.flatMap((a) => controls.map((b) => `${a}\n${marker} quoted\n${b}\nafter`))) {
+      const screen = new TerminalInputScreen(grammar)
+      const lines = [...text.split('\n'), '────────', `${marker} start`, ...text.split('\n'), 'end', '────────', hint]
+      const cursorRow = text.split('\n').length + 2
+      screen.output(paint(lines) + `\x1b[${cursorRow};3H`)
+      await flush(screen)
+      expect(screen.current, text).toMatchObject({
+        kind: 'composer',
+        panel: 0,
+        returned: 0,
+        draft: `start\n${text}\nend`,
+      })
+      const panel =
+        marker === '❯'
+          ? ['▔▔▔▔▔▔▔▔', 'Rewind', `${marker} ${text}`, 'Enter to continue · Esc to cancel']
+          : [`${marker} ${text}`, 'Keyboard: ↑↓ Navigate enter Select esc Cancel']
+      screen.output(paint(panel.flatMap((line) => line.split('\n'))))
+      await flush(screen)
+      expect(screen.current, text).toMatchObject({ kind: 'panel', panel: 1, returned: 0 })
+      screen.output(paint(lines) + `\x1b[${cursorRow};3H`)
+      await flush(screen)
+      expect(screen.current, text).toMatchObject({
+        kind: 'composer',
+        panel: 1,
+        returned: 1,
+        draft: `start\n${text}\nend`,
+      })
+      screen.dispose()
+      // Quoted panel controls followed by more transcript are not a native panel.
+      expect(parseInputRegions([...text.split('\n'), 'after transcript'], grammar)).toBeUndefined()
+      // Native wrapped continuation rows are inset from the frame. Even a
+      // quoted frame/prompt pair at the cursor cannot become its upper edge.
+      const body = text.split('\n').map((line) => `  ${line}`)
+      const rendered = ['────────', `${marker} start`, ...body, '  end', '────────', hint]
+      for (const row of [1, 3, body.length + 1]) {
+        const regions = parseInputRegions(rendered, grammar, { row, column: 3 })
+        expect(regions, text).toMatchObject({ kind: 'composer', top: 0, draft: `start\n${body.join('\n')}\n  end` })
+      }
+    }
+  })
   it.each(['', '\x1b[?1049h'])(
     'recognizes the recorded W19 Claude startup editor in either buffer %j',
     async (enter) => {
@@ -84,7 +148,7 @@ describe('structural input ownership', () => {
     expect(screen.current).toMatchObject({ kind: 'panel', panel: 1 })
     screen.output('\x1b[?1049l')
     await flush(screen)
-    expect(screen.current).toMatchObject({ kind: 'panel', returned: 0 })
+    expect(screen.current).toMatchObject({ kind: 'panel', returned: 0, complete: false })
     screen.output(paint(frame(['history'])))
     await flush(screen)
     expect(screen.current).toMatchObject({ kind: 'composer', panel: 1, returned: 1 })

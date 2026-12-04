@@ -1,5 +1,6 @@
 import headless from '@xterm/headless'
 import { terminalFrame } from './terminal-frame'
+import type { TerminalCursor } from './terminal-frame'
 
 export interface TerminalInputGrammar {
   prompt: RegExp
@@ -14,35 +15,63 @@ export interface InputSurface {
   panel: number
   returned: number
   draft?: string
+  complete?: boolean
 }
 
-/** History and the bordered editor are data. Only the region below the editor
- * may describe its owner. Cursor placement is not an ownership signal. */
-export function parseInputRegions(lines: readonly string[], grammar: TerminalInputGrammar) {
+/** Anchor at the bottom service area first. Neither history nor editor text
+ * can terminate the editor by looking like a rule or a native control. The
+ * cursor anchors its upper edge when it is inside the editor; some drivers
+ * also leave the cursor in their service area. */
+export function parseInputRegions(lines: readonly string[], grammar: TerminalInputGrammar, cursor?: TerminalCursor) {
   const border = (line: string) => /^\s*─{4,}\s*$/.test(line)
-  for (let row = lines.length - 1; row > 0; row--) {
-    if (!grammar.prompt.test(lines[row]!) || !border(lines[row - 1]!)) continue
-    let bottom = lines.findIndex((line, i) => i > row && border(line))
-    const clipped = bottom < 0
-    if (clipped && !grammar.clippedComposer) continue
-    if (clipped) bottom = lines.length - 1
+  let end = lines.length - 1
+  while (end >= 0 && !lines[end]!.trim()) end--
+  for (let bottom = end; bottom > 0; bottom--) {
+    if (!border(lines[bottom]!)) continue
     const footer = lines.slice(bottom + 1)
     const kind = grammar.footer(footer)
-    if (!kind) break
+    if (!kind) continue
+    const candidates = lines.flatMap((line, row) =>
+      row > 0 &&
+      row < bottom &&
+      grammar.prompt.test(line) &&
+      border(lines[row - 1]!) &&
+      lines[row - 1]!.trimEnd() === lines[bottom]!.trimEnd()
+        ? [row]
+        : [],
+    )
+    const anchored = cursor && cursor.row < bottom ? candidates.filter((row) => row <= cursor.row) : candidates
+    const row = (anchored.length ? anchored : candidates).at(-1)
+    if (row === undefined) continue
     return {
       kind,
       top: row - 1,
       bottom,
       footerRows: footer.flatMap((line, i) => (line.trim() ? [bottom + 1 + i] : [])),
-      draft: lines
-        .slice(row, clipped ? bottom + 1 : bottom)
-        .join('\n')
-        .replace(grammar.prompt, '')
-        .trim(),
+      draft: lines.slice(row, bottom).join('\n').replace(grammar.prompt, '').trim(),
     }
   }
   const panel = grammar.panel?.(lines)
   if (panel) return { ...panel, kind: 'panel' as const, footerRows: [panel.bottom], draft: '' }
+  // A clipped editor has no lower service area. Only a cursor inside its
+  // visible body can anchor it; history alone cannot establish one.
+  if (grammar.clippedComposer && cursor && end === lines.length - 1) {
+    for (let row = Math.min(cursor.row, end); row > 0; row--) {
+      if (!grammar.prompt.test(lines[row]!) || !border(lines[row - 1]!)) continue
+      if (lines.slice(row + 1).some(border)) continue
+      return {
+        kind: 'composer' as const,
+        top: row - 1,
+        bottom: end,
+        footerRows: [],
+        draft: lines
+          .slice(row, end + 1)
+          .join('\n')
+          .replace(grammar.prompt, '')
+          .trim(),
+      }
+    }
+  }
   return undefined
 }
 
@@ -57,7 +86,8 @@ export class TerminalInputScreen {
   private erased = new Set<number>()
   private previous: readonly string[] = []
   private outputRevision = 0
-  private editorSeen = false
+  private owner: InputSurface['kind'] = 'unknown'
+  private confirmed: { top: number; bottom: number; footerRows: number[] } | undefined
 
   constructor(private readonly grammar: TerminalInputGrammar) {
     // Observe erasure without consuming the sequence: xterm still renders it.
@@ -87,9 +117,10 @@ export class TerminalInputScreen {
       this.painted.clear()
       this.erased.clear()
       this.previous = terminalFrame(this.terminal).lines
+      this.confirmed = undefined
+      this.publish({ ...this.facts, complete: false })
       // Fullscreen editors and panels can both use either buffer. A buffer
       // switch invalidates paint provenance; only rendered regions own input.
-      this.editorSeen = false
     })
   }
 
@@ -131,26 +162,46 @@ export class TerminalInputScreen {
   }
 
   refresh(): void {
-    const regions = parseInputRegions(terminalFrame(this.terminal).lines, this.grammar)
-    if (!regions) {
-      if (this.facts.kind !== 'panel') this.publish({ ...this.facts, kind: 'unknown' })
+    if (!this.painted.size) return
+    const frame = terminalFrame(this.terminal)
+    const regions = parseInputRegions(frame.lines, this.grammar, frame.cursor)
+    const confirmed = this.confirmed
+    if (
+      regions &&
+      confirmed &&
+      regions.kind === this.facts.kind &&
+      regions.top === confirmed.top &&
+      regions.bottom === confirmed.bottom &&
+      regions.footerRows.join() === confirmed.footerRows.join() &&
+      [...this.painted].every((row) => row < regions.top || row > Math.max(regions.bottom, ...regions.footerRows))
+    ) {
+      // Conversation output outside the input region is not an input redraw.
+      this.painted.clear()
       return
     }
-    const complete = [regions.top, regions.bottom, ...regions.footerRows].every((row) => this.painted.has(row))
-    // After a panel, all editor boundaries must be repainted. While the editor
-    // already owns input, an incremental footer repaint is a fresh observation.
-    const fresh = complete || (this.editorSeen && regions.footerRows.some((row) => this.painted.has(row)))
-    if (regions.kind === 'composer' && !fresh) return
-    const wasPanel = this.facts.kind === 'panel'
+    if (!regions) {
+      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+      return
+    }
+    const complete = Array.from(
+      { length: Math.max(regions.bottom, ...regions.footerRows) - regions.top + 1 },
+      (_, i) => regions.top + i,
+    ).every((row) => this.painted.has(row))
+    if (!complete) {
+      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+      return
+    }
+    const wasPanel = this.owner === 'panel'
     const panel = regions.kind === 'panel' && !wasPanel ? this.facts.panel + 1 : this.facts.panel
-    if (regions.kind === 'panel') this.editorSeen = false
-    else if (complete) this.editorSeen = true
+    this.owner = regions.kind
+    this.confirmed = regions
     this.publish({
       kind: regions.kind,
       revision: this.outputRevision,
       panel,
       returned: this.facts.returned + (regions.kind === 'composer' && wasPanel ? 1 : 0),
       draft: regions.draft,
+      complete: true,
     })
     // A new owner must prove its own return. Retained rows from before it do
     // not count, including rows with identical text repainted using EL/ED.

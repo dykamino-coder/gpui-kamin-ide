@@ -30,7 +30,7 @@ export function antigravityPromptFooter(
   lines: readonly string[],
   cursor?: TerminalCursor,
 ): readonly string[] | undefined {
-  const regions = parseInputRegions(lines, antigravityInputGrammar)
+  const regions = parseInputRegions(lines, antigravityInputGrammar, cursor)
   return regions?.kind === 'composer' ? lines.slice(regions.bottom + 1) : undefined
 }
 
@@ -40,10 +40,12 @@ const navigationFooter = /^\s*(?:Keyboard:\s*)?↑\/?↓\s+Navigate\b.*\benter\s
  * terminal buffer. Labels are user data; a clipped panel uses its item range
  * instead of the keyboard footer. */
 function navigationPanel(lines: readonly string[]): { top: number; bottom: number } | undefined {
-  for (let bottom = lines.length - 1; bottom >= 0; bottom--) {
+  const end = lines.findLastIndex((line) => !!line.trim())
+  for (let bottom = end; bottom >= Math.max(0, end - 1); bottom--) {
+    if (bottom < end && !/^\s*esc to cancel\s*$/i.test(lines[end]!)) continue
     if (!navigationFooter.test(lines[bottom]!) && !/^\s*\[\d+-\d+ of \d+ items\]\s*$/.test(lines[bottom]!)) continue
     for (let top = bottom - 1; top >= 0; top--) {
-      if (/^\s*>\s+\S/.test(lines[top]!)) return { top, bottom }
+      if (/^\s*>\s+\S/.test(lines[top]!)) return { top, bottom: end }
     }
   }
 }
@@ -52,7 +54,7 @@ export const antigravityInputGrammar: TerminalInputGrammar = {
   prompt: /^\s*>\s?/,
   footer(lines) {
     const nonempty = lines.filter((line) => line.trim())
-    if (nonempty.some((line) => navigationFooter.test(line)) || navigationPanel(lines)) return 'panel'
+    if (navigationPanel(lines)) return 'panel'
     if (nonempty.length !== 1) return undefined
     if (/^\s*esc to cancel\b/.test(nonempty[0]!) && modelFooter(nonempty[0]!)) return 'busy'
     return modelFooter(nonempty[0]!) ? 'composer' : undefined

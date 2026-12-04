@@ -34,6 +34,8 @@ export class AntigravityRewindLog {
   private continuous = true
   private identity?: string
   private boundary: Buffer = Buffer.alloc(0)
+  private beginning: Buffer = Buffer.alloc(0)
+  private modified = 0
   private tail = ''
   private from: string | undefined
   private owner: string | undefined
@@ -64,6 +66,8 @@ export class AntigravityRewindLog {
     let fd: number | undefined
     try {
       fd = fs.openSync(this.file, 'r')
+      this.modified = fs.fstatSync(fd).mtimeMs
+      this.beginning = this.sample(fd, 0, Math.min(this.offset, 4096))
       this.boundary = this.readBoundary(fd)
     } catch {
       this.continuous = false
@@ -80,6 +84,7 @@ export class AntigravityRewindLog {
     this.from = undefined
     this.tail = ''
     this.boundary = Buffer.alloc(0)
+    this.beginning = Buffer.alloc(0)
     this.stopped = false
     this.exited = false
     this.streamed = false
@@ -127,16 +132,25 @@ export class AntigravityRewindLog {
     }
   }
 
-  /** Identity and length cannot detect truncate+regrow between observations.
-   * Compare the already consumed tail even when there are no new bytes. */
+  private sample(fd: number, offset: number, length: number): Buffer {
+    const buffer = Buffer.alloc(length)
+    if (fs.readSync(fd, buffer, 0, length, offset) !== length) throw new Error('CLI journal sample unreadable')
+    return buffer
+  }
+
+  /** Check both ends of the consumed range; a same-length modification is
+   * never an append, even if sampled bytes happen to survive. */
   private readBoundary(fd: number): Buffer {
     const stat = fs.fstatSync(fd)
-    if (`${stat.dev}:${stat.ino}` !== this.identity || stat.size < this.offset)
+    if (
+      `${stat.dev}:${stat.ino}` !== this.identity ||
+      stat.size < this.offset ||
+      (stat.size === this.offset && stat.mtimeMs !== this.modified) ||
+      !this.sample(fd, 0, this.beginning.length).equals(this.beginning)
+    )
       throw new Error('CLI journal continuity lost')
-    const buffer = Buffer.alloc(Math.min(this.offset, 4096))
-    if (fs.readSync(fd, buffer, 0, buffer.length, this.offset - buffer.length) !== buffer.length)
-      throw new Error('CLI journal boundary unreadable')
-    return buffer
+    const length = Math.min(this.offset, 4096)
+    return this.sample(fd, this.offset - length, length)
   }
 
   poll(): { requestId: string; from: string; to: string } | undefined {
@@ -163,6 +177,8 @@ export class AntigravityRewindLog {
       const buffer = Buffer.alloc(Math.min(opened.size - this.offset, 64 * 1024))
       const count = fs.readSync(fd, buffer, 0, buffer.length, this.offset)
       this.offset += count
+      this.beginning = this.sample(fd, 0, Math.min(this.offset, 4096))
+      this.modified = opened.mtimeMs
       this.boundary = Buffer.concat([this.boundary, buffer.subarray(0, count)]).subarray(-4096)
       const lines = (this.tail + buffer.toString('utf8', 0, count)).split('\n')
       this.tail = lines.pop()!.slice(-4096)

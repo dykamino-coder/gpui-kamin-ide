@@ -1209,10 +1209,7 @@ async function launchAntigravity(launch: EngineLaunch): Promise<PtySession> {
       inputScreen,
       steering: {
         key: '\x1bm',
-        wait: () =>
-          promptFooter.arrowsNavigate()
-            ? 'Waiting for the CLI dialog to close before sending the immediate clarification.'
-            : undefined,
+        wait: () => promptFooter.wait(0, true),
       },
       programStatusApp: 'antigravity',
 

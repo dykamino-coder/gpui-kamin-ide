@@ -50,12 +50,17 @@ export class PromptFooter {
     return this.screen.current.kind === 'panel'
   }
 
-  ready(since: number): boolean {
-    return this.screen.current.kind === 'composer' && this.shownAt > since && Date.now() - this.shownAt >= SETTLE_MS
+  ready(since: number, urgent = false): boolean {
+    const surface = this.screen.current
+    return (
+      surface.complete === true &&
+      ((urgent && surface.kind === 'busy') ||
+        (surface.kind === 'composer' && this.shownAt > since && Date.now() - this.shownAt >= SETTLE_MS))
+    )
   }
 
-  wait(since: number): string | undefined {
-    if (this.ready(since)) return undefined
+  wait(since: number, urgent = false): string | undefined {
+    if (this.ready(since, urgent)) return undefined
     if (Date.now() - Math.max(this.lastOutputAt, since) >= PROMPT_QUIET_MS && this.redrawnFor !== since) {
       this.redrawnFor = since
       this.options.redraw?.()
