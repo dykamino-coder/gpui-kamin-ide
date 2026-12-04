@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { analyzeClaude } from './claude.js'
+import { rustDefinitions, rustWriterFunctions } from './codex.js'
+import { extractProtobuf, wire } from './protobuf.js'
+import { addCorpus } from './corpus.js'
+import { compare, mappingProblems } from './compare.js'
+import { identityProblems, mappingTemplate } from './cli.js'
+import {
+  dependencyHash,
+  emptyCoverage,
+  engines,
+  hash,
+  scenarios,
+  type Capture,
+  type Mapping,
+  type Snapshot,
+} from './model.js'
+
+function fixture(): Snapshot {
+  const capture = (): Capture => ({
+    version: '1.0.0',
+    fingerprint: 'a',
+    sources: [],
+    definitions: {
+      Record: {
+        id: 'Record',
+        kind: 'record',
+        fields: { nested: { signature: 'Nested', refs: ['Nested'] } },
+        signature: 'record',
+        source: 'fixture',
+        evidence: 'code',
+      },
+      Nested: { id: 'Nested', kind: 'object', fields: {}, signature: 'nested', source: 'fixture', evidence: 'code' },
+    },
+    roots: ['Record'],
+    boundaries: [],
+    metadata: {},
+  })
+  const snapshot: Snapshot = {
+    schemaVersion: 1,
+    extractorVersion: 1,
+    image: 'fixture',
+    coverage: emptyCoverage(),
+    engines: { claude: capture(), codex: capture(), antigravity: capture() },
+  }
+  for (const engine of engines) snapshot.coverage.scenarios[engine] = [...scenarios]
+  return snapshot
+}
+function reviewed(snapshot: Snapshot): Mapping {
+  const mapping = mappingTemplate(snapshot)
+  for (const row of mapping.rows) {
+    row.reviewedHash = dependencyHash(snapshot.engines[row.engine], row.id)
+    row.bridge = 'fixture decision'
+    for (const target of engines.filter((e) => e !== row.engine))
+      row.targets[target] = {
+        outcome: 'unsupported',
+        loss: 'fixture unsupported record',
+        evidence: 'fixture evidence',
+        reviewedHash: row.reviewedHash,
+      }
+  }
+  return mapping
+}
+const vint = (value: number): Buffer => {
+  const bytes: number[] = []
+  do {
+    const byte = value % 128
+    value = Math.floor(value / 128)
+    bytes.push(byte | (value ? 128 : 0))
+  } while (value)
+  return Buffer.from(bytes)
+}
+const scalar = (n: number, value: number) => Buffer.concat([vint(n * 8), vint(value)])
+const block = (n: number, value: string | Buffer) => {
+  const bytes = Buffer.from(value)
+  return Buffer.concat([vint(n * 8 + 2), vint(bytes.length), bytes])
+}
+function descriptor(fieldName = 'step', number = 1): Buffer {
+  const field = Buffer.concat([
+    block(1, fieldName),
+    scalar(3, number),
+    scalar(4, 3),
+    scalar(5, 11),
+    block(6, '.fixture.Step'),
+    block(10, fieldName),
+    scalar(17, 1),
+  ])
+  const trajectory = Buffer.concat([
+    block(1, 'Trajectory'),
+    block(2, field),
+    block(9, Buffer.concat([scalar(1, 20), scalar(2, 30)])),
+  ])
+  const step = Buffer.concat([
+    block(1, 'Step'),
+    block(
+      2,
+      Buffer.concat([block(1, 'type'), scalar(3, 1), scalar(4, 1), scalar(5, 14), block(6, '.fixture.CortexStepType')]),
+    ),
+  ])
+  const enumeration = Buffer.concat([
+    block(1, 'CortexStepType'),
+    block(2, Buffer.concat([block(1, 'CORTEX_STEP_TYPE_UNSPECIFIED'), scalar(2, 0)])),
+  ])
+  return Buffer.concat([
+    block(1, 'fixture.proto'),
+    block(2, 'fixture'),
+    block(4, trajectory),
+    block(4, step),
+    block(5, enumeration),
+    block(12, 'proto3'),
+  ])
+}
+
+describe('native format extraction and acceptance boundaries', () => {
+  it('pins a translation candidate for every baseline root without claiming acceptance', async () => {
+    const snapshot = JSON.parse(await readFile(new URL('./data/6.3.221.json', import.meta.url), 'utf8')) as Snapshot
+    const mapping = JSON.parse(await readFile(new URL('./data/mapping.json', import.meta.url), 'utf8')) as Mapping
+    const problems = mappingProblems(snapshot, mapping)
+    expect(problems.some((p) => p.startsWith('missing mapping:'))).toBe(false)
+    expect(problems.some((p) => p.startsWith('unreviewed mapping:'))).toBe(true)
+    expect(problems.some((p) => p.startsWith('unresolved target decision:'))).toBe(true)
+    for (const engine of engines) {
+      expect(snapshot.engines[engine].fingerprint).toMatch(/^[a-f\d]{64}$/)
+      expect(snapshot.engines[engine].roots.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('walks backwards through builders/spreads and keeps resume evidence separate', () => {
+    const capture = analyzeClaude(
+      `
+      function appendEntryToExistingFile(transcript, entry) { appendFile(transcript, JSON.stringify(entry) + "\\n"); }
+      const extra = { parentUuid: null };
+      function build() { return {type: 'user', ...extra, message: { role: 'user' }}; }
+      appendEntryToExistingFile('transcript', build());
+      const decoy = { type: 'not_written', secret: 'fixture' };
+      const resume = {user:'transcript', assistant:'transcript'};
+      function reopen(line) { const value = JSON.parse(line); return value.message.content; }
+    `,
+      '1.0.0',
+      'fixture',
+    )
+    expect(capture.roots.some((id) => id.startsWith('writer::user::'))).toBe(true)
+    expect(Object.values(capture.definitions).some((d) => d.fields['parentUuid'])).toBe(true)
+    expect(capture.roots.some((id) => id.includes('not_written'))).toBe(false)
+    expect(capture.definitions['reader::user']?.fields).toEqual({})
+    expect(capture.definitions['reader-paths::reopen']?.fields['value.message.content']).toBeDefined()
+  })
+
+  it('retains rollout/EventMsg serde attributes, tuple variants, aliases and nested refs', () => {
+    const definitions = rustDefinitions(
+      `
+      #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
+      pub enum RolloutItem { EventMsg(EventMsg), ResponseItem { item: ResponseItem } }
+      pub enum EventMsg { ToolError { call_id: String, detail: Option<Detail> } }
+      pub struct Detail { #[serde(default)] pub message: String }
+      pub(crate) type ResponseItem = Vec<Detail>;
+    `,
+      'protocol.rs',
+    )
+    expect(definitions.find((d) => d.id === 'protocol.rs::RolloutItem')?.signature).toContain('rename_all')
+    expect(definitions.find((d) => d.id.endsWith('::RolloutItem::EventMsg'))?.fields['0']?.refs).toContain('EventMsg')
+    expect(definitions.find((d) => d.id.endsWith('::EventMsg::ToolError'))?.fields['detail']?.refs).toContain('Detail')
+    expect(
+      definitions.find((d) => d.kind === 'type' && d.id.endsWith('::ResponseItem'))?.fields['alias']?.signature,
+    ).toContain('Vec < Detail >')
+    const rules = rustWriterFunctions(
+      'fn persisted_event_msg(e: EventMsg) { if size < 10 { match e { EventMsg::ToolError { .. } => Some(e), _ => None } } }',
+    )
+    expect(rules['persisted_event_msg']).toMatchObject({ referencedVariants: ['ToolError'] })
+    expect(JSON.stringify(rules)).toContain('size < 10')
+    const literals = rustWriterFunctions(
+      `fn write_pending_with_recovery<'a>(s: &'a str) { let a = '}'; let b = b'{'; let c = r###"}"###; /* nested /* } */ comment */ append(s); }`,
+    )
+    expect(literals['write_pending_with_recovery']).toMatchObject({ referencedVariants: [] })
+    expect(JSON.stringify(literals)).not.toContain('append(s)')
+    const continued = rustWriterFunctions(String.raw`fn write_pending() {
+      warn!("retry: \
+             {operation}");
+      append();
+    }`)
+    expect(continued['write_pending']).toMatchObject({ referencedVariants: [] })
+  })
+
+  it('keeps complete descriptor bytes, optional/reserved metadata and matches wire fields by number', () => {
+    const a = extractProtobuf(descriptor(), '1.0.0', 'a')
+    const b = extractProtobuf(descriptor('renamed'), '1.0.0', 'b')
+    expect(a.definitions['fixture.Trajectory']?.fields['step']?.number).toBe(1)
+    expect(a.definitions['fixture.Trajectory']?.fields['step']?.signature).toContain('17')
+    const raw = JSON.stringify(a.metadata)
+    expect(raw).toContain(descriptor().toString('base64'))
+    const before = fixture(),
+      after = fixture()
+    before.engines.antigravity = a
+    after.engines.antigravity = b
+    const report = compare(before, after, reviewed(before))
+    expect(report.changes.some((c) => c.kind === 'field:changed' && c.path === 'fixture.Trajectory/1')).toBe(true)
+    expect(report.compatibility.find((c) => c.engine === 'antigravity')?.binary).toContain('no detected')
+    expect(report.compatibility.find((c) => c.engine === 'antigravity')?.json).toContain('change detected')
+    expect(wire(Buffer.from([8, 1]))[0]?.value).toBe(1)
+    expect(() => wire(Buffer.from([18, 255]))).toThrow()
+  })
+
+  it('invalidates both receivers for a nested field or writer policy change', () => {
+    const before = fixture(),
+      after = structuredClone(before),
+      mapping = reviewed(before)
+    after.engines.codex.definitions['Nested']!.fields['new_field'] = { signature: 'String', refs: [] }
+    const report = compare(before, after, mapping)
+    expect(report.stale).toContain('codex/Record')
+    expect(report.problems).toContain('stale target decision: codex/Record->claude')
+    expect(report.problems).toContain('stale target decision: codex/Record->antigravity')
+    after.engines.codex = structuredClone(before.engines.codex)
+    after.engines.codex.sources.push({ id: 'rollout-policy.rs', role: 'writer', sha256: 'changed' })
+    expect(mappingProblems(after, mapping)).toContain('stale mapping: codex/Record')
+  })
+
+  it('separates sample confirmation from structural changes and review hashes', () => {
+    const before = fixture(),
+      after = structuredClone(before)
+    after.engines.codex.definitions['Record']!.evidence = 'both'
+    after.engines.codex.definitions['Record']!.fields['nested']!.evidence = 'both'
+    const report = compare(before, after, reviewed(before))
+    expect(report.changes.map((c) => c.kind)).toEqual(['evidence:changed'])
+    expect(report.stale).toEqual([])
+    expect(report.problems).toEqual([])
+  })
+
+  it('fails missing rows, same-version binary replacement, and empty diffs with unusable coverage', () => {
+    const before = fixture(),
+      after = structuredClone(before)
+    expect(mappingProblems(before, { schemaVersion: 1, rows: [] })).toContain('missing mapping: claude/Record')
+    after.engines.codex.fingerprint = 'repacked'
+    expect(identityProblems(before, after)).toContain('codex: client fingerprint differs from pinned snapshot')
+    before.coverage = emptyCoverage()
+    after.engines.codex.fingerprint = 'a'
+    after.coverage = emptyCoverage()
+    const report = compare(before, after, reviewed(before))
+    expect(report.changes).toEqual([])
+    expect(report.problems).toHaveLength(42)
+  })
+
+  it('counts a broken line without dropping valid records, and excludes historical/CLI copies from scenario coverage', async () => {
+    const directory = await mkdtemp(join(process.env['FMTMAP_TEST_TMP'] ?? tmpdir(), 'fmtmap1-test-'))
+    const content =
+      '{"type":"user","message":{"content":"PRIVATE_SENTINEL","privateDictionaryKey":"PRIVATE_VALUE"}}\nBROKEN\n{"type":"assistant"}\n'
+    await writeFile(join(directory, 'native.jsonl'), content)
+    const manifest = {
+      schemaVersion: 1,
+      files: [
+        {
+          path: 'native.jsonl',
+          engine: 'claude',
+          version: '1.0.0',
+          origin: 'native-history',
+          provenance: 'fixture-native',
+          sha256: hash(content),
+          scenarios: ['message'],
+          format: 'jsonl',
+        },
+      ],
+    }
+    const path = join(directory, 'manifest.json')
+    await writeFile(path, JSON.stringify(manifest))
+    const snapshot = fixture()
+    snapshot.coverage = emptyCoverage()
+    await addCorpus(snapshot, path)
+    expect(snapshot.coverage.accepted).toBe(2)
+    expect(snapshot.coverage.rejected).toBe(1)
+    expect(snapshot.coverage.scenarios.claude).toEqual([])
+    expect(JSON.stringify(snapshot)).not.toContain('PRIVATE_')
+    expect(JSON.stringify(snapshot)).not.toContain('privateDictionaryKey')
+    manifest.files[0]!.origin = 'cli-transcript-input'
+    manifest.files[0]!.version = '0.9.0'
+    await writeFile(path, JSON.stringify(manifest))
+    const historical = fixture()
+    historical.coverage = emptyCoverage()
+    await addCorpus(historical, path)
+    expect(historical.coverage.copies[0]?.origin).toBe('cli-transcript-input')
+    expect(historical.coverage.scenarios.claude).toEqual([])
+  })
+})

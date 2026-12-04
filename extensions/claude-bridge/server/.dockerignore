@@ -8,6 +8,8 @@ dist/dashboard
 kamin-ide
 .playwright-mcp
 data
+!src/core/native-format-map/data
+!src/core/native-format-map/data/*.json
 logs
 *.log
 .git
