@@ -1,0 +1,16 @@
+{
+  "image": "docker.io/dykamino/open-claude-bridge:6.3.221",
+  "clients": {
+    "claude": {
+      "binary": "/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe"
+    },
+    "codex": {
+      "binary": "/usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"
+    },
+    "antigravity": {
+      "binary": "/usr/local/bin/agy"
+    }
+  },
+  "codexSource": "/inputs/codex-rust-v0.173.0",
+  "codexArchive": "/inputs/codex-rust-v0.173.0.tar.gz"
+}
