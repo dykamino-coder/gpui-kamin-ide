@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 
 interface DropdownTriggerProps {
-  icon: string
+  icon: string | JSX.Element
   label: string
   onClick?: () => void
   open?: boolean
@@ -10,7 +10,7 @@ interface DropdownTriggerProps {
 export function DropdownTrigger({ icon, label, onClick, open = false }: DropdownTriggerProps): JSX.Element {
   return (
     <button class="perm-trigger" type="button" onClick={onClick}>
-      <i class={`fas ${icon}`} />
+      {typeof icon === 'string' ? <i class={`fas ${icon}`} /> : icon}
       <span>{label}</span>
       <i class={`fas ${open ? 'fa-chevron-up' : 'fa-chevron-down'} perm-chevron`} />
     </button>

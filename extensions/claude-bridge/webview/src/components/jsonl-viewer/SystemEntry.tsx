@@ -6,7 +6,8 @@ import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { engineCatalogs, engineInfo } from '../../signals/agent'
 import { entryOf, modelOption, modelsOf } from '../../lib/model-options'
-import { engineIcon, engineName } from '../../lib/engine-icon'
+import { engineName } from '../../lib/engine-icon'
+import { EngineIcon } from '../common/EngineIcon'
 
 function formatNumber(n: number | undefined): string {
   if (n === undefined || n === null) return '—'
@@ -73,7 +74,7 @@ function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
       style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:11px"
     >
       <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
-      <i class={engineIcon(engine)} style="font-size:10px;color:var(--text-secondary)" />
+      <EngineIcon engine={engine} size={10} />
       <span style="color:var(--text-secondary);font-weight:600">→ {label}</span>
       {entry.timestamp && (
         <span style="font-size:10px;color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
@@ -138,7 +139,7 @@ function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-shuffle" style="font-size:10px;color:var(--accent-yellow)" />
+        <EngineIcon engine={entry.engine} size={10} />
         {' '}
         <span style="color:var(--accent-yellow);font-weight:600">Model fallback</span>
         {' '}
