@@ -2,12 +2,11 @@
 use kamin_ws::{RpcFrame, WsClient};
 use serde_json::{Value, json};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
 use tungstenite::Message;
 
 fn connection(
     label: &'static str,
-    deliveries: mpsc::Sender<&'static str>,
+    deliveries: mpsc::Sender<(&'static str, String)>,
 ) -> (Arc<WsClient>, std::thread::JoinHandle<()>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -15,9 +14,11 @@ fn connection(
         let (stream, _) = listener.accept().unwrap();
         let mut ws = tungstenite::accept(stream).unwrap();
         while let Ok(Message::Text(text)) = ws.read() {
-            if let RpcFrame::Req { id, method, .. } = serde_json::from_str(&text).unwrap() {
+            if let RpcFrame::Req { id, method, params } = serde_json::from_str(&text).unwrap() {
                 assert_eq!(method, "kamin:webviewView:resolve");
-                deliveries.send(label).unwrap();
+                deliveries
+                    .send((label, params[0].as_str().unwrap().into()))
+                    .unwrap();
                 ws.send(Message::text(
                     serde_json::to_string(&RpcFrame::Res {
                         id,
@@ -70,20 +71,23 @@ fn retired_connection_cannot_claim_current_workspace_view() {
         .forget(&key);
     super::connect::request_view(&old, id);
     super::connect::request_view(&new, id);
-    let delivered = received.recv_timeout(Duration::from_secs(5));
     *crate::host_link::client_slot().lock().unwrap() = previous;
     super::webview_owner::revoke("connection.claim", "claim-provider", id);
     old.disconnect();
     new.disconnect();
     old_server.join().unwrap();
     new_server.join().unwrap();
+    // Workspace publication can also schedule unrelated registered views. Both
+    // synchronous RPCs and both server joins completed, so this needs no timer.
+    let deliveries: Vec<_> = received.into_iter().collect();
+    let recipients: Vec<_> = deliveries
+        .iter()
+        .filter(|(_, view)| view == id)
+        .map(|(host, _)| *host)
+        .collect();
     assert_eq!(
-        delivered,
-        Ok("new"),
-        "only the current host may own the claim"
-    );
-    assert!(
-        received.try_recv().is_err(),
-        "the old host received a resolve"
+        recipients,
+        ["new"],
+        "target recipients; all RPCs: {deliveries:?}"
     );
 }
